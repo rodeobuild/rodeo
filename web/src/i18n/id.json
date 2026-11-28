@@ -20096,5 +20096,7 @@
   "Hear when your file opens": "Dapat kabar saat file Anda bisa dibuka",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "Saat sebuah file tidak bisa dibuka, Rodeo memintanya dan memberi tahu Anda saat file itu bisa dibuka.",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Sebuah kartu menjelaskan alasannya dalam satu baris. Kirim file mengirimkannya kepada kami, dengan email Anda jika ingin dikabari.",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "Saat perbaikan tiba, semua orang yang filenya gagal dengan cara yang sama mendapat email."
+  "When a fix lands, everyone whose file failed the same way gets an email.": "Saat perbaikan tiba, semua orang yang filenya gagal dengan cara yang sama mendapat email.",
+  "Clipped blocks in DWG and DXF": "Blok terpotong di DWG dan DXF",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Blok atau xref yang dipotong di AutoCAD (XCLIP) masuk dalam keadaan terpotong: hanya bagian di dalam batasnya yang tampil, padahal dulu garisnya keluar melewati bingkai lembar."
 }

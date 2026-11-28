@@ -22,6 +22,14 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-28T12:00:00Z",
+    "dwg-clipped-blocks",
+    "Clipped blocks in DWG and DXF",
+    `Fixes from your reports.
+- A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.`,
+    "gears",
+  ),
+  release(
     "2026-11-27T12:00:00Z",
     "files-that-dont-open",
     "Hear when your file opens",

@@ -7,6 +7,7 @@
 // (MIT licence) was the cross-check where the specification is unclear.
 
 import type { Pt } from "../core/types.ts";
+import { clipOf } from "./xclip.ts";
 import {
   ACIS_TYPES,
   aciColor,
@@ -73,6 +74,9 @@ const ENTITY_NAMES: Readonly<Record<number, string>> = {
   498: "ACAD_PROXY_ENTITY",
 };
 
+/** DICTIONARY and XRECORD objects, read for clipped inserts (see import/xclip.ts) */
+const DICTIONARY = 42;
+const XRECORD = 79;
 const BLOCK_HEADER = 49;
 const LAYER = 51;
 const LTYPE = 57;
@@ -1051,6 +1055,8 @@ interface Rec {
   readonly lineType: number;
   /** a solid, region or body's ACIS data (see Entry.data) */
   readonly data?: Uint8Array;
+  /** its extension dictionary's handle; 0 for none */
+  readonly xdic: number;
 }
 
 const BY_LAYER = -1;
@@ -1089,6 +1095,12 @@ interface Db {
   readonly lineTypes: Map<number, DxfLineType>;
   /** entities that could not be decoded, by DXF type */
   readonly unreadable: Record<string, number>;
+  /** each DICTIONARY's entries: name to handle */
+  readonly dicts: Map<number, Map<string, number>>;
+  /** each SPATIAL_FILTER as DXF groups, and its own extension dictionary's handle */
+  readonly filters: Map<number, { readonly pairs: Pair[]; readonly xdic: number }>;
+  /** the XRECORDs that say a clip is inverted (they hold ACAD_INVERTEDCLIP_ROUNDTRIP) */
+  readonly inverted: Set<number>;
 }
 
 /** What one object's decoder reads from: its data, handle and string streams. */
@@ -1109,7 +1121,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), unreadable: {} };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1149,7 +1161,8 @@ function readObject(
   const type = v >= 1024 ? r.ot() : r.bs();
   const cls = type >= 500 ? classes.get(type) : undefined;
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE) return;
+  const filter = cls?.name === "SPATIAL_FILTER";
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== DICTIONARY && type !== XRECORD && !filter) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1173,6 +1186,14 @@ function readObject(
   const t = v >= 1021 ? stringStream(buf, hpos - 1, f) : null;
   const c: Ctx = { f, m: r, h: new Bits(buf, hpos, f), t, handle, end: t ? t.pos : hpos };
 
+  if (!entity && (type === DICTIONARY || type === XRECORD || filter)) {
+    const xdic = objectHead(c);
+    if (type === DICTIONARY) db.dicts.set(handle, dictionaryOf(c));
+    else if (type === XRECORD) {
+      if (invertedMark(c)) db.inverted.add(handle);
+    } else db.filters.set(handle, { pairs: spatialFilter(c), xdic });
+    return;
+  }
   if (!entity) {
     objectHead(c);
     const title = text(c);
@@ -1194,7 +1215,7 @@ function readObject(
   const body = decodeEntity(c, type, cls?.name ?? "", name);
   if (body) {
     const pairs = [...body.pairs, ...head.style];
-    db.recs.push({ handle, type: body.type, pairs, mode: head.mode, owner: head.owner, layer: head.layer, ref: body.ref ?? 0, lineType: head.lineType, data: body.data });
+    db.recs.push({ handle, type: body.type, pairs, mode: head.mode, owner: head.owner, layer: head.layer, ref: body.ref ?? 0, lineType: head.lineType, data: body.data, xdic: head.xdic });
   }
 }
 
@@ -1274,7 +1295,8 @@ function lineTypeDashes(c: Ctx): number[] {
 }
 
 /** A non-graphic object's owner, reactors and extension dictionary. */
-function objectHead(c: Ctx): void {
+/** The data every non-graphic object starts with, and its owner and reactor handles; returns its extension dictionary's handle (0 for none). */
+function objectHead(c: Ctx): number {
   const { m, h } = c;
   const v = c.f.v;
   h.handle(c.handle);
@@ -1282,8 +1304,58 @@ function objectHead(c: Ctx): void {
   m.room(reactors);
   for (let k = 0; k < reactors; k++) h.handle(c.handle);
   const noXdic = v >= 1018 && m.bit() === 1;
-  if (!noXdic) h.handle(c.handle);
+  const xdic = noXdic ? 0 : h.handle(c.handle);
   if (v >= 1027) m.bit();
+  return xdic;
+}
+
+/** A DICTIONARY's entries, name to handle: the names in the data, the handles after the object's own. */
+function dictionaryOf(c: Ctx): Map<string, number> {
+  const { m, h } = c;
+  const v = c.f.v;
+  const count = m.bl();
+  m.room(count);
+  if (v === 1014) m.byte();
+  if (v >= 1015) {
+    m.bs(); // cloning
+    m.byte(); // hard owner
+  }
+  const names: string[] = [];
+  for (let k = 0; k < count; k++) names.push(text(c));
+  const out = new Map<string, number>();
+  for (const name of names) out.set(name, h.handle(c.handle));
+  return out;
+}
+
+/** True when an XRECORD's data names ACAD_INVERTEDCLIP_ROUNDTRIP, as the record that says a clip is inverted does. */
+function invertedMark(c: Ctx): boolean {
+  const m = c.m;
+  const size = m.bl();
+  m.room(size * 8);
+  const bytes = new Uint8Array(size);
+  for (let k = 0; k < size; k++) bytes[k] = m.byte();
+  const mark = "ACAD_INVERTEDCLIP_ROUNDTRIP";
+  return latin1(bytes).includes(mark) || utf16(bytes.subarray(0, size & ~1)).includes(mark) || utf16(bytes.subarray(1, 1 + ((size - 1) & ~1))).includes(mark);
+}
+
+/**
+ * A SPATIAL_FILTER as the DXF groups import/xclip.ts reads: its boundary points (10, 20), whether it
+ * clips (71) and its two matrices (twelve 40s each: the inverse of the insert's transform, then the
+ * boundary's frame). Its normal, origin and front and back clip planes are read past.
+ */
+function spatialFilter(c: Ctx): Pair[] {
+  const m = c.m;
+  const count = m.bs();
+  m.room(count * 128);
+  const pairs: Pair[] = [pair(70, count)];
+  for (let k = 0; k < count; k++) pairs.push(...at(10, m.rd2()));
+  m.bd3(); // normal
+  m.bd3(); // origin
+  pairs.push(pair(71, m.bs()));
+  if (m.bs()) m.bd(); // front clip plane
+  if (m.bs()) m.bd(); // back clip plane
+  for (let k = 0; k < 24; k++) pairs.push(pair(40, m.bd()));
+  return pairs;
 }
 
 function blockHeader(c: Ctx, name: string): BlockHeader {
@@ -1310,6 +1382,8 @@ interface Head {
   readonly lineType: number;
   /** its colour (62 or 420), weight (370) and line type scale (48) as DXF groups */
   readonly style: Pair[];
+  /** its extension dictionary's handle; 0 for none */
+  readonly xdic: number;
 }
 
 /** The data every entity starts with: its owner, layer, colour, linetype and the rest. */
@@ -1322,7 +1396,7 @@ function entityHead(c: Ctx): Head {
   m.room(reactors);
   for (let k = 0; k < reactors; k++) h.handle(c.handle);
   const noXdic = v >= 1018 && m.bit() === 1;
-  if (!noXdic) h.handle(c.handle);
+  const xdic = noXdic ? 0 : h.handle(c.handle);
   if (v >= 1027) m.bit(); // binary data in the data store
   let layer = 0;
   let lineType = BY_LAYER;
@@ -1377,7 +1451,7 @@ function entityHead(c: Ctx): Head {
   }
   const invisible = m.bs();
   if (v >= 1015) style.push(pair(370, lineWeightOf(m.byte())));
-  return { mode, owner, layer, invisible, lineType, style };
+  return { mode, owner, layer, invisible, lineType, style, xdic };
 }
 
 /** A decoded entity: its DXF type and group codes, and the block it draws. */
@@ -2276,7 +2350,8 @@ function partsOf(db: Db, header: Header): DwgParts {
     // an external reference is named by its own block name, which the walk finds among the xrefs
     const target = db.blocks.get(r.ref);
     if (r.ref) pairs.push(pair(2, target?.xref ? target.name : key(r.ref)));
-    return { type: r.type, pairs, data: r.data };
+    const clip = r.type === "INSERT" && r.xdic ? clipOfInsert(db, r.xdic) : null;
+    return { type: r.type, pairs, data: r.data, ...(clip ? { clip } : {}) };
   };
   const emit = (list: readonly Rec[]): Entry[] => {
     const out: Entry[] = [];
@@ -2314,6 +2389,19 @@ function partsOf(db: Db, header: Header): DwgParts {
   const lineTypes = new Map([...db.lineTypes.values()].map((lt): [string, DxfLineType] => [lt.name.toUpperCase(), lt]));
   const tables: DxfTables = { layers, lineTypes, ltscale: header.ltscale };
   return { model: emit(model), paper, emit, blocks, tables, xrefs };
+}
+
+/**
+ * An insert's clip (XCLIP), from the SPATIAL_FILTER under ACAD_FILTER > SPATIAL in its extension
+ * dictionary; null when it has none, or when it is inverted (shows what is outside), which is not read.
+ */
+function clipOfInsert(db: Db, xdic: number): Pt[] | null {
+  const filterDict = db.dicts.get(db.dicts.get(xdic)?.get("ACAD_FILTER") ?? 0);
+  const filter = db.filters.get(filterDict?.get("SPATIAL") ?? 0);
+  if (!filter) return null;
+  const roundTrip = db.dicts.get(filter.xdic)?.get("ACAD_XREC_ROUNDTRIP");
+  if (roundTrip !== undefined && db.inverted.has(roundTrip)) return null;
+  return clipOf(filter.pairs);
 }
 
 function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<string, XrefSource>): DwgDrawing {

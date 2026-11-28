@@ -19964,5 +19964,7 @@
   "Hear when your file opens": "Sachez quand votre fichier s'ouvre",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "Quand un fichier ne s'ouvre pas, Rodeo vous le demande et vous prévient quand il s'ouvre.",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Une carte en donne la raison en une ligne. « Envoyer le fichier » nous l'envoie, avec votre e-mail si vous voulez être prévenu.",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "Quand un correctif arrive, tous ceux dont le fichier a échoué de la même façon reçoivent un e-mail."
+  "When a fix lands, everyone whose file failed the same way gets an email.": "Quand un correctif arrive, tous ceux dont le fichier a échoué de la même façon reçoivent un e-mail.",
+  "Clipped blocks in DWG and DXF": "Blocs découpés en DWG et DXF",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Un bloc ou une xréf découpé dans AutoCAD (XCLIP) arrive découpé : seule la partie à l'intérieur de son contour s'affiche, là où ses lignes débordaient auparavant du cadre de la feuille."
 }

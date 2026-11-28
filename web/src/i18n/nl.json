@@ -19931,5 +19931,7 @@
   "Hear when your file opens": "Hoor wanneer je bestand opent",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "Als een bestand niet opent, vraagt Rodeo erom en laat je weten wanneer het wel opent.",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Een kaart zegt in één regel waarom. Bestand sturen stuurt het naar ons, met je e-mailadres als je het wilt horen.",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "Zodra er een oplossing is, krijgt iedereen van wie het bestand op dezelfde manier mislukte een e-mail."
+  "When a fix lands, everyone whose file failed the same way gets an email.": "Zodra er een oplossing is, krijgt iedereen van wie het bestand op dezelfde manier mislukte een e-mail.",
+  "Clipped blocks in DWG and DXF": "Bijgesneden blokken in DWG en DXF",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Een in AutoCAD bijgesneden blok of xref (XCLIP) komt bijgesneden binnen: alleen het deel binnen de begrenzing is te zien, waar de lijnen eerder buiten het kader van een blad doorliepen."
 }

@@ -6,6 +6,7 @@
 // import/dwg.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
 import type { Affine, NewShape, Pt } from "../core/types.ts";
+import { clipEntities, clipOf } from "./xclip.ts";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
@@ -263,6 +264,11 @@ export interface Entry {
    * BinaryFile") or SAT text bytes. Absent for other entities and when the file stores none.
    */
   readonly data?: Uint8Array;
+  /**
+   * An INSERT's clip (XCLIP): the boundary, in its block's coordinates, that only the part of the
+   * block inside is drawn within (see import/xclip.ts). Absent when it is not clipped.
+   */
+  readonly clip?: readonly Pt[];
 }
 
 /** A block definition: its base point and the entities in it. */
@@ -339,10 +345,11 @@ export function dxfSource(text: string): XrefSource {
   if (sections.size === 0) throw new Error("no SECTION found, so this is not a DXF drawing");
   const header = sections.get("HEADER");
   const acds = acdsOf(entriesOf(sections.get("ACDSDATA") ?? []));
-  const { blocks, xrefs } = blocksOf(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds));
+  const objects = objectsByHandle(entriesOf(sections.get("OBJECTS") ?? []));
+  const { blocks, xrefs } = blocksOf(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
   return {
-    entities: leadersNamed(withAcis(entriesOf(sections.get("ENTITIES") ?? []), acds), tables),
+    entities: leadersNamed(withClips(withAcis(entriesOf(sections.get("ENTITIES") ?? []), acds), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
@@ -481,6 +488,51 @@ export function dxfAcisObjects(text: string): AcisObject[] {
     }
   }
   return out;
+}
+
+/** The OBJECTS section's entries by handle (upper-case hex). */
+function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
+  const out = new Map<string, Entry>();
+  for (const e of list) {
+    const h = (rawOf(e, 5) ?? "").trim().toUpperCase();
+    if (h) out.set(h, e);
+  }
+  return out;
+}
+
+/** The handle an entry's extension dictionary is at (its 360 inside "{ACAD_XDICTIONARY"), or "". */
+function xdicOf(e: Entry): string {
+  const i = e.pairs.findIndex((p) => p.code === 102 && p.value.trim().toUpperCase() === "{ACAD_XDICTIONARY");
+  const p = i >= 0 ? e.pairs[i + 1] : undefined;
+  return p && p.code === 360 ? p.value.trim().toUpperCase() : "";
+}
+
+/** The handle a DICTIONARY gives for a name (its 3 followed by a 350 or 360), or "". */
+function entryHandle(dict: Entry | undefined, name: string): string {
+  if (!dict || dict.type !== "DICTIONARY") return "";
+  const i = dict.pairs.findIndex((p) => p.code === 3 && p.value.trim() === name);
+  const p = i >= 0 ? dict.pairs[i + 1] : undefined;
+  return p && (p.code === 350 || p.code === 360) ? p.value.trim().toUpperCase() : "";
+}
+
+/**
+ * Gives each clipped INSERT its clip (see Entry.clip): the SPATIAL_FILTER under ACAD_FILTER > SPATIAL
+ * in its extension dictionary. An inverted clip (which shows what is outside) is left unclipped, as
+ * its boundaries are kept in a form not read here.
+ */
+function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+  if (objects.size === 0) return list as Entry[];
+  return list.map((e) => {
+    if (e.type !== "INSERT") return e;
+    const xdic = xdicOf(e);
+    if (!xdic) return e;
+    const filter = objects.get(entryHandle(objects.get(entryHandle(objects.get(xdic), "ACAD_FILTER")), "SPATIAL"));
+    if (!filter || filter.type !== "SPATIAL_FILTER") return e;
+    const roundTrip = objects.get(entryHandle(objects.get(xdicOf(filter)), "ACAD_XREC_ROUNDTRIP"));
+    if (roundTrip?.pairs.some((p) => p.value.trim() === "ACAD_INVERTEDCLIP_ROUNDTRIP")) return e;
+    const clip = clipOf(filter.pairs);
+    return clip ? { ...e, clip } : e;
+  });
 }
 
 /** Gives each solid, region and body its ACIS data (see Entry.data); the other entries pass through. */
@@ -904,6 +956,9 @@ function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attri
   const sz = numOf(e, 43, 1) * k;
   const baseZ = block?.baseZ ?? 0;
   const outer3 = compose3(place.m3, ocs3Of(e) ?? IDENTITY3);
+  // a clipped insert (XCLIP; never an array) keeps only what is inside its boundary, attributes too
+  const clipFrom = e.clip && rows * cols === 1 ? w.entities.length : -1;
+  let clipTo: Affine | null = null;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       // array steps are in the turned frame of the insert
@@ -921,7 +976,8 @@ function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attri
       const local3: Affine3 = [a, c, 0, local.e, b, d, 0, local.f, 0, 0, sz, numOf(e, 30) - sz * baseZ];
       w.copies++;
       if (w.copies > MAX_OBJECTS) throw new Error(`the drawing has more than ${MAX_OBJECTS} block copies`);
-      readEntries(entries, w, { m: compose(m, local), m3: compose3(outer3, local3), layer, prefix, depth: place.depth + 1, byBlock: style });
+      clipTo = compose(m, local);
+      readEntries(entries, w, { m: clipTo, m3: compose3(outer3, local3), layer, prefix, depth: place.depth + 1, byBlock: style });
     }
   }
   if (outer) leaveXref(w, outer);
@@ -931,6 +987,10 @@ function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attri
     const ocs = ocsOf(att);
     const attLayer = layerOf(att, layer, place.prefix);
     addText(w, ocs ? compose(place.m, ocs) : place.m, att, attLayer, styleOf(att, attLayer, { ...place, byBlock: style }, w));
+  }
+  if (clipFrom >= 0 && e.clip && clipTo) {
+    const to = clipTo;
+    clipEntities(w.entities, clipFrom, e.clip.map((p) => applyPt(to, p)));
   }
 }
 

@@ -20091,5 +20091,7 @@
   "Hear when your file opens": "Nhận tin khi tệp của bạn mở được",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "Khi một tệp không mở được, Rodeo sẽ xin tệp đó và báo cho bạn khi mở được.",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Một thẻ nói lý do trong một dòng. Gửi tệp sẽ gửi nó cho chúng tôi, kèm email của bạn nếu muốn nhận tin.",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "Khi bản sửa ra, mọi người có tệp bị lỗi theo cùng cách sẽ nhận được email."
+  "When a fix lands, everyone whose file failed the same way gets an email.": "Khi bản sửa ra, mọi người có tệp bị lỗi theo cùng cách sẽ nhận được email.",
+  "Clipped blocks in DWG and DXF": "Khối bị cắt trong DWG và DXF",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Khối hoặc xref được cắt trong AutoCAD (XCLIP) được nhập vào ở dạng đã cắt: chỉ phần bên trong đường biên hiện ra, trước đây các đường của nó chạy tràn ra ngoài khung bản vẽ."
 }

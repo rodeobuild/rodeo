@@ -20014,5 +20014,7 @@
   "Hear when your file opens": "Dosyanız açıldığında haberiniz olsun",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "Bir dosya açılmadığında Rodeo dosyayı ister ve açıldığında size haber verir.",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Bir kart nedenini tek satırda söyler. Dosyayı gönder onu bize yollar; haber almak isterseniz e-postanızla birlikte.",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "Bir düzeltme geldiğinde, dosyası aynı şekilde açılmayan herkes bir e-posta alır."
+  "When a fix lands, everyone whose file failed the same way gets an email.": "Bir düzeltme geldiğinde, dosyası aynı şekilde açılmayan herkes bir e-posta alır.",
+  "Clipped blocks in DWG and DXF": "DWG ve DXF'te kırpılmış bloklar",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "AutoCAD'de kırpılmış (XCLIP) bir blok ya da dış referans kırpılmış olarak gelir: yalnızca sınırının içindeki kısım görünür; eskiden çizgileri paftanın çerçevesinin dışına taşıyordu."
 }

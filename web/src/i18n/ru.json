@@ -19837,5 +19837,7 @@
   "Hear when your file opens": "Узнайте, когда ваш файл откроется",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "Если файл не открывается, Rodeo просит его прислать и сообщает, когда он откроется.",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Карточка в одной строке объясняет причину. «Отправить файл» присылает его нам, с вашей почтой, если хотите получить ответ.",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "Когда выходит исправление, все, чей файл не открылся по той же причине, получают письмо."
+  "When a fix lands, everyone whose file failed the same way gets an email.": "Когда выходит исправление, все, чей файл не открылся по той же причине, получают письмо.",
+  "Clipped blocks in DWG and DXF": "Обрезанные блоки в DWG и DXF",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Блок или внешняя ссылка, обрезанные в AutoCAD (XCLIP), загружаются обрезанными: видна только часть внутри границы, а линии больше не выходят за рамку листа."
 }

@@ -19957,5 +19957,7 @@
   "Hear when your file opens": "檔案能開啟時通知你",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "檔案打不開時，Rodeo 會請你傳送它，並在能開啟時通知你。",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "卡片用一行說明原因。按「傳送檔案」即可寄給我們；想收到通知就留下電子郵件。",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "修正上線後，所有因同樣原因打不開檔案的人都會收到郵件。"
+  "When a fix lands, everyone whose file failed the same way gets an email.": "修正上線後，所有因同樣原因打不開檔案的人都會收到郵件。",
+  "Clipped blocks in DWG and DXF": "DWG 和 DXF 中的裁剪圖塊",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "在 AutoCAD 中裁剪（XCLIP）的圖塊或外部參考匯入後保持裁剪：只顯示邊界內的部分，線條不再像以前那樣伸出圖紙邊框。"
 }

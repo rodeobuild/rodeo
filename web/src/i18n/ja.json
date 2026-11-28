@@ -19982,5 +19982,7 @@
   "Hear when your file opens": "ファイルが開けるようになったらお知らせ",
   "When a file won't open, Rodeo asks for it and tells you when it does.": "ファイルが開けないとき、Rodeo はそのファイルを求め、開けるようになったらお知らせします。",
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "カードに理由が 1 行で表示されます。「ファイルを送信」で私たちに送れます。知らせてほしい場合はメールアドレスも添えてください。",
-  "When a fix lands, everyone whose file failed the same way gets an email.": "修正が入ると、同じ理由で開けなかったファイルを送った全員にメールが届きます。"
+  "When a fix lands, everyone whose file failed the same way gets an email.": "修正が入ると、同じ理由で開けなかったファイルを送った全員にメールが届きます。",
+  "Clipped blocks in DWG and DXF": "DWG と DXF のクリップされたブロック",
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "AutoCAD でクリップ (XCLIP) されたブロックや外部参照は、クリップされたまま読み込まれます。境界の内側だけが表示され、以前のように線がシートの枠の外へはみ出しません。"
 }
