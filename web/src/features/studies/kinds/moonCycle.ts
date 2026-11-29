@@ -7,7 +7,7 @@ import type { Pt } from "../../../core/index.ts";
 import { moonPhase, phaseEvents, phaseName, SYNODIC_DAYS, type MoonPhase, type PhaseName } from "../astro.ts";
 import { arcPoints, circle, fill, line, pen, polar, polygon, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
-import { type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
+import { lunarMonthSweep, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
 import { arrow, clock, dateLabel, dateShort, finish, instant, localParts, moonDisc, sunDisc } from "../kit.ts";
 import type { Style } from "../style.ts";
 
@@ -168,6 +168,8 @@ export const moonCycle: StudyKind = {
     { name: "ShowDate", label: "Mark the date", type: "bool", value: true, group: "Moon" },
     { name: "Southern", label: "Faces as seen from the southern hemisphere", type: "bool", value: false, group: "Moon" },
   ],
+  // the moon carried once round its orbit, the marked date following it
+  sweeps: (v) => [lunarMonthSweep(v, "Date", "Time", { ShowDate: true })],
   build,
 };
 

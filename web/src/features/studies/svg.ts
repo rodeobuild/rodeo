@@ -1,7 +1,8 @@
-// A study's items (draw.ts) as an SVG picture: what the checks write out so a study can be looked
-// at without the editor (studies.shots.ts). It draws what preview.ts paints.
+// A study's items (draw.ts) as an SVG picture: an animation's frames as vector files
+// (animateWindow.ts), and what the checks write out so a study can be looked at without the editor
+// (studies.shots.ts). It draws what preview.ts paints.
 
-import { bounds, type Fill, type Item, type Pen } from "./draw.ts";
+import { bounds, type Box, type Fill, type Item, type Pen } from "./draw.ts";
 
 const esc = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const n = (v: number): string => (Math.round(v * 1000) / 1000).toString();
@@ -32,9 +33,9 @@ function smoothData(points: readonly { x: number; y: number }[], closed: boolean
   return closed ? `${d}Z` : d;
 }
 
-/** `items` as an SVG document `pixelsPerMm` pixels to the paper millimetre, on `background`. */
-export function svgOf(items: readonly Item[], pixelsPerMm = 6, background = "#ffffff", pad = 6): string {
-  const b = bounds(items) ?? { x0: 0, y0: 0, x1: 10, y1: 10 };
+/** `items` as an SVG document `pixelsPerMm` pixels to the paper millimetre, on `background`, framed on what they draw or on `box`. */
+export function svgOf(items: readonly Item[], pixelsPerMm = 6, background = "#ffffff", pad = 6, box?: Box | null): string {
+  const b = box ?? bounds(items) ?? { x0: 0, y0: 0, x1: 10, y1: 10 };
   const w = b.x1 - b.x0 + 2 * pad;
   const h = b.y1 - b.y0 + 2 * pad;
   const out: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" width="${n(w * pixelsPerMm)}" height="${n(h * pixelsPerMm)}" viewBox="${n(b.x0 - pad)} ${n(-b.y1 - pad)} ${n(w)} ${n(h)}" font-family="Inter, Helvetica, Arial, sans-serif">`, `<rect x="${n(b.x0 - pad)}" y="${n(-b.y1 - pad)}" width="${n(w)}" height="${n(h)}" fill="${background}"/>`];

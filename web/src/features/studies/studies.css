@@ -319,6 +319,51 @@
   padding-right: 22px;
 }
 
+/* the Animate window (animateWindow.ts): the picture playing, then what runs and how it is exported */
+.st-anim {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--sp-2);
+}
+
+.st-anim-view {
+  flex: 1 1 260px;
+  min-height: 200px;
+}
+
+.st-anim-bar,
+.st-anim-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+}
+
+.st-anim-caption {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-anim-form {
+  flex: none;
+  overflow: visible;
+}
+
+.st-anim-status {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.st-anim-progress {
+  width: 120px;
+}
+
 @media (max-width: 760px) {
   .st-win {
     flex-direction: column;

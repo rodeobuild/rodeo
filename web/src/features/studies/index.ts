@@ -1,8 +1,9 @@
 // Studies: diagrams of a site's sun, moon, tides, ground and climate, each drawn from a few
 // settings and drawn again when one changes (engine.ts). The Studies menu opens the gallery
 // (gallery.ts) or goes straight to one kind; a study in the drawing is a plug-in object, so Object
-// Info edits it and a double-click opens its window (driver.ts). The kinds register at start-up so
-// that a drawing opened with studies in it can edit them; the window loads when it is first asked for.
+// Info edits it and a double-click opens its window (driver.ts). Animate Study plays one as an
+// animation and exports it (animateWindow.ts). The kinds register at start-up so that a drawing
+// opened with studies in it can edit them; the windows load when they are first asked for.
 
 import { attempt, setSelection } from "../../app/commands.ts";
 import { registerContextRows, registerMenu } from "../../app/ext.ts";
@@ -30,6 +31,12 @@ studyWindow.open = (id) => {
   import("./gallery.ts").then((m) => m.openEditor(id)).catch(report);
 };
 
+/** The Animate window on the selected study. */
+function animate(): void {
+  const id = selectedStudy();
+  if (id) import("./gallery.ts").then((m) => m.animateSelected(id)).catch(report);
+}
+
 /** The one selected object when it is a study, or null. */
 function selectedStudy(): string | null {
   const s = store.session;
@@ -53,6 +60,7 @@ function rows(): readonly Row[] {
     { label: "Place a Set", enabled: open, items: STUDY_SETS.map((set): Row => ({ label: set.label, enabled: open, run: () => placeSetWithClick(set.label, set.kinds) })) },
     "-",
     { label: "Edit Study…", enabled: () => selectedStudy() !== null, why: whyIn("Select a study first"), run: () => studyWindow.open(selectedStudy() ?? "") },
+    { label: "Animate Study…", enabled: () => selectedStudy() !== null, why: whyIn("Select a study first"), run: animate },
     {
       label: "Update Studies",
       enabled: () => !!store.session && studiesIn(store.session).length > 0,
@@ -77,6 +85,8 @@ function rows(): readonly Row[] {
 }
 
 registerMenu("Studies", rows);
+
+registerMenu("File › Export", () => [{ label: "Export Study Animation…", enabled: () => selectedStudy() !== null, why: whyIn("Select a study first"), run: animate }]);
 
 registerContextRows((under) => {
   const s = store.session;

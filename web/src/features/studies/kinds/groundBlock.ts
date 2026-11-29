@@ -224,6 +224,8 @@ export const groundBlock: StudyKind = {
     },
     { name: "Thin", label: "Least layer thickness shown (0 to 1)", type: "number", value: 0.12, min: 0, max: 1, step: 0.02, group: "Diagram" },
   ],
+  // the layers lifted apart and set down again, so the loop has no jump
+  sweeps: () => [{ key: "apart", label: "Pull apart and back", type: "number", from: 0, to: 1, frames: 25, bounce: true, apply: (at) => ({ Explode: Number(at), Make: "drawing" }) }],
   build,
 };
 

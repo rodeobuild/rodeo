@@ -33,6 +33,7 @@ export const RELEASES: readonly Release[] = [
 - Climate: a wind rose and a climate chart, from figures you type or ready-made examples.
 - Each study has three looks: scientific with every measure labelled, clean for a presentation, and abstract with no text. There are eight palettes and a hand-drawn line.
 - A study is drawn again when a setting changes: edit it in Object Info or double-click it. Convert Study to Shapes turns one into plain shapes to rework by hand.
+- Animate plays a study and exports it as a GIF, a video or frames: the shadows moving through a day, the sun through a year, the moon round its month, a block of ground pulled apart.
 - Studies > Place a Set puts a board of matching studies down with one click, and an agent can make and change studies too.
 - The tide chart is a model from the moon's and sun's positions, not a prediction for a port.`,
     "studies",

@@ -48,6 +48,14 @@ A study in the drawing is a plug-in object. Select it and **Object Info** lists 
 
 **Studies › Place a Set** places several studies side by side with one click, each with its starting settings: **Site Analysis** (Sun Path, Sun Chart, Daylight, Wind Rose, Climate Chart), **Moon and Tide** (Moon Phases, Moon Cycle, Tide Chart, Tide Forces, Tide Levels) and **Ground** (Soil Profile, Ground Section, Ground Block, Soil Texture). Edit each one afterwards.
 
+### Animate Study
+
+**Animate…** in the gallery and in a study's own window, **Studies › Animate Study…** and **File › Export › Export Study Animation…** (with a study selected) play a study as an animation and export it. **Animate** picks what runs: the clock through a day, a date through a year or a month, any number the study has, or the study's own way, such as **The shadow through the day** for a Shadow Plan, **Through a lunar month** for the Moon Cycle and Tide Forces, and **Pull apart and back** for a Ground Block. **From**, **To** and **Frames** set the run; **There and back** returns to the start so a loop has no jump. The picture plays as you change them.
+
+**Export** writes an animated GIF, a video (MP4, or WebM where the browser can't make one), or the frames as PNG or SVG files in a zip, at the **Width** and **Frames a second** given. **Label each frame** writes the frame's time or date under the figure. Every frame is fitted to the same box, so the figure holds still while its parts move.
+
+**Limits:** an animation has at most 240 frames, and a date steps by whole days. A video is recorded as it plays, so it takes as long to make as it lasts. Animating a Shadow Plan on a large model draws the shadows again for every frame, which can take a while.
+
 ### Studies and agents
 
 An agent in the **Agents** panel can list the kinds of study, place one with settings and change one, so "draw a moon calendar for June in the night palette" works as a request.

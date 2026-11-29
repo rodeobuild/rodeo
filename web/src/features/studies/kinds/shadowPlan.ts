@@ -9,7 +9,7 @@ import type { Pt } from "../../../core/index.ts";
 import { sunSky } from "../astro.ts";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
+import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
 import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
 import { fillTriangle, gridOver, traceRegions, withoutHoles, type Grid } from "../raster.ts";
 
@@ -119,11 +119,16 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const items: Item[] = [];
   const m = measure(solids, level, least);
 
-  const suns = timesBetween(v.time("From"), v.time("To"), mode === "hours" ? 1 / PER_HOUR : v.num("Step")).map((hour) => {
+  const sunAt = (hour: number) => {
     const sky = sunSky(instant(date, hour, place.zone), place.latitude, place.longitude);
     return { hour, sky, way: sunVector(sky.altitude, sky.azimuth, ctx.north) };
-  });
+  };
+  // an animation's frame shows one time's shadow alone (the Only setting), laid out as the whole span's would be
+  const only = mode === "shadows" ? parseTime(v.str("Only")) : null;
+  const suns = only !== null ? [sunAt(only)] : timesBetween(v.time("From"), v.time("To"), mode === "hours" ? 1 / PER_HOUR : v.num("Step")).map(sunAt);
   const up = suns.filter((s) => s.sky.altitude >= LOWEST_SUN);
+  /** the sun through the whole span, a quarter hour at a time: how far a frame's shadows could ever reach */
+  const through = only !== null ? timesBetween(v.time("From"), v.time("To"), 0.25).map(sunAt).filter((s) => s.sky.altitude >= LOWEST_SUN) : up;
   const notes: string[] = [];
   if (!m.box || !up.length) {
     // nothing to cast a shadow, or no sun: say so where the figure would be
@@ -134,7 +139,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   }
 
   // how far the shadows are followed: the longest of them, but no more than a few times the site's own size
-  const lowest = Math.min(...up.map((s) => s.sky.altitude));
+  const lowest = Math.min(...(through.length ? through : up).map((s) => s.sky.altitude));
   const span = Math.max(m.box.x1 - m.box.x0, m.box.y1 - m.box.y0, 10 * metre);
   const reach = Math.min(m.top / Math.tan(lowest * RAD), span * (mode === "hours" ? 2.5 : 4)) + 2 * metre;
   const ext = { x0: m.box.x0 - reach, y0: m.box.y0 - reach, x1: m.box.x1 + reach, y1: m.box.y1 + reach };
@@ -206,7 +211,10 @@ function build(v: Values, ctx: BuildContext): Item[] {
   } else {
     const shades: Item[] = [];
     up.forEach((s, k) => {
-      const color = mix(st.pal.cool, st.pal.warm, up.length > 1 ? k / (up.length - 1) : 0.5);
+      // morning cool to afternoon warm: by its place among the times shown, or along the span for a frame's one time
+      const spanHours = Math.abs(v.time("To") - v.time("From"));
+      const along = only !== null && spanHours > 0 ? Math.min(1, Math.max(0, (only - Math.min(v.time("From"), v.time("To"))) / spanHours)) : up.length > 1 ? k / (up.length - 1) : 0.5;
+      const color = mix(st.pal.cool, st.pal.warm, along);
       const shade = castMask(g, solids, s.way, level, least);
       // the shadow on open ground: not where the buildings themselves stand
       for (let i = 0; i < shade.length; i++) if (plan[i]) shade[i] = 0;
@@ -217,20 +225,38 @@ function build(v: Values, ctx: BuildContext): Item[] {
     items.push(...shades);
     if (v.bool("Outlines") || !real) for (const r of traceRegions(g, plan, (c) => c > 0, 1.4, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
     // where the highest point's shadow falls at each time: the path its tip walks through the day
-    if (m.peak && st.grid && up.length > 1) {
-      const tips = up.map((s) => shadowOf(m.peak![0], m.peak![1], m.peak![2], s.way, level)).map((p) => pt(Math.min(ext.x1, Math.max(ext.x0, p.x)), Math.min(ext.y1, Math.max(ext.y0, p.y))));
-      items.push(polyline(tips, pen(st.pal.ink, 0.15 * st.weight, { dash: [1, 0.8] })));
-      tips.forEach((p, k) => {
+    const tipOf = (way: { x: number; y: number; z: number }): Pt => {
+      const p = shadowOf(m.peak![0], m.peak![1], m.peak![2], way, level);
+      return pt(Math.min(ext.x1, Math.max(ext.x0, p.x)), Math.min(ext.y1, Math.max(ext.y0, p.y)));
+    };
+    if (m.peak && st.grid && through.length > 1) {
+      items.push(polyline(through.map((s) => tipOf(s.way)), pen(st.pal.ink, 0.15 * st.weight, { dash: [1, 0.8] })));
+      up.forEach((s, k) => {
+        const p = tipOf(s.way);
         items.push(circle(p, 0.55, { fill: fill(st.pal.ink) }));
-        if (st.labels && (st.numbers || k === 0 || k === tips.length - 1)) items.push(text(pt(p.x, p.y + st.small * 0.7), clock(up[k].hour), st.small, st.pal.ink, { align: "centre" }));
+        if (st.labels && (st.numbers || k === 0 || k === up.length - 1)) items.push(text(pt(p.x, p.y + st.small * 0.7), clock(s.hour), st.small, st.pal.ink, { align: "centre" }));
       });
     }
     notes.push(`${dateLabel(date)}, clock times in ${zoneLabel(place.zone)}. Shadows fall on a level plane ${v.num("GroundLevel").toFixed(2)} m above the layer.`);
     if (suns.length > up.length) notes.push(`Left out, the sun under ${LOWEST_SUN}° up: ${suns.filter((s) => s.sky.altitude < LOWEST_SUN).map((s) => clock(s.hour)).join(", ")}.`);
   }
   if (!real) notes.push("No 3D model here: sample blocks stand in for it.");
-  // the legend, north and a scale bar about what was drawn
-  const box = bounds(items) ?? ext;
+  // the legend, north and a scale bar about what was drawn; a frame's are set about everything the span's shadows
+  // could cover (the shadows of the site's box at its full height), so they hold still from frame to frame
+  let reachBox: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  if (only !== null && through.length) {
+    reachBox = { ...m.box };
+    for (const s of through) {
+      for (const [x, y] of [[m.box.x0, m.box.y0], [m.box.x1, m.box.y0], [m.box.x1, m.box.y1], [m.box.x0, m.box.y1]]) {
+        const p = shadowOf(x, y, level + m.top, s.way, level);
+        reachBox.x0 = Math.max(ext.x0, Math.min(reachBox.x0, p.x));
+        reachBox.y0 = Math.max(ext.y0, Math.min(reachBox.y0, p.y));
+        reachBox.x1 = Math.min(ext.x1, Math.max(reachBox.x1, p.x));
+        reachBox.y1 = Math.min(ext.y1, Math.max(reachBox.y1, p.y));
+      }
+    }
+  }
+  const box = reachBox ?? bounds(items) ?? ext;
   if (st.look !== "abstract") items.push(...legend(st, pt(box.x1 + st.text * 2, box.y1 - st.text * 0.5), rows));
   if (st.grid) {
     items.push(...northMark(pt(box.x1 + st.text * 4, box.y0 + st.text * 3), st.text * 3.2, ctx.north, st));
@@ -269,7 +295,12 @@ export const shadowPlan: StudyKind = {
     },
     { name: "GroundLevel", label: "Ground level (m above the layer)", type: "number", value: 0, min: -100, max: 1000, step: 0.1, group: "Diagram" },
     { name: "Outlines", label: "Outline what casts the shadows", type: "bool", value: false, group: "Diagram", when: (v) => v.pick("Mode") === "shadows" },
+    // set by an animation's frames, never shown: the one time whose shadow the frame draws
+    { name: "Only", label: "Only this time", type: "text", value: "", group: "Diagram", when: () => false },
   ],
+  // one shadow moving from the first time to the last, in place of all of them laid over one another, with what
+  // casts it outlined (a frame has no drawing under it to show the buildings)
+  sweeps: (v) => [{ key: "day", label: "The shadow through the day", type: "time", from: v.str("From"), to: v.str("To"), frames: 37, apply: (at) => ({ Only: String(at), Mode: "shadows", Outlines: true }) }],
   build,
 };
 

@@ -3,7 +3,8 @@
 // browser records). Each frame sets the solar time through the Visualization settings, renders the
 // 3D view and draws it into a canvas at most 960 px wide, with the date and time in a corner. The
 // settings are put back afterwards, and Cancel stops between frames. gifenc and MediaRecorder are
-// used only here, and gifenc loads when a GIF is made.
+// used only here and by the studies' animations (features/studies/animateWindow.ts), which share the
+// two encoders below, and gifenc loads when a GIF is made.
 
 import { downloadBlob } from "../../app/fileio.ts";
 import { h } from "../../app/dom.ts";
@@ -108,7 +109,7 @@ function frameHours(options: Options): number[] {
   return out;
 }
 
-async function encodeGif(
+export async function encodeGif(
   out: HTMLCanvasElement,
   count: number,
   frameAt: (i: number) => void,
@@ -135,7 +136,7 @@ async function encodeGif(
 }
 
 /** Records the frames as a video: each frame is shown for `seconds`. */
-async function recordVideo(
+export async function recordVideo(
   out: HTMLCanvasElement,
   count: number,
   frameAt: (i: number) => void,
@@ -173,7 +174,7 @@ async function recordVideo(
   return new Blob(chunks, { type: recorder.mimeType || mime });
 }
 
-function canRecordVideo(): boolean {
+export function canRecordVideo(): boolean {
   return pickVideoMime() !== null;
 }
 

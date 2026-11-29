@@ -7,7 +7,7 @@ import type { Pt } from "../../../core/index.ts";
 import { apsides, moonPhase, phaseEvents } from "../astro.ts";
 import { arc, arcPoints, bounds, circle, fill, pen, polar, polygon, pt, text, textWidth, type Box, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
-import { type BuildContext, type StudyKind, type Values } from "../kind.ts";
+import { lunarMonthSweep, type BuildContext, type StudyKind, type Values } from "../kind.ts";
 import { arrow, clock, dateLabel, deg, finish, instant, localParts, sunDisc } from "../kit.ts";
 import { mix, type Style } from "../style.ts";
 import { tidalPull } from "../tide.ts";
@@ -366,6 +366,8 @@ export const tideForces: StudyKind = {
     { name: "Bulges", label: "Show the moon's and the sun's own bulges", type: "bool", value: true, group: "Diagram" },
     { name: "Arrows", label: "Show the pulls", type: "bool", value: true, group: "Diagram" },
   ],
+  // the moon round its orbit and the sea's bulge following it, from springs to neaps and back
+  sweeps: (v) => [lunarMonthSweep(v, "Date", "Time", { View: "date" })],
   build,
 };
 

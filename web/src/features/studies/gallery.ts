@@ -364,8 +364,11 @@ export function openGallery(pick?: { family?: Family; kind?: string }): void {
     galleryPanel?.close();
     placeWithClick(kind, values);
   };
+  const animate = (): void => {
+    if (editor) animateStudy(current, editor.values(), { scale: activeScale(), north: drawingNorth() });
+  };
   const body = h("div", { cls: "st-win" }, side, main);
-  galleryPanel = openPanel({ key: "studies-gallery", title: "Studies", body, width: 980, height: 660, actions: [{ label: "Place", primary: true, run: place }], onClose: () => (galleryPanel = null) });
+  galleryPanel = openPanel({ key: "studies-gallery", title: "Studies", body, width: 980, height: 660, actions: [{ label: "Animate…", run: animate }, { label: "Place", primary: true, run: place }], onClose: () => (galleryPanel = null) });
   show(current);
   // the small pictures once their boxes have a size
   requestAnimationFrame(() => {
@@ -414,11 +417,32 @@ export function openEditor(id: string): void {
     width: 460,
     height: 680,
     anchor: "side",
+    actions: [
+      {
+        label: "Animate…",
+        run: () => {
+          flush();
+          animateStudy(found.kind, editor.values(), store.session === s && studyOf(s, id) ? envOf(s, id, drawingNorth()) : { scale: 1, north: 0 });
+        },
+      },
+    ],
     onClose: () => {
       flush();
       editPanel = null;
     },
   });
+}
+
+/** Opens the Animate window (animateWindow.ts, loaded when first asked for) on a study's settings. */
+export function animateStudy(kind: StudyKind, values: Vals, env: StudyEnv): void {
+  import("./animateWindow.ts").then((m) => m.openAnimate(kind, values, env)).catch((err) => toast(`Animate: ${errorMessage(err)}`));
+}
+
+/** Studies > Animate Study…: the Animate window on a study in the drawing. */
+export function animateSelected(id: string): void {
+  const s = store.session;
+  const found = s ? studyOf(s, id) : null;
+  if (s && found) animateStudy(found.kind, found.values, envOf(s, id, drawingNorth()));
 }
 
 studyWindow.open = openEditor;

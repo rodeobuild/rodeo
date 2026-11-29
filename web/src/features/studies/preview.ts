@@ -3,7 +3,7 @@
 // Solids are drawn as their plan outlines (their top faces, in their colour).
 
 import type { Pt } from "../../core/index.ts";
-import { bounds, type Item, type Pen } from "./draw.ts";
+import { bounds, type Box, type Item, type Pen } from "./draw.ts";
 
 /** A smooth curve through `points` (a Catmull-Rom spline as beziers), closed or open. */
 function smoothPath(g: CanvasRenderingContext2D, points: readonly Pt[], closed: boolean): void {
@@ -32,9 +32,10 @@ function stroke(g: CanvasRenderingContext2D, p: Pen, minWidth: number): void {
 
 /**
  * Paints `items` on `canvas`, fitted inside it with `pad` CSS pixels to spare, over `background`
- * when one is given. Lines never go thinner than a device pixel, so a small thumbnail still reads.
+ * when one is given: fitted to what they draw, or to `box` when one is given. Lines never go thinner
+ * than a device pixel, so a small thumbnail still reads.
  */
-export function paintItems(canvas: HTMLCanvasElement, items: readonly Item[], opts: { readonly pad?: number; readonly background?: string | null } = {}): void {
+export function paintItems(canvas: HTMLCanvasElement, items: readonly Item[], opts: { readonly pad?: number; readonly background?: string | null; readonly box?: Box | null } = {}): void {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const cssW = canvas.clientWidth || canvas.width / dpr;
   const cssH = canvas.clientHeight || canvas.height / dpr;
@@ -50,7 +51,8 @@ export function paintItems(canvas: HTMLCanvasElement, items: readonly Item[], op
     g.fillStyle = opts.background;
     g.fillRect(0, 0, canvas.width, canvas.height);
   }
-  const b = bounds(items);
+  // an animation's frames are all fitted to one box, so the picture holds still as its parts move
+  const b = opts.box ?? bounds(items);
   if (!b) return;
   const pad = (opts.pad ?? 10) * dpr;
   const w = Math.max(1e-6, b.x1 - b.x0);

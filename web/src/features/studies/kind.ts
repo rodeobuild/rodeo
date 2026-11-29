@@ -82,7 +82,32 @@ export interface StudyKind {
   readonly size: number;
   /** true when it reads the 3D model, so that it is drawn again when asked (Studies > Update) */
   readonly readsModel?: boolean;
+  /** ways to animate it beyond changing one setting (animate.ts): a Shadow Plan's one shadow moving through the day */
+  readonly sweeps?: (v: Values) => readonly Sweep[];
   build(v: Values, ctx: BuildContext): Item[];
+}
+
+/**
+ * A way to animate a study: something that runs from one value to another, a frame for each step,
+ * and the settings each step gives. A time runs in hours, a date in days, a number as it is.
+ */
+export interface Sweep {
+  /** what tells it from the kind's other sweeps */
+  readonly key: string;
+  /** what the Animate window calls it */
+  readonly label: string;
+  readonly type: "time" | "date" | "number";
+  /** where it starts and ends until the user says otherwise: "06:00", "2026-06-21" or a number */
+  readonly from: RecordValue;
+  readonly to: RecordValue;
+  /** how many frames it starts with */
+  readonly frames: number;
+  /** go there and back again, so that a loop has no jump (pulling a block apart) */
+  readonly bounce?: boolean;
+  /** the settings of the frame at `at`: a time as "13:30", a date as "2026-06-21", or a number */
+  apply(at: RecordValue): Record<string, RecordValue>;
+  /** what a frame is labelled with, when that isn't its step as it stands (a lunar month's day and time) */
+  caption?(at: RecordValue): string;
 }
 
 /** The settings every study has, after its own. */
@@ -132,6 +157,42 @@ export function parseTime(text: string): number | null {
 /** "2026-06-21" for a date. */
 export function isoDate(d: DateParts): string {
   return `${String(d.year).padStart(4, "0")}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+}
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * A sweep through a lunar month from a study's date and clock time, stepping by hours, for kinds
+ * that have both (the moon round its orbit, the sea's bulge following it): `extra` is set on every frame.
+ */
+export function lunarMonthSweep(v: Values, dateField: string, timeField: string, extra: Readonly<Record<string, RecordValue>> = {}): Sweep {
+  const start = v.date(dateField);
+  const startHours = v.time(timeField);
+  const day0 = Date.UTC(start.year, start.month - 1, start.day);
+  return {
+    key: "lunar-month",
+    label: "Through a lunar month",
+    type: "number",
+    from: 0,
+    to: 29.5,
+    frames: 60,
+    apply(at) {
+      const [date, time] = when(Number(at));
+      return { ...extra, [dateField]: date, [timeField]: time };
+    },
+    caption(at) {
+      const [date, time] = when(Number(at));
+      const d = parseDate(date);
+      return d ? `${d.day} ${MONTH_NAMES[d.month - 1]} ${d.year}, ${time}` : `${date} ${time}`;
+    },
+  };
+  /** the date and clock time `days` after the study's own */
+  function when(days: number): [string, string] {
+    const hours = startHours + days * 24;
+    const d = new Date(day0 + Math.floor(hours / 24) * 86_400_000);
+    const h = Math.round((((hours % 24) + 24) % 24) * 60);
+    return [isoDate({ year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() }), `${String(Math.floor(h / 60) % 24).padStart(2, "0")}:${String(h % 60).padStart(2, "0")}`];
+  }
 }
 
 /** A study's settings by name, read as what each is; a value missing or of the wrong sort reads as the field's starting value. */
