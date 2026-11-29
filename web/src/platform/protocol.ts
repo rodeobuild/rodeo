@@ -1026,6 +1026,25 @@ export interface AdminSystem {
   readonly publicUrl: string;
   /** whether Cloudflare's visitor location headers reached the server in the last day (cities on the globe) */
   readonly locationHeaders: boolean;
+  readonly mail: MailHealth;
+}
+
+/** Whether mail from the server is getting out: how its sends have ended lately. */
+export interface MailHealth {
+  /** how mail leaves: Cloudflare's API, SMTP, or only the server's log (nothing is sent) */
+  readonly via: "api" | "smtp" | "log";
+  readonly lastSentAt: string | null;
+  readonly lastFailedAt: string | null;
+  /** why the last failure, in a line, addresses masked */
+  readonly lastError: string | null;
+  /** sends that failed since the last one that went; 0 when mail is working */
+  readonly failedInARow: number;
+}
+
+/** POST /admin/system/mail-test: where the test went, and the health after it. */
+export interface MailTest {
+  readonly to: string;
+  readonly mail: MailHealth;
 }
 
 /** Ask an editor to save once this many changes are unsaved, or after this long. */

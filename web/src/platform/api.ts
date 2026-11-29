@@ -45,6 +45,7 @@ import type {
   MailFolder,
   MailSend,
   MailSent,
+  MailTest,
   MailSettings,
   MailThread,
   MailThreadFull,
@@ -595,6 +596,7 @@ export const adminApi = {
   revenue: (days: number): Promise<AdminRevenue> => json<AdminRevenue>("GET", `/admin/revenue?days=${days}`),
   usage: (days: number): Promise<AdminUsage> => json<AdminUsage>("GET", `/admin/usage?days=${days}`),
   system: (): Promise<AdminSystem> => json<AdminSystem>("GET", "/admin/system"),
+  mailTest: (): Promise<MailTest> => json<MailTest>("POST", "/admin/system/mail-test"),
   /** the steps admins took, newest first, 50 at a time */
   log: (offset: number): Promise<{ entries: AdminLogEntry[]; total: number }> => json("GET", `/admin/log?offset=${offset}`),
 };

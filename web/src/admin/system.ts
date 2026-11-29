@@ -1,7 +1,7 @@
 // The admin page's System tab: how the server is doing (its version, how long it has been up, the
 // memory it uses), the size of the database and the data disk, the rows in the main tables, what
-// is set up on the server and whether it is on, who the admins are, and whether visitors' cities
-// arrive from Cloudflare. Below them, the admin log: every step an admin took, newest first, 50 at
+// is set up on the server and whether it is on, who the admins are, whether visitors' cities
+// arrive from Cloudflare, and whether mail is getting out (with a test email to send yourself). Below them, the admin log: every step an admin took, newest first, 50 at
 // a time. The health is fetched again while shown; the log is read when the tab opens.
 
 import { h } from "../app/dom.ts";
@@ -43,6 +43,7 @@ const ACTIONS: Record<string, string> = {
   "feedback.status": "marked",
   "feedback.delete": "deleted feedback",
   "errors.clear": "cleared the error",
+  "mail.test": "sent a test email to",
 };
 
 /** "3 d 4 h", "4 h 12 min", "12 min": how long the server has been up. */
@@ -124,6 +125,66 @@ function locationsCard(s: AdminSystem): HTMLElement {
   );
 }
 
+/** The Send test button's state, kept across the tab's refreshes (each one draws the cards again). */
+interface MailTestState {
+  busy: boolean;
+  /** what the last test said, and whether it failed */
+  result: { readonly text: string; readonly failed: boolean } | null;
+  /** draws the state into the card now on the page */
+  paint: () => void;
+}
+
+/** A dot, red: something that should work is failing. */
+function badDot(): HTMLElement {
+  return h("span", { cls: "adm-sys-dot bad", attrs: { "aria-hidden": "true" } });
+}
+
+function mailCard(s: AdminSystem, test: MailTestState, reload: () => void): HTMLElement {
+  const m = s.mail;
+  if (m.via === "log") {
+    return card("Mail", h("p", { cls: "adm-sys-status" }, dot(false), h("span", { text: "Off" })), h("p", { cls: "adm-card-note", text: "Emails go to the server's log. Set CLOUDFLARE_EMAIL_TOKEN or SMTP_URL to send them." }));
+  }
+  const failing = m.failedInARow > 0;
+  const state = failing ? "Failing" : m.lastSentAt ? "Working" : "Not used yet";
+  const items = [fact("Last sent", m.lastSentAt ? ago(m.lastSentAt) : "Never", m.lastSentAt ? dateTime(m.lastSentAt) : undefined)];
+  if (m.lastFailedAt) items.push(fact("Last failed", ago(m.lastFailedAt), dateTime(m.lastFailedAt)));
+  if (failing) items.push(fact("Failed in a row", count(m.failedInARow)));
+
+  const button = h("button", { cls: "adm-btn", text: "Send test", attrs: { type: "button" } });
+  const result = h("p", { cls: "adm-card-note", hidden: true, attrs: { role: "status" } });
+  test.paint = (): void => {
+    button.disabled = test.busy;
+    result.hidden = test.result === null;
+    result.textContent = test.result?.text ?? "";
+    result.classList.toggle("adm-sys-bad", test.result?.failed === true);
+  };
+  test.paint();
+  button.addEventListener("click", () => {
+    test.busy = true;
+    test.result = null;
+    test.paint();
+    adminApi
+      .mailTest()
+      .then((sent) => (test.result = { text: `Sent to ${sent.to}`, failed: false }))
+      .catch((err: unknown) => (test.result = { text: errorMessage(err), failed: true }))
+      .finally(() => {
+        test.busy = false;
+        test.paint();
+        reload();
+      });
+  });
+
+  return card(
+    "Mail",
+    h("p", { cls: "adm-sys-status" }, failing ? badDot() : dot(m.lastSentAt !== null), h("span", { text: state })),
+    facts(...items),
+    // a test that has just failed says why below the button: not twice
+    failing && m.lastError && !test.result?.failed ? h("p", { cls: "adm-card-note adm-sys-bad", text: m.lastError }) : null,
+    h("div", { cls: "adm-sys-actions" }, button),
+    result,
+  );
+}
+
 function featureRow(f: AdminSystem["features"][number]): HTMLElement {
   return h(
     "li",
@@ -161,8 +222,8 @@ function tablesCard(s: AdminSystem): HTMLElement {
   );
 }
 
-function health(s: AdminSystem): HTMLElement {
-  return h("div", { cls: "adm-sys-cards" }, serverCard(s), storageCard(s), locationsCard(s), setupCard(s), adminsCard(s), tablesCard(s));
+function health(s: AdminSystem, test: MailTestState, reload: () => void): HTMLElement {
+  return h("div", { cls: "adm-sys-cards" }, serverCard(s), storageCard(s), mailCard(s, test, reload), locationsCard(s), setupCard(s), adminsCard(s), tablesCard(s));
 }
 
 function logItem(e: AdminLogEntry): HTMLElement {
@@ -217,10 +278,16 @@ function logSection(signal: AbortSignal): HTMLElement {
 }
 
 export function systemView(ctx: AdminContext): HTMLElement {
+  const test: MailTestState = { busy: false, result: null, paint: () => {} };
+  let reload = (): void => {};
   return h(
     "div",
     { cls: "adm-sys" },
-    loaded(ctx.signal, adminApi.system, health, { refresh: REFRESH_MS, onLoad: () => ctx.updated(updatedNow()) }),
+    loaded(ctx.signal, adminApi.system, (s) => health(s, test, () => reload()), {
+      refresh: REFRESH_MS,
+      onLoad: () => ctx.updated(updatedNow()),
+      again: (fetchNow) => (reload = fetchNow),
+    }),
     logSection(ctx.signal),
   );
 }

@@ -155,7 +155,7 @@ function logReport(r: NewErrorReport, fingerprint: string, userName: string | nu
 
 /** Emails an error the admins haven't heard of today; at most a few emails an hour in all. */
 function notifyAdmins(r: NewErrorReport, fingerprint: string, count: number, userName: string | null): void {
-  if (!config.smtpUrl || config.admins.size === 0) return;
+  if ((!config.mailApi && !config.smtpUrl) || config.admins.size === 0) return;
   if (!allowed("report-mail", 6, HOUR)) return;
   run("UPDATE error_groups SET notified_at = ? WHERE fingerprint = ?", nowIso(), fingerprint);
   const message = r.message.length > 70 ? `${r.message.slice(0, 67)}…` : r.message;

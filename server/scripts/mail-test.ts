@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import { createServer, type Server, type Socket } from "node:net";
 import { config } from "../src/config.ts";
-import { sendMail, sendMessage, setMailApiBaseForTests, setMailTimingForTests } from "../src/mail.ts";
+import { type MailResult, onMailResult, sendMail, sendMessage, setMailApiBaseForTests, setMailTimingForTests } from "../src/mail.ts";
 
 type Plan = "hang" | "accept" | "refuse-recipient";
 
@@ -98,6 +98,10 @@ const RECIPIENT = "reader.example@example.com";
 async function send(): Promise<void> {
   await sendMail(RECIPIENT, MESSAGE_SUBJECT, "Body text for the test.");
 }
+
+// How each send ended, as mail.ts tells its watcher (checked at the end, case (h)).
+const results: MailResult[] = [];
+onMailResult((r) => results.push(r));
 
 // Short timeouts for the test: a silent server gives up in 300 ms per attempt, retries pause 10 ms.
 setMailTimingForTests({ connectionTimeout: 300, greetingTimeout: 300, socketTimeout: 1000 }, [10, 10]);
@@ -241,6 +245,22 @@ const mutable = config as { mailApi: { accountId: string; token: string } | null
   assert.ok(down.result instanceof Error && /unreachable/.test(down.result.message));
   assert.equal(down.lines.length, 3, "three attempts");
   console.log("ok (g) a bounce fails at once; an unreachable API is tried three times");
+}
+
+// (h) The watcher heard how every send ended, except the two the address itself caused: (c) the
+// refused recipient and (g) the bounce. Failures say why, with the address masked.
+{
+  assert.deepEqual(
+    results.map((r) => r.ok),
+    [false, true, false, true, false, false],
+    "(a) fails, (b) goes, (d) fails, (e) goes, (f) fails, (g) unreachable fails",
+  );
+  const errors = results.filter((r): r is Extract<MailResult, { ok: false }> => !r.ok).map((r) => r.error);
+  assert.match(errors[0]!, /^ETIMEDOUT at CONN$/);
+  assert.match(errors[2]!, /answered 400: 10001/);
+  assert.match(errors[3]!, /unreachable/);
+  assert.ok(!errors.some((e) => e.includes(RECIPIENT)), "no whole address in what the watcher is told");
+  console.log("ok (h) the watcher hears each send's end, but not a refused or bounced address");
 }
 
 console.log("mail tests passed");

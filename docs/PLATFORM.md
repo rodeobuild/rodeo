@@ -386,7 +386,8 @@ before this was kept has none.
 | `GET /admin/engagement?days=N` | admins; `AdminEngagement`: daily, weekly and monthly accounts, hours, visit lengths, the funnel, cohorts |
 | `GET /admin/revenue?days=N` | admins; `AdminRevenue`: Rodeo Plus, credit by day and by model, renders, top spenders |
 | `GET /admin/usage?days=N` | admins; `AdminUsage`: cloud drawings, the gallery, comments, merge requests, agents |
-| `GET /admin/system` | admins; `AdminSystem`: version, memory, storage, what is set up, admins |
+| `GET /admin/system` | admins; `AdminSystem`: version, memory, storage, what is set up, admins, and `mail` (`MailHealth`: when an email last went, when one last failed and why, how many failed in a row) |
+| `POST /admin/system/mail-test` | admins; sends the admin a test email; `{ to, mail }`, or 422 with why it couldn't be sent |
 | `GET /admin/log?offset=N` | admins; `{ entries, total }`: the steps admins took, newest first, 50 a page |
 
 ## Live collaboration

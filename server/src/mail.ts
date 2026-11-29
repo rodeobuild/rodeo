@@ -4,6 +4,9 @@
 // Each send is tried up to three times in all: over the API when the request doesn't reach Cloudflare
 // or it answers 429 or 5xx; over SMTP on a connection-level failure (the server's answers to MAIL,
 // RCPT and DATA are not retried).
+// How each send ended is told to whoever watches (onMailResult: mailHealth.ts keeps it for the
+// admin page and files a report), except a send the mail server refused for its address or that
+// bounced: that says nothing of whether mail is getting out.
 
 import nodemailer from "nodemailer";
 import { config } from "./config.ts";
@@ -64,6 +67,37 @@ function isRetryable(err: unknown): boolean {
   return (typeof e.code === "string" && RETRY_CODES.has(e.code)) || e.command === "CONN";
 }
 
+/** How a send ended: it went, or it failed on our side, with why (no whole address in it). */
+export type MailResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+let watcher: ((result: MailResult) => void) | null = null;
+
+/** Sets who is told how each send ended (one watcher; null for none). */
+export function onMailResult(fn: ((result: MailResult) => void) | null): void {
+  watcher = fn;
+}
+
+function tell(result: MailResult): void {
+  try {
+    watcher?.(result);
+  } catch (err) {
+    console.error("[mail] could not note how a send ended:", err);
+  }
+}
+
+/** Whether the mail server refused the address itself (RCPT TO) or it bounced: the address is wrong, mail is fine. */
+export function mailRefused(err: unknown): boolean {
+  if (err instanceof ApiError) return err.refused;
+  const e = err as { code?: unknown; command?: unknown };
+  return e.code === "EENVELOPE" && e.command === "RCPT TO";
+}
+
+/** Why a send failed, in a line for the admin page and the reports, with any address in it masked. */
+export function mailError(err: unknown): string {
+  const text = err instanceof ApiError ? err.message : describe(err);
+  return text.replace(/[^\s<>"']+@[^\s<>"']+/g, (address) => masked(address)).slice(0, 300);
+}
+
 function describe(err: unknown): string {
   const e = err as { code?: unknown; command?: unknown; responseCode?: unknown };
   const code = typeof e.code === "string" ? e.code : "error";
@@ -95,12 +129,22 @@ export async function sendMail(to: string, subject: string, text: string, replyT
 
 /** Sends an email; gives its Message-ID when the way it went says (null when only logged). */
 export async function sendMessage(m: MailMessage): Promise<string | null> {
-  if (config.mailApi) return sendByApi(config.mailApi, m);
-  if (!config.smtpUrl) {
+  if (!config.mailApi && !config.smtpUrl) {
     console.log(`[mail] to ${m.to}: ${m.subject}\n${m.text}\n`);
     return null;
   }
-  const url = urlWithTimeouts(config.smtpUrl);
+  try {
+    const id = config.mailApi ? await sendByApi(config.mailApi, m) : await sendBySmtp(config.smtpUrl ?? "", m);
+    tell({ ok: true });
+    return id;
+  } catch (err) {
+    if (!mailRefused(err)) tell({ ok: false, error: mailError(err) });
+    throw err;
+  }
+}
+
+async function sendBySmtp(smtpUrl: string, m: MailMessage): Promise<string | null> {
+  const url = urlWithTimeouts(smtpUrl);
   const message = {
     from: m.from ?? config.mailFrom,
     to: recipients(m.to),
@@ -134,9 +178,12 @@ export async function sendMessage(m: MailMessage): Promise<string | null> {
 /** A failure Cloudflare's API gave, or the request not reaching it (status 0). */
 class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, detail: string) {
+  /** the address bounced or is suppressed: nothing wrong on our side */
+  readonly refused: boolean;
+  constructor(status: number, detail: string, refused = false) {
     super(`Cloudflare Email Sending ${status === 0 ? "unreachable" : `answered ${status}`}: ${detail}`);
     this.status = status;
+    this.refused = refused;
   }
 }
 
@@ -170,7 +217,7 @@ async function sendByApi(api: { accountId: string; token: string }, m: MailMessa
       const answer = (await res.json().catch(() => ({}))) as ApiAnswer;
       if (res.ok && answer.success !== false) {
         const bounced = [...(answer.result?.permanent_bounces ?? []), ...(answer.result?.suppressed_recipients ?? [])];
-        if (bounced.length) throw new ApiError(res.status, "the address bounced or is suppressed");
+        if (bounced.length) throw new ApiError(res.status, "the address bounced or is suppressed", true);
         return answer.result?.message_id ?? null;
       }
       const detail = (answer.errors ?? []).map((e) => `${e.code ?? "?"} ${e.message ?? ""}`.trim()).join("; ") || res.statusText;

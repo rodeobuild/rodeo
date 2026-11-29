@@ -36,6 +36,7 @@ import { registerOAuth } from "./oauth/index.ts";
 import { registerMailbox } from "./mailbox.ts";
 import { registerMerges } from "./merges.ts";
 import { registerRender } from "./render.ts";
+import { watchMail } from "./mailHealth.ts";
 import { registerReports } from "./reports.ts";
 import { registerSeo, startIndexNow } from "./seo.ts";
 import { registerSettings } from "./settings.ts";
@@ -47,6 +48,7 @@ import { registerVoice } from "./voice.ts";
 import { registerImage } from "./image.ts";
 
 openDatabase();
+watchMail();
 // Temp files are left behind only by a crash mid-upload.
 for (const name of readdirSync(config.tmpDir)) rmSync(join(config.tmpDir, name), { recursive: true, force: true });
 

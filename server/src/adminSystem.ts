@@ -1,14 +1,19 @@
 // The admin page's System tab: the server's health (version, Node, uptime, memory), the size of the
 // database and of the data disk, the rows in the main tables, what is set up and whether it is on
-// (never a secret's value), the admins, and whether Cloudflare's visitor locations are arriving.
-// GET /api/admin/system, for admins only.
+// (never a secret's value), the admins, whether Cloudflare's visitor locations are arriving, and
+// whether mail is getting out (mailHealth.ts). GET /api/admin/system, for admins only; POST
+// /api/admin/system/mail-test sends the admin a test email.
 
 import { statSync, statfsSync } from "node:fs";
 import type { Hono } from "hono";
-import type { AdminSystem, Tally } from "../../web/src/platform/protocol.ts";
+import type { AdminSystem, MailTest, Tally } from "../../web/src/platform/protocol.ts";
 import { dayBefore, requireAdmin } from "./admin.ts";
+import { logAdmin } from "./adminLog.ts";
 import { config } from "./config.ts";
 import { get } from "./db.ts";
+import { mailError, sendMail } from "./mail.ts";
+import { mailHealth } from "./mailHealth.ts";
+import { fail } from "./util.ts";
 
 /** the tables whose rows the System tab counts */
 const TABLES = ["users", "sessions", "files", "versions", "visits", "feedback", "error_groups", "gallery_entries", "comments", "ai_ledger", "render_jobs", "admin_log"];
@@ -114,7 +119,23 @@ export function registerAdminSystem(app: Hono): void {
       admins: [...config.admins],
       publicUrl: config.publicUrl,
       locationHeaders: locationHeaders(),
+      mail: mailHealth(),
     };
+    return c.json(out);
+  });
+
+  // A test email to the admin who asked: the one sure way to know mail leaves the server.
+  app.post("/api/admin/system/mail-test", async (c) => {
+    const admin = requireAdmin(c);
+    if (!config.mailApi && !config.smtpUrl) fail(400, "Mail isn't set up on this server: it needs CLOUDFLARE_EMAIL_TOKEN or SMTP_URL.", "email_unavailable");
+    try {
+      await sendMail(admin.email, "Rodeo mail test", `A test from the System tab of ${config.publicUrl}/admin. Mail from this server is getting out.\n`);
+    } catch (err) {
+      // 422, not 502: Cloudflare in front of the server swaps a 502's body for its own page
+      fail(422, `The test email couldn't be sent: ${mailError(err)}`, "email_unavailable");
+    }
+    logAdmin(admin, "mail.test", admin.email, null);
+    const out: MailTest = { to: admin.email, mail: mailHealth() };
     return c.json(out);
   });
 }

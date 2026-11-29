@@ -72,13 +72,14 @@ export function emptyView(text: string): HTMLElement {
 /**
  * A tab's body that fetches its data, shows Loading… meanwhile and the error if it fails, then
  * `render`s it. With `refresh` (ms), it fetches again that often while shown, keeping what is shown
- * (and the page's scroll) until the new data is in. Stops when `signal` is aborted.
+ * (and the page's scroll) until the new data is in. `again` is handed the function that fetches
+ * now, for a view that has just changed what the server would answer. Stops when `signal` is aborted.
  */
 export function loaded<T>(
   signal: AbortSignal,
   fetch: () => Promise<T>,
   render: (data: T) => Node,
-  opts: { readonly refresh?: number; readonly onLoad?: () => void } = {},
+  opts: { readonly refresh?: number; readonly onLoad?: () => void; readonly again?: (fetchNow: () => void) => void } = {},
 ): HTMLElement {
   const box = h("div", { cls: "adm-loaded" }, loadingView());
   let first = true;
@@ -97,6 +98,7 @@ export function loaded<T>(
     }
   };
   void load();
+  opts.again?.(() => void load());
   if (opts.refresh) {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
