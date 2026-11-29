@@ -7,7 +7,8 @@
 // of another shape: curved, tapered, sloped) takes its body from rvt-rs's glTF, which draws each
 // element's as rvt-rs's IFC export does. Rooms become rooms (outline, number, name, height and
 // properties; app/buildingWrite.ts makes them Space objects). What rvt-rs
-// couldn't decode is drawn as the element's box, see-through, and the notes say how many. An RPC
+// couldn't decode is drawn as the element's box, see-through, and the notes say how many; a door or
+// window in a wall is drawn as a plain panel in the wall instead, so its box never sticks out. An RPC
 // tree, person or car (Revit's photo entourage, which keeps no geometry for it) is drawn as a plain
 // trunk and crown, figure or car body filling its box instead, so a site's trees don't hide the
 // building in 3D.
@@ -158,7 +159,7 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
   const objects: BuildingObject[] = [];
   const rooms: Room[] = [];
   let boxes = 0;
-  const standIns = { tree: 0, person: 0, vehicle: 0 };
+  const standIns = { tree: 0, person: 0, vehicle: 0, panel: 0 };
   const flights = ents.some((e) => e.ifc_type === "IFCSTAIRFLIGHT");
 
   ents.forEach((e, i) => {
@@ -291,22 +292,26 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
     const wall = walls[w];
     const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
     const u = { x: (wall.end.x - wall.start.x) / len, y: (wall.end.y - wall.start.y) / len };
-    let a0 = Infinity;
-    let a1 = -Infinity;
-    let z0 = Infinity;
-    let z1 = -Infinity;
+    // the corners within the wall's thickness; a box thicker than its wall has none, and its whole extent counts
+    const corners: { along: number; z: number; inWall: boolean }[] = [];
     for (const b of o.bodies)
       for (const f of b.faces)
         for (let i = 0; i < f.length; i += 3) {
           const dx = f[i] - wall.start.x;
           const dy = f[i + 1] - wall.start.y;
-          if (Math.abs(dy * u.x - dx * u.y) > wall.thickness / 2 + 1) continue;
-          const along = dx * u.x + dy * u.y;
-          a0 = Math.min(a0, along);
-          a1 = Math.max(a1, along);
-          z0 = Math.min(z0, f[i + 2]);
-          z1 = Math.max(z1, f[i + 2]);
+          corners.push({ along: dx * u.x + dy * u.y, z: f[i + 2], inWall: Math.abs(dy * u.x - dx * u.y) <= wall.thickness / 2 + 1 });
         }
+    const within = corners.some((c) => c.inWall) ? corners.filter((c) => c.inWall) : corners;
+    let a0 = Infinity;
+    let a1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const c of within) {
+      a0 = Math.min(a0, c.along);
+      a1 = Math.max(a1, c.along);
+      z0 = Math.min(z0, c.z);
+      z1 = Math.max(z1, c.z);
+    }
     // else as rvt-rs sizes it, about its middle
     if (!(a1 > a0 && z1 > z0)) {
       const along = (o.at.x - wall.start.x) * u.x + (o.at.y - wall.start.y) * u.y;
@@ -318,9 +323,13 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
     o.sill = z0;
     o.height = z1 - z0;
   });
-  // a door or window drawn as its box: the box is cut to its wall's faces, so it stands in the wall
+  // a door or window drawn as its box is drawn as a plain panel in its wall instead, so the box never
+  // sticks out of the wall (a box is often deeper than its wall, as a door's frame or its plan box is)
   openings.forEach((o) => {
-    if (o.wall !== undefined && o.bodies.some((b) => b.box)) o.bodies = withinWall(o.bodies, walls[o.wall]);
+    if (o.wall === undefined || !o.bodies.some((b) => b.box) || !(o.height > 0)) return;
+    o.bodies = panelIn(o, walls[o.wall]);
+    standIns.panel++;
+    boxes--;
   });
 
   // a wall's edited elevation profile: the holes it cuts, outlines in the wall's plane along its
@@ -341,10 +350,11 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
   }
 
   if (boxes) notes.push(`${boxes.toLocaleString()} element${boxes === 1 ? " is" : "s are"} drawn as ${boxes === 1 ? "its" : "their"} bounding box${boxes === 1 ? "" : "es"}, see-through: Revit's geometry for ${boxes === 1 ? "it" : "them"} isn't decoded yet`);
-  const { tree: trees, person: people, vehicle: vehicles } = standIns;
+  const { tree: trees, person: people, vehicle: vehicles, panel: panels } = standIns;
   if (trees) notes.push(`${trees.toLocaleString()} RPC tree${trees === 1 ? " is" : "s are"} drawn as a plain trunk and crown, their size: Revit keeps no model of ${trees === 1 ? "it" : "them"}`);
   if (people) notes.push(`${people.toLocaleString()} RPC ${people === 1 ? "person is" : "people are"} drawn as a plain figure, ${people === 1 ? "its" : "their"} size: Revit keeps no model of ${people === 1 ? "it" : "them"}`);
   if (vehicles) notes.push(`${vehicles.toLocaleString()} RPC vehicle${vehicles === 1 ? " is" : "s are"} drawn as a plain car body, ${vehicles === 1 ? "its" : "their"} size: Revit keeps no model of ${vehicles === 1 ? "it" : "them"}`);
+  if (panels) notes.push(`${panels.toLocaleString()} ${panels === 1 ? "door or window is" : "doors and windows are"} drawn as a plain panel in ${panels === 1 ? "its" : "their"} wall: Revit's geometry for ${panels === 1 ? "it" : "them"} isn't decoded yet`);
   for (const w of read.diagnostics.warnings ?? []) if (/not read whole|resource limit/i.test(w)) notes.push(w);
 
   return {
@@ -364,48 +374,26 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
   };
 }
 
+/** How thick a door's or window's panel is, mm: thin, and no thicker than its wall. */
+const PANEL_THICKNESS = 10;
+/** A door's or window's panel: a pale glass blue. */
+const PANEL_COLOUR = { r: 0.62, g: 0.76, b: 0.86 };
+
 /**
- * A box drawn round a door or window in a wall, cut across the wall to the wall's two faces (its
- * extent along the wall and its height kept). Only a wall within a degree of the x or y axis is
- * cut; a box that would lie wholly outside the wall, or be under 10 mm thick, is kept as it is.
+ * A plain panel in a door's or window's wall, for the box it fell back to: as wide and as tall as its
+ * opening (its sill up to its head), centred across the wall's middle, so it stays inside the wall.
+ * `o.at` lies on the wall's line, and `o.width` and `o.sill` / `o.height` are set by the wall pass.
  */
-function withinWall(bodies: readonly Body[], wall: Wall): Body[] {
-  const dx = wall.end.x - wall.start.x;
-  const dy = wall.end.y - wall.start.y;
-  const len = Math.hypot(dx, dy);
-  const slack = len * Math.sin(Math.PI / 180);
-  if (!(len > 0)) return [...bodies];
-  // the axis the wall is thin across: y for a wall along x, x for one along y
-  const across = Math.abs(dy) <= slack ? 1 : Math.abs(dx) <= slack ? 0 : null;
-  if (across === null) return [...bodies];
-  const along = 1 - across;
-  // the wall's centre line at a position along the box
-  const centreAt = (p: number) => (across === 1 ? wall.start.y + ((p - wall.start.x) * dy) / dx : wall.start.x + ((p - wall.start.y) * dx) / dy);
-  let s0 = Infinity;
-  let s1 = -Infinity;
-  let a0 = Infinity;
-  let a1 = -Infinity;
-  for (const b of bodies)
-    for (const f of b.faces)
-      for (let i = 0; i < f.length; i += 3) {
-        s0 = Math.min(s0, f[i + along]);
-        s1 = Math.max(s1, f[i + along]);
-        a0 = Math.min(a0, f[i + across]);
-        a1 = Math.max(a1, f[i + across]);
-      }
-  if (!(s1 >= s0)) return [...bodies];
-  const c = centreAt((s0 + s1) / 2);
-  const lo = c - wall.thickness / 2;
-  const hi = c + wall.thickness / 2;
-  if (Math.min(a1, hi) - Math.max(a0, lo) < 10) return [...bodies];
-  return bodies.map((b) => ({
-    ...b,
-    faces: b.faces.map((f) => {
-      const out = f.slice();
-      for (let i = across; i < f.length; i += 3) out[i] = Math.min(Math.max(f[i], lo), hi);
-      return out;
-    }),
-  }));
+function panelIn(o: Opening, wall: Wall): Body[] {
+  const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+  const u = { x: (wall.end.x - wall.start.x) / len, y: (wall.end.y - wall.start.y) / len };
+  const n = { x: -u.y, y: u.x };
+  const half = o.width / 2;
+  const across = Math.min(PANEL_THICKNESS, wall.thickness) / 2;
+  // the corners run along the wall and then across it, so the ring is anticlockwise as prism() takes it
+  const at = (a: number, b: number): [number, number] => [o.at.x + u.x * a + n.x * b, o.at.y + u.y * a + n.y * b];
+  const ring = [at(-half, -across), at(half, -across), at(half, across), at(-half, across)];
+  return [{ faces: prism(ring, o.sill, o.sill + o.height), color: PANEL_COLOUR }];
 }
 
 /** A Revit element's name, "Family:Type:id", in its parts ("" where it has none). */

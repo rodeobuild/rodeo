@@ -27,6 +27,8 @@ const trail: string[] = [];
 const sentCount = new Map<string, number>();
 let sentTotal = 0;
 let installed = false;
+/** Old crawlers and browsers without Array.prototype.at get no reports: the editor needs a newer browser than that. */
+const modern = typeof Array.prototype.at === "function";
 
 /** "Saved as “Kitchen.vwx”" → "Saved as “…”": names are the drawing's, not the error's. */
 function scrub(text: string): string {
@@ -68,7 +70,7 @@ export function reportSlow(area: string, message: string, details: ReportDetails
 
 /** Starts listening for errors nothing caught, and for what goes in the trail. */
 function install(): void {
-  if (installed) return;
+  if (installed || !modern) return;
   installed = true;
 
   window.addEventListener(
@@ -82,10 +84,14 @@ function install(): void {
         return;
       }
       if (!(event instanceof ErrorEvent)) return;
-      if (ignored(event.message, event.error)) return;
       const err = event.error instanceof Error ? event.error : null;
-      const where = event.filename ? `${pathOf(event.filename)}:${event.lineno}:${event.colno}` : undefined;
-      send("crash", "window", err?.message || event.message || "Unknown error", err?.stack ?? where, {});
+      // with no error object, the file and place the error came from stand in for its stack
+      const where = event.filename ? `${event.filename}:${event.lineno}:${event.colno}` : undefined;
+      const stack = err?.stack ?? (where ? `    at ${where}` : undefined);
+      if (ignored(event.message, err, stack)) return;
+      // the file's path only, not its full address, is sent
+      const shown = err?.stack ?? (event.filename ? `${pathOf(event.filename)}:${event.lineno}:${event.colno}` : undefined);
+      send("crash", "window", err?.message || event.message || "Unknown error", shown, {});
     },
     true,
   );
@@ -93,7 +99,7 @@ function install(): void {
     const reason: unknown = event.reason;
     const err = reason instanceof Error ? reason : null;
     const message = describeRejection(reason);
-    if (ignored(message, reason)) return;
+    if (ignored(message, reason, err?.stack)) return;
     // a WebGPU device lost while a read was in hand: the engine logs the loss and draws with WebGL instead
     if (isLostDeviceRejection(message)) return;
     send("crash", "promise", message, err?.stack, {});
@@ -129,12 +135,35 @@ function install(): void {
   }
 }
 
-/** Errors that say nothing or come from outside the editor (extensions, a resize loop warning). */
-function ignored(message: string, err: unknown): boolean {
+/** Errors that say nothing or come from outside the editor (extensions, a resize loop warning, other scripts). */
+function ignored(message: string, err: unknown, stack: string | undefined): boolean {
   if (/ResizeObserver loop/i.test(message)) return true;
   if (message === "Script error." && !(err instanceof Error)) return true;
-  const stack = err instanceof Error ? (err.stack ?? "") : "";
-  return /(?:chrome|moz|safari(?:-web)?)-extension:\/\//.test(stack);
+  return isNoiseStack(stack, location.origin);
+}
+
+/** The frame locations in a stack: "url:line:col" in Chrome ("    at f (url:1:2)") and Safari or Firefox ("f@url:1:2"). */
+const FRAME_URL = /(https?:\/\/[^\s()]+?):\d+:\d+/g;
+const LOCATION = /:\d+:\d+/;
+
+/**
+ * Whether an error with this stack came from something other than Rodeo: a browser extension, or a script
+ * a browser or app put in the page. It has a frame location, and none of its frames is a .js, .mjs or .ts
+ * file of `origin` (the page's own). An error with no stack, or no frame location, is not noise.
+ */
+export function isNoiseStack(stack: string | undefined, origin: string): boolean {
+  if (!stack) return false;
+  if (/(?:chrome|moz|safari(?:-web)?)-extension:\/\//.test(stack)) return true;
+  if (!LOCATION.test(stack)) return false;
+  for (const m of stack.matchAll(FRAME_URL)) {
+    try {
+      const url = new URL(m[1]);
+      if (url.origin === origin && /\.(?:m?js|ts)$/.test(url.pathname)) return false;
+    } catch {
+      // not a URL: not one of Rodeo's files
+    }
+  }
+  return true;
 }
 
 /** A console argument as a short line; an object only by its keys, since logging must stay cheap. */
@@ -160,6 +189,7 @@ function describeCanvas(target: EventTarget | null): string {
 }
 
 function send(kind: ErrorReportKind, area: string, message: string, stack: string | undefined, details: ReportDetails): void {
+  if (!modern) return;
   const text = clip(scrub(message), 1000);
   const key = `${kind}|${area}|${text.replace(/\d+/g, "#")}`;
   const count = sentCount.get(key) ?? 0;

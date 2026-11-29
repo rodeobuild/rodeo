@@ -111,13 +111,18 @@ interface Head {
   readonly build: number;
 }
 
+/** A size in MB with one decimal, as the messages about a file's size show it. */
+function mb(bytes: number): string {
+  return (Math.round((bytes / 1048576) * 10) / 10).toFixed(1);
+}
+
 /** Reads the header of a file `size` bytes long from `data`, its first bytes (all of them up to the body, when it says where that is). */
 function readHead(data: Uint8Array, size: number): Head {
   if (size < 0x94 || data.length < 0x94) throw new Error("file too small to be a .vwx document");
   const settingsLen = u32be(data, 0);
   const settingsOff = u32be(data, 8);
   if (!hasSignature(data)) {
-    throw new Error("missing VectorWorks signature; not a VW 2018+ file?");
+    throw new Error("it isn't a Vectorworks file; it doesn't start the way one does");
   }
   if (settingsOff < 0x94 || settingsOff > size || settingsLen > size - settingsOff) {
     throw new Error("settings block is outside the file");
@@ -126,7 +131,9 @@ function readHead(data: Uint8Array, size: number): Head {
   const declared = u32be(data, FILE_SIZE_OFFSET);
   // a u32: a file of 4 GB or more can only keep the low 32 bits of its size there
   if (declared !== size % 2 ** 32) {
-    throw new Error(`header says ${declared} bytes, file has ${size}`);
+    const sizes = `it should be ${mb(declared)} MB but has ${mb(size)} MB. Copy or download it again.`;
+    // fewer bytes than the header says: cut off by a download or email limit; more: something was added to it
+    throw new Error(declared > size ? `this file is cut short: ${sizes}` : `this file is longer than it should be: ${sizes}`);
   }
   return { body: settingsOff + settingsLen, createdWith: versions[0] ?? "", savedWith: versions[1] ?? "", build: u32be(data, 0x50) };
 }

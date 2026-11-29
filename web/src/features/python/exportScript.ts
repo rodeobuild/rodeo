@@ -336,7 +336,8 @@ export function drawingScript(doc: VwxDocument, file: string): ScriptExport {
     out.push("");
     out.push(`    PROCEDURE Part${i + 1};`);
     out.push("    BEGIN");
-    out.push(...lines);
+    // a loop, not push(...lines): a long procedure has more lines than a call can take as arguments
+    for (const line of lines) out.push(line);
     out.push("    END;");
   });
   out.push("");

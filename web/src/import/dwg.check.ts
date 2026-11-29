@@ -929,6 +929,26 @@ const polyface = (positions: [number, number, number][], faces: number[][]): (st
   const runs = d.meshes.map((m) => `${m.layer}:${m.faces.length}`).join(" ");
   check(runs === "GROUND:3 ROOF:1 ROOF:1", `a run of 3DFACEs on a layer in a colour is one mesh (${runs})`);
 }
+{
+  // a surface in index 7 is filled light and keeps a black pen; index 7 on a line stays black; a true colour black is no index 7
+  const face = (color: number[], x: number): (string | number)[] => [0, "3DFACE", 8, "SURF", ...color, 10, x, 20, 0, 30, 0, 11, x + 1, 21, 0, 31, 0, 12, x, 22, 1, 32, 0, 13, x, 23, 1, 33, 0];
+  const d = parseDxf(dxf(
+    0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 0, "LAYER", 2, "SURF", 70, 0, 62, 7, 6, "CONTINUOUS", 0, "ENDTAB", 0, "ENDSEC",
+    ...entities(
+      ...face([62, 7], 0),
+      ...face([62, 256], 1),
+      ...face([62, 1], 2),
+      ...face([420, 0], 3),
+      0, "LINE", 8, "SURF", 62, 7, 10, 0, 20, 0, 11, 1, 21, 0,
+    ),
+    0, "EOF",
+  ));
+  // the two faces in index 7 (one by its own colour, one by its layer's) are one mesh, filled light; index 1 and a true colour keep theirs
+  const fills = d.meshes.map((m) => `${m.style.color.toString(16)}/${m.fill === undefined ? "-" : m.fill.toString(16)}/${m.style.index ?? "-"}/${m.faces.length}`);
+  check(fills.join(" ") === "0/c0c0c0/7/2 ff0000/-/1/1 0/-/-/1", `a 3DFACE in index 7 is filled light (c0c0c0) with its pen black, by layer too; index 1 and a true colour keep theirs (${fills.join(" ")})`);
+  const line = d.entities.find((e) => e.type === "LINE");
+  check(line?.style.color === 0 && line.style.index === 7, "a LINE in index 7 stays black, and its index is kept");
+}
 
 // ---- ACIS data of solids, regions and bodies ------------------------------------------------
 

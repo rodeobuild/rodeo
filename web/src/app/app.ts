@@ -17,7 +17,7 @@ import { flatOf, modelOf } from "../export/scene3d.ts";
 import { rhinoLib } from "../import/rhino3dm.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
-import { chooseSaveTarget, downloadBlob, installFileDrop, pickFile } from "./fileio.ts";
+import { chooseSaveTarget, downloadBlob, installFileDrop, pickFile, type PickedFile } from "./fileio.ts";
 import { inflater } from "./inflate.ts";
 import { documentBlob, documentBytes, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
@@ -331,6 +331,11 @@ function refuseTooSmall(file: Blob, name: string): boolean {
   toast(why, "info");
   tellFileIn(file, name, { error: why });
   return true;
+}
+
+/** A file that comes into the drawing open (a drop or File > Import), so it needs a drawing open first. */
+function importsIntoDrawing(name: string): boolean {
+  return /\.(dxf|pdf)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name);
 }
 
 /** the regions that measure in feet and inches */
@@ -1534,13 +1539,18 @@ export class App {
     await openDwgBytes(new Uint8Array(await file.arrayBuffer()), name, () => this.newDrawing(), this.scene, this.view, options);
   }
 
-  /** Opens `data` as the next "Untitled n", with no file behind it: Save asks where it goes. */
-  private async openUntitled(data: Uint8Array | Blob): Promise<void> {
+  /**
+   * Opens `data` as the next "Untitled n", with no file behind it: Save asks where it goes. `from`
+   * names the template it came from, for the loading card and a failure.
+   */
+  private async openUntitled(data: Uint8Array | Blob, from?: string): Promise<Opened> {
     const before = store.session;
-    await this.openDocument(data, `Untitled ${this.untitledCount + 1}.vwx`, null);
-    if (store.session === before) return;
+    const name = `Untitled ${this.untitledCount + 1}.vwx`;
+    const opened = await this.openReading(from ?? name, async () => ({ data, name, handle: null }));
+    if (store.session === before) return opened;
     this.untitledCount++;
     this.untitled = true;
+    return opened;
   }
 
   /**
@@ -1632,12 +1642,45 @@ export class App {
    * file behind it, so the template stays as it was and Save asks where the new drawing goes.
    */
   private async newFromTemplate(): Promise<void> {
+    let picked: PickedFile | null = null;
     try {
-      const picked = await pickFile(true);
-      if (picked) await this.openUntitled(picked.file);
+      picked = await pickFile(true);
+      if (picked) await this.openTemplate(picked);
     } catch (err) {
-      toast(`Could not open the template: ${errorMessage(err)}`);
+      toast(`Could not open ${picked?.name ?? "the template"}: ${errorMessage(err)}`);
     }
+  }
+
+  /**
+   * A file picked for New from Template. A Vectorworks drawing (by its header) opens as "Untitled n".
+   * Any other file is opened the way File > Open takes it, as a new drawing: a DWG opens as one, and
+   * a picture, Revit or Archicad file makes its own. A DXF, PDF, 3D model or worksheet imports into a
+   * blank drawing made first, since an import needs one open. A file Rodeo can't read is refused by
+   * name, with no drawing made.
+   */
+  private async openTemplate(picked: PickedFile): Promise<void> {
+    const { name } = picked;
+    const file = picked.file instanceof File ? picked.file : new File([picked.file], name);
+    if (refuseTooSmall(file, name)) return;
+    const head = await headOf(file);
+    if (looksLikeVectorworks(head)) {
+      tellFileIn(file, name, await this.openUntitled(file, name));
+      return;
+    }
+    // a .vwx or .sta without the Vectorworks header is not a drawing, so it gets the plain refusal
+    if (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head)) {
+      const why = notOpenable(name);
+      toast(why);
+      tellFileIn(file, name, { error: why });
+      return;
+    }
+    // a DWG dropped with a drawing open would be imported into it; a template is a drawing of its own
+    if (/\.dwg$/i.test(name)) {
+      await this.openDwg(file, name);
+      return;
+    }
+    if (importsIntoDrawing(name)) await this.newDrawing();
+    await this.openFile(file, Promise.resolve(null));
   }
 
   /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .fbx, .dae, .kmz, .blend, .ply, .3mf, .skp) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
@@ -1867,7 +1910,8 @@ export class App {
       return "open";
     } catch (err) {
       if (cancelled) return "cancelled";
-      toast(`Could not open ${name}: ${errorMessage(err)}`);
+      // the file the user chose: a template or a Revit model is read under another name
+      toast(`Could not open ${label}: ${errorMessage(err)}`);
       reportFailure("open", err, { mb: Math.round((size / 1048576) * 10) / 10, source: source?.kind ?? "file" });
       return { error: errorMessage(err) };
     } finally {

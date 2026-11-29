@@ -107,7 +107,8 @@ export function simpleScript(objects: readonly SimpleObject[], basis: Basis, mm:
     out.push("");
     out.push(`    PROCEDURE Part${i + 1};`);
     out.push("    BEGIN");
-    out.push(...part);
+    // a loop, not push(...part): a long procedure has more lines than a call can take as arguments
+    for (const line of part) out.push(line);
     out.push("    END;");
   });
   out.push("");

@@ -5,7 +5,7 @@
 // are refitted when its objects change. Layouts follow FORMAT.md sections 2 and 4.
 
 import { writeAttrs } from "./attrs.ts";
-import { setF64, setI32, setU16, setU32, setU64 } from "./bytes.ts";
+import { concat, crc32, setF64, setI32, setU16, setU32, setU32be, setU64 } from "./bytes.ts";
 import { newPreview } from "./resources.ts";
 import type { ImageTextureSpec, Pt, TextureData } from "./types.ts";
 
@@ -577,6 +577,89 @@ export function shaderFormatList(): Uint8Array {
   setU64(d, 0x10, 1n);
   d.set([0x54, 0x4d, 0x46, 0x48], 0x50);
   return d;
+}
+
+const HATCH = 66;
+const LINE_TYPE = 96;
+
+/** A white PNG, width by height pixels. Its image data is stored, not compressed, so it needs no zlib. */
+function whitePng(width: number, height: number): Uint8Array {
+  const row = 1 + 3 * width;
+  const raw = new Uint8Array(row * height).fill(255);
+  for (let y = 0; y < height; y++) raw[y * row] = 0; // filter type 0 on each row
+  const blocks = Math.ceil(raw.length / 0xffff);
+  const z = new Uint8Array(2 + raw.length + 5 * blocks + 4);
+  z.set([0x78, 0x01], 0);
+  let o = 2;
+  for (let b = 0; b < blocks; b++) {
+    const start = b * 0xffff;
+    const len = Math.min(0xffff, raw.length - start);
+    const nlen = ~len & 0xffff;
+    z.set([b === blocks - 1 ? 1 : 0, len & 0xff, len >> 8, nlen & 0xff, nlen >> 8], o);
+    z.set(raw.subarray(start, start + len), o + 5);
+    o += 5 + len;
+  }
+  let a = 1;
+  let s = 0;
+  for (const v of raw) {
+    a = (a + v) % 65521;
+    s = (s + a) % 65521;
+  }
+  setU32be(z, o, s * 65536 + a);
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + data.length);
+    setU32be(out, 0, data.length);
+    out.set([...type].map((c) => c.charCodeAt(0)), 4);
+    out.set(data, 8);
+    setU32be(out, 8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const head = new Uint8Array(13);
+  setU32be(head, 0, width);
+  setU32be(head, 4, height);
+  head[8] = 8; // 8 bits a channel
+  head[9] = 2; // red, green, blue
+  return concat([Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk("IHDR", head), chunk("IDAT", z), chunk("IEND", new Uint8Array(0))]);
+}
+
+/** A resource record with blank previews of the given sizes as its children (the demos' resources have two each). */
+function resourceWithPreviews(type: number, length: number, sizes: readonly (readonly [number, number])[]): Template {
+  const recs = [record(type, length)];
+  const parent = [-1];
+  for (const [width, height] of sizes) {
+    recs.push(newPreview(whitePng(width, height), width, height, "image/png"));
+    parent.push(0);
+  }
+  return { recs, parent };
+}
+
+/**
+ * A hatch with no lines yet, for a drawing that has none to copy: a 0x58-byte record (FORMAT.md §4,
+ * 66) with lines in paper sizes and a white ground. writeHatch gives it its lines. A gradient and a
+ * text style start from its header too, as they do from a hatch.
+ */
+export function hatchTemplate(): Template {
+  const t = resourceWithPreviews(HATCH, 0x58, [[256, 256], [64, 64]]);
+  t.recs[0][0x51] = 1;
+  setU16(t.recs[0], 0x54, 256);
+  return t;
+}
+
+/**
+ * A line type (96) with one dash and gap of a quarter inch, for a drawing with none to copy (the
+ * layout in FORMAT.md §4.2): 354 bytes, the dash count at +0x61 and the slots from +0x62, which
+ * writeLineType sets. +0x58 is -1 as every demo's is; +0x60 is 1 with the 168 bytes from +0xba
+ * left 0, as four of the seven sample line types have them (the other three, +0x60 0, repeat the
+ * first dash at +0xba, which a later edit of the dashes would leave stale).
+ */
+export function lineTypeTemplate(): Template {
+  const t = resourceWithPreviews(LINE_TYPE, 0x162, [[256, 256], [64, 64]]);
+  const d = t.recs[0];
+  setF64(d, 0x58, -1);
+  d[0x60] = 1;
+  d[0x61] = 2;
+  for (let i = 0; i < 11; i++) setF64(d, 0x62 + 8 * i, 0.25);
+  return t;
 }
 
 export function builtinTemplates(): Map<number, Template> {

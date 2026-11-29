@@ -479,9 +479,22 @@ const native = { alert: window.alert.bind(window), confirm: window.confirm.bind(
 
 /** The browser's own message boxes say their message in the language too. */
 function wrapDialogs(): void {
-  window.alert = (message?: unknown) => native.alert(typeof message === "string" ? t(message) : message);
-  window.confirm = (message?: string) => native.confirm(message === undefined ? message : t(message));
-  window.prompt = (message?: string, value?: string) => native.prompt(message === undefined ? message : t(message), value);
+  // each one on its own: a browser may make window.alert read-only, and that must not stop the others or the start-up after them
+  try {
+    window.alert = (message?: unknown) => native.alert(typeof message === "string" ? t(message) : message);
+  } catch {
+    // refused: the browser's own alert stays
+  }
+  try {
+    window.confirm = (message?: string) => native.confirm(message === undefined ? message : t(message));
+  } catch {
+    // refused: the browser's own confirm stays
+  }
+  try {
+    window.prompt = (message?: string, value?: string) => native.prompt(message === undefined ? message : t(message), value);
+  } catch {
+    // refused: the browser's own prompt stays
+  }
 }
 
 async function apply(lang: Language): Promise<void> {

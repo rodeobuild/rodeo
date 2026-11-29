@@ -273,15 +273,14 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
     attrs: { type: "search", placeholder: "Search resources", "aria-label": "Search resources" },
   });
   const kindSelect = h("select", { cls: "res-kind", attrs: { "aria-label": "Resource kind" } });
-  // New Resource: each kind a new one can be copied from the drawing's own (a first gradient comes from a hatch)
-  const has = (...kinds: ResourceKind[]): boolean => !!doc?.resources().some((r) => kinds.includes(r.kind));
+  // New Resource: each kind is made from a built-in template when the drawing has none to copy, so all work in a new drawing
   const newButton = menuButton(h("button", { cls: "btn res-new", text: "+", title: "New resource", attrs: { type: "button", "aria-label": "New resource" } }), () => [
     { label: "New Texture…", enabled: () => !!doc, run: () => void newTexture() },
-    { label: "New Hatch…", enabled: () => has("hatch"), run: () => void newHatch() },
-    { label: "New Gradient…", enabled: () => has("gradient", "hatch"), run: () => void newGradient() },
-    { label: "New Line Type…", enabled: () => has("line-type"), run: () => void newLineType() },
-    { label: "New Text Style…", enabled: () => has("text-style", "hatch", "gradient"), run: () => void newTextStyle() },
-    { label: "New Record Format…", enabled: () => has("record-format"), run: () => void newRecordFormat() },
+    { label: "New Hatch…", enabled: () => !!doc, run: () => void newHatch() },
+    { label: "New Gradient…", enabled: () => !!doc, run: () => void newGradient() },
+    { label: "New Line Type…", enabled: () => !!doc, run: () => void newLineType() },
+    { label: "New Text Style…", enabled: () => !!doc, run: () => void newTextStyle() },
+    { label: "New Record Format…", enabled: () => !!doc, run: () => void newRecordFormat() },
     "-",
     { label: "Import from Another File…", enabled: () => !!doc, run: () => void importResources() },
   ]);

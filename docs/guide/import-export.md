@@ -63,7 +63,7 @@ Drawings export as DXF (R12, in the document's units) and SVG, and with **Export
 - A drawing with nothing in model space comes in from its paper space.
 - An arc so shallow it looks straight (it bulges less than a ten-thousandth of its length) comes in as a line, so its circle, which can be kilometres across, doesn't pull the view away from the drawing.
 - A big drawing shows a bar while it is read, and one of 300,000 objects comes in within a few seconds.
-- 3D faces, polyface and polygon meshes, MESH objects, and 3D solids, regions and bodies come in as meshes in their colour, and Top/Plan shows them from above. They go in a group of their own beside the 2D objects'. The solids are meshed through [OpenCascade](#step-and-iges), which loads the first time a drawing has one.
+- 3D faces, polyface and polygon meshes, MESH objects, and 3D solids, regions and bodies come in as meshes in their colour, and Top/Plan shows them from above. One in colour 7 (white on AutoCAD's screen, black on paper) is filled light grey so its shape shows in 3D, its edges black. They go in a group of their own beside the 2D objects'. The solids are meshed through [OpenCascade](#step-and-iges), which loads the first time a drawing has one.
 - A block or xref clipped with XCLIP shows only what is inside its boundary, as in AutoCAD: lines, arcs and outlines are cut where they cross it, fills are cut to it, and a text or point stays when its insertion point is inside. An inverted clip (one that hides what is inside) is drawn whole.
 - External references (xrefs) are drawn from their own files, their layers coming in as classes named like AutoCAD's, `SITEPLAN|WALLS`. Drop the files with the drawing to use them straight away; otherwise the import lists the ones it needs and asks for them, and **Import Without Them** leaves them out. An overlay isn't drawn inside another xref, as in AutoCAD.
 
@@ -268,7 +268,7 @@ The model is read by rvt-rs (`web/vendor/rvt-rs`, Apache-2.0, WebAssembly loaded
 
 - Walls come in without their layers yet.
 - The doors and windows aren't Rodeo door and window objects in their walls: a wall's openings are cut into its own geometry, so editing its heights or ends stretches them with it.
-- Elements whose geometry isn't decoded yet come in as their bounding box, drawn see-through, and a note says how many and what was left out.
+- Elements whose geometry isn't decoded yet come in as their bounding box, drawn see-through, and a note says how many and what was left out. A door or window among them that sits in a wall is drawn as a plain panel inside the wall instead, as wide and tall as its opening, so it never sticks out of the wall.
 - Revit keeps a railing's top rail and handrails as a profile and a path, with no faces, so they're swept from those and added to the railing, mitred or rounded at their corners as the rail's type says. A rail isn't swept where its profile is placed with an offset, a turn or a flip, where its corners are set one by one rather than by its type, where its profile isn't symmetric, or where it runs straight up or down (a return, or an extension to the floor) and its profile isn't centred on it. Such a railing comes in without its rails if the rest of it fills its box, and stays a box if it doesn't.
 
 ### Revit families and templates

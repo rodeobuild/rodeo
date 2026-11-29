@@ -219,8 +219,16 @@ export function pruneReports(): void {
   run("DELETE FROM error_groups WHERE last_seen <= ?", cutoff);
 }
 
+/** A request cut off by the client: the request was aborted, or its connection reset or closed early. */
+function clientWentAway(err: Error): boolean {
+  const code = (err as NodeJS.ErrnoException).code;
+  return err.message === "aborted" || code === "ECONNRESET" || code === "ERR_STREAM_PREMATURE_CLOSE";
+}
+
 export function registerReports(app: Hono): void {
   onServerError((err, c) => {
+    // the client left before the request ended (a tab closed mid-upload): nothing failed here
+    if (clientWentAway(err)) return;
     const user = currentUser(c);
     try {
       fileReport(

@@ -12,7 +12,7 @@
 import { ATTR_END, BLACK, BY_CLASS, BY_CLASS_BITS, BY_CLASS_KEYS, CLASS_TEXT_STYLE, CLASS_TEXTURE, WHITE, addTableColors, byClassGroup, readAttrs, writeAttrs, writeClassAttrs, writeLineType } from "./attrs.ts";
 import { concat, encodeUtf16, f64, i16, i32, setF64, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
 import { WallInserts, type HoleSize, type PlanLike, type WallInsertPlace } from "./wallInserts.ts";
-import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, type Template } from "./builtins.ts";
+import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, type Template } from "./builtins.ts";
 import {
   FILL_MAPPING,
   LOCUS,
@@ -6041,11 +6041,21 @@ export class Session implements EditSession {
    * tags child; a new one has none. Returns its name index.
    */
   private copyResource(tpl: Rec, name: string, write: (d: Uint8Array, p: Plan) => Uint8Array, previews: ReadonlyMap<number, Uint8Array>, keepTags: boolean): number {
-    this.checkName(name);
     const tags = (r: Rec): boolean => r.type === 76 && r.data.length >= 0x54 && String.fromCharCode(...r.data.subarray(0x50, 0x54)) === "SGAT";
     const t = templateOf(tpl, (r, depth) => !keepTags && depth === 1 && tags(r));
+    // before the one copied, so the new resource is never the last of its list
+    return this.addResource(t, tpl.owner, tpl.index, name, write, previews);
+  }
+
+  /**
+   * A new resource made from the template `t` (records as templateOf gives them), named `name`, its
+   * record made by `write` and its previews replaced by `previews` (PNGs by their width). It goes in
+   * before the record `before`. Returns its name index.
+   */
+  private addResource(t: Template, owner: bigint, before: number, name: string, write: (d: Uint8Array, p: Plan) => Uint8Array, previews: ReadonlyMap<number, Uint8Array>): number {
+    this.checkName(name);
     const p = this.plan();
-    const copies = this.instantiate(t, tpl.owner);
+    const copies = this.instantiate(t, owner);
     const index = this.freshName();
     copies[0] = write(copies[0], p);
     setU16(copies[0], 0x1a, index);
@@ -6057,10 +6067,20 @@ export class Session implements EditSession {
     const names = new Map(this.doc.names);
     names.set(index, name);
     this.writeNames(p, names);
-    // before the one copied, so the new resource is never the last of its list
-    p.insert(tpl.index, copies);
+    p.insert(before, copies);
     this.commit(p, "all", []);
     return index;
+  }
+
+  /**
+   * A new resource from a built-in template, for a drawing with none of its kind to copy. It goes
+   * among the resources at the top of the class list, as a texture does.
+   */
+  private addBuiltinResource(t: Template, name: string, write: (d: Uint8Array, p: Plan) => Uint8Array, previews: ReadonlyMap<number, Uint8Array>): number {
+    const top = this.doc.classList?.children;
+    const at = top?.find((c) => c.type === RECORD_FORMAT || RESOURCE_TYPES.has(c.type)) ?? top?.find((c) => c.type !== AUX_RECORD);
+    if (!at) throw new Error("this drawing has no class list to keep a resource in");
+    return this.addResource(t, at.owner, at.index, name, write, previews);
   }
 
   /** Writes a resource's record and replaces its previews of the widths `previews` has. */
@@ -6118,7 +6138,7 @@ export class Session implements EditSession {
 
   createHatch(name: string, hatch: HatchFill, previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
     const tpl = like === undefined ? this.doc.recs.find((r) => r.type === HATCH && r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
-    if (!tpl) throw new Error("this drawing has no hatch to copy settings from yet");
+    if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d) => writeHatch(d, hatch), previews);
     return this.copyResource(tpl, name, (d) => writeHatch(d, hatch), previews, like !== undefined);
   }
 
@@ -6141,7 +6161,7 @@ export class Session implements EditSession {
     if (gradient) return this.copyResource(gradient, name, (d) => writeGradient(d, stops), previews, false);
     // a drawing with none yet: a hatch's header and previews (the same two sizes) around the stops
     const hatch = this.doc.recs.find((r) => r.type === HATCH && r.nameIndex !== 0);
-    if (!hatch) throw new Error("this drawing has no gradient or hatch to copy settings from yet");
+    if (!hatch) return this.addBuiltinResource(hatchTemplate(), name, (d) => newGradient(d, stops), previews);
     return this.copyResource(hatch, name, (d) => newGradient(d, stops), previews, false);
   }
 
@@ -6160,7 +6180,7 @@ export class Session implements EditSession {
 
   createLineType(name: string, dashes: readonly number[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
     const tpl = like === undefined ? this.doc.recs.find((r) => r.type === LINE_TYPE && r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
-    if (!tpl) throw new Error("this drawing has no line type to copy settings from yet");
+    if (!tpl) return this.addBuiltinResource(lineTypeTemplate(), name, (d) => writeLineType(d, dashes), previews);
     return this.copyResource(tpl, name, (d) => writeLineType(d, dashes), previews, like !== undefined);
   }
 
@@ -6201,7 +6221,7 @@ export class Session implements EditSession {
     if (first) return this.copyResource(first, name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, false);
     // a drawing with none yet: a hatch's or gradient's header and previews (the same two sizes)
     const tpl = this.doc.recs.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
-    if (!tpl) throw new Error("this drawing has no text style, hatch or gradient to copy settings from yet");
+    if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews);
     return this.copyResource(tpl, name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews, false);
   }
 

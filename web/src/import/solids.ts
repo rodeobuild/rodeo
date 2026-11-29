@@ -6,7 +6,7 @@
 
 import { parseAcis } from "./acis.ts";
 import { meshBreps } from "./brepStep.ts";
-import { MAX_MESH_FACES, placeFlat, type DxfDrawing, type DxfMesh } from "./dxf.ts";
+import { MAX_MESH_FACES, placeFlat, surfaceFill, type DxfDrawing, type DxfMesh } from "./dxf.ts";
 import type { Occt } from "./occt.ts";
 
 /** How long meshing runs before it lets the page draw (and a progress bar move), in milliseconds. */
@@ -35,7 +35,7 @@ export async function meshSolids<T extends DxfDrawing>(d: T, occt: () => Promise
       skipped[solid.type] = (skipped[solid.type] ?? 0) + 1;
     } else {
       faces += count;
-      meshes.push({ type: solid.type, layer: solid.layer, style: solid.style, faces: placed(triangles, solid.m3) });
+      meshes.push({ type: solid.type, layer: solid.layer, style: solid.style, faces: placed(triangles, solid.m3), fill: surfaceFill(solid.style) });
     }
     if (performance.now() - slice > SLICE_MS) {
       progress((i + 1) / d.solids.length);

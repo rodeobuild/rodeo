@@ -61,6 +61,19 @@ const MM_PER_INSUNITS: Readonly<Record<number, number>> = {
 /** AutoCAD's index colours (ACI) 1 to 255 as 0xRRGGBB, at their own index; 0 and 256 mean by block and by layer. */
 const ACI: readonly number[] = aciColors();
 
+/**
+ * The fill of a 3D surface drawn in index 7. Index 7 is black on paper, which suits a drawing, but a
+ * surface drawn black shades to a flat dark shape. So it takes ACI 9, the lightest neutral of the
+ * index table, and keeps its black pen. Other 3D importers leave a face with no colour of its own to
+ * the drawing's own fill, and the 3D view has no grey of its own to reuse.
+ */
+const SURFACE_INDEX_7 = ACI[9];
+
+/** The fill of a 3D surface that is drawn in index 7, or undefined for a surface that draws in its own colour. */
+export function surfaceFill(style: DxfStyle): number | undefined {
+  return style.index === 7 ? SURFACE_INDEX_7 : undefined;
+}
+
 function aciColors(): number[] {
   const out = [BLACK, 0xff0000, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0xff00ff, 0xffffff, 0x808080, 0xc0c0c0];
   // 10 to 249: 24 hues 15° apart, each at five brightnesses, at full and at half saturation
@@ -136,6 +149,8 @@ export interface DxfLineType {
 export interface DxfStyle {
   /** 0xRRGGBB */
   readonly color: number;
+  /** the index colour (ACI) the colour came from, after ByLayer and ByBlock; absent for a true colour or none */
+  readonly index?: number;
   /** pen weight in millimetres; null for the drawing's default */
   readonly weight: number | null;
   /** null when continuous */
@@ -158,6 +173,8 @@ export interface DxfMesh {
   /** the DXF layer name ("0" when the file gives none) */
   readonly layer: string;
   readonly style: DxfStyle;
+  /** the fill when it is not the colour of the style: a surface in index 7 (see surfaceFill); absent for its own colour */
+  readonly fill?: number;
   /** faces in world file units, each a flat x, y, z list of its corners (three or more) */
   readonly faces: readonly (readonly number[])[];
 }
@@ -227,6 +244,8 @@ export interface XrefSource {
 export interface DxfLayer {
   /** 0xRRGGBB */
   readonly color: number;
+  /** the index colour (ACI) it was given, absent for a true colour */
+  readonly index?: number;
   /** its line type's name; "" for continuous */
   readonly lineType: string;
   /** hundredths of a millimetre; negative for the drawing's default */
@@ -319,7 +338,7 @@ export interface Walk {
   /** faces held by the meshes so far */
   meshFaces: number;
   /** the last mesh when it is a run of 3DFACEs, which the next 3DFACE on its layer in its colour joins */
-  faceRun: { readonly layer: string; readonly color: number; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
+  faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
 }
 
 const IDENTITY: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
@@ -633,6 +652,7 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
       const aci = numOf(e, 62, 7);
       layers.set(name.toUpperCase(), {
         color: hasCode(e, 420) ? numOf(e, 420) & 0xffffff : aciColor(aci),
+        ...(hasCode(e, 420) ? {} : { index: Math.abs(aci) || 7 }),
         lineType: (rawOf(e, 6) ?? "").trim(),
         weight: Math.round(numOf(e, 370, -3)),
         shown: aci >= 0 && (numOf(e, 70) & 1) === 0,
@@ -900,7 +920,8 @@ function styleOf(e: Entry, layer: string, place: Place, w: Walk): DxfStyle {
   const name = (rawOf(e, 6) ?? "BYLAYER").trim();
   const key = name.toUpperCase();
   const lineType = key === "BYBLOCK" ? place.byBlock.lineType : lineTypeOf(w, key === "BYLAYER" ? (own?.lineType ?? "") : name, numOf(e, 48, 1));
-  return { color, weight, lineType };
+  const index = aci === 0 ? place.byBlock.index : hasCode(e, 420) ? undefined : aci >= 1 && aci <= 255 ? aci : own?.index;
+  return { color, weight, lineType, ...(index !== undefined ? { index } : {}) };
 }
 
 /** The named line type at this scale (times $LTSCALE); null for a continuous or unknown one, or one with no dashes. */
@@ -1546,13 +1567,13 @@ export function pushMesh(w: Walk, place: Place, type: string, layer: string, fac
   const placed = kept.map((f) => placeFlat(place.m3, f));
   // a run of 3DFACEs on one layer in one colour is one mesh: a terrain of thousands of them is one surface
   const run = w.faceRun;
-  if (type === "3DFACE" && run && run.layer === layer && run.color === style.color && w.meshes[w.meshes.length - 1] === run.mesh) {
+  if (type === "3DFACE" && run && run.layer === layer && run.color === style.color && run.index === style.index && w.meshes[w.meshes.length - 1] === run.mesh) {
     run.faces.push(...placed);
     return;
   }
-  const mesh: DxfMesh = { type, layer, style, faces: placed };
+  const mesh: DxfMesh = { type, layer, style, faces: placed, fill: surfaceFill(style) };
   w.meshes.push(mesh);
-  w.faceRun = type === "3DFACE" ? { layer, color: style.color, faces: placed, mesh } : null;
+  w.faceRun = type === "3DFACE" ? { layer, color: style.color, index: style.index, faces: placed, mesh } : null;
 }
 
 function finite3(p: Pt3): boolean {

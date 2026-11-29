@@ -188,7 +188,7 @@ Its lines, rectangles, polygons, polylines, arcs, text and groups are written fr
 
 ### New from Template…
 
-**File › New from Template…** opens a Vectorworks template (`.sta`, or any `.vwx`) as a new drawing in the same way, leaving the template as it was. **Save** asks where the new drawing goes.
+**File › New from Template…** opens a Vectorworks template (`.sta`, or any `.vwx`) as a new drawing in the same way, leaving the template as it was. **Save** asks where the new drawing goes. Another kind of file is taken as **File › Open** takes it: a DWG, DXF, PDF or picture starts a new drawing, and a file Rodeo can't read is refused by its own name.
 
 ### Save as Template…
 

@@ -1073,6 +1073,8 @@ interface DwgLayer {
   /** hundredths of a millimetre; negative for the default */
   readonly weight: number;
   readonly shown: boolean;
+  /** the index colour it was given, absent for a true colour */
+  readonly index?: number;
 }
 
 interface BlockHeader {
@@ -1266,7 +1268,7 @@ function layerRecord(c: Ctx, name: string): DwgLayer {
   if (v >= 1015) h.handle(c.handle); // plot style
   if (v >= 1021) h.handle(c.handle); // material
   const lineType = h.handle(c.handle);
-  return { name, color: rgb ?? aciColor(Math.abs(index) || 7), lineType, weight, shown };
+  return { name, color: rgb ?? aciColor(Math.abs(index) || 7), lineType, weight, shown, ...(rgb === null ? { index: Math.abs(index) || 7 } : {}) };
 }
 
 /** A weight index as hundredths of a millimetre; negative (by layer, by block, the default) for the others. */
@@ -2384,7 +2386,7 @@ function partsOf(db: Db, header: Header): DwgParts {
 
   const layers = new Map<string, DxfLayer>();
   for (const l of db.layers.values()) {
-    layers.set(l.name.toUpperCase(), { color: l.color, lineType: lineTypeName(l.lineType) ?? "", weight: l.weight, shown: l.shown });
+    layers.set(l.name.toUpperCase(), { color: l.color, lineType: lineTypeName(l.lineType) ?? "", weight: l.weight, shown: l.shown, ...(l.index !== undefined ? { index: l.index } : {}) });
   }
   const lineTypes = new Map([...db.lineTypes.values()].map((lt): [string, DxfLineType] => [lt.name.toUpperCase(), lt]));
   const tables: DxfTables = { layers, lineTypes, ltscale: header.ltscale };

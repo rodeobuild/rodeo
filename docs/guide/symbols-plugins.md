@@ -85,7 +85,7 @@ In the 3D view a texture with a plain colour colours its faces, and a Plain tran
 
 ### New resources
 
-The panel's + button makes a new hatch, gradient, line type, text style, record format or texture. A drawing with no gradient or text style yet gets its first from a hatch's frame.
+The panel's + button makes a new hatch, gradient, line type, text style, record format or texture, also in a new drawing that has none of them yet. A drawing with no gradient or text style yet gets its first from a hatch's frame.
 
 ### Importing resources from another file
 

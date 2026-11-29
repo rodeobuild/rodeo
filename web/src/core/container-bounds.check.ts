@@ -22,4 +22,11 @@ assert.ok(readContainer(good).raw.length > 0);
 assert.ok((await readContainerStream(bytesSource(good))).records.length > 0);
 console.log("container bounds checks passed");
 
-assert.throws(() => readContainer(new Uint8Array(0x94)), /missing VectorWorks signature/);
+assert.throws(() => readContainer(new Uint8Array(0x94)), /it isn't a Vectorworks file; it doesn't start the way one does/);
+// a copy cut short by a download or email limit says how big it should be, and how big it is
+const cut = good.slice(0, good.length - 1000);
+assert.throws(() => readContainer(cut), (err: Error) => err.message === `this file is cut short: it should be ${(good.length / 1048576).toFixed(1)} MB but has ${((good.length - 1000) / 1048576).toFixed(1)} MB. Copy or download it again.`, "cut short");
+await assert.rejects(readContainerStream(bytesSource(cut)), /this file is cut short/);
+const extra = good.slice();
+setU32be(extra, 0x54, good.length - 1000);
+assert.throws(() => readContainer(extra), /this file is longer than it should be: it should be [\d.]+ MB but has [\d.]+ MB\. Copy or download it again\./);

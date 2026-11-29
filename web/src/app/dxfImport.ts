@@ -319,16 +319,19 @@ function placeDrawing(drawing: DxfDrawing, name: string, undo: string, scene: Sc
       // the 3D surfaces (3DFACE, polyface and polygon meshes, MESH, solids) are meshes, one per entity, filled in
       // their colour; they go in as one add, as the objects do, and a surface the document cannot hold
       // is left out
-      const attrsByColor = new Map<number, Partial<Attributes>>();
+      const attrsByColor = new Map<string, Partial<Attributes>>();
       const surfaces: { m: DxfMesh; cls: number; attrs: Partial<Attributes> }[] = [];
       for (const m of drawing.meshes) {
         try {
+          // the pen keeps the surface's colour; a surface in index 7 is filled light so its shape shows
           const color = paletteOf(m.style.color);
-          let attrs = attrsByColor.get(color);
+          const fill = m.fill !== undefined ? paletteOf(m.fill) : color;
+          const key = `${color},${fill}`;
+          let attrs = attrsByColor.get(key);
           if (!attrs) {
             // the pen draws its outline from above in Top/Plan
-            attrs = { ...base, penFore: color, penOpacity: 100, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: 100 };
-            attrsByColor.set(color, attrs);
+            attrs = { ...base, penFore: color, penOpacity: 100, fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: 100 };
+            attrsByColor.set(key, attrs);
           }
           surfaces.push({ m, cls: classOf(m.layer), attrs });
         } catch {

@@ -64,4 +64,18 @@ assert.equal(many.text.match(/PROCEDURE Part\d+;/g)?.length, 2);
 const first = many.text.slice(many.text.indexOf("PROCEDURE Part1;"), many.text.indexOf("PROCEDURE Part2;"));
 assert.equal(first.match(/BeginGroup;/g)?.length, first.match(/EndGroup;/g)?.length);
 assert.equal(first.match(/Poly3D\(/g)?.length, 396, "66 cubes, the 67th in the next");
+
+// A model with 300,000 triangles that are each a face of their own (no shared edges), in one object: one
+// procedure holds all of their lines. Spreading that many lines into push(...) overflows the call stack.
+const big = new Float64Array(300000 * 9);
+for (let i = 0; i < 300000; i++) {
+  const x = i * 10;
+  big.set([x, 0, 0, x + 5, 0, 0, x, 5, 0], i * 9);
+}
+const huge = simpleScript([{ triangles: big }], TOP_BASIS, 1, "millimeters", "Big.vwx", "Top/Plan");
+assert.equal(huge.faces, 300000, "one face a triangle");
+assert.equal(huge.text.match(/Poly3D\(/g)?.length, 300000);
+assert.ok(huge.text.trimEnd().endsWith("RUN(Simple3D);"));
+// the spread that used to be here: a plain check that this runtime really overflows on that many arguments
+assert.throws(() => ([] as number[]).push(...new Array<number>(300000)), RangeError);
 console.log("simpleScript: all passed");

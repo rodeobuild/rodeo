@@ -315,9 +315,10 @@ for (const [what, bodies, [w, d, h]] of [
   check(note?.startsWith("1 element is drawn as its bounding box") === true, `a stair drawn by its flight isn't counted as a box, a chest known by its box is (${note})`);
 }
 
-// a window drawn as its box, in a wall: cut across the wall to its two faces when the wall runs
-// along x or y; kept as its box in a wall at another angle, off its wall, or with no host. Its
-// extent along the wall and its height, and its hole, are the same as its box gives either way.
+// a window drawn as its box, in a wall: drawn as a plain panel in its wall (as wide and tall as the
+// box along the wall, 10 mm thick across the wall's middle), so the box never sticks out; kept as its
+// box off its wall or with no host. Its extent along the wall and its height, and its hole, are the
+// same as its box gives either way.
 {
   const same = { name: "Revit", properties: [text("BodySource", "partition_wall_centreline"), { name: "Thickness", value: { kind: "LengthFeet", value: 200 / FT } }] };
   const wall = (location: number[], rotation: number, extrusion: object) => ({
@@ -378,26 +379,45 @@ for (const [what, bodies, [w, d, h]] of [
     `the windows are set in their walls (${h.map((o) => o.wall ?? "none").join(", ")})`,
   );
   check(
-    near(xWall.hi[1] - xWall.lo[1], 200, 0.5) && near((xWall.hi[1] + xWall.lo[1]) / 2, 0, 0.5),
-    `a box in a wall along x is cut to the wall's faces across it (${(xWall.hi[1] - xWall.lo[1]).toFixed(1)} mm, centred on ${((xWall.hi[1] + xWall.lo[1]) / 2).toFixed(1)})`,
+    near(xWall.hi[1] - xWall.lo[1], 10, 0.01) && near((xWall.hi[1] + xWall.lo[1]) / 2, 0, 0.01),
+    `a box in a wall along x is a 10 mm panel across the wall's middle (${(xWall.hi[1] - xWall.lo[1]).toFixed(1)} mm, centred on ${((xWall.hi[1] + xWall.lo[1]) / 2).toFixed(1)})`,
   );
   check(
-    near(yWall.hi[0] - yWall.lo[0], 200, 0.5) && near((yWall.hi[0] + yWall.lo[0]) / 2, 6096, 0.5),
-    `a box in a wall along y is cut to the wall's faces across it (${(yWall.hi[0] - yWall.lo[0]).toFixed(1)} mm, centred on ${((yWall.hi[0] + yWall.lo[0]) / 2).toFixed(1)})`,
+    near(yWall.hi[0] - yWall.lo[0], 10, 0.01) && near((yWall.hi[0] + yWall.lo[0]) / 2, 6096, 0.01),
+    `a box in a wall along y is a 10 mm panel across the wall's middle (${(yWall.hi[0] - yWall.lo[0]).toFixed(1)} mm, centred on ${((yWall.hi[0] + yWall.lo[0]) / 2).toFixed(1)})`,
+  );
+  // every panel stays inside its wall, whatever the wall's angle: no vertex past its faces
+  const inside = (o: BuildingModel["openings"][number], wall: BuildingModel["walls"][number]) => {
+    const dx = wall.end.x - wall.start.x;
+    const dy = wall.end.y - wall.start.y;
+    const len = Math.hypot(dx, dy);
+    let worst = 0;
+    for (const b of o.bodies)
+      for (const f of b.faces)
+        for (let k = 0; k < f.length; k += 3) worst = Math.max(worst, Math.abs((f[k] - wall.start.x) * (-dy / len) + (f[k + 1] - wall.start.y) * (dx / len)));
+    return worst <= wall.thickness / 2 + 0.01;
+  };
+  check(
+    [0, 1, 2, 3].every((k) => h[k].bodies.every((b) => !b.box && b.color) && inside(h[k], hostedM.walls[h[k].wall!])),
+    "every window in a wall is a panel inside its wall's faces, at x, y, 45 degrees and in a wall it's a box in",
   );
   check(
     sameExtent({ lo: [xWall.lo[0], xWall.lo[2]], hi: [xWall.hi[0], xWall.hi[2]] }, { lo: [free[0].lo[0], free[0].lo[2]], hi: [free[0].hi[0], free[0].hi[2]] }) &&
       sameExtent({ lo: [yWall.lo[1], yWall.lo[2]], hi: [yWall.hi[1], yWall.hi[2]] }, { lo: [free[1].lo[1], free[1].lo[2]], hi: [free[1].hi[1], free[1].hi[2]] }),
     "and along the wall and up its height, the box is as it was",
   );
+  // the hole is as long along its wall as its box is, which for a window whose box is thicker than the wall is its depth
+  const alongBox = (k: number) => (k === 0 ? free[k].hi[0] - free[k].lo[0] : free[k].hi[1] - free[k].lo[1]);
   check(
-    [0, 1].every((k) => near(h[k].width, u[k].width, 0.01) && near(h[k].height, u[k].height, 0.01) && near(h[k].sill, u[k].sill, 0.01)),
-    "the hole in its wall is the same size as before",
+    [0, 1].every((k) => near(h[k].width, alongBox(k), 0.01) && near(h[k].height, u[k].height, 0.01) && near(h[k].sill, u[k].sill, 0.01)),
+    `the hole in its wall is as long along the wall as its box, and as high (${[0, 1].map((k) => h[k].width.toFixed(1)).join(", ")} mm)`,
   );
   check(
-    [2, 3, 4].every((k) => sameExtent(extent(h[k]), free[k])),
-    "a box in a wall at another angle, one off its wall, and one with no host keep their boxes",
+    h[4].wall === undefined && h[4].bodies.every((b) => b.box) && sameExtent(extent(h[4]), free[4]),
+    "a box with no host wall keeps its box",
   );
+  const panels = hostedM.notes.find((n) => n.includes("plain panel"));
+  check(panels?.startsWith("4 doors and windows are drawn as a plain panel in their wall") === true, `four panels are counted in the notes (${panels})`);
 }
 
 // ---- Revit's own projects ----------------------------------------------------------------------------

@@ -1182,6 +1182,17 @@ export class View3D {
 
   private ensureRenderer(): void {
     if (this.renderer) return;
+    // Safari can say the WebGL context is back while it still isn't usable, and three then crashes reading the GL version.
+    // A capturing listener on the stage (an ancestor of the canvas) runs before three's own listener on the canvas: when
+    // the context still isn't usable it stops the event, and the browser sends the event again when it can be used.
+    this.stage.addEventListener(
+      "webglcontextrestored",
+      (event) => {
+        const gl = this.canvas.getContext("webgl2");
+        if (gl && (gl.isContextLost() || gl.getParameter(gl.VERSION) == null)) event.stopImmediatePropagation();
+      },
+      true,
+    );
     const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(BACKGROUND);

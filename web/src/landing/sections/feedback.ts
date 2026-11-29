@@ -17,11 +17,11 @@ const KINDS: readonly { kind: Kind; label: string; ask: string }[] = [
 
 /** What people asked for and what shipped, newest first: each from a release note that says it came from reports. */
 const REVISIONS: readonly { rev: string; date: string; asked: string; shipped: string }[] = [
+  { rev: "G", date: "29 Nov", asked: "AutoCAD solids that came in black", shipped: "Solids show their shape in 3D" },
+  { rev: "F", date: "29 Nov", asked: "Only textures in a new drawing's Resources", shipped: "Every resource kind starts from scratch" },
   { rev: "E", date: "28 Nov", asked: "DWG blocks spilling past the sheet frame", shipped: "Clipped blocks come in clipped" },
   { rev: "D", date: "26 Nov", asked: "Edit Symbol showed nothing in 3D", shipped: "Edit Symbol works in the 3D view" },
   { rev: "C", date: "22 Nov", asked: "Viewports that couldn't be copied", shipped: "Viewports copy, paste and duplicate" },
-  { rev: "B", date: "20 Nov", asked: "Solid blocks over every door and window", shipped: "Doors and windows sit in their walls" },
-  { rev: "A", date: "20 Nov", asked: "A tiled roof that came in white", shipped: "Roofs show their tiles" },
 ];
 
 const MAX = 4000;
@@ -109,7 +109,9 @@ export function mount(el: HTMLElement): void {
   const nextAsked = h("span", { class: "fb-asked fb-yours", text: "Yours?" });
   const nextShipped = h("span", { class: "fb-shipped", text: "The next one" });
   const nextDate = h("span", { class: "fb-date", text: "next" });
-  const next = h("li", { class: "fb-row fb-next" }, mark("F"), nextDate, h("div", { class: "fb-words" }, nextAsked, nextShipped));
+  // the letter after the newest revision's
+  const nextRev = String.fromCharCode(REVISIONS[0].rev.charCodeAt(0) + 1);
+  const next = h("li", { class: "fb-row fb-next" }, mark(nextRev), nextDate, h("div", { class: "fb-words" }, nextAsked, nextShipped));
   const outline = s("svg", { class: "fb-cloud", "aria-hidden": "true", preserveAspectRatio: "none" }, s("path", { pathLength: 1 }));
   next.append(outline);
   const list = h("ol", { class: "fb-list", reversed: true, "aria-label": "Lately: what people asked for, and what shipped" }, next);

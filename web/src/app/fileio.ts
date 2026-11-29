@@ -34,6 +34,13 @@ const VWX_TYPES: FilePickerType[] = [
 const TEMPLATE_TYPES: FilePickerType[] = [VWX_TYPES[1], VWX_TYPES[0]];
 
 const DWG_TYPES: FilePickerType[] = [{ description: "AutoCAD drawing", accept: { "application/acad": [".dwg"] } }];
+/** New from Template takes any file File > Open takes, and the DXF and PDF a drop takes: templates first (app.ts openTemplate). */
+const TEMPLATE_OPEN_TYPES: FilePickerType[] = [
+  ...TEMPLATE_TYPES,
+  ...DWG_TYPES,
+  { description: "AutoCAD DXF", accept: { "application/dxf": [".dxf"] } },
+  { description: "PDF", accept: { "application/pdf": [".pdf"] } },
+];
 /** File > Open takes pictures too: each opens as a new drawing with the picture placed (app.ts openPicture). */
 const PICTURE_TYPES: FilePickerType[] = [
   { description: "Picture", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/gif": [".gif"], "image/webp": [".webp"], "image/bmp": [".bmp"], "image/tiff": [".tif", ".tiff"], "image/heic": [".heic", ".heif"] } },
@@ -91,15 +98,16 @@ function pickWithInput(accept: string): Promise<PickedFile | null> {
  */
 export async function pickFile(template = false, revit = false): Promise<PickedFile | null> {
   const sh = shell();
+  // the types a template picker offers, and the extensions an <input> takes for them
+  const types = template ? TEMPLATE_OPEN_TYPES : [...VWX_TYPES, ...DWG_TYPES, ...(revit ? [...REVIT_TYPES, ...MODEL_TYPES] : []), ...PICTURE_TYPES];
   if (sh) {
-    const types = template ? TEMPLATE_TYPES : [...VWX_TYPES, ...DWG_TYPES, ...(revit ? [...REVIT_TYPES, ...MODEL_TYPES] : []), ...PICTURE_TYPES];
     const [ref] = await sh.call("file_pick_open", { filters: shellFilters(types), multiple: false });
     return ref ? await picked(ref) : null;
   }
   const open = pickers().showOpenFilePicker?.bind(window);
-  if (!open) return pickWithInput(template ? ".sta,.vwx" : revit ? ".vwx,.sta,.dwg,.rvt,.rfa,.rte,.rft,.pln,.pla,.tpl,.stp,.step,.igs,.iges,.3mf,.sldprt,.ipt,.fcstd,.f3d,.prt,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif" : ".vwx,.sta,.dwg,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif");
+  if (!open) return pickWithInput(template ? types.flatMap((t) => Object.values(t.accept).flat()).join(",") : revit ? ".vwx,.sta,.dwg,.rvt,.rfa,.rte,.rft,.pln,.pla,.tpl,.stp,.step,.igs,.iges,.3mf,.sldprt,.ipt,.fcstd,.f3d,.prt,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif" : ".vwx,.sta,.dwg,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif");
   try {
-    const [handle] = await open({ types: template ? TEMPLATE_TYPES : [...VWX_TYPES, ...DWG_TYPES, ...(revit ? [...REVIT_TYPES, ...MODEL_TYPES] : []), ...PICTURE_TYPES], multiple: false });
+    const [handle] = await open({ types, multiple: false });
     if (!handle) return null;
     const file = await handle.getFile();
     return { name: file.name, file, handle };

@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-29T12:20:00Z",
+    "fixes-new-resources-templates",
+    "New resources in a new drawing, and other fixes",
+    `Fixes from your reports.
+- In a new drawing, the Resources panel's + makes hatches, gradients, line types, text styles and record formats, not only textures.
+- New from Template takes any file File > Open takes: a DWG, DXF, PDF or picture starts a new drawing, and a file Rodeo can't read is named in the message.
+- Solids and 3D faces in AutoCAD's colour 7 (white on screen, black on paper) come in light grey in 3D, so their shape shows. Lines in it stay black.
+- A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.
+- Export Script works on very large drawings: it stopped on one with 100,000 faces.
+- A drawing that was cut short in a download says so, with the size it should be.
+- Fewer crashes in Safari's 3D view after the graphics card resets.`,
+    "filecheck",
+  ),
+  release(
     "2026-11-29T12:10:00Z",
     "front-page",
     "Rodeo has a front page, and the editor a new address",
