@@ -1,5 +1,6 @@
-// The 3D model as Collada 1.4.1 (.dae), the XML 3D format SketchUp reads and writes, so a drawing's
-// model opens there. Coordinates are written in metres with z up (the file says unit meter="1" and
+// The 3D model as Collada (.dae), the XML 3D format SketchUp reads and writes, so a drawing's
+// model opens there. It is 1.4.1 unless 1.5.0 is asked for: the same elements in the 2008 namespace.
+// Coordinates are written in metres with z up (the file says unit meter="1" and
 // up_axis Z_UP), the drawing's millimetres divided by 1000: Blender's importer ignores <unit> unless
 // told otherwise and takes metres, and SketchUp reads <unit>, so both bring the model in at its size.
 // Each object is one geometry of its positions, shared within the object, with one triangles element
@@ -16,6 +17,18 @@
 import type { Model3D, ModelObject } from "./scene3d.ts";
 
 const HEADER = '<?xml version="1.0" encoding="utf-8"?>\n';
+
+/** The Collada versions exportCollada writes, oldest first. */
+export const COLLADA_VERSIONS = ["1.4.1", "1.5.0"] as const;
+export type ColladaVersion = (typeof COLLADA_VERSIONS)[number];
+/** The version written when none is asked for. */
+export const COLLADA_DEFAULT: ColladaVersion = "1.4.1";
+
+/** Each version's namespace: Collada 1.5 moved to the 2008 schema. */
+const NAMESPACE: Record<ColladaVersion, string> = {
+  "1.4.1": "http://www.collada.org/2005/11/COLLADASchema",
+  "1.5.0": "http://www.collada.org/2008/03/COLLADASchema",
+};
 
 /** A group's node while it is filled: the object nodes and groups in it, in order. */
 interface GroupNode {
@@ -48,9 +61,10 @@ function esc(s: string): string {
 /**
  * The model as a Collada 1.4.1 document: the effects and materials, one per distinct colour and
  * opacity; a geometry per object; a library node per symbol; and the visual scene, one node per layer
- * holding a node per object. `now` dates the file's asset.
+ * holding a node per object. `now` dates the file's asset; `version` picks the Collada version.
  */
-export function exportCollada(model: Model3D, now = new Date()): string {
+export function exportCollada(model: Model3D, now = new Date(), version: ColladaVersion = COLLADA_DEFAULT): string {
+  if (!COLLADA_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write COLLADA ${version} (it writes ${COLLADA_VERSIONS.join(", ")})`);
   const stamp = now.toISOString().replace(/\.\d{3}Z$/, "Z");
   const effects: string[] = [];
   const materials: string[] = [];
@@ -168,7 +182,7 @@ export function exportCollada(model: Model3D, now = new Date()): string {
   });
 
   return [
-    `${HEADER}<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">`,
+    `${HEADER}<COLLADA xmlns="${NAMESPACE[version]}" version="${version}">`,
     `<asset><contributor><authoring_tool>Rodeo</authoring_tool></contributor><created>${stamp}</created><modified>${stamp}</modified>` +
       `<unit meter="1" name="meter"/><up_axis>Z_UP</up_axis></asset>`,
     `<library_effects>${effects.join("")}</library_effects>`,

@@ -1,5 +1,5 @@
-// PDF export of layers: one page per layer, drawn as vector graphics. Written by hand as
-// PDF 1.4 with no dependencies: uncompressed content streams and the standard Helvetica font.
+// PDF export of layers: one page per layer, drawn as vector graphics. Written by hand, as PDF 1.4 to
+// 1.7 (PDF_VERSIONS), with no dependencies: uncompressed content streams and the standard Helvetica font.
 // Images (a viewport's cached render among them) are image XObjects, each written once.
 //
 // World coordinates are millimetres with y up, the orientation PDF user space also uses. A page
@@ -75,6 +75,12 @@ export const PAPER_SIZES: readonly (PaperMm & { name: string })[] = [
   { name: "Tabloid", width: 279.4, height: 431.8 },
 ];
 
+/** The PDF versions exportPdf writes, oldest first. */
+export const PDF_VERSIONS = ["1.4", "1.5", "1.6", "1.7"] as const;
+export type PdfVersion = (typeof PDF_VERSIONS)[number];
+/** The version written when none is asked for. */
+export const PDF_DEFAULT: PdfVersion = "1.6";
+
 /** Options for exportPdf. Every field is optional, and the defaults give the drawing as it has always been exported. */
 export interface PdfOptions {
   /** layers to export, in this order (duplicates dropped); without it, every layer that is not hidden */
@@ -89,6 +95,16 @@ export interface PdfOptions {
   pageSize?: PaperMm;
   /** saved views to draw, a page each after the layers' pages */
   views?: readonly PdfView[];
+  /**
+   * The PDF version written: 1.4, 1.5, 1.6 (the default) or 1.7. Only 1.6 and later have /UserUnit, so
+   * before 1.6 a page larger than 200 inches is scaled down to fit 200 inches and prints smaller.
+   */
+  version?: PdfVersion;
+  /**
+   * Plain sentences the writer pushes into when it changes the drawing to write the file, such as a page
+   * scaled down for an older version. Left alone when nothing changed.
+   */
+  notes?: string[];
 }
 
 /** A saved view as a page: the layers it draws, how its classes draw, and the area it shows. */
@@ -191,6 +207,8 @@ interface Ctx {
  * one: A4, or the paper size when one is given.
  */
 export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
+  const version = opts.version ?? PDF_DEFAULT;
+  if (!PDF_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PDF ${version} (it writes ${PDF_VERSIONS.join(", ")})`);
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
   const ctx = newCtx(doc, true);
   const explicit = opts.layerIds !== undefined;
@@ -203,7 +221,18 @@ export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
   }
   for (const view of opts.views ?? []) pages.push(viewPage(doc, view, classes, includeHidden, ctx, opts.pageSize));
   if (pages.length === 0) pages.push(blankPage(opts.pageSize));
-  return writePdf(pages, ctx.images, doc.info.fileName);
+  const scaled = hasUserUnit(version) ? 0 : pages.filter((p) => Math.max(p.width, p.height) > MAX_PAGE_PT).length;
+  if (scaled > 0) {
+    opts.notes?.push(
+      `${scaled === 1 ? "1 page is" : `${scaled} pages are`} larger than 200 inches, which PDF ${version} can't hold: ${scaled === 1 ? "it is" : "they are"} scaled to fit, so ${scaled === 1 ? "it prints" : "they print"} smaller`,
+    );
+  }
+  return writePdf(pages, ctx.images, doc.info.fileName, version);
+}
+
+/** Whether a PDF version has /UserUnit, which PDF 1.6 added. */
+function hasUserUnit(version: PdfVersion): boolean {
+  return version === "1.6" || version === "1.7";
 }
 
 function newCtx(doc: VwxDocument, shadows: boolean): Ctx {
@@ -904,7 +933,7 @@ function pdfString(s: string): string {
 }
 
 /** Assembles the file: header, objects, cross-reference table and trailer. */
-function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string): Uint8Array {
+function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, version: PdfVersion): Uint8Array {
   const enc = new TextEncoder();
   // Object numbers: 1 catalog, 2 page tree, 3 font, then page and content for each page, then each
   // image and its soft mask, then the bold, oblique and bold oblique fonts, then info.
@@ -927,9 +956,12 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string):
     const ext = states ? ` /ExtGState << ${states} >>` : "";
     const xobjects = [...page.images].map((name) => `/${name} ${imageIds[Number(name.slice(2)) - 1]} 0 R`).join(" ");
     const xo = xobjects ? ` /XObject << ${xobjects} >>` : "";
-    // viewers cap pages at 14,400 units; larger drawings use a bigger user unit
-    const unit = Math.max(1, Math.ceil(Math.max(page.width, page.height) / MAX_PAGE_PT));
-    const userUnit = unit > 1 ? ` /UserUnit ${unit}` : "";
+    // viewers cap pages at 14,400 units. From PDF 1.6 a larger page uses a whole-number user unit; before
+    // it, the page is scaled down to exactly 14,400 units on its longer side, and its content with it, so
+    // it looks the same but prints smaller
+    const longest = Math.max(page.width, page.height);
+    const unit = hasUserUnit(version) ? Math.max(1, Math.ceil(longest / MAX_PAGE_PT)) : Math.max(1, longest / MAX_PAGE_PT);
+    const userUnit = unit > 1 && hasUserUnit(version) ? ` /UserUnit ${unit}` : "";
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.width / unit)} ${num(page.height / unit)}]${userUnit} ` +
         `/Resources << /Font << ${fonts} >>${ext}${xo} >> /Contents ${5 + 2 * i} 0 R >>`,
@@ -953,7 +985,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string):
   };
   const text = (s: string): void => put(enc.encode(s));
 
-  text("%PDF-1.6\n%"); // 1.6 for /UserUnit
+  text(`%PDF-${version}\n%`);
   put(new Uint8Array([0xe2, 0xe3, 0xcf, 0xd3])); // binary marker: keeps transfer tools from treating the file as text
   text("\n");
   const offsets: number[] = [];

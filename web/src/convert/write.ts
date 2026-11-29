@@ -9,7 +9,11 @@ import { layersPage, exportPdf, paperScale } from "../export/pdf.ts";
 import { exportSvg } from "../export/svg.ts";
 import type { VwxDocument } from "../core/types.ts";
 import { cancelXt, drainXt, waitingXt } from "../core/parasolid.ts";
+import { exportForYear } from "../core/yearExport.ts";
+import type { DxfVersion } from "../export/dxf.ts";
+import type { PdfVersion } from "../export/pdf.ts";
 import { formatById, formats, outputFormat } from "./formats.ts";
+import { writeVersion } from "./versions.ts";
 import { libraries } from "./libs.ts";
 import type { HeadlessDrawing, WrittenFile, WriteOptions } from "./types.ts";
 
@@ -26,7 +30,9 @@ export async function writeAs(drawing: HeadlessDrawing, format: string, options:
   const doc = drawing.session.doc;
   const ids = options.layers ? resolveLayers(doc, options.layers) : undefined;
   const notes: string[] = [];
-  const bytes = await writeBytes(id, drawing, ids, options, base, name, notes);
+  // the version asked for, as the format's own id; a version Rodeo doesn't write stops here
+  const version = writeVersion(id, options.version);
+  const bytes = await writeBytes(id, drawing, ids, options, base, name, notes, version);
   return { bytes, name, mime: info.mime, notes };
 }
 
@@ -65,19 +71,25 @@ async function writeBytes(
   base: string,
   name: string,
   notes: string[],
+  version: string | undefined,
 ): Promise<Uint8Array> {
   const doc = drawing.session.doc;
   switch (id) {
-    case "vwx":
-      return doc.toBytes();
+    case "vwx": {
+      if (version === undefined) return doc.toBytes();
+      // saved as it is, then made the file Vectorworks of that year saves
+      const older = exportForYear(doc.toBytes(), Number(version));
+      notes.push(...older.notes);
+      return older.bytes;
+    }
     case "pdf":
-      return exportPdf(doc, ids ? { layerIds: ids } : {});
+      return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes });
     case "svg":
       return ENCODER.encode(exportSvg(doc, ids ?? designShown(doc)));
     case "dxf": {
       const fromCad = drawing.from === "dwg" || drawing.from === "dxf";
       const layersFrom = options.dxfLayers ?? (fromCad ? "classes" : "layers");
-      return ENCODER.encode(exportDxf(doc, { layerIds: ids, layersFrom }));
+      return ENCODER.encode(exportDxf(doc, { layerIds: ids, layersFrom, version: version as DxfVersion | undefined }));
     }
     case "eps":
     case "emf": {
@@ -96,7 +108,7 @@ async function writeBytes(
       return emf.bytes;
     }
     default:
-      return model3dBytes(id, drawing, ids ?? designShown(doc), name, base, notes);
+      return model3dBytes(id, drawing, ids ?? designShown(doc), name, base, notes, version);
   }
 }
 
@@ -128,7 +140,15 @@ async function parasolidFaces(doc: VwxDocument, notes: string[]): Promise<void> 
 }
 
 /** The bytes of a 3D format's file, from the model on the layers `layers`; notes gets what was left out. */
-async function model3dBytes(id: string, drawing: HeadlessDrawing, layers: readonly string[], name: string, base: string, notes: string[]): Promise<Uint8Array> {
+async function model3dBytes(
+  id: string,
+  drawing: HeadlessDrawing,
+  layers: readonly string[],
+  name: string,
+  base: string,
+  notes: string[],
+  version: string | undefined,
+): Promise<Uint8Array> {
   const doc = drawing.session.doc;
   const set = new Set(layers);
   const scene3d = await import("../export/scene3d.ts");
@@ -141,7 +161,7 @@ async function model3dBytes(id: string, drawing: HeadlessDrawing, layers: readon
   switch (id) {
     case "ifc": {
       const { exportIfc } = await import("../export/ifc.ts");
-      return ENCODER.encode(exportIfc(doc, set, name));
+      return ENCODER.encode(exportIfc(doc, set, name, undefined, version as import("../export/ifc.ts").IfcVersion | undefined));
     }
     case "glb": {
       const { exportGlb } = await import("../export/model3d.ts");
@@ -152,12 +172,13 @@ async function model3dBytes(id: string, drawing: HeadlessDrawing, layers: readon
       return ENCODER.encode(exportObj(doc, set));
     }
     case "stl": {
-      const { exportStlBinary, stlMeshes } = await import("../export/stl.ts");
-      return exportStlBinary(stlMeshes(doc, set));
+      const { exportStlAscii, exportStlBinary, stlMeshes } = await import("../export/stl.ts");
+      // "ascii" is the text form, which some slicers and scripts want; binary is a fifth of its size
+      return version === "ascii" ? ENCODER.encode(exportStlAscii(stlMeshes(doc, set), base)) : exportStlBinary(stlMeshes(doc, set));
     }
     case "ply": {
       const { exportPly } = await import("../export/ply.ts");
-      return exportPly(scene3d.modelOf(doc, set));
+      return exportPly(scene3d.modelOf(doc, set), version as import("../export/ply.ts").PlyVersion | undefined);
     }
     case "3ds": {
       const { export3ds } = await import("../export/threeds.ts");
@@ -165,16 +186,19 @@ async function model3dBytes(id: string, drawing: HeadlessDrawing, layers: readon
     }
     case "fbx": {
       const { exportFbx } = await import("../export/fbx.ts");
-      return exportFbx(scene3d.modelOf(doc, set, true));
+      return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("../export/fbx.ts").FbxVersion | undefined);
     }
     case "dae": {
       const { exportCollada } = await import("../export/collada.ts");
-      return ENCODER.encode(exportCollada(scene3d.modelOf(doc, set, true)));
+      return ENCODER.encode(exportCollada(scene3d.modelOf(doc, set, true), undefined, version as import("../export/collada.ts").ColladaVersion | undefined));
     }
     case "3dm": {
       const { export3dm } = await import("../export/rhino.ts");
       const layerNames = new Map(doc.layers().map((l): [string, string] => [l.id, l.name]));
-      return export3dm(scene3d.modelOf(doc, set, true), flat, layerNames, await libraries().rhino());
+      const rhinoVersion = version as import("../export/rhino.ts").RhinoVersion | undefined;
+      // a Rhino older than 5 has no extrusions, so its file says so
+      if (rhinoVersion !== undefined && Number(rhinoVersion) < 5) notes.push(`Rhino ${rhinoVersion} has no extrusion objects: extruded solids are written as meshes`);
+      return export3dm(scene3d.modelOf(doc, set, true), flat, layerNames, await libraries().rhino(), rhinoVersion);
     }
     case "skp": {
       const { exportSkp } = await import("../export/skp.ts");
@@ -184,7 +208,9 @@ async function model3dBytes(id: string, drawing: HeadlessDrawing, layers: readon
     }
     case "step": {
       const { exportStep } = await import("../export/step.ts");
-      return ENCODER.encode(exportStep(scene3d.modelOf(doc, set), false, name).text);
+      const stepVersion = version as import("../export/step.ts").StepVersion | undefined;
+      if (stepVersion === "ap203") notes.push("AP203 has no colours or layers: the solids are written without them");
+      return ENCODER.encode(exportStep(scene3d.modelOf(doc, set), false, name, undefined, stepVersion).text);
     }
     case "iges": {
       const { exportIges } = await import("../export/iges.ts");

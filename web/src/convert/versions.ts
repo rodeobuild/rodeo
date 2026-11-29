@@ -1,0 +1,329 @@
+// The version ledger: every version of every file format Rodeo reads or writes, or means to, and
+// how far each is supported. It is the one source for the versions an export offers (the editor's
+// version picker, the command line's --as), and for docs/VERSIONS.md, which scripts/versions.ts
+// writes from it. To add support for a version: make the reader or writer handle it, add a check,
+// then change its row here and run `npx tsx scripts/versions.ts write`. No DOM.
+
+import { VWX_EXPORT_YEARS } from "../core/yearExport.ts";
+
+/**
+ * How far a version is supported in one direction:
+ *   yes       it works, and was checked with a real file of that version (reading) or by a reader
+ *             that is not Rodeo's own (writing)
+ *   part      it works with known gaps, or was checked only against Rodeo's own reader
+ *   untested  it should work as its neighbours do, but no file of that version has been tried
+ *   no        not supported yet
+ */
+export type Support = "yes" | "part" | "untested" | "no";
+
+/** One version of a format. */
+export interface VersionRow {
+  /** what --as takes and the picker stores: "2000", "ap214", "2x3"; unique within its format */
+  readonly id: string;
+  /** as people call it: "AutoCAD 2000 to 2002" */
+  readonly name: string;
+  /** what the file itself says, where a reader can tell: "AC1015", "IFC2X3", "7400" */
+  readonly marker?: string;
+  /** the year it came out */
+  readonly year?: number;
+  readonly read: Support;
+  readonly write: Support;
+  /** what is missing, or how it was checked; a plain sentence without a full stop */
+  readonly note?: string;
+}
+
+/** A format and its versions, oldest first. */
+export interface FormatVersions {
+  /** the converter's format id (formats.ts) where it has one, else the format's usual extension */
+  readonly format: string;
+  /** "AutoCAD DWG" */
+  readonly name: string;
+  /** file extensions, without the dot */
+  readonly extensions: readonly string[];
+  /** which table of the ledger it is listed in */
+  readonly group: "app" | "exchange" | "model" | "page";
+  /** the id written when no version is asked for; absent when Rodeo doesn't write the format */
+  readonly writes?: string;
+  /** how to check a file of this format without the program that owns it */
+  readonly check?: string;
+  readonly versions: readonly VersionRow[];
+}
+
+const row = (id: string, name: string, year: number | undefined, marker: string | undefined, read: Support, write: Support, note?: string): VersionRow => ({
+  id,
+  name,
+  ...(year === undefined ? {} : { year }),
+  ...(marker === undefined ? {} : { marker }),
+  read,
+  write,
+  ...(note === undefined ? {} : { note }),
+});
+
+/** What every Vectorworks year Rodeo writes is checked by, and not checked by. */
+const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself";
+
+/** A Vectorworks year from 2018 on: written when yearExport.ts writes it. */
+const vw = (year: number, released: number, marker: string, read: Support, note?: string): VersionRow => {
+  const written = VWX_EXPORT_YEARS.includes(year);
+  return row(String(year), `Vectorworks ${year}`, released, marker, read, written ? "part" : "no", written ? VW_WRITTEN : note);
+};
+
+/** Vectorworks by year: the file-format number an exported file carries ("VectorWorks 228") where one has been seen. */
+const VWX: readonly VersionRow[] = [
+  row("minicad7", "MiniCAD 7 (.mcd)", 1997, undefined, "no", "no"),
+  row("8", "VectorWorks 8 (.mcd)", 1999, undefined, "no", "no"),
+  row("9", "VectorWorks 9 (.mcd)", 2001, undefined, "no", "no"),
+  row("10", "VectorWorks 10 (.mcd)", 2002, undefined, "no", "no"),
+  row("11", "VectorWorks 11 (.mcd)", 2004, undefined, "no", "no"),
+  row("12", "VectorWorks 12 and 12.5 (.mcd)", 2005, undefined, "no", "no"),
+  row("2008", "Vectorworks 2008", 2007, "VW13", "no", "no", "the first .vwx"),
+  row("2009", "Vectorworks 2009", 2008, "VW14", "no", "no"),
+  row("2010", "Vectorworks 2010", 2009, "VW15", "no", "no"),
+  row("2011", "Vectorworks 2011", 2010, "VW16", "no", "no"),
+  row("2012", "Vectorworks 2012", 2011, "VW17", "no", "no"),
+  row("2013", "Vectorworks 2013", 2012, "VW18, format 175", "part", "no", "2D only; one file measured"),
+  row("2014", "Vectorworks 2014", 2013, "VW19", "untested", "no", "no file seen; opens if it reads as 2013's or 2016's layout"),
+  row("2015", "Vectorworks 2015", 2014, "VW20", "untested", "no", "no file seen"),
+  row("2016", "Vectorworks 2016", 2015, "VW21, format 186", "part", "no", "2D, extrudes and sweeps"),
+  row("2017", "Vectorworks 2017", 2016, "VW22, format 191", "part", "no", "reads; record data, images, worksheets and textures are left out"),
+  vw(2018, 2017, "VW23, format 195", "yes"),
+  vw(2019, 2018, "VW24, format 199", "yes"),
+  vw(2020, 2019, "VW25", "untested", "no file seen"),
+  vw(2021, 2020, "VW26, format 210", "yes"),
+  vw(2022, 2021, "VW27, format 214", "yes"),
+  vw(2023, 2022, "VW28, format 217", "yes"),
+  vw(2024, 2023, "VW29, format 220", "yes"),
+  vw(2025, 2024, "VW30, format 223", "yes"),
+  vw(2026, 2025, "VW31, format 228", "yes"),
+  vw(2027, 2026, "VW32, format 232", "yes"),
+];
+
+/** DWG and DXF share AutoCAD's version codes; `write` is DXF's (Rodeo writes no DWG). */
+const acad = (read: (code: string) => Support, write: (id: string) => Support, note: (id: string) => string | undefined = () => undefined): VersionRow[] => {
+  const rows: [string, string, number, string][] = [
+    ["r1.0", "AutoCAD 1.0", 1982, "MC0.0"],
+    ["r1.2", "AutoCAD 1.2", 1983, "AC1.2"],
+    ["r1.4", "AutoCAD 1.4", 1983, "AC1.40"],
+    ["r2.0", "AutoCAD 2.0", 1984, "AC1.50"],
+    ["r2.10", "AutoCAD 2.10", 1985, "AC2.10"],
+    ["r2.5", "AutoCAD 2.5", 1986, "AC1002"],
+    ["r2.6", "AutoCAD 2.6", 1987, "AC1003"],
+    ["r9", "AutoCAD Release 9", 1987, "AC1004"],
+    ["r10", "AutoCAD Release 10", 1988, "AC1006"],
+    ["r12", "AutoCAD Release 11 and 12", 1990, "AC1009"],
+    ["r13", "AutoCAD Release 13", 1994, "AC1012"],
+    ["r14", "AutoCAD Release 14", 1997, "AC1014"],
+    ["2000", "AutoCAD 2000 to 2002", 1999, "AC1015"],
+    ["2004", "AutoCAD 2004 to 2006", 2003, "AC1018"],
+    ["2007", "AutoCAD 2007 to 2009", 2006, "AC1021"],
+    ["2010", "AutoCAD 2010 to 2012", 2009, "AC1024"],
+    ["2013", "AutoCAD 2013 to 2017", 2012, "AC1027"],
+    ["2018", "AutoCAD 2018 and newer", 2017, "AC1032"],
+  ];
+  return rows.map(([id, name, year, marker]) => row(id, name, year, marker, read(marker), write(id), note(id)));
+};
+
+/** The DWG versions the reader takes: Release 13 on. Each read its sample files (LibreDWG's test data). */
+const DWG_READ = new Set(["AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]);
+/** The ASCII DXF versions whose sample files read: Release 9 on. Older ones use a layout the reader refuses. */
+const DXF_READ = new Set(["AC1004", "AC1006", "AC1009", "AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]);
+/** The DXF versions written, each audited by ezdxf (dxf.ts DXF_VERSIONS). */
+const DXF_WRITE = new Set(["2000", "2004", "2007", "2010", "2013", "2018"]);
+
+const REVIT: readonly VersionRow[] = [
+  ...[2010, 2011, 2012, 2013, 2014].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "no", "no")),
+  ...[2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "yes", "no")),
+];
+
+const ARCHICAD: readonly VersionRow[] = [
+  ...[8, 9, 10, 11, 12, 13, 14, 15, 16].map((v) => row(String(v), `Archicad ${v}`, 1994 + v, undefined, "no", "no")),
+  ...[17, 18, 19, 20, 21, 22, 23, 24].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "untested", "no")),
+  ...[25, 26, 27, 28, 29].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "yes", "no")),
+];
+
+const SKETCHUP: readonly VersionRow[] = [
+  ...([3, 4, 5] as const).map((v) => row(String(v), `SketchUp ${v}`, [2003, 2004, 2005][v - 3], `{${v}.0.x}`, "part", "no", "one of the two files tried read")),
+  ...([6, 7, 8] as const).map((v) => row(String(v), `SketchUp ${v}`, [2007, 2008, 2010][v - 6], `{${v}.0.x}`, "yes", "no")),
+  ...[2013, 2014, 2015, 2016].map((y) => row(String(y), `SketchUp ${y}`, y, `{${y - 2000}.0.x}`, "yes", "no")),
+  row("2017", "SketchUp 2017", 2016, "{17.0.x}", "yes", "part", "the one version Rodeo writes: SketchUp 2017 and newer open it"),
+  ...[2018, 2019, 2020].map((y) => row(String(y), `SketchUp ${y}`, y - 1, `{${y - 2000}.0.x}`, "yes", "no")),
+  ...[2021, 2022, 2023].map((y) => row(String(y), `SketchUp ${y}`, y - 1, `{${y - 2000}.0.x}`, "untested", "no", y === 2021 ? "a zip container from this version on" : undefined)),
+  ...[2024, 2025, 2026, 2027].map((y) => row(String(y), `SketchUp ${y}`, y - 1, `{${y - 2000}.0.x}`, "yes", "no")),
+];
+
+const RHINO: readonly VersionRow[] = [
+  row("1", "Rhino 1", 1998, "archive 1", "yes", "no", "openNURBS no longer writes it"),
+  row("2", "Rhino 2", 2000, "archive 2", "yes", "yes", "extruded solids go as meshes"),
+  row("3", "Rhino 3", 2002, "archive 3", "untested", "yes", "extruded solids go as meshes; the one file tried held nothing Rodeo draws"),
+  row("4", "Rhino 4", 2007, "archive 4", "yes", "yes", "extruded solids go as meshes"),
+  row("5", "Rhino 5", 2012, "archive 50", "untested", "yes", "the one file tried held nothing Rodeo draws"),
+  row("6", "Rhino 6", 2018, "archive 60", "yes", "yes"),
+  row("7", "Rhino 7", 2020, "archive 70", "untested", "yes", "the files tried held surfaces with no mesh to draw"),
+  row("8", "Rhino 8", 2023, "archive 80", "yes", "yes"),
+];
+
+const BLENDER: readonly VersionRow[] = [
+  row("2.4", "Blender 2.4x", 2005, "BLENDER_v24x", "no", "no", "scenes kept their objects another way before 2.80"),
+  row("2.5", "Blender 2.5 to 2.7x", 2011, "BLENDER-v25x to v27x", "no", "no", "as 2.4x"),
+  row("2.8", "Blender 2.8 to 2.9x", 2019, "BLENDER-v28x, v29x", "yes", "no"),
+  row("3", "Blender 3.x", 2021, "BLENDER-v30x to v36x", "yes", "no", "zstd-packed from 3.0"),
+  row("4", "Blender 4.x", 2023, "BLENDER-v40x to v45x", "yes", "no"),
+  row("5", "Blender 5.x", 2025, "BLENDER17-01v05xx", "untested", "no", "the longer header is read; the two files tried held nothing Rodeo draws"),
+];
+
+const IFC: readonly VersionRow[] = [
+  row("1.5.1", "IFC 1.5.1", 1998, "IFC151", "no", "no"),
+  row("2.0", "IFC 2.0", 1999, "IFC20", "no", "no"),
+  row("2x", "IFC 2x", 2000, "IFC2X_FINAL", "no", "no"),
+  row("2x2", "IFC 2x2", 2003, "IFC2X2_FINAL", "no", "no"),
+  row("2x3", "IFC 2x3 TC1", 2007, "IFC2X3", "yes", "yes", "meshes go as face-based surface models, which this schema has"),
+  row("4", "IFC 4 ADD2 TC1", 2017, "IFC4", "yes", "yes"),
+  row("4x1", "IFC 4.1", 2018, "IFC4X1", "no", "no", "withdrawn"),
+  row("4x2", "IFC 4.2", 2019, "IFC4X2", "no", "no", "withdrawn"),
+  row("4x3", "IFC 4.3 ADD2", 2024, "IFC4X3_ADD2", "yes", "yes"),
+];
+
+const STEP: readonly VersionRow[] = [
+  row("ap203", "AP203 (configuration controlled design)", 1994, "CONFIG_CONTROL_DESIGN", "yes", "yes", "this schema has no colours or layers, so they are left out"),
+  row("ap214", "AP214 (automotive design)", 2001, "AUTOMOTIVE_DESIGN", "yes", "yes"),
+  row("ap242", "AP242 edition 1 (managed model-based 3D engineering)", 2014, "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF", "part", "yes", "Rodeo's own AP242 files read back; the one outside file tried held no shapes"),
+];
+
+const IGES: readonly VersionRow[] = [
+  row("4.0", "IGES 4.0", 1988, "version flag 6", "untested", "no"),
+  row("5.1", "IGES 5.1", 1991, "version flag 9", "untested", "no"),
+  row("5.2", "IGES 5.2", 1993, "version flag 10", "untested", "no"),
+  row("5.3", "IGES 5.3", 1996, "version flag 11", "yes", "part"),
+];
+
+const FBX: readonly VersionRow[] = [
+  row("6.1", "FBX 6.1 (2006 to 2010)", 2006, "6100", "no", "no", "an older layout of the same records"),
+  row("7.1", "FBX 7.1 (2011)", 2010, "7100", "yes", "no"),
+  row("7.2", "FBX 7.2 (2012)", 2011, "7200", "yes", "yes"),
+  row("7.3", "FBX 7.3 (2013)", 2012, "7300", "yes", "yes"),
+  row("7.4", "FBX 7.4 (2014 and 2015)", 2013, "7400", "yes", "yes"),
+  row("7.5", "FBX 7.5 (2016 to 2019)", 2015, "7500", "yes", "yes", "64-bit record offsets from this version on"),
+  row("7.7", "FBX 7.7 (2020)", 2019, "7700", "yes", "yes"),
+  row("ascii", "ASCII FBX 7.x", undefined, "; FBX 7.x", "yes", "no"),
+];
+
+const PDF: readonly VersionRow[] = [
+  row("1.3", "PDF 1.3 (Acrobat 4)", 2000, "%PDF-1.3", "untested", "no", "the one file tried didn't read; writing it would drop opacity"),
+  row("1.4", "PDF 1.4 (Acrobat 5)", 2001, "%PDF-1.4", "yes", "yes", "a page over 200 inches is scaled to fit"),
+  row("1.5", "PDF 1.5 (Acrobat 6)", 2003, "%PDF-1.5", "yes", "yes", "a page over 200 inches is scaled to fit"),
+  row("1.6", "PDF 1.6 (Acrobat 7)", 2004, "%PDF-1.6", "yes", "yes"),
+  row("a-1b", "PDF/A-1b", 2005, "pdfaid:part 1", "untested", "no"),
+  row("1.7", "PDF 1.7 (ISO 32000-1)", 2008, "%PDF-1.7", "yes", "yes"),
+  row("x-4", "PDF/X-4", 2008, "GTS_PDFXVersion", "untested", "no"),
+  row("a-2b", "PDF/A-2b", 2011, "pdfaid:part 2", "untested", "no"),
+  row("2.0", "PDF 2.0 (ISO 32000-2)", 2017, "%PDF-2.0", "yes", "no"),
+];
+
+const COLLADA: readonly VersionRow[] = [
+  row("1.4.1", "Collada 1.4.1", 2006, 'version="1.4.1"', "yes", "part", "SketchUp and Blender read it; names with spaces or symbols break this schema's rule for names"),
+  row("1.5.0", "Collada 1.5.0", 2008, 'version="1.5.0"', "part", "yes", "Rodeo's own 1.5.0 files read back; the outside files tried held no scene"),
+];
+
+/** A format with one version that matters: a single row. */
+const single = (id: string, name: string, year: number | undefined, marker: string | undefined, read: Support, write: Support, note?: string): VersionRow[] => [row(id, name, year, marker, read, write, note)];
+
+/** Every format in the ledger, in the order the document lists them. */
+export const LEDGER: readonly FormatVersions[] = [
+  // programs' own files
+  { format: "vwx", name: "Vectorworks", extensions: ["vwx", "mcd"], group: "app", check: "pair a file with Vectorworks' own save of it for another year (github.com/lkraider/vwx-rosetta) and compare records", versions: VWX },
+  { format: "dwg", name: "AutoCAD DWG", extensions: ["dwg"], group: "app", check: "LibreDWG's dwgread, ODA File Converter", versions: acad((code) => (DWG_READ.has(code) ? "yes" : "no"), () => "no") },
+  { format: "rvt", name: "Revit", extensions: ["rvt", "rfa"], group: "app", versions: REVIT },
+  { format: "pln", name: "Archicad", extensions: ["pln", "pla", "tpl"], group: "app", versions: ARCHICAD },
+  { format: "skp", name: "SketchUp", extensions: ["skp"], group: "app", writes: "2017", versions: SKETCHUP },
+  { format: "3dm", name: "Rhino", extensions: ["3dm"], group: "app", writes: "8", check: "rhino3dm (McNeel's openNURBS) writes each version itself, and reads the file back with its archive number", versions: RHINO },
+  { format: "blend", name: "Blender", extensions: ["blend"], group: "app", check: "Blender itself, from the command line", versions: BLENDER },
+  { format: "sldprt", name: "SolidWorks part", extensions: ["sldprt"], group: "app", versions: single("any", "SolidWorks 2015 and newer", undefined, undefined, "part", "no", "the Parasolid body inside is read; which years is not measured") },
+  { format: "ipt", name: "Inventor part", extensions: ["ipt"], group: "app", versions: single("any", "Inventor", undefined, undefined, "part", "no", "which years is not measured") },
+  { format: "f3d", name: "Fusion", extensions: ["f3d"], group: "app", versions: single("any", "Fusion 360", undefined, undefined, "part", "no") },
+  { format: "prt", name: "NX and Creo parts", extensions: ["prt"], group: "app", versions: single("any", "NX, Creo", undefined, undefined, "part", "no", "which releases is not measured") },
+  { format: "fcstd", name: "FreeCAD", extensions: ["fcstd"], group: "app", versions: single("any", "FreeCAD 0.19 to 1.0", undefined, undefined, "part", "no") },
+  { format: "dgn", name: "MicroStation", extensions: ["dgn"], group: "app", versions: [row("v7", "MicroStation V7", 1987, undefined, "no", "no"), row("v8", "MicroStation V8", 2001, undefined, "no", "no")] },
+  { format: "max", name: "3ds Max", extensions: ["max"], group: "app", versions: single("any", "3ds Max", undefined, undefined, "no", "no") },
+  { format: "catpart", name: "CATIA", extensions: ["catpart", "catproduct", "model"], group: "app", versions: [row("v4", "CATIA V4 (.model)", 1993, undefined, "no", "no"), row("v5", "CATIA V5", 1998, undefined, "no", "no"), row("v6", "CATIA V6 and 3DEXPERIENCE", 2008, undefined, "no", "no")] },
+  { format: "par", name: "Solid Edge", extensions: ["par", "asm", "psm"], group: "app", versions: single("any", "Solid Edge", undefined, undefined, "no", "no") },
+  { format: "ndw", name: "Allplan", extensions: ["ndw"], group: "app", versions: single("any", "Allplan", undefined, undefined, "no", "no", "Allplan also saves DWG and IFC, which are read") },
+  { format: "plan", name: "Chief Architect", extensions: ["plan"], group: "app", versions: single("any", "Chief Architect", undefined, undefined, "no", "no") },
+  { format: "nwd", name: "Navisworks", extensions: ["nwd", "nwc", "nwf"], group: "app", versions: single("any", "Navisworks", undefined, undefined, "no", "no") },
+  { format: "db1", name: "Tekla Structures", extensions: ["db1"], group: "app", versions: single("any", "Tekla Structures", undefined, undefined, "no", "no", "Tekla also saves IFC, which is read") },
+  { format: "c4d", name: "Cinema 4D", extensions: ["c4d"], group: "app", versions: single("any", "Cinema 4D", undefined, undefined, "no", "no") },
+  { format: "mb", name: "Maya", extensions: ["ma", "mb"], group: "app", versions: single("any", "Maya", undefined, undefined, "no", "no") },
+  // exchange formats
+  { format: "dxf", name: "AutoCAD DXF", extensions: ["dxf"], group: "exchange", writes: "r12", check: "ezdxf's audit, LibreDWG, GDAL's ogrinfo", versions: [
+      ...acad((code) => (DXF_READ.has(code) ? "yes" : "no"), (id) => (DXF_WRITE.has(id) ? "yes" : id === "r12" ? "part" : "no"), (id) => (id === "r12" ? "text beyond ASCII is written as UTF-8, which Release 12 readers show wrongly" : undefined)),
+      row("binary", "Binary DXF (Release 10 on)", undefined, "AutoCAD Binary DXF", "no", "no"),
+    ],
+  },
+  { format: "ifc", name: "IFC", extensions: ["ifc"], group: "exchange", writes: "4", check: "IfcOpenShell's validate; the buildingSMART validation service", versions: IFC },
+  { format: "step", name: "STEP", extensions: ["stp", "step"], group: "exchange", writes: "ap214", check: "OpenCascade reads it back (occt-import-js, and the OCP Python package), and each entity is checked against the schema's EXPRESS", versions: STEP },
+  { format: "iges", name: "IGES", extensions: ["igs", "iges"], group: "exchange", writes: "5.3", check: "OpenCascade reads it back", versions: IGES },
+  { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: single("any", "Parasolid text and binary", undefined, undefined, "part", "no", "the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet") },
+  { format: "sat", name: "ACIS", extensions: ["sat", "sab"], group: "exchange", versions: [row("7", "ACIS 1.5 to 7.0", undefined, "400 to 700", "part", "no", "the solids inside DWG and DXF files are read; a .sat file on its own isn't opened yet"), row("r8", "ACIS R8 and newer", undefined, "20800 and up", "part", "no", "as above")] },
+  { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [row("8", "JT 8", undefined, undefined, "no", "no"), row("9", "JT 9", undefined, undefined, "no", "no"), row("10", "JT 10", undefined, undefined, "no", "no")] },
+  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", versions: [row("1.4", "MVR 1.4", undefined, undefined, "no", "no"), row("1.5", "MVR 1.5", undefined, undefined, "no", "no"), row("1.6", "MVR 1.6", undefined, undefined, "no", "no")] },
+  { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", versions: [row("1.0", "GDTF 1.0", undefined, undefined, "no", "no"), row("1.1", "GDTF 1.1", undefined, undefined, "no", "no"), row("1.2", "GDTF 1.2", undefined, undefined, "no", "no")] },
+  { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: "shp", check: "GDAL's ogrinfo", versions: single("shp", "Shapefile", 1998, undefined, "yes", "part", "the format has one version") },
+  { format: "geojson", name: "GeoJSON", extensions: ["geojson"], group: "exchange", versions: single("rfc7946", "GeoJSON (RFC 7946)", 2016, undefined, "no", "no") },
+  { format: "landxml", name: "LandXML", extensions: ["xml"], group: "exchange", versions: [row("1.0", "LandXML 1.0", 2002, undefined, "no", "no"), row("1.1", "LandXML 1.1", 2006, undefined, "no", "no"), row("1.2", "LandXML 1.2", 2008, undefined, "no", "no"), row("2.0", "LandXML 2.0", undefined, undefined, "no", "no")] },
+  { format: "citygml", name: "CityGML", extensions: ["gml"], group: "exchange", versions: [row("1.0", "CityGML 1.0", 2008, undefined, "no", "no"), row("2.0", "CityGML 2.0", 2012, undefined, "no", "no"), row("3.0", "CityGML 3.0", 2021, undefined, "no", "no")] },
+  { format: "gbxml", name: "gbXML", extensions: ["gbxml"], group: "exchange", versions: single("any", "gbXML", undefined, undefined, "no", "no") },
+  { format: "dwf", name: "DWF", extensions: ["dwf", "dwfx"], group: "exchange", versions: [row("dwf", "DWF 6", undefined, undefined, "no", "no"), row("dwfx", "DWFx", 2007, undefined, "no", "no")] },
+  // models
+  { format: "fbx", name: "Autodesk FBX", extensions: ["fbx"], group: "model", writes: "7.4", check: "Blender imports it from the command line", versions: FBX },
+  { format: "dae", name: "Collada", extensions: ["dae"], group: "model", writes: "1.4.1", check: "xmllint against the Khronos schema; Blender", versions: COLLADA },
+  { format: "glb", name: "glTF", extensions: ["glb", "gltf"], group: "model", writes: "2.0", check: "the Khronos glTF validator", versions: [row("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), row("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "part")] },
+  { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.7 to 0.10)", 2016, "PXR-USDC", "yes", "no"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
+  { format: "obj", name: "Wavefront OBJ", extensions: ["obj"], group: "model", writes: "obj", versions: single("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version") },
+  { format: "stl", name: "STL", extensions: ["stl"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "STL text", 1987, "solid", "yes", "yes"), row("binary", "STL binary", 1987, undefined, "yes", "yes")] },
+  { format: "ply", name: "PLY", extensions: ["ply"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "PLY 1.0 text", 1994, "format ascii 1.0", "yes", "yes"), row("binary", "PLY 1.0 binary", 1994, "format binary_little_endian 1.0", "yes", "yes")] },
+  { format: "3ds", name: "3D Studio", extensions: ["3ds"], group: "model", writes: "3", versions: single("3", "3DS (mesh version 3)", 1994, "M3D version 3", "yes", "part") },
+  { format: "3mf", name: "3MF", extensions: ["3mf"], group: "model", versions: single("1", "3MF core 1.x", 2015, undefined, "yes", "no") },
+  { format: "wrl", name: "VRML and X3D", extensions: ["wrl", "x3d"], group: "model", versions: [row("vrml1", "VRML 1.0", 1994, "#VRML V1.0", "no", "no"), row("vrml97", "VRML 97 (2.0)", 1997, "#VRML V2.0", "no", "no"), row("x3d3", "X3D 3.x", 2004, undefined, "no", "no"), row("x3d4", "X3D 4.0", 2023, undefined, "no", "no")] },
+  { format: "amf", name: "AMF", extensions: ["amf"], group: "model", versions: single("1.1", "AMF 1.1", 2013, undefined, "no", "no") },
+  { format: "u3d", name: "3D PDF", extensions: ["u3d", "prc"], group: "model", versions: [row("u3d", "U3D (ECMA-363)", 2005, undefined, "no", "no"), row("prc", "PRC (ISO 14739)", 2014, undefined, "no", "no")] },
+  { format: "e57", name: "E57 point cloud", extensions: ["e57"], group: "model", versions: single("1.0", "E57 1.0", 2011, undefined, "no", "no") },
+  { format: "las", name: "LAS point cloud", extensions: ["las", "laz"], group: "model", versions: [row("1.0", "LAS 1.0", 2003, undefined, "no", "no"), row("1.1", "LAS 1.1", 2005, undefined, "no", "no"), row("1.2", "LAS 1.2", 2008, undefined, "no", "no"), row("1.3", "LAS 1.3", 2010, undefined, "no", "no"), row("1.4", "LAS 1.4", 2011, undefined, "no", "no")] },
+  // pages
+  { format: "pdf", name: "PDF", extensions: ["pdf"], group: "page", writes: "1.6", check: "qpdf's check (through pikepdf), pdfinfo, and pdfium drawing each version's pages the same", versions: PDF },
+  { format: "svg", name: "SVG", extensions: ["svg"], group: "page", writes: "1.1", versions: [row("1.1", "SVG 1.1", 2003, 'version="1.1"', "no", "part"), row("2", "SVG 2", 2018, undefined, "no", "no")] },
+  { format: "eps", name: "Encapsulated PostScript", extensions: ["eps"], group: "page", writes: "3.0", check: "Ghostscript", versions: single("3.0", "EPSF 3.0", 1992, "%!PS-Adobe-3.0 EPSF-3.0", "no", "part") },
+  { format: "emf", name: "Windows metafile", extensions: ["emf"], group: "page", writes: "emf", versions: [row("wmf", "WMF", 1990, undefined, "no", "no"), row("emf", "EMF", 1993, undefined, "yes", "part"), row("emf+", "EMF+", 2001, undefined, "no", "no")] },
+  { format: "hpgl", name: "HPGL plot file", extensions: ["plt", "hpgl"], group: "page", versions: [row("hpgl", "HP-GL", undefined, undefined, "no", "no"), row("hpgl2", "HP-GL/2", undefined, undefined, "no", "no")] },
+  { format: "kml", name: "KML", extensions: ["kml", "kmz"], group: "exchange", writes: "2.2", versions: [row("2.2", "KML 2.2", 2008, "kml/2.2", "no", "part"), row("2.3", "KML 2.3", 2015, "kml/2.3", "no", "no")] },
+];
+
+/** The ledger's entry for a format id, or undefined. */
+export function versionsOf(format: string): FormatVersions | undefined {
+  return LEDGER.find((f) => f.format === format);
+}
+
+/** The versions of a format that Rodeo writes, newest first; empty when it writes none. */
+export function writeVersions(format: string): VersionRow[] {
+  const entry = versionsOf(format);
+  return entry ? entry.versions.filter((v) => v.write !== "no").reverse() : [];
+}
+
+/** The id of the version written when none is asked for, or undefined when the format isn't written. */
+export function defaultWrite(format: string): string | undefined {
+  return versionsOf(format)?.writes;
+}
+
+/**
+ * The id of the version `asked` names for writing `format`: its id or its marker, in any case
+ * ("2000", "AC1015", "ifc2x3"). Undefined when nothing was asked. Throws for a version Rodeo
+ * doesn't write, naming the ones it does.
+ */
+export function writeVersion(format: string, asked: string | undefined): string | undefined {
+  if (asked === undefined || asked.trim() === "") return undefined;
+  const want = asked.trim().toLowerCase();
+  const offered = writeVersions(format);
+  const hit = offered.find((v) => v.id.toLowerCase() === want) ?? offered.find((v) => v.marker?.toLowerCase() === want);
+  if (hit) return hit.id;
+  const name = versionsOf(format)?.name ?? format;
+  if (offered.length === 0) throw new Error(`Rodeo doesn't write ${name}`);
+  throw new Error(`Rodeo doesn't write ${name} version ${asked} (it writes ${offered.map((v) => v.id).reverse().join(", ")})`);
+}

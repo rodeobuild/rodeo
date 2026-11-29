@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-29T12:31:00Z",
+    "export-versions",
+    "Export for older software: pick the version",
+    `Exports now ask which version of the format to write, so the person you send a file to can open it.
+- DXF: AutoCAD Release 12, 2000, 2004, 2007, 2010, 2013 or 2018. The newer ones keep polylines, true ellipses, long layer names and text in any alphabet.
+- IFC 2x3, 4 or 4.3. STEP as AP203, AP214 or AP242. FBX 7.2 to 7.7. Collada 1.4.1 or 1.5. PDF 1.4 to 1.7. Rhino 2 to 8. PLY as binary or text.
+- File > Export > Export Vectorworks writes the drawing for Vectorworks 2023, 2024, 2025 or 2026. Walls and materials stay in the newer form for now, and the export says so.
+- Each choice is kept for next time, and an export says what an older version couldn't hold.
+- The converter page has the same Version menu, and the command line takes --as, as in "rodeo convert plan.vwx plan.dxf --as 2000".
+- A new version ledger in the docs lists every version of every format, from MiniCAD 7 to Vectorworks 2027 and AutoCAD 1.0 to 2018, with what Rodeo opens and saves. Unticked rows are open for anyone to take on.`,
+    "records",
+  ),
+  release(
     "2026-11-29T12:30:00Z",
     "studies",
     "Studies: sun, moon, tide, ground and climate diagrams",

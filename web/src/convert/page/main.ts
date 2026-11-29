@@ -11,6 +11,7 @@ import { zipFiles } from "../../export/zip.ts";
 import { summaryLine } from "../describe.ts";
 import { formatById, formatOfName } from "../formats.ts";
 import type { DrawingSummary, Unit } from "../types.ts";
+import { defaultWrite, writeVersions } from "../versions.ts";
 import { handOff } from "./handoff.ts";
 import type { PreviewMesh } from "./preview3d.ts";
 import { type ConvertCase, renderCheck } from "./report.ts";
@@ -346,6 +347,8 @@ export class Row {
   readonly afters = new Map<string, After>();
   /** the formats being checked now */
   private readonly checking = new Set<string>();
+  /** how many times each format's made files were forgotten (a version was picked): an answer to an earlier request is thrown away */
+  private readonly fresh = new Map<string, number>();
   /** the small picture of the file as it was read, or null until it is made */
   private beforePic: Blob | null = null;
   /** true while that picture is being made */
@@ -604,25 +607,52 @@ export class Row {
       return;
     }
     const gen = this.gen;
+    const fresh = this.freshOf(format);
     this.pending.add(format);
     this.errors.delete(format);
     this.render();
     refreshBar();
     try {
       const made = format === "png" ? await this.png() : await this.makeIn(format);
-      if (gen !== this.gen) {
+      if (!this.stillFor(format, gen, fresh)) {
         URL.revokeObjectURL(made.url);
         return;
       }
       this.results.set(format, made);
       void this.checkResult(format);
     } catch (err) {
-      if (gen === this.gen && !(err instanceof Lost)) this.errors.set(format, messageOf(err));
+      if (this.stillFor(format, gen, fresh) && !(err instanceof Lost)) this.errors.set(format, messageOf(err));
     } finally {
-      if (gen === this.gen) this.pending.delete(format);
+      if (this.stillFor(format, gen, fresh)) this.pending.delete(format);
       this.render();
       refreshBar();
     }
+  }
+
+  /**
+   * Forgets what was made in `format` (its file, picture, read-back, failure and check), as if it had never been
+   * converted. A conversion still running for it is thrown away when it answers, so an old version's file can't land.
+   */
+  forgetFormat(format: string): void {
+    this.fresh.set(format, this.freshOf(format) + 1);
+    const made = this.results.get(format);
+    if (made) URL.revokeObjectURL(made.url);
+    this.results.delete(format);
+    this.errors.delete(format);
+    this.pending.delete(format);
+    this.afters.delete(format);
+    this.checking.delete(format);
+    this.render();
+  }
+
+  /** How many times `format`'s made files have been forgotten. */
+  private freshOf(format: string): number {
+    return this.fresh.get(format) ?? 0;
+  }
+
+  /** Whether an answer asked for at `gen` and `fresh` still belongs in the row: the file wasn't reset and the format wasn't forgotten since. */
+  private stillFor(format: string, gen: number, fresh: number): boolean {
+    return gen === this.gen && fresh === this.freshOf(format);
   }
 
   /** Shows the file as it is now: its strip, its status, the writer's notes, its problem and its actions. */
@@ -718,16 +748,17 @@ export class Row {
     const made = this.results.get(format);
     if (!made || this.checking.has(format) || this.afters.has(format)) return;
     const gen = this.gen;
+    const fresh = this.freshOf(format);
     this.checking.add(format);
     this.renderStrip();
     if (selected === this) renderPreview();
     try {
       const after = await this.afterOf(format, made);
-      if (gen === this.gen && !this.removed) this.afters.set(format, after);
+      if (this.stillFor(format, gen, fresh) && !this.removed) this.afters.set(format, after);
     } catch (err) {
-      if (!(err instanceof Lost) && gen === this.gen && !this.removed) this.afters.set(format, noneAfter(READ_BACK, messageOf(err)));
+      if (!(err instanceof Lost) && this.stillFor(format, gen, fresh) && !this.removed) this.afters.set(format, noneAfter(READ_BACK, messageOf(err)));
     } finally {
-      if (gen === this.gen) this.checking.delete(format);
+      if (this.stillFor(format, gen, fresh)) this.checking.delete(format);
       this.renderStrip();
       if (selected === this) renderPreview();
     }
@@ -818,16 +849,16 @@ export class Row {
   }
 
   /** The file the worker makes from this read, in `format`. */
-  private async written(format: string): Promise<Extract<FromWorker, { type: "written" }>> {
+  private async written(format: string, version?: string): Promise<Extract<FromWorker, { type: "written" }>> {
     if (!this.readId) throw new Error("the file isn't read yet");
-    const reply = await client.run(this, { type: "write", id: this.readId, format });
+    const reply = await client.run(this, { type: "write", id: this.readId, format, ...(version === undefined ? {} : { version }) });
     if (reply.type !== "written") throw new Error("the converter answered out of turn");
     return reply;
   }
 
   /** The file in `format` as a result the page keeps. */
   private async makeIn(format: string): Promise<Result> {
-    const written = await this.written(format);
+    const written = await this.written(format, versionFor(format));
     return makeResult(written.name, written.mime, written.bytes, written.notes);
   }
 
@@ -877,9 +908,11 @@ const toEl = h(
   { cls: "cv-select", attrs: { id: "cv-to" } },
   ...MENU.map(([label, ids]) => h("optgroup", { attrs: { label } }, ...ids.map((id) => h("option", { text: optionText(id), value: id })))),
 );
+const versionEl = h("select", { cls: "cv-select", attrs: { id: "cv-version", "aria-label": "Version" } });
+const versionBox = h("div", { cls: "cv-version", hidden: true }, h("label", { cls: "cv-label", text: "Version", attrs: { for: "cv-version" } }), versionEl);
 const allBtn = button("Download all (.zip)", downloadAll);
 allBtn.hidden = true;
-const barEl = h("div", { cls: "cv-bar" }, h("label", { cls: "cv-label", text: "Convert to", attrs: { for: "cv-to" } }), toEl, allBtn);
+const barEl = h("div", { cls: "cv-bar" }, h("label", { cls: "cv-label", text: "Convert to", attrs: { for: "cv-to" } }), toEl, versionBox, allBtn);
 const listEl = h("ul", { cls: "cv-files" });
 const previewEl = h("section", { cls: "cv-preview", hidden: true, attrs: { "aria-label": "Preview" } });
 const resultsEl = h("div", { cls: "cv-results", hidden: true }, listEl, previewEl);
@@ -889,6 +922,7 @@ fileInput.addEventListener("change", () => {
   fileInput.value = "";
 });
 toEl.addEventListener("change", () => chooseFormat(toEl.value));
+versionEl.addEventListener("change", () => chooseVersion(versionEl.value));
 
 // Files dragged over the window light up the drop zone; a drop anywhere adds them.
 const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes("Files");
@@ -918,6 +952,7 @@ const app = document.getElementById("cv-app");
 if (!app) throw new Error("the converter page has no #cv-app");
 chosen = startFormat();
 toEl.value = chosen;
+refreshVersion();
 app.replaceChildren(dropEl, barEl, resultsEl);
 pingVisit();
 
@@ -975,12 +1010,39 @@ function chooseFormat(format: string): void {
   } catch {
     // storage can be refused (private windows): the next visit then starts on the default
   }
+  refreshVersion();
   for (const row of rows) {
     row.openError = null;
     row.render();
     void row.convert(format);
   }
   refreshBar();
+}
+
+/**
+ * Converts every file again in the version picked for the format picked, and remembers the pick. The files made
+ * in that format go first, so none of the old version's files, pictures or checks is shown for the new one.
+ */
+function chooseVersion(value: string): void {
+  saveVersion(chosen, value);
+  for (const row of rows) {
+    row.forgetFormat(chosen);
+    void row.convert(chosen);
+  }
+  if (selected) renderPreview();
+  refreshBar();
+}
+
+/** Shows the Version menu when the format picked has more than one version, with the one picked for it selected. */
+function refreshVersion(): void {
+  // a format with no default (Vectorworks) has "Same as the file" besides its years, so one year is a choice too
+  versionBox.hidden = versionOptions(chosen).length < 2;
+  if (versionBox.hidden) {
+    versionEl.replaceChildren();
+    return;
+  }
+  versionEl.replaceChildren(...versionOptions(chosen).map(([value, text]) => h("option", { text, value })));
+  versionEl.value = pickedVersion(chosen);
 }
 
 /** The worker stopped, most likely out of memory. The file it was on fails; every other file is read again. */
@@ -1153,6 +1215,51 @@ function startFormat(): string {
     if (id && CHOICES.has(id)) return id;
   }
   return FALLBACK_TO;
+}
+
+/** The localStorage key of the version picked last for a format: "openvwx.convert.version.dxf". */
+function versionKey(format: string): string {
+  return `openvwx.convert.version.${format}`;
+}
+
+/**
+ * The Version menu's options for a format, newest first, as [value, name]. A format with no default version
+ * (Vectorworks) starts with "Same as the file", whose value is empty: no version is asked for.
+ */
+function versionOptions(format: string): [string, string][] {
+  const offered: [string, string][] = writeVersions(format).map((v) => [v.id, v.name]);
+  return defaultWrite(format) === undefined ? [["", "Same as the file"], ...offered] : offered;
+}
+
+/** The version the Version menu shows for a format: the one picked last for it, else its default, else the first option. */
+function pickedVersion(format: string): string {
+  const values = versionOptions(format).map(([value]) => value);
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(versionKey(format));
+  } catch {
+    // storage can be refused (private windows): the default is then shown
+  }
+  if (saved !== null && values.includes(saved)) return saved;
+  const dflt = defaultWrite(format);
+  if (dflt !== undefined && values.includes(dflt)) return dflt;
+  return values[0] ?? "";
+}
+
+/** The version a conversion to `format` writes, or undefined (the format's own) when the Version menu isn't shown. */
+function versionFor(format: string): string | undefined {
+  if (versionOptions(format).length < 2) return undefined;
+  const picked = pickedVersion(format);
+  return picked === "" ? undefined : picked;
+}
+
+/** Remembers the version picked for a format, for the next visit. */
+function saveVersion(format: string, value: string): void {
+  try {
+    localStorage.setItem(versionKey(format), value);
+  } catch {
+    // storage can be refused (private windows): the next visit then starts on the default
+  }
 }
 
 /** The text of a Convert to option: "Vectorworks (.vwx)", "PNG (.png)". */

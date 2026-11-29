@@ -20132,5 +20132,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Pintu atau jendela Revit yang belum bisa digambar Rodeo tampil sebagai panel biasa di dalam dindingnya, tidak pernah sebagai kotak yang menonjol keluar.",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "Ekspor Skrip berfungsi pada gambar yang sangat besar: sebelumnya berhenti pada gambar dengan 100.000 bidang.",
   "A drawing that was cut short in a download says so, with the size it should be.": "Gambar yang terpotong saat diunduh akan memberi tahu hal itu, beserta ukuran yang seharusnya.",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Lebih sedikit crash di tampilan 3D Safari setelah kartu grafis diatur ulang."
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Lebih sedikit crash di tampilan 3D Safari setelah kartu grafis diatur ulang.",
+  "Export DXF…": "Ekspor DXF…",
+  "Export IFC…": "Ekspor IFC…",
+  "Export FBX…": "Ekspor FBX…",
+  "Export Rhino 3DM…": "Ekspor Rhino 3DM…",
+  "Export Collada (SketchUp)…": "Ekspor Collada (SketchUp)…",
+  "Export PLY…": "Ekspor PLY…"
 }

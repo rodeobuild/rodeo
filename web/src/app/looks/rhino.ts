@@ -406,7 +406,7 @@ export const look: LookSpec = {
       SaveAs: { menu: "File › Save As…" },
       Print: { menu: "File › Print…" },
       Import: { menu: "File › Import › Import Rhino 3DM…" },
-      Export: { menu: "File › Export › Export Rhino 3DM" },
+      Export: { menu: "File › Export › Export Rhino 3DM…" },
       Options: { menu: "Edit › Preferences…" },
       Help: { menu: "Help › User Guide" },
       Top: { menu: "View › Standard Views › Top" },

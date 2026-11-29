@@ -1,0 +1,698 @@
+# Version ledger
+
+<!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
+
+Every version of every file format Rodeo reads or writes, or means to: 250 versions of 57 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+
+| Mark | Meaning |
+|:-:|---|
+| ✅ | Works. Import: checked with a real file of that version. Export: a reader that is not Rodeo's own accepted the file as that version. |
+| 🟡 | Works with the gaps the note names, or was checked only against Rodeo's own reader. |
+| ❔ | Should work, as its neighbours do, but no file of that version has been tried. A test file is all it needs. |
+| ⬜ | Not supported yet. |
+
+The `--as` column is what picks a version when exporting: the Version menu in the editor's export dialogs, and `rodeo convert in.vwx out.dxf --as 2000` on the command line.
+
+## Summary
+
+| Format | Versions listed | Import | Export |
+|---|:-:|---|---|
+| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
+| [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ | ⬜ |
+| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
+| [Archicad](#archicad-pln-pla-tpl) | 22 | 5 ✅ 8 🟡❔ | ⬜ |
+| [SketchUp](#sketchup-skp) | 21 | 15 ✅ 6 🟡❔ | 1 🟡❔ |
+| [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
+| [Blender](#blender-blend) | 6 | 3 ✅ 1 🟡❔ | ⬜ |
+| [SolidWorks part](#solidworks-part-sldprt) | 1 | 1 🟡❔ | ⬜ |
+| [Inventor part](#inventor-part-ipt) | 1 | 1 🟡❔ | ⬜ |
+| [Fusion](#fusion-f3d) | 1 | 1 🟡❔ | ⬜ |
+| [NX and Creo parts](#nx-and-creo-parts-prt) | 1 | 1 🟡❔ | ⬜ |
+| [FreeCAD](#freecad-fcstd) | 1 | 1 🟡❔ | ⬜ |
+| [MicroStation](#microstation-dgn) | 2 | ⬜ | ⬜ |
+| [3ds Max](#3ds-max-max) | 1 | ⬜ | ⬜ |
+| [CATIA](#catia-catpart-catproduct-model) | 3 | ⬜ | ⬜ |
+| [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
+| [Allplan](#allplan-ndw) | 1 | ⬜ | ⬜ |
+| [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
+| [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | ⬜ | ⬜ |
+| [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
+| [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
+| [Maya](#maya-ma-mb) | 1 | ⬜ | ⬜ |
+| [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 11 ✅ | 6 ✅ 1 🟡❔ |
+| [IFC](#ifc-ifc) | 9 | 3 ✅ | 3 ✅ |
+| [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
+| [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
+| [Parasolid](#parasolid-x_t-x_b) | 1 | 1 🟡❔ | ⬜ |
+| [ACIS](#acis-sat-sab) | 2 | 2 🟡❔ | ⬜ |
+| [JT](#jt-jt) | 3 | ⬜ | ⬜ |
+| [My Virtual Rig](#my-virtual-rig-mvr) | 3 | ⬜ | ⬜ |
+| [GDTF](#gdtf-gdtf) | 3 | ⬜ | ⬜ |
+| [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
+| [GeoJSON](#geojson-geojson) | 1 | ⬜ | ⬜ |
+| [LandXML](#landxml-xml) | 4 | ⬜ | ⬜ |
+| [CityGML](#citygml-gml) | 3 | ⬜ | ⬜ |
+| [gbXML](#gbxml-gbxml) | 1 | ⬜ | ⬜ |
+| [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
+| [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 7 ✅ | 5 ✅ |
+| [Collada](#collada-dae) | 2 | 1 ✅ 1 🟡❔ | 1 ✅ 1 🟡❔ |
+| [glTF](#gltf-glb-gltf) | 2 | 1 ✅ | 1 🟡❔ |
+| [USD](#usd-usdz-usd-usda-usdc) | 3 | 3 ✅ | 1 🟡❔ |
+| [Wavefront OBJ](#wavefront-obj-obj) | 1 | 1 ✅ | 1 🟡❔ |
+| [STL](#stl-stl) | 2 | 2 ✅ | 2 ✅ |
+| [PLY](#ply-ply) | 2 | 2 ✅ | 2 ✅ |
+| [3D Studio](#3d-studio-3ds) | 1 | 1 ✅ | 1 🟡❔ |
+| [3MF](#3mf-3mf) | 1 | 1 ✅ | ⬜ |
+| [VRML and X3D](#vrml-and-x3d-wrl-x3d) | 4 | ⬜ | ⬜ |
+| [AMF](#amf-amf) | 1 | ⬜ | ⬜ |
+| [3D PDF](#3d-pdf-u3d-prc) | 2 | ⬜ | ⬜ |
+| [E57 point cloud](#e57-point-cloud-e57) | 1 | ⬜ | ⬜ |
+| [LAS point cloud](#las-point-cloud-las-laz) | 5 | ⬜ | ⬜ |
+| [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
+| [SVG](#svg-svg) | 2 | ⬜ | 1 🟡❔ |
+| [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
+| [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ | 1 🟡❔ |
+| [HPGL plot file](#hpgl-plot-file-plt-hpgl) | 2 | ⬜ | ⬜ |
+| [KML](#kml-kml-kmz) | 2 | ⬜ | 1 🟡❔ |
+
+## Programs' own files
+
+The files a CAD program saves for itself. Their formats are not published, so each version is worked out from files.
+
+### Vectorworks (.vwx, .mcd)
+
+Checked without the program by: pair a file with Vectorworks' own save of it for another year (github.com/lkraider/vwx-rosetta) and compare records.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| MiniCAD 7 (.mcd) |  | 1997 | ⬜ | ⬜ |  |  |
+| VectorWorks 8 (.mcd) |  | 1999 | ⬜ | ⬜ |  |  |
+| VectorWorks 9 (.mcd) |  | 2001 | ⬜ | ⬜ |  |  |
+| VectorWorks 10 (.mcd) |  | 2002 | ⬜ | ⬜ |  |  |
+| VectorWorks 11 (.mcd) |  | 2004 | ⬜ | ⬜ |  |  |
+| VectorWorks 12 and 12.5 (.mcd) |  | 2005 | ⬜ | ⬜ |  |  |
+| Vectorworks 2008 | VW13 | 2007 | ⬜ | ⬜ |  | the first .vwx |
+| Vectorworks 2009 | VW14 | 2008 | ⬜ | ⬜ |  |  |
+| Vectorworks 2010 | VW15 | 2009 | ⬜ | ⬜ |  |  |
+| Vectorworks 2011 | VW16 | 2010 | ⬜ | ⬜ |  |  |
+| Vectorworks 2012 | VW17 | 2011 | ⬜ | ⬜ |  |  |
+| Vectorworks 2013 | VW18, format 175 | 2012 | 🟡 | ⬜ |  | 2D only; one file measured |
+| Vectorworks 2014 | VW19 | 2013 | ❔ | ⬜ |  | no file seen; opens if it reads as 2013's or 2016's layout |
+| Vectorworks 2015 | VW20 | 2014 | ❔ | ⬜ |  | no file seen |
+| Vectorworks 2016 | VW21, format 186 | 2015 | 🟡 | ⬜ |  | 2D, extrudes and sweeps |
+| Vectorworks 2017 | VW22, format 191 | 2016 | 🟡 | ⬜ |  | reads; record data, images, worksheets and textures are left out |
+| Vectorworks 2018 | VW23, format 195 | 2017 | ✅ | ⬜ |  |  |
+| Vectorworks 2019 | VW24, format 199 | 2018 | ✅ | ⬜ |  |  |
+| Vectorworks 2020 | VW25 | 2019 | ❔ | ⬜ |  | no file seen |
+| Vectorworks 2021 | VW26, format 210 | 2020 | ✅ | ⬜ |  |  |
+| Vectorworks 2022 | VW27, format 214 | 2021 | ✅ | ⬜ |  |  |
+| Vectorworks 2023 | VW28, format 217 | 2022 | ✅ | 🟡 | `2023` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
+| Vectorworks 2024 | VW29, format 220 | 2023 | ✅ | 🟡 | `2024` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
+| Vectorworks 2025 | VW30, format 223 | 2024 | ✅ | 🟡 | `2025` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
+| Vectorworks 2026 | VW31, format 228 | 2025 | ✅ | 🟡 | `2026` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
+| Vectorworks 2027 | VW32, format 232 | 2026 | ✅ | ⬜ |  |  |
+
+### AutoCAD DWG (.dwg)
+
+Checked without the program by: LibreDWG's dwgread, ODA File Converter.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| AutoCAD 1.0 | MC0.0 | 1982 | ⬜ | ⬜ |  |  |
+| AutoCAD 1.2 | AC1.2 | 1983 | ⬜ | ⬜ |  |  |
+| AutoCAD 1.4 | AC1.40 | 1983 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.0 | AC1.50 | 1984 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.10 | AC2.10 | 1985 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.5 | AC1002 | 1986 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.6 | AC1003 | 1987 | ⬜ | ⬜ |  |  |
+| AutoCAD Release 9 | AC1004 | 1987 | ⬜ | ⬜ |  |  |
+| AutoCAD Release 10 | AC1006 | 1988 | ⬜ | ⬜ |  |  |
+| AutoCAD Release 11 and 12 | AC1009 | 1990 | ⬜ | ⬜ |  |  |
+| AutoCAD Release 13 | AC1012 | 1994 | ✅ | ⬜ |  |  |
+| AutoCAD Release 14 | AC1014 | 1997 | ✅ | ⬜ |  |  |
+| AutoCAD 2000 to 2002 | AC1015 | 1999 | ✅ | ⬜ |  |  |
+| AutoCAD 2004 to 2006 | AC1018 | 2003 | ✅ | ⬜ |  |  |
+| AutoCAD 2007 to 2009 | AC1021 | 2006 | ✅ | ⬜ |  |  |
+| AutoCAD 2010 to 2012 | AC1024 | 2009 | ✅ | ⬜ |  |  |
+| AutoCAD 2013 to 2017 | AC1027 | 2012 | ✅ | ⬜ |  |  |
+| AutoCAD 2018 and newer | AC1032 | 2017 | ✅ | ⬜ |  |  |
+
+### Revit (.rvt, .rfa)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Revit 2010 |  | 2009 | ⬜ | ⬜ |  |  |
+| Revit 2011 |  | 2010 | ⬜ | ⬜ |  |  |
+| Revit 2012 |  | 2011 | ⬜ | ⬜ |  |  |
+| Revit 2013 |  | 2012 | ⬜ | ⬜ |  |  |
+| Revit 2014 |  | 2013 | ⬜ | ⬜ |  |  |
+| Revit 2015 |  | 2014 | ✅ | ⬜ |  |  |
+| Revit 2016 |  | 2015 | ✅ | ⬜ |  |  |
+| Revit 2017 |  | 2016 | ✅ | ⬜ |  |  |
+| Revit 2018 |  | 2017 | ✅ | ⬜ |  |  |
+| Revit 2019 |  | 2018 | ✅ | ⬜ |  |  |
+| Revit 2020 |  | 2019 | ✅ | ⬜ |  |  |
+| Revit 2021 |  | 2020 | ✅ | ⬜ |  |  |
+| Revit 2022 |  | 2021 | ✅ | ⬜ |  |  |
+| Revit 2023 |  | 2022 | ✅ | ⬜ |  |  |
+| Revit 2024 |  | 2023 | ✅ | ⬜ |  |  |
+| Revit 2025 |  | 2024 | ✅ | ⬜ |  |  |
+| Revit 2026 |  | 2025 | ✅ | ⬜ |  |  |
+| Revit 2027 |  | 2026 | ✅ | ⬜ |  |  |
+
+### Archicad (.pln, .pla, .tpl)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Archicad 8 |  | 2002 | ⬜ | ⬜ |  |  |
+| Archicad 9 |  | 2003 | ⬜ | ⬜ |  |  |
+| Archicad 10 |  | 2004 | ⬜ | ⬜ |  |  |
+| Archicad 11 |  | 2005 | ⬜ | ⬜ |  |  |
+| Archicad 12 |  | 2006 | ⬜ | ⬜ |  |  |
+| Archicad 13 |  | 2007 | ⬜ | ⬜ |  |  |
+| Archicad 14 |  | 2008 | ⬜ | ⬜ |  |  |
+| Archicad 15 |  | 2009 | ⬜ | ⬜ |  |  |
+| Archicad 16 |  | 2010 | ⬜ | ⬜ |  |  |
+| Archicad 17 |  | 2013 | ❔ | ⬜ |  |  |
+| Archicad 18 |  | 2014 | ❔ | ⬜ |  |  |
+| Archicad 19 |  | 2015 | ❔ | ⬜ |  |  |
+| Archicad 20 |  | 2016 | ❔ | ⬜ |  |  |
+| Archicad 21 |  | 2017 | ❔ | ⬜ |  |  |
+| Archicad 22 |  | 2018 | ❔ | ⬜ |  |  |
+| Archicad 23 |  | 2019 | ❔ | ⬜ |  |  |
+| Archicad 24 |  | 2020 | ❔ | ⬜ |  |  |
+| Archicad 25 |  | 2021 | ✅ | ⬜ |  |  |
+| Archicad 26 |  | 2022 | ✅ | ⬜ |  |  |
+| Archicad 27 |  | 2023 | ✅ | ⬜ |  |  |
+| Archicad 28 |  | 2024 | ✅ | ⬜ |  |  |
+| Archicad 29 |  | 2025 | ✅ | ⬜ |  |  |
+
+### SketchUp (.skp)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| SketchUp 3 | {3.0.x} | 2003 | 🟡 | ⬜ |  | one of the two files tried read |
+| SketchUp 4 | {4.0.x} | 2004 | 🟡 | ⬜ |  | one of the two files tried read |
+| SketchUp 5 | {5.0.x} | 2005 | 🟡 | ⬜ |  | one of the two files tried read |
+| SketchUp 6 | {6.0.x} | 2007 | ✅ | ⬜ |  |  |
+| SketchUp 7 | {7.0.x} | 2008 | ✅ | ⬜ |  |  |
+| SketchUp 8 | {8.0.x} | 2010 | ✅ | ⬜ |  |  |
+| SketchUp 2013 | {13.0.x} | 2013 | ✅ | ⬜ |  |  |
+| SketchUp 2014 | {14.0.x} | 2014 | ✅ | ⬜ |  |  |
+| SketchUp 2015 | {15.0.x} | 2015 | ✅ | ⬜ |  |  |
+| SketchUp 2016 | {16.0.x} | 2016 | ✅ | ⬜ |  |  |
+| SketchUp 2017 | {17.0.x} | 2016 | ✅ | 🟡 | `2017` (default) | the one version Rodeo writes: SketchUp 2017 and newer open it |
+| SketchUp 2018 | {18.0.x} | 2017 | ✅ | ⬜ |  |  |
+| SketchUp 2019 | {19.0.x} | 2018 | ✅ | ⬜ |  |  |
+| SketchUp 2020 | {20.0.x} | 2019 | ✅ | ⬜ |  |  |
+| SketchUp 2021 | {21.0.x} | 2020 | ❔ | ⬜ |  | a zip container from this version on |
+| SketchUp 2022 | {22.0.x} | 2021 | ❔ | ⬜ |  |  |
+| SketchUp 2023 | {23.0.x} | 2022 | ❔ | ⬜ |  |  |
+| SketchUp 2024 | {24.0.x} | 2023 | ✅ | ⬜ |  |  |
+| SketchUp 2025 | {25.0.x} | 2024 | ✅ | ⬜ |  |  |
+| SketchUp 2026 | {26.0.x} | 2025 | ✅ | ⬜ |  |  |
+| SketchUp 2027 | {27.0.x} | 2026 | ✅ | ⬜ |  |  |
+
+### Rhino (.3dm)
+
+Checked without the program by: rhino3dm (McNeel's openNURBS) writes each version itself, and reads the file back with its archive number.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Rhino 1 | archive 1 | 1998 | ✅ | ⬜ |  | openNURBS no longer writes it |
+| Rhino 2 | archive 2 | 2000 | ✅ | ✅ | `2` | extruded solids go as meshes |
+| Rhino 3 | archive 3 | 2002 | ❔ | ✅ | `3` | extruded solids go as meshes; the one file tried held nothing Rodeo draws |
+| Rhino 4 | archive 4 | 2007 | ✅ | ✅ | `4` | extruded solids go as meshes |
+| Rhino 5 | archive 50 | 2012 | ❔ | ✅ | `5` | the one file tried held nothing Rodeo draws |
+| Rhino 6 | archive 60 | 2018 | ✅ | ✅ | `6` |  |
+| Rhino 7 | archive 70 | 2020 | ❔ | ✅ | `7` | the files tried held surfaces with no mesh to draw |
+| Rhino 8 | archive 80 | 2023 | ✅ | ✅ | `8` (default) |  |
+
+### Blender (.blend)
+
+Checked without the program by: Blender itself, from the command line.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Blender 2.4x | BLENDER_v24x | 2005 | ⬜ | ⬜ |  | scenes kept their objects another way before 2.80 |
+| Blender 2.5 to 2.7x | BLENDER-v25x to v27x | 2011 | ⬜ | ⬜ |  | as 2.4x |
+| Blender 2.8 to 2.9x | BLENDER-v28x, v29x | 2019 | ✅ | ⬜ |  |  |
+| Blender 3.x | BLENDER-v30x to v36x | 2021 | ✅ | ⬜ |  | zstd-packed from 3.0 |
+| Blender 4.x | BLENDER-v40x to v45x | 2023 | ✅ | ⬜ |  |  |
+| Blender 5.x | BLENDER17-01v05xx | 2025 | ❔ | ⬜ |  | the longer header is read; the two files tried held nothing Rodeo draws |
+
+### SolidWorks part (.sldprt)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| SolidWorks 2015 and newer |  |  | 🟡 | ⬜ |  | the Parasolid body inside is read; which years is not measured |
+
+### Inventor part (.ipt)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Inventor |  |  | 🟡 | ⬜ |  | which years is not measured |
+
+### Fusion (.f3d)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Fusion 360 |  |  | 🟡 | ⬜ |  |  |
+
+### NX and Creo parts (.prt)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| NX, Creo |  |  | 🟡 | ⬜ |  | which releases is not measured |
+
+### FreeCAD (.fcstd)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| FreeCAD 0.19 to 1.0 |  |  | 🟡 | ⬜ |  |  |
+
+### MicroStation (.dgn)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| MicroStation V7 |  | 1987 | ⬜ | ⬜ |  |  |
+| MicroStation V8 |  | 2001 | ⬜ | ⬜ |  |  |
+
+### 3ds Max (.max)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| 3ds Max |  |  | ⬜ | ⬜ |  |  |
+
+### CATIA (.catpart, .catproduct, .model)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| CATIA V4 (.model) |  | 1993 | ⬜ | ⬜ |  |  |
+| CATIA V5 |  | 1998 | ⬜ | ⬜ |  |  |
+| CATIA V6 and 3DEXPERIENCE |  | 2008 | ⬜ | ⬜ |  |  |
+
+### Solid Edge (.par, .asm, .psm)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Solid Edge |  |  | ⬜ | ⬜ |  |  |
+
+### Allplan (.ndw)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Allplan |  |  | ⬜ | ⬜ |  | Allplan also saves DWG and IFC, which are read |
+
+### Chief Architect (.plan)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Chief Architect |  |  | ⬜ | ⬜ |  |  |
+
+### Navisworks (.nwd, .nwc, .nwf)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Navisworks |  |  | ⬜ | ⬜ |  |  |
+
+### Tekla Structures (.db1)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Tekla Structures |  |  | ⬜ | ⬜ |  | Tekla also saves IFC, which is read |
+
+### Cinema 4D (.c4d)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Cinema 4D |  |  | ⬜ | ⬜ |  |  |
+
+### Maya (.ma, .mb)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Maya |  |  | ⬜ | ⬜ |  |  |
+
+## Exchange formats
+
+Published formats made for passing drawings and models between programs.
+
+### AutoCAD DXF (.dxf)
+
+Checked without the program by: ezdxf's audit, LibreDWG, GDAL's ogrinfo.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| AutoCAD 1.0 | MC0.0 | 1982 | ⬜ | ⬜ |  |  |
+| AutoCAD 1.2 | AC1.2 | 1983 | ⬜ | ⬜ |  |  |
+| AutoCAD 1.4 | AC1.40 | 1983 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.0 | AC1.50 | 1984 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.10 | AC2.10 | 1985 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.5 | AC1002 | 1986 | ⬜ | ⬜ |  |  |
+| AutoCAD 2.6 | AC1003 | 1987 | ⬜ | ⬜ |  |  |
+| AutoCAD Release 9 | AC1004 | 1987 | ✅ | ⬜ |  |  |
+| AutoCAD Release 10 | AC1006 | 1988 | ✅ | ⬜ |  |  |
+| AutoCAD Release 11 and 12 | AC1009 | 1990 | ✅ | 🟡 | `r12` (default) | text beyond ASCII is written as UTF-8, which Release 12 readers show wrongly |
+| AutoCAD Release 13 | AC1012 | 1994 | ✅ | ⬜ |  |  |
+| AutoCAD Release 14 | AC1014 | 1997 | ✅ | ⬜ |  |  |
+| AutoCAD 2000 to 2002 | AC1015 | 1999 | ✅ | ✅ | `2000` |  |
+| AutoCAD 2004 to 2006 | AC1018 | 2003 | ✅ | ✅ | `2004` |  |
+| AutoCAD 2007 to 2009 | AC1021 | 2006 | ✅ | ✅ | `2007` |  |
+| AutoCAD 2010 to 2012 | AC1024 | 2009 | ✅ | ✅ | `2010` |  |
+| AutoCAD 2013 to 2017 | AC1027 | 2012 | ✅ | ✅ | `2013` |  |
+| AutoCAD 2018 and newer | AC1032 | 2017 | ✅ | ✅ | `2018` |  |
+| Binary DXF (Release 10 on) | AutoCAD Binary DXF |  | ⬜ | ⬜ |  |  |
+
+### IFC (.ifc)
+
+Checked without the program by: IfcOpenShell's validate; the buildingSMART validation service.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| IFC 1.5.1 | IFC151 | 1998 | ⬜ | ⬜ |  |  |
+| IFC 2.0 | IFC20 | 1999 | ⬜ | ⬜ |  |  |
+| IFC 2x | IFC2X_FINAL | 2000 | ⬜ | ⬜ |  |  |
+| IFC 2x2 | IFC2X2_FINAL | 2003 | ⬜ | ⬜ |  |  |
+| IFC 2x3 TC1 | IFC2X3 | 2007 | ✅ | ✅ | `2x3` | meshes go as face-based surface models, which this schema has |
+| IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) |  |
+| IFC 4.1 | IFC4X1 | 2018 | ⬜ | ⬜ |  | withdrawn |
+| IFC 4.2 | IFC4X2 | 2019 | ⬜ | ⬜ |  | withdrawn |
+| IFC 4.3 ADD2 | IFC4X3_ADD2 | 2024 | ✅ | ✅ | `4x3` |  |
+
+### STEP (.stp, .step)
+
+Checked without the program by: OpenCascade reads it back (occt-import-js, and the OCP Python package), and each entity is checked against the schema's EXPRESS.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| AP203 (configuration controlled design) | CONFIG_CONTROL_DESIGN | 1994 | ✅ | ✅ | `ap203` | this schema has no colours or layers, so they are left out |
+| AP214 (automotive design) | AUTOMOTIVE_DESIGN | 2001 | ✅ | ✅ | `ap214` (default) |  |
+| AP242 edition 1 (managed model-based 3D engineering) | AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF | 2014 | 🟡 | ✅ | `ap242` | Rodeo's own AP242 files read back; the one outside file tried held no shapes |
+
+### IGES (.igs, .iges)
+
+Checked without the program by: OpenCascade reads it back.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| IGES 4.0 | version flag 6 | 1988 | ❔ | ⬜ |  |  |
+| IGES 5.1 | version flag 9 | 1991 | ❔ | ⬜ |  |  |
+| IGES 5.2 | version flag 10 | 1993 | ❔ | ⬜ |  |  |
+| IGES 5.3 | version flag 11 | 1996 | ✅ | 🟡 | `5.3` (default) |  |
+
+### Parasolid (.x_t, .x_b)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Parasolid text and binary |  |  | 🟡 | ⬜ |  | the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet |
+
+### ACIS (.sat, .sab)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| ACIS 1.5 to 7.0 | 400 to 700 |  | 🟡 | ⬜ |  | the solids inside DWG and DXF files are read; a .sat file on its own isn't opened yet |
+| ACIS R8 and newer | 20800 and up |  | 🟡 | ⬜ |  | as above |
+
+### JT (.jt)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| JT 8 |  |  | ⬜ | ⬜ |  |  |
+| JT 9 |  |  | ⬜ | ⬜ |  |  |
+| JT 10 |  |  | ⬜ | ⬜ |  |  |
+
+### My Virtual Rig (.mvr)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| MVR 1.4 |  |  | ⬜ | ⬜ |  |  |
+| MVR 1.5 |  |  | ⬜ | ⬜ |  |  |
+| MVR 1.6 |  |  | ⬜ | ⬜ |  |  |
+
+### GDTF (.gdtf)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| GDTF 1.0 |  |  | ⬜ | ⬜ |  |  |
+| GDTF 1.1 |  |  | ⬜ | ⬜ |  |  |
+| GDTF 1.2 |  |  | ⬜ | ⬜ |  |  |
+
+### ESRI Shapefile (.shp)
+
+Checked without the program by: GDAL's ogrinfo.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Shapefile |  | 1998 | ✅ | 🟡 | `shp` (default) | the format has one version |
+
+### GeoJSON (.geojson)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| GeoJSON (RFC 7946) |  | 2016 | ⬜ | ⬜ |  |  |
+
+### LandXML (.xml)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| LandXML 1.0 |  | 2002 | ⬜ | ⬜ |  |  |
+| LandXML 1.1 |  | 2006 | ⬜ | ⬜ |  |  |
+| LandXML 1.2 |  | 2008 | ⬜ | ⬜ |  |  |
+| LandXML 2.0 |  |  | ⬜ | ⬜ |  |  |
+
+### CityGML (.gml)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| CityGML 1.0 |  | 2008 | ⬜ | ⬜ |  |  |
+| CityGML 2.0 |  | 2012 | ⬜ | ⬜ |  |  |
+| CityGML 3.0 |  | 2021 | ⬜ | ⬜ |  |  |
+
+### gbXML (.gbxml)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| gbXML |  |  | ⬜ | ⬜ |  |  |
+
+### DWF (.dwf, .dwfx)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| DWF 6 |  |  | ⬜ | ⬜ |  |  |
+| DWFx |  | 2007 | ⬜ | ⬜ |  |  |
+
+### KML (.kml, .kmz)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| KML 2.2 | kml/2.2 | 2008 | ⬜ | 🟡 | `2.2` (default) |  |
+| KML 2.3 | kml/2.3 | 2015 | ⬜ | ⬜ |  |  |
+
+## 3D model formats
+
+Meshes and scenes.
+
+### Autodesk FBX (.fbx)
+
+Checked without the program by: Blender imports it from the command line.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| FBX 6.1 (2006 to 2010) | 6100 | 2006 | ⬜ | ⬜ |  | an older layout of the same records |
+| FBX 7.1 (2011) | 7100 | 2010 | ✅ | ⬜ |  |  |
+| FBX 7.2 (2012) | 7200 | 2011 | ✅ | ✅ | `7.2` |  |
+| FBX 7.3 (2013) | 7300 | 2012 | ✅ | ✅ | `7.3` |  |
+| FBX 7.4 (2014 and 2015) | 7400 | 2013 | ✅ | ✅ | `7.4` (default) |  |
+| FBX 7.5 (2016 to 2019) | 7500 | 2015 | ✅ | ✅ | `7.5` | 64-bit record offsets from this version on |
+| FBX 7.7 (2020) | 7700 | 2019 | ✅ | ✅ | `7.7` |  |
+| ASCII FBX 7.x | ; FBX 7.x |  | ✅ | ⬜ |  |  |
+
+### Collada (.dae)
+
+Checked without the program by: xmllint against the Khronos schema; Blender.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Collada 1.4.1 | version="1.4.1" | 2006 | ✅ | 🟡 | `1.4.1` (default) | SketchUp and Blender read it; names with spaces or symbols break this schema's rule for names |
+| Collada 1.5.0 | version="1.5.0" | 2008 | 🟡 | ✅ | `1.5.0` | Rodeo's own 1.5.0 files read back; the outside files tried held no scene |
+
+### glTF (.glb, .gltf)
+
+Checked without the program by: the Khronos glTF validator.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| glTF 1.0 | "version": "1.0" | 2015 | ⬜ | ⬜ |  | retired |
+| glTF 2.0 | "version": "2.0" | 2017 | ✅ | 🟡 | `2.0` (default) |  |
+
+### USD (.usdz, .usd, .usda, .usdc)
+
+Checked without the program by: usdchecker.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| USD text (usda 1.0) | #usda 1.0 | 2016 | ✅ | ⬜ |  |  |
+| USD binary (crate 0.7 to 0.10) | PXR-USDC | 2016 | ✅ | ⬜ |  |  |
+| USDZ package |  | 2018 | ✅ | 🟡 | `usdz` (default) |  |
+
+### Wavefront OBJ (.obj)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| OBJ |  | 1990 | ✅ | 🟡 | `obj` (default) | the format has one version |
+
+### STL (.stl)
+
+Checked without the program by: Blender imports it from the command line.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| STL text | solid | 1987 | ✅ | ✅ | `ascii` |  |
+| STL binary |  | 1987 | ✅ | ✅ | `binary` (default) |  |
+
+### PLY (.ply)
+
+Checked without the program by: Blender imports it from the command line.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| PLY 1.0 text | format ascii 1.0 | 1994 | ✅ | ✅ | `ascii` |  |
+| PLY 1.0 binary | format binary_little_endian 1.0 | 1994 | ✅ | ✅ | `binary` (default) |  |
+
+### 3D Studio (.3ds)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| 3DS (mesh version 3) | M3D version 3 | 1994 | ✅ | 🟡 | `3` (default) |  |
+
+### 3MF (.3mf)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| 3MF core 1.x |  | 2015 | ✅ | ⬜ |  |  |
+
+### VRML and X3D (.wrl, .x3d)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| VRML 1.0 | #VRML V1.0 | 1994 | ⬜ | ⬜ |  |  |
+| VRML 97 (2.0) | #VRML V2.0 | 1997 | ⬜ | ⬜ |  |  |
+| X3D 3.x |  | 2004 | ⬜ | ⬜ |  |  |
+| X3D 4.0 |  | 2023 | ⬜ | ⬜ |  |  |
+
+### AMF (.amf)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| AMF 1.1 |  | 2013 | ⬜ | ⬜ |  |  |
+
+### 3D PDF (.u3d, .prc)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| U3D (ECMA-363) |  | 2005 | ⬜ | ⬜ |  |  |
+| PRC (ISO 14739) |  | 2014 | ⬜ | ⬜ |  |  |
+
+### E57 point cloud (.e57)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| E57 1.0 |  | 2011 | ⬜ | ⬜ |  |  |
+
+### LAS point cloud (.las, .laz)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| LAS 1.0 |  | 2003 | ⬜ | ⬜ |  |  |
+| LAS 1.1 |  | 2005 | ⬜ | ⬜ |  |  |
+| LAS 1.2 |  | 2008 | ⬜ | ⬜ |  |  |
+| LAS 1.3 |  | 2010 | ⬜ | ⬜ |  |  |
+| LAS 1.4 |  | 2011 | ⬜ | ⬜ |  |  |
+
+## Page formats
+
+Drawings as pages and pictures.
+
+### PDF (.pdf)
+
+Checked without the program by: qpdf's check (through pikepdf), pdfinfo, and pdfium drawing each version's pages the same.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| PDF 1.3 (Acrobat 4) | %PDF-1.3 | 2000 | ❔ | ⬜ |  | the one file tried didn't read; writing it would drop opacity |
+| PDF 1.4 (Acrobat 5) | %PDF-1.4 | 2001 | ✅ | ✅ | `1.4` | a page over 200 inches is scaled to fit |
+| PDF 1.5 (Acrobat 6) | %PDF-1.5 | 2003 | ✅ | ✅ | `1.5` | a page over 200 inches is scaled to fit |
+| PDF 1.6 (Acrobat 7) | %PDF-1.6 | 2004 | ✅ | ✅ | `1.6` (default) |  |
+| PDF/A-1b | pdfaid:part 1 | 2005 | ❔ | ⬜ |  |  |
+| PDF 1.7 (ISO 32000-1) | %PDF-1.7 | 2008 | ✅ | ✅ | `1.7` |  |
+| PDF/X-4 | GTS_PDFXVersion | 2008 | ❔ | ⬜ |  |  |
+| PDF/A-2b | pdfaid:part 2 | 2011 | ❔ | ⬜ |  |  |
+| PDF 2.0 (ISO 32000-2) | %PDF-2.0 | 2017 | ✅ | ⬜ |  |  |
+
+### SVG (.svg)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| SVG 1.1 | version="1.1" | 2003 | ⬜ | 🟡 | `1.1` (default) |  |
+| SVG 2 |  | 2018 | ⬜ | ⬜ |  |  |
+
+### Encapsulated PostScript (.eps)
+
+Checked without the program by: Ghostscript.
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| EPSF 3.0 | %!PS-Adobe-3.0 EPSF-3.0 | 1992 | ⬜ | 🟡 | `3.0` (default) |  |
+
+### Windows metafile (.emf)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| WMF |  | 1990 | ⬜ | ⬜ |  |  |
+| EMF |  | 1993 | ✅ | 🟡 | `emf` (default) |  |
+| EMF+ |  | 2001 | ⬜ | ⬜ |  |  |
+
+### HPGL plot file (.plt, .hpgl)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| HP-GL |  |  | ⬜ | ⬜ |  |  |
+| HP-GL/2 |  |  | ⬜ | ⬜ |  |  |
+
+## Ticking a row
+
+1. **Find a file of that version.** Use a file anyone may download: a reader's own test files, a standards body's samples, or one you made. [Where to find test files](#where-to-find-test-files) lists sources by format. Don't commit files you have no right to share; a check can take a path instead.
+2. **Make it work.** Readers are in `web/src/import/` and `web/src/core/` (Vectorworks), writers in `web/src/export/`. A writer takes its version as an option and exports the list it writes (`DXF_VERSIONS`, `IFC_VERSIONS`); a new version is a real file of that version, with only what that version allows, not the newest file with another number on it.
+3. **Add a check.** A `*.check.ts` beside the code, run with `npx tsx`. For an export, write a small model in that version, read it back, and say in the pull request which outside reader accepted the file (the table under each format names one).
+4. **Change the row** in `web/src/convert/versions.ts`, then run `npx tsx scripts/versions.ts write` in `web/` to write this page again. `npx tsx scripts/versions.ts check` fails when the two disagree.
+
+A format or a program that isn't listed yet goes in the same table: add its versions first, all unticked, so the work can be seen.
+
+## Where to find test files
+
+| Format | Files of known versions |
+|---|---|
+| Vectorworks | [lkraider/vwx-rosetta](https://github.com/lkraider/vwx-rosetta): small drawings made in Vectorworks 2027, each also saved by Vectorworks for 2022 to 2026, with Vectorworks' own DXF, DWG, IFC, PDF and 3D exports of them |
+| DWG, DXF | [LibreDWG's test data](https://github.com/LibreDWG/libredwg/tree/master/test/test-data), one folder per AutoCAD release; [ezdxf](https://github.com/mozman/ezdxf) writes a valid DXF of any version to compare with |
+| IFC | [buildingSMART sample files](https://github.com/buildingSMART/Sample-Test-Files), [IfcOpenShell's test files](https://github.com/IfcOpenShell/IfcOpenShell) |
+| STEP | the [CAx-IF test files](https://www.mbx-if.org/cax/cax_stepLib.php), OpenCascade's sample data |
+| SketchUp | the test files of [openskp](https://www.npmjs.com/package/openskp) |
+| Rhino | [mcneel/opennurbs](https://github.com/mcneel/opennurbs) example files; rhino3dm writes any version from 2 to 8 |
+| FBX, Collada, 3DS, PLY, STL | [assimp's test models](https://github.com/assimp/assimp/tree/master/test/models) |
+| Revit | Autodesk's sample projects, one per year |
+| Blender | Blender's own test files; any Blender saves its own version |
+| glTF, USD, 3MF | the Khronos, Pixar and 3MF Consortium sample repositories |
+
+## Checking an export without the program
+
+Nobody needs AutoCAD or Vectorworks to check a file. What has worked here:
+
+- **DXF**: `python -m ezdxf audit file.dxf` must find no errors, and `ezdxf.readfile` must report the version asked for.
+- **IFC**: `ifcopenshell.validate` checks every entity and attribute against the schema the file names.
+- **STEP, IGES**: OpenCascade (through occt-import-js, or FreeCAD) reads the file back and must give the same solids.
+- **FBX, Collada, PLY, STL, USD**: Blender imports it from the command line (`blender -b --python`), and its log says which FBX version it found.
+- **Collada**: `xmllint --schema` with the Khronos schema of that version.
+- **PDF**: `qpdf --check` and `pdfinfo`.
+- **Rhino**: rhino3dm reads the file back and gives its archive version.
+- **Vectorworks**: there is no outside reader. An older-year export is compared record by record with Vectorworks' own save of the same drawing for that year, from the rosetta files above.

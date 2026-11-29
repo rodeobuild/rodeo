@@ -20018,5 +20018,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Rodeoでまだ描けないRevitのドアや窓は、壁の中に単純なパネルとして表示され、壁から飛び出した箱として表示されることはありません。",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "エクスポートスクリプトは非常に大きな図面でも動作します。以前は面が10万個ある図面で止まっていました。",
   "A drawing that was cut short in a download says so, with the size it should be.": "ダウンロード中に途中で切れた図面には、その旨と本来のサイズが表示されます。",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "グラフィックカードのリセット後、Safariの3Dビューでクラッシュする回数が減りました。"
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "グラフィックカードのリセット後、Safariの3Dビューでクラッシュする回数が減りました。",
+  "Export DXF…": "DXFを書き出し…",
+  "Export IFC…": "IFCを書き出し…",
+  "Export FBX…": "FBXを書き出し…",
+  "Export Rhino 3DM…": "Rhino 3DMを書き出し…",
+  "Export Collada (SketchUp)…": "Collada（SketchUp）を書き出し…",
+  "Export PLY…": "PLYを書き出し…"
 }

@@ -2,7 +2,9 @@
 // printing a PDF from a hidden frame. File > Publish… lists the layers the same way. The dialog itself is the shell from menubar.ts.
 
 import type { LayerInfo, VwxDocument } from "../core/types.ts";
-import { PAPER_SIZES, paperScale, type PdfOptions } from "../export/pdf.ts";
+import { writeVersions } from "../convert/versions.ts";
+import { PAPER_SIZES, paperScale, type PdfOptions, type PdfVersion } from "../export/pdf.ts";
+import { keepVersion, lastVersion } from "./exportVersion.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { toast } from "./toast.ts";
@@ -20,6 +22,14 @@ export interface PdfDialogSpec {
   readonly okLabel: string;
   /** the layer that is checked when the dialog opens */
   readonly activeLayerId: string | null;
+  /** true adds the PDF version to the options (Export PDF; printing has no use for it) */
+  readonly askVersion?: boolean;
+}
+
+/** Keeps the PDF version picked as the one to offer next time, and gives it back. */
+function kept(version: string): PdfVersion {
+  keepVersion("pdf", version);
+  return version as PdfVersion;
 }
 
 /** Sheet layers first, then design layers, each in document order. */
@@ -96,6 +106,10 @@ export function askPdfOptions(doc: VwxDocument, spec: PdfDialogSpec): Promise<Pd
     hint.hidden = paper.value === "";
   });
 
+  const offered = spec.askVersion ? writeVersions("pdf") : [];
+  const version = h("select", { cls: "export-select", attrs: { "aria-label": "Version" } }, ...offered.map((v) => h("option", { text: v.name, value: v.id })));
+  version.value = lastVersion("pdf") ?? "";
+
   const active = layers.filter((l) => l.id === spec.activeLayerId);
   const sheets = layers.filter((l) => l.kind === "sheet");
   const visibleDesign = layers.filter((l) => l.kind === "design" && l.visibility !== "hidden");
@@ -117,6 +131,7 @@ export function askPdfOptions(doc: VwxDocument, spec: PdfDialogSpec): Promise<Pd
       h("label", { cls: "export-check" }, classes, h("span", { text: "Use visible classes only" })),
       h("label", { cls: "export-field" }, h("span", { cls: "export-label", text: "Fit to page" }), paper),
       hint,
+      ...(offered.length > 1 ? [h("label", { cls: "export-field" }, h("span", { cls: "export-label", text: "Version" }), version)] : []),
     ),
   ];
 
@@ -134,6 +149,7 @@ export function askPdfOptions(doc: VwxDocument, spec: PdfDialogSpec): Promise<Pd
           layerIds,
           includeHiddenClasses: !classes.checked,
           pageSize: size ? { width: size.width, height: size.height } : undefined,
+          ...(offered.length > 1 ? { version: kept(version.value) } : {}),
         },
       };
     },

@@ -208,6 +208,27 @@ check(
 );
 check(back.parts.every((p) => p.faces.every((f) => f.length >= 9)), "round trip: every face has three or more corners");
 
+// the text form holds the same model: the same header but for its format line, and the same faces and colours read back
+{
+  const text = new TextDecoder().decode(exportPly(model, "ascii"));
+  check(text.startsWith("ply\nformat ascii 1.0\ncomment Rodeo 3D model, metres, z up\nelement vertex 7\n"), "text form: an ascii 1.0 header, seven vertices");
+  check(text.split("\n").filter((l) => /^3 \d+ \d+ \d+$/.test(l)).length === 3 && /^[\x00-\x7f]*$/.test(text), "text form: a line a face, and nothing past ASCII");
+  const textBack = parsePly(new TextEncoder().encode(text), "square");
+  check(JSON.stringify(facesOf(textBack)) === JSON.stringify(facesOf(back)), "text form: the faces read back as the binary file's");
+  check(
+    JSON.stringify(textBack.parts.map((p) => [p.name, p.faces.length, p.color])) === JSON.stringify(back.parts.map((p) => [p.name, p.faces.length, p.color])),
+    "text form: the parts and colours read back as the binary file's",
+  );
+  check(JSON.stringify([...exportPly(model, "binary")]) === JSON.stringify([...bytes]), "the default form is binary");
+  let refusedForm = "";
+  try {
+    exportPly(model, "big-endian" as never);
+  } catch (e) {
+    refusedForm = e instanceof Error ? e.message : String(e);
+  }
+  check(refusedForm === "Rodeo doesn't write PLY big-endian (it writes ascii, binary)", "a form it doesn't write is refused");
+}
+
 const none = parsePly(exportPly({ layers: [] }), "none");
 check(none.parts.length === 0 && Object.keys(none.skipped).length === 0, "an empty model reads as nothing");
 

@@ -306,6 +306,140 @@ the same as the 2022 file's byte for byte, the rest differing only where
 Vectorworks 2022 itself changed the drawing (palette colours, Marionette
 results it computed again).
 
+### 1.5 Saving for an older Vectorworks (core/yearExport.ts)
+
+Every year from 2020 on uses the layout of §2 (Snappy chunks, 0x50-byte record
+headers), but a few record types change shape from one year to the next, and
+a Vectorworks won't open a file whose header names a later year. `exportForYear`
+makes a drawing the file Vectorworks itself writes with **File › Export ›
+Export Vectorworks 20xx**, for 2023, 2024, 2025 and 2026.
+
+**Status: matches Vectorworks' own exports record for record on the public
+rosetta corpus; not opened in Vectorworks.** No Vectorworks was at hand, so
+every rule below was measured and then checked on files Vectorworks wrote:
+
+- **rosetta** ([github.com/lkraider/vwx-rosetta](https://github.com/lkraider/vwx-rosetta),
+  Apache-2.0): 186 small drawings made in Vectorworks 2027, 139 of them also
+  exported by Vectorworks for 2023, and four (a rectangle, an extrude, a
+  two-layer hatch, a sheet with a viewport) for 2022, 2024, 2025 and 2026 too.
+  A source and its export keep each record's GUID, so records pair by GUID
+  and type. This is the proof: a rule applied to the 2027 record must give the
+  exported record byte for byte.
+- **one demo drawing saved by each of Vectorworks 2023, 2024, 2025 and 2026
+  itself** (154,558 records, pairing by GUID). These are saves, not exports,
+  so they show each year's layout but only confirm a rule; a larger demo set
+  whose versions differ in content was used to look at field values only.
+- public files saved by 2021, 2022, 2024, 2026 and 2027, for record sizes.
+
+**The header of an exported file** (all 151 exports for the four years):
+
+| Offset | Saved by Vectorworks | Exported for a year |
+|---|---|---|
+| 0x0e, 18 bytes | `VW<created> VW<saved>` | `VectorWorks <format>`, zero to the end |
+| 0x36 u16 **BE** | the format number | the target year's format number |
+| 0x60 – 0x8f | `BUILD: <n>`, and a byte at 0x8f (0x23 – 0x29) | zero |
+| 0xa58 (in the settings block) | 7 in 2026 and 2027 files | 0 for 2025 and before |
+
+The format number is what tells a file's year: 175 (2013), 186 (2016), 191
+(2017), 195 (2018), 199 (2019), 210 (2021), 214 (2022), 217 (2023), 220
+(2024), 223 (2025), 228 (2026), 232 (2027); 2020's has not been seen. A file
+saved by Vectorworks carries it too (service packs keep it: 31.1.0 and 31.5.0
+are both 228), so `fileYear` reads a file's layout from it, and from the
+saved-with version where it is 0 (a drawing Rodeo started). 0x50 (the build)
+stays the exporting Vectorworks' own; 0x58 and 0x5c differ in every file and
+are kept as they are (not understood).
+
+**What changes, by year.** Body offsets (record offset − 0x50). "→ 2025" is
+the step from the 2026 layout to 2025's. Proof columns: pairs whose bytes come
+out as Vectorworks wrote them, apart from the session bytes listed further
+down.
+
+| Type | Step | Rule | rosetta, each step (4 cases) | rosetta, 2027 → 2023 (139 cases) | demo saves |
+|---|---|---|---|---|---|
+| layer (31) | → 2025 | 2 zero bytes go in at +0x1ce: 2025 and before have a u16 after the elevation and height (+0x1be, +0x1c6), 2026 doesn't | 6 of 6 | 537 of 537 but for 10 with a saved view Vectorworks moved (9 elevated layers, +0x175; one linked layer) | 12 of 13 (one layer's state bits at +0x88) |
+| | → 2024 | 18 bytes go at +0x1ac (zero in every layer seen): 2025 put them before the elevation, which is at +0x1ac in 2024 and before (§5) | 6 of 6 | | 13 of 13 |
+| view settings (43) | → 2025 | the u32 at +0xfa (7) goes: 2026 added it after `u32 11, u32 2` | 4 of 4 | 140 of 140 but for the same 9 saved views | 1 of 1 but for a byte at +0x1c that differs in every year's save |
+| | → 2024 | 18 zero bytes go at +0xe0 | 4 of 4 | | 1 of 1 |
+| components (69) | → 2025 | the record is `u16 count`, then a block per component: 296 bytes from 2026, 294 before. Each block loses the u16 at +0x80 (the component's number, from 0, after its 128-byte name), and the count written again after the last block goes | 12 of 12 | 432 of 432 (two of them two-component wall styles) | 2 of 2 |
+| viewport (122) | → 2025 | 6 bytes go at +0xe0 (`07 00 00 00 00 00`) | 1 of 1 | 2 of 5 whole; 2 more up to the list, where Vectorworks drops hidden layers' entries (below); 1 but for a flag at +0x9d | none in the drawing |
+| | → 2024 | 18 zero bytes go at +0x27c, before the scale | 1 of 1 | | |
+| | → 2023 | 4 zero bytes go at +0x2e8, before the layer and class list (§7) | 1 of 1 | | |
+| style settings (102, 107, 127) | → 2026 | 4 zero bytes go at +0x28; the byte 7 into the last 66 goes | 12 of 12 (default content) | 419 of 419: 416 default, 2 slab styles with the flag the other way, 1 named wall style with 88 more bytes | |
+| | → 2025 | the u8 at +0x2e becomes a u16 holding the opposite (1 for 0, 0 for 1); the byte 6 into the last 65 (a flag: 1 in a wall style) goes | 12 of 12 | | 2 of 2 (127 differs in content) |
+| | → 2023 | the u16 at +0x30 and the closure name after it (`u32 length + UTF-16`, "Wall Closure-1") go, and the second closure name, which ends 64 bytes before the end | 12 of 12 | | 3 of 3 |
+| symbol definition (16) | → 2026 | its last 18 bytes are `u8 A, f64 D, u64 B, u8 C` in 2027 and `u64 B, u8 C, u8 A, f64 D` in 2026 (A is 1, D 0 or 1000) | none in the four cases; public 2026 and 2027 files have the two orders | 19 of 19 (all with B and C zero) | |
+| | → 2025 | A and D go; B's low byte again and 10 zero bytes take their place (292 → 294 bytes) | | | 10 of 10 |
+| | → 2023 | B is a u32 (294 → 290 bytes) | | | 10 of 10 |
+| plug-in object (86) | → 2026, → 2025, → 2023 | the same fields at +0x127, after seven flag bytes at +0x118 and 8 zero bytes, with its own data after them. 2024 and 2025 also have an eighth flag byte, the fourth: it goes in for 2025 and out for 2023 | as symbol definitions | 394 of 394: 388 with B and C zero, 6 doors, windows and spaces with them set; all with every flag zero | 47 of 47 at each step (flags zero) |
+
+What that leaves open:
+
+- **Plug-in object flags.** That 2024 added the fourth flag byte is measured
+  (demo saves: `1 1 1 0 1 1 1 1` in 2024 against `1 1 1 1 1 1 1` in 2023).
+  That 2026 took the same byte out again is assumed: the demo drawings'
+  2026 and 2025 flags differ in more than one byte, and no export holds a
+  plug-in object with a flag set. `exportForYear` counts such objects in its
+  notes.
+- **Walls (68)** hold a style's settings at +0x8e (so they change at the
+  same three steps) and then blocks of their own, 611 bytes in 2027, which
+  lose 4 bytes and two flags somewhere on the way to 2023; a wall with a door
+  or window holds more closure names. Not worked out. **Materials (19)**
+  lose a u16 (`00 02`) before a text in 2025, at a place that moves with what
+  comes before it. Both are left in the layout they have, and the notes say
+  how many: a wall or material in an exported file is not what the year
+  expects, and what Vectorworks does with it is not known.
+- **2022** is not written. Its style settings are 233 bytes shorter than
+  2023's (237 in a wall style) and its component blocks 10 (284 bytes), and
+  the four cases show that only on default content, where the bytes that go
+  are zero and can't be placed. **2021 and before** have no export of a 2027
+  drawing to measure.
+- A drawing saved by 2026, 2025 or 2024 takes only the steps below its own
+  year. The rosetta sources are all 2027; the steps from the other years
+  rest on the four cases' exports paired with each other (the 2026 export
+  through the 2025 rules against the 2025 export, and so on, where only the
+  two pointers differ) and on the demo saves.
+
+**Records Vectorworks adds or changes that Rodeo doesn't.** They are data,
+not layout, and a file without them reads the same way:
+
+- 14 record formats (47) named `[HVAC]-…`, `[Security]-…`, `[Privacy]-…` and
+  `[Preservation]-…` with their 42 records (48), 8 aux records and one type
+  128, in every export for 2025 and before, even of a lone rectangle (2022
+  adds `NNA_IfcSlab` too), and their names in the name table (55, 704 bytes).
+- The document's pointer table (33): `u32 count`, then 12-byte entries (a
+  pointer and a u32). Its count follows the session (19 in every source, 10
+  to 28 in the exports).
+- Tagged dictionaries (76, self-describing): `TDcc` and `modl` hold cached
+  boxes Vectorworks fills in again on export; `rdxo` keeps only its first key
+  of six for 2023; one viewport's `vpdn` holds 4 for 2024 where 2025 has 12.
+- A viewport's list loses the entries of hidden layers (visibility −1), which
+  read the same as unlisted ones (§7).
+- The palette (80, 6 files), a byte of 11 classes (94, +0x67), dimension and
+  text caches, and the objects plug-ins and dimensions draw: 40 of the 151
+  exports hold more drawn objects than their source, because Vectorworks ran
+  the plug-ins again.
+
+**Session bytes**, left out of the comparison. Each differs between
+Vectorworks' own exports of one drawing, or between the source and every
+export alike whatever the year: the two pointers at +0x3c and +0x44 of every
+drawn object, layer, list and resource record; the state byte at +0x05; a
+drawn object's cached plan box at +0x18; the stale pointer at +0xa8 of a
+text (§1.3); a layer's cached box (+0x4c), state bits (+0x8a) and saved view
+(+0xb0, +0xf4), and the window's view in type 43 (+0x04, +0x2c); type 44's
++0x18 to +0x1c; the left-over memory after the end of each name in a
+component's 128-byte name and in the font list (74), which exports hold as
+zeros; a 3D body's u16 at +0x0a (14 in every source, 1 or 3 in every export).
+
+**Read back.** All 186 sources saved for each of the four years (744 files)
+open in Rodeo with the layers, classes, objects per layer and 3D triangles of
+the source. That shows the files are whole, not that the layouts are right:
+Rodeo reads these types in every year's shape.
+
+**A rule checks before it moves bytes.** A record that isn't laid out as the
+year above lays it out (a layer Rodeo made from an older template, a style
+with no closure name) is left as it is and counted in the notes, so a drawing
+of mixed layouts isn't cut in the wrong place.
+
 ## 2. Record stream
 
 The stream is a flat sequence of records, laid end to end with no gaps

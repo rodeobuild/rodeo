@@ -416,10 +416,17 @@ function readPairs(text: string): Pair[] {
   for (let i = 0; i + 1 < lines.length; i += 2) {
     const code = lines[i].trim();
     if (!/^-?\d+$/.test(code)) throw new Error(`not an ASCII DXF file (line ${i + 1} should hold a group code)`);
-    pairs.push({ code: Number(code), value: lines[i + 1] });
+    const n = Number(code);
+    const value = lines[i + 1];
+    // a name (of a table entry or block, a line type, a text style, a layer) written before AutoCAD 2007 holds
+    // any character past ASCII as \U+XXXX; decoded here so an entity finds the layer its name spells
+    pairs.push({ code: n, value: NAME_CODES.has(n) && value.includes("\\U+") ? unicodeEscapes(value) : value });
   }
   return pairs;
 }
+
+/** The group codes that hold names: 2 a table entry's or block's, 6 a line type, 7 a text style, 8 a layer. */
+const NAME_CODES: ReadonlySet<number> = new Set([2, 6, 7, 8]);
 
 /** True for a pair that starts an entity or section with this name (group code 0). */
 function isMarker(p: Pair, name: string): boolean {

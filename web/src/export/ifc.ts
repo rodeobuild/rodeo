@@ -1,4 +1,4 @@
-// The 3D model as IFC (IFC4, STEP text), for BIM tools such as ArchiCAD, Revit, Solibri, BIMcollab
+// The 3D model as IFC (STEP text), for BIM tools such as ArchiCAD, Revit, Solibri, BIMcollab
 // or another Vectorworks. Each design layer becomes a storey of one site and building, placed at
 // the layer's elevation (its Elevation attribute too); each object an element of the class its
 // plug-in name suggests (a wall, slab, roof, door, window, stair, column, beam or railing) or a
@@ -11,11 +11,30 @@
 // its body is its 3D volume when that is shown, else a prism of its boundary from its floor up by its
 // height; its Pset_SpaceCommon, Qto_SpaceBaseQuantities (m², m³, mm) and Pset_SpaceCoveringRequirements
 // are written from its parameters, besides its records as property sets.
+//
+// Three versions can be written: IFC4 (the default), IFC4X3_ADD2 and IFC2X3. The differences are
+// the ones each schema makes. IFC2X3 has no triangulated face set, so each mesh is a face-based
+// surface model of poly-loop faces; it needs an owner history on every rooted entity (made here
+// for Rodeo); it styles a face through a presentation style assignment and a surface style
+// rendering; its IfcSpace gives an interior-or-exterior value where IFC4 gives a space type; its
+// quantities have no formula; and its wall, column, beam and curtain wall have no predefined type.
+// IFC4X3 drops the presentation style assignment (the surface style goes on the item directly) and
+// gives its point lists a tag list. Each version's entities and attributes were checked against that
+// schema's EXPRESS definitions with ifcopenshell's schema API.
 
 import earcut from "earcut";
 import type { Mesh3D, RecordField, VwxDocument } from "../core/types.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
+
+/** The IFC versions exportIfc writes, oldest first. */
+export const IFC_VERSIONS = ["2x3", "4", "4x3"] as const;
+export type IfcVersion = (typeof IFC_VERSIONS)[number];
+/** The version written when none is asked for. */
+export const IFC_DEFAULT: IfcVersion = "4";
+
+/** The FILE_SCHEMA name of each version. */
+const SCHEMA_NAME: Record<IfcVersion, string> = { "2x3": "IFC2X3", "4": "IFC4", "4x3": "IFC4X3_ADD2" };
 
 /** IFC's own base 64 digits for a compressed GlobalId. */
 const B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
@@ -65,18 +84,22 @@ function ifcValue(f: RecordField): string {
   return Number.isFinite(v) ? `IFCREAL(${real(v)})` : "$";
 }
 
-/** IFC classes for objects whose plug-in names say what they are; attribute counts after Tag differ. */
-const CLASSES: readonly { readonly test: RegExp; readonly entity: string; readonly extra: number }[] = [
-  { test: /curtain/i, entity: "IFCCURTAINWALL", extra: 1 },
-  { test: /wall/i, entity: "IFCWALL", extra: 1 },
-  { test: /slab|floor/i, entity: "IFCSLAB", extra: 1 },
-  { test: /roof/i, entity: "IFCROOF", extra: 1 },
-  { test: /door/i, entity: "IFCDOOR", extra: 5 },
-  { test: /window/i, entity: "IFCWINDOW", extra: 5 },
-  { test: /stair/i, entity: "IFCSTAIR", extra: 1 },
-  { test: /column|pillar/i, entity: "IFCCOLUMN", extra: 1 },
-  { test: /beam|joist/i, entity: "IFCBEAM", extra: 1 },
-  { test: /railing|handrail/i, entity: "IFCRAILING", extra: 1 },
+/**
+ * IFC classes for objects whose plug-in names say what they are, with the attributes after Tag each
+ * one takes in IFC4 and IFC4X3 (`tail`) and in IFC2X3 (`tail2x3`), which has fewer and makes a roof's
+ * and a stair's shape type mandatory (not defaulted to $).
+ */
+const CLASSES: readonly { readonly test: RegExp; readonly entity: string; readonly tail: string; readonly tail2x3: string }[] = [
+  { test: /curtain/i, entity: "IFCCURTAINWALL", tail: ",$", tail2x3: "" },
+  { test: /wall/i, entity: "IFCWALL", tail: ",$", tail2x3: "" },
+  { test: /slab|floor/i, entity: "IFCSLAB", tail: ",$", tail2x3: ",$" },
+  { test: /roof/i, entity: "IFCROOF", tail: ",$", tail2x3: ",.NOTDEFINED." },
+  { test: /door/i, entity: "IFCDOOR", tail: ",$,$,$,$,$", tail2x3: ",$,$" },
+  { test: /window/i, entity: "IFCWINDOW", tail: ",$,$,$,$,$", tail2x3: ",$,$" },
+  { test: /stair/i, entity: "IFCSTAIR", tail: ",$", tail2x3: ",.NOTDEFINED." },
+  { test: /column|pillar/i, entity: "IFCCOLUMN", tail: ",$", tail2x3: "" },
+  { test: /beam|joist/i, entity: "IFCBEAM", tail: ",$", tail2x3: "" },
+  { test: /railing|handrail/i, entity: "IFCRAILING", tail: ",$", tail2x3: ",$" },
 ];
 const WALL_TYPE = 68;
 
@@ -93,8 +116,19 @@ function prismTriangles(ring: readonly { x: number; y: number }[], z0: number, z
   return out;
 }
 
-/** The IFC file of the meshes on `layerIds`, as text. */
-export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date()): string {
+/** The IFC file of the meshes on `layerIds`, as text, in the given IFC version (IFC4 when none is asked for). */
+export function exportIfc(
+  doc: VwxDocument,
+  layerIds: ReadonlySet<string>,
+  fileName: string,
+  now = new Date(),
+  version: IfcVersion = IFC_DEFAULT,
+): string {
+  if (!(IFC_VERSIONS as readonly string[]).includes(version)) {
+    throw new Error(`Rodeo doesn't write IFC ${version} (it writes ${IFC_VERSIONS.join(", ")})`);
+  }
+  const is2x3 = version === "2x3";
+  const is4x3 = version === "4x3";
   const lines: string[] = [];
   let next = 1;
   const add = (entity: string): string => {
@@ -102,6 +136,18 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     lines.push(`${id}=${entity};`);
     return id;
   };
+  // IFC2X3 needs an owner history on every rooted entity, so Rodeo makes one; from IFC4 it is optional
+  let owner = "$";
+  if (is2x3) {
+    const person = add("IFCPERSON('Rodeo',$,$,$,$,$,$,$)");
+    const org = add("IFCORGANIZATION($,'Rodeo',$,$,$)");
+    const app = add(`IFCAPPLICATION(${org},'','Rodeo','Rodeo')`);
+    const user = add(`IFCPERSONANDORGANIZATION(${person},${org},$)`);
+    owner = add(`IFCOWNERHISTORY(${user},${app},$,.ADDED.,$,$,$,${Math.floor(now.getTime() / 1000)})`);
+  }
+  /** A rooted entity's GlobalId and owner history, the start of its attributes. */
+  const root = (guid: string): string => `'${guid}',${owner}`;
+
   const origin = add("IFCCARTESIANPOINT((0.,0.,0.))");
   const placement = add(`IFCAXIS2PLACEMENT3D(${origin},$,$)`);
   const context = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,${placement},$)`);
@@ -115,13 +161,13 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     ].join(",")}))`,
   );
   const title = fileName.replace(/\.[^.]*$/, "") || "Project";
-  const project = add(`IFCPROJECT('${ifcGuid()}',$,${stepString(title)},$,$,$,$,(${context}),${units})`);
+  const project = add(`IFCPROJECT(${root(ifcGuid())},${stepString(title)},$,$,$,$,(${context}),${units})`);
   const sitePlace = add(`IFCLOCALPLACEMENT($,${placement})`);
-  const site = add(`IFCSITE('${ifcGuid()}',$,'Site',$,$,${sitePlace},$,$,.ELEMENT.,$,$,$,$,$)`);
+  const site = add(`IFCSITE(${root(ifcGuid())},'Site',$,$,${sitePlace},$,$,.ELEMENT.,$,$,$,$,$)`);
   const buildingPlace = add(`IFCLOCALPLACEMENT(${sitePlace},${placement})`);
-  const building = add(`IFCBUILDING('${ifcGuid()}',$,${stepString(title)},$,$,${buildingPlace},$,$,.ELEMENT.,$,$,$)`);
-  add(`IFCRELAGGREGATES('${ifcGuid()}',$,$,$,${project},(${site}))`);
-  add(`IFCRELAGGREGATES('${ifcGuid()}',$,$,$,${site},(${building}))`);
+  const building = add(`IFCBUILDING(${root(ifcGuid())},${stepString(title)},$,$,${buildingPlace},$,$,.ELEMENT.,$,$,$)`);
+  add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${project},(${site}))`);
+  add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${site},(${building}))`);
 
   // the Space objects on these layers: each is an IfcSpace, its volume (if shown) its children's meshes
   const spaces = new Map<string, Space>();
@@ -152,8 +198,15 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     if (!s) {
       const n = parseInt(m.color.replace("#", "").slice(0, 6), 16) || 0;
       const rgb = add(`IFCCOLOURRGB($,${real(((n >> 16) & 255) / 255)},${real(((n >> 8) & 255) / 255)},${real((n & 255) / 255)})`);
-      const shading = add(`IFCSURFACESTYLESHADING(${rgb},${real(1 - m.opacity)})`);
-      s = add(`IFCSURFACESTYLE($,.BOTH.,(${shading}))`);
+      if (is2x3) {
+        // IFC2X3 styles a face through a presentation style assignment, and its colour through a rendering
+        const rendering = add(`IFCSURFACESTYLERENDERING(${rgb},${real(1 - m.opacity)},$,$,$,$,$,$,.FLAT.)`);
+        const surface = add(`IFCSURFACESTYLE($,.BOTH.,(${rendering}))`);
+        s = add(`IFCPRESENTATIONSTYLEASSIGNMENT((${surface}))`);
+      } else {
+        const shading = add(`IFCSURFACESTYLESHADING(${rgb},${real(1 - m.opacity)})`);
+        s = add(`IFCSURFACESTYLE($,.BOTH.,(${shading}))`);
+      }
       styles.set(key, s);
     }
     return s;
@@ -166,15 +219,35 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
         if (f.name) props.push(add(`IFCPROPERTYSINGLEVALUE(${stepString(f.name)},$,${ifcValue(f)},$)`));
       }
       if (!props.length) continue;
-      const set = add(`IFCPROPERTYSET('${ifcGuid()}',$,${stepString(record.name || "Record")},$,(${props.join(",")}))`);
-      add(`IFCRELDEFINESBYPROPERTIES('${ifcGuid()}',$,$,$,(${element}),${set})`);
+      const set = add(`IFCPROPERTYSET(${root(ifcGuid())},${stepString(record.name || "Record")},$,(${props.join(",")}))`);
+      add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
     }
+  };
+  /** A quantity: its name, its value and (not in IFC2X3) no formula. */
+  const quantity = (entity: string, name: string, value: string): string => add(`${entity}('${name}',$,$,${value}${is2x3 ? "" : ",$"})`);
+  /**
+   * The triangles of a face set as one representation item. IFC4 and IFC4X3 have a triangulated face
+   * set over a point list; IFC2X3 has neither, so each triangle is a face of a poly loop in an open shell.
+   */
+  const faceSet = (coords: string[], corners: number[][]): string => {
+    if (is2x3) {
+      const points = coords.map((p) => add(`IFCCARTESIANPOINT(${p})`));
+      const faces = corners.map((c) => {
+        const loop = add(`IFCPOLYLOOP((${c.map((k) => points[k - 1]).join(",")}))`);
+        const bound = add(`IFCFACEOUTERBOUND(${loop},.T.)`);
+        return add(`IFCFACE((${bound}))`);
+      });
+      const shell = add(`IFCOPENSHELL((${faces.join(",")}))`);
+      return add(`IFCFACEBASEDSURFACEMODEL((${shell}))`);
+    }
+    const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(",")})${is4x3 ? ",$" : ""})`);
+    return add(`IFCTRIANGULATEDFACESET(${points},$,$,(${corners.map((c) => `(${c.join(",")})`).join(",")}),$)`);
   };
   /** An object's pieces as one face set of `t`'s triangles (9 floats each, absolute z, the storey at `elevation`); null when none is a face. */
   const tessellate = (t: ArrayLike<number>, elevation: number): string | null => {
     const at = new Map<string, number>();
     const coords: string[] = [];
-    const faces: string[] = [];
+    const corners: number[][] = [];
     for (let i = 0; i < t.length; i += 9) {
       const corner: number[] = [];
       for (let k = 0; k < 9; k += 3) {
@@ -187,12 +260,13 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
         }
         corner.push(n);
       }
-      if (corner[0] !== corner[1] && corner[1] !== corner[2] && corner[0] !== corner[2]) faces.push(`(${corner.join(",")})`);
+      if (corner[0] !== corner[1] && corner[1] !== corner[2] && corner[0] !== corner[2]) corners.push(corner);
     }
-    if (faces.length === 0) return null;
-    const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(",")}))`);
-    return add(`IFCTRIANGULATEDFACESET(${points},$,$,(${faces.join(",")}),$)`);
+    if (corners.length === 0) return null;
+    return faceSet(coords, corners);
   };
+  // the representation's type: a face set's in IFC4 and IFC4X3, a face-based surface model's in IFC2X3
+  const repType = is2x3 ? "FaceBasedSurfaceModel" : "Tessellation";
   /**
    * A Space as an IfcSpace in its storey (`storeyPlace`, at `elevation`): its body, its volume's
    * meshes or else a prism of its boundary from its floor up by its height (none at no height);
@@ -212,18 +286,22 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
       const set = ring && span ? tessellate(prismTriangles(ring, span.bottom, span.top), elevation) : null;
       if (set) items.push(set);
     }
-    const shape = items.length ? add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${body},'Body','Tessellation',(${items.join(",")}))`)}))`) : "$";
+    const shape = items.length ? add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`)}))`) : "$";
     const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
     const number = sp.text(F.number).trim();
     const name = nameOf(sp);
     const plugin = doc.records(sp.id).find((r) => r.parametric)?.name ?? "Space";
-    // IfcSpace: its number (or its name) as its Name, its name as its LongName, interior, its floor's height
+    // IfcSpace: its number (or its name) as its Name, its name as its LongName, interior, its floor's height;
+    // its ninth attribute is a space type in IFC4, the interior-or-exterior value in IFC2X3
     const floor = sp.has(F.floorElevation) ? real(sp.num(F.floorElevation)) : "$";
-    const space = add(`IFCSPACE('${ifcGuid(sp.id)}',$,${stepString(number || name || "Space")},$,${stepString(plugin)},${place},${shape},${name ? stepString(name) : "$"},.ELEMENT.,.SPACE.,${floor})`);
+    const kind = is2x3 ? ".INTERNAL." : ".SPACE.";
+    const space = add(
+      `IFCSPACE(${root(ifcGuid(sp.id))},${stepString(number || name || "Space")},$,${stepString(plugin)},${place},${shape},${name ? stepString(name) : "$"},.ELEMENT.,${kind},${floor})`,
+    );
 
     const units = doc.info.units;
     const single = (field: string, value: string): string => add(`IFCPROPERTYSINGLEVALUE(${stepString(field)},$,${value},$)`);
-    const relate = (set: string): void => void add(`IFCRELDEFINESBYPROPERTIES('${ifcGuid()}',$,$,$,(${space}),${set})`);
+    const relate = (set: string): void => void add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${space}),${set})`);
     const m2 = (field: string): string => real(measured(sp, field, units) / 1e6);
     const m3 = (field: string): string => real(measured(sp, field, units) / 1e9);
 
@@ -232,19 +310,19 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     if (number) common.push(single("Reference", `IFCLABEL(${stepString(number)})`));
     common.push(single("IsExternal", "IFCBOOLEAN(.F.)"));
     if (measured(sp, F.proposedArea, units) > 0) common.push(single("NetPlannedArea", `IFCAREAMEASURE(${m2(F.proposedArea)})`));
-    relate(add(`IFCPROPERTYSET('${ifcGuid()}',$,'Pset_SpaceCommon',$,(${common.join(",")}))`));
+    relate(add(`IFCPROPERTYSET(${root(ifcGuid())},'Pset_SpaceCommon',$,(${common.join(",")}))`));
 
     // Qto_SpaceBaseQuantities: areas in m², volumes in m³, lengths in mm (the file's units)
     const quantities = [
-      add(`IFCQUANTITYAREA('NetFloorArea',$,$,${m2(F.area)},$)`),
-      add(`IFCQUANTITYAREA('GrossFloorArea',$,$,${m2(F.grossArea)},$)`),
-      add(`IFCQUANTITYLENGTH('NetPerimeter',$,$,${real(sp.num(F.perimeter))},$)`),
-      add(`IFCQUANTITYLENGTH('GrossPerimeter',$,$,${real(sp.num(F.grossPerimeter))},$)`),
-      add(`IFCQUANTITYVOLUME('NetVolume',$,$,${m3(F.volume)},$)`),
-      add(`IFCQUANTITYVOLUME('GrossVolume',$,$,${m3(F.grossVolume)},$)`),
-      add(`IFCQUANTITYLENGTH('Height',$,$,${real(sp.num(F.height))},$)`),
+      quantity("IFCQUANTITYAREA", "NetFloorArea", m2(F.area)),
+      quantity("IFCQUANTITYAREA", "GrossFloorArea", m2(F.grossArea)),
+      quantity("IFCQUANTITYLENGTH", "NetPerimeter", real(sp.num(F.perimeter))),
+      quantity("IFCQUANTITYLENGTH", "GrossPerimeter", real(sp.num(F.grossPerimeter))),
+      quantity("IFCQUANTITYVOLUME", "NetVolume", m3(F.volume)),
+      quantity("IFCQUANTITYVOLUME", "GrossVolume", m3(F.grossVolume)),
+      quantity("IFCQUANTITYLENGTH", "Height", real(sp.num(F.height))),
     ];
-    relate(add(`IFCELEMENTQUANTITY('${ifcGuid()}',$,'Qto_SpaceBaseQuantities',$,$,(${quantities.join(",")}))`));
+    relate(add(`IFCELEMENTQUANTITY(${root(ifcGuid())},'Qto_SpaceBaseQuantities',$,$,(${quantities.join(",")}))`));
 
     // Pset_SpaceCoveringRequirements: each finish that has a value; the wall finishes joined where they differ
     const walls = [...new Set([F.northFinish, F.eastFinish, F.southFinish, F.westFinish].map((f) => sp.text(f).trim()).filter(Boolean))].join(", ");
@@ -255,7 +333,7 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
       ["SkirtingBoardCovering", sp.text(F.baseFinish).trim()],
     ];
     const covered = coverings.filter(([, v]) => v).map(([field, v]) => single(field, `IFCLABEL(${stepString(v)})`));
-    if (covered.length) relate(add(`IFCPROPERTYSET('${ifcGuid()}',$,'Pset_SpaceCoveringRequirements',$,(${covered.join(",")}))`));
+    if (covered.length) relate(add(`IFCPROPERTYSET(${root(ifcGuid())},'Pset_SpaceCoveringRequirements',$,(${covered.join(",")}))`));
 
     propertySets(sp.id, space);
     return space;
@@ -272,7 +350,7 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     // take a storey's height from its placement (rather than its Elevation) place it right too
     const storeyAxes = elevation ? add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((0.,0.,${real(elevation)}))`)},$,$)`) : placement;
     const storeyPlace = add(`IFCLOCALPLACEMENT(${buildingPlace},${storeyAxes})`);
-    const storey = add(`IFCBUILDINGSTOREY('${ifcGuid(layerId)}',$,${stepString(layer?.name ?? "Layer")},$,$,${storeyPlace},$,$,.ELEMENT.,${real(elevation)})`);
+    const storey = add(`IFCBUILDINGSTOREY(${root(ifcGuid(layerId))},${stepString(layer?.name ?? "Layer")},$,$,${storeyPlace},$,$,.ELEMENT.,${real(elevation)})`);
     storeys.push(storey);
     // a Space is a spatial element: aggregated under its storey, not contained in it
     const rooms = (spacesOn.get(layerId) ?? []).map((sp) => spaceElement(sp, objects.get(sp.id) ?? [], storeyPlace, elevation));
@@ -287,7 +365,7 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
         items.push(set);
       }
       if (items.length === 0) continue;
-      const rep = add(`IFCSHAPEREPRESENTATION(${body},'Body','Tessellation',(${items.join(",")}))`);
+      const rep = add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`);
       const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
       const o = doc.object(objectId);
@@ -295,23 +373,24 @@ export function exportIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
       const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : undefined;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
-      const head = `'${ifcGuid(objectId)}',$,${name},$,${type},${place},${shape},$`;
-      const element = add(kind ? `${kind.entity}(${head}${",$".repeat(kind.extra)})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
+      const head = `${root(ifcGuid(objectId))},${name},$,${type},${place},${shape},$`;
+      const element = add(kind ? `${kind.entity}(${head}${is2x3 ? kind.tail2x3 : kind.tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
       elements.push(element);
       propertySets(objectId, element);
     }
-    if (elements.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE('${ifcGuid()}',$,$,$,(${elements.join(",")}),${storey})`);
-    if (rooms.length) add(`IFCRELAGGREGATES('${ifcGuid()}',$,$,$,${storey},(${rooms.join(",")}))`);
+    if (elements.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${root(ifcGuid())},$,$,(${elements.join(",")}),${storey})`);
+    if (rooms.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${storey},(${rooms.join(",")}))`);
   }
-  if (storeys.length) add(`IFCRELAGGREGATES('${ifcGuid()}',$,$,$,${building},(${storeys.join(",")}))`);
+  if (storeys.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${building},(${storeys.join(",")}))`);
 
   const stamp = now.toISOString().slice(0, 19);
   return [
     "ISO-10303-21;",
     "HEADER;",
-    "FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');",
+    // the model view the file follows: IFC 2x3 has the Coordination View; the Reference View came with IFC 4
+    `FILE_DESCRIPTION(('ViewDefinition [${version === "2x3" ? "CoordinationView_V2.0" : "ReferenceView_V1.2"}]'),'2;1');`,
     `FILE_NAME(${stepString(`${title}.ifc`)},'${stamp}',(''),(''),'Rodeo','Rodeo','');`,
-    "FILE_SCHEMA(('IFC4'));",
+    `FILE_SCHEMA(('${SCHEMA_NAME[version]}'));`,
     "ENDSEC;",
     "DATA;",
     ...lines,

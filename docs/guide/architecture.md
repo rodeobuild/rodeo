@@ -239,7 +239,7 @@ Everything else Vectorworks keeps on a Space is under Other Parameters. The Resh
 - **Convert to Space Objects** turns the grouped spaces of drawings made in earlier versions of Rodeo into Space objects, keeping their data and links.
 - **Colour Spaces…** colours rooms in plan and 3D by Occupancy, Department, Space Type, Name or a finish, or by one of the drawing's own finish visualisations.
 
-Rooms in a Revit model come in as Space objects, and **Export IFC** writes each as an IfcSpace with its areas, volume and finishes.
+Rooms in a Revit model come in as Space objects, and **Export IFC…** writes each as an IfcSpace with its areas, volume and finishes.
 
 **Limits:**
 

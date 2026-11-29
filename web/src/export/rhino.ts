@@ -51,6 +51,14 @@ const QUAD_FLAT = Math.cos(Math.PI / 90);
 /** ...and every corner of the quad turns by more than 1° (its sine), so it is convex with no corner on a straight run. */
 const QUAD_TURN = Math.sin(Math.PI / 180);
 
+/** The Rhino versions export3dm writes, oldest first: the file a Rhino of that version (and any newer) opens. Rhino 1 files can't be written. */
+export const RHINO_VERSIONS = ["2", "3", "4", "5", "6", "7", "8"] as const;
+export type RhinoVersion = (typeof RHINO_VERSIONS)[number];
+/** The version written when none is asked for: the newest, as before. */
+export const RHINO_DEFAULT: RhinoVersion = "8";
+/** The first Rhino with extrusion objects (Rhino 5): older files take a prism as a mesh. */
+const FIRST_EXTRUSIONS = 5;
+
 /**
  * The drawing as a Rhino file (.3dm bytes), in millimetres, or in metres when it reaches more than METRES_BEYOND_MM
  * from the origin: `model`'s pieces as extrusions where they are upright prisms and meshes where not, and `flat`'s
@@ -59,7 +67,14 @@ const QUAD_TURN = Math.sin(Math.PI / 180);
  * named after it, and in the groups holding that one, as Rhino nests groups. The model's symbols are block
  * definitions, and an object placing one a block instance.
  */
-export function export3dm(model: Model3D, flat: readonly FlatObject[], layerNames: ReadonlyMap<string, string>, rhino: Rhino): Uint8Array {
+export function export3dm(
+  model: Model3D,
+  flat: readonly FlatObject[],
+  layerNames: ReadonlyMap<string, string>,
+  rhino: Rhino,
+  version: RhinoVersion = RHINO_DEFAULT,
+): Uint8Array {
+  if (!RHINO_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write Rhino ${String(version)} (it writes ${RHINO_VERSIONS.join(", ")})`);
   const file = new rhino.File3dm();
   const metres = reach(model, flat) > METRES_BEYOND_MM;
   // the file's units for a millimetre
@@ -73,7 +88,7 @@ export function export3dm(model: Model3D, flat: readonly FlatObject[], layerName
     const placedOn = symbolLayers(model);
     const at = addLayers(file, rhino, model, flat, layerNames, placedOn);
     const index = (layerId: string, className: string): number => at.get(keyOf(layerId, className)) ?? 0;
-    const blocks = addBlocks(file, rhino, model, k, (s, className) => index(placedOn[s], className));
+    const blocks = addBlocks(file, rhino, model, k, (s, className) => index(placedOn[s], className), Number(version) >= FIRST_EXTRUSIONS);
     const groups = new Map<string, number>();
     const groupTable = file.groups();
     const groupOf = (group: { id: string; name: string }): number => {
@@ -104,7 +119,7 @@ export function export3dm(model: Model3D, flat: readonly FlatObject[], layerName
           continue;
         }
         for (const piece of obj.pieces) {
-          const made = pieceGeometry(rhino, piece, k);
+          const made = pieceGeometry(rhino, piece, k, Number(version) >= FIRST_EXTRUSIONS);
           try {
             for (const geometry of made) {
               const attrs = attributes(rhino, index(layer.id, obj.className), piece.color, obj.name);
@@ -124,7 +139,15 @@ export function export3dm(model: Model3D, flat: readonly FlatObject[], layerName
       }
     }
     for (const f of flat) writeFlat(rhino, objects, f, index(f.layerId, f.className), k);
-    return file.toByteArray();
+    if (version === RHINO_DEFAULT) return file.toByteArray();
+    // an older Rhino's archive: openNURBS writes each object as that version stored it
+    const options = new rhino.File3dmWriteOptions();
+    try {
+      options.version = Number(version);
+      return file.toByteArrayOptions(options);
+    } finally {
+      free(options);
+    }
   } finally {
     free(file);
   }
@@ -181,7 +204,7 @@ function symbolLayers(model: Model3D): string[] {
  * after the symbol, its objects on `layerOf`'s layer for their class, `k` file units to the millimetre. Each one's
  * id, by symbol; null for one left with nothing to hold.
  */
-function addBlocks(file: File3dm, rhino: Rhino, model: Model3D, k: number, layerOf: (symbol: number, className: string) => number): (string | null)[] {
+function addBlocks(file: File3dm, rhino: Rhino, model: Model3D, k: number, layerOf: (symbol: number, className: string) => number, extrusions = true): (string | null)[] {
   const ids: (string | null)[] = [];
   const table = file.instanceDefinitions();
   const taken = new Set<string>();
@@ -199,7 +222,7 @@ function addBlocks(file: File3dm, rhino: Rhino, model: Model3D, k: number, layer
           continue;
         }
         for (const piece of obj.pieces) {
-          for (const g of pieceGeometry(rhino, piece, k)) {
+          for (const g of pieceGeometry(rhino, piece, k, extrusions)) {
             geometry.push(g);
             attrs.push(attributes(rhino, layerOf(at, obj.className), piece.color, obj.name));
           }
@@ -336,7 +359,7 @@ const givenAway: Mesh[] = [];
  * planar surface for each of its parts when it is flat (flat.ts), else a mesh; none when it has no faces. Its shape is
  * found in millimetres, as the triangles are, and scaled as it is written.
  */
-function pieceGeometry(rhino: Rhino, piece: ModelPiece, k: number): (Extrusion | Brep | Mesh)[] {
+function pieceGeometry(rhino: Rhino, piece: ModelPiece, k: number, extrusions = true): (Extrusion | Brep | Mesh)[] {
   const prism = prismOf(piece.triangles);
   if (!prism) {
     const flat = flatOf(piece.triangles);
@@ -345,7 +368,8 @@ function pieceGeometry(rhino: Rhino, piece: ModelPiece, k: number): (Extrusion |
   }
   const mesh = pieceMesh(rhino, piece, k);
   if (!mesh) return [];
-  const solid = prism ? prismExtrusion(rhino, scaledPrism(prism, k)) : null;
+  // Rhino 4 and older have no extrusion object, and openNURBS leaves one out of their files: the prism goes as its mesh
+  const solid = prism && extrusions ? prismExtrusion(rhino, scaledPrism(prism, k)) : null;
   if (!solid) return [mesh];
   // the triangles stay as its render mesh, for readers that draw only what a file has meshed
   solid.setMesh(mesh, rhino.MeshType.Render);

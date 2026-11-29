@@ -20114,5 +20114,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Двері або вікно Revit, яке Rodeo ще не може намалювати, показується як проста панель усередині стіни, а не як коробка, що стирчить з неї.",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "Експорт скрипта працює з дуже великими кресленнями: раніше він зупинявся на кресленні зі 100 000 граней.",
   "A drawing that was cut short in a download says so, with the size it should be.": "Креслення, обрізане під час завантаження, про це повідомляє і вказує, яким має бути його розмір.",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Менше збоїв 3D-вигляду в Safari після скидання відеокарти."
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Менше збоїв 3D-вигляду в Safari після скидання відеокарти.",
+  "Export DXF…": "Експорт DXF…",
+  "Export IFC…": "Експорт IFC…",
+  "Export FBX…": "Експорт FBX…",
+  "Export Rhino 3DM…": "Експорт Rhino 3DM…",
+  "Export Collada (SketchUp)…": "Експорт Collada (SketchUp)…",
+  "Export PLY…": "Експорт PLY…"
 }

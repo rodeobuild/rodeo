@@ -19987,5 +19987,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Una porta o finestra di Revit che Rodeo non sa ancora disegnare appare come un semplice pannello dentro il suo muro, mai come un riquadro che sporge da esso.",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "Esporta script funziona su disegni molto grandi: si fermava su uno con 100.000 facce.",
   "A drawing that was cut short in a download says so, with the size it should be.": "Un disegno troncato durante un download lo segnala, con la dimensione che dovrebbe avere.",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Meno arresti anomali nella vista 3D di Safari dopo il ripristino della scheda grafica."
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Meno arresti anomali nella vista 3D di Safari dopo il ripristino della scheda grafica.",
+  "Export DXF…": "Esporta DXF…",
+  "Export IFC…": "Esporta IFC…",
+  "Export FBX…": "Esporta FBX…",
+  "Export Rhino 3DM…": "Esporta Rhino 3DM…",
+  "Export Collada (SketchUp)…": "Esporta Collada (SketchUp)…",
+  "Export PLY…": "Esporta PLY…"
 }

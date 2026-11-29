@@ -4,12 +4,18 @@
 import { PLAN_VIEW, blobSource, bytesSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { inShell } from "../platform/shell.ts";
-import { exportDxf as toDxf } from "../export/dxf.ts";
+import { exportDxf as toDxf, type DxfVersion } from "../export/dxf.ts";
+import type { ColladaVersion } from "../export/collada.ts";
+import type { FbxVersion } from "../export/fbx.ts";
+import type { PlyVersion } from "../export/ply.ts";
+import type { RhinoVersion } from "../export/rhino.ts";
+import { exportForYear, fileYear } from "../core/yearExport.ts";
+import { askVersion, askVwxYear } from "./exportVersion.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
 import { exportSvg as toSvg } from "../export/svg.ts";
-import { exportIfc } from "../export/ifc.ts";
+import { exportIfc, type IfcVersion } from "../export/ifc.ts";
 import { exportGlb, exportObj, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
 import { export3ds } from "../export/threeds.ts";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
@@ -902,7 +908,7 @@ export class App {
         exportPdf: () => void this.exportPdf(),
         exportImage: () => void exportImageFile(this.scene, this.view),
         exportSvg: () => this.exportSvg(),
-        exportDxf: () => this.exportDxf(),
+        exportDxf: () => void this.exportDxf(),
         print: () => void this.print(),
       },
       setTool,
@@ -1000,7 +1006,8 @@ export class App {
         saveAsTemplate: () => void this.saveCopyAs(true),
         saveAll: () => void this.saveAll(),
         anyUnsaved: () => this.anyUnsaved(),
-        exportDxf: () => this.exportDxf(),
+        exportDxf: () => void this.exportDxf(),
+        exportVwx: () => void this.exportVwx(),
         exportSvg: () => this.exportSvg(),
         exportEps: () => this.exportEps(),
         exportEmf: () => this.exportEmf(),
@@ -3117,14 +3124,39 @@ export class App {
     if (left) toast(`${left} drawing${left === 1 ? " is" : "s are"} still unsaved.`, "info");
   }
 
-  exportDxf(): void {
+  /** File > Export > Export DXF…: asks which AutoCAD version, then downloads the DXF. */
+  async exportDxf(): Promise<void> {
     const session = store.session;
     if (!session) return;
+    const version = await askVersion("dxf", "Export DXF");
+    if (version === null || store.session !== session) return;
     // a big drawing's pictures are read back from its file for the export (withHeldImages)
-    void withHeldImages(session.doc, () => {
-      const text = toDxf(withoutHidden(session.doc));
+    await withHeldImages(session.doc, () => {
+      const text = toDxf(withoutHidden(session.doc), { version: version as DxfVersion | undefined });
       downloadBlob(`${baseName(store.fileName)}.dxf`, new Blob([text], { type: "application/dxf" }));
     }).catch((err: unknown) => toast(`DXF export failed: ${errorMessage(err)}`));
+  }
+
+  /**
+   * File > Export > Export Vectorworks…: the drawing as the file an older Vectorworks opens, named
+   * as Vectorworks names its own ("plan v2026.vwx"). The drawing itself stays as it is.
+   */
+  async exportVwx(): Promise<void> {
+    const session = store.session;
+    if (!session) return;
+    const year = await askVwxYear(fileYear(session.doc.toBytes()));
+    if (year === null || store.session !== session) return;
+    const done = showLoading("Writing the Vectorworks file…");
+    try {
+      await nextPaint();
+      const out = exportForYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
+      downloadBlob(`${baseName(store.fileName)} v${year}.vwx`, new Blob([out.bytes as BlobPart], { type: "application/octet-stream" }));
+      if (out.notes.length) toast(out.notes.join(". ") + ".", "info");
+    } catch (err) {
+      toast(`Vectorworks export failed: ${errorMessage(err)}`);
+    } finally {
+      done();
+    }
   }
 
   exportSvg(): void {
@@ -3200,26 +3232,30 @@ export class App {
       toast(format === "3dm" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
       return;
     }
+    // the formats written in more than one version ask which; the others answer at once
+    const version = await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`);
+    if (version === null || store.session !== session) return;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};
     try {
       await nextPaint();
       const name = baseName(store.fileName);
       if (format === "obj") downloadBlob(`${name}.obj`, new Blob([exportObj(doc, layers)], { type: "model/obj" }));
-      else if (format === "ifc") downloadBlob(`${name}.ifc`, new Blob([exportIfc(doc, layers, store.fileName)], { type: "application/x-step" }));
+      else if (format === "ifc") downloadBlob(`${name}.ifc`, new Blob([exportIfc(doc, layers, store.fileName, undefined, version as IfcVersion | undefined)], { type: "application/x-step" }));
       else if (format === "3ds") downloadBlob(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {
         const [{ export3dm }, rhino] = await Promise.all([import("../export/rhino.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
-        downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino) as BlobPart], { type: "model/vnd.3dm" }));
+        downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined) as BlobPart], { type: "model/vnd.3dm" }));
+        if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
         const { exportFbx } = await import("../export/fbx.ts");
-        downloadBlob(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true)) as BlobPart], { type: "application/octet-stream" }));
+        downloadBlob(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
         const { exportCollada } = await import("../export/collada.ts");
-        downloadBlob(`${name}.dae`, new Blob([exportCollada(modelOf(doc, layers, true))], { type: "model/vnd.collada+xml" }));
+        downloadBlob(`${name}.dae`, new Blob([exportCollada(modelOf(doc, layers, true), undefined, version as ColladaVersion | undefined)], { type: "model/vnd.collada+xml" }));
       } else if (format === "ply") {
         const { exportPly } = await import("../export/ply.ts");
-        downloadBlob(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers)) as BlobPart], { type: "application/octet-stream" }));
+        downloadBlob(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "skp") {
         const { exportSkp } = await import("../export/skp.ts");
         const skp = exportSkp(doc, layers);
@@ -3242,11 +3278,15 @@ export class App {
       title: "Export PDF",
       okLabel: "Export",
       activeLayerId: store.activeLayerId,
+      askVersion: true,
     });
     if (!options) return;
     try {
-      const bytes = await withHeldImages(session.doc, () => toPdf(withoutHidden(session.doc), options));
+      // what an older PDF version can't hold comes back as notes
+      const notes: string[] = [];
+      const bytes = await withHeldImages(session.doc, () => toPdf(withoutHidden(session.doc), { ...options, notes }));
       downloadBlob(`${baseName(store.fileName)}.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+      if (notes.length) toast(`${notes.join(". ")}.`, "info");
     } catch (err) {
       toast(`PDF export failed: ${errorMessage(err)}`);
     }

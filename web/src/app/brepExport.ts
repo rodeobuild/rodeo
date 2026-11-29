@@ -3,7 +3,7 @@
 // a .stp file (export/step.ts) or an .igs file (export/iges.ts).
 
 import { exportIges } from "../export/iges.ts";
-import { exportStep } from "../export/step.ts";
+import { exportStep, type StepVersion } from "../export/step.ts";
 import { modelOf } from "../export/scene3d.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
@@ -11,6 +11,7 @@ import { downloadBlob } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
 import { store } from "./state.ts";
+import { keepVersion, versionField } from "./exportVersion.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 
@@ -32,9 +33,11 @@ export async function exportBrepDialog(format: keyof typeof FORMATS): Promise<vo
     toast("No 3D objects on the visible design layers.", "info");
     return;
   }
+  // STEP is written for one of three application protocols; IGES has the one version
+  const version = format === "step" ? versionField("step") : null;
   const v = await toolPrefs(
     "Export Options",
-    [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }],
+    [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
     "Each object's flat faces as a solid where they close round it, else as surfaces, in millimetres; with Trimmed Surfaces every face is a body of its own. Curved surfaces go flat-faceted, as the 3D view draws them.",
   );
   if (!v || store.session !== session) return;
@@ -42,10 +45,12 @@ export async function exportBrepDialog(format: keyof typeof FORMATS): Promise<vo
   try {
     await nextPaint();
     const name = store.fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
-    const r = f.write(modelOf(doc, shown), v.flag("trimmed"), store.fileName);
+    const picked = version ? (v.choice("version") as StepVersion) : undefined;
+    if (picked) keepVersion("step", picked);
+    const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), store.fileName, undefined, picked) : f.write(modelOf(doc, shown), v.flag("trimmed"), store.fileName);
     downloadBlob(`${name}.${f.ext}`, new Blob([r.text], { type: f.type }));
     const bodies = [r.solids ? `${r.solids} ${r.solids === 1 ? "solid" : "solids"}` : "", r.surfaces ? `${r.surfaces} ${r.surfaces === 1 ? "surface body" : "surface bodies"}` : ""].filter(Boolean).join(" and ");
-    toast(`${f.name} file written: ${bodies}, ${r.faces} faces.`, "info");
+    toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers, which AP203 doesn't have" : ""}.`, "info");
   } catch (err) {
     toast(`${f.name} export failed: ${errorMessage(err)}`);
   } finally {

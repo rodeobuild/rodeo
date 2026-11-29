@@ -10,6 +10,8 @@ Writing a drawing out as a script, and running one back in, is covered in [Scrip
 
 PDF export is vector, one page per layer at its scale, or fitted to A4–A0, Letter or Tabloid. Choose the layers and whether hidden classes print. A sheet layer prints on its own page, 1:1, unless a paper size is picked.
 
+**Version** picks the PDF version: 1.4, 1.5, 1.6 (as before) or 1.7. PDF 1.4 and 1.5 can't hold a page larger than 200 inches, so such a page is scaled to fit and a message says so.
+
 - Images and viewport renders go in as images, each written once: JPEG as it is and PNG with its transparency.
 - Text is set in Helvetica, bold or oblique as it is, and narrow fonts are set narrow.
 
@@ -30,7 +32,23 @@ Publishing sets keep a choice under a name, per drawing, in this browser.
 
 ## Exporting 2D drawings and images
 
-Drawings export as DXF (R12, in the document's units) and SVG, and with **Export EPSF**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
+Drawings export as DXF and SVG, and with **Export EPSF**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
+
+### Export DXF…
+
+**File › Export › Export DXF…** asks which AutoCAD the file is for: Release 11 and 12 (as before), 2000, 2004, 2007, 2010, 2013 or 2018 and newer. The choice is kept for next time. The newer versions keep more of the drawing: polylines as one object each, ellipses as true ellipses, layer names of any length, and text in any alphabet.
+
+**Limits:** a Release 12 file keeps layer names to 31 plain characters and draws an ellipse as a polyline, and its text beyond plain Latin letters may show wrongly in older programs. Images are left out.
+
+### Export Vectorworks…
+
+**File › Export › Export Vectorworks…** writes the drawing as a file an older Vectorworks opens: for Vectorworks 2026, 2025, 2024 or 2023, whichever are older than the drawing's own year. The file is named as Vectorworks names its own, "plan v2024.vwx", and the drawing you have open stays as it is. A file for an older year opens in every newer Vectorworks too.
+
+**Limits:** walls and materials are written as the drawing's own year keeps them, and the export says how many; an older Vectorworks may not read those. Each export has been compared record by record with Vectorworks' own save for that year, and has not yet been opened in Vectorworks itself, so check an exported file before relying on it. Vectorworks 2022 and older aren't written yet.
+
+### Versions of the files Rodeo writes
+
+Several exports ask for a **Version**: DXF, PDF, IFC, STEP, FBX, Collada, Rhino and Vectorworks. Pick the one the person receiving the file can open; an older version opens in every newer program, at the cost of what that version couldn't hold, which the export says. The [version ledger](../VERSIONS.md) lists every version of every format and whether Rodeo reads and writes it.
 
 ### Export EPSF
 
@@ -285,7 +303,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### IFC
 
-**Export IFC** writes the same model as IFC4 for BIM tools:
+**Export IFC…** asks for the version, IFC 2x3, IFC 4 (as before) or IFC 4.3, and writes the same model for BIM tools. IFC 2x3 is what older Revit, Archicad and most checking tools expect.
 
 - a storey per design layer, each storey placed at its layer's elevation
 - each object a wall, slab, roof, door, window, stair, column, beam or railing when its plug-in name says so (else a building element proxy)
@@ -296,7 +314,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### Rhino 3DM
 
-**Export Rhino 3DM** writes a Rhino file in millimetres: a Rhino layer per design layer with a sublayer per class, and each object's pieces in their colours, named after the object. A drawing that reaches more than 100 m from its origin, such as an imported site, goes out in metres with a 1 mm tolerance instead. Rhino's own advice is to model sites in metres, because its Make2D, booleans and intersections can leave out objects in a millimetre model kilometres across.
+**Export Rhino 3DM…** asks which Rhino the file is for, 2 to 8, and writes a Rhino file in millimetres (a Rhino 4 or older file takes extruded solids as meshes, since those versions have no extrusion objects): a Rhino layer per design layer with a sublayer per class, and each object's pieces in their colours, named after the object. A drawing that reaches more than 100 m from its origin, such as an imported site, goes out in metres with a 1 mm tolerance instead. Rhino's own advice is to model sites in metres, because its Make2D, booleans and intersections can leave out objects in a millimetre model kilometres across.
 
 - A piece that stands upright with a flat top and bottom (an extrude, a slab, a wall without openings, a building from **Import Site Context**) becomes a closed extrusion, courtyards and all. Rhino shows only its real edges, and it can be edited, booleaned and filleted as a solid.
 - A piece whose triangles all lie in one plane (a lawn, a pond, a path, a floor, a roof plane) becomes a trimmed flat surface, holes and all, so Rhino shows its outline and holes and not its triangles. Roads, paths, water and green spaces from **Import Site Context** with Terrain off come out this way. A piece in up to 16 separate parts becomes a surface per part.
@@ -313,7 +331,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### FBX
 
-**Export FBX** writes binary FBX 7.4 (centimetres, y up, a null per layer holding a mesh per object, a material per colour) for Blender, 3ds Max, Maya, Unity and Unreal.
+**Export FBX…** asks for the version, FBX 7.2 (2012), 7.3, 7.4 (as before), 7.5 or 7.7 (2020), and writes binary FBX (centimetres, y up, a null per layer holding a mesh per object, a material per colour) for Blender, 3ds Max, Maya, Unity and Unreal.
 
 ### SketchUp
 
@@ -329,11 +347,11 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### Collada (SketchUp)
 
-**Export Collada (SketchUp)** writes COLLADA 1.4.1 in metres, z up, a node per layer and object, which SketchUp's **File › Import** and Blender read at full size with its colours.
+**Export Collada (SketchUp)…** asks for the version, COLLADA 1.4.1 (as before) or 1.5.0, and writes it in metres, z up, a node per layer and object, which SketchUp's **File › Import** and Blender read at full size with its colours.
 
 ### PLY
 
-**Export PLY** writes binary PLY in metres, z up, with vertex colours.
+**Export PLY…** asks for binary or text and writes PLY 1.0 in metres, z up, with vertex colours. Binary is the smaller file; text is for scripts and older tools.
 
 ### 3DS
 
@@ -349,9 +367,9 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### STEP
 
-**File › Export › Export STEP (3D only)…** writes the model for mechanical CAD (AP214, millimetres): each object a solid where its flat faces close round it, else surfaces, or every face a body of its own (Export Solid as Trimmed Surfaces), coloured, by layer.
+**File › Export › Export STEP (3D only)…** writes the model for mechanical CAD, in millimetres, as AP214 (as before), AP242 or AP203, picked under **Version**. AP203 has no colours or layers, so they are left out: each object a solid where its flat faces close round it, else surfaces, or every face a body of its own (Export Solid as Trimmed Surfaces), coloured, by layer.
 
-**Limits:** curved surfaces go flat-faceted, and it hasn't been opened in a CAD program yet (only Rodeo's own STEP reader has checked it).
+**Limits:** curved surfaces go flat-faceted. It has been read back by OpenCascade, the reader in FreeCAD, and not yet opened in a commercial CAD program.
 
 ### IGES
 

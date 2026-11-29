@@ -4,6 +4,7 @@
 
 export type { DrawingSummary, FormatInfo, HeadlessDrawing, LayerSummary, ReadOptions, Unit, WriteOptions, WrittenFile } from "./types.ts";
 export { formatById, formatInfo, formatOfName, formats, outputFormat } from "./formats.ts";
+export { defaultWrite, LEDGER, versionsOf, writeVersion, writeVersions, type FormatVersions, type Support, type VersionRow } from "./versions.ts";
 export { libraries, useLibraries, type Libraries } from "./libs.ts";
 export { readAny } from "./read.ts";
 export { writeAs } from "./write.ts";

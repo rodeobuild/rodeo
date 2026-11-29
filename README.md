@@ -61,6 +61,7 @@ Accounts, cloud drawings, sharing and live collaboration come from the optional 
 | `brand/` | the Rodeo logo and icons |
 | [FORMAT.md](FORMAT.md) | what is known of the `.vwx` format: start here to work on the format |
 | [PARITY.md](PARITY.md) | the checklist of Vectorworks features and Rodeo's progress on each |
+| [docs/VERSIONS.md](docs/VERSIONS.md) | every version of every file format, and whether Rodeo reads and writes it: a row to tick is a good first contribution |
 
 The project was called openvwx before it became Rodeo, and that name remains inside: the Python package, storage keys, the plug-in API's namespace.
 

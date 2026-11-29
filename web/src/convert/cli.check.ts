@@ -49,6 +49,17 @@ try {
   const ifc = await run(["convert", a, join(dir, "out", "a.ifc")]);
   check(ifc.code === 0 && decode(readFileSync(join(dir, "out", "a.ifc")).subarray(0, 12)) === "ISO-10303-21", "convert a.vwx to a.ifc makes a STEP-coded IFC");
 
+  // --as picks the version of the output format, by its id or by what the file says
+  const ifc2x3 = await run(["convert", a, join(dir, "out", "a-2x3.ifc"), "--as", "2x3"]);
+  check(ifc2x3.code === 0 && decode(readFileSync(join(dir, "out", "a-2x3.ifc"))).includes("FILE_SCHEMA(('IFC2X3'))"), "convert --as 2x3 writes an IFC 2x3 file");
+  const dxf2000 = await run(["convert", a, join(dir, "out", "a.dxf"), "--as", "AC1015"]);
+  check(dxf2000.code === 0 && decode(readFileSync(join(dir, "out", "a.dxf"))).includes("$ACADVER\n1\nAC1015"), "convert --as AC1015 writes an AutoCAD 2000 DXF");
+  const badVersion = await run(["convert", a, join(dir, "out", "b.dxf"), "--as", "r14"]);
+  check(badVersion.code === 2 && badVersion.err.includes("it writes r12, 2000, 2004, 2007, 2010, 2013, 2018") && !existsSync(join(dir, "out", "b.dxf")), "a version Rodeo doesn't write is a usage error naming the ones it does, and nothing is written");
+  const asInfo = await run(["info", a, "--as", "2000"]);
+  check(asInfo.code === 2, "--as doesn't apply to info");
+  check(listed !== null && listed.versions?.dxf?.default === "r12" && listed.versions.dxf.write.includes("2018") && formatsText.out.includes("r12*"), "formats lists the versions each format is written in, the default marked");
+
   // many files to --to, into --out
   const pdfs = await run(["convert", `${dir}/*.vwx`, "--to", "pdf", "--out", `${dir}/pdfs`]);
   const pdfFiles = existsSync(join(dir, "pdfs")) ? readdirSync(join(dir, "pdfs")).sort() : [];

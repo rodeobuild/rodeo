@@ -51,6 +51,11 @@ it all the same: read it, run it, and be ready to explain any line of it.
   you did, what you expected and what happened instead.
 - **The user guide.** Pages in [docs/guide/](docs/guide/README.md) that are
   unclear, missing a command, or out of date.
+- **File versions.** [docs/VERSIONS.md](docs/VERSIONS.md) lists every version
+  of every format (each Vectorworks year, each AutoCAD release, each IFC
+  schema) and whether Rodeo imports and exports it. Pick an unticked row; the
+  page says where test files are and how to check an export without owning
+  the program.
 - **Missing features.** [PARITY.md](PARITY.md) lists every Vectorworks
   feature and whether Rodeo has it yet.
 - **Format findings.** Something you've learned about the `.vwx` format goes
@@ -113,6 +118,9 @@ the problem, describe the bytes in the issue, or build a small file yourself
 - Format findings go in [FORMAT.md](FORMAT.md), with how sure we are
   (confirmed, likely, guess) and what confirmed it.
 - Feature progress against Vectorworks goes in [PARITY.md](PARITY.md).
+- Which versions of a format are read and written goes in
+  `web/src/convert/versions.ts`; `npx tsx scripts/versions.ts write` (in
+  `web/`) writes [docs/VERSIONS.md](docs/VERSIONS.md) from it.
 - The [user guide](docs/guide/README.md) describes what the editor does, for
   people using it, one page per area. When behaviour changes, update the
   section for that command or tool, or add one where it belongs, following

@@ -1,5 +1,9 @@
-// FBX export, the writing side (no DOM): a binary FBX 7.4 file that Blender, 3ds Max, Maya, Revit,
-// SketchUp, Unity and Unreal read. It is y up in centimetres (UnitScaleFactor 1), so the drawing's
+// FBX export, the writing side (no DOM): a binary FBX file that Blender, 3ds Max, Maya, Revit,
+// SketchUp, Unity and Unreal read, in version 7.2, 7.3, 7.4 (the default), 7.5 or 7.7. The versions
+// differ only in the record layout: from 7.5 the record counts are 64-bit and the null record that
+// ends a list is 25 bytes, not 13. The node tree (Geometry 124, Model 232, Material 102 and so on) is
+// the same in all of them, as the FBX 2013 and 2020 samples that Autodesk and ufbx wrote show.
+// It is y up in centimetres (UnitScaleFactor 1), so the drawing's
 // millimetres, z up, become x, z, -y over 10. Each design layer is a Null model; under it, a Mesh model
 // per object, whose triangles are one Geometry with its vertices shared by position and its polygons
 // given a material each. A symbol's objects are Geometries made once, named after the symbol: each
@@ -60,9 +64,13 @@ interface Material {
   opacity: number;
 }
 
-/** the bytes of a null record, which ends a list of records */
-const NULL = 13;
-const FILE_VERSION = 7400;
+/** The FBX versions exportFbx writes, oldest first: 7.2 (FBX 2012) to 7.7 (FBX 2020). */
+export const FBX_VERSIONS = ["7.2", "7.3", "7.4", "7.5", "7.7"] as const;
+export type FbxVersion = (typeof FBX_VERSIONS)[number];
+/** The version written when none is asked for. */
+export const FBX_DEFAULT: FbxVersion = "7.4";
+/** The file version each id writes, the u32 after the magic. */
+const FILE_VERSIONS: Record<FbxVersion, number> = { "7.2": 7200, "7.3": 7300, "7.4": 7400, "7.5": 7500, "7.7": 7700 };
 const enc = new TextEncoder();
 const MAGIC = [...enc.encode("Kaydara FBX Binary"), 0x20, 0x20, 0x00, 0x1a, 0x00];
 const FOOTER_ID = [0xfa, 0xbc, 0xab, 0x09, 0xd0, 0xc8, 0xd4, 0x66, 0xb1, 0x76, 0xfb, 0x83, 0x1c, 0xf7, 0x26, 0x7e];
@@ -146,35 +154,52 @@ function writeProp(dv: DataView, out: Uint8Array, at: number, p: Prop): number {
 }
 
 /**
+ * The bytes of a record's header before its name: its end offset, property count and property list
+ * length, each a 32-bit word before 7.5 and a 64-bit one from it (the name's length is a byte after).
+ */
+const headerOf = (wide: boolean): number => (wide ? 24 : 12);
+
+/** The bytes of a null record, which ends a list of records: a header of zeros and a name length of 0. */
+const nullOf = (wide: boolean): number => headerOf(wide) + 1;
+
+/** Writes a record's count, a 32-bit or a 64-bit word at `at`. */
+function putWord(dv: DataView, at: number, v: number, wide: boolean): void {
+  if (wide) dv.setBigUint64(at, BigInt(v), true);
+  else dv.setUint32(at, v, true);
+}
+
+/**
  * Sizes a record and those inside it, as Blender's writer lays them out: a record with children is
  * followed by a null record; one with no properties and no children is too, unless it is the last
  * of its list. The size is the record's whole length, so the next sibling starts after it.
  */
-function layout(r: Rec, last: boolean): number {
+function layout(r: Rec, last: boolean, wide: boolean): number {
   let plen = 0;
   for (const p of r.props) plen += propSize(p);
-  let size = 13 + r.name.length + plen;
+  let size = nullOf(wide) + r.name.length + plen;
   r.plen = plen;
   if (r.children.length) {
-    for (let i = 0; i < r.children.length; i++) size += layout(r.children[i], i === r.children.length - 1);
-    size += NULL;
-  } else if (r.props.length === 0 && !last) size += NULL;
+    for (let i = 0; i < r.children.length; i++) size += layout(r.children[i], i === r.children.length - 1, wide);
+    size += nullOf(wide);
+  } else if (r.props.length === 0 && !last) size += nullOf(wide);
   r.size = size;
   return size;
 }
 
-function writeRec(dv: DataView, out: Uint8Array, at: number, r: Rec): void {
-  dv.setUint32(at, at + r.size, true);
-  dv.setUint32(at + 4, r.props.length, true);
-  dv.setUint32(at + 8, r.plen, true);
-  out[at + 12] = r.name.length;
-  out.set(r.name, at + 13);
-  let p = at + 13 + r.name.length;
+function writeRec(dv: DataView, out: Uint8Array, at: number, r: Rec, wide: boolean): void {
+  const word = wide ? 8 : 4;
+  putWord(dv, at, at + r.size, wide);
+  putWord(dv, at + word, r.props.length, wide);
+  putWord(dv, at + 2 * word, r.plen, wide);
+  const head = headerOf(wide);
+  out[at + head] = r.name.length;
+  out.set(r.name, at + head + 1);
+  let p = at + head + 1 + r.name.length;
   for (const pr of r.props) p = writeProp(dv, out, p, pr);
   // the children follow; the null record after them is zeros already
   let q = p;
   for (const c of r.children) {
-    writeRec(dv, out, q, c);
+    writeRec(dv, out, q, c, wide);
     q += c.size;
   }
 }
@@ -368,8 +393,16 @@ function fileIdOf(now: Date): Uint8Array {
   return out;
 }
 
-/** The FBX file of a drawing's 3D model, stamped with `now` (UTC). */
-export function exportFbx(model: Model3D, now = new Date()): Uint8Array {
+/**
+ * The FBX file of a drawing's 3D model, stamped with `now` (UTC), in the FBX version asked for (7.4 by
+ * default, which is the file Rodeo has always written).
+ */
+export function exportFbx(model: Model3D, now = new Date(), version: FbxVersion = FBX_DEFAULT): Uint8Array {
+  if (!(FBX_VERSIONS as readonly string[]).includes(version)) {
+    throw new Error(`Rodeo doesn't write FBX ${version} (it writes ${FBX_VERSIONS.join(", ")})`);
+  }
+  const fileVersion = FILE_VERSIONS[version];
+  const wide = fileVersion >= 7500;
   let last = 1000n;
   const id = (): bigint => {
     last += 1n;
@@ -534,7 +567,7 @@ export function exportFbx(model: Model3D, now = new Date()): Uint8Array {
   const top: Rec[] = [
     rec("FBXHeaderExtension", [], [
       rec("FBXHeaderVersion", [int(1003)]),
-      rec("FBXVersion", [int(FILE_VERSION)]),
+      rec("FBXVersion", [int(fileVersion)]),
       rec("CreationTimeStamp", [], [
         rec("Version", [int(1000)]),
         rec("Year", [int(stamp.y)]),
@@ -580,8 +613,8 @@ export function exportFbx(model: Model3D, now = new Date()): Uint8Array {
 
   // size the whole file first: the header, the top level and its null record, then the footer
   let body = 27;
-  for (let i = 0; i < top.length; i++) body += layout(top[i], i === top.length - 1);
-  const footId = body + NULL;
+  for (let i = 0; i < top.length; i++) body += layout(top[i], i === top.length - 1, wide);
+  const footId = body + nullOf(wide);
   const ofs = footId + FOOTER_ID.length + 4;
   let pad = ((ofs + 15) & ~15) - ofs;
   if (pad === 0) pad = 16;
@@ -591,14 +624,14 @@ export function exportFbx(model: Model3D, now = new Date()): Uint8Array {
   const out = new Uint8Array(total);
   const dv = new DataView(out.buffer);
   out.set(MAGIC, 0);
-  dv.setUint32(23, FILE_VERSION, true);
+  dv.setUint32(23, fileVersion, true);
   let at = 27;
   for (const r of top) {
-    writeRec(dv, out, at, r);
+    writeRec(dv, out, at, r, wide);
     at += r.size;
   }
   out.set(FOOTER_ID, footId);
-  dv.setUint32(versionAt, FILE_VERSION, true);
+  dv.setUint32(versionAt, fileVersion, true);
   out.set(FOOTER_MAGIC, versionAt + 4 + 120);
   return out;
 }

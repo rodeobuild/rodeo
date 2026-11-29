@@ -19998,5 +19998,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Rodeo가 아직 그리지 못하는 Revit 문이나 창은 벽 안에 단순한 패널로 표시되며, 벽 밖으로 튀어나온 상자로 표시되지 않습니다.",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "내보내기 스크립트가 매우 큰 도면에서도 작동합니다: 이전에는 면이 10만 개인 도면에서 멈췄습니다.",
   "A drawing that was cut short in a download says so, with the size it should be.": "다운로드 중 잘린 도면에는 그 사실과 원래 크기가 표시됩니다.",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "그래픽 카드가 재설정된 뒤 Safari의 3D 보기에서 충돌이 줄었습니다."
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "그래픽 카드가 재설정된 뒤 Safari의 3D 보기에서 충돌이 줄었습니다.",
+  "Export DXF…": "DXF 내보내기…",
+  "Export IFC…": "IFC 내보내기…",
+  "Export FBX…": "FBX 내보내기…",
+  "Export Rhino 3DM…": "Rhino 3DM 내보내기…",
+  "Export Collada (SketchUp)…": "Collada(SketchUp) 내보내기…",
+  "Export PLY…": "PLY 내보내기…"
 }

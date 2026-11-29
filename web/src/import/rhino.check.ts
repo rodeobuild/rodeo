@@ -24,7 +24,7 @@ import type { File3dm, InstanceReference, Mesh, ObjectAttributes, Transform, Uni
 import { parse3dm, type Rhino } from "./rhino.ts";
 import { MAX_FACES, tooMany, unfoldTree, type MeshFile } from "./mesh.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
-import { export3dm, METRES_BEYOND_MM, reach } from "../export/rhino.ts";
+import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
 import type { FlatObject, Model3D } from "../export/scene3d.ts";
 import type { BBox, Pt, Shape, ShapeKind } from "../core/types.ts";
 
@@ -778,6 +778,35 @@ try {
   refused = e instanceof Error ? e.message : String(e);
 }
 check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are refused");
+
+// ---- writing for an older Rhino: each version's archive number, and the model read back from it ----
+{
+  /** the archive number openNURBS gives each Rhino version's files */
+  const ARCHIVE: Record<RhinoVersion, number> = { "2": 2, "3": 3, "4": 4, "5": 50, "6": 60, "7": 70, "8": 80 };
+  const count = (o: MeshFile): { parts: number; faces: number; shapes: number } => {
+    const parts = o.tree ? unfoldTree(o.tree) : o.parts;
+    return { parts: parts.length, faces: parts.reduce((n, p) => n + p.faces.length, 0), shapes: (o.shapes ?? []).length };
+  };
+  const newest = count(parse3dm(bytes, rhino));
+  check(RHINO_DEFAULT === RHINO_VERSIONS[RHINO_VERSIONS.length - 1], "the newest version is the one written when none is asked for");
+  for (const version of RHINO_VERSIONS) {
+    const old = export3dm(model, flat, layerNames, rhino, version);
+    const file = rhino.File3dm.fromByteArray(old);
+    check(file.archiveVersion === ARCHIVE[version], `Rhino ${version}: the file says archive ${ARCHIVE[version]} (${file.archiveVersion})`);
+    const back = count(parse3dm(old, rhino));
+    check(back.parts === newest.parts && back.shapes === newest.shapes, `Rhino ${version}: ${back.parts} parts and ${back.shapes} 2D objects read back (${newest.parts}, ${newest.shapes})`);
+    // Rhino 4 and older have no extrusion object, so a prism goes as its mesh: the same solid, read back as triangles
+    if (Number(version) >= 5) check(back.faces === newest.faces, `Rhino ${version}: ${back.faces} faces read back (${newest.faces})`);
+    else check(back.faces >= newest.faces, `Rhino ${version}: no faces lost (${back.faces} for ${newest.faces}, prisms as meshes)`);
+  }
+  let refusedVersion = "";
+  try {
+    export3dm(model, flat, layerNames, rhino, "1" as RhinoVersion);
+  } catch (e) {
+    refusedVersion = e instanceof Error ? e.message : String(e);
+  }
+  check(refusedVersion === "Rodeo doesn't write Rhino 1 (it writes 2, 3, 4, 5, 6, 7, 8)", "a version Rhino can't be written in is refused");
+}
 
 if (failures > 0) {
   console.log(`${failures} check(s) failed`);

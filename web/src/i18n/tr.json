@@ -20050,5 +20050,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Rodeo'nun henüz çizemediği bir Revit kapı veya pencere, duvarının içinde basit bir panel olarak görünür; duvardan dışarı taşan bir kutu olarak asla görünmez.",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "Betiği dışa aktar çok büyük çizimlerde çalışır: 100.000 yüzü olan bir çizimde duruyordu.",
   "A drawing that was cut short in a download says so, with the size it should be.": "İndirme sırasında kesilen bir çizim bunu söyler ve olması gereken boyutu gösterir.",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Grafik kartı sıfırlandıktan sonra Safari'deki 3D görünümde daha az çökme."
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Grafik kartı sıfırlandıktan sonra Safari'deki 3D görünümde daha az çökme.",
+  "Export DXF…": "DXF dışa aktar…",
+  "Export IFC…": "IFC dışa aktar…",
+  "Export FBX…": "FBX dışa aktar…",
+  "Export Rhino 3DM…": "Rhino 3DM dışa aktar…",
+  "Export Collada (SketchUp)…": "Collada dışa aktar (SketchUp)…",
+  "Export PLY…": "PLY dışa aktar…"
 }

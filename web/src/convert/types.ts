@@ -41,6 +41,11 @@ export interface WriteOptions {
   readonly dxfLayers?: "layers" | "classes";
   /** the written file's name without its extension; default the input's */
   readonly baseName?: string;
+  /**
+   * the version of the format to write, by its id or by what the file says ("2000" or "AC1015" for
+   * DXF, "2x3" for IFC, "2023" for Vectorworks); default the format's own (versions.ts lists them)
+   */
+  readonly version?: string;
 }
 
 /** A file writeAs made. */

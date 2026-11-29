@@ -1,9 +1,24 @@
-// ASCII DXF, AutoCAD R12 (AC1009) flavour. World coordinates are written unchanged (y-up), and they
+// ASCII DXF. The default is AutoCAD R12 (AC1009): world coordinates are written unchanged (y-up), and they
 // are millimetres whatever the document's units, so the file is always declared in millimetres.
+//
+// The versions after R12 (AC1015 to AC1032, R2000 to R2018) are written as the same drawing, but as the
+// files those versions need: every object has a handle and an owner, the HEADER has $HANDSEED, and the
+// file has CLASSES, the symbol tables, BLOCKS and OBJECTS sections (dxfModern.ts holds the helpers they
+// share). Entities use the newer types where those exist: LWPOLYLINE for polylines and ELLIPSE for elliptical
+// arcs, where R12 uses POLYLINE with VERTEX and a 64-segment approximation. Layer names keep their
+// characters up to 255, and before 2007 text is written as ASCII, with \U+XXXX for each other character.
+// From 2007 the file is UTF-8 and text is written as it is. Entity colours are not written in any version.
 
 import { textBaselines } from "../core/geometry.ts";
 import type { BBox, LayerInfo, LineType, Pt, Shape, VwxDocument } from "../core/types.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
+import { Handles, MARKERS, ellipseFrame, fitText, modernName } from "./dxfModern.ts";
+
+/** The DXF versions exportDxf writes, oldest first. */
+export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
+export type DxfVersion = (typeof DXF_VERSIONS)[number];
+/** The version written when none is asked for. */
+export const DXF_DEFAULT: DxfVersion = "r12";
 
 const MAX_LAYER_NAME = 31; // R12 symbol-table name limit
 const MAX_TEXT = 255; // R12 limit for group 1 strings
@@ -12,11 +27,30 @@ const MM_PER_INCH = 25.4;
 const NONE_CLASS = "None"; // the class new objects take; it draws on DXF layer "0"
 
 /**
+ * What a file of a version after R12 needs as well: the version, the handle counter, and the handle of
+ * the *Model_Space block record, which owns every entity.
+ */
+interface Ctx {
+  readonly version: Exclude<DxfVersion, "r12">;
+  readonly handles: Handles;
+  readonly owner: string;
+}
+
+/**
  * The drawing as DXF text. `layersFrom` "classes" puts each object on a DXF layer named for its class
  * (the class None on "0"), so a DWG or DXF read back keeps the AutoCAD layers its classes came from;
- * the default "layers" puts each object on the DXF layer named for its layer.
+ * the default "layers" puts each object on the DXF layer named for its layer. `version` picks the DXF
+ * version written, R12 by default.
  */
-export function exportDxf(doc: VwxDocument, opts: { layerIds?: string[]; layersFrom?: "layers" | "classes" } = {}): string {
+export function exportDxf(
+  doc: VwxDocument,
+  opts: { layerIds?: string[]; layersFrom?: "layers" | "classes"; version?: DxfVersion } = {},
+): string {
+  const version = opts.version ?? DXF_DEFAULT;
+  if (!DXF_VERSIONS.includes(version)) {
+    throw new Error(`Rodeo doesn't write DXF ${version} (it writes ${DXF_VERSIONS.join(", ")})`);
+  }
+  const ctx = modernCtx(version);
   const allLayers = doc.layers();
   const picked = opts.layerIds ? opts.layerIds.map((id) => findLayer(allLayers, id)) : allLayers;
   const layers = [...new Map(picked.map((l): [string, LayerInfo] => [l.id, l])).values()];
@@ -25,7 +59,7 @@ export function exportDxf(doc: VwxDocument, opts: { layerIds?: string[]; layersF
   // "0" is the DXF default layer and is reserved; names compare case-insensitively.
   const taken = new Set<string>(["0"]);
   const dxfNames = new Map<string, string>();
-  if (!byClass) for (const layer of layers) dxfNames.set(layer.id, uniqueName(layer.name, taken));
+  if (!byClass) for (const layer of layers) dxfNames.set(layer.id, symbolName(layer.name, taken, ctx));
   // by class: the DXF layer of each class an object is in, in the order they are first used
   const classLayers = new Map<string, { name: string; hidden: boolean }>();
   const classLayer = (className: string): string => {
@@ -33,14 +67,14 @@ export function exportDxf(doc: VwxDocument, opts: { layerIds?: string[]; layersF
     let found = classLayers.get(className);
     if (!found) {
       const hidden = doc.classes().find((c) => c.name === className)?.visibility === "hidden";
-      found = { name: uniqueName(className, taken), hidden };
+      found = { name: symbolName(className, taken, ctx), hidden };
       classLayers.set(className, found);
     }
     return found.name;
   };
 
-  const entities = new Writer();
-  const ltypes = new LineTypes(doc);
+  const entities = new Writer(ctx);
+  const ltypes = new LineTypes(doc, ctx);
   const boxes: BBox[] = [];
   for (const layer of layers) {
     const dxfLayer = dxfNames.get(layer.id) ?? "0";
@@ -56,6 +90,11 @@ export function exportDxf(doc: VwxDocument, opts: { layerIds?: string[]; layersF
   }
   const ext = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
 
+  const tableLayers: { name: string; hidden: boolean }[] = byClass
+    ? [...classLayers.values()]
+    : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }));
+  if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext);
+
   const header = new Writer()
     .pair(0, "SECTION").pair(2, "HEADER")
     .pair(9, "$ACADVER").pair(1, "AC1009")
@@ -68,9 +107,6 @@ export function exportDxf(doc: VwxDocument, opts: { layerIds?: string[]; layersF
 
   const tables = new Writer().pair(0, "SECTION").pair(2, "TABLES");
   ltypes.write(tables);
-  const tableLayers: { name: string; hidden: boolean }[] = byClass
-    ? [...classLayers.values()]
-    : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }));
   tables
     .pair(0, "TABLE").pair(2, "LAYER").pair(70, String(tableLayers.length + 1))
     .pair(0, "LAYER").pair(2, "0").pair(70, "0").pair(62, "7").pair(6, "CONTINUOUS");
@@ -102,13 +138,177 @@ export function exportDxf(doc: VwxDocument, opts: { layerIds?: string[]; layersF
   );
 }
 
-/** Accumulates DXF group code / value pairs. */
+/** The state a file of a version after R12 needs, or null for R12. */
+function modernCtx(version: DxfVersion): Ctx | null {
+  if (version === "r12") return null;
+  const handles = new Handles();
+  // the first handle is the *Model_Space block record, which owns every entity
+  return { version, handles, owner: handles.next() };
+}
+
+/** A symbol-table name: R12's rule, or the version's rule for a file after R12. */
+function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
+  return ctx ? modernName(raw, taken, ctx.version) : uniqueName(raw, taken);
+}
+
+/**
+ * A file of a version after R12: the header with $HANDSEED, an empty CLASSES section, the symbol tables,
+ * the two paper and model blocks, the entities and the root OBJECTS dictionary. Its handles are numbered
+ * as they are used, so $HANDSEED is taken last.
+ */
+function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean }[], ext: BBox): string {
+  const { handles, owner: modelRecord } = ctx;
+  const paperRecord = handles.next();
+  const tables = new Writer(ctx).pair(0, "SECTION").pair(2, "TABLES");
+
+  const vport = handles.next();
+  openTable(tables, "VPORT", vport, 1);
+  tableEntry(tables, "VPORT", handles.next(), vport, "AcDbViewportTableRecord", "*Active")
+    .pair(70, "0").pair(10, "0").pair(20, "0").pair(11, "1").pair(21, "1")
+    .pair(12, "0").pair(22, "0").pair(13, "0").pair(23, "0").pair(14, "0.5").pair(24, "0.5")
+    .pair(15, "1").pair(25, "1").pair(16, "0").pair(26, "0").pair(36, "1")
+    .pair(17, "0").pair(27, "0").pair(37, "0").pair(40, "100").pair(41, "1")
+    .pair(42, "50").pair(43, "0").pair(44, "0").pair(50, "0").pair(51, "0")
+    .pair(71, "0").pair(72, "100").pair(73, "1").pair(74, "3").pair(75, "1")
+    .pair(76, "0").pair(77, "0").pair(78, "0");
+  endTable(tables);
+
+  const ltypeTable = handles.next();
+  const defs = ltypes.definitions();
+  openTable(tables, "LTYPE", ltypeTable, defs.length + 3);
+  ltypeEntry(tables, handles.next(), ltypeTable, "ByBlock", "", []);
+  ltypeEntry(tables, handles.next(), ltypeTable, "ByLayer", "", []);
+  ltypeEntry(tables, handles.next(), ltypeTable, "Continuous", "Solid line", []);
+  for (const d of defs) ltypeEntry(tables, handles.next(), ltypeTable, d.name, tables.str(d.label), d.dashes);
+  endTable(tables);
+
+  const layerTable = handles.next();
+  openTable(tables, "LAYER", layerTable, tableLayers.length + 1);
+  tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", "0")
+    .pair(70, "0").pair(62, "7").pair(6, "CONTINUOUS");
+  for (const layer of tableLayers) {
+    tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", layer.name)
+      .pair(70, layer.hidden ? "1" : "0") // frozen
+      .pair(62, "7").pair(6, "CONTINUOUS");
+  }
+  endTable(tables);
+
+  const styleTable = handles.next();
+  openTable(tables, "STYLE", styleTable, 1);
+  tableEntry(tables, "STYLE", handles.next(), styleTable, "AcDbTextStyleTableRecord", "Standard")
+    .pair(70, "0").pair(40, "0").pair(41, "1").pair(50, "0").pair(71, "0").pair(42, "0.2").pair(3, "txt");
+  endTable(tables);
+
+  const viewTable = handles.next();
+  openTable(tables, "VIEW", viewTable, 0);
+  endTable(tables);
+
+  const ucsTable = handles.next();
+  openTable(tables, "UCS", ucsTable, 0);
+  endTable(tables);
+
+  const appTable = handles.next();
+  openTable(tables, "APPID", appTable, 1);
+  tableEntry(tables, "APPID", handles.next(), appTable, "AcDbRegAppTableRecord", "ACAD").pair(70, "0");
+  endTable(tables);
+
+  const dimTable = handles.next();
+  openTable(tables, "DIMSTYLE", dimTable, 1, "AcDbDimStyleTable");
+  // a dimension style's handle is group 105, not 5
+  tables.pair(0, "DIMSTYLE").pair(105, handles.next()).pair(330, dimTable)
+    .pair(100, "AcDbSymbolTableRecord").pair(100, "AcDbDimStyleTableRecord")
+    .pair(2, "Standard").pair(70, "0");
+  endTable(tables);
+
+  const blockTable = handles.next();
+  openTable(tables, "BLOCK_RECORD", blockTable, 2);
+  tableEntry(tables, "BLOCK_RECORD", modelRecord, blockTable, "AcDbBlockTableRecord", "*Model_Space").pair(70, "0");
+  tableEntry(tables, "BLOCK_RECORD", paperRecord, blockTable, "AcDbBlockTableRecord", "*Paper_Space").pair(70, "0");
+  endTable(tables);
+  tables.pair(0, "ENDSEC");
+
+  const blocks = new Writer(ctx).pair(0, "SECTION").pair(2, "BLOCKS");
+  for (const [name, record] of [["*Model_Space", modelRecord], ["*Paper_Space", paperRecord]] as const) {
+    blocks.pair(0, "BLOCK").pair(5, handles.next()).pair(330, record).pair(100, "AcDbEntity").pair(8, "0")
+      .pair(100, "AcDbBlockBegin").pair(2, name).pair(70, "0");
+    blocks.pair(0, "ENDBLK").pair(5, handles.next()).pair(330, record).pair(100, "AcDbEntity").pair(8, "0")
+      .pair(100, "AcDbBlockEnd");
+  }
+  blocks.pair(0, "ENDSEC");
+
+  const rootDict = handles.next();
+  const groupDict = handles.next();
+  const objects = new Writer(ctx).pair(0, "SECTION").pair(2, "OBJECTS")
+    .pair(0, "DICTIONARY").pair(5, rootDict).pair(330, "0").pair(100, "AcDbDictionary")
+    .pair(3, "ACAD_GROUP").pair(350, groupDict)
+    .pair(0, "DICTIONARY").pair(5, groupDict).pair(330, rootDict).pair(100, "AcDbDictionary")
+    .pair(0, "ENDSEC");
+
+  // $HANDSEED comes last: every handle is taken by now
+  const header = new Writer(ctx)
+    .pair(0, "SECTION").pair(2, "HEADER")
+    .pair(9, "$ACADVER").pair(1, MARKERS[ctx.version])
+    .pair(9, "$HANDSEED").pair(5, handles.seed())
+    .pair(9, "$INSBASE").pair(10, "0").pair(20, "0").pair(30, "0")
+    .pair(9, "$EXTMIN").pair(10, num(ext.x0)).pair(20, num(ext.y0)).pair(30, "0")
+    .pair(9, "$EXTMAX").pair(10, num(ext.x1)).pair(20, num(ext.y1)).pair(30, "0")
+    .pair(9, "$DWGCODEPAGE").pair(3, "ANSI_1252")
+    .pair(9, "$MEASUREMENT").pair(70, "1")
+    .pair(9, "$INSUNITS").pair(70, "4")
+    .pair(0, "ENDSEC");
+
+  return (
+    header.text() +
+    new Writer(ctx).pair(0, "SECTION").pair(2, "CLASSES").pair(0, "ENDSEC").text() +
+    tables.text() +
+    blocks.text() +
+    new Writer(ctx).pair(0, "SECTION").pair(2, "ENTITIES").text() +
+    entities.text() +
+    new Writer(ctx).pair(0, "ENDSEC").text() +
+    objects.text() +
+    new Writer().pair(0, "EOF").text()
+  );
+}
+
+/** Opens a symbol table with its own handle; a dimension style table adds its subclass marker. */
+function openTable(w: Writer, name: string, handle: string, count: number, extraSub?: string): void {
+  w.pair(0, "TABLE").pair(2, name).pair(5, handle).pair(330, "0")
+    .pair(100, "AcDbSymbolTable").pair(70, String(count));
+  if (extraSub) w.pair(100, extraSub);
+}
+
+/** Starts a record of a symbol table: its type, handle, owning table and name. */
+function tableEntry(w: Writer, type: string, handle: string, owner: string, sub: string, name: string): Writer {
+  return w.pair(0, type).pair(5, handle).pair(330, owner)
+    .pair(100, "AcDbSymbolTableRecord").pair(100, sub).pair(2, name);
+}
+
+function endTable(w: Writer): void {
+  w.pair(0, "ENDTAB");
+}
+
+/** A linetype record: its name, description, total length and dashes (positive) and gaps (negative). */
+function ltypeEntry(w: Writer, handle: string, owner: string, name: string, desc: string, dashes: number[]): void {
+  const total = dashes.reduce((a, b) => a + b, 0);
+  tableEntry(w, "LTYPE", handle, owner, "AcDbLinetypeTableRecord", name)
+    .pair(70, "0").pair(3, desc).pair(72, "65").pair(73, String(dashes.length)).pair(40, num(total));
+  dashes.forEach((v, i) => w.pair(49, num(i % 2 === 0 ? v : -v)).pair(74, "0"));
+}
+
+/** Accumulates DXF group code / value pairs. A file after R12 is given its context. */
 class Writer {
   private readonly lines: string[] = [];
+
+  constructor(readonly ctx: Ctx | null = null) {}
 
   pair(code: number, value: string): this {
     this.lines.push(String(code), value);
     return this;
+  }
+
+  /** Group 1 text as this file stores it. */
+  str(s: string): string {
+    return this.ctx ? fitText(s, this.ctx.version) : dxfString(s);
   }
 
   text(): string {
@@ -126,7 +326,7 @@ class LineTypes {
   private readonly defs = new Map<string, { name: string; label: string; dashes: number[] }>();
   private readonly taken = new Set<string>(["continuous", "bylayer", "byblock"]);
 
-  constructor(doc: VwxDocument) {
+  constructor(doc: VwxDocument, private readonly ctx: Ctx | null) {
     this.styles = new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t]));
   }
 
@@ -138,13 +338,18 @@ class LineTypes {
     let def = this.defs.get(key);
     if (!def) {
       def = {
-        name: uniqueName(`${t.name} 1-${scale}`, this.taken),
+        name: symbolName(`${t.name} 1-${scale}`, this.taken, this.ctx),
         label: `${t.name} at 1:${scale}`,
         dashes: t.dashes.map((v) => v * MM_PER_INCH * scale),
       };
       this.defs.set(key, def);
     }
     return def.name;
+  }
+
+  /** The dash styles in use, in the order they were first named. */
+  definitions(): { name: string; label: string; dashes: number[] }[] {
+    return [...this.defs.values()];
   }
 
   write(w: Writer): void {
@@ -162,11 +367,19 @@ class LineTypes {
   }
 }
 
-/** Starts an entity: its type, layer and, for dashed objects, its line type. */
-function start(w: Writer, type: string, layer: string, ltype: string | null): Writer {
-  w.pair(0, type).pair(8, layer);
+/** Starts an entity: its type, then for a file after R12 its handle, owner and subclass, then its layer and, for dashed objects, its line type. */
+function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
+  w.pair(0, type);
+  if (w.ctx) w.pair(5, w.ctx.handles.next()).pair(330, w.ctx.owner).pair(100, "AcDbEntity");
+  w.pair(8, layer);
   if (ltype) w.pair(6, ltype);
+  if (subclass) sub(w, subclass);
   return w;
+}
+
+/** A subclass marker (group 100), which only a file after R12 has. */
+function sub(w: Writer, name: string): void {
+  if (w.ctx) w.pair(100, name);
 }
 
 /** Writes one entity for a shape. Returns false when nothing was written. */
@@ -175,13 +388,13 @@ function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean
     case "locus": {
       const p = s.points[0];
       if (!p) return false;
-      start(w, "POINT", layer, null).pair(10, num(p.x)).pair(20, num(p.y)).pair(30, "0");
+      start(w, "POINT", layer, null, "AcDbPoint").pair(10, num(p.x)).pair(20, num(p.y)).pair(30, "0");
       return true;
     }
     case "line": {
       if (s.points.length < 2) return false;
       const [a, b] = s.points;
-      start(w, "LINE", layer, ltype)
+      start(w, "LINE", layer, ltype, "AcDbLine")
         .pair(10, num(a.x)).pair(20, num(a.y)).pair(30, "0")
         .pair(11, num(b.x)).pair(21, num(b.y)).pair(31, "0");
       return true;
@@ -201,6 +414,12 @@ function emit(w: Writer, s: Shape, layer: string, ltype: string | null): boolean
 
 function polyline(w: Writer, pts: Pt[], closed: boolean, layer: string, ltype: string | null): boolean {
   if (pts.length < 2) return false;
+  if (w.ctx) {
+    // a file after R12 has LWPOLYLINE: its vertex count, its flags, then one 10/20 pair per vertex
+    start(w, "LWPOLYLINE", layer, ltype, "AcDbPolyline").pair(90, String(pts.length)).pair(70, closed ? "1" : "0");
+    for (const p of pts) w.pair(10, num(p.x)).pair(20, num(p.y));
+    return true;
+  }
   start(w, "POLYLINE", layer, ltype).pair(66, "1")
     .pair(10, "0").pair(20, "0").pair(30, "0")
     .pair(70, closed ? "1" : "0");
@@ -223,7 +442,7 @@ function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean 
   const circular = Math.abs(rx - ry) <= 1e-6 * Math.max(rx, ry, 1);
 
   if (circular && full) {
-    start(w, "CIRCLE", layer, ltype).pair(10, num(c.x)).pair(20, num(c.y)).pair(30, "0")
+    start(w, "CIRCLE", layer, ltype, "AcDbCircle").pair(10, num(c.x)).pair(20, num(c.y)).pair(30, "0")
       .pair(40, num(rx));
     return true;
   }
@@ -231,11 +450,21 @@ function arc(w: Writer, s: Shape, layer: string, ltype: string | null): boolean 
     // DXF ARCs run counter-clockwise from start to end, so a negative sweep is written reversed.
     const lo = sweep > 0 ? a0 : a0 + sweep;
     const hi = lo + Math.abs(sweep);
-    start(w, "ARC", layer, ltype).pair(10, num(c.x)).pair(20, num(c.y)).pair(30, "0")
-      .pair(40, num(rx)).pair(50, num(normDeg(lo))).pair(51, num(normDeg(hi)));
+    start(w, "ARC", layer, ltype, "AcDbCircle").pair(10, num(c.x)).pair(20, num(c.y)).pair(30, "0")
+      .pair(40, num(rx));
+    sub(w, "AcDbArc");
+    w.pair(50, num(normDeg(lo))).pair(51, num(normDeg(hi)));
     return true;
   }
-  // Elliptical: approximate with a polyline (closed when the ellipse is complete).
+  if (w.ctx && Math.min(rx, ry) > 0) {
+    // a file after R12 has ELLIPSE, which takes the major axis, the ratio and the parameters in radians
+    const f = ellipseFrame(rx, ry, a0, sweep, full);
+    start(w, "ELLIPSE", layer, ltype, "AcDbEllipse").pair(10, num(c.x)).pair(20, num(c.y)).pair(30, "0")
+      .pair(11, num(f.major.x)).pair(21, num(f.major.y)).pair(31, "0")
+      .pair(40, num(f.ratio)).pair(41, num(f.start)).pair(42, num(f.end));
+    return true;
+  }
+  // R12 has no elliptical arc: approximate it with a polyline (closed when the ellipse is complete).
   const total = full ? Math.sign(sweep) * 360 : sweep;
   const count = full ? ELLIPSE_SEGMENTS : ELLIPSE_SEGMENTS + 1;
   const pts: Pt[] = [];
@@ -253,12 +482,9 @@ function text(w: Writer, s: Shape, layer: string): boolean {
     const just = laid.hAlign === 2 ? 1 : laid.hAlign === 3 ? 2 : 0;
     let emitted = false;
     for (const { text: raw, at } of laid.lines) {
-      const value = dxfString(raw);
+      const value = w.str(raw);
       if (value === "") continue;
-      w.pair(0, "TEXT").pair(8, layer).pair(10, num(at.x)).pair(20, num(at.y)).pair(30, "0")
-        .pair(40, num(laid.size * 0.72)).pair(1, value);
-      if (laid.angle) w.pair(50, num(laid.angle));
-      if (just) w.pair(72, String(just)).pair(11, num(at.x)).pair(21, num(at.y)).pair(31, "0");
+      textEntity(w, layer, at, laid.size * 0.72, value, laid.angle, just);
       emitted = true;
     }
     return emitted;
@@ -271,13 +497,23 @@ function text(w: Writer, s: Shape, layer: string): boolean {
   let emitted = false;
   // First line sits at the top of the box, as in svg.py; later lines step down by one size.
   for (const [i, raw] of lines.entries()) {
-    const value = dxfString(raw);
+    const value = w.str(raw);
     if (value === "") continue;
-    w.pair(0, "TEXT").pair(8, layer).pair(10, num(b.x0)).pair(20, num(b.y1 - size * (i + 1)))
-      .pair(30, "0").pair(40, num(size)).pair(1, value);
+    textEntity(w, layer, { x: b.x0, y: b.y1 - size * (i + 1) }, size, value, 0, 0);
     emitted = true;
   }
   return emitted;
+}
+
+/** One TEXT entity. A file after R12 always gives the alignment point and repeats the subclass marker after it. */
+function textEntity(w: Writer, layer: string, at: Pt, size: number, value: string, angle: number, just: number): void {
+  start(w, "TEXT", layer, null, "AcDbText")
+    .pair(10, num(at.x)).pair(20, num(at.y)).pair(30, "0")
+    .pair(40, num(size)).pair(1, value);
+  if (angle) w.pair(50, num(angle));
+  if (just) w.pair(72, String(just));
+  if (just || w.ctx) w.pair(11, num(at.x)).pair(21, num(at.y)).pair(31, "0");
+  sub(w, "AcDbText");
 }
 
 /** Layer or line type name for DXF: sanitized, capped, and unique (case-insensitively) within the file. */

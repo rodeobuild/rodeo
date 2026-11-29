@@ -1,6 +1,10 @@
-// File > Export > Export STEP (3D only): the 3D model as STEP (ISO 10303-21, AP214), for mechanical CAD
-// such as SolidWorks, Fusion, Inventor, FreeCAD or Rhino. Each object's flat faces (the 3D view's
-// triangles merged back into the faces they were cut from, core/faces3d.ts) become planar B-rep faces
+// File > Export > Export STEP (3D only): the 3D model as STEP (ISO 10303-21), for mechanical CAD
+// such as SolidWorks, Fusion, Inventor, FreeCAD or Rhino. It is AP214 unless another version is asked for:
+// AP203 (edition 1, CONFIG_CONTROL_DESIGN) keeps the geometry and the configuration-management entities but
+// has no colours and no layers, which that schema does not have, so they are left out; AP242 (edition 1,
+// AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF) keeps AP214's colours and layers under its own protocol.
+// Each object's flat faces (the 3D view's triangles merged back into the faces they were cut from,
+// core/faces3d.ts) become planar B-rep faces
 // with straight edges, its pieces that join along their edges one body: a solid when its faces close
 // round it (every edge shared by two faces running opposite ways), else a surface model, named as the
 // object. With `trimmed` every face is a body of its own, as Vectorworks' Export Solid as Trimmed
@@ -28,21 +32,76 @@ function real(v: number): string {
   return s.includes(".") ? s.replace("e", "E") : s.replace("e", ".E");
 }
 
-/** The model as a STEP file named `fileName`; `trimmed` makes each face a body of its own. */
-export function exportStep(model: Model3D, trimmed: boolean, fileName: string, now = new Date()): StepExport {
+/**
+ * The configuration-management entities an AP203 file carries, as CATIA's and FreeCAD's sample files do: who
+ * created the part and owns it, when, and that it is approved and unclassified. The author is the program,
+ * written as "Rodeo", not a person.
+ */
+function configuration(
+  add: (entity: string) => string,
+  c: { product: string; formation: string; definition: string; when: Date },
+): void {
+  const pao = add(`PERSON_AND_ORGANIZATION(${add("PERSON('Rodeo',$,'Rodeo',$,$,$)")},${add("ORGANIZATION('Rodeo','Rodeo','')")})`);
+  add(`CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT(${pao},${add("PERSON_AND_ORGANIZATION_ROLE('creator')")},(${c.definition}))`);
+  add(`CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT(${pao},${add("PERSON_AND_ORGANIZATION_ROLE('design_owner')")},(${c.product}))`);
+  // the moment the file is written, in UTC
+  const d = c.when;
+  const zone = add("COORDINATED_UNIVERSAL_TIME_OFFSET(0,0,.AHEAD.)");
+  const time = add(`LOCAL_TIME(${d.getUTCHours()},${d.getUTCMinutes()},${real(d.getUTCSeconds())},${zone})`);
+  const date = add(`CALENDAR_DATE(${d.getUTCFullYear()},${d.getUTCMonth() + 1},${d.getUTCDate()})`);
+  const when = add(`DATE_AND_TIME(${date},${time})`);
+  add(`CC_DESIGN_DATE_AND_TIME_ASSIGNMENT(${when},${add("DATE_TIME_ROLE('creation_date')")},(${c.definition}))`);
+  const approval = add(`APPROVAL(${add("APPROVAL_STATUS('not_yet_approved')")},'')`);
+  add(`APPROVAL_PERSON_ORGANIZATION(${pao},${approval},${add("APPROVAL_ROLE('APPROVER')")})`);
+  add(`APPROVAL_DATE_TIME(${when},${approval})`);
+  add(`CC_DESIGN_APPROVAL(${approval},(${c.formation},${c.definition}))`);
+  const level = add("SECURITY_CLASSIFICATION_LEVEL('unclassified')");
+  add(`CC_DESIGN_SECURITY_CLASSIFICATION(${add(`SECURITY_CLASSIFICATION('unclassified','',${level})`)},(${c.formation}))`);
+}
+
+/** The STEP versions exportStep writes, oldest first: AP203 edition 1, AP214 (the 2000 edition) and AP242 edition 1. */
+export const STEP_VERSIONS = ["ap203", "ap214", "ap242"] as const;
+export type StepVersion = (typeof STEP_VERSIONS)[number];
+/** The version written when none is asked for. */
+export const STEP_DEFAULT: StepVersion = "ap214";
+
+/** Each version's FILE_SCHEMA name, as the CAx-IF files and OpenCascade's writer give it. */
+const SCHEMA: Record<StepVersion, string> = {
+  ap203: "CONFIG_CONTROL_DESIGN",
+  ap214: "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }",
+  ap242: "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }",
+};
+
+/** Each version's application context and protocol definition (the year and name the protocol gives). */
+const PROTOCOL: Record<StepVersion, { context: string; name: string; year: number }> = {
+  ap203: { context: "configuration controlled 3D designs of mechanical parts and assemblies", name: "config_control_design", year: 1994 },
+  ap214: { context: "core data for automotive mechanical design processes", name: "automotive_design", year: 2000 },
+  ap242: { context: "Managed model based 3d engineering", name: "ap242_managed_model_based_3d_engineering", year: 2011 },
+};
+
+/** The model as a STEP file named `fileName`; `trimmed` makes each face a body of its own; `version` picks the AP. */
+export function exportStep(model: Model3D, trimmed: boolean, fileName: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
+  if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
   const lines: string[] = [];
   const add = (entity: string): string => {
     lines.push(`#${lines.length + 1}=${entity};`);
     return `#${lines.length}`;
   };
   const title = fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+  // AP203 has no colours or layers; it is a configuration-controlled part, so it carries the configuration entities
+  const config = version === "ap203";
+  const styling = !config;
 
   // the part, its units and its frame
-  const app = add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
-  add(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${app})`);
-  const product = add(`PRODUCT(${stepString(title)},${stepString(title)},'',(${add(`PRODUCT_CONTEXT('',${app},'mechanical')`)}))`);
-  add(`PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(${product}))`);
-  const definition = add(`PRODUCT_DEFINITION('design','',${add(`PRODUCT_DEFINITION_FORMATION('','',${product})`)},${add(`PRODUCT_DEFINITION_CONTEXT('part definition',${app},'design')`)})`);
+  const protocol = PROTOCOL[version];
+  const app = add(`APPLICATION_CONTEXT('${protocol.context}')`);
+  add(`APPLICATION_PROTOCOL_DEFINITION('international standard','${protocol.name}',${protocol.year},${app})`);
+  const context = config ? add(`MECHANICAL_CONTEXT('',${app},'mechanical')`) : add(`PRODUCT_CONTEXT('',${app},'mechanical')`);
+  const product = add(`PRODUCT(${stepString(title)},${stepString(title)},'',(${context}))`);
+  add(`PRODUCT_RELATED_PRODUCT_CATEGORY('${config ? "detail" : "part"}',$,(${product}))`);
+  const formation = config ? add(`PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',${product},.NOT_KNOWN.)`) : add(`PRODUCT_DEFINITION_FORMATION('','',${product})`);
+  const frameOf = config ? add(`DESIGN_CONTEXT('',${app},'design')`) : add(`PRODUCT_DEFINITION_CONTEXT('part definition',${app},'design')`);
+  const definition = add(`PRODUCT_DEFINITION('design','',${formation},${frameOf})`);
   const shape = add(`PRODUCT_DEFINITION_SHAPE('','',${definition})`);
   const mm = add("(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.))");
   const radian = add("(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.))");
@@ -55,6 +114,7 @@ export function exportStep(model: Model3D, trimmed: boolean, fileName: string, n
   const frame = add(`AXIS2_PLACEMENT_3D('',${origin},${add("DIRECTION('',(0.,0.,1.))")},${add("DIRECTION('',(1.,0.,0.))")})`);
   const root = add(`SHAPE_REPRESENTATION('',(${frame}),${ctx})`);
   add(`SHAPE_DEFINITION_REPRESENTATION(${shape},${root})`);
+  if (config) configuration(add, { product, formation, definition, when: now });
 
   // a colour's style, made once
   const styles = new Map<string, string>();
@@ -143,11 +203,12 @@ export function exportStep(model: Model3D, trimmed: boolean, fileName: string, n
           surfaces.push(item);
         }
         onLayer.push(item);
+        if (!styling) continue;
         styled.push(add(`STYLED_ITEM('color',(${styleOf(main)}),${item})`));
         for (const w of written) if (w.f.color !== main) styled.push(add(`STYLED_ITEM('color',(${styleOf(w.f.color)}),${w.id})`));
       }
     }
-    if (onLayer.length) add(`PRESENTATION_LAYER_ASSIGNMENT(${stepString(layer.name || "Layer")},'',(${onLayer.join(",")}))`);
+    if (onLayer.length && styling) add(`PRESENTATION_LAYER_ASSIGNMENT(${stepString(layer.name || "Layer")},'',(${onLayer.join(",")}))`);
   }
 
   if (solids.length) add(`SHAPE_REPRESENTATION_RELATIONSHIP('','',${root},${add(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${[frame, ...solids].join(",")}),${ctx})`)})`);
@@ -160,7 +221,7 @@ export function exportStep(model: Model3D, trimmed: boolean, fileName: string, n
     "HEADER;",
     "FILE_DESCRIPTION(('Rodeo 3D model'),'2;1');",
     `FILE_NAME(${stepString(`${title}.stp`)},'${stamp}',(''),(''),'Rodeo','Rodeo','');`,
-    "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+    `FILE_SCHEMA(('${SCHEMA[version]}'));`,
     "ENDSEC;",
     "DATA;",
     ...lines,

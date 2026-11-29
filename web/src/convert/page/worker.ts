@@ -26,7 +26,7 @@ import type { PreviewMesh } from "./preview3d.ts";
  */
 export type ToWorker =
   | { type: "read"; id: number; name: string; bytes: Uint8Array; options: { units?: Unit; yUp?: boolean } }
-  | { type: "write"; id: number; format: string }
+  | { type: "write"; id: number; format: string; version?: string }
   | { type: "peek"; id: number; name: string; bytes: Uint8Array }
   | { type: "drop"; id: number };
 
@@ -142,13 +142,13 @@ async function read(m: Extract<ToWorker, { type: "read" }>): Promise<void> {
   }
 }
 
-/** Writes the drawing a read made in the requested format, and answers with the file. */
+/** Writes the drawing a read made in the requested format (and version, when one is asked for), and answers with the file. */
 async function write(m: Extract<ToWorker, { type: "write" }>): Promise<void> {
   const label = formatById(m.format)?.name ?? m.format;
   try {
     const drawing = drawings.get(m.id);
     if (!drawing) throw new Error("the file isn't read any more");
-    const made = await writeAs(drawing, m.format);
+    const made = await writeAs(drawing, m.format, m.version === undefined ? {} : { version: m.version });
     // a view on a larger buffer is copied, so the transfer moves only the file
     const bytes = made.bytes.byteOffset === 0 && made.bytes.byteLength === made.bytes.buffer.byteLength ? made.bytes : made.bytes.slice();
     post({ type: "written", id: m.id, name: made.name, mime: made.mime, bytes, notes: [...made.notes] }, [bytes.buffer]);

@@ -20127,5 +20127,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Cửa đi hoặc cửa sổ Revit mà Rodeo chưa vẽ được sẽ hiện là một tấm phẳng bên trong tường, không bao giờ là một hộp nhô ra khỏi tường.",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "Xuất Script hoạt động với bản vẽ rất lớn: trước đây nó dừng ở bản vẽ có 100.000 mặt.",
   "A drawing that was cut short in a download says so, with the size it should be.": "Bản vẽ bị cắt ngắn khi tải xuống sẽ cho biết điều đó, cùng kích thước đúng của nó.",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Ít sự cố hơn ở chế độ xem 3D trong Safari sau khi card đồ họa được đặt lại."
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "Ít sự cố hơn ở chế độ xem 3D trong Safari sau khi card đồ họa được đặt lại.",
+  "Export DXF…": "Xuất DXF…",
+  "Export IFC…": "Xuất IFC…",
+  "Export FBX…": "Xuất FBX…",
+  "Export Rhino 3DM…": "Xuất Rhino 3DM…",
+  "Export Collada (SketchUp)…": "Xuất Collada (SketchUp)…",
+  "Export PLY…": "Xuất PLY…"
 }

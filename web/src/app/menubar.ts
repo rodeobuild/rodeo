@@ -305,6 +305,8 @@ export interface MenuActions extends View3dActions {
   /** whether an open drawing has unsaved changes */
   anyUnsaved(): boolean;
   exportDxf(): void;
+  /** File > Export > Export Vectorworks…: the drawing as the file an older Vectorworks opens */
+  exportVwx(): void;
   exportSvg(): void;
   /** File > Export > Export EPSF */
   exportEps(): void;
@@ -624,7 +626,8 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Export SVG", enabled: hasDoc, run: () => actions.exportSvg() },
             { label: "Export EPSF", enabled: hasDoc, run: () => actions.exportEps() },
             { label: "Export Metafile", enabled: hasDoc, run: () => actions.exportEmf() },
-            { label: "Export DXF", enabled: hasDoc, run: () => actions.exportDxf() },
+            { label: "Export DXF…", enabled: hasDoc, run: () => actions.exportDxf() },
+            { label: "Export Vectorworks…", enabled: hasDoc, run: () => actions.exportVwx() },
             { label: "Export Worksheet…", why: need.worksheet, enabled: canExportWorksheet, run: () => void exportWorksheetDialog() },
             { label: "Export Database…", why: need.recordFormat, enabled: canExportDatabase, run: () => void exportDatabaseDialog() },
             { label: "Export Lighting Device Data…", enabled: hasDoc, run: () => void import("../features/theatre/patch/deviceDataDialogs.ts").then((m) => m.exportDeviceDataDialog()) },
@@ -632,13 +635,13 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             "-",
             { label: "Export OBJ", enabled: hasDoc, run: () => actions.exportModel("obj") },
             { label: "Export glTF", enabled: hasDoc, run: () => actions.exportModel("glb") },
-            { label: "Export IFC", enabled: hasDoc, run: () => actions.exportModel("ifc") },
+            { label: "Export IFC…", enabled: hasDoc, run: () => actions.exportModel("ifc") },
             { label: "Export 3DS", enabled: hasDoc, run: () => actions.exportModel("3ds") },
-            { label: "Export Rhino 3DM", enabled: hasDoc, run: () => actions.exportModel("3dm") },
-            { label: "Export FBX", enabled: hasDoc, run: () => actions.exportModel("fbx") },
+            { label: "Export Rhino 3DM…", enabled: hasDoc, run: () => actions.exportModel("3dm") },
+            { label: "Export FBX…", enabled: hasDoc, run: () => actions.exportModel("fbx") },
             { label: "Export SketchUp", enabled: hasDoc, run: () => actions.exportModel("skp") },
-            { label: "Export Collada (SketchUp)", enabled: hasDoc, run: () => actions.exportModel("dae") },
-            { label: "Export PLY", enabled: hasDoc, run: () => actions.exportModel("ply") },
+            { label: "Export Collada (SketchUp)…", enabled: hasDoc, run: () => actions.exportModel("dae") },
+            { label: "Export PLY…", enabled: hasDoc, run: () => actions.exportModel("ply") },
             { label: "Export STL…", enabled: hasDoc, run: () => actions.exportStl() },
             { label: "Export STEP (3D only)…", enabled: hasDoc, run: () => void import("./brepExport.ts").then((m) => m.exportBrepDialog("step")) },
             { label: "Export IGES (3D only)…", enabled: hasDoc, run: () => void import("./brepExport.ts").then((m) => m.exportBrepDialog("iges")) },

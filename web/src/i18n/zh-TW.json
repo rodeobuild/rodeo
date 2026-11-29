@@ -19993,5 +19993,11 @@
   "A Revit door or window Rodeo can't draw yet shows as a plain panel inside its wall, never as a box that sticks out of it.": "Rodeo 暫時無法繪製的 Revit 門或窗，會在牆中以普通嵌板顯示，絕不會顯示為突出牆外的方塊。",
   "Export Script works on very large drawings: it stopped on one with 100,000 faces.": "匯出指令碼可以處理非常大的圖面：先前在一個有 10 萬個面的圖面上會中途停止。",
   "A drawing that was cut short in a download says so, with the size it should be.": "下載時被截斷的圖面會註明應有的大小。",
-  "Fewer crashes in Safari's 3D view after the graphics card resets.": "顯示卡重設後，Safari 的 3D 視圖當機次數減少了。"
+  "Fewer crashes in Safari's 3D view after the graphics card resets.": "顯示卡重設後，Safari 的 3D 視圖當機次數減少了。",
+  "Export DXF…": "匯出 DXF…",
+  "Export IFC…": "匯出 IFC…",
+  "Export FBX…": "匯出 FBX…",
+  "Export Rhino 3DM…": "匯出 Rhino 3DM…",
+  "Export Collada (SketchUp)…": "匯出 Collada (SketchUp)…",
+  "Export PLY…": "匯出 PLY…"
 }

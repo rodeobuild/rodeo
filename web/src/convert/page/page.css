@@ -257,6 +257,17 @@ body {
   font-size: var(--fs-md);
 }
 
+/* the Version menu: its label and its drop-down, shown only for a format with more than one version */
+.cv-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cv-version[hidden] {
+  display: none;
+}
+
 .cv-bar .cv-btn {
   margin-left: auto;
 }

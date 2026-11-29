@@ -1,8 +1,12 @@
 // Node check of the STEP export. Run from web/: npx tsx src/export/step.check.ts
 
 import assert from "node:assert/strict";
+import "../convert/node.ts";
+import type { MeshPart, MeshTreeNode } from "../import/mesh.ts";
+import { occtLib } from "../import/occt.ts";
+import { readStep } from "../import/step.ts";
 import type { Model3D } from "./scene3d.ts";
-import { exportStep } from "./step.ts";
+import { exportStep, STEP_DEFAULT, STEP_VERSIONS, type StepVersion } from "./step.ts";
 
 type V3 = [number, number, number];
 
@@ -92,6 +96,29 @@ const ARITY: Record<string, number> = {
   ADVANCED_BREP_SHAPE_REPRESENTATION: 3,
   MANIFOLD_SURFACE_SHAPE_REPRESENTATION: 3,
   MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION: 3,
+  MECHANICAL_CONTEXT: 3,
+  DESIGN_CONTEXT: 3,
+  PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE: 4,
+  ORGANIZATION: 3,
+  PERSON: 6,
+  PERSON_AND_ORGANIZATION: 2,
+  PERSON_AND_ORGANIZATION_ROLE: 1,
+  CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT: 3,
+  COORDINATED_UNIVERSAL_TIME_OFFSET: 3,
+  LOCAL_TIME: 4,
+  CALENDAR_DATE: 3,
+  DATE_AND_TIME: 2,
+  DATE_TIME_ROLE: 1,
+  CC_DESIGN_DATE_AND_TIME_ASSIGNMENT: 3,
+  APPROVAL_STATUS: 1,
+  APPROVAL: 2,
+  APPROVAL_ROLE: 1,
+  APPROVAL_PERSON_ORGANIZATION: 3,
+  APPROVAL_DATE_TIME: 2,
+  CC_DESIGN_APPROVAL: 2,
+  SECURITY_CLASSIFICATION_LEVEL: 1,
+  SECURITY_CLASSIFICATION: 3,
+  CC_DESIGN_SECURITY_CLASSIFICATION: 2,
 };
 
 interface Entity {
@@ -100,9 +127,9 @@ interface Entity {
 }
 
 /** The file's entities by number, checked: numbered in order, of known types and arities, every reference to one there. */
-function read(text: string): Map<number, Entity> {
+function read(text: string, schema = "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));"): Map<number, Entity> {
   assert.ok(text.startsWith("ISO-10303-21;\nHEADER;"));
-  assert.ok(text.includes("FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));"));
+  assert.ok(text.includes(schema));
   assert.ok(text.trimEnd().endsWith("END-ISO-10303-21;"));
   const data = text.slice(text.indexOf("DATA;\n") + 6, text.lastIndexOf("ENDSEC;"));
   const out = new Map<number, Entity>();
@@ -272,6 +299,110 @@ function checkSolid(es: Map<number, Entity>, shell: number, centre: V3): { v: nu
   const none = exportStep({ layers: [] }, false, "Empty.vwx");
   assert.deepEqual([none.solids, none.surfaces, none.faces], [0, 0, 0]);
   read(none.text);
+}
+
+// the versions. Each writes its own schema line and its own entities; read back in OpenCascade (occt-import-js),
+// it gives the same shapes, faces and triangles the writer counted, and the colours its schema has (AP203 has none).
+const SCHEMA_LINE: Record<StepVersion, string> = {
+  ap203: "FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));",
+  ap214: "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+  ap242: "FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));",
+};
+
+/** An L-shaped prism, 1000 mm high, its top and bottom L-shaped (non-convex) faces, as four triangles each. */
+function lPrism(): number[] {
+  const outline: [number, number][] = [[0, 0], [2000, 0], [2000, 1000], [1000, 1000], [1000, 2000], [0, 2000]];
+  const fan: [number, number][][] = [
+    [[0, 0], [2000, 0], [2000, 1000]],
+    [[0, 0], [2000, 1000], [1000, 1000]],
+    [[0, 0], [1000, 1000], [1000, 2000]],
+    [[0, 0], [1000, 2000], [0, 2000]],
+  ];
+  const at = ([x, y]: [number, number], z: number): V3 => [x, y, z];
+  const out: number[] = [];
+  for (const [a, b, c] of fan) out.push(...at(a, 1000), ...at(b, 1000), ...at(c, 1000));
+  for (const [a, b, c] of fan) out.push(...at(a, 0), ...at(c, 0), ...at(b, 0));
+  outline.forEach((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    out.push(...at(p, 0), ...at(q, 0), ...at(q, 1000), ...at(p, 0), ...at(q, 1000), ...at(p, 1000));
+  });
+  return out;
+}
+
+/** The model a version check writes: a red box and a red box with a blue top, 3 m apart. */
+const twoColours = (): Model3D => model([{ name: "Red box", pieces: [{ color: "#ff0000", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }, { name: "Lid", pieces: [{ color: "#ff0000", triangles: box(3000, 0, 0, 4000, 1000, 1000, [1]) }, { color: "#0000ff", triangles: box(3000, 0, 0, 4000, 1000, 1000, [0, 2, 3, 4, 5]) }] }]);
+/** A non-convex L-shaped bracket in green and a red box beside it. */
+const lAndBox = (): Model3D => model([{ name: "Bracket", pieces: [{ color: "#00ff00", triangles: lPrism() }] }, { name: "Box", pieces: [{ color: "#ff0000", triangles: box(5000, 0, 0, 6000, 1000, 1000) }] }]);
+/** A cube, its six faces as six bodies, blue. */
+const blueCube = (): Model3D => model([{ name: "Cube", pieces: [{ color: "#0000ff", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]);
+
+/** Every part of a read tree, its groups' too. */
+function partsOf(n: MeshTreeNode): MeshPart[] {
+  return [...n.parts, ...n.groups.flatMap(partsOf)];
+}
+
+/** A read file's top node. */
+function topOf(f: { tree?: { top: MeshTreeNode } }): MeshTreeNode {
+  if (!f.tree) throw new Error("the reader gave no tree");
+  return f.tree.top;
+}
+
+/** A part's colour as #rrggbb, or "" for none. */
+function hexOf(p: MeshPart): string {
+  if (!p.color) return "";
+  return "#" + [p.color.r, p.color.g, p.color.b].map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("");
+}
+
+/** The triangles of a part set: each face of a part is one triangle. */
+const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + p.faces.length, 0);
+
+const occt = await occtLib();
+const when = new Date("2026-11-29T10:15:30Z");
+const bytesText = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** The cases: the model, whether each face is a body, the shapes, faces and triangles it must read back as, and its colours. */
+const cases: { name: string; model: () => Model3D; trimmed: boolean; shapes: number; solids: number; faces: number; triangles: number; colours: string[] }[] = [
+  { name: "two colours", model: twoColours, trimmed: false, shapes: 2, solids: 2, faces: 12, triangles: 24, colours: ["#0000ff", "#ff0000"] },
+  { name: "non-convex L and a box", model: lAndBox, trimmed: false, shapes: 2, solids: 2, faces: 14, triangles: 32, colours: ["#00ff00", "#ff0000"] },
+  { name: "trimmed cube", model: blueCube, trimmed: true, shapes: 6, solids: 0, faces: 6, triangles: 12, colours: ["#0000ff"] },
+];
+
+for (const version of STEP_VERSIONS) {
+  for (const c of cases) {
+    const r = exportStep(c.model(), c.trimmed, "Test.vwx", when, version);
+    const what = `STEP ${version}, ${c.name}`;
+    read(r.text, SCHEMA_LINE[version]);
+    assert.equal(r.text.match(/FILE_SCHEMA/g)?.length, 1, "one schema line");
+    assert.ok(r.text.includes(`\n${SCHEMA_LINE[version]}\n`), "the schema line is the file's");
+    assert.deepEqual([r.solids, r.faces], [c.solids, c.faces], `${what}: the writer's solids and faces`);
+    assert.equal(r.solids + r.surfaces, c.shapes, `${what}: the writer's shapes`);
+    const raw = occt.ReadStepFile(bytesText(r.text), null);
+    assert.ok(raw.success, `${what}: OpenCascade reads it`);
+    assert.equal(raw.meshes.length, c.shapes, `${what}: shapes read back`);
+    assert.equal(raw.meshes.reduce((n, m) => n + m.brep_faces.length, 0), c.faces, `${what}: faces read back`);
+    assert.equal(raw.meshes.reduce((n, m) => n + m.index.array.length / 3, 0), c.triangles, `${what}: triangles read back`);
+    const parts = partsOf(topOf(readStep(bytesText(r.text), occt)));
+    assert.equal(triangles(parts), c.triangles, `${what}: Rodeo reads the same triangles`);
+    const colours = [...new Set(parts.map(hexOf).filter((h) => h !== ""))].sort();
+    if (version === "ap203") assert.deepEqual(colours, [], `${what}: no colours, AP203 has none`);
+    else assert.deepEqual(colours, c.colours, `${what}: colours read back`);
+    console.log(`ok   ${what}: ${c.shapes} shapes (${c.solids} solids), ${c.faces} faces, ${c.triangles} triangles, ${colours.length} colours`);
+  }
+  if (version === "ap203") {
+    const text = exportStep(twoColours(), false, "Test.vwx", when, version).text;
+    for (const entity of ["STYLED_ITEM", "COLOUR_RGB", "PRESENTATION_LAYER_ASSIGNMENT", "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION"]) assert.ok(!text.includes(`${entity}(`), `AP203 has no ${entity}`);
+    for (const entity of ["CC_DESIGN_APPROVAL", "CC_DESIGN_SECURITY_CLASSIFICATION", "CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT", "CC_DESIGN_DATE_AND_TIME_ASSIGNMENT"]) assert.ok(text.includes(`${entity}(`), `AP203 carries ${entity}`);
+    assert.ok(text.includes("APPLICATION_PROTOCOL_DEFINITION('international standard','config_control_design',1994,"), "AP203's protocol");
+    console.log("ok   STEP ap203: no colour or layer entities; the configuration entities are there");
+  }
+}
+{
+  const text = exportStep(twoColours(), false, "Test.vwx", when).text;
+  assert.equal(text, exportStep(twoColours(), false, "Test.vwx", when, "ap214").text, "the default is AP214");
+  assert.equal(STEP_DEFAULT, "ap214");
+  assert.ok(text.includes(SCHEMA_LINE.ap214), "the default's schema is AP214's");
+  assert.throws(() => exportStep(twoColours(), false, "Test.vwx", when, "ap999" as StepVersion), { message: "Rodeo doesn't write STEP ap999 (it writes ap203, ap214, ap242)" });
+  console.log("ok   STEP: the default is AP214; an unknown version is refused");
 }
 
 console.log("step: all passed");

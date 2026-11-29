@@ -1,14 +1,21 @@
 // PLY, the polygon file format Blender, MeshLab, CloudCompare and 3D scanners read, as the drawing's 3D
-// model writes it: binary little endian 1.0, in metres with z up (which Blender's PLY import takes by
-// default). Each vertex is a float position and a red, green and blue byte, its piece's colour; each
+// model writes it: binary little endian 1.0, or the same values as text ("ascii", which scripts and
+// older tools read), in metres with z up (which Blender's PLY import takes by default). Each vertex is a float position and a red, green and blue byte, its piece's colour; each
 // face is a triangle of vertex indices. A piece's vertices are shared where their positions are exactly
 // the same, so a piece keeps its own colour. Triangles squashed to a line or a point are left out, as
 // in STL. Opacity, names and layers are left out: PLY holds none of them.
 
 import type { Model3D } from "./scene3d.ts";
 
-/** The model as a binary little endian PLY file: metres, z up, each vertex in its piece's colour. */
-export function exportPly(model: Model3D): Uint8Array {
+/** The forms exportPly writes PLY 1.0 in: text, or binary little endian. */
+export const PLY_VERSIONS = ["ascii", "binary"] as const;
+export type PlyVersion = (typeof PLY_VERSIONS)[number];
+/** The form written when none is asked for. */
+export const PLY_DEFAULT: PlyVersion = "binary";
+
+/** The model as a PLY file, binary little endian or text: metres, z up, each vertex in its piece's colour. */
+export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
+  if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
   // metres, the vertices' positions; 0..255 bytes, their colours; vertex indices, three to a triangle
   const xyz: number[] = [];
   const rgb: number[] = [];
@@ -42,7 +49,7 @@ export function exportPly(model: Model3D): Uint8Array {
   const head = new TextEncoder().encode(
     [
       "ply",
-      "format binary_little_endian 1.0",
+      version === "ascii" ? "format ascii 1.0" : "format binary_little_endian 1.0",
       "comment Rodeo 3D model, metres, z up",
       `element vertex ${nv}`,
       "property float x",
@@ -57,6 +64,17 @@ export function exportPly(model: Model3D): Uint8Array {
       "",
     ].join("\n"),
   );
+  if (version === "ascii") {
+    // a line a vertex and a line a face, the floats as short as they read back the same
+    const lines: string[] = [];
+    for (let v = 0; v < nv; v++) lines.push(`${Math.fround(xyz[3 * v])} ${Math.fround(xyz[3 * v + 1])} ${Math.fround(xyz[3 * v + 2])} ${rgb[3 * v]} ${rgb[3 * v + 1]} ${rgb[3 * v + 2]}`);
+    for (let f = 0; f < nf; f++) lines.push(`3 ${tri[3 * f]} ${tri[3 * f + 1]} ${tri[3 * f + 2]}`);
+    const body = new TextEncoder().encode(lines.length ? `${lines.join("\n")}\n` : "");
+    const text = new Uint8Array(head.length + body.length);
+    text.set(head);
+    text.set(body, head.length);
+    return text;
+  }
   // a vertex is 15 bytes (three floats, three bytes); a triangle 13 (a count of 3, three ints)
   const out = new Uint8Array(head.length + 15 * nv + 13 * nf);
   out.set(head);

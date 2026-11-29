@@ -10,6 +10,7 @@ import { glob, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  defaultWrite,
   describe,
   formatById,
   formatInfo,
@@ -19,6 +20,8 @@ import {
   readAny,
   summaryText,
   writeAs,
+  writeVersion,
+  writeVersions,
   type HeadlessDrawing,
   type ReadOptions,
   type Unit,
@@ -70,6 +73,7 @@ const GLOB = /[*?[]/;
 
 const OPTIONS = {
   to: { type: "string" },
+  as: { type: "string" },
   out: { type: "string" },
   layer: { type: "string", multiple: true },
   "dxf-layers": { type: "string" },
@@ -86,7 +90,7 @@ const OPTIONS = {
 } as const;
 
 /** The options each command takes; --help and --version are taken by all. */
-const CONVERT_OPTIONS = ["to", "out", "layer", "dxf-layers", "units", "y-up", "z-up", "page", "scale", "force", "json", "quiet"];
+const CONVERT_OPTIONS = ["to", "as", "out", "layer", "dxf-layers", "units", "y-up", "z-up", "page", "scale", "force", "json", "quiet"];
 const INFO_OPTIONS = ["units", "y-up", "z-up", "page", "scale", "json"];
 const FORMATS_OPTIONS = ["json"];
 
@@ -115,6 +119,8 @@ interface Settings {
   readonly scale?: number;
   readonly layers?: string[];
   readonly dxfLayers?: "layers" | "classes";
+  /** --as: the version of the output format to write, as given (checked against the format by versionFor) */
+  readonly version?: string;
 }
 
 /** The settings the options give, refusing a value that isn't one of the ones the option takes. */
@@ -141,6 +147,7 @@ function settings(values: Values): Settings {
     scale,
     layers: values.layer,
     dxfLayers: dxf,
+    version: values.as,
   };
 }
 
@@ -237,7 +244,7 @@ async function convertFile(input: string, output: string, format: string, s: Set
   }
   let written: WrittenFile;
   try {
-    written = await writeAs(drawing, format, { layers: s.layers, dxfLayers: s.dxfLayers });
+    written = await writeAs(drawing, format, { layers: s.layers, dxfLayers: s.dxfLayers, version: s.version });
   } catch (err) {
     return { input, ok: false, error: `Could not write ${output}: ${reason(err)}` };
   }
@@ -296,6 +303,15 @@ function unwritable(input: string, output: string): string {
   return ext ? `Rodeo doesn't write .${ext} files. It writes: ${writes}.` : `Rodeo doesn't write files with no extension. It writes: ${writes}.`;
 }
 
+/** Refuses an --as that isn't a version Rodeo writes `format` in, before any file is read. */
+function checkVersion(format: string, asked: string | undefined): void {
+  try {
+    writeVersion(format, asked);
+  } catch (err) {
+    throw new UsageError(`${reason(err)}.`);
+  }
+}
+
 /** `rodeo convert`: one file to the output named, or many files to --to a format, in --out or beside each input. */
 async function convert(args: string[], io: CliIo): Promise<number> {
   const { values, positionals } = parseCommand("convert", args, CONVERT_OPTIONS);
@@ -317,6 +333,7 @@ async function convert(args: string[], io: CliIo): Promise<number> {
     if (await isFolder(resolve(io.cwd, output))) throw new UsageError(`${output} is a folder: name the output file, or use --to with --out.`);
     const format = outputFormat(output);
     if (format === null) throw new UsageError(unwritable(input, output));
+    checkVersion(format, s.version);
     if (resolve(io.cwd, input) === resolve(io.cwd, output)) throw new UsageError("The output would replace the input.");
     const item = await convertFile(input, output, format, s, io, progress);
     if (progress) io.err("\r\x1b[K");
@@ -325,6 +342,7 @@ async function convert(args: string[], io: CliIo): Promise<number> {
   } else {
     const format = outputFormat(values.to);
     if (format === null) throw new UsageError(`--to ${values.to} isn't a format Rodeo writes. It writes: ${formats().write.join(", ")}.`);
+    checkVersion(format, s.version);
     if (positionals.length === 0) throw new UsageError("convert needs the files to convert: rodeo convert <inputs…> --to <format>.");
     const files = await inputsOf(positionals, io.cwd);
     const ext = formatById(format)?.writeExtensions[0] ?? format;
@@ -395,6 +413,12 @@ async function info(args: string[], io: CliIo): Promise<number> {
   }
 }
 
+/** Whether --as has a say for a format: it is written in more than one version, or in a version that isn't its default (a Vectorworks year). */
+function choice(format: string): boolean {
+  const offered = writeVersions(format);
+  return offered.length > 1 || (offered.length === 1 && defaultWrite(format) === undefined);
+}
+
 /** `rodeo formats`: the formats Rodeo reads and writes, as a table or as JSON. */
 async function formatsList(args: string[], io: CliIo): Promise<number> {
   const { values, positionals } = parseCommand("formats", args, FORMATS_OPTIONS);
@@ -403,7 +427,8 @@ async function formatsList(args: string[], io: CliIo): Promise<number> {
   if (positionals.length > 0) throw new UsageError("formats takes no files: rodeo formats.");
   const list = formatInfo();
   if (values.json) {
-    io.out(`${JSON.stringify({ ...formats(), formats: list }, null, 2)}\n`);
+    const versions = Object.fromEntries(list.filter((f) => choice(f.id)).map((f) => [f.id, { default: defaultWrite(f.id), write: writeVersions(f.id).map((v) => v.id) }]));
+    io.out(`${JSON.stringify({ ...formats(), formats: list, versions }, null, 2)}\n`);
     return 0;
   }
   const rows = list.map((f) => [
@@ -411,8 +436,10 @@ async function formatsList(args: string[], io: CliIo): Promise<number> {
     f.readExtensions.length > 0 ? "yes" : "no",
     f.writeExtensions.length > 0 ? "yes" : "no",
     [...new Set([...f.readExtensions, ...f.writeExtensions])].join(", "),
+    // the versions --as takes, newest first, the default marked
+    choice(f.id) ? writeVersions(f.id).map((v) => (v.id === defaultWrite(f.id) ? `${v.id}*` : v.id)).join(" ") : "",
   ]);
-  const head = ["Format", "Reads", "Writes", "Extensions"];
+  const head = ["Format", "Reads", "Writes", "Extensions", "Versions written (--as; * default)"];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const line = (cells: string[]): string => `${cells.map((c, i) => c.padEnd(widths[i])).join("  ").trimEnd()}\n`;
   io.out(line(head) + rows.map(line).join("") + "\n" + "PNG is written by the converter page (rodeo.build/convert), not here.\n");
@@ -448,6 +475,7 @@ Usage
 ${extra}
 Options
   --to <format>        the format to write: ifc, pdf, dxf, glb, step… (rodeo formats lists them)
+  --as <version>       the version of that format: 2000 for DXF, 2x3 for IFC, 2023 for Vectorworks… (rodeo formats lists them)
   --out <folder>       where converted files go, made if missing; default beside each input
   --layer <name>       write only this layer; repeat for more
   --dxf-layers <how>   DXF: "classes" or "layers" become DXF layers (default classes for DWG and DXF input)
