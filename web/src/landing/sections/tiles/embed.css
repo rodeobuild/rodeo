@@ -1,0 +1,100 @@
+/* embed: the web page mock, the viewer in it and the snippet pill of the embed tile (embed.ts) */
+
+.tl-em {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.tl-em-page {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--lp-card-2);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+}
+
+.tl-em-line {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--fill-strong);
+}
+
+.tl-em-view {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 6px;
+  border-radius: 10px;
+  background: var(--base);
+  overflow: hidden;
+}
+
+.tl-em-house {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: var(--text-3);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+}
+
+.tl-em-house path {
+  vector-effect: non-scaling-stroke;
+}
+
+.tl-em-ground {
+  fill: none;
+  stroke-opacity: 0.5;
+}
+
+.tl-em-wall {
+  fill: var(--surface);
+}
+
+.tl-em-side {
+  fill: var(--surface-2);
+}
+
+.tl-em-roof {
+  fill: var(--surface-3);
+}
+
+.tl-em-orbit {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.tl-em-snippet {
+  display: flex;
+  justify-content: center;
+}
+
+.tl-em-code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 7px 12px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 1px var(--pill-border);
+  font: 400 12px/1.2 var(--lp-mono);
+  white-space: nowrap;
+  color: var(--text-soft);
+}
+
+.tl-em-tag {
+  color: var(--accent);
+}

@@ -28,7 +28,7 @@ import { registerGallery } from "./gallery.ts";
 import { registerGalleryModeration } from "./galleryModeration.ts";
 import { registerGalleryPublish } from "./galleryPublish.ts";
 import { startHousekeeping } from "./housekeeping.ts";
-import { apiNotFound, cors, csrf, noStore, onError, redirectHosts, requestLog } from "./http.ts";
+import { apiNotFound, cors, csrf, hostSplit, noStore, onError, redirectHosts, requestLog } from "./http.ts";
 import { setHub } from "./hub.ts";
 import { registerBranches } from "./lineage.ts";
 import { attachMcp, registerMcp } from "./mcp/index.ts";
@@ -54,6 +54,7 @@ for (const name of readdirSync(config.tmpDir)) rmSync(join(config.tmpDir, name),
 
 const app = new Hono();
 app.use("*", redirectHosts);
+app.use("*", hostSplit);
 app.use("/api/*", cors);
 app.use("/api/*", csrf);
 app.use("/api/*", noStore);

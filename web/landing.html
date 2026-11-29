@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Rodeo: free browser CAD that opens Vectorworks, DWG and Revit files</title>
+    <meta name="theme-color" content="#0b0c0e" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- the theme before the first paint: the one chosen here before, or the system's -->
+    <script>
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem("rodeo.site.theme");
+        } catch (e) {
+          // storage blocked: the system's theme
+        }
+        if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.classList.add("js");
+      })();
+    </script>
+    <link rel="stylesheet" href="./src/landing/landing.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the page</a>
+
+    <!-- the one 3D drawing behind the top of the page: a plan that stands up, is rendered and lands on its site (scene/) -->
+    <canvas class="stage" id="stage" aria-hidden="true"></canvas>
+
+    <header class="nav" id="nav">
+      <a class="logo" href="#top" aria-label="Rodeo, to the top of the page">
+        <svg class="logo-mark" viewBox="0 0 512 512" aria-hidden="true">
+          <ellipse cx="300" cy="212" rx="158" ry="122" transform="rotate(-12 300 212)" fill="none" stroke="currentColor" stroke-width="34" />
+          <rect x="260" y="172" width="80" height="80" rx="11" fill="currentColor" />
+          <path d="M147.2 197.8C87.2 267.8 170 360 104 400S36 440 40 472" fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round" />
+          <circle cx="147.2" cy="197.8" r="31" fill="currentColor" />
+        </svg>
+        <svg class="logo-word" viewBox="232 28 588 178" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M243 194V150A44 44 0 0 1 287 106" />
+          <circle cx="368" cy="150" r="44" />
+          <circle cx="500" cy="150" r="44" />
+          <path d="M544 40V194" />
+          <path d="M588 150H676A44 44 0 1 0 665.7 178.3" />
+          <circle cx="764" cy="150" r="44" />
+        </svg>
+      </a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="#story">How it works</a>
+        <a href="#formats">Formats</a>
+        <a href="#worklike">Work Like</a>
+        <a href="#studio">Features</a>
+        <a href="#desktop">Desktop</a>
+        <a href="/guide">Guide</a>
+      </nav>
+      <div class="nav-end">
+        <a class="nav-icon" href="https://github.com/rodeobuild/rodeo" aria-label="Rodeo on GitHub" title="GitHub">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5a10.5 10.5 0 0 0-3.32 20.46c.53.1.72-.23.72-.5v-1.97c-2.92.64-3.54-1.24-3.54-1.24-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.06.08 1.61 1.08 1.61 1.08.94 1.61 2.46 1.14 3.06.87.1-.68.37-1.14.67-1.4-2.33-.27-4.78-1.17-4.78-5.19 0-1.15.41-2.08 1.08-2.82-.11-.26-.47-1.33.1-2.78 0 0 .88-.28 2.89 1.08a10 10 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.58 1.45.22 2.52.11 2.78.67.74 1.08 1.67 1.08 2.82 0 4.03-2.46 4.92-4.8 5.18.38.33.71.97.71 1.95v2.9c0 .28.19.6.73.5A10.5 10.5 0 0 0 12 1.5Z" /></svg>
+        </a>
+        <button class="nav-icon" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="theme-sun"><circle cx="12" cy="12" r="4.2" fill="currentColor" /><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" /></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="theme-moon"><path fill="currentColor" d="M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8a.6.6 0 0 0-.78-.72A9.4 9.4 0 1 0 20.92 15.4a.6.6 0 0 0-.72-.8Z" /></svg>
+        </button>
+        <a class="btn quiet nav-download" href="#desktop">Download</a>
+        <a class="btn primary" data-app href="https://app.rodeo.build/">Open Rodeo</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- ---- the hero: the building draws itself, stands up and is rendered ---- -->
+      <section class="hero" id="top">
+        <div class="hero-copy">
+          <a class="pill" href="https://github.com/rodeobuild/rodeo"><span class="pill-dot" aria-hidden="true"></span>Free and open source</a>
+          <h1 class="display">CAD,<br />set&nbsp;loose.</h1>
+          <p class="lede">One free app that opens Vectorworks, AutoCAD, Revit, SketchUp and Rhino files. Draw, model and render in your browser.</p>
+          <div class="cta">
+            <a class="btn primary big" data-app href="https://app.rodeo.build/">Open Rodeo<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+            <a class="btn quiet big" data-download href="#desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg><span data-download-label>Download</span></a>
+          </div>
+          <p class="fine">No account. Your files stay on your computer.</p>
+        </div>
+        <!-- what the drawing behind is showing, and a way to choose it -->
+        <div class="modes" id="modes" role="group" aria-label="Show the building as">
+          <button type="button" data-mode="plan" aria-pressed="false">Plan</button>
+          <button type="button" data-mode="model" aria-pressed="false">Model</button>
+          <button type="button" data-mode="render" aria-pressed="true">Render</button>
+        </div>
+        <div class="hud" id="hud" aria-hidden="true"><span>X <b id="hud-x">0</b></span><span>Y <b id="hud-y">0</b></span><span class="hud-snap" id="hud-snap"></span></div>
+        <div class="scroll-cue" aria-hidden="true"><span></span></div>
+      </section>
+
+      <!-- ---- the story: the same building, taken apart and built again as the page scrolls ---- -->
+      <section class="story" id="story" aria-label="How it works">
+        <article class="beat" data-beat="plan">
+          <div class="beat-card">
+            <span class="tag"><b>01</b> Plan</span>
+            <h2>Draw it flat.</h2>
+            <p>Walls, doors, dimensions and sheets. The 2D drafting you already know.</p>
+          </div>
+        </article>
+        <article class="beat" data-beat="model">
+          <div class="beat-card">
+            <span class="tag"><b>02</b> Model</span>
+            <h2>It's already 3D.</h2>
+            <p>Every wall you draw stands up. Flip between the plan and the model with one key.</p>
+          </div>
+        </article>
+        <article class="beat" data-beat="render">
+          <div class="beat-card">
+            <span class="tag"><b>03</b> Render</span>
+            <h2>Render in the tab.</h2>
+            <p>Live shading and path tracing on your own graphics card. No farm, no queue.</p>
+          </div>
+        </article>
+        <article class="beat" data-beat="site">
+          <div class="beat-card">
+            <span class="tag"><b>04</b> Site</span>
+            <h2>Put it in its place.</h2>
+            <p>Pull in the real terrain and the buildings next door, then follow the sun across them.</p>
+          </div>
+        </article>
+      </section>
+
+      <div class="after">
+        <!-- ---- formats ---- -->
+        <section class="band" id="formats">
+          <header class="band-head" data-reveal>
+            <span class="tag"><b>05</b> Formats</span>
+            <h2>Any file in. Any file out.</h2>
+            <p>Vectorworks, DWG, Revit, SketchUp, Rhino, Archicad, IFC, STEP and more, read in your browser and never uploaded.</p>
+          </header>
+          <div class="fx fx-formats" data-fx="formats" data-reveal></div>
+        </section>
+
+        <!-- ---- Work Like ---- -->
+        <section class="band" id="worklike">
+          <header class="band-head" data-reveal>
+            <span class="tag"><b>06</b> Work Like</span>
+            <h2>Feels like the app you know.</h2>
+            <p>One switch lays Rodeo out like the tool your hands remember: its menus, its palettes, its shortcuts.</p>
+          </header>
+          <div class="fx fx-worklike" data-fx="worklike" data-reveal></div>
+        </section>
+
+        <!-- ---- together, with people and agents ---- -->
+        <section class="band" id="together">
+          <header class="band-head" data-reveal>
+            <span class="tag"><b>07</b> Together</span>
+            <h2>Draw together. Agents&nbsp;too.</h2>
+            <p>Share a link and edit the same drawing live. Claude, ChatGPT, Cursor and any MCP agent can pick up a pen beside you.</p>
+          </header>
+          <div class="fx fx-together" data-fx="together" data-reveal></div>
+        </section>
+
+        <!-- ---- the rest of the studio ---- -->
+        <section class="band" id="studio">
+          <header class="band-head" data-reveal>
+            <span class="tag"><b>08</b> Studio</span>
+            <h2>And the rest of the studio.</h2>
+          </header>
+          <div class="bento">
+            <article class="tile t-wide" data-fx="branches" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Branch a drawing.</h3>
+              <p>Try the other option, then merge it back.</p>
+            </article>
+            <article class="tile" data-fx="scripts" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Script it.</h3>
+              <p>Python and Vectorscript, built in.</p>
+            </article>
+            <article class="tile" data-fx="stage" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Light a show.</h3>
+              <p>Rigs, fixtures and beams in haze.</p>
+            </article>
+            <article class="tile" data-fx="sheets" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Sheets that fill themselves.</h3>
+              <p>Viewports and live schedules.</p>
+            </article>
+            <article class="tile t-wide" data-fx="cli" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Convert from the terminal.</h3>
+              <p>One command, or a whole folder in a script.</p>
+            </article>
+            <article class="tile" data-fx="sun" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Follow the sun.</h3>
+              <p>Shadows for any place, day and hour.</p>
+            </article>
+            <article class="tile" data-fx="embed" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Embed a live model.</h3>
+              <p>One line of HTML on any site.</p>
+            </article>
+            <article class="tile t-wide" data-fx="languages" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Speaks your language.</h3>
+              <p>The whole interface, translated.</p>
+            </article>
+            <article class="tile" data-fx="gallery" data-reveal>
+              <div class="tile-art" aria-hidden="true"></div>
+              <h3>Publish to the gallery.</h3>
+              <p>Anyone can open a copy.</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- ---- the desktop app ---- -->
+        <section class="band" id="desktop">
+          <header class="band-head" data-reveal>
+            <span class="tag"><b>09</b> Desktop</span>
+            <h2>Yours for keeps.</h2>
+            <p>The whole editor as an app for macOS, Windows and Linux. It works with the network off, and it will still open your drawings in ten years.</p>
+          </header>
+          <div class="fx fx-desktop" data-fx="desktop" data-reveal></div>
+        </section>
+
+        <!-- ---- open source ---- -->
+        <section class="band" id="open">
+          <header class="band-head" data-reveal>
+            <span class="tag"><b>10</b> Open</span>
+            <h2>Free. Open source.</h2>
+            <p>Every line is on GitHub under AGPL-3.0. Read it, run your own server, send a fix.</p>
+          </header>
+          <div class="fx fx-open" data-fx="open" data-reveal></div>
+        </section>
+
+        <!-- ---- the last call ---- -->
+        <section class="finale" id="start">
+          <div class="fx fx-lasso" data-fx="lasso" aria-hidden="true"></div>
+          <h2 class="display" data-reveal>Start drawing.</h2>
+          <div class="cta" data-reveal>
+            <a class="btn primary big" data-app href="https://app.rodeo.build/">Open Rodeo<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9.5M8.5 3.5 13 8l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+            <a class="btn quiet big" data-download href="#desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg><span data-download-label>Download</span></a>
+          </div>
+        </section>
+
+        <!-- ---- the footer, laid out as a drawing's title block ---- -->
+        <footer class="foot" data-fx="footer">
+          <div class="foot-grid">
+            <div class="foot-col">
+              <h4>Rodeo</h4>
+              <a data-app href="https://app.rodeo.build/">Open in the browser</a>
+              <a href="#desktop">Desktop app</a>
+              <a href="/gallery">Gallery</a>
+              <a href="/guide">User guide</a>
+            </div>
+            <div class="foot-col">
+              <h4>Files</h4>
+              <a href="/convert">Converter</a>
+              <a href="/viewer">File viewers</a>
+              <a href="/convert/dwg-to-pdf">DWG to PDF</a>
+              <a href="/convert/rvt-to-ifc">Revit to IFC</a>
+              <a href="/viewer/vwx">Vectorworks viewer</a>
+            </div>
+            <div class="foot-col">
+              <h4>Build</h4>
+              <a href="https://github.com/rodeobuild/rodeo">GitHub</a>
+              <a href="https://www.npmjs.com/package/@rodeo.build/cli">Command line</a>
+              <a href="/guide/scripting">Scripts</a>
+              <a href="https://github.com/rodeobuild/rodeo/blob/main/docs/SETUP.md">Run your own</a>
+              <a href="https://github.com/rodeobuild/rodeo/blob/main/LICENSE">AGPL-3.0</a>
+            </div>
+            <div class="foot-block" aria-hidden="true"></div>
+          </div>
+          <p class="foot-note">Rodeo is an independent project. Vectorworks, AutoCAD, Revit, SketchUp, Rhino, Archicad and Illustrator are trademarks of their owners, named here only to say which files and habits Rodeo works with.</p>
+        </footer>
+      </div>
+    </main>
+    <script type="module" src="./src/landing/main.ts"></script>
+  </body>
+</html>

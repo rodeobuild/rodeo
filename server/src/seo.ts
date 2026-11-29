@@ -19,6 +19,8 @@ import { loadGuide } from "./guide.ts";
 
 /** The title and description the editor's home page gets from the server. */
 const TITLE = "Rodeo: free browser CAD that opens Vectorworks (VWX) files";
+/** the landing page's title (the site's root when APP_URL is set) */
+const LANDING_TITLE = "Rodeo: free browser CAD that opens Vectorworks, DWG and Revit files";
 const DESCRIPTION =
   "Free CAD and 3D modelling in your browser. Open and edit Vectorworks (VWX) drawings, import DWG, Revit and IFC, and export to many formats. No install.";
 const GITHUB = "https://github.com/rodeobuild/rodeo";
@@ -48,8 +50,11 @@ function jsonForScript(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 }
 
-/** The JSON-LD graph: the site, its organisation and the app. No ratings or reviews: there are none to show. */
-function structuredData(publicUrl: string): Record<string, unknown> {
+/**
+ * The JSON-LD graph: the site, its organisation and the app. No ratings or reviews: there are none to show.
+ * `appUrl` (APP_URL) is where the app is installed from, when the editor has its own address.
+ */
+function structuredData(publicUrl: string, appUrl: string | null = null): Record<string, unknown> {
   const home = `${publicUrl}/`;
   const org = `${publicUrl}/#organization`;
   return {
@@ -75,6 +80,7 @@ function structuredData(publicUrl: string): Record<string, unknown> {
         offers: { "@type": "Offer", price: "0", priceCurrency: "GBP" },
         isAccessibleForFree: true,
         license: LICENCE,
+        ...(appUrl ? { installUrl: appUrl } : {}),
         featureList: FEATURES,
         publisher: { "@id": org },
       },
@@ -82,16 +88,18 @@ function structuredData(publicUrl: string): Record<string, unknown> {
   };
 }
 
-/** The editor's head for its home page: the canonical address is always the root, whatever path asked. */
-export function editorHead(publicUrl: string): PageExtras {
-  const home = `${publicUrl}/`;
-  const image = `${publicUrl}/og/rodeo.png`;
-  const lines = [
+/**
+ * The tags every head of a page on the site or the app has: description, canonical address, Open
+ * Graph and Twitter card. `home` is the page's own address (the canonical one).
+ */
+function metaTags(home: string, title: string): string[] {
+  const image = `${home.replace(/\/$/, "")}/og/rodeo.png`;
+  return [
     `<meta name="description" content="${escapeHtml(DESCRIPTION)}">`,
     `<link rel="canonical" href="${escapeHtml(home)}">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:site_name" content="Rodeo">`,
-    `<meta property="og:title" content="${escapeHtml(TITLE)}">`,
+    `<meta property="og:title" content="${escapeHtml(title)}">`,
     `<meta property="og:description" content="${escapeHtml(DESCRIPTION)}">`,
     `<meta property="og:url" content="${escapeHtml(home)}">`,
     `<meta property="og:image" content="${escapeHtml(image)}">`,
@@ -99,19 +107,42 @@ export function editorHead(publicUrl: string): PageExtras {
     `<meta property="og:image:height" content="630">`,
     `<meta property="og:image:alt" content="${escapeHtml("Rodeo: CAD and 3D modelling in your browser, with the Vectorworks, DWG and Revit formats")}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
-    `<meta name="twitter:title" content="${escapeHtml(TITLE)}">`,
+    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
     `<meta name="twitter:description" content="${escapeHtml(DESCRIPTION)}">`,
     `<meta name="twitter:image" content="${escapeHtml(image)}">`,
-    `<script type="application/ld+json">${jsonForScript(structuredData(publicUrl))}</script>`,
   ];
-  return { title: TITLE, head: lines.join("\n"), shell: true };
+}
+
+/**
+ * The editor's head for its home page: the canonical address is always the root, whatever path asked.
+ * With `appUrl` (APP_URL) it is the editor's own host, so the address is the app's and the JSON-LD
+ * (which the landing page carries for the site) is left out.
+ */
+export function editorHead(publicUrl: string, appUrl: string | null = null): PageExtras {
+  if (appUrl) {
+    return { title: TITLE, head: [...metaTags(`${appUrl}/`, TITLE)].join("\n"), shell: true };
+  }
+  const script = `<script type="application/ld+json">${jsonForScript(structuredData(publicUrl))}</script>`;
+  return { title: TITLE, head: [...metaTags(`${publicUrl}/`, TITLE), script].join("\n"), shell: true };
+}
+
+/**
+ * The landing page's head, for the site's root when APP_URL is set: the same tags with the landing
+ * title, the JSON-LD with the editor's address as installUrl, and the address of the editor (rodeo-app).
+ */
+export function landingHead(publicUrl: string, appUrl: string): PageExtras {
+  const script = `<script type="application/ld+json">${jsonForScript(structuredData(publicUrl, appUrl))}</script>`;
+  const app = `<meta name="rodeo-app" content="${escapeHtml(appUrl)}">`;
+  return { title: LANDING_TITLE, head: [...metaTags(`${publicUrl}/`, LANDING_TITLE), script, app].join("\n") };
 }
 
 /** The page hook: the editor's home head for the editor's own pages (not a share, embed, file, sign-in or the other sites' pages). */
 export function homepageExtras(url: URL): PageExtras | null {
   if (OWN_PATHS.test(url.pathname)) return null;
   if (OTHER_PARAMS.some((name) => url.searchParams.has(name))) return null;
-  return editorHead(config.publicUrl);
+  // the editor's host (APP_URL) gets its own canonical address; the site's root is the landing page (landingHead)
+  const onApp = config.appHost !== null && url.hostname.toLowerCase() === config.appHost;
+  return editorHead(config.publicUrl, onApp ? config.appUrl : null);
 }
 
 const XML_TYPE = "application/xml; charset=utf-8";
@@ -149,13 +180,14 @@ function viewerLinks(): LlmsPage[] {
  * from the converter's page data; `languages` are the address prefixes of the other languages the
  * converter's and viewers' pages are served in ("/de", "/pt-br").
  */
-export function llmsTxt(publicUrl: string, guide: readonly LlmsPage[] = [], languages: readonly string[] = []): string {
+export function llmsTxt(publicUrl: string, guide: readonly LlmsPage[] = [], languages: readonly string[] = [], appUrl: string | null = null): string {
   const line = (p: LlmsPage): string => `- [${p.title}](${publicUrl}${p.path}): ${p.description}`;
   return [
     "# Rodeo",
     "",
     "> Rodeo is a free, open-source CAD and 3D modelling app that runs in the browser. It opens and edits Vectorworks (VWX) drawings natively, imports DWG, DXF, PDF, Revit, Archicad, IFC, SketchUp, Rhino, STEP and SolidWorks files, exports many formats, renders 3D views, and saves to the cloud. It is also a desktop app and works offline once loaded. Licensed under AGPL-3.0.",
     "",
+    ...(appUrl ? [`The editor itself is at ${appUrl}/; this site (${publicUrl}) holds the docs, tools and gallery.`, ""] : []),
     "## Docs",
     "",
     `- [User guide](${publicUrl}/guide): how to draw, model, import, export, share and embed drawings in Rodeo.`,
@@ -336,7 +368,7 @@ export function registerSeo(app: Hono): void {
     const guide = await loadGuide();
     const pages = guide ? [...guide.docs.values()].filter((d) => d.slug !== "readme").map((d) => ({ path: d.path, title: d.h1, description: d.description })) : [];
     const languages = pageLanguages().map((l) => l.prefix).filter(Boolean);
-    return c.body(llmsTxt(config.publicUrl, pages, languages));
+    return c.body(llmsTxt(config.publicUrl, pages, languages, config.appUrl));
   });
 
   const key = indexNowKey();

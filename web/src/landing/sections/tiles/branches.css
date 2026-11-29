@@ -1,0 +1,83 @@
+/* branches: the lines, commit dots, names and plan thumbnails of the wide tile (branches.ts) */
+
+.tl-br {
+  position: absolute;
+  inset: 0;
+}
+
+.tl-br-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tl-br-main {
+  stroke: var(--text-soft);
+}
+
+.tl-br-branch {
+  stroke: var(--accent);
+}
+
+.tl-br-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-soft);
+  box-shadow: 0 0 0 3px var(--lp-card);
+}
+
+.tl-br-dot-branch {
+  background: var(--accent);
+}
+
+.tl-br-name {
+  position: absolute;
+  font: 500 12px/1 var(--lp-mono);
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.tl-br-name-main {
+  color: var(--text-soft);
+}
+
+.tl-br-name-branch {
+  color: var(--accent);
+}
+
+.tl-br-th {
+  position: absolute;
+  border-radius: 6px;
+  background: var(--lp-card-2);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+}
+
+.tl-br-plan {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+
+.tl-br-plan path {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--text-2);
+  stroke-width: 1.25px;
+  stroke-linejoin: round;
+}
+
+/* the wing a branch adds is drawn in the brand colour until it is merged (the merge wing's colour is set in branches.ts) */
+.tl-br-plan .tl-br-wing-new,
+.tl-br-plan .tl-br-wing-merge {
+  stroke: var(--brand);
+  opacity: 0;
+}

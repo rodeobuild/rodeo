@@ -1,0 +1,97 @@
+/* stage: the dark stage, truss, fixtures, beams and floor pools of the stage tile (stage.ts) */
+
+/* the stage is dark in both themes: the page's base in the dark theme, the ink colour in the light one */
+.tl-st-art {
+  --tl-st-bg: var(--base);
+  background: var(--tl-st-bg);
+}
+
+:root[data-theme="light"] .tl-st-art {
+  --tl-st-bg: var(--lp-ink);
+}
+
+.tl-st-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.tl-st-truss {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tl-st-floor {
+  stroke: var(--text-3);
+  stroke-width: 1px;
+  opacity: 0.6;
+}
+
+.tl-st-fix {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tl-st-can {
+  fill: color-mix(in srgb, var(--text-3) 30%, var(--tl-st-bg));
+  stroke: var(--text-3);
+  stroke-width: 1.5px;
+}
+
+.tl-st-lens-brand {
+  fill: var(--brand);
+}
+
+.tl-st-lens-accent {
+  fill: var(--accent);
+}
+
+.tl-st-lens-warn {
+  fill: var(--warn);
+}
+
+/* a beam is light in haze: it screens onto what is beneath and is softened by a 1.5 px blur */
+.tl-st-beam {
+  mix-blend-mode: screen;
+  filter: blur(1.5px);
+}
+
+.tl-st-stop-brand {
+  stop-color: color-mix(in srgb, var(--brand) 62%, transparent);
+}
+
+.tl-st-stop-accent {
+  stop-color: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.tl-st-stop-warn {
+  stop-color: color-mix(in srgb, var(--warn) 62%, transparent);
+}
+
+.tl-st-stop-end {
+  stop-color: transparent;
+}
+
+.tl-st-pool {
+  filter: blur(3px);
+}
+
+.tl-st-pool-brand {
+  fill: color-mix(in srgb, var(--brand) 38%, transparent);
+}
+
+.tl-st-pool-accent {
+  fill: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.tl-st-pool-warn {
+  fill: color-mix(in srgb, var(--warn) 38%, transparent);
+}

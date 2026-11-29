@@ -1,0 +1,380 @@
+/* The formats picture (sections/formats.ts): two drums of file types, the conversion chosen between
+   them, the button to its page, and two marquee rows of the formats the converter reads. */
+
+.fm-card {
+  padding: 40px 32px;
+}
+
+/* One grid: FROM drum | its chevrons | the connector and mark | TO drum | its chevrons. The row above
+   holds the labels; the row below holds the phone's chevrons. The centre line is the middle of row 2. */
+.fm-stage {
+  --fm-d: 240px; /* a drum's width */
+  --fm-x: 44px; /* the chevrons' column, beside a drum */
+  --fm-m: 192px; /* the middle */
+  --fm-h: 280px; /* the drums' height */
+  --fm-cr: 0px; /* the row for the chevrons under the drums, phone only */
+  --fm-tk: 84px; /* where a tick's inner end sits from the drum's centre */
+  --fm-mx: calc(var(--fm-d) + var(--fm-x)); /* where the middle starts */
+  --fm-tl: calc(var(--fm-d) / 2 + var(--fm-tk) + 14px); /* the FROM tick's outer end, from the stage's left */
+  --fm-tr: calc(var(--fm-d) * 1.5 + var(--fm-x) + var(--fm-m) - var(--fm-tk) - 14px); /* the TO tick's outer end */
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--fm-d) var(--fm-x) var(--fm-m) var(--fm-d) var(--fm-x);
+  grid-template-rows: auto var(--fm-h) var(--fm-cr);
+  width: min(100%, 760px);
+  margin: 0 auto;
+}
+
+.fm-label {
+  justify-self: center;
+  margin-bottom: 8px;
+  font: 500 12px/1 var(--lp-mono);
+  color: var(--text-3);
+}
+
+.fm-label-from {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.fm-label-to {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.fm-drum-from {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.fm-drum-to {
+  grid-column: 4;
+  grid-row: 2;
+}
+
+.fm-mid {
+  position: relative;
+  grid-column: 3;
+  grid-row: 2;
+  display: grid;
+  place-items: center;
+}
+
+.fm-chevs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fm-chevs-from {
+  grid-column: 2;
+  grid-row: 2;
+  flex-direction: column;
+}
+
+.fm-chevs-to {
+  grid-column: 5;
+  grid-row: 2;
+  flex-direction: column;
+}
+
+.fm-nudge {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  cursor: pointer;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+
+.fm-nudge:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+.fm-nudge svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* a drum: a cylinder seen from the front, its items fading away over the top and bottom */
+.fm-drum {
+  position: relative;
+  min-height: 0;
+  perspective: 1800px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 30%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 30%, #000 70%, transparent 100%);
+}
+
+/* the wheel turns in the drum's middle, and its items stand on it */
+.fm-wheel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+
+.fm-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* the reading ticks: 14 px, on the centre line, just outside the front item on each side */
+.fm-tick {
+  position: absolute;
+  top: calc(50% - 1px);
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.fm-tick-l {
+  right: calc(50% + var(--fm-tk));
+}
+
+.fm-tick-r {
+  left: calc(50% + var(--fm-tk));
+}
+
+/* one item: the extension in the monospace, its long name under it when it is at the front */
+.fm-face {
+  position: absolute;
+  left: -100px;
+  top: -42px;
+  width: 200px;
+  height: 84px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  text-align: center;
+  cursor: pointer;
+  transition: color 0.35s ease;
+}
+
+.fm-face.fm-front {
+  color: var(--lp-ink);
+}
+
+.fm-ext {
+  display: block;
+  font: 500 56px/1 var(--lp-mono);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  transform-origin: 50% 100%;
+}
+
+.fm-name {
+  display: block;
+  margin-top: 6px;
+  font: 500 13px/1.2 var(--font);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+/* the connector from one tick to the other, dashed, through the gaps of the chevrons, and the mark */
+.fm-connect {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  left: calc(var(--fm-tl) - var(--fm-mx));
+  width: calc(var(--fm-tr) - var(--fm-tl));
+  background: repeating-linear-gradient(to right, var(--text-3) 0 2px, transparent 2px 6px);
+}
+
+/* the travelling dot: brand-coloured, with a soft glow */
+.fm-dot {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--fm-tl) - var(--fm-mx));
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 10px 2px color-mix(in srgb, var(--brand) 55%, transparent);
+  opacity: 0;
+}
+
+.fm-core {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  background: var(--lp-card-2);
+  border: 1px solid var(--lp-line);
+}
+
+.fm-mark {
+  width: 40px;
+  height: 40px;
+  color: var(--brand);
+}
+
+/* the button under the drums, and the quiet link beside it */
+.fm-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 22px;
+  margin-top: 32px;
+}
+
+.fm-all {
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  transition: color var(--dur-2) ease;
+}
+
+.fm-all:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* the marquee: two rows of tags sliding in opposite directions, faded at both ends */
+.fm-marquee {
+  display: grid;
+  gap: 10px;
+  margin-top: 40px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+}
+
+.fm-row {
+  --fm-shift: -1000px;
+  display: flex;
+  width: max-content;
+  animation: fm-slide 40s linear infinite;
+}
+
+.fm-row-back {
+  animation-name: fm-slide-back;
+}
+
+.fm-track {
+  display: flex;
+  gap: 8px;
+  padding-right: 8px;
+}
+
+.fm-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  font: 500 12px/1 var(--lp-mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* the rows slide by exactly one list's width, then start again with the same picture */
+@keyframes fm-slide {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--fm-shift), 0, 0);
+  }
+}
+
+@keyframes fm-slide-back {
+  from {
+    transform: translate3d(var(--fm-shift), 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-row {
+    animation: none;
+  }
+}
+
+/* a phone: the drums are narrower and their chevrons sit side by side under them */
+@media (max-width: 560px) {
+  .fm-card {
+    padding: 16px 12px 24px;
+  }
+  .fm-stage {
+    --fm-d: 112px;
+    --fm-x: 0px;
+    --fm-m: 102px;
+    --fm-h: 220px;
+    --fm-cr: 48px;
+    --fm-tk: 46px;
+    width: 100%;
+  }
+  .fm-drum {
+    perspective: 1000px;
+  }
+  .fm-chevs-from {
+    grid-column: 1 / span 2;
+    grid-row: 3;
+    flex-direction: row;
+    align-items: flex-start;
+    padding-top: 8px;
+    gap: 12px;
+  }
+  .fm-chevs-to {
+    grid-column: 4 / span 2;
+    grid-row: 3;
+    flex-direction: row;
+    align-items: flex-start;
+    padding-top: 8px;
+    gap: 12px;
+  }
+  .fm-face {
+    left: -60px;
+    width: 120px;
+  }
+  .fm-ext {
+    font-size: 30px;
+  }
+  .fm-name {
+    display: none;
+  }
+  .fm-core {
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+  }
+  .fm-mark {
+    width: 26px;
+    height: 26px;
+  }
+  .fm-action {
+    margin-top: 20px;
+  }
+  .fm-marquee {
+    margin-top: 32px;
+  }
+}

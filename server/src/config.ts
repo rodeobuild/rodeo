@@ -23,6 +23,39 @@ export interface StripeConfig {
 const production = env("NODE_ENV") === "production";
 const port = envInt("PORT", 8080);
 const publicUrl = (env("PUBLIC_URL") ?? `http://localhost:${port}`).replace(/\/+$/, "");
+
+/**
+ * APP_URL: the editor's own address when the site (PUBLIC_URL) and the editor have different ones,
+ * e.g. https://app.rodeo.build beside https://rodeo.build. Unset, or the same origin as PUBLIC_URL,
+ * the editor is at the site's root as before. The address has no path.
+ */
+function appUrlFromEnv(): string | null {
+  const raw = env("APP_URL");
+  if (!raw) return null;
+  const v = raw.replace(/\/+$/, "");
+  if (!/^https?:\/\/[^/?#\s@]+$/.test(v)) throw new Error("APP_URL must be an http or https address with no path, such as https://app.rodeo.build");
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    throw new Error("APP_URL must be an http or https address with no path, such as https://app.rodeo.build");
+  }
+  if (url.origin === new URL(publicUrl).origin) return null;
+  return v;
+}
+const appUrl = appUrlFromEnv();
+/** the site's and the editor's host names, lower case, without a port (URL lower-cases them) */
+const siteHost = new URL(publicUrl).hostname;
+const appHost = appUrl ? new URL(appUrl).hostname : null;
+/**
+ * The domain the sign-in cookies are set for, so the one session reaches both hosts: the site's host.
+ * Null with no APP_URL, and on a localhost site, where browsers refuse a cookie Domain at all.
+ */
+let cookieDomain: string | null = null;
+if (appHost && siteHost !== "localhost") {
+  if (!appHost.endsWith(`.${siteHost}`)) throw new Error("APP_URL must be a subdomain of PUBLIC_URL's host, so the sign-in cookie reaches both");
+  cookieDomain = siteHost;
+}
 const dataDir = resolve(env("DATA_DIR") ?? "/data");
 const smtpUrl = env("SMTP_URL") ?? null;
 
@@ -354,6 +387,13 @@ export const config = {
   production,
   port,
   publicUrl,
+  /** the editor's own address when it is not the site's (APP_URL), else null: the editor is then at the site's root */
+  appUrl,
+  /** the site's host name (PUBLIC_URL's), and the editor's (APP_URL's, null when it is not set) */
+  siteHost,
+  appHost,
+  /** the Domain sign-in cookies are set for (the site's host when APP_URL is a subdomain of it), else null: host-only cookies */
+  cookieDomain,
   /** cookies get the Secure flag when the site is served over https */
   secureCookies: publicUrl.startsWith("https://"),
   dataDir,

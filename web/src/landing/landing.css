@@ -1,0 +1,1039 @@
+/* The landing page (landing.html): the page's own layout and the parts every section shares.
+   Colours, shape and motion come from the editor's tokens (tokens.css, docs/DESIGN.md); the --lp-*
+   names below are the few the page adds. Each section's own picture is styled in sections/. */
+
+@import "../tokens.css";
+@import "./sections/formats.css";
+@import "./sections/worklike.css";
+@import "./sections/together.css";
+@import "./sections/tiles/branches.css";
+@import "./sections/tiles/scripts.css";
+@import "./sections/tiles/stage.css";
+@import "./sections/tiles/sheets.css";
+@import "./sections/tiles/cli.css";
+@import "./sections/tiles/sun.css";
+@import "./sections/tiles/embed.css";
+@import "./sections/tiles/languages.css";
+@import "./sections/tiles/gallery.css";
+@import "./sections/desktop.css";
+@import "./sections/open.css";
+@import "./sections/lasso.css";
+@import "./sections/footer.css";
+
+/* Inter with its optical-size axis, for the large headings: tighter and finer than the text cut */
+@font-face {
+  font-family: "Inter Display";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* the drawing's annotations: coordinates, tags, file names, code */
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --lp-bg: #0b0c0e;
+  --lp-card: #131518;
+  --lp-card-2: #191b1f;
+  --lp-line: #24262b;
+  --lp-grid: rgba(255, 255, 255, 0.045);
+  --lp-grid-strong: rgba(255, 255, 255, 0.08);
+  --lp-glow: rgba(255, 111, 49, 0.35);
+  --lp-ink: #f2f3f5;
+  --lp-display: "Inter Display", var(--font);
+  --lp-mono: "JetBrains Mono Variable", var(--mono);
+  --gutter: clamp(20px, 5vw, 72px);
+  --page: 1240px;
+  --nav-h: 56px;
+}
+
+:root[data-theme="light"] {
+  --lp-bg: #f3f3f1;
+  --lp-card: #ffffff;
+  --lp-card-2: #f8f8f6;
+  --lp-line: #e2e2de;
+  --lp-grid: rgba(16, 20, 30, 0.05);
+  --lp-grid-strong: rgba(16, 20, 30, 0.09);
+  --lp-glow: rgba(244, 102, 29, 0.28);
+  --lp-ink: #16181d;
+}
+
+/* ---------------------------------------------------------------- base ---- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--lp-bg);
+  scroll-behavior: smooth;
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--lp-bg);
+  color: var(--text);
+  font: var(--fw-regular) 16px/1.5 var(--font);
+  font-feature-settings: "ss01", "cv11", "calt";
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: default;
+}
+
+svg {
+  display: block;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--brand);
+  color: var(--brand-text);
+}
+
+.skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* the 3D drawing behind the hero and the story */
+.stage {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 100vw;
+  height: 100lvh;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.stage.ready {
+  opacity: 1;
+}
+
+main {
+  position: relative;
+  z-index: 1;
+}
+
+/* --------------------------------------------------------------- type ---- */
+
+.display {
+  font-family: var(--lp-display);
+  font-weight: 640;
+  font-size: clamp(56px, 8.4vw, 128px);
+  line-height: 0.9;
+  letter-spacing: -0.05em;
+  color: var(--lp-ink);
+  text-wrap: balance;
+}
+
+h2 {
+  font-family: var(--lp-display);
+  font-weight: 620;
+  font-size: clamp(34px, 4.6vw, 64px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  color: var(--lp-ink);
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: 17px;
+  font-weight: var(--fw-semi);
+  letter-spacing: -0.015em;
+  color: var(--lp-ink);
+}
+
+.lede,
+.band-head p,
+.beat-card p {
+  font-size: clamp(17px, 1.4vw, 20px);
+  line-height: 1.5;
+  color: var(--text-2);
+  max-width: 34em;
+  text-wrap: pretty;
+}
+
+/* a drawing's annotation: a number and a word, in the monospace */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12px/1 var(--lp-mono);
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+.tag b {
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.tag::after {
+  content: "";
+  width: 40px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.mono {
+  font-family: var(--lp-mono);
+}
+
+/* ------------------------------------------------------------ buttons ---- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease,
+    box-shadow var(--dur-3) ease,
+    transform var(--dur-2) var(--ease-out);
+}
+
+.btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn.primary {
+  background: var(--brand);
+  color: var(--brand-text);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 10px 28px -10px var(--lp-glow);
+}
+
+.btn.primary:hover {
+  background: var(--brand-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 14px 40px -8px var(--lp-glow);
+}
+
+.btn.primary svg {
+  transition: transform var(--dur-3) var(--ease-out);
+}
+
+.btn.primary:hover svg {
+  transform: translateX(3px);
+}
+
+.btn.quiet {
+  background: var(--btn);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.btn.quiet:hover {
+  background: var(--fill-press);
+}
+
+.btn.big {
+  height: 50px;
+  padding: 0 22px;
+  border-radius: 14px;
+  font-size: 16px;
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* a chip that picks one of several things; .on or aria-pressed marks the one chosen */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-full);
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+
+.chip:hover {
+  background: var(--fill-strong);
+  color: var(--text);
+}
+
+.chip.on,
+.chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------------------------------------------------------------- nav ---- */
+
+.nav {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: min(calc(100vw - 24px), var(--page));
+  height: var(--nav-h);
+  padding: 0 10px 0 18px;
+  transform: translateX(-50%);
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-1);
+  transition:
+    box-shadow var(--dur-3) ease,
+    background var(--dur-3) ease;
+}
+
+.nav.raised {
+  box-shadow: var(--shadow-2);
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lp-ink);
+}
+
+.logo-mark {
+  width: 30px;
+  height: 30px;
+  color: var(--brand);
+  transition: transform 0.6s var(--ease-spring);
+}
+
+.logo:hover .logo-mark {
+  transform: rotate(-14deg) scale(1.08);
+}
+
+.logo-word {
+  height: 19px;
+  width: auto;
+}
+
+.nav-links {
+  display: flex;
+  gap: 2px;
+  margin-left: 8px;
+}
+
+.nav-links a {
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.nav-links a:hover {
+  color: var(--text);
+  background: var(--fill);
+}
+
+.nav-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.nav-icon:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+.nav-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+#theme {
+  position: relative;
+}
+
+#theme svg {
+  grid-area: 1 / 1;
+  transition:
+    transform 0.5s var(--ease-spring),
+    opacity 0.25s ease;
+}
+
+:root[data-theme="dark"] .theme-sun,
+:root[data-theme="light"] .theme-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.4);
+}
+
+/* --------------------------------------------------------------- hero ---- */
+
+.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 100svh;
+  padding: 120px var(--gutter) 120px;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 26px;
+  width: min(100%, 640px);
+  margin-left: max(0px, calc((100vw - var(--page)) / 2 - var(--gutter)));
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 14px 0 12px;
+  border-radius: var(--r-full);
+  background: var(--lp-card);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  font-size: 13px;
+  font-weight: var(--fw-medium);
+  color: var(--text-soft);
+  transition: color var(--dur-2) ease;
+}
+
+.pill:hover {
+  color: var(--text);
+}
+
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 4px var(--ok-soft);
+}
+
+.hero .lede {
+  max-width: 28em;
+}
+
+.fine {
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+/* the hero's words come in one after another */
+.js .hero-copy > * {
+  opacity: 0;
+  transform: translateY(18px);
+  animation: lp-rise 0.9s var(--ease-out) forwards;
+}
+
+.js .hero-copy > :nth-child(1) {
+  animation-delay: 0.05s;
+}
+.js .hero-copy > :nth-child(2) {
+  animation-delay: 0.12s;
+}
+.js .hero-copy > :nth-child(3) {
+  animation-delay: 0.22s;
+}
+.js .hero-copy > :nth-child(4) {
+  animation-delay: 0.32s;
+}
+.js .hero-copy > :nth-child(5) {
+  animation-delay: 0.42s;
+}
+
+@keyframes lp-rise {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Plan | Model | Render: what the drawing behind shows */
+.modes {
+  position: absolute;
+  left: 50%;
+  bottom: 36px;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  transform: translateX(-50%);
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-1);
+}
+
+.modes button {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+
+.modes button:hover {
+  color: var(--text);
+}
+
+.modes button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* the pointer's place on the drawing, as a CAD status bar gives it */
+.hud {
+  position: absolute;
+  right: var(--gutter);
+  bottom: 44px;
+  display: flex;
+  gap: 16px;
+  font: 500 12px/1 var(--lp-mono);
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.hud.on {
+  opacity: 1;
+}
+
+.hud b {
+  display: inline-block;
+  min-width: 6ch;
+  font-weight: 500;
+  color: var(--text-2);
+  text-align: right;
+}
+
+.hud-snap {
+  color: var(--accent);
+}
+
+.scroll-cue {
+  position: absolute;
+  left: var(--gutter);
+  bottom: 36px;
+  width: 22px;
+  height: 34px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.scroll-cue span {
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  width: 2px;
+  height: 7px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--text-2);
+  animation: lp-cue 1.8s var(--ease-in-out) infinite;
+}
+
+@keyframes lp-cue {
+  0% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(11px);
+  }
+}
+
+/* where the pointer has caught a corner of the plan (scene/index.ts moves it) */
+.snap-mark {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.snap-mark.on {
+  opacity: 1;
+}
+
+/* the drawing behind turns when it is dragged */
+.js:not(.no-3d) .hero,
+.js:not(.no-3d) .story {
+  cursor: grab;
+}
+
+.js .hero-copy,
+.js .beat-card,
+.js .modes {
+  cursor: auto;
+}
+
+.js.orbiting,
+.js.orbiting .hero,
+.js.orbiting .story {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* no WebGL: the page stands without the drawing */
+.no-3d .stage,
+.no-3d .modes,
+.no-3d .hud {
+  display: none;
+}
+
+.no-3d .beat {
+  min-height: 0;
+  padding-top: 64px;
+  padding-bottom: 64px;
+}
+
+.no-3d .beat-card {
+  opacity: 1;
+  transform: none;
+}
+
+/* -------------------------------------------------------------- story ---- */
+
+.story {
+  position: relative;
+}
+
+.beat {
+  display: flex;
+  align-items: center;
+  min-height: 120vh;
+  padding: 0 var(--gutter);
+}
+
+.beat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  width: min(100%, 440px);
+  margin-left: max(0px, calc((100vw - var(--page)) / 2 - var(--gutter)));
+  opacity: 0.16;
+  transform: translateY(18px);
+  transition:
+    opacity 0.6s ease,
+    transform 0.8s var(--ease-out);
+}
+
+.beat.on .beat-card {
+  opacity: 1;
+  transform: none;
+}
+
+/* ------------------------------------------------- after the 3D story ---- */
+
+.after {
+  position: relative;
+  z-index: 2;
+  background: var(--lp-bg);
+}
+
+/* the 3D drawing fades out under the first band */
+.after::before {
+  content: "";
+  position: absolute;
+  inset: -22vh 0 auto;
+  height: 22vh;
+  background: linear-gradient(to bottom, transparent, var(--lp-bg));
+  pointer-events: none;
+}
+
+.band {
+  width: min(100%, calc(var(--page) + 2 * var(--gutter)));
+  margin: 0 auto;
+  padding: clamp(88px, 11vw, 168px) var(--gutter) 0;
+}
+
+.band-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: clamp(36px, 5vw, 64px);
+}
+
+/* a section's picture: its script (sections/<name>.ts) builds what is inside. Each keeps its room
+   before the script arrives, so the page below does not jump as pictures load. */
+.fx {
+  position: relative;
+}
+
+.fx-formats {
+  min-height: clamp(470px, 41vw, 590px);
+}
+
+.fx-worklike {
+  min-height: clamp(360px, 62vw, 780px);
+}
+
+.fx-together {
+  min-height: clamp(560px, 50vw, 700px);
+}
+
+.fx-desktop {
+  min-height: clamp(360px, 30vw, 440px);
+}
+
+.fx-open {
+  min-height: 320px;
+}
+
+/* a card: the surface a picture or a group of controls sits on */
+.card {
+  position: relative;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+/* the pointer lights the card under it (main.ts sets --mx and --my) */
+.card::after,
+.tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(520px circle at var(--mx, -999px) var(--my, -999px), var(--fill-hover), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+.card:hover::after,
+.tile:hover::after {
+  opacity: 1;
+}
+
+/* a small window of the app: a title bar with three dots and whatever is inside */
+.win {
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-3);
+  overflow: hidden;
+}
+
+.win-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.win-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fill-press);
+}
+
+.win-title {
+  margin-left: 8px;
+  font: 500 12px/1 var(--lp-mono);
+  color: var(--text-3);
+}
+
+/* -------------------------------------------------------------- bento ---- */
+
+.bento {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 16px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 340px;
+  padding: 0 22px 22px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.tile.t-wide {
+  grid-column: span 2;
+}
+
+.tile-art {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+  margin: 0 -22px 18px;
+  overflow: hidden;
+}
+
+.tile p {
+  margin-top: 4px;
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+
+/* ------------------------------------------------------------- finale ---- */
+
+.finale {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  min-height: min(92vh, 900px);
+  margin-top: clamp(88px, 11vw, 168px);
+  padding: 120px var(--gutter);
+  text-align: center;
+  overflow: hidden;
+}
+
+.finale .cta {
+  justify-content: center;
+}
+
+.finale > .fx {
+  position: absolute;
+  inset: 0;
+}
+
+.finale > :not(.fx) {
+  position: relative;
+}
+
+/* ------------------------------------------------------------- reveal ---- */
+
+.js [data-reveal] {
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.9s var(--ease-out),
+    transform 0.9s var(--ease-out);
+  transition-delay: var(--d, 0ms);
+}
+
+.js [data-reveal].in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ------------------------------------------- the theme switch's sweep ---- */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* -------------------------------------------------------------- sizes ---- */
+
+@media (max-width: 1080px) {
+  .nav-links {
+    display: none;
+  }
+  .bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .hero {
+    align-items: flex-start;
+    padding-top: 108px;
+  }
+  .hero-copy {
+    gap: 20px;
+  }
+  .hud,
+  .scroll-cue {
+    display: none;
+  }
+  .modes {
+    bottom: 24px;
+  }
+  .beat {
+    align-items: flex-end;
+    min-height: 130vh;
+    padding-bottom: 9vh;
+  }
+  .beat-card {
+    width: 100%;
+    padding: 22px;
+    background: var(--lp-card);
+    border: 1px solid var(--lp-line);
+    border-radius: 22px;
+    box-shadow: var(--shadow-2);
+    opacity: 1;
+    transform: none;
+  }
+  .tile {
+    min-height: 300px;
+  }
+}
+
+@media (max-width: 560px) {
+  .nav {
+    gap: 8px;
+    padding-left: 14px;
+  }
+  .nav-download,
+  .nav-icon[href] {
+    display: none;
+  }
+  .bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tile.t-wide {
+    grid-column: auto;
+  }
+  .btn.big {
+    height: 48px;
+    padding: 0 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .js [data-reveal],
+  .js .hero-copy > * {
+    opacity: 1;
+    transform: none;
+  }
+}

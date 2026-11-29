@@ -1,5 +1,7 @@
 // error reports first, so an error while the rest starts up is reported too
 import "./app/reports.ts";
+// the settings kept at the editor's old address, fetched once
+import "./app/moved.ts";
 import "./app/visits.ts";
 import "./features/index.ts";
 import { App } from "./app/app.ts";

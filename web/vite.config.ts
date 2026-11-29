@@ -99,9 +99,13 @@ function devGuide(): Plugin {
   };
 }
 
+// The desktop app's version (desktop/package.json), for the landing page's download links.
+const desktopVersion = (JSON.parse(readFileSync(resolve(import.meta.dirname, "../desktop/package.json"), "utf8")) as { version: string }).version;
+
 // Relative base so the build also works from file:// inside Electron/Tauri.
 export default defineConfig({
   base: "./",
+  define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion) },
   plugins: [devSample(), devAdmin(), devGallery(), devConvert(), devGuide()],
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
   server: { port: 5173, strictPort: true, proxy: { "/api": { target: "http://localhost:8080", ws: true } } },
@@ -110,7 +114,8 @@ export default defineConfig({
     sourcemap: true,
     // render-worker.html is the cloud render worker's page (cloudrender/worker.py), beside the
     // editor; admin.html is the admin page, served at /admin; gallery.html is the public gallery,
-    // served at /gallery; convert.html is the converter, served at /convert; guide.html is the user guide, served at /guide
+    // served at /gallery; convert.html is the converter, served at /convert; guide.html is the user guide, served at /guide;
+    // landing.html is the site's front page, served at / on the site's own address once the editor has its own (APP_URL)
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, "index.html"),
@@ -119,6 +124,7 @@ export default defineConfig({
         gallery: resolve(import.meta.dirname, "gallery.html"),
         convert: resolve(import.meta.dirname, "convert.html"),
         guide: resolve(import.meta.dirname, "guide.html"),
+        landing: resolve(import.meta.dirname, "landing.html"),
       },
     },
   },

@@ -176,7 +176,22 @@ through your server.
   - API permission `Files.ReadWrite`, delegated.
   - Set `DRIVE_MICROSOFT_CLIENT_ID`.
 
-## 7. Check it
+## 7. A landing page and the editor on its own address (optional)
+
+The site (`PUBLIC_URL`, say `https://rodeo.build`) can open on a landing page while
+the editor lives on its own address, say `https://app.rodeo.build`. Both are the same
+server.
+
+1. Point both names at the server (the same DNS record or proxy host as the site,
+   with the proxy passing the `Host` header on).
+2. Set `APP_URL=https://app.rodeo.build` and redeploy. The app's name must be a
+   subdomain of the site's name, so the sign-in cookie reaches both.
+3. Check that `https://rodeo.build/` shows the landing page, that
+   `https://rodeo.build/?share=...` (any editor link) moves to the app, and that
+   signing in ends on the app. The provider settings need no change: sign-in still
+   returns to `PUBLIC_URL`.
+
+## 8. Check it
 
 - [ ] `/api/health` is ok, and `/api/config` lists what you configured
 - [ ] Sign in by email; the link arrives

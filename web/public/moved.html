@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
+    <title>Rodeo</title>
+  </head>
+  <body>
+    <!-- The editor moved from this address to app.<this address>. On someone's first visit there it
+         opens this page in a hidden frame, and this page hands over the settings their browser kept
+         here (src/app/moved.ts). Only the editor's own address can receive them. -->
+    <script>
+      (function () {
+        if (window.parent === window) return;
+        var items = {};
+        try {
+          for (var i = 0; i < localStorage.length; i++) {
+            var key = localStorage.key(i);
+            if (key && key.indexOf("openvwx.") === 0) items[key] = localStorage.getItem(key);
+          }
+        } catch (e) {
+          // storage blocked: nothing to hand over
+        }
+        window.parent.postMessage({ type: "rodeo-moved", items: items }, location.protocol + "//app." + location.host);
+      })();
+    </script>
+  </body>
+</html>

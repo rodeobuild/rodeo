@@ -41,6 +41,7 @@ host with no server.
 | --- | --- |
 | `PORT` | default 8080 |
 | `PUBLIC_URL` | the site's address, e.g. `https://openvwx.app` (links in emails, OAuth callbacks, share links) |
+| `APP_URL` | the editor's own address when the site has a landing page of its own, e.g. `https://app.rodeo.build` beside `PUBLIC_URL` `https://rodeo.build`. Then `PUBLIC_URL`'s `/` is the landing page, and the editor's links (`/?share=…`, sign-in results, any other path) go on to the app. The app's host must be a subdomain of the site's host (the server won't start otherwise), and every subdomain of the site's host then receives the session cookie (its `Domain` is the site's host). Sign-in still starts and ends on `PUBLIC_URL` for the providers, so their settings don't change; the sign-in lands on the app. Unset, or the same as `PUBLIC_URL`: the editor is at the root, as before. Localhost sites get no cookie `Domain` (browsers refuse one), so this is for real hostnames |
 | `DATA_DIR` | default `/data`: `openvwx.db`, `blobs/`, and `assets/` (each build's assets, kept a week after a build last had them, so a page opened before a deploy can still load the parts it fetches later) |
 | `WEB_DIST` | the built editor to serve; default `../web/dist` |
 | `CORS_ORIGINS` | extra origins allowed to call the API with credentials (comma-separated), for development |

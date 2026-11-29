@@ -1,0 +1,115 @@
+/* sheets: the drawing sheet, plan, door swings, schedule and title block of the sheets tile (sheets.ts) */
+
+/* the ink on the paper is fixed: the paper is light in both themes */
+.tl-sh-art {
+  --tl-sh-ink: color-mix(in srgb, #000 78%, transparent);
+  background: var(--lp-bg);
+}
+
+.tl-sh-sheet {
+  position: absolute;
+  background: var(--paper);
+  border-radius: 3px;
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--border);
+  overflow: hidden;
+}
+
+.tl-sh-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tl-sh-frame {
+  fill: none;
+  stroke: var(--tl-sh-ink);
+  stroke-width: 1px;
+  opacity: 0.4;
+}
+
+.tl-sh-wall {
+  fill: none;
+  stroke: var(--tl-sh-ink);
+  stroke-width: 2.5px;
+  stroke-linecap: square;
+  opacity: 0.85;
+}
+
+.tl-sh-swing,
+.tl-sh-leaf {
+  fill: none;
+  stroke: var(--tl-sh-ink);
+  stroke-width: 1px;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+}
+
+.tl-sh-swing {
+  opacity: 0.5;
+}
+
+.tl-sh-leaf {
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.tl-sh-outline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  opacity: 0;
+}
+
+.tl-sh-tagbox {
+  fill: var(--paper);
+  stroke: var(--tl-sh-ink);
+  stroke-width: 1px;
+  stroke-opacity: 0.5;
+}
+
+.tl-sh-tagtext,
+.tl-sh-text,
+.tl-sh-note {
+  font: 400 11px/1 var(--lp-mono);
+  fill: var(--tl-sh-ink);
+}
+
+.tl-sh-note {
+  fill-opacity: 0.7;
+}
+
+.tl-sh-tagtext {
+  font-weight: 500;
+}
+
+.tl-sh-title,
+.tl-sh-head {
+  font: 620 11px/1 var(--font);
+  fill: var(--tl-sh-ink);
+}
+
+.tl-sh-head {
+  font-weight: 520;
+  fill-opacity: 0.7;
+}
+
+.tl-sh-rule {
+  stroke: var(--tl-sh-ink);
+  stroke-width: 1px;
+  opacity: 0.35;
+}
+
+.tl-sh-bar {
+  stroke: var(--tl-sh-ink);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  opacity: 0.22;
+}
+
+.tl-sh-rowbg {
+  fill: var(--accent-soft);
+  opacity: 0;
+}

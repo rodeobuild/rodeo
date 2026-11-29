@@ -49,6 +49,7 @@ Accounts, cloud drawings, sharing and live collaboration come from the optional 
 | `web/src/platform/` | the editor's side of the server's API |
 | `web/scripts/vwx.ts` | a Node command line |
 | `web/src/convert/` | the converter: any format read into a drawing and written out without the editor (the converter page, the `rodeo` command and MCP use it) |
+| `web/src/landing/` | the site's front page (`web/landing.html`): served at the site's root once the editor has an address of its own (`APP_URL`, [docs/SETUP.md](docs/SETUP.md)) |
 | `cli/` | the npm package `@rodeo.build/cli`, the `rodeo` command |
 | `desktop/` | the desktop app: the native shell around the web build, and its build, tests and release |
 | `web/vendor/` | generated third-party builds (rvt-rs) |

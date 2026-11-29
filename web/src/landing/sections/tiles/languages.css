@@ -1,0 +1,92 @@
+/* languages: the odometer drum, code chip, language name and skeleton menu of the wide languages tile (languages.ts) */
+
+.tl-la-art {
+  container-type: inline-size;
+}
+
+.tl-la-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+}
+
+.tl-la-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 3cqi, 22px);
+  max-width: 100%;
+}
+
+/* a faint menu behind the drum, to suggest an interface */
+.tl-la-menu {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(260px, 70cqi);
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tl-la-bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fill-strong);
+  opacity: 0.32;
+}
+
+/* the drum: every language's word stacked in one cell and moved by the frame loop */
+.tl-la-drum {
+  display: grid;
+  height: 3.6em;
+  font: 620 clamp(34px, 9.5cqi, 56px) / 1.2 var(--lp-display);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26%, #000 74%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 26%, #000 74%, transparent);
+}
+
+.tl-la-word {
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: center;
+  white-space: nowrap;
+  color: var(--lp-ink);
+  line-height: 1.2;
+}
+
+.tl-la-code {
+  flex: none;
+  padding: 6px 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  font: 500 12px / 1 var(--lp-mono);
+  color: var(--text-2);
+}
+
+.tl-la-name {
+  flex: none;
+  font: 420 15px / 1.2 var(--font);
+  color: var(--text-2);
+}
+
+/* on a phone the name drops to its own line under the drum */
+@container (max-width: 460px) {
+  .tl-la-name {
+    order: 3;
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
+
+/* the faint menu is left out on a phone, where it would crowd the code chip */
+@container (max-width: 460px) {
+  .tl-la-menu {
+    display: none;
+  }
+}

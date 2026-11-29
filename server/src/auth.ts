@@ -12,11 +12,13 @@ import type { CollabUser } from "./collab.ts";
 import { config, type OAuthApp, type Provider } from "./config.ts";
 import { bumpToday } from "./counts.ts";
 import { get, run, tx } from "./db.ts";
-import { readJson } from "./http.ts";
+import { readJson, staysOnSite } from "./http.ts";
 import { mailRefused, sendMail } from "./mail.ts";
 import { cleanLine, DAY, fail, HOUR, inMs, MINUTE, newId, newToken, nowIso, safePath, sha256Hex, signedInPath } from "./util.ts";
 
 export const SESSION_COOKIE = "ovx_session";
+/** set once a site visit has re-sent the session cookie for the whole domain (widenSessionCookie) */
+export const WIDE_COOKIE = "ovx_wide";
 const SESSION_MS = 30 * DAY;
 const OAUTH_COOKIE = "ovx_oauth";
 const OAUTH_PATH = "/api/auth/oauth";
@@ -87,8 +89,18 @@ export function userOut(row: UserRow): User {
   };
 }
 
-function cookieOptions(maxAge: number): CookieOptions {
-  return { path: "/", httpOnly: true, sameSite: "Lax", secure: config.secureCookies, maxAge };
+/** The attributes of a sign-in cookie: for the site's domain when APP_URL is set, so both hosts get it (config.cookieDomain). */
+export function cookieOptions(maxAge: number): CookieOptions {
+  return { path: "/", httpOnly: true, sameSite: "Lax", secure: config.secureCookies, maxAge, ...(config.cookieDomain ? { domain: config.cookieDomain } : {}) };
+}
+
+/**
+ * Expires a cookie twice: as the domain cookie, and as the host-only one an earlier version set
+ * (the browser keeps the two apart, so the host-only one would otherwise go on being sent).
+ */
+function expireCookie(c: Context, name: string, path: string): void {
+  deleteCookie(c, name, { path });
+  if (config.cookieDomain) deleteCookie(c, name, { path, domain: config.cookieDomain });
 }
 
 /** Starts a session for the user and sets its cookie. */
@@ -96,7 +108,36 @@ export function startSession(c: Context, userId: string): void {
   const token = newToken();
   const now = nowIso();
   run("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)", sha256Hex(token), userId, now, inMs(SESSION_MS));
+  // a host-only session cookie left by an earlier sign-in would hide this one from the site (its token is stale)
+  if (config.cookieDomain) deleteCookie(c, SESSION_COOKIE, { path: "/" });
   setCookie(c, SESSION_COOKIE, token, cookieOptions(SESSION_MS / 1000));
+}
+
+/**
+ * Sessions made before APP_URL hold a host-only cookie on the site, which the editor's host never
+ * sees. A site visit that carries the session but not WIDE_COOKIE sends the same session again for
+ * the whole domain, and marks it. No database work. True when it did: the answer then carries a
+ * session cookie, and must not be kept by any cache (hostSplit sees to that).
+ */
+export function widenSessionCookie(c: Context): boolean {
+  if (!config.cookieDomain) return false;
+  const header = c.req.header("cookie");
+  const token = cookieValue(header, SESSION_COOKIE);
+  if (!token || cookieValue(header, WIDE_COOKIE) !== undefined) return false;
+  setCookie(c, SESSION_COOKIE, token, cookieOptions(SESSION_MS / 1000));
+  setCookie(c, WIDE_COOKIE, "1", { path: "/", httpOnly: true, sameSite: "Lax", secure: config.secureCookies, maxAge: 365 * DAY / 1000, domain: config.cookieDomain });
+  return true;
+}
+
+/**
+ * Where a sign-in ends: `path` itself with no APP_URL or for one of the site's own pages, else `path`
+ * on the editor's host. `path` must start with one "/" (safePath).
+ */
+export function appPath(path: string): string {
+  if (!config.appUrl) return path;
+  // a sign-in begun on one of the site's own pages (the gallery, the admin page, an agent's OAuth page) goes back to it
+  if (staysOnSite(path.split(/[?#]/)[0] ?? path)) return path;
+  return `${config.appUrl}${path}`;
 }
 
 /** The signed-in user (sliding 30-day session), or null. */
@@ -129,7 +170,7 @@ export function requireUser(c: Context): UserRow {
 export function signOut(c: Context): void {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) run("DELETE FROM sessions WHERE token_hash = ?", sha256Hex(token));
-  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+  expireCookie(c, SESSION_COOKIE, "/");
 }
 
 /** The cookie value of a name in a Cookie header. */
@@ -441,17 +482,17 @@ export function registerAuth(app: Hono): void {
       sha256Hex(token),
     ) : undefined;
     const now = nowIso();
-    if (!row || row.used_at !== null || row.expires_at <= now) return c.redirect("/?signin=failed", 302);
+    if (!row || row.used_at !== null || row.expires_at <= now) return c.redirect(appPath("/?signin=failed"), 302);
     const used = run("UPDATE magic_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL", now, row.token_hash);
-    if (used !== 1) return c.redirect("/?signin=failed", 302);
+    if (used !== 1) return c.redirect(appPath("/?signin=failed"), 302);
     let user: UserRow;
     try {
       user = signInUser({ email: row.email, name: localPart(row.email), avatarUrl: null, source: sourceOf(row.source) });
     } catch {
-      return c.redirect("/?signin=failed", 302);
+      return c.redirect(appPath("/?signin=failed"), 302);
     }
     startSession(c, user.id);
-    return c.redirect(signedInPath(safePath(row.redirect)), 302);
+    return c.redirect(appPath(signedInPath(safePath(row.redirect))), 302);
   });
 
   // OAuth: the state and PKCE verifier wait in a short HttpOnly cookie.
@@ -465,7 +506,7 @@ export function registerAuth(app: Hono): void {
     const redirect = safePath(c.req.query("redirect"));
     // where in the editor the sign-in started waits with them, for the account it may make
     const saved = Buffer.from(JSON.stringify({ p: provider, s: state, v: verifier, r: redirect, f: sourceOf(c.req.query("from")) })).toString("base64url");
-    setCookie(c, OAUTH_COOKIE, saved, { path: OAUTH_PATH, httpOnly: true, sameSite: "Lax", secure: config.secureCookies, maxAge: 600 });
+    setCookie(c, OAUTH_COOKIE, saved, { path: OAUTH_PATH, httpOnly: true, sameSite: "Lax", secure: config.secureCookies, maxAge: 600, ...(config.cookieDomain ? { domain: config.cookieDomain } : {}) });
     const spec = SPECS[provider];
     const url = new URL(spec.authUrl);
     url.searchParams.set("client_id", creds.clientId);
@@ -482,8 +523,8 @@ export function registerAuth(app: Hono): void {
     const provider = c.req.param("provider");
     if (!isProvider(provider) || !config.oauth[provider]) fail(404, "That sign-in method is not set up", "not_found");
     const raw = getCookie(c, OAUTH_COOKIE);
-    deleteCookie(c, OAUTH_COOKIE, { path: OAUTH_PATH });
-    const failed = () => c.redirect("/?signin=failed", 302);
+    expireCookie(c, OAUTH_COOKIE, OAUTH_PATH);
+    const failed = () => c.redirect(appPath("/?signin=failed"), 302);
     if (c.req.query("error") || !raw) return failed();
     const code = c.req.query("code");
     const state = c.req.query("state");
@@ -507,7 +548,7 @@ export function registerAuth(app: Hono): void {
         source: sourceOf(saved.f),
       });
       startSession(c, user.id);
-      return c.redirect(signedInPath(safePath(saved.r)), 302);
+      return c.redirect(appPath(signedInPath(safePath(saved.r))), 302);
     } catch (e) {
       console.error(`[oauth ${provider}]`, e instanceof Error ? e.message : e);
       return failed();

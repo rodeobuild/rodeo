@@ -1,0 +1,92 @@
+/* gallery: the drifting wall of drawing cards and the "Open a copy" pill of the gallery tile (gallery.ts) */
+
+/* the two columns fade out at the top and bottom of the picture */
+.tl-ga-wall {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 16px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+}
+
+.tl-ga-col {
+  min-width: 0;
+}
+
+.tl-ga-track {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+}
+
+/* a set holds three cards and its own bottom gap, so two sets are exactly one loop */
+.tl-ga-set {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.tl-ga-card {
+  position: relative;
+  padding: 10px 10px 12px;
+  background: var(--lp-card-2);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+}
+
+.tl-ga-draw {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tl-ga-ln {
+  fill: none;
+  stroke: var(--text-soft);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* faces of a solid hide the lines behind them by taking the card's colour */
+.tl-ga-face {
+  fill: var(--lp-card-2);
+}
+
+/* the skeleton line that stands for a title */
+.tl-ga-bar {
+  display: block;
+  height: 6px;
+  margin-top: 10px;
+  border-radius: 3px;
+  background: var(--fill-strong);
+}
+
+/* a picked card lifts: a shadow and an accent hairline fade in round it */
+.tl-ga-hl {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tl-ga-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  white-space: nowrap;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font: 500 11.5px/1 var(--font);
+  color: var(--accent);
+  opacity: 0;
+}

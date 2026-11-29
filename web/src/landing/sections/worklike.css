@@ -1,0 +1,589 @@
+/* Work Like (View › Work Like): one switch re-lays-out the window the way another CAD app is laid out.
+   The parts slide between looks (left, top, width and height, here only); their detail fades.
+   Sizes are container units (cqw of the window), so the picture keeps its proportions at any width. */
+
+.fx-worklike {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(20px, 3vw, 32px);
+}
+
+.wl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+/* the window keeps its 16:10 shape; its parts are placed in percentages of the body */
+.wl-win {
+  width: 100%;
+  max-width: 1080px;
+  aspect-ratio: 16 / 10;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+.wl-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--base);
+  overflow: hidden;
+}
+
+/* the title: the old name fades out where the new one fades in */
+.wl-title-wrap {
+  display: grid;
+}
+
+.wl-name {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.wl-name.is-new {
+  animation: wl-in 420ms var(--ease-out) both;
+}
+
+.wl-name.is-leaving {
+  animation: wl-out 300ms var(--ease-in-out) both;
+}
+
+/* ---- the parts: cards on the backdrop, sliding between looks ---- */
+
+.wl-part {
+  position: absolute;
+  overflow: hidden;
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-1);
+  transition:
+    left 700ms var(--ease-in-out),
+    top 700ms var(--ease-in-out),
+    width 700ms var(--ease-in-out),
+    height 700ms var(--ease-in-out),
+    opacity 400ms ease;
+}
+
+.wl-part.is-off {
+  opacity: 0;
+  box-shadow: none;
+}
+
+.wl-canvas {
+  z-index: 1;
+  background: var(--surface);
+}
+
+/* a float (Rodeo's command pill) sits over the drawing with no card of its own */
+.wl-part.is-float {
+  z-index: 2;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.wl-in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 0.55cqw;
+  padding: 0.55cqw 0.74cqw;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.wl-in.is-col {
+  flex-direction: column;
+}
+
+.wl-in.is-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.wl-in > * {
+  flex: none;
+}
+
+.wl-in > .wl-gap {
+  flex: 1 1 0;
+}
+
+/* a ribbon's groups take the rest of the bar's height */
+.wl-in.is-col > .wl-groups {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.wl-part.is-float .wl-in {
+  justify-content: center;
+}
+
+/* the menu and status strips are short: their detail sits in them without padding */
+.wl-menu > .wl-in,
+.wl-bottom > .wl-in.is-row {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.wl-in.is-leaving {
+  animation: wl-out 300ms var(--ease-in-out) both;
+  pointer-events: none;
+}
+
+.wl-in.is-new {
+  animation: wl-in 420ms var(--ease-out) 240ms both;
+}
+
+@keyframes wl-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes wl-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- text lines: 5 px tall, 3 px corners, at 1080 px ---- */
+
+.wl-w {
+  display: block;
+  flex: none;
+  height: 0.46cqw;
+  min-height: 5px;
+  border-radius: 3px;
+  background: var(--text-3);
+  opacity: 0.55;
+}
+
+.wl-w.is-tint {
+  background: var(--wl-tint);
+  opacity: 1;
+}
+
+.wl-words {
+  display: flex;
+  align-items: center;
+  gap: 0.46cqw;
+}
+
+.wl-line {
+  background: var(--fill-strong);
+  opacity: 1;
+}
+
+/* ---- icons: 20 px squares with 5 px corners at 1080 px, in a grid that spans the part ---- */
+
+.wl-icons {
+  display: flex;
+  gap: var(--g);
+}
+
+.wl-icons.is-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  row-gap: var(--g);
+  column-gap: var(--g);
+}
+
+.wl-icons.is-grid > .wl-ic {
+  justify-self: center;
+}
+
+.wl-ic {
+  display: block;
+  flex: none;
+  width: var(--s, 1.85cqw);
+  height: var(--s, 1.85cqw);
+  border-radius: 5px;
+  background: var(--fill-press);
+}
+
+.wl-ic.is-sel {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.wl-ic.is-small {
+  width: 0.56cqw;
+  height: 0.56cqw;
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 2px;
+}
+
+.wl-ic.is-end {
+  width: 0.74cqw;
+  height: 0.74cqw;
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 2px;
+}
+
+/* ---- ribbon groups: large icons with a label line under each, spread across the full width ---- */
+
+.wl-groups {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+.wl-group {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.37cqw 0;
+  border-left: 1px solid var(--divider);
+}
+
+.wl-group:first-child {
+  border-left: 0;
+}
+
+.wl-gsq {
+  display: flex;
+  gap: var(--g);
+}
+
+.wl-gsq > .wl-ic {
+  width: var(--s);
+  height: var(--s);
+}
+
+.wl-glabel {
+  display: block;
+  width: 56%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--fill-strong);
+}
+
+/* ---- tabs across a ribbon; the one in hand carries the look's tint ---- */
+
+.wl-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0.37cqw;
+  height: 1.85cqw;
+  min-height: 16px;
+}
+
+.wl-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 4px;
+}
+
+.wl-w-tab {
+  width: 56%;
+}
+
+.wl-tab.is-on {
+  background: var(--fill-strong);
+}
+
+.wl-tab.is-on .wl-w {
+  background: var(--text);
+  opacity: 0.85;
+}
+
+.wl-tab.is-on.is-line {
+  background: none;
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--wl-tint);
+}
+
+.wl-tab.is-on.is-fill {
+  background: var(--wl-tint);
+}
+
+.wl-tab.is-on.is-fill .wl-w {
+  background: var(--text);
+  opacity: 1;
+}
+
+/* ---- palettes: a title row and rows of varied lines ---- */
+
+.wl-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 1.48cqw;
+  min-height: 16px;
+  margin: 0 -0.74cqw;
+  padding: 0 0.74cqw;
+  border-bottom: 1px solid var(--divider);
+}
+
+.wl-title.is-tint {
+  border-bottom: 2px solid var(--wl-tint);
+}
+
+.wl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.37cqw;
+  padding-top: 0.37cqw;
+}
+
+.wl-row {
+  display: flex;
+  align-items: center;
+  gap: 0.74cqw;
+  height: 1.3cqw;
+  min-height: 14px;
+  padding: 0 0.37cqw;
+  border-radius: 4px;
+}
+
+.wl-row > .wl-w {
+  flex: none;
+}
+
+.wl-row.is-sel {
+  background: var(--accent-soft);
+}
+
+.wl-row.is-sel.is-tint {
+  box-shadow: inset 2px 0 0 var(--wl-tint);
+}
+
+.wl-row.is-value .wl-val {
+  width: 16%;
+  margin-left: auto;
+  height: 0.46cqw;
+  min-height: 5px;
+  border-radius: 3px;
+  background: var(--text-3);
+  opacity: 0.55;
+}
+
+.wl-row.is-value .wl-line {
+  flex: none;
+}
+
+.wl-sw {
+  flex: none;
+  width: 0.92cqw;
+  height: 0.92cqw;
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 3px;
+  background: var(--fill-press);
+}
+
+.wl-row.is-swatch .wl-sw {
+  background: var(--text-3);
+  opacity: 0.45;
+}
+
+.wl-eye {
+  flex: none;
+  width: 0.64cqw;
+  height: 0.64cqw;
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 50%;
+  background: var(--text-soft);
+  opacity: 0.75;
+}
+
+.wl-sep {
+  display: block;
+  flex: none;
+  height: 1px;
+  margin: 0.37cqw -0.74cqw;
+  background: var(--divider);
+}
+
+/* ---- the command line: a prompt with a blinking caret ---- */
+
+.wl-prompt {
+  display: flex;
+  align-items: center;
+  height: 14px;
+  font: 500 11px/1 var(--lp-mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.wl-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 11px;
+  margin-left: 2px;
+  background: var(--text-soft);
+  animation: wl-blink 1.06s step-end infinite;
+}
+
+@keyframes wl-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---- fields, sliders, pills and buttons ---- */
+
+.wl-field {
+  display: block;
+  flex: none;
+  height: 0.92cqw;
+  min-height: 9px;
+  border-radius: 3px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.wl-field.is-tint {
+  box-shadow:
+    inset 0 -2px 0 var(--wl-tint),
+    inset 0 0 0 1px var(--border);
+}
+
+.wl-slider {
+  position: relative;
+  display: block;
+  flex: none;
+  height: 8px;
+}
+
+.wl-slider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--fill-press);
+}
+
+.wl-slider i {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  width: var(--at);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+
+.wl-slider i.is-tint {
+  background: var(--wl-tint);
+}
+
+.wl-slider b {
+  position: absolute;
+  top: 1px;
+  left: calc(var(--at) - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-soft);
+}
+
+.wl-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.55cqw;
+  height: 1.7cqw;
+  min-height: 18px;
+  padding: 0 0.92cqw;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--shadow-1);
+}
+
+.wl-pill.is-tint {
+  background: color-mix(in srgb, var(--wl-tint) 26%, var(--surface));
+}
+
+.wl-btn {
+  display: block;
+  flex: none;
+  width: 1.7cqw;
+  height: 0.83cqw;
+  min-width: 18px;
+  min-height: 9px;
+  border-radius: 3px;
+  background: var(--fill-press);
+}
+
+/* ---- the drawing: the same plan in every look, centred over a fine dot grid ---- */
+
+.wl-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.wl-dot {
+  fill: var(--lp-grid-strong);
+}
+
+/* the plan is 62% of the canvas's height, whatever the canvas's shape */
+.wl-plan {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 62%;
+  width: auto;
+  aspect-ratio: 256 / 186;
+  max-width: 94%;
+  transform: translate(-50%, -50%);
+}
+
+.wl-wall {
+  fill: none;
+  stroke: var(--text-soft);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-thin {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.1px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-sel {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wl-handle {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+}

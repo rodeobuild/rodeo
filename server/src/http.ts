@@ -2,9 +2,13 @@
 // for slow or failed requests, and the error handler that turns HttpError into { error, code }
 // answers (any other error is a 500, logged and passed to onServerError's listeners).
 
+import { statSync } from "node:fs";
+import { extname, resolve, sep } from "node:path";
 import type { Context, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { widenSessionCookie } from "./auth.ts";
 import { config } from "./config.ts";
+import { pageLanguages } from "./pageLanguages.ts";
 import { fail, HttpError } from "./util.ts";
 
 const ALLOW_HEADERS = "Content-Type, X-Requested-With, X-File-Name, X-Base-Version, X-Version-Label, X-Collab-Seq, X-Upload-Id, X-Upload-Size, X-Autosave";
@@ -52,6 +56,151 @@ export const redirectHosts: MiddlewareHandler = async (c, next) => {
     return c.redirect(`${config.publicUrl}${url.pathname}${url.search}`, 301);
   }
   await next();
+};
+
+/** A Host header as a lower-case host name, without its port. */
+export function hostOf(raw: string | undefined): string {
+  return (raw ?? "").toLowerCase().replace(/:\d+$/, "");
+}
+
+export interface HostSplitRequest {
+  readonly method: string;
+  /** the Host header's name, as hostOf gives it */
+  readonly host: string;
+  readonly path: string;
+  /** the query string with its "?", or "" */
+  readonly search: string;
+}
+
+export interface HostSplitDeps {
+  /** APP_URL; null: nothing is split and every request continues */
+  readonly appUrl: string | null;
+  /** the editor's host name (APP_URL's), lower case */
+  readonly appHost: string | null;
+  /** PUBLIC_URL, where the site's pages live */
+  readonly publicUrl: string;
+  /** the converter's language prefixes: "" for English, "/de", "/pt-br"... */
+  readonly languagePrefixes: readonly string[];
+  /** whether a path names a file of the built editor */
+  readonly isFile: (path: string) => boolean;
+}
+
+export type HostSplitAction = { readonly kind: "next" } | { readonly kind: "redirect"; readonly status: 301 | 302; readonly location: string };
+
+const NEXT: HostSplitAction = { kind: "next" };
+/** query parameters that only tag where a visitor came from: a page with nothing else is the landing page */
+const CAMPAIGN = /^(utm_.*|ref|source|gclid|fbclid|mc_cid|mc_eid)$/i;
+
+/** `path` is `base` or lies under it. */
+function under(path: string, base: string): boolean {
+  return path === base || path.startsWith(`${base}/`);
+}
+
+/** The site's own pages, which the app host sends to the site (the landing page is listed apart). */
+function isSitePage(path: string, prefixes: readonly string[]): boolean {
+  if (under(path, "/gallery") || under(path, "/guide")) return true;
+  if (prefixes.some((p) => under(path, `${p}/convert`) || under(path, `${p}/viewer`))) return true;
+  return path === "/sitemap.xml" || /^\/sitemap-[^/]*\.xml$/.test(path) || path === "/llms.txt";
+}
+
+/** Paths the site answers itself, whatever the method's reads: the API, the MCP server, OAuth, the admin page and the build's assets. */
+function isServerPath(path: string): boolean {
+  return path.startsWith("/api/") || path === "/api" || under(path, "/mcp") || under(path, "/oauth") || under(path, "/.well-known") || under(path, "/assets") || path === "/admin" || path === "/admin/";
+}
+
+/**
+ * Whether a path is one the site answers itself when APP_URL is set (its pages, the admin page,
+ * the OAuth pages agents sign in through): a sign-in that started there ends there, not on the app.
+ */
+export function staysOnSite(path: string): boolean {
+  return isServerPath(path) || isSitePage(path, pageLanguages().map((l) => l.prefix));
+}
+
+/** Whether a query string names anything but a campaign tag: a share, an embed, an invite, a sign-in result... */
+function hasEditorParam(search: string): boolean {
+  for (const [name] of new URLSearchParams(search)) if (!CAMPAIGN.test(name)) return true;
+  return false;
+}
+
+/**
+ * Where a request goes when APP_URL is set. The site (PUBLIC_URL) answers its pages and the
+ * landing page; the app host (APP_URL) answers the editor, and sends the site's pages to the
+ * site. An editor link on the site (a share, a sign-in result) goes to the app with its query
+ * kept, and so does every path the editor's single-page fallback would answer. Pure: the
+ * middleware (hostSplit) supplies the request and the file check.
+ */
+export function hostSplitAction(req: HostSplitRequest, deps: HostSplitDeps): HostSplitAction {
+  if (!deps.appUrl || !deps.appHost) return NEXT;
+  const method = req.method.toUpperCase();
+  const read = method === "GET" || method === "HEAD";
+  const { path, search } = req;
+
+  if (req.host.toLowerCase() === deps.appHost) {
+    if (read && (isSitePage(path, deps.languagePrefixes) || path === "/landing.html")) {
+      return { kind: "redirect", status: 301, location: `${deps.publicUrl}${path}${search}` };
+    }
+    return NEXT;
+  }
+
+  // the site
+  if (!read || isServerPath(path) || isSitePage(path, deps.languagePrefixes)) return NEXT;
+  if (path === "/landing.html") return { kind: "redirect", status: 301, location: `/${search}` };
+  if (path === "/" || path === "/index.html") {
+    return hasEditorParam(search) ? { kind: "redirect", status: 302, location: `${deps.appUrl}${path}${search}` } : NEXT;
+  }
+  // a file of the build (an icon, sw.js, the manifest), or any name with an extension, is the site's own
+  if (deps.isFile(path) || extname(path) !== "") return NEXT;
+  return { kind: "redirect", status: 302, location: `${deps.appUrl}${path}${search}` };
+}
+
+/** Whether `path` names a regular file of the built editor (web/dist). */
+function isEditorFile(path: string): boolean {
+  let name: string;
+  try {
+    name = decodeURIComponent(path);
+  } catch {
+    return false;
+  }
+  const full = resolve(config.webDist, `.${name}`);
+  if (!full.startsWith(config.webDist + sep)) return false;
+  try {
+    return statSync(full).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** where an old session cookie is re-sent for the whole domain (widenSessionCookie) */
+const WIDEN_PATHS = new Set(["/", "/index.html", "/moved.html"]);
+
+/**
+ * APP_URL's split of the two hosts (hostSplitAction). Also re-sends an old session cookie for the
+ * whole domain on a site visit (widenSessionCookie), so the editor's host sees it.
+ */
+export const hostSplit: MiddlewareHandler = async (c, next) => {
+  if (!config.appUrl) return next();
+  const host = hostOf(c.req.header("host"));
+  const url = new URL(c.req.url);
+  // only on the pages every returning visitor reaches first: the site's root, and the page the editor
+  // opens in a hidden frame on its first run at the new address (web/public/moved.html)
+  const widened = host !== config.appHost && c.req.method === "GET" && WIDEN_PATHS.has(url.pathname) && widenSessionCookie(c);
+  const action = hostSplitAction(
+    { method: c.req.method, host, path: url.pathname, search: url.search },
+    {
+      appUrl: config.appUrl,
+      appHost: config.appHost,
+      publicUrl: config.publicUrl,
+      languagePrefixes: pageLanguages().map((l) => l.prefix),
+      isFile: isEditorFile,
+    },
+  );
+  if (action.kind === "redirect") {
+    if (widened) c.header("Cache-Control", "private, no-store");
+    return c.redirect(action.location, action.status);
+  }
+  await next();
+  // an answer that carries a session cookie is one person's: no cache in front may keep it
+  if (widened) c.res.headers.set("Cache-Control", "private, no-store");
 };
 
 /**

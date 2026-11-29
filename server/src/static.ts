@@ -13,6 +13,8 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/pr
 import { extname, join, resolve, sep } from "node:path";
 import type { Hono } from "hono";
 import { config } from "./config.ts";
+import { hostOf } from "./http.ts";
+import { landingHead } from "./seo.ts";
 import { injectPage, pageExtrasFor } from "./page.ts";
 import { DAY, fileStream } from "./util.ts";
 
@@ -107,6 +109,18 @@ export function registerStatic(app: Hono): void {
       target = join(root, "admin.html");
       size = await fileSize(target);
     }
+    // With APP_URL, the site's root is the landing page; the editor is on the app's host (hostSplit answers its links)
+    const appUrl = config.appUrl;
+    let landingPage = false;
+    if (appUrl !== null && hostOf(c.req.header("host")) !== config.appHost && (pathname === "/" || pathname === "/index.html")) {
+      const landing = join(root, "landing.html");
+      const landingSize = await fileSize(landing);
+      if (landingSize !== null) {
+        target = landing;
+        size = landingSize;
+        landingPage = true;
+      }
+    }
     if (size === null) {
       // A missing asset or file is a 404; any other path is a page of the editor. The 404 is never
       // cached: mid-deploy, a request reaching the old server misses the new build's assets, and a
@@ -120,6 +134,20 @@ export function registerStatic(app: Hono): void {
     }
     if (size === null || target === null) {
       return c.text("The editor is not built on this server (web/dist is missing).", 404);
+    }
+
+    if (landingPage && appUrl !== null) {
+      c.header("Content-Type", TYPES[".html"] ?? "text/html; charset=utf-8");
+      c.header("X-Content-Type-Options", "nosniff");
+      c.header("Cache-Control", "no-cache");
+      c.header("Content-Security-Policy", "frame-ancestors 'self'");
+      c.header("X-Frame-Options", "SAMEORIGIN");
+      c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+      // the service worker keeps only the editor's own page as its offline copy (public/sw.js)
+      c.header("X-Openvwx-Page", "landing");
+      const html = injectPage(await readFile(target, "utf8"), landingHead(config.publicUrl, appUrl));
+      c.header("Content-Length", String(Buffer.byteLength(html)));
+      return c.body(html);
     }
 
     const isIndex = target === join(root, "index.html");
@@ -142,7 +170,11 @@ export function registerStatic(app: Hono): void {
       c.header("Referrer-Policy", "same-origin");
       c.header("X-Robots-Tag", "noindex");
     }
-    if (isIndex || isAdmin || rel.endsWith("/sw.js")) c.header("Cache-Control", "no-cache");
+    // the page that hands a browser's saved settings to the editor's new address (web/src/app/moved.ts) is
+    // opened in a frame: an old service worker must not keep it as the editor's offline copy
+    const isMoved = rel === "/moved.html";
+    if (isMoved) c.header("X-Openvwx-Page", "moved");
+    if (isIndex || isAdmin || isMoved || rel.endsWith("/sw.js")) c.header("Cache-Control", "no-cache");
     else if (rel.startsWith("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
     else c.header("Cache-Control", "public, max-age=3600");
     // a share or embed link's page carries its preview (Open Graph, oEmbed) and an embed its poster (page.ts)
