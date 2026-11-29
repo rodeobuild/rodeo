@@ -17,6 +17,7 @@
 @import "./sections/tiles/gallery.css";
 @import "./sections/desktop.css";
 @import "./sections/open.css";
+@import "./sections/support.css";
 @import "./sections/lasso.css";
 @import "./sections/footer.css";
 
@@ -797,6 +798,10 @@ h3 {
 
 .fx-open {
   min-height: 320px;
+}
+
+.fx-support {
+  min-height: clamp(420px, 34vw, 480px);
 }
 
 /* a card: the surface a picture or a group of controls sits on */

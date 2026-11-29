@@ -1,0 +1,336 @@
+/* The support section (support.ts): a small building that is drawn a little further by each
+   suggested amount, beside the amounts and the button that gives one. */
+
+.sp-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+/* ---- the picture ---- */
+
+.sp-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(340px, 34vw, 460px);
+  padding: 24px 20px 52px;
+  background: var(--lp-card-2);
+  border-right: 1px solid var(--lp-line);
+  overflow: hidden;
+}
+
+/* a warm light under the building */
+.sp-art::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  width: 78%;
+  aspect-ratio: 2 / 1;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--brand) 12%, transparent), transparent);
+  pointer-events: none;
+}
+
+.sp-svg {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.sp-grid {
+  fill: none;
+  stroke: var(--lp-grid-strong);
+  stroke-width: 1;
+}
+
+.sp-line {
+  fill: none;
+  stroke: var(--text-soft);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition:
+    stroke-dashoffset 0.75s var(--ease-in-out),
+    stroke 0.5s ease;
+}
+
+.sp-thin {
+  stroke-width: 1.2;
+}
+
+/* walls seen through the room */
+.sp-far {
+  stroke: var(--text-3);
+  stroke-width: 1;
+}
+
+.sp-face {
+  stroke: none;
+  opacity: 0;
+  transition: opacity 0.6s ease 0.25s;
+}
+
+.sp-floor {
+  fill: var(--surface-2);
+}
+
+.sp-left {
+  fill: var(--surface);
+}
+
+.sp-right {
+  fill: var(--surface-3);
+}
+
+.sp-top {
+  fill: var(--chrome);
+}
+
+:root[data-theme="light"] .sp-left {
+  fill: var(--surface-2);
+}
+
+:root[data-theme="light"] .sp-right {
+  fill: var(--base);
+}
+
+.sp-handle {
+  fill: var(--lp-card-2);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.sp-roof {
+  opacity: 0;
+  transform: translateY(-34px);
+  transition:
+    transform 0.8s var(--ease-out),
+    opacity 0.5s ease;
+}
+
+.sp-tree {
+  opacity: 0;
+  transform: scale(0.6);
+  transform-origin: 23% 88%;
+  transition:
+    transform 0.7s var(--ease-spring) 0.25s,
+    opacity 0.4s ease 0.25s;
+}
+
+.sp-crown {
+  fill: color-mix(in srgb, var(--ok) 26%, var(--lp-card-2));
+  stroke: var(--text-soft);
+  stroke-width: 1.2;
+}
+
+/* a stage that has been reached: its lines are drawn and its surfaces are there */
+.sp-stage.on .sp-line {
+  stroke-dashoffset: 0;
+}
+
+.sp-stage.on .sp-face {
+  opacity: 1;
+}
+
+.sp-stage.on .sp-roof,
+.sp-stage.on .sp-tree {
+  opacity: 1;
+  transform: none;
+}
+
+/* the stage the picked amount adds is in the pen's colour */
+.sp-stage.now .sp-line:not(.sp-far) {
+  stroke: var(--brand);
+}
+
+.sp-stage.now .sp-handle {
+  opacity: 1;
+}
+
+.sp-caption {
+  position: absolute;
+  left: 24px;
+  bottom: 22px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.sp-caption b {
+  font-weight: 600;
+  color: var(--brand);
+}
+
+/* ---- the choices ---- */
+
+.sp-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: clamp(24px, 3.4vw, 44px);
+}
+
+/* "Give once", where there is no choice of how often */
+.sp-kind::after {
+  display: none;
+}
+
+.sp-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.sp-tab {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+
+.sp-tab[aria-pressed="true"] {
+  background: var(--lp-card);
+  color: var(--text);
+  box-shadow: var(--shadow-1);
+}
+
+.sp-tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sp-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px 14px 14px;
+  border-radius: 16px;
+  background: var(--lp-card-2);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-2) ease,
+    box-shadow var(--dur-2) ease,
+    transform var(--dur-2) var(--ease-out);
+}
+
+.sp-tile:hover {
+  background: var(--fill-hover);
+}
+
+.sp-tile:active {
+  transform: scale(0.97);
+}
+
+.sp-tile b {
+  font-family: var(--lp-display);
+  font-size: clamp(22px, 2.1vw, 28px);
+  font-weight: 620;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--lp-ink);
+}
+
+.sp-tile span {
+  font: 500 12px/1 var(--lp-mono);
+  color: var(--text-3);
+}
+
+.sp-tile[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.sp-tile[aria-pressed="true"] span {
+  color: var(--accent);
+}
+
+.sp-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  margin-top: 6px;
+}
+
+.sp-other {
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 4px;
+  transition: color var(--dur-2) ease;
+}
+
+.sp-other:hover {
+  color: var(--text);
+}
+
+.sp-fine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.sp-plus {
+  padding-top: 16px;
+  border-top: 1px solid var(--lp-line);
+  color: var(--text-2);
+}
+
+.sp-plus a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .sp-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sp-art {
+    height: clamp(280px, 70vw, 420px);
+    padding: 16px 8px 48px;
+    border-right: 0;
+    border-bottom: 1px solid var(--lp-line);
+  }
+}
+
+@media (max-width: 480px) {
+  .sp-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sp-tiles[data-n="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sp-tiles[data-n="3"] .sp-tile {
+    padding: 14px 10px 12px;
+  }
+  .sp-caption {
+    left: 16px;
+    bottom: 16px;
+  }
+}
