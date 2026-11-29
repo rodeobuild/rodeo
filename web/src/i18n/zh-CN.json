@@ -19862,5 +19862,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "全局搜索会把最接近的匹配项排在最前：输入“wall”，“墙体”工具会出现在“最佳匹配”下的首位。",
   "An empty drawing shows the tools most drawings start with, each with its key.": "空白图纸会显示大多数图纸通常会用到的工具，每个工具旁都标有其快捷键。",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "菜单、标签页、工具栏和对话框都可以用键盘操作：方向键在各个区域内移动，Tab 键则把焦点限制在对话框内。",
-  "A Work Like layout keeps the look of its app.": "“仿照软件”布局会保留对应软件的外观。"
+  "A Work Like layout keeps the look of its app.": "“仿照软件”布局会保留对应软件的外观。",
+  "Rodeo has a front page, and the editor a new address": "Rodeo 有了首页，编辑器有了新地址",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build 现在打开的是一个介绍 Rodeo 功能的页面。编辑器已迁移至 app.rodeo.build。",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "已有的链接仍然有效：分享或嵌入的图形会自动在新地址打开。",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "你仍保持登录状态，并且你的设置会在首次在新地址打开编辑器时自动带过来。",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "最近文件列表会在新地址重新开始。保存在云端的图形仍在原处。",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "如果你是从旧地址将 Rodeo 安装为应用的，请在 app.rodeo.build 重新安装。"
 }

@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-29T12:10:00Z",
+    "front-page",
+    "Rodeo has a front page, and the editor a new address",
+    `rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.
+- Links you already have still work: a shared or embedded drawing opens at the new address by itself.
+- You stay signed in, and your settings come across the first time you open the editor there.
+- The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.
+- If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.`,
+    "browser",
+  ),
+  release(
     "2026-11-29T12:00:00Z",
     "new-look",
     "A new look, and tools that are easier to find",

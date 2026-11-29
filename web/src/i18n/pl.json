@@ -19837,5 +19837,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Szukaj wszędzie pokazuje najbliższe dopasowanie na początku: wpisz „wall”, a narzędzie Ściana będzie na czele, w sekcji Najlepsze dopasowanie.",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Pusty rysunek pokazuje narzędzia, od których zwykle zaczynają się rysunki, każde z ich skrótem.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menu, karty, paski narzędzi i okna dialogowe działają z klawiatury: klawisze strzałek poruszają się w każdym z nich, a Tab pozostaje w oknie dialogowym.",
-  "A Work Like layout keeps the look of its app.": "Układ „Pracuj jak” zachowuje wygląd swojej aplikacji."
+  "A Work Like layout keeps the look of its app.": "Układ „Pracuj jak” zachowuje wygląd swojej aplikacji.",
+  "Rodeo has a front page, and the editor a new address": "Rodeo ma stronę główną, a edytor nowy adres",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build otwiera się teraz na stronie, która pokazuje, co robi Rodeo. Edytor przeniesiono pod adres app.rodeo.build.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Linki, które już masz, nadal działają: udostępniony lub osadzony rysunek otworzy się sam pod nowym adresem.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Pozostajesz zalogowany, a ustawienia przenoszą się przy pierwszym otwarciu edytora pod nowym adresem.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "Lista ostatnich plików zaczyna się od nowa pod nowym adresem. Rysunki zapisane w chmurze zostają tam, gdzie były.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Jeśli zainstalowałeś Rodeo jako aplikację ze starego adresu, zainstaluj ją ponownie z app.rodeo.build."
 }

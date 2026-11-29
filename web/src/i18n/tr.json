@@ -20026,5 +20026,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Her şeyde ara en yakın eşleşmeyi en üste koyar: “wall” yazın, Duvar aracı “En iyi eşleşme” altında en üstte çıkar.",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Boş bir çizim, çoğu çizimin başladığı araçları, her birinin kısayoluyla birlikte gösterir.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menüler, sekmeler, araç çubukları ve iletişim kutuları klavyeyle çalışır: ok tuşları her birinin içinde hareket eder, Tab ise bir iletişim kutusunun içinde kalır.",
-  "A Work Like layout keeps the look of its app.": "“Gibi çalış” düzeni, uygulamasının görünümünü korur."
+  "A Work Like layout keeps the look of its app.": "“Gibi çalış” düzeni, uygulamasının görünümünü korur.",
+  "Rodeo has a front page, and the editor a new address": "Rodeo'nun bir ana sayfası var, düzenleyicinin de yeni bir adresi",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build artık Rodeo'nun neler yaptığını gösteren bir sayfayla açılıyor. Düzenleyici app.rodeo.build adresine taşındı.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Zaten sahip olduğunuz bağlantılar çalışmaya devam eder: paylaşılan veya gömülü bir çizim yeni adreste kendiliğinden açılır.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Oturumunuz açık kalır ve ayarlarınız, düzenleyiciyi orada ilk açtığınızda otomatik olarak aktarılır.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "Son dosyalar listesi yeni adreste yeniden başlar. Bulutta kaydedilmiş çizimler olduğu yerde kalır.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Uygulamayı eski adresten bir uygulama olarak yüklediyseniz, app.rodeo.build adresinden yeniden yükleyin."
 }

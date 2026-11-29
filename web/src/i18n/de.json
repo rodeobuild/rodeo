@@ -19997,5 +19997,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Alles durchsuchen zeigt den nächsten Treffer zuerst: Geben Sie „wall“ ein, und das Werkzeug Wand steht unter Beste Übereinstimmung ganz oben.",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Eine leere Zeichnung zeigt die Werkzeuge, mit denen die meisten Zeichnungen beginnen, jeweils mit ihrem Tastenkürzel.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menüs, Registerkarten, Werkzeugleisten und Dialoge lassen sich über die Tastatur bedienen. Mit den Pfeiltasten bewegen Sie sich innerhalb jedes davon, und Tab bleibt in einem Dialog.",
-  "A Work Like layout keeps the look of its app.": "Ein Layout aus „Arbeiten wie“ behält das Aussehen seiner App bei."
+  "A Work Like layout keeps the look of its app.": "Ein Layout aus „Arbeiten wie“ behält das Aussehen seiner App bei.",
+  "Rodeo has a front page, and the editor a new address": "Rodeo hat eine Startseite, und der Editor hat eine neue Adresse",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build öffnet jetzt eine Seite, die zeigt, was Rodeo kann. Der Editor ist nach app.rodeo.build umgezogen.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Bestehende Links funktionieren weiterhin: Eine geteilte oder eingebettete Zeichnung öffnet sich unter der neuen Adresse automatisch.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Sie bleiben angemeldet, und Ihre Einstellungen werden beim ersten Öffnen des Editors dort übernommen.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "Die Liste der zuletzt geöffneten Dateien beginnt unter der neuen Adresse neu. In der Cloud gespeicherte Zeichnungen liegen weiter dort, wo sie waren.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Wenn Sie Rodeo von der alten Adresse als App installiert haben, installieren Sie es über app.rodeo.build erneut."
 }

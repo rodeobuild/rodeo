@@ -20090,5 +20090,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "«Пошук усюди» спочатку показує найближчу відповідність: введіть «wall», і інструмент «Стіна» буде першим, у розділі «Найкраща відповідність».",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Порожнє креслення показує інструменти, з яких зазвичай починають креслення, кожен із власним клавіатурним скороченням.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Меню, вкладки, панелі інструментів і діалогові вікна працюють з клавіатури: клавіші зі стрілками рухаються всередині кожного, а Tab лишається всередині діалогового вікна.",
-  "A Work Like layout keeps the look of its app.": "Макет «Працювати як» зберігає вигляд свого застосунку."
+  "A Work Like layout keeps the look of its app.": "Макет «Працювати як» зберігає вигляд свого застосунку.",
+  "Rodeo has a front page, and the editor a new address": "У Rodeo з'явилася головна сторінка, а редактор отримав нову адресу",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build тепер відкривається на сторінці, яка показує, що вміє Rodeo. Редактор переїхав на app.rodeo.build.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Посилання, які у вас уже є, працюють: спільне або вбудоване креслення відкривається за новою адресою автоматично.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Ви залишаєтеся в системі, а ваші параметри переносяться під час першого відкриття редактора за новою адресою.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "Список нещодавніх файлів починається спочатку за новою адресою. Хмарні креслення лишаються на своїх місцях.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Якщо ви встановили Rodeo як застосунок зі старої адреси, встановіть його знову з app.rodeo.build."
 }

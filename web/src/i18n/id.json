@@ -20108,5 +20108,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Cari semuanya menampilkan kecocokan terdekat lebih dulu: ketik “wall” dan alat Dinding ada di urutan teratas, di bawah Kecocokan terbaik.",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Gambar kosong menampilkan alat yang biasa dipakai untuk memulai gambar, masing-masing dengan pintasan tombolnya.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menu, tab, bilah alat, dan dialog dapat dioperasikan dengan keyboard: tombol panah bergerak di dalam masing-masing, dan Tab tetap berada di dalam dialog.",
-  "A Work Like layout keeps the look of its app.": "Tata letak Bekerja Seperti mempertahankan tampilan aplikasinya."
+  "A Work Like layout keeps the look of its app.": "Tata letak Bekerja Seperti mempertahankan tampilan aplikasinya.",
+  "Rodeo has a front page, and the editor a new address": "Rodeo punya halaman depan, dan editor punya alamat baru",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build kini dibuka di halaman yang menampilkan apa yang dapat dilakukan Rodeo. Editor telah pindah ke app.rodeo.build.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Tautan yang sudah Anda miliki tetap berfungsi: gambar yang dibagikan atau disematkan akan terbuka di alamat baru secara otomatis.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Anda tetap masuk, dan pengaturan Anda ikut terbawa saat pertama kali membuka editor di sana.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "Daftar file terbaru dimulai kembali di alamat baru. Gambar cloud tetap berada di tempatnya.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Jika Anda memasang Rodeo sebagai aplikasi dari alamat lama, pasang lagi dari app.rodeo.build."
 }

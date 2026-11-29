@@ -19943,5 +19943,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Alles doorzoeken zet de dichtstbijzijnde match bovenaan: typ “wall” en de tool Wand komt bovenaan te staan, onder Beste overeenkomst.",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Een lege tekening toont de tools waarmee de meeste tekeningen beginnen, elk met de sneltoets.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menu's, tabbladen, werkbalken en dialoogvensters werken met het toetsenbord: met de pijltjestoetsen beweeg je binnen elk ervan, en Tab blijft binnen een dialoogvenster.",
-  "A Work Like layout keeps the look of its app.": "Een indeling van “Werken als” behoudt het uiterlijk van de app."
+  "A Work Like layout keeps the look of its app.": "Een indeling van “Werken als” behoudt het uiterlijk van de app.",
+  "Rodeo has a front page, and the editor a new address": "Rodeo heeft een voorpagina, en de editor een nieuw adres",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build opent nu op een pagina die laat zien wat Rodeo doet. De editor is verhuisd naar app.rodeo.build.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Links die je al hebt, werken nog steeds: een gedeelde of ingesloten tekening opent vanzelf op het nieuwe adres.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Je blijft ingelogd, en je instellingen komen de eerste keer dat je de editor daar opent mee.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "De lijst met recente bestanden begint opnieuw op het nieuwe adres. Tekeningen die in de cloud zijn opgeslagen, staan waar ze stonden.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Als je Rodeo vanaf het oude adres als app hebt geïnstalleerd, installeer het dan opnieuw vanaf app.rodeo.build."
 }

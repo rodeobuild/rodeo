@@ -19976,5 +19976,11 @@
   "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Tout rechercher place d'abord la correspondance la plus proche : tapez « wall » et l'outil Mur arrive en tête, sous Meilleure correspondance.",
   "An empty drawing shows the tools most drawings start with, each with its key.": "Un dessin vide affiche les outils avec lesquels la plupart des dessins commencent, chacun avec son raccourci clavier.",
   "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Les menus, les onglets, les barres d'outils et les boîtes de dialogue fonctionnent au clavier : les touches fléchées se déplacent dans chacun d'eux, et Tab reste dans une boîte de dialogue.",
-  "A Work Like layout keeps the look of its app.": "Une disposition « Travailler comme » garde l'aspect de son application."
+  "A Work Like layout keeps the look of its app.": "Une disposition « Travailler comme » garde l'aspect de son application.",
+  "Rodeo has a front page, and the editor a new address": "Rodeo a une page d'accueil, et l'éditeur une nouvelle adresse",
+  "rodeo.build now opens on a page that shows what Rodeo does. The editor has moved to app.rodeo.build.": "rodeo.build s'ouvre désormais sur une page qui présente ce que fait Rodeo. L'éditeur a été déplacé vers app.rodeo.build.",
+  "Links you already have still work: a shared or embedded drawing opens at the new address by itself.": "Les liens que vous avez déjà fonctionnent toujours : un dessin partagé ou intégré s'ouvre automatiquement à la nouvelle adresse.",
+  "You stay signed in, and your settings come across the first time you open the editor there.": "Vous restez connecté, et vos réglages sont repris dès la première ouverture de l'éditeur à cette adresse.",
+  "The list of recent files starts again at the new address. Drawings saved to the cloud are where they were.": "La liste des fichiers récents repart de zéro à la nouvelle adresse. Les dessins enregistrés dans le cloud restent là où ils étaient.",
+  "If you installed Rodeo as an app from the old address, install it again from app.rodeo.build.": "Si vous avez installé Rodeo comme application depuis l'ancienne adresse, réinstallez-la depuis app.rodeo.build."
 }
