@@ -294,6 +294,17 @@
   color: var(--text-3);
 }
 
+.sp-fine a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.sp-other[hidden] {
+  display: none;
+}
+
 .sp-plus {
   padding-top: 16px;
   border-top: 1px solid var(--lp-line);

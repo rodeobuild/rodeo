@@ -5,8 +5,9 @@
 //
 // Where the money goes is the server's to say: GET /api/config gives `funding.links`, the first of
 // which is the pay-what-you-want link (FUNDING_LINKS, docs/PLATFORM.md). Links whose label says
-// "month" ("£10 a month|https://…") are monthly amounts, and a Once | Monthly switch appears when
-// there are any. A server with no link has no section: it takes itself off the page.
+// "month" ("£10 a month|https://…") are monthly amounts, and a Monthly | Once switch appears when
+// there are any; one labelled "Manage…" is where a monthly gift is changed or stopped. A server with
+// no link has no section: it takes itself off the page.
 
 import { appUrl } from "../links.ts";
 import { h, reducedMotion, s } from "../lib.ts";
@@ -272,14 +273,19 @@ async function config(): Promise<Config | null> {
   }
   // the dev server has no API: a stand-in, so the section can be seen and worked on (?monthly adds monthly amounts)
   if (!import.meta.env.DEV) return null;
-  const monthly = location.search.includes("monthly") ? [5, 10, 25].map((n) => ({ label: `£${n} a month`, url: `https://example.com/monthly-${n}` })) : [];
+  const monthly = location.search.includes("monthly")
+    ? [...[5, 10, 25].map((n) => ({ label: `£${n} a month`, url: `https://example.com/monthly-${n}` })), { label: "Manage a monthly gift", url: "https://example.com/manage" }]
+    : [];
   return { billing: true, plans: { supporter: { monthly: "£2/month" } }, funding: { currency: "GBP", links: [{ label: "Donate", url: "https://example.com/donate" }, ...monthly] } };
 }
 
 export async function mount(el: HTMLElement): Promise<void> {
   const cfg = await config();
   const links = cfg?.funding?.links ?? [];
-  const once = links.find((l) => !/month/i.test(l.label));
+  // a link whose label says "manage" or "cancel" is where a monthly gift is changed or stopped (Stripe's customer portal)
+  const isManage = (l: FundingLink): boolean => /manage|cancel/i.test(l.label);
+  const manage = links.find(isManage);
+  const once = links.find((l) => !/month/i.test(l.label) && !isManage(l));
   if (!once) {
     // nowhere to give: the section has nothing to say, and the footer's link to it goes with it
     el.closest(".band")?.remove();
@@ -291,7 +297,7 @@ export async function mount(el: HTMLElement): Promise<void> {
   const sets: { once: Gift[]; monthly: Gift[] } = {
     once: ONCE.map((amount, i) => ({ amount, href: withAmount(once.url, amount), stage: i + 1 })),
     monthly: links
-      .filter((l) => /month/i.test(l.label))
+      .filter((l) => /month/i.test(l.label) && !isManage(l))
       .map((l) => ({ amount: Number(/\d+(?:\.\d+)?/.exec(l.label)?.[0] ?? 0), href: l.url }))
       .filter((l) => l.amount > 0)
       .sort((a, b) => a.amount - b.amount)
@@ -316,6 +322,7 @@ export async function mount(el: HTMLElement): Promise<void> {
     s("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, s("path", { d: "M3 8h9.5M8.5 3.5 13 8l-4.5 4.5", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" })),
   );
   const other = h("a", { class: "sp-other", href: once.url, text: "Another amount" });
+  const fine = h("p", { class: "sp-fine" });
 
   const show = (): void => {
     const gifts = sets[mode];
@@ -339,6 +346,10 @@ export async function mount(el: HTMLElement): Promise<void> {
       }),
     );
     giveText.textContent = `Give ${money(gift.amount, currency)}${mode === "monthly" ? " a month" : ""}`;
+    // a monthly gift runs until it is stopped: say so, and where to stop it
+    if (mode === "monthly") fine.replaceChildren("Paid through Stripe. Stop whenever you like", ...(manage ? [": ", h("a", { href: manage.url, text: "manage a monthly gift" }), "."] : ["."]));
+    else fine.replaceChildren("Paid through Stripe. No account needed.");
+    other.hidden = mode === "monthly";
     give.href = gift.href;
     caption.replaceChildren(h("b", { text: money(gift.amount, currency) }), `${mode === "monthly" ? " a month" : ""} draws ${DRAWS[gift.stage]}`);
     stages.forEach((g, i) => {
@@ -369,7 +380,7 @@ export async function mount(el: HTMLElement): Promise<void> {
     side.append(tabs);
   }
   else side.append(h("span", { class: "tag sp-kind", text: "Give once" }));
-  side.append(tiles, h("div", { class: "sp-go" }, give, other), h("p", { class: "sp-fine", text: "Paid through Stripe. No account needed." }));
+  side.append(tiles, h("div", { class: "sp-go" }, give, other), fine);
   const plus = cfg?.billing ? cfg.plans?.supporter?.monthly : undefined;
   if (plus) {
     side.append(
