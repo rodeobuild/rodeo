@@ -1,0 +1,354 @@
+/* The feedback section (feedback.ts): the form on one side, and on the other a drawing's
+   revision list, whose first row is the message being written. */
+
+.fb-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: stretch;
+}
+
+/* ---- the form ---- */
+
+.fb-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(22px, 3.2vw, 40px);
+}
+
+.fb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fb-form[hidden],
+.fb-thanks[hidden] {
+  display: none;
+}
+
+.fb-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+/* labels for screen readers: the placeholders say the same to the eye */
+.fb-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.fb-message,
+.fb-email {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+  background: var(--lp-card-2);
+  color: var(--text);
+  font: var(--fw-regular) 16px/1.5 var(--font);
+  transition:
+    border-color var(--dur-2) ease,
+    box-shadow var(--dur-2) ease;
+}
+
+.fb-message {
+  min-height: 168px;
+  resize: vertical;
+}
+
+.fb-email {
+  height: 50px;
+  padding-block: 0;
+}
+
+.fb-message::placeholder,
+.fb-email::placeholder {
+  color: var(--text-3);
+}
+
+.fb-message:focus,
+.fb-email:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+/* the field bots fill in and people never see */
+.fb-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.fb-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 6px;
+}
+
+.fb-go .btn[disabled] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.fb-fine {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.fb-status {
+  min-height: 20px;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.fb-thanks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.fb-thanks h3 {
+  font-family: var(--lp-display);
+  font-size: clamp(26px, 2.6vw, 34px);
+  font-weight: 620;
+  letter-spacing: -0.03em;
+}
+
+.fb-thanks h3:focus {
+  outline: none;
+}
+
+.fb-thanks p {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: var(--text-2);
+}
+
+/* ---- the revision list ---- */
+
+.fb-sheet {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(22px, 3vw, 36px);
+  background: var(--lp-card-2);
+  border-left: 1px solid var(--lp-line);
+  font-family: var(--lp-mono);
+}
+
+.fb-head,
+.fb-row {
+  display: grid;
+  grid-template-columns: 34px 62px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+}
+
+.fb-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.fb-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-row {
+  position: relative;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--lp-line);
+}
+
+.fb-mark {
+  width: 28px;
+  height: 26px;
+  overflow: visible;
+}
+
+.fb-mark path {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.fb-mark text {
+  fill: var(--text-2);
+  font: 600 10.5px var(--lp-mono);
+}
+
+.fb-date {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.fb-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fb-asked {
+  font: var(--fw-medium) 14.5px/1.3 var(--font);
+  color: var(--lp-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-shipped {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-row:not(.fb-next) .fb-shipped::before {
+  content: "→ ";
+  color: var(--ok);
+}
+
+/* the next revision: the visitor's own, in the pen's colour, with a cloud round it */
+.fb-next {
+  margin: 26px 0 16px;
+  padding: 10px 0;
+  border-bottom: 0;
+}
+
+.fb-next .fb-mark path {
+  stroke: var(--brand);
+}
+
+.fb-next .fb-mark text,
+.fb-next .fb-date {
+  fill: var(--brand);
+  color: var(--brand);
+}
+
+.fb-yours {
+  color: var(--text-3);
+}
+
+.fb-cloud {
+  position: absolute;
+  left: -22px;
+  top: -19px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.fb-cloud path {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transition: stroke 0.4s ease;
+}
+
+.fb-next.received .fb-cloud path,
+.fb-next.received .fb-mark path {
+  stroke: var(--ok);
+}
+
+.fb-next.received .fb-mark text,
+.fb-next.received .fb-date,
+.fb-next.received .fb-shipped {
+  fill: var(--ok);
+  color: var(--ok);
+}
+
+.fb-all {
+  align-self: flex-start;
+  margin-top: auto;
+  padding-top: 18px;
+  font: var(--fw-medium) 13.5px var(--font);
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 4px;
+  transition: color var(--dur-2) ease;
+}
+
+.fb-all:hover {
+  color: var(--text);
+}
+
+/* the list arrives a row at a time, and the cloud is drawn round the first, once the section is reached */
+.fb-in .fb-row {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.fb-in .fb-cloud path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.fx-feedback.in .fb-in .fb-row {
+  animation: fb-row 0.7s var(--ease-out) forwards;
+  animation-delay: calc(var(--i, 0) * 80ms + 150ms);
+}
+
+.fx-feedback.in .fb-in .fb-cloud path {
+  animation: fb-draw 1.4s var(--ease-in-out) 0.7s forwards;
+}
+
+@keyframes fb-row {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fb-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .fb-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fb-sheet {
+    border-left: 0;
+    border-top: 1px solid var(--lp-line);
+  }
+  .fb-next {
+    margin-inline: 4px;
+  }
+}
+
+@media (max-width: 480px) {
+  .fb-head,
+  .fb-row {
+    grid-template-columns: 30px 50px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .fb-asked {
+    white-space: normal;
+  }
+}

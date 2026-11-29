@@ -17,6 +17,7 @@
 @import "./sections/tiles/gallery.css";
 @import "./sections/desktop.css";
 @import "./sections/open.css";
+@import "./sections/feedback.css";
 @import "./sections/support.css";
 @import "./sections/lasso.css";
 @import "./sections/footer.css";
@@ -798,6 +799,10 @@ h3 {
 
 .fx-open {
   min-height: 320px;
+}
+
+.fx-feedback {
+  min-height: clamp(480px, 39vw, 560px);
 }
 
 .fx-support {
