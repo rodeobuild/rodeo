@@ -99,8 +99,17 @@ function devGuide(): Plugin {
   };
 }
 
-// The desktop app's version (desktop/package.json), for the landing page's download links.
-const desktopVersion = (JSON.parse(readFileSync(resolve(import.meta.dirname, "../desktop/package.json"), "utf8")) as { version: string }).version;
+// The desktop app's version (desktop/package.json), for the landing page's download links. A build
+// made without that file beside it (web/ copied somewhere on its own) gets "", and the links then
+// go to the releases page (src/landing/links.ts).
+function readDesktopVersion(): string {
+  try {
+    return (JSON.parse(readFileSync(resolve(import.meta.dirname, "../desktop/package.json"), "utf8")) as { version?: string }).version ?? "";
+  } catch {
+    return "";
+  }
+}
+const desktopVersion = readDesktopVersion();
 
 // Relative base so the build also works from file:// inside Electron/Tauri.
 export default defineConfig({

@@ -9,6 +9,8 @@ WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# the landing page's download links name the desktop app's version (web/vite.config.ts reads it)
+COPY desktop/package.json /app/desktop/package.json
 RUN npm run build
 
 # Stage 2: the server, with the built editor.

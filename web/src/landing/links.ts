@@ -22,13 +22,16 @@ export interface Download {
   readonly url: string;
 }
 
+/** An installer's address, or the releases page when this build does not know the version. */
+const installer = (file: string): string => (DESKTOP_VERSION ? `${RELEASE}/Rodeo-${DESKTOP_VERSION}-${file}` : RELEASES);
+
 export const DOWNLOADS: readonly Download[] = [
-  { platform: "mac", name: "macOS", kind: "Universal .dmg", url: `${RELEASE}/Rodeo-${DESKTOP_VERSION}-macos-universal.dmg` },
-  { platform: "windows", name: "Windows", kind: "64-bit installer", url: `${RELEASE}/Rodeo-${DESKTOP_VERSION}-windows-x64-setup.exe` },
-  { platform: "linux", name: "Linux", kind: "AppImage", url: `${RELEASE}/Rodeo-${DESKTOP_VERSION}-linux-x86_64.AppImage` },
+  { platform: "mac", name: "macOS", kind: "Universal .dmg", url: installer("macos-universal.dmg") },
+  { platform: "windows", name: "Windows", kind: "64-bit installer", url: installer("windows-x64-setup.exe") },
+  { platform: "linux", name: "Linux", kind: "AppImage", url: installer("linux-x86_64.AppImage") },
 ];
 
-export const LINUX_DEB = `${RELEASE}/Rodeo-${DESKTOP_VERSION}-linux-amd64.deb`;
+export const LINUX_DEB = installer("linux-amd64.deb");
 
 /** The visitor's system, or null on a phone or tablet (the desktop app does not run there). */
 export function platform(): Platform | null {
