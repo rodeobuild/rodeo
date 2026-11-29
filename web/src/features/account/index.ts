@@ -110,6 +110,6 @@ registerWelcome(donateLink, "foot");
 
 registerMenu("Help", () => {
   const rows: Row[] = [];
-  if (config()?.funding) rows.push({ label: "Support Rodeo…", run: openFundingDialog });
+  if (config()?.funding?.links.length) rows.push({ label: "Support Rodeo…", run: openFundingDialog });
   return rows;
 });
