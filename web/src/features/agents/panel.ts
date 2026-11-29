@@ -122,6 +122,8 @@ interface Sink {
   waiting: HTMLElement | null;
   /** a tool call being written: its size so far and the line it is on */
   writing: { el: HTMLElement; label: HTMLElement; tail: HTMLElement; index: number; name: string; chars: number; lines: number; line: string } | null;
+  /** the last thing shown before this step began: what comes after it is the step's own */
+  from: ChildNode | null;
   /** a subagent's card, its status mark, and the line showing what it is doing */
   readonly card?: HTMLElement;
   readonly status?: HTMLElement;
@@ -394,7 +396,7 @@ function chatView(start: DrawingRef | null): Chat {
   }
 
   function newSink(el: HTMLElement, sub?: { card: HTMLElement; status: HTMLElement; now: HTMLElement }): Sink {
-    return { el, text: null, reasoning: null, waiting: null, writing: null, ...sub };
+    return { el, text: null, reasoning: null, waiting: null, writing: null, from: null, ...sub };
   }
 
   function settle(s: Sink): void {
@@ -498,6 +500,17 @@ function chatView(start: DrawingRef | null): Chat {
     w.label.textContent = text;
     w.tail.textContent = w.line.replace(/\\(["\\/])/g, "$1").replace(/\\t/g, "  ").trim().slice(-120);
     if (s.now) s.now.textContent = text;
+  }
+
+  /** A step's answer that broke off and is being asked for again: all it showed goes. */
+  function restart(s: Sink): void {
+    if (s.text) window.clearTimeout(s.text.timer);
+    if (s.reasoning) window.clearTimeout(s.reasoning.timer);
+    s.text = s.reasoning = s.writing = s.waiting = null;
+    const from = s.from;
+    // a mark no longer shown: nothing is taken away rather than too much
+    if (from === null || from.parentNode === s.el) while (s.el.lastChild && s.el.lastChild !== from) s.el.lastChild.remove();
+    waiting(s);
   }
 
   function waiting(s: Sink): void {
@@ -660,7 +673,13 @@ function chatView(start: DrawingRef | null): Chat {
       switch (e.kind) {
         case "turn":
           if (!e.sub) steps++;
-          if (s) waiting(s);
+          if (s) {
+            waiting(s);
+            s.from = s.waiting ? s.waiting.previousSibling : s.el.lastChild;
+          }
+          break;
+        case "restart":
+          if (s) restart(s);
           break;
         case "text":
           if (s) addText(s, e.delta);

@@ -118,10 +118,41 @@ startHousekeeping();
 startIndexNow(config.port);
 archiveAssets().catch((e: unknown) => console.error("[assets] could not keep this build's assets:", e));
 
-function shutdown(): void {
+/** requests being answered: an agent's answer streams for up to a minute, an upload for longer */
+let open = 0;
+server.on("request", (_req, res) => {
+  open++;
+  res.once("close", () => open--);
+});
+
+/**
+ * How long a stop waits for open requests. A deploy starts the new container, then stops this one
+ * and kills it 30 s later (Coolify's default grace period), so this leaves a few seconds spare.
+ * Until then this server goes on answering: the proxy still sends it requests, and turning them
+ * away would fail them. An answer cut off after that is asked again by the editor (agents/llm.ts).
+ */
+const DRAIN_MS = 25_000;
+let stopping = false;
+
+function exit(): void {
   server.close();
   database().close();
   process.exit(0);
+}
+
+function shutdown(): void {
+  // a second Ctrl+C or SIGTERM: no more waiting
+  if (stopping || open === 0) return exit();
+  stopping = true;
+  const until = Date.now() + DRAIN_MS;
+  console.log(`[shutdown] waiting for ${open} open request${open === 1 ? "" : "s"} to finish`);
+  const check = (): void => {
+    if (open === 0) return exit();
+    if (Date.now() < until) return void setTimeout(check, 200);
+    console.warn(`[shutdown] ${open} request${open === 1 ? "" : "s"} still open after ${DRAIN_MS / 1000} s, cut off`);
+    exit();
+  };
+  check();
 }
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);

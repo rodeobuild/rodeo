@@ -47,6 +47,11 @@ export interface StreamHandlers {
   reasoning?(delta: string): void;
   /** a tool call as it is written: its name, and each piece of its arguments as it comes */
   toolInput?(index: number, name: string, delta: string): void;
+  /**
+   * The answer broke off part way and is asked for again: what streamed of it is to be taken away.
+   * Without it, an answer that has begun to show isn't asked for again.
+   */
+  restart?(): void;
 }
 
 export interface Usage {
@@ -80,9 +85,11 @@ export class ModelError extends Error {
 }
 
 /**
- * tries for a request that fails before any of its answer streamed (a busy or briefly unreachable
- * provider, or a stream that broke off while the model was still thinking: its reasoning shows
- * again, the answer only once)
+ * tries for a request that fails (a busy or briefly unreachable provider, or a stream that broke
+ * off: the server restarting for a deploy, a dropped line). One that broke off after its answer
+ * began to show is tried again only when `restart` can take that away (without it, reasoning that
+ * streamed shows again); tool calls only run once the whole answer is in, so none of a broken one
+ * has run.
  */
 const TRIES = 3;
 const RETRY_STATUS = new Set([0, 408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 529]);
@@ -100,7 +107,8 @@ export async function complete(req: ChatRequest, on: StreamHandlers, signal: Abo
       if (signal.aborted) throw err;
       const status = err instanceof ModelError ? err.status : 0;
       const final = err instanceof ModelError && !!err.code && FINAL_CODES.has(err.code);
-      if (streamed || attempt >= TRIES || final || !RETRY_STATUS.has(status)) throw err;
+      if ((streamed && !on.restart) || attempt >= TRIES || final || !RETRY_STATUS.has(status)) throw err;
+      on.restart?.();
       await pause(attempt * 1500, signal);
     }
   }
@@ -211,7 +219,15 @@ async function read(res: Response, on: StreamHandlers, signal: AbortSignal, star
   signal.addEventListener("abort", abort, { once: true });
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      let next: ReadableStreamReadResult<Uint8Array>;
+      try {
+        next = await reader.read();
+      } catch (err) {
+        if (signal.aborted) throw err;
+        // the browser's own words for it ("network error", "Load failed") say nothing to the user
+        throw new ModelError(`The answer broke off part way (${err instanceof Error ? err.message : String(err)}). The Rodeo server may be restarting for an update: ask again in a moment.`, 0, "broke_off");
+      }
+      const { value, done } = next;
       if (done) break;
       buf += decoder.decode(value, { stream: true });
       let nl: number;
