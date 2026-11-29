@@ -1,22 +1,20 @@
 /* Branches: the chip beside a cloud drawing's name, and the Compare palette. Solid surfaces from
-   tokens.css only: no glass, blur or translucent panels. */
-
-:root {
-  --br-added: #2f9e5b;
-  --br-changed: #d98a00;
-  --br-removed: #e5484d;
-}
+   tokens.css only: no glass, blur or translucent panels. A change's kind is the meaning's token:
+   added green (--ok), removed red (--danger), changed amber (--warn), with its soft fill. */
 
 .br-kind-added {
-  --br-kind: var(--br-added);
+  --br-kind: var(--ok);
+  --br-kind-soft: var(--ok-soft);
 }
 
 .br-kind-changed {
-  --br-kind: var(--br-changed);
+  --br-kind: var(--warn);
+  --br-kind-soft: var(--warn-soft);
 }
 
 .br-kind-removed {
-  --br-kind: var(--br-removed);
+  --br-kind: var(--danger);
+  --br-kind-soft: var(--danger-soft);
 }
 
 /* ---- the chip in the top bar ---- */
@@ -29,18 +27,20 @@
   min-width: 0;
   max-width: 140px;
   height: 20px;
-  margin-left: 6px;
+  margin-left: 8px;
   padding: 0 8px 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--fill-strong);
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--fill);
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .br-chip:hover {
-  background: var(--btn);
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .br-chip[hidden] {
@@ -72,21 +72,21 @@
   flex-direction: column;
   min-height: 0;
   gap: 8px;
-  padding: 8px 10px 10px;
-  font-size: 12px;
+  padding: 8px 12px 12px;
+  font-size: var(--fs-sm);
 }
 
 .br-title {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   color: var(--text);
 }
 
 .br-note {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .br-counts {
@@ -102,10 +102,10 @@
   gap: 6px;
   height: 22px;
   padding: 0 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--br-kind) 16%, var(--surface));
+  border-radius: var(--r-full);
+  background: var(--br-kind-soft, var(--fill));
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -115,10 +115,10 @@
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--warn) 18%, var(--surface));
+  border-radius: var(--r-sm);
+  background: var(--warn-soft);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .br-notice-text {
@@ -141,7 +141,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .br-onion-end {
@@ -169,16 +169,17 @@
 .br-layer {
   margin: 8px 0 2px;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .br-group summary {
   padding: 4px 6px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .br-group summary:hover {
@@ -197,12 +198,13 @@
   height: var(--row-h);
   padding: 0 6px 0 16px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .br-row:hover {
@@ -220,7 +222,7 @@
 .br-row-note {
   flex: none;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
@@ -228,7 +230,7 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--br-kind, var(--text-3));
 }
 

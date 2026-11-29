@@ -10,10 +10,10 @@
   align-items: center;
   justify-content: center;
   min-height: 120px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   padding: 8px;
-  border: 1px solid var(--divider);
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
   background: repeating-conic-gradient(var(--surface) 0% 25%, var(--surface-2) 0% 50%) 50% / 16px 16px;
 }
 

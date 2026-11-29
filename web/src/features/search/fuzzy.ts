@@ -1,8 +1,16 @@
-// Fuzzy matching for Search Everything. A query matches a text when its characters
-// occur in the text in the same order (spaces in the query are ignored, so "edit copy"
-// finds "Edit › Copy"). Scores favour matches at word starts (after a space, a
-// separator or a lower-to-upper case change), runs of consecutive characters, and a
-// text that begins with the query. Pure: no DOM, so the check script runs it in node.
+// Fuzzy matching for Search Everything. A query matches a text by one of six tiers, best
+// first; each tier scores in its own band (7000, 6000, 5000, 4000, 3000, 2000 and up), and a
+// bonus inside the band never reaches the next one, so a better tier always wins:
+//
+//   7  the text equals the query (case-insensitive, a trailing "…" aside)
+//   6  the last part of a "Menu › Item" label equals the query
+//   5  the query, as one run, starts a word of the text ("Wall", "Wall Join", "Walls")
+//   4  each word of the query starts a word of the text, in order ("edit copy" → "Edit › Copy")
+//   3  the query, as one run, occurs inside a word ("unroll" contains "roll")
+//   2  a scattered subsequence, only when it is not too scattered (see scatteredTier)
+//
+// Spaces in the query are ignored for tiers 2, 3 and 5, so "edit copy" still finds "Edit › Copy"
+// by its words. Pure: no DOM, so the check script runs it in node.
 
 export interface FuzzyMatch {
   /** higher is a better match */
@@ -14,8 +22,19 @@ export interface FuzzyMatch {
 /** Characters after which a word starts. */
 const SEPARATORS = " \t›-_/.,:;()[]&+'\"";
 
-/** How many places the first query character is tried from, so a long text is not scanned in full each time. */
+/** The separator between the parts of a menu label. */
+const PART_SEPARATOR = "›";
+
+/** How many word starts the first query character of a scattered match is tried from. */
 const MAX_STARTS = 8;
+
+/** The band each tier scores in. A bonus inside a band stays below 1000. */
+const BAND = { exact: 7000, lastPart: 6000, wordRun: 5000, words: 4000, initials: 3500, inside: 3000, scattered: 2000 } as const;
+
+/** Whether a score is a scattered match's: letters in order but not a run or a word's start. */
+export function isScattered(score: number): boolean {
+  return score >= BAND.scattered && score < BAND.inside;
+}
 
 function isWordStart(text: string, i: number): boolean {
   if (i === 0) return true;
@@ -26,8 +45,137 @@ function isWordStart(text: string, i: number): boolean {
   return prev === prev.toLowerCase() && prev !== prev.toUpperCase() && cur !== cur.toLowerCase();
 }
 
-/** Scores the match that starts at `start` (greedy: each character takes the next occurrence). */
-function alignFrom(q: string, lower: string, text: string, start: number): FuzzyMatch | null {
+/** Where the last part of a "Menu › Item" label starts (0 when the text has no separator). */
+function lastPartStart(text: string): number {
+  const at = text.lastIndexOf(PART_SEPARATOR);
+  if (at === -1) return 0;
+  let i = at + 1;
+  while (i < text.length && text[i] === " ") i++;
+  return i;
+}
+
+/** Case, spacing and a trailing ellipsis folded away, for the equality tiers. */
+function fold(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim().replace(/(…|\.\.\.)$/, "").trim();
+}
+
+/** Tier 7: the whole text is the query. */
+function exactTier(query: string, text: string): FuzzyMatch | null {
+  if (fold(text) !== fold(query)) return null;
+  return { score: BAND.exact, ranges: [[0, text.length]] };
+}
+
+/** Tier 6: the last part of a menu label is the query. */
+function lastPartTier(query: string, text: string): FuzzyMatch | null {
+  const start = lastPartStart(text);
+  if (fold(text.slice(start)) !== fold(query)) return null;
+  return { score: BAND.lastPart + Math.max(0, 200 - text.length), ranges: [[start, text.length]] };
+}
+
+/** Tier 5: the query, unbroken, starts a word. Better when it starts the text or the last part, ends a word, and the text is shorter. */
+function wordRunTier(q: string, lower: string, text: string): FuzzyMatch | null {
+  let best: FuzzyMatch | null = null;
+  const lastStart = lastPartStart(text);
+  for (let i = lower.indexOf(q); i !== -1; i = lower.indexOf(q, i + 1)) {
+    if (!isWordStart(text, i)) continue;
+    const end = i + q.length;
+    let score = BAND.wordRun + Math.max(0, 200 - text.length);
+    if (i === 0) score += 300;
+    else if (i === lastStart) score += 200;
+    if (end === text.length || SEPARATORS.includes(text[end])) score += 100;
+    if (best === null || score > best.score) best = { score, ranges: [[i, end]] };
+  }
+  return best;
+}
+
+/** Tier 4: each word of the query starts a word of the text, in the same order. Needs two or more words. */
+function wordsTier(words: readonly string[], lower: string, text: string): FuzzyMatch | null {
+  if (words.length < 2) return null;
+  const ranges: [number, number][] = [];
+  let pos = 0;
+  for (const w of words) {
+    let at = -1;
+    for (let i = lower.indexOf(w, pos); i !== -1; i = lower.indexOf(w, i + 1)) {
+      if (isWordStart(text, i)) {
+        at = i;
+        break;
+      }
+    }
+    if (at === -1) return null;
+    ranges.push([at, at + w.length]);
+    pos = at + w.length;
+  }
+  const first = ranges[0][0];
+  let score = BAND.words + Math.max(0, 200 - text.length);
+  if (first === 0) score += 300;
+  else if (first === lastPartStart(text)) score += 200;
+  return { score, ranges };
+}
+
+/**
+ * The query as initials: each of its characters starts a word, in order ("dl" → "Design Layers").
+ * Words may be passed over ("sl" → "Sheet and Design Layers" is not this: only the words between
+ * the first and the last matched may be skipped, and fewer skipped is better).
+ */
+function initialsTier(q: string, lower: string, text: string): FuzzyMatch | null {
+  if (q.length < 2) return null;
+  const starts: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (!SEPARATORS.includes(text[i]) && isWordStart(text, i)) starts.push(i);
+  }
+  let best: FuzzyMatch | null = null;
+  for (let w = 0; w < starts.length; w++) {
+    if (lower[starts[w]] !== q[0]) continue;
+    const at: number[] = [starts[w]];
+    let next = w + 1;
+    for (let k = 1; k < q.length; k++) {
+      while (next < starts.length && lower[starts[next]] !== q[k]) next++;
+      if (next === starts.length) break;
+      at.push(starts[next]);
+      next++;
+    }
+    if (at.length < q.length) continue;
+    const skipped = next - w - q.length;
+    const score = BAND.initials + Math.max(0, 200 - text.length) - 40 * skipped + (w === 0 ? 100 : 0);
+    if (best === null || score > best.score) best = { score, ranges: rangesOf(at) };
+  }
+  return best;
+}
+
+/** Tier 3: the query, unbroken, occurs inside a word (not at its start, which tier 5 takes). Three characters or more: two letters are inside too many words to mean anything. */
+function insideTier(q: string, lower: string, text: string): FuzzyMatch | null {
+  if (q.length < 3) return null;
+  let best: FuzzyMatch | null = null;
+  for (let i = lower.indexOf(q); i !== -1; i = lower.indexOf(q, i + 1)) {
+    const end = i + q.length;
+    let score = BAND.inside + Math.max(0, 200 - text.length);
+    if (end === text.length || SEPARATORS.includes(text[end])) score += 100;
+    if (best === null || score > best.score) best = { score, ranges: [[i, end]] };
+  }
+  return best;
+}
+
+/**
+ * Tier 2: the query's characters in order, scattered. Accepted only when the first character
+ * is at a word start, the matched span is at most 4 times the query's length, and (for three
+ * or more characters) at least half of them sit at word starts or directly follow the
+ * previous matched character. "Window › Unroll All Palettes" is refused for "wall": its span
+ * is 19 characters for a 4-character query.
+ */
+function scatteredTier(q: string, lower: string, text: string): FuzzyMatch | null {
+  let best: FuzzyMatch | null = null;
+  let tried = 0;
+  for (let start = 0; start < lower.length && tried < MAX_STARTS; start++) {
+    if (lower[start] !== q[0] || !isWordStart(text, start)) continue;
+    tried++;
+    const m = alignScattered(q, lower, text, start);
+    if (m && (best === null || m.score > best.score)) best = m;
+  }
+  return best;
+}
+
+/** Scores the scattered match that starts at `start` (each character takes the next occurrence). */
+function alignScattered(q: string, lower: string, text: string, start: number): FuzzyMatch | null {
   const at: number[] = [start];
   let from = start + 1;
   for (let k = 1; k < q.length; k++) {
@@ -36,24 +184,19 @@ function alignFrom(q: string, lower: string, text: string, start: number): Fuzzy
     at.push(i);
     from = i + 1;
   }
-  let score = 0;
+  const span = at[at.length - 1] - at[0] + 1;
+  if (span > 4 * q.length) return null;
+  let hits = 0;
   for (let k = 0; k < at.length; k++) {
-    const i = at[k];
-    let s = 1;
-    if (isWordStart(text, i)) s += 6;
-    if (k > 0) {
-      const gap = i - at[k - 1] - 1;
-      if (gap === 0) s += 4;
-      else s -= Math.min(3, gap * 0.5);
-    }
-    score += s;
+    if (isWordStart(text, at[k]) || (k > 0 && at[k] === at[k - 1] + 1)) hits++;
   }
-  if (at[0] === 0) score += 10;
-  // a match that ends a word ("Wall" in "A-Wall") is closer than one that runs on ("Walls")
-  const end = at[at.length - 1] + 1;
-  if (end === text.length || SEPARATORS.includes(text[end])) score += 3;
-  // of two equal matches, the shorter text is the closer one
-  score -= text.length * 0.02;
+  if (q.length >= 3 && hits * 2 < q.length) return null;
+  const score =
+    BAND.scattered +
+    400 * (hits / q.length) +
+    200 * (q.length / span) +
+    (at[0] === 0 ? 100 : 0) +
+    Math.max(0, 100 - text.length);
   return { score, ranges: rangesOf(at) };
 }
 
@@ -68,15 +211,24 @@ function rangesOf(at: readonly number[]): [number, number][] {
   return out;
 }
 
-/** The best match of `query` in `text`, or null when the query's characters do not occur in order. An empty query matches everything with score 0. */
+/** The best match of `query` in `text`, or null when no tier matches. An empty query matches everything with score 0. */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  const q = query.toLowerCase().replace(/\s+/g, "");
+  const lowerQuery = query.toLowerCase();
+  const q = lowerQuery.replace(/\s+/g, "");
   if (q.length === 0) return { score: 0, ranges: [] };
+  const words = lowerQuery.split(/\s+/).filter((w) => w.length > 0);
   const lower = text.toLowerCase();
   let best: FuzzyMatch | null = null;
-  let start = lower.indexOf(q[0]);
-  for (let n = 0; start !== -1 && n < MAX_STARTS; n++, start = lower.indexOf(q[0], start + 1)) {
-    const m = alignFrom(q, lower, text, start);
+  const tiers = [
+    exactTier(lowerQuery, text),
+    lastPartTier(lowerQuery, text),
+    wordRunTier(q, lower, text),
+    wordsTier(words, lower, text),
+    initialsTier(q, lower, text),
+    insideTier(q, lower, text),
+    scatteredTier(q, lower, text),
+  ];
+  for (const m of tiers) {
     if (m && (best === null || m.score > best.score)) best = m;
   }
   return best;

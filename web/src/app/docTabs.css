@@ -47,9 +47,10 @@
   padding: 0 4px 0 10px;
   border-radius: 7px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: default;
   user-select: none;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .doc-tab:hover {
@@ -124,7 +125,7 @@
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: transparent;
   color: var(--text-3);
 }
@@ -165,4 +166,28 @@
   .doc-tab:not(.front):not(:hover) .doc-tab-close {
     visibility: visible;
   }
+}
+
+/* ---- Rodeo's own layout (no data-look): the open drawing's tab is the top of its card ---- */
+
+/* the tabs stand on the drawing's edge, so the front one's foot meets the card below */
+:root:not([data-look]) .doc-tabs {
+  align-items: flex-end;
+}
+
+:root:not([data-look]) .doc-tab {
+  border-radius: var(--r-md);
+}
+
+/* the current drawing's tab: the card's own surface, its top corners round; the others stay quiet */
+:root:not([data-look]) .doc-tab.front {
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  box-shadow: none;
+}
+
+:root:not([data-look]) .doc-tab-close {
+  width: 20px;
+  height: 20px;
 }

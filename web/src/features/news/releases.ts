@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-29T12:00:00Z",
+    "new-look",
+    "A new look, and tools that are easier to find",
+    `Rodeo's own interface is redrawn, in dark and light.
+- The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.
+- Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.
+- Search Everything lists the closest match first: type "wall" and the Wall tool leads, under Best Match.
+- An empty drawing shows the tools most drawings start with, each with its key.
+- Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.
+- A Work Like layout keeps the look of its app.`,
+    "workspace",
+  ),
+  release(
     "2026-11-28T12:00:00Z",
     "dwg-clipped-blocks",
     "Clipped blocks in DWG and DXF",

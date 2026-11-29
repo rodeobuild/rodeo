@@ -34,14 +34,9 @@
   color: var(--text-3);
 }
 
+/* a field takes the base's look (styles.css); only its size is set here */
 .loads-input {
   min-width: 0;
-  padding: 4px 8px;
-  color: var(--text);
-  font: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
 .loads-small {
@@ -76,8 +71,8 @@
 
 .loads-detail-head {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .loads-detail p,
@@ -98,7 +93,7 @@
 
 .loads-svg text {
   fill: var(--text-2);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .loads-svg .loads-batten {
@@ -155,7 +150,7 @@
   height: 14px;
   overflow: hidden;
   background: var(--fill);
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .loads-bar > i {
@@ -163,6 +158,7 @@
   height: 100%;
 }
 
+/* each phase has its own colour, which tells the bars apart: phase 1 is the accent, the other two are data */
 .loads-phase-0 {
   background: var(--accent);
 }

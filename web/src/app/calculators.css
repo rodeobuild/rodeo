@@ -25,7 +25,7 @@
   display: block;
   width: 100%;
   height: 72px;
-  margin: 2px 0 8px;
+  margin: 4px 0 8px;
   color: var(--text-2);
 }
 
@@ -36,8 +36,8 @@
 /* Conduit Sizing Calculator: its conductors' list, across the dialog under their buttons */
 .conduit-buttons {
   display: flex;
-  gap: 6px;
-  margin: 2px 0 8px;
+  gap: 8px;
+  margin: 4px 0 8px;
 }
 
 .menu-dialog-field.conduit-list-field {

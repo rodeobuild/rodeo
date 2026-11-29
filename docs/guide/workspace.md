@@ -6,14 +6,24 @@ This page covers Rodeo's window and how to arrange it: the bars and palettes, mo
 
 ### The window
 
-The workspace is laid out after Spline's editor and is dark by default. **View › Appearance** sets the theme (Dark, Light or System), and its **Dark Canvas** row inverts the drawing's ink and paper.
+The window is dark by default. **View › Appearance** sets the theme (Dark, Light or System), and its **Dark Canvas** row inverts the drawing's ink and paper. The drawing and the side panels are rounded cards on the window's backdrop, with the top bar above them. What is selected, switched on or has the keyboard's focus shows in blue; the one main button on a screen (Save, a dialog's OK) is orange.
 
-Full-height side panels flank the drawing, which sits in an inset card, beside one sidebar on the right packed as Vectorworks packs its palettes:
+The interface follows the system's settings for reduced motion, more contrast and forced colours (Windows' contrast themes).
+
+Side panels flank the drawing, with one sidebar on the right packed as Vectorworks packs its palettes:
 
 - Object Info (Shape, Data and Render tabs), with Attributes as a tab of it.
 - Below it, Navigation (Layers, Classes, Stories, Sheets, Viewports and Saved Views tabs), with Resources and Agents as its tabs.
 
 The left side is down to its rail of palette icons, so the drawing has the rest of the window. **Window › Workspaces › Two Sidebars** puts Navigation back on the left and Attributes under Object Info.
+
+### An empty drawing
+
+A drawing with nothing in it shows a row of the tools most drawings start with (Line, Rectangle, Circle, Wall, Dimension, Text), each with its key, and Search Everything. Click one to pick it up. The row goes away as soon as you pick a tool, draw or click in the drawing, and shows again only for another empty drawing. It is part of Rodeo's own layout, not of a Work Like layout.
+
+### Using the keyboard
+
+Every part of the window can be reached without a mouse. <kbd>Tab</kbd> moves between the top bar, the drawing's tabs, the palettes and their tabs; each of those is one stop, and the arrow keys move inside it (<kbd>Home</kbd> and <kbd>End</kbd> jump to its ends). In a menu, <kbd>↑</kbd> and <kbd>↓</kbd> move between rows, <kbd>→</kbd> opens a submenu, <kbd>←</kbd> or <kbd>Esc</kbd> closes it, and a letter jumps to the next row starting with it. A greyed-out row can still be reached, so its reason can be read. A dialog keeps <kbd>Tab</kbd> inside itself and gives the focus back to where it was when it closes.
 
 ### The top bar
 
@@ -602,6 +612,8 @@ Rodeo has File, Edit, View, Modify, Model, AEC, Tools, Text, Window and Help men
 ### Quick Search
 
 <kbd>F</kbd> opens Quick Search (Tools menu), as Vectorworks keys it: Search Everything, which finds the menus' commands, the tools and the Quick Preferences (set in place there) with the drawing's layers, classes, views, symbols and objects.
+
+What you type is matched as a whole name first ("wall" gives the Wall tool), then as the start of a word, then as the first letters of words ("dl" gives Double Line and Design Layers). The five closest results are listed first under Best Match, tools before commands of the same name, with the rest under their kinds.
 
 Fillet's key is <kbd>⇧F</kbd> and Connect/Combine's <kbd>⇧J</kbd>, leaving <kbd>F</kbd> and <kbd>J</kbd> to Vectorworks' uses.
 

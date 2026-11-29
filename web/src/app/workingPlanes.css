@@ -1,8 +1,8 @@
 /* The Working Planes palette: the active plane's origin and facing under the buttons. Colours
-   come from the tokens in src/styles.css. */
+   come from the tokens in src/tokens.css. */
 
 .working-plane-info {
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--divider);
   overflow-wrap: anywhere;
 }

@@ -19984,5 +19984,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "カードに理由が 1 行で表示されます。「ファイルを送信」で私たちに送れます。知らせてほしい場合はメールアドレスも添えてください。",
   "When a fix lands, everyone whose file failed the same way gets an email.": "修正が入ると、同じ理由で開けなかったファイルを送った全員にメールが届きます。",
   "Clipped blocks in DWG and DXF": "DWG と DXF のクリップされたブロック",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "AutoCAD でクリップ (XCLIP) されたブロックや外部参照は、クリップされたまま読み込まれます。境界の内側だけが表示され、以前のように線がシートの枠の外へはみ出しません。"
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "AutoCAD でクリップ (XCLIP) されたブロックや外部参照は、クリップされたまま読み込まれます。境界の内側だけが表示され、以前のように線がシートの枠の外へはみ出しません。",
+  "Best Match": "最適な一致",
+  "Snap to grid": "グリッドにスナップ",
+  "A new look, and tools that are easier to find": "新しい外観と、見つけやすくなったツール",
+  "Rodeo's own interface is redrawn, in dark and light.": "Rodeo 自体の画面を描き直し、ダークとライトの両方に対応しました。",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "図面とパネルは、暗い背景の上のカードとして表示されます。選択中または有効になっている項目は青く、画面の主要ボタンはオレンジ色です。",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "文字はより鮮明になり、11 px より小さくなることはありません。ウィンドウは、システムの「動きを減らす」とコントラストの設定に従います。",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "すべてを検索は、最も近い候補を先頭に表示します。「wall」と入力すると、「最適な一致」の下で壁ツールが先頭に来ます。",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "空の図面には、ほとんどの図面で最初に使うツールが、それぞれのキーとともに表示されます。",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "メニュー、タブ、ツールバー、ダイアログはキーボードで操作できます。矢印キーで各要素の中を移動し、Tab キーはダイアログの中にとどまります。",
+  "A Work Like layout keeps the look of its app.": "「他のアプリ風に操作」のレイアウトは、そのアプリの見た目を保ちます。"
 }

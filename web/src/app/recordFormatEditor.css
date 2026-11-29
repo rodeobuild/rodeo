@@ -1,6 +1,6 @@
 /* Tools > Records > New and Edit Record Format: the name, the field rows (name, type, default and
    their move and remove buttons) and Add Field, inside the shared dialog shell (menubar.css).
-   Colours come from the tokens in styles.css, so both themes follow. */
+   Colours come from the tokens in tokens.css, so both themes follow. */
 
 .menu-dialog.rf-dialog {
   width: min(560px, 100%);
@@ -11,18 +11,19 @@
   text-align: left;
 }
 
+/* the column heads and the rows share one grid */
 .rf-head,
 .rf-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) 104px minmax(0, 1fr) 22px 22px 22px;
+  grid-template-columns: minmax(0, 1.4fr) 104px minmax(0, 1fr) 24px 24px 24px;
   align-items: center;
-  gap: 4px;
+  gap: 4px 8px;
 }
 
 .rf-head {
-  margin: 6px 0 4px;
+  margin: 8px 0 4px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .rf-head span:last-child {
@@ -38,30 +39,18 @@
   margin-bottom: 8px;
 }
 
+/* name, type and default: the base's fields, sized to the row */
 .rf-field,
 .rf-value,
 .rf-kind {
   width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
-  color: var(--text);
+  height: var(--ctl-h-sm);
   font: inherit;
 }
 
 .rf-kind:disabled {
   color: var(--text-2);
-}
-
-.rf-field:focus,
-.rf-value:focus,
-.rf-kind:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
 }
 
 .rf-default {
@@ -74,21 +63,27 @@
   margin: 0 4px;
 }
 
+/* a row's move and remove buttons: small and quiet */
 .rf-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .rf-btn:hover:not(:disabled) {
   background: var(--fill-hover);
   color: var(--text);
+}
+
+.rf-btn:active:not(:disabled) {
+  background: var(--fill-press);
 }
 
 .rf-btn:disabled {
@@ -103,6 +98,6 @@
 @media (max-width: 520px) {
   .rf-head,
   .rf-row {
-    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 22px 22px 22px;
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 24px 24px 24px;
   }
 }

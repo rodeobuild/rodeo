@@ -5,51 +5,57 @@
 
 .rvt-head {
   display: flex;
-  gap: 14px;
+  gap: 16px;
   align-items: flex-start;
 }
 
+/* the drawn thumbnail keeps the paper colour in both themes */
 .rvt-thumb {
   flex: none;
   width: 128px;
   height: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--r-sm);
+  background: var(--paper);
 }
 
 .rvt-no-thumb {
-  background: var(--fill);
+  background: var(--surface-2);
   display: grid;
   place-items: center;
   height: 96px;
   padding: 8px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-align: center;
 }
 
 .rvt-facts {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .rvt-section {
-  margin: 14px 0 6px;
-  font-size: 12px;
-  font-weight: 600;
+  margin: 16px 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
+/* the parameters as label and value pairs: an inset box that scrolls inside itself */
 .rvt-params {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 3px 12px;
+  gap: 4px 16px;
   max-height: 220px;
   margin: 0;
+  padding: 8px 12px;
   overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .rvt-params dt {
@@ -60,8 +66,8 @@
   grid-column: 1 / -1;
   margin-top: 4px;
   color: var(--text);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .rvt-params dd {
@@ -70,33 +76,41 @@
   overflow-wrap: anywhere;
 }
 
+/* a family's types: a table in a frame of its own, scrolling inside it */
 .rvt-types {
   max-height: 220px;
   overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
 }
 
 .rvt-types table {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .rvt-types th,
 .rvt-types td {
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--border);
+  height: var(--row-h);
+  padding: 0 8px;
+  border-bottom: 1px solid var(--divider);
   text-align: left;
   white-space: nowrap;
 }
 
 .rvt-types th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
   color: var(--text-2);
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .rvt-links {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -117,5 +131,5 @@
 
 .menu-dialog.rvt-dialog .rvt-note {
   max-width: none;
-  margin-top: 14px;
+  margin-top: 16px;
 }

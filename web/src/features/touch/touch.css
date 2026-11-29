@@ -56,7 +56,7 @@
 
   html .menu-panel {
     min-width: 230px;
-    font-size: 14px;
+    font-size: var(--fs-lg);
   }
 
   html .menu-item {
@@ -133,9 +133,9 @@ html .topbar:not(.right-dock) .tb-right {
   padding: 5px;
   transform: translateY(-50%);
   border: 1px solid var(--chrome-border);
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: var(--chrome);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-1);
 }
 
 .touch-qb-btn {
@@ -146,12 +146,13 @@ html .topbar:not(.right-dock) .tb-right {
   height: 44px;
   padding: 0;
   border: none;
-  border-radius: 11px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-soft);
-  font: 600 14px/1 var(--font);
+  font: var(--fw-semi) var(--fs-lg) / 1 var(--font);
   cursor: default;
   -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .touch-qb-btn svg {
@@ -159,8 +160,14 @@ html .topbar:not(.right-dock) .tb-right {
   height: 22px;
 }
 
+@media (hover: hover) {
+  .touch-qb-btn:hover:not(:disabled) {
+    background: var(--fill-hover);
+  }
+}
+
 .touch-qb-btn:active:not(:disabled) {
-  background: var(--fill-strong);
+  background: var(--fill-press);
 }
 
 .touch-qb-btn:disabled {
@@ -222,7 +229,7 @@ html .touch-palettes {
     flex-direction: row;
     gap: 2px;
     padding: 4px;
-    border-radius: 14px;
+    border-radius: var(--r-lg);
     transform: none;
   }
 
@@ -259,12 +266,24 @@ html .touch-palettes {
 
 .touch-update-reload {
   flex: none;
-  height: 30px;
+  height: var(--ctl-h);
   padding: 0 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--accent);
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+.touch-update-reload:hover {
+  background: var(--accent-hover);
+}
+
+/* a finger needs 40 px */
+@media (pointer: coarse) {
+  .touch-update-reload {
+    height: 40px;
+  }
 }

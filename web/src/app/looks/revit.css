@@ -303,3 +303,6 @@
   --g-del: #d2403a;
   --g-paper: #ffffff;
 }
+
+/* a disabled row dimmed by opacity alone; the new base also dimmed its text */
+:root[data-look="revit"] .menu-item[aria-disabled="true"] { color: var(--text); }

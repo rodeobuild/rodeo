@@ -14,12 +14,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--chrome-border);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .rs-queue[hidden] {
@@ -40,17 +41,19 @@
 }
 
 .rs-queue-title {
-  font-weight: 600;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .rs-queue-count {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 18px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -61,7 +64,7 @@
 }
 
 .rs-queue-fold .rs-icon {
-  transition: transform 0.15s ease;
+  transition: transform var(--dur-2) ease;
 }
 
 .rs-queue.is-folded .rs-queue-fold .rs-icon {
@@ -93,7 +96,7 @@
   align-items: start;
   gap: 10px;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--fill);
 }
 
@@ -110,7 +113,7 @@
   align-items: center;
   justify-content: center;
   aspect-ratio: 16 / 9;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill-strong);
   color: var(--text-3);
 }
@@ -125,7 +128,7 @@
   height: auto;
   max-height: 104px;
   object-fit: contain;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill-strong);
 }
 
@@ -146,13 +149,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .rs-queue-meta {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -163,7 +166,7 @@
   position: relative;
   height: 3px;
   margin: 3px 0 1px;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
   overflow: hidden;
 }
@@ -198,10 +201,19 @@
 .rs-queue-line {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* the state's line: done in --ok, cancelled in --warn, failed in --danger */
+.rs-queue-card[data-status="done"] .rs-queue-line {
+  color: var(--ok);
+}
+
+.rs-queue-card[data-status="cancelled"] .rs-queue-line {
+  color: var(--warn);
 }
 
 .rs-queue-card[data-status="failed"] .rs-queue-line {

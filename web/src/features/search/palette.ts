@@ -10,6 +10,7 @@ import { h } from "../../app/dom.ts";
 import { appContext, type AppContext } from "../../app/ext.ts";
 import { IS_MAC } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
+import { isScattered } from "./fuzzy.ts";
 import { namesOf } from "./describe.ts";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
@@ -23,9 +24,19 @@ const OBJECT_LIMIT = 200;
 const ROW_LIMIT = 600;
 /** Rows a PageUp or PageDown moves over. */
 const PAGE = 8;
+/** The section of the best hits across every group, listed first when the box has a query. Not a group: it is never persisted. */
+const BEST_MATCH = "Best Match";
+/** How many hits the Best Match section holds. */
+const BEST_COUNT = 5;
+/** How many rows a group shows at most with a query. */
+const GROUP_CAP = 8;
+/** How many rows a group shows when every match is in that one group. */
+const SOLO_CAP = 50;
+/** A small lift for a tool, so at an equal score a tool with a command's name comes first. */
+const TOOL_BOOST = 5;
 
 interface Section {
-  readonly title: GroupName;
+  readonly title: string;
   readonly hits: readonly Scored[];
 }
 
@@ -209,7 +220,11 @@ function usage(item: Item): void {
   void showUsages(ctx, target);
 }
 
-/** The sections the box shows: recent picks and the browsable groups when the box is empty, else every group's matches. */
+/**
+ * The sections the box shows. Empty: the recent picks, then the browsable groups. With a query: "Best Match" (the top
+ * hits across every group, each shown once), then the groups by their best remaining hit, each capped at GROUP_CAP rows
+ * (SOLO_CAP when every match is in one group).
+ */
 function sectionsFor(s: Session, query: string): Section[] {
   const doc = store.session?.doc ?? null;
   if (query === "") {
@@ -234,21 +249,42 @@ function sectionsFor(s: Session, query: string): Section[] {
     }
     return out;
   }
+  // every hit, in GROUP_ORDER, so that ties between equal scores keep the groups' order
+  let all: Scored[] = [];
+  for (const item of s.statics) {
+    const hit = scoreItem(query, item);
+    if (hit) all.push(hit);
+  }
+  // scattered letters ("Receptacle" for "rect") are a last resort: left out once anything matches as a word or a run
+  if (all.some((hit) => hit.score > 0 && !isScattered(hit.score) && hit.ranges.length > 0)) all = all.filter((hit) => !isScattered(hit.score));
+  if (doc) all.push(...objectSearch(s.ctx, doc, query, OBJECT_LIMIT));
+  const groupIndex = (g: GroupName): number => GROUP_ORDER.indexOf(g);
+  const rank = (hit: Scored): number => hit.score + (hit.item.group === "Tools" ? TOOL_BOOST : 0);
+  const byRank = (a: Scored, b: Scored): number => rank(b) - rank(a) || groupIndex(a.item.group) - groupIndex(b.item.group);
+  all.sort(byRank);
+
+  const best = all.slice(0, BEST_COUNT);
+  const bestSet = new Set(best);
+  // all matches in one group: that group is listed up to SOLO_CAP rows
+  const solo = new Set(all.map((hit) => hit.item.group)).size === 1;
+
   const byGroup = new Map<GroupName, Scored[]>();
-  const add = (hit: Scored): void => {
+  for (const hit of all) {
+    if (bestSet.has(hit)) continue;
     const list = byGroup.get(hit.item.group);
     if (list) list.push(hit);
     else byGroup.set(hit.item.group, [hit]);
-  };
-  for (const item of s.statics) {
-    const hit = scoreItem(query, item);
-    if (hit) add(hit);
   }
-  if (doc) for (const hit of objectSearch(s.ctx, doc, query, OBJECT_LIMIT)) add(hit);
-  return GROUP_ORDER.filter((title) => title !== "Recent").map((title) => ({
+  // groups in the order of their best remaining hit (ties keep GROUP_ORDER, the sort being stable)
+  const groups = GROUP_ORDER.filter((title) => title !== "Recent" && byGroup.has(title)).map((title) => ({
     title,
-    hits: (byGroup.get(title) ?? []).sort((a, b) => b.score - a.score),
+    hits: byGroup.get(title) ?? [],
   }));
+  groups.sort((a, b) => rank(b.hits[0]) - rank(a.hits[0]));
+  return [
+    { title: BEST_MATCH, hits: best },
+    ...groups.map((g) => ({ title: g.title, hits: g.hits.slice(0, solo ? SOLO_CAP : GROUP_CAP) })),
+  ];
 }
 
 /** The label with the matched characters marked. */

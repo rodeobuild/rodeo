@@ -1,6 +1,6 @@
 /* Resources > Edit, New and Duplicate Gradient and Line Type: the name, a preview bar, then a row
    per gradient stop or per dash and gap, inside the shared dialog shell (menubar.css). Colours
-   come from the tokens in styles.css, so both themes follow. */
+   come from the tokens in tokens.css, so both themes follow. */
 
 .menu-dialog.re-dialog {
   width: min(460px, 100%);
@@ -11,13 +11,14 @@
   text-align: left;
 }
 
+/* the preview: an inset box holding the drawn bar */
 .re-bar {
   display: block;
   width: 100%;
   height: 40px;
-  margin: 2px 0 10px;
+  margin: 4px 0 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 /* a line type's preview draws in the text colour, on the dialog */
@@ -44,71 +45,67 @@
 .lt-row {
   display: grid;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .grad-row {
-  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr) minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr) minmax(0, 1fr) 24px;
 }
 
 .lt-row {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px;
 }
 
 .re-head {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
+/* a number field: the base's, with its figures aligned to the right */
 .re-input {
   width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
-  color: var(--text);
-  font: inherit;
+  height: var(--ctl-h-sm);
   font-variant-numeric: tabular-nums;
   text-align: right;
-}
-
-.re-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
 }
 
 .re-input.bad {
   border-color: var(--danger);
 }
 
+/* a colour chip: its colour is the data, only the frame is the interface's */
 .re-colour {
   width: 44px;
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 2px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--fill);
   cursor: default;
 }
 
+/* a row's move and remove buttons: small and quiet */
 .re-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .re-btn:hover:not(:disabled) {
   background: var(--fill-hover);
   color: var(--text);
+}
+
+.re-btn:active:not(:disabled) {
+  background: var(--fill-press);
 }
 
 .re-btn:disabled {

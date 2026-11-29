@@ -1,30 +1,24 @@
-/* The admin page (admin.html): the editor's tokens and its solid Spline-style panels, laid out
-   as a page that scrolls. The chart series colours are checked for colour-blind separation
-   against both themes' card surfaces (dark #262626, light #ffffff). */
+/* The admin page (admin.html): the editor's tokens (tokens.css, docs/DESIGN.md) laid out as a page
+   that scrolls. The page and its navigation sit on --base; the content is cards (--card, a hairline,
+   --r-lg), and a card on a card is --surface-2. The buttons and fields are the editor's recipes
+   (styles.css), since this page does not load that stylesheet. The chart series: the first is the
+   accent; the others are data colours kept apart from it on both themes' cards. */
 
 @import "../tokens.css";
 
 :root {
-  --series-1: #3987e5;
+  --card: var(--chrome);
+  --series-1: var(--accent);
   --series-2: #d95926;
-  --good: #4cc38a;
-  --bad: #ff6b63;
-  --card: var(--surface);
 }
 
 :root[data-theme="light"] {
-  --series-1: #2a78d6;
   --series-2: #eb6834;
-  --good: #1a7f4b;
-  --bad: #c4372f;
 }
 
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"] {
-    --series-1: #2a78d6;
     --series-2: #eb6834;
-    --good: #1a7f4b;
-    --bad: #c4372f;
   }
 }
 
@@ -45,10 +39,12 @@ body {
 
 body {
   min-height: 100vh;
-  font: 13px/1.45 var(--font);
+  font: var(--fw-regular) var(--fs-md) / 1.45 var(--font);
+  font-variant-numeric: tabular-nums;
   color: var(--text);
-  background: var(--chrome);
+  background: var(--base);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 button,
@@ -61,60 +57,204 @@ textarea {
 
 a {
   color: var(--accent);
+  cursor: pointer;
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
+}
+
+/* the page's focus: a 2 px ring inset by 2 px, wherever the keyboard goes */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+
+  .adm-btn,
+  .adm-chip {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* Reduce Motion (the system's setting): nothing slides, fades or springs */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- entrances (docs/DESIGN.md, Motion): what opens fades in, moving a few pixels ---- */
+
+/* menus, popovers, tooltips: on elements that are NOT placed with a transform of their own */
+@keyframes rd-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* dialogs and cards that rise from below: also only without a transform of their own */
+@keyframes rd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+/* anything placed with its own transform, and backdrops */
+@keyframes rd-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- form controls: the editor's base (styles.css), so a field here is the same field ---- */
+
+:where(input[type="checkbox"], input[type="radio"], input[type="range"], progress, meter) {
+  accent-color: var(--accent);
+}
+
+:where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], textarea, select) {
+  min-height: var(--ctl-h-sm);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background-color: var(--fill);
+  color: var(--text);
+  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
+}
+
+:where(textarea) {
+  padding: 6px 8px;
+  line-height: 1.45;
+}
+
+:where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], textarea, select):hover:not(:disabled) {
+  background-color: var(--fill-hover);
+}
+
+/* a field in use: the accent's hairline and a soft ring, in place of the page's outline */
+:where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], textarea, select):focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  background-color: var(--fill);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+:where(input, textarea, select):disabled {
+  opacity: 0.45;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--text-3);
+}
+
+/* a drop-down: the editor's chevron in place of the system's arrow (22 px kept clear at its end) */
+:where(select) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 22px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238a8d94' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 5px center;
+  background-size: 14px 14px;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+:where(select[multiple], select[size]:not([size="1"])) {
+  padding-right: 8px;
+  background-image: none;
+}
+
+:where(select) option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* ---- controls ------------------------------------------------------------------- */
 
+/* a button: the editor's .btn (quiet), with .primary (brand), .accent, .ghost and .danger */
 .adm-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 5px 12px;
+  height: var(--ctl-h);
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   background: var(--btn);
   color: var(--text);
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   text-decoration: none;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, transform var(--dur-1) ease;
 }
 
 .adm-btn:hover:not(:disabled) {
-  background: var(--btn-strong);
+  background: var(--fill-strong);
+}
+
+.adm-btn:active:not(:disabled) {
+  background: var(--fill-press);
+  transform: scale(0.98);
 }
 
 .adm-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
+  opacity: 0.4;
 }
 
 .adm-btn.primary {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--brand);
+  color: var(--brand-text);
+  font-weight: var(--fw-semi);
 }
 
 .adm-btn.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: var(--brand-hover);
+}
+
+.adm-btn.primary:active:not(:disabled) {
+  background: var(--brand-press);
+}
+
+.adm-btn.accent {
   background: var(--accent);
+  color: var(--accent-text);
+  font-weight: var(--fw-semi);
+}
+
+.adm-btn.accent:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
 .adm-btn.danger {
   color: var(--danger);
 }
 
+.adm-btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
 .adm-btn.ghost {
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-soft);
 }
 
 .adm-btn.ghost:hover:not(:disabled) {
@@ -123,23 +263,13 @@ h3 {
 }
 
 .adm-btn.small {
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 12px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
+  font-size: var(--fs-xs);
 }
 
 .adm-input {
-  min-height: 30px;
-  padding: 5px 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.adm-input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  min-height: var(--ctl-h);
 }
 
 select.adm-input {
@@ -157,14 +287,16 @@ select.adm-input {
   gap: 6px;
 }
 
+/* a filter chip: quiet, and on = the accent's tint (what is switched on) */
 .adm-chip {
-  min-height: 28px;
-  padding: 4px 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-soft);
-  cursor: pointer;
+  min-height: var(--ctl-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--text-2);
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .adm-chip:hover {
@@ -173,9 +305,8 @@ select.adm-input {
 }
 
 .adm-chip.on {
-  border-color: transparent;
-  background: var(--select);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .adm-check {
@@ -220,7 +351,7 @@ select.adm-input {
   min-height: 52px;
   padding: 8px max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--chrome-border);
-  background: var(--chrome);
+  background: var(--base);
 }
 
 .adm-brand {
@@ -228,7 +359,7 @@ select.adm-input {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   text-decoration: none;
 }
 
@@ -239,10 +370,10 @@ select.adm-input {
 
 .adm-brand-sub {
   color: var(--text-3);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
-/* the side bar of tabs, in groups; a strip along the top on narrow screens */
+/* the side bar of tabs, in groups, on the page's own surface; a strip along the top on narrow screens */
 .adm-shell {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
@@ -259,6 +390,7 @@ select.adm-input {
   overflow-y: auto;
   padding: 20px 10px 24px max(12px, env(safe-area-inset-left));
   border-right: 1px solid var(--chrome-border);
+  background: var(--base);
 }
 
 .adm-nav-group {
@@ -270,23 +402,23 @@ select.adm-input {
 .adm-nav-label {
   padding: 0 10px 6px;
   color: var(--text-3);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
+/* a tab: the current one on the strip's fill in full text; the others quiet */
 .adm-nav-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   color: var(--text-2);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   text-decoration: none;
   white-space: nowrap;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .adm-nav-item:hover {
@@ -302,11 +434,11 @@ select.adm-input {
 .adm-nav-count {
   min-width: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--r-full);
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   line-height: 18px;
   text-align: center;
 }
@@ -314,7 +446,7 @@ select.adm-input {
 .adm-section-note {
   margin: -8px 0 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-header-end {
@@ -327,7 +459,7 @@ select.adm-input {
 .adm-updated,
 .adm-me {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -377,9 +509,9 @@ select.adm-input {
 
 .adm-card {
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
+  border-radius: var(--r-lg);
   background: var(--card);
 }
 
@@ -388,16 +520,17 @@ select.adm-input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .adm-card-title {
-  font-size: 13px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .adm-card-note {
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-section {
@@ -408,14 +541,15 @@ select.adm-input {
 }
 
 .adm-section-title {
-  font-size: 15px;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
 }
 
 .adm-now {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   color: var(--text-2);
 }
 
@@ -431,8 +565,8 @@ select.adm-input {
 }
 
 .adm-live.on {
-  background: var(--good);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent);
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent);
 }
 
 .adm-tiles {
@@ -441,49 +575,50 @@ select.adm-input {
   gap: 12px;
 }
 
+/* a stat tile: its label small above, its number large and tabular, its change under */
 .adm-tile {
   display: grid;
   align-content: start;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
+  border-radius: var(--r-lg);
   background: var(--card);
 }
 
 .adm-tile-label {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .adm-tile-value {
-  font-size: 24px;
-  font-weight: 600;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semi);
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
 }
 
 .adm-tile.hero .adm-tile-value {
-  font-size: 32px;
+  font-size: var(--fs-3xl);
 }
 
 .adm-tile-note {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .adm-delta {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .adm-delta.good {
-  color: var(--good);
+  color: var(--ok);
 }
 
 .adm-delta.bad {
-  color: var(--bad);
+  color: var(--danger);
 }
 
 .adm-delta.flat {
@@ -501,17 +636,19 @@ select.adm-input {
   flex: 1 1 260px;
   align-items: center;
   gap: 6px;
-  padding: 12px 16px;
+  padding: 16px;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
+  border-radius: var(--r-lg);
   background: var(--card);
   color: var(--text-2);
   text-decoration: none;
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .adm-inbox-item strong {
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
 }
 
 .adm-inbox-item.busy strong {
@@ -556,7 +693,7 @@ select.adm-input {
 
 .adm-axis {
   fill: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -580,7 +717,7 @@ select.adm-input {
   gap: 14px;
   margin-bottom: 8px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-legend-item {
@@ -593,25 +730,27 @@ select.adm-input {
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
+/* a chart's hover tip: a popover, the editor's recipe */
 .adm-tip {
   position: absolute;
   z-index: 2;
   min-width: 150px;
-  padding: 8px 10px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: var(--chrome);
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
   pointer-events: none;
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .adm-tip-title {
   margin-bottom: 4px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .adm-tip-row {
@@ -642,7 +781,7 @@ select.adm-input {
 
 .adm-bars {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 4px 0 0;
   padding: 0;
   list-style: none;
@@ -652,7 +791,7 @@ select.adm-input {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .adm-bar-label {
@@ -670,7 +809,7 @@ select.adm-input {
   display: block;
   min-width: 2px;
   height: 100%;
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
   background: var(--series-1);
 }
 
@@ -693,19 +832,24 @@ select.adm-input {
   font-variant-numeric: tabular-nums;
 }
 
+/* the header quiet and semi-bold, the rows 34 px with hairlines between them */
 .adm-table th {
-  padding: 8px 10px;
+  height: 32px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--divider);
-  color: var(--text-3);
-  font-size: 12px;
-  font-weight: 500;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   text-align: left;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
 .adm-table td {
-  padding: 8px 10px;
+  height: 34px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--divider);
+  vertical-align: middle;
   white-space: nowrap;
 }
 
@@ -715,14 +859,15 @@ select.adm-input {
 
 .adm-table.compact td,
 .adm-table.compact th {
-  padding: 4px 8px;
+  height: 32px;
+  padding: 0 8px;
 }
 
 /* a table's totals, in its foot */
 .adm-table tfoot td {
   border-bottom: none;
   color: var(--text-2);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .adm-chart-body .adm-table-wrap {
@@ -736,7 +881,7 @@ select.adm-input {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .adm-search {
@@ -744,9 +889,9 @@ select.adm-input {
 }
 
 .adm-count {
-  margin: 10px 0 8px;
+  margin: 12px 0 8px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-table-card {
@@ -754,14 +899,14 @@ select.adm-input {
   overflow: hidden;
 }
 
+/* a row you can open: hover on the fill, the selected one on --select (no pointer: it is not a link) */
 .adm-people-table tbody tr {
-  cursor: pointer;
+  cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
-.adm-people-table tbody tr:hover,
-.adm-people-table tbody tr:focus-visible {
-  outline: none;
-  background: var(--fill);
+.adm-people-table tbody tr:hover {
+  background: var(--fill-hover);
 }
 
 .adm-people-table tbody tr.on {
@@ -789,14 +934,14 @@ select.adm-input {
   align-items: center;
   gap: 6px;
   overflow: hidden;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   text-overflow: ellipsis;
 }
 
 .adm-person-email {
   overflow: hidden;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
 }
 
@@ -810,30 +955,31 @@ select.adm-input {
   border-radius: 50%;
   background: var(--fill-strong);
   color: var(--text-2);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   object-fit: cover;
 }
 
 .adm-avatar.big {
   width: 44px;
   height: 44px;
-  font-size: 18px;
+  font-size: var(--fs-xl);
 }
 
 .adm-badge {
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--fill-strong);
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   line-height: 18px;
   white-space: nowrap;
 }
 
+/* a plan or a state that is on: the accent's tint */
 .adm-badge.plus {
-  background: var(--select);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .adm-badge.danger {
@@ -844,12 +990,13 @@ select.adm-input {
   margin-top: 12px;
 }
 
-/* the account panel: at the side, over the list */
+/* the account panel: a sheet at the side, over the page, with a dimmed scrim behind it */
 .adm-scrim {
   position: fixed;
   inset: 0;
   z-index: 9;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--scrim);
+  animation: rd-fade var(--dur-2) ease-out;
 }
 
 .adm-panel {
@@ -860,9 +1007,10 @@ select.adm-input {
   z-index: 10;
   width: min(460px, 100vw);
   overflow-y: auto;
-  border-left: 1px solid var(--chrome-border);
+  border-left: 1px solid var(--border);
   background: var(--chrome);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-3);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .adm-panel > .adm-empty,
@@ -890,7 +1038,8 @@ select.adm-input {
 
 .adm-panel-name {
   overflow: hidden;
-  font-size: 16px;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
 }
 
@@ -921,8 +1070,8 @@ select.adm-input {
 .adm-facts {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px 16px;
-  padding: 8px 0 14px;
+  gap: 12px 16px;
+  padding: 8px 0 16px;
 }
 
 .adm-fact {
@@ -932,7 +1081,7 @@ select.adm-input {
 
 .adm-fact-label {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-fact-value {
@@ -941,19 +1090,20 @@ select.adm-input {
 
 .adm-panel-section {
   display: grid;
-  gap: 10px;
-  padding: 14px 0;
+  gap: 12px;
+  padding: 16px 0;
   border-top: 1px solid var(--chrome-border);
 }
 
 .adm-panel-title {
-  font-size: 13px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .adm-balance {
   margin: 0;
-  font-size: 28px;
-  font-weight: 600;
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-semi);
   font-variant-numeric: tabular-nums;
 }
 
@@ -968,7 +1118,7 @@ select.adm-input {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
   gap: 10px;
-  padding: 6px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -987,7 +1137,7 @@ select.adm-input {
 }
 
 .adm-ledger-amount.in {
-  color: var(--good);
+  color: var(--ok);
 }
 
 .adm-delete {
@@ -1006,14 +1156,14 @@ select.adm-input {
 
 .adm-settings-card {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .adm-link-out {
   overflow-wrap: anywhere;
   color: var(--text-soft);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* ---- narrow screens --------------------------------------------------------------- */
@@ -1036,7 +1186,6 @@ select.adm-input {
     padding: 8px 16px;
     border-right: 0;
     border-bottom: 1px solid var(--chrome-border);
-    background: var(--chrome);
     scrollbar-width: none;
   }
 
@@ -1089,10 +1238,6 @@ select.adm-input {
 
   .adm-tile.hero {
     grid-column: 1 / -1;
-  }
-
-  .adm-tile-value {
-    font-size: 20px;
   }
 
   .adm-settings,

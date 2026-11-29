@@ -7,17 +7,19 @@
   margin-top: 8px;
 }
 
+/* the fields: an inset list that scrolls inside itself */
 .split-fields {
   display: flex;
   flex-direction: column;
   max-height: min(240px, 40vh);
   overflow-y: auto;
   margin: 4px 0 8px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--fill);
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .split-fields .menu-dialog-check {
-  margin: 3px 0;
+  margin: 4px 0;
 }

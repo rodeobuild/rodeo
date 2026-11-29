@@ -20080,5 +20080,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Картка в одному рядку пояснює причину. «Надіслати файл» надсилає його нам, з вашою поштою, якщо хочете отримати відповідь.",
   "When a fix lands, everyone whose file failed the same way gets an email.": "Коли виходить виправлення, усі, чий файл не відкрився з тієї самої причини, отримують лист.",
   "Clipped blocks in DWG and DXF": "Обрізані блоки в DWG і DXF",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Блок або зовнішнє посилання, обрізані в AutoCAD (XCLIP), завантажуються обрізаними: видно лише частину всередині межі, а лінії більше не виходять за рамку аркуша."
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Блок або зовнішнє посилання, обрізані в AutoCAD (XCLIP), завантажуються обрізаними: видно лише частину всередині межі, а лінії більше не виходять за рамку аркуша.",
+  "Best Match": "Найкраща відповідність",
+  "Snap to grid": "Прив'язка до сітки",
+  "A new look, and tools that are easier to find": "Новий вигляд і інструменти, які легше знайти",
+  "Rodeo's own interface is redrawn, in dark and light.": "Власний інтерфейс Rodeo перемальовано, у темній і світлій темах.",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "Креслення і панелі — це картки на темнішому тлі. Вибране або увімкнене позначено синім, а головна кнопка на екрані — помаранчева.",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "Чіткіший шрифт, ніколи менший за 11 px. Вікно дотримується системних налаштувань зменшення руху та контрастності.",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "«Пошук усюди» спочатку показує найближчу відповідність: введіть «wall», і інструмент «Стіна» буде першим, у розділі «Найкраща відповідність».",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "Порожнє креслення показує інструменти, з яких зазвичай починають креслення, кожен із власним клавіатурним скороченням.",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Меню, вкладки, панелі інструментів і діалогові вікна працюють з клавіатури: клавіші зі стрілками рухаються всередині кожного, а Tab лишається всередині діалогового вікна.",
+  "A Work Like layout keeps the look of its app.": "Макет «Працювати як» зберігає вигляд свого застосунку."
 }

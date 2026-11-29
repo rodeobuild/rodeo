@@ -27,8 +27,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid var(--chrome-border);
-  background: #e6e7ea;
+  border-top: 1px solid var(--divider);
+  background: var(--viewport);
 }
 
 .fpane.plan .fpane-body {

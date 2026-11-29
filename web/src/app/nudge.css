@@ -11,26 +11,13 @@
   align-items: start;
   gap: 14px;
   width: min(400px, calc(100% - 40px));
-  padding: 14px 16px 14px 14px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 12px;
-  background: var(--chrome);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
-  animation: nudge-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes nudge-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nudge {
-    animation: none;
-  }
+  box-shadow: var(--shadow-2);
+  animation: rd-rise var(--dur-3) var(--ease-out) both;
 }
 
 .nudge-icon {
@@ -38,7 +25,7 @@
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--fill-strong);
   color: var(--text);
 }
@@ -53,7 +40,7 @@
   width: 104px;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   box-shadow: 0 0 0 1px var(--border);
 }
 
@@ -68,15 +55,15 @@
 }
 
 .nudge-title {
-  margin: 1px 24px 0 0;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
+  margin: 0 24px 0 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-tight);
 }
 
 .nudge-text {
   margin: 4px 0 12px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--text-2);
   text-wrap: pretty;
@@ -98,10 +85,11 @@
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-3);
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .nudge-close:hover {

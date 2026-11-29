@@ -29,17 +29,21 @@
   margin: 0;
   padding: 0;
   border: 2px solid var(--peer);
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--chrome);
   overflow: hidden;
   color: var(--text);
-  font: 600 10px/1 var(--font);
+  font: var(--fw-semi) var(--fs-xs) / 1 var(--font);
   cursor: default;
 }
 
 .collab-avatars > .collab-avatar + .collab-avatar,
 .collab-avatars > .collab-more {
   margin-left: -7px;
+}
+
+button.collab-avatar {
+  transition: filter var(--dur-1) ease;
 }
 
 button.collab-avatar:hover {
@@ -72,13 +76,14 @@ span.collab-avatar {
   object-fit: cover;
 }
 
+/* the initials on the peer's own colour (set on the element), so their text is the paper white */
 .collab-initials {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
   background: var(--peer);
-  color: #ffffff;
+  color: var(--paper);
 }
 
 .collab-dot {
@@ -86,12 +91,12 @@ span.collab-avatar {
   width: 8px;
   height: 8px;
   margin: 0 2px 0 4px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--text-3);
 }
 
 .collab-dot.live {
-  background: #30a46c;
+  background: var(--ok);
 }
 
 .collab-dot.connecting {
@@ -102,7 +107,7 @@ span.collab-avatar {
   background: var(--text-3);
 }
 
-/* the banner over the drawing while following: below the View bar, centred */
+/* the banner over the drawing while following: a pill below the View bar, centred */
 .collab-follow {
   position: absolute;
   top: 52px;
@@ -114,15 +119,16 @@ span.collab-avatar {
   gap: 8px;
   max-width: calc(100% - 40px);
   box-sizing: border-box;
-  padding: 5px 12px 5px 9px;
+  padding: 6px 12px 6px 10px;
   border: 1px solid var(--pill-border);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: var(--pill);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-1);
   color: var(--text);
-  font: 500 12px/1.2 var(--font);
+  font: var(--fw-medium) var(--fs-sm) / 1.2 var(--font);
   white-space: nowrap;
   cursor: default;
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .collab-follow[hidden] {
@@ -134,7 +140,7 @@ span.collab-avatar {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--peer, var(--accent));
 }
 
@@ -177,19 +183,19 @@ span.collab-avatar {
 }
 
 .collab-name {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   color: var(--text);
 }
 
 .collab-where {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
 .collab-empty {
   margin: 6px 2px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -201,17 +207,17 @@ span.collab-avatar {
   margin: 8px 0;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .sharing-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
+  min-height: 32px;
   padding: 3px 6px 3px 10px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
+  border-bottom: 1px solid var(--divider);
+  font-size: var(--fs-sm);
 }
 
 .sharing-row:last-child {

@@ -4,25 +4,26 @@
   max-width: calc(100vw - 32px);
 }
 
+/* a group of operations: a box with its name on the edge */
 .mbr-group {
   min-width: 0;
   margin: 0 0 8px;
-  padding: 6px 10px 4px;
+  padding: 8px 12px 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .mbr-group legend {
   padding: 0 4px;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* the six operations in two columns */
 .mbr-ops {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  column-gap: 12px;
+  column-gap: 16px;
 }
 
 .mbr-ops .menu-dialog-check,
@@ -39,26 +40,27 @@
 }
 
 .mbr-ramp-row {
-  margin: 4px 0 6px;
+  margin: 4px 0 8px;
 }
 
+/* the colour ramp is data; only its frame is the interface's */
 .mbr-ramp {
   display: block;
   height: 12px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .mbr-list {
   max-height: 180px;
   overflow-y: auto;
-  margin: 6px 0;
+  margin: 8px 0;
 }
 
 .mbr-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 4px 0;
 }
 
@@ -68,5 +70,5 @@
 }
 
 .mbr-actions {
-  margin: 4px 0 6px;
+  margin: 4px 0 8px;
 }

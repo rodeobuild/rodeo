@@ -12,5 +12,5 @@
 .site-side-drawing {
   display: block;
   margin: 4px auto 8px;
-  color: var(--text-muted, #888);
+  color: var(--text-3);
 }

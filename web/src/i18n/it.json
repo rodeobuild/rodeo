@@ -19953,5 +19953,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Una scheda spiega il motivo in una riga. «Invia file» ce lo manda, con la tua email se vuoi essere avvisato.",
   "When a fix lands, everyone whose file failed the same way gets an email.": "Quando arriva una correzione, tutti quelli il cui file non si apriva per lo stesso motivo ricevono un'email.",
   "Clipped blocks in DWG and DXF": "Blocchi ritagliati in DWG e DXF",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Un blocco o un riferimento esterno ritagliato in AutoCAD (XCLIP) arriva ritagliato: si vede solo la parte dentro il suo contorno, dove prima le sue linee uscivano oltre la cornice della tavola."
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Un blocco o un riferimento esterno ritagliato in AutoCAD (XCLIP) arriva ritagliato: si vede solo la parte dentro il suo contorno, dove prima le sue linee uscivano oltre la cornice della tavola.",
+  "Best Match": "Migliore corrispondenza",
+  "Snap to grid": "Snap alla griglia",
+  "A new look, and tools that are easier to find": "Un aspetto nuovo e strumenti più facili da trovare",
+  "Rodeo's own interface is redrawn, in dark and light.": "L'interfaccia di Rodeo è stata ridisegnata, in chiaro e in scuro.",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "Il disegno e i pannelli sono schede su uno sfondo più scuro. Ciò che è selezionato o attivato è blu, e il pulsante principale di una schermata è arancione.",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "Caratteri più nitidi, mai più piccoli di 11 px. La finestra segue le impostazioni di sistema per la riduzione del movimento e il contrasto.",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Cerca ovunque mostra per prima la corrispondenza più vicina: digita «wall» e lo strumento Muro compare in cima, sotto Migliore corrispondenza.",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "Un disegno vuoto mostra gli strumenti con cui iniziano di solito la maggior parte dei disegni, ciascuno con la sua scorciatoia da tastiera.",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menu, schede, barre degli strumenti e finestre di dialogo funzionano da tastiera: i tasti freccia si muovono all'interno di ciascuno, e Tab resta dentro una finestra di dialogo.",
+  "A Work Like layout keeps the look of its app.": "Un layout «Lavora come» mantiene l'aspetto della sua app."
 }

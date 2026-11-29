@@ -12,7 +12,7 @@
 .similar-groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 24px;
+  gap: 8px 24px;
   margin-top: 8px;
 }
 
@@ -24,12 +24,12 @@
 }
 
 .menu-dialog-check.similar-all {
-  margin: 6px 0 2px;
-  font-weight: 600;
+  margin: 8px 0 4px;
+  font-weight: var(--fw-semi);
 }
 
 .menu-dialog-check.similar-item {
-  margin: 3px 0 3px 22px;
+  margin: 4px 0 4px 24px;
 }
 
 @media (max-width: 560px) {

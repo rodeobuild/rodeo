@@ -13,9 +13,9 @@
   padding: 0 3px;
   border-radius: 7px;
   background: var(--accent);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 700;
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   line-height: 14px;
   text-align: center;
   pointer-events: none;
@@ -36,13 +36,13 @@
   flex-direction: column;
   width: min(340px, calc(100vw - 16px));
   max-height: min(420px, calc(100vh - 120px));
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
-  font-size: 12px;
-  outline: none;
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .notify-head {
@@ -50,13 +50,13 @@
   align-items: center;
   gap: 6px;
   padding: 8px 8px 8px 12px;
-  border-bottom: 1px solid var(--chrome-border);
+  border-bottom: 1px solid var(--divider);
 }
 
 .notify-title {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 .notify-count {
@@ -80,7 +80,7 @@
 }
 
 .notify-item + .notify-item {
-  border-top: 1px solid var(--chrome-border);
+  border-top: 1px solid var(--divider);
 }
 
 .notify-dot {
@@ -106,7 +106,7 @@
 
 .notify-time {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 

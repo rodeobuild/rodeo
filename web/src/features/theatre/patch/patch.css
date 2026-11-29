@@ -12,28 +12,18 @@
 .patch-field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
+/* a field takes the base's look (styles.css); only its size is set here */
 .patch-input {
   min-width: 0;
-  padding: 4px 6px;
-  color: var(--text);
-  font: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 4px;
 }
 
 .patch-input[type="number"] {
   width: 96px;
-}
-
-.patch-input:focus {
-  border-color: var(--accent);
-  outline: none;
 }
 
 .patch-status {
@@ -59,7 +49,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   min-height: 0;
   overflow: auto;
 }
@@ -68,7 +58,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .patch-universe-head {
@@ -76,21 +66,22 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 12px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .patch-universe-head span {
   color: var(--text-2);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
+/* a universe's map: a card on the window, its hairline and the token radius of a card */
 .patch-canvas {
   display: block;
   max-width: 100%;
   height: auto;
-  background: var(--surface);
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
   touch-action: none;
 }
 
@@ -109,7 +100,7 @@
 }
 
 .patch-blocks li {
-  padding: 3px 0;
+  padding: 4px 0;
   border-top: 1px solid var(--divider);
 }
 
@@ -141,17 +132,18 @@
   text-align: left;
 }
 
+/* the patch list: a card frame, its header on surface-2, rows of --row-h */
 .patch-dmx-scroll {
   max-height: 32vh;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .patch-dmx-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -159,25 +151,34 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 4px 6px;
-  font-weight: 600;
+  padding: 4px 8px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   text-align: left;
   white-space: nowrap;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--divider);
 }
 
 .patch-dmx-table td {
-  padding: 2px 6px;
+  height: var(--row-h);
+  padding: 2px 8px;
   white-space: nowrap;
+  border-top: 1px solid var(--divider);
 }
 
 .patch-dmx-row {
   cursor: default;
 }
 
+.patch-dmx-row:hover td {
+  background: var(--fill-hover);
+}
+
 .patch-dmx-row.patch-dmx-sel td {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  background: var(--select);
 }
 
 .patch-dmx-cell.menu-dialog-input {
@@ -205,15 +206,15 @@
 }
 
 .patch-dmx-settings {
-  margin: 10px 0;
-  padding: 8px 10px 10px;
+  margin: 12px 0;
+  padding: 8px 12px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .patch-dmx-settings legend {
   padding: 0 4px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .patch-dmx-radios {
@@ -227,7 +228,7 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .patch-dmx-fields .menu-dialog-field {
@@ -261,13 +262,14 @@
 .patch-dmx-key {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
+/* a key's colour chip: the diagram's own colours, so it stays a plain square */
 .patch-dmx-swatch {
   width: 11px;
   height: 11px;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
 }
 
 .patch-dmx-swatch-sel {

@@ -1,9 +1,11 @@
-/* openvwx editor shell, after Spline's editor: dark chrome round an inset
-   drawing card. Colours are tokens on :root (dark); [data-theme="light"] and
-   [data-theme="system"] (theme.ts) swap them. The drawing keeps its own paper
-   colour in every theme, unless View > Appearance > Dark Canvas inverts it. */
+/* Rodeo's editor shell (the design system is docs/DESIGN.md, its tokens tokens.css): the window's
+   backdrop is the darkest surface; the top bar lies on it; the drawing and the side panels are
+   rounded cards on it, a gap between them. Colours are tokens on :root (dark); [data-theme="light"]
+   and [data-theme="system"] (theme.ts) swap them. The drawing keeps its own paper colour in every
+   theme, unless View > Appearance > Dark Canvas inverts it. */
 
 @import "./tokens.css";
+@import "./fields.css";
 
 *,
 *::before,
@@ -22,11 +24,26 @@ body {
 }
 
 body {
-  font: 12px/1.35 var(--font);
+  font: var(--fw-regular) var(--fs-sm) / 1.4 var(--font);
+  /* numbers keep their columns (lengths, angles, counts); Inter's slashed zero stays off */
+  font-variant-numeric: tabular-nums;
+  font-optical-sizing: auto;
   color: var(--text);
-  background: var(--chrome);
+  background: var(--base);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--accent-soft-hover);
+}
+
+/* thin scrollbars that show on the surface they are on */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-strong) transparent;
 }
 
 button,
@@ -42,8 +59,74 @@ code {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
+}
+
+/* Reduce Motion (the system's setting): nothing slides, fades or springs */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Windows' High Contrast and the like: the system's colours, with outlines where fills are lost */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+
+  .btn,
+  .tb-btn,
+  .seg,
+  .pill,
+  .tool.active,
+  .tb-tool.active,
+  .tb-icon.active,
+  .bar-btn.active,
+  .seg-btn.active {
+    border: 1px solid ButtonText;
+  }
+
+  .tool.active,
+  .tb-tool.active,
+  .tb-icon.active,
+  .bar-btn.active,
+  .seg-btn.active {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* ---- entrances (docs/DESIGN.md, Motion): what opens fades in, moving a few pixels ---- */
+
+/* menus, popovers, tooltips: use on elements that are NOT placed with a transform of their own */
+@keyframes rd-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* dialogs and cards that rise from below: also only without a transform of their own */
+@keyframes rd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+/* anything placed with its own transform (translate(-50%, …)), and backdrops */
+@keyframes rd-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 /* ---- app frame -------------------------------------------------------- */
@@ -64,7 +147,7 @@ code {
   height: var(--topbar-h);
   flex: none;
   min-width: 0;
-  background: var(--chrome);
+  background: var(--base);
   position: relative;
   z-index: 10;
 }
@@ -92,15 +175,23 @@ code {
   gap: 6px;
 }
 
-/* over an open dock, the end is boxed off from it and from the drawing's part of the bar */
-.topbar.left-dock .tb-left {
+/* In a Work Like layout the end over an open dock is boxed off from it and from the drawing's part
+   of the bar; in Rodeo's own layout the bar is one strip on the backdrop, the panels cards under it. */
+:root[data-look] .topbar.left-dock .tb-left {
   border-right: 1px solid var(--chrome-border);
   border-bottom: 1px solid var(--chrome-border);
 }
 
-.topbar.right-dock .tb-right {
+:root[data-look] .topbar.right-dock .tb-right {
   border-left: 1px solid var(--chrome-border);
   border-bottom: 1px solid var(--chrome-border);
+}
+
+/* a Work Like layout keeps its app's flat chrome: bar, workspace and docks one surface */
+:root[data-look] body,
+:root[data-look] .topbar,
+:root[data-look] .workspace {
+  background: var(--chrome);
 }
 
 /* The bar's middle: 2D and 3D with the view buttons at its start, and Undo and Redo at its end, stay
@@ -218,15 +309,23 @@ code {
   display: inline-grid;
   place-items: center;
   flex: none;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 5px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, transform var(--dur-1) ease;
+}
+
+.tb-icon:active:not(:disabled),
+.bar-btn:active:not(:disabled) {
+  background: var(--fill-press);
+  transform: scale(0.96);
 }
 
 .tb-icon svg,
@@ -248,8 +347,8 @@ code {
 
 .tb-icon.active,
 .bar-btn.active {
-  background: var(--fill-strong);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* a button that drops a menu: icon, short label and caret */
@@ -272,38 +371,43 @@ code {
   padding: 0 3px;
 }
 
-/* Spline's Share and Export */
+/* the top bar's text buttons; Save is the bar's one main action, in the brand's colour */
 .tb-btn {
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 12px;
   flex: none;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--btn);
   color: var(--text-soft);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   white-space: nowrap;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, transform var(--dur-1) ease;
 }
 
 .tb-btn:hover:not(:disabled) {
+  background: var(--fill-strong);
   color: var(--text);
+}
+
+.tb-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .tb-btn.primary {
-  background: var(--btn-strong);
-  color: var(--text);
+  background: var(--brand);
+  color: var(--brand-text);
 }
 
-:root[data-theme="light"] .tb-btn.primary {
-  color: #ffffff;
+.tb-btn.primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+  color: var(--brand-text);
 }
 
-@media (prefers-color-scheme: light) {
-  :root[data-theme="system"] .tb-btn.primary {
-    color: #ffffff;
-  }
+.tb-btn.primary:active:not(:disabled) {
+  background: var(--brand-press);
 }
 
 .tb-btn:disabled {
@@ -318,16 +422,16 @@ code {
 }
 
 .tb-btn.tb-split-main {
-  border-radius: 6px 0 0 6px;
+  border-radius: var(--r-md) 0 0 var(--r-md);
 }
 
 .tb-btn.tb-split-caret {
   display: inline-grid;
   place-items: center;
-  width: 22px;
+  width: 24px;
   padding: 0;
-  border-radius: 0 6px 6px 0;
-  border-left: 1px solid var(--chrome);
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.22);
 }
 
 .tb-split-caret svg {
@@ -349,8 +453,9 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-tight);
   color: var(--text);
 }
 
@@ -369,22 +474,33 @@ code {
 
 /* ---- buttons ---------------------------------------------------------- */
 
+/* .btn: quiet by default. One .primary on a screen or dialog (the brand's colour); .accent for a
+   second strong action; .ghost for the least; .danger for what destroys. */
 .btn {
-  height: 28px;
-  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--ctl-h);
+  padding: 0 12px;
   border: none;
   border-radius: var(--radius);
   background: var(--btn);
   color: var(--text);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, box-shadow var(--dur-1) ease, transform var(--dur-1) ease;
 }
 
 .btn:hover:not(:disabled) {
   background: var(--fill-strong);
-  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--fill-press);
+  transform: scale(0.98);
 }
 
 .btn:disabled {
@@ -392,18 +508,42 @@ code {
 }
 
 .btn.primary {
-  background: var(--text);
-  color: var(--chrome);
+  background: var(--brand);
+  color: var(--brand-text);
+  font-weight: var(--fw-semi);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: var(--text);
-  opacity: 0.9;
+  background: var(--brand-hover);
+}
+
+.btn.primary:active:not(:disabled) {
+  background: var(--brand-press);
+}
+
+.btn.accent {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: var(--fw-semi);
+}
+
+.btn.accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--text-soft);
+}
+
+.btn.ghost:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .btn.active {
-  background: var(--select);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .btn.danger {
@@ -415,9 +555,21 @@ code {
   color: var(--text);
 }
 
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
 .btn.small {
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 8px;
+  font-size: var(--fs-xs);
+}
+
+.btn.large {
+  height: var(--ctl-h-lg);
+  padding: 0 16px;
+  font-size: var(--fs-md);
+  border-radius: var(--r-md);
 }
 
 /* ---- the workspace: side panels at its edges, the drawing card between them (dock.ts) ---- */
@@ -427,7 +579,7 @@ code {
   position: relative;
   min-height: 0;
   overflow: hidden;
-  background: var(--chrome);
+  background: var(--base);
 }
 
 /* ---- tool buttons (top bar and the tool palettes) --------------------- */
@@ -435,7 +587,7 @@ code {
 /* icon buttons in as many columns as the panel is wide; names in tooltips */
 .tool-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
   align-content: start;
   gap: 2px;
   padding: 6px;
@@ -452,13 +604,14 @@ code {
   position: relative;
   display: grid;
   place-items: center;
-  height: 28px;
+  height: 30px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--text-soft);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .tool-icon {
@@ -476,19 +629,24 @@ code {
   color: var(--text);
 }
 
+/* the tool in hand: the accent, so it reads at a glance among forty grey icons */
 .tool.active {
-  background: var(--fill-strong);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--ring);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
-/* the shortcut, tucked in the corner; the tooltip names the tool */
+/* the shortcut, tucked in the corner; the tooltip names the tool (too small to read as text, so it
+   is a mark for those who know it: the tooltip and the menus carry the key in full size) */
 .tool-key {
   position: absolute;
   right: 2px;
-  bottom: 0;
-  font: 600 7px var(--font);
+  bottom: 1px;
+  font: 650 8px/1 var(--font);
   color: var(--text-3);
+}
+
+.tool.active .tool-key {
+  color: var(--accent);
 }
 
 /* Tool Sets: a row of set buttons over the set's tools */
@@ -504,29 +662,30 @@ code {
   display: inline-flex;
   align-items: stretch;
   flex: none;
-  height: 28px;
-  border-radius: 6px;
+  height: 30px;
+  border-radius: var(--r-md);
 }
 
 .tb-tool .tool {
-  width: 28px;
+  width: 30px;
 }
 
 .tb-tool.has-more .tool {
-  width: 24px;
-  border-radius: 6px 0 0 6px;
+  width: 26px;
+  border-radius: var(--r-md) 0 0 var(--r-md);
 }
 
 .tb-tool-more {
   display: grid;
   place-items: center;
-  width: 12px;
+  width: 13px;
   padding: 0;
   border: none;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
   background: none;
   color: var(--text-3);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .tb-tool-more svg {
@@ -542,12 +701,8 @@ code {
 
 .tb-tool.active .tool,
 .tb-tool.active .tb-tool-more {
-  background: var(--fill-strong);
-  color: var(--text);
-}
-
-.tb-tool.active {
-  box-shadow: inset 0 0 0 1px var(--ring);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ---- stage: the drawing card between the side panels ------------------ */
@@ -566,9 +721,9 @@ code {
   position: absolute;
   inset: 0 8px 8px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--paper);
-  box-shadow: 0 0 0 1px var(--chrome-border);
+  box-shadow: 0 0 0 1px var(--chrome-border), var(--shadow-1);
 }
 
 /* no paper before a drawing is open: the viewport's colour, faded behind the start hub (the
@@ -652,7 +807,6 @@ code {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  outline: none;
 }
 
 .text-host {
@@ -673,14 +827,15 @@ code {
   display: none;
 }
 
+/* a text box on the drawing: the drawing's paper and ink, the accent's hairline in place of an outline */
 .text-editor {
   position: absolute;
   margin: 0;
   padding: 0 2px;
   min-width: 40px;
   border: 1px solid var(--accent);
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.97);
+  border-radius: var(--r-xs);
+  background: var(--paper);
   color: #1d1d1f;
   line-height: 1.15;
   outline: none;
@@ -688,7 +843,7 @@ code {
   overflow: hidden;
   white-space: pre;
   pointer-events: auto;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-1);
 }
 
 /* ---- heads-up bars over the drawing: View bar, Mode bar, cursor, snapping ---- */
@@ -749,24 +904,22 @@ code {
   gap: 2px;
   flex: none;
   min-width: 0;
-  height: 36px;
+  height: 38px;
   padding: 0 4px;
   border: 1px solid var(--pill-border);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--pill);
   color: var(--text-soft);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-1);
 }
 
 .pill-quiet {
   height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font: 11px var(--mono);
+  padding: 0 12px;
+  border-radius: var(--r-full);
+  font: var(--fw-medium) var(--fs-xs) var(--font);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
@@ -784,7 +937,7 @@ code {
 #viewbar.vb-compact > .pill {
   height: 28px;
   padding: 0 2px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 
 #viewbar.vb-compact .vb-scale {
@@ -792,8 +945,8 @@ code {
 }
 
 #viewbar.vb-compact .bar-btn {
-  min-width: 22px;
-  height: 22px;
+  min-width: 24px;
+  height: 24px;
   padding: 0 2px;
 }
 
@@ -809,17 +962,15 @@ code {
 #viewbar.vb-autohide > .pill {
   position: relative;
   transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease,
-    box-shadow 0.12s ease;
+    background-color var(--dur-1) ease,
+    border-color var(--dur-1) ease,
+    box-shadow var(--dur-1) ease;
 }
 
 #viewbar.vb-autohide:not(.vb-out) > .pill {
   border-color: transparent;
   background: transparent;
   box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   pointer-events: none;
 }
 
@@ -843,12 +994,10 @@ code {
 .vb-label {
   display: none;
   flex: none;
-  padding: 0 2px 0 4px;
+  padding: 0 4px 0 4px;
   color: var(--text-3);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
 }
 
 #viewbar.vb-labels .vb-label {
@@ -864,12 +1013,13 @@ code {
   height: 28px;
   padding: 0 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: grab;
   touch-action: none;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .hud-grip svg {
@@ -974,7 +1124,7 @@ code {
   flex: none;
   padding-right: 6px;
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .mode-tool svg {
@@ -1022,22 +1172,22 @@ code {
 .mode-key {
   flex: none;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   color: var(--text-2);
 }
 
-
-/* snap and grid toggles: icon buttons over hidden checkboxes */
+/* snap and grid toggles: icon buttons over hidden checkboxes; on = the accent's soft fill and ink */
 .sb-toggle {
   position: relative;
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   color: var(--text-2);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .sb-toggle:hover {
@@ -1052,8 +1202,8 @@ code {
 }
 
 .sb-toggle:has(input:checked) {
-  background: var(--fill-strong);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .sb-toggle:has(input:focus-visible) {
@@ -1074,9 +1224,10 @@ code {
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--text-3);
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .sb-more:hover {
@@ -1106,7 +1257,7 @@ code {
 
 .toolbar.sub {
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -1123,24 +1274,23 @@ code {
 
 .muted {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
-/* fields: Spline's value chips, no border until focused */
+/* panel fields: a value chip with no border until it is in use (the base field rules set the rest) */
 .search,
 .num,
 .select,
 .inline-edit,
 .info-text,
 .text-content {
-  height: 24px;
-  padding: 0 7px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
+  border-radius: var(--r-sm);
+  background-color: var(--fill);
   color: var(--text);
-  font-size: 11px;
-  outline: none;
+  font-size: var(--fs-sm);
 }
 
 .search::placeholder,
@@ -1153,9 +1303,10 @@ code {
 .select:hover:not(:disabled),
 .info-text:hover,
 .text-content:hover {
-  background: var(--fill-hover);
+  background-color: var(--fill-hover);
 }
 
+/* in use: the accent's hairline and a soft ring, which is the focus the field shows */
 .search:focus,
 .num:focus,
 .select:focus,
@@ -1163,7 +1314,9 @@ code {
 .info-text:focus,
 .text-content:focus {
   border-color: var(--accent);
-  background: var(--fill);
+  background-color: var(--fill);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .search {
@@ -1187,9 +1340,10 @@ code {
   gap: 4px;
 }
 
+/* a drop-down keeps the base's chevron: its padding leaves room for it on the right */
 .select {
   width: 100%;
-  padding: 0 4px;
+  padding: 0 22px 0 8px;
 }
 
 .inline-edit {
@@ -1197,21 +1351,22 @@ code {
   min-width: 0;
 }
 
-/* ---- layers and classes lists: Spline's object tree rows ---------------- */
+/* ---- layers and classes lists: rows of --row-h, selected in --select ---------------- */
 
 .row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: var(--row-h);
   padding: 2px 6px 2px 10px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   color: var(--text-soft);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .row:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
@@ -1251,14 +1406,14 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
 .grip {
   width: 8px;
   color: var(--text-3);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   line-height: 1;
   letter-spacing: -1px;
   cursor: grab;
@@ -1269,13 +1424,14 @@ code {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-2);
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .icon-btn:hover {
@@ -1290,9 +1446,9 @@ code {
 .badge {
   flex: none;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--fill);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -1307,7 +1463,7 @@ code {
   flex: none;
   align-items: center;
   padding: 2px 3px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--fill);
   color: var(--text-2);
 }
@@ -1330,20 +1486,20 @@ code {
   flex: none;
   min-width: 22px;
   text-align: right;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
-/* a sheet's name over its viewports in Navigation > Viewports */
+/* a sheet's name over its viewports in Navigation > Viewports: a section heading */
 .list-head {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 10px 10px 4px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text);
+  gap: 8px;
+  padding: 12px 12px 4px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
 }
 
 .list-head.active {
@@ -1356,7 +1512,7 @@ code {
 
 .list-head .sub {
   min-width: 0;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .viewport-row .names {
@@ -1365,7 +1521,7 @@ code {
 
 .story-row .name {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 /* the design layers on a story, under it */
@@ -1379,7 +1535,7 @@ code {
   accent-color: var(--accent);
 }
 
-/* ---- Object Info: Spline's property sections ---------------------------- */
+/* ---- Object Info: property sections, each under a heading and a hairline ---------------- */
 
 .info {
   padding-bottom: 12px;
@@ -1394,8 +1550,8 @@ code {
 }
 
 .info-head strong {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 .info-section {
@@ -1404,10 +1560,10 @@ code {
 }
 
 .info-section h3 {
-  margin: 0 0 10px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text);
+  margin: 0 0 8px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
 }
 
 .grid {
@@ -1428,16 +1584,16 @@ code {
   margin-bottom: 0;
 }
 
-/* a field on its own: label beside the value, as Spline's Position, Scale, Rotation */
+/* a field on its own: its label in a column shared by every such row (Position, Scale, Rotation) */
 .info-section > .field {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
+  grid-template-columns: 72px minmax(0, 1fr);
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
 
 .field-label {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -1447,7 +1603,7 @@ code {
   height: var(--row-h, 24px);
   padding: 0 2px;
   border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   cursor: default;
 }
@@ -1462,7 +1618,7 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .field > .select,
@@ -1487,7 +1643,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -1500,7 +1656,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
 }
 
@@ -1513,14 +1669,14 @@ code {
   width: 100%;
   height: auto;
   min-height: 56px;
-  padding: 5px 7px;
+  padding: 6px 8px;
   resize: vertical;
 }
 
 .color-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .color-row .num {
@@ -1531,43 +1687,47 @@ code {
   flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--ring);
 }
 
-/* ---- palettes: Spline packs its panels at 11px ---------------------------- */
+/* ---- palettes: their buttons and captions are a size smaller than the bars' ---------------------------- */
 
 .pal .btn {
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .pal .muted {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
-/* ---- segmented control: 2D | 3D, a tool's modes (Spline's Preview, Edit, Code) ---- */
+/* ---- segmented control: 2D | 3D | Split, a tool's modes. A track; the current segment lifts off it ---- */
 
 .seg {
   display: inline-flex;
   gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-md);
+  background: var(--fill);
 }
 
 .seg-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: var(--ctl-h-sm);
   padding: 0 9px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-soft);
-  font-size: 11px;
-  font-weight: 500;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .seg-btn svg {
@@ -1584,8 +1744,9 @@ code {
 }
 
 .seg-btn.active {
-  background: var(--fill-strong);
+  background: var(--surface-3);
   color: var(--text);
+  box-shadow: var(--shadow-1);
 }
 
 .pill .seg-btn {
@@ -1593,20 +1754,23 @@ code {
   padding: 0 8px;
 }
 
+/* a view bar's drop-down: no field of its own until used; the base select keeps its chevron (so the
+   padding leaves room for it, and the fill is background-color, never the shorthand) */
 .bar-select {
   height: 26px;
   max-width: 170px;
-  padding: 0 4px;
+  padding: 0 22px 0 6px;
   border: none;
-  border-radius: 6px;
-  background: transparent;
+  border-radius: var(--r-sm);
+  background-color: transparent;
   color: var(--text);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur-1) ease;
 }
 
 .bar-select:hover:not(:disabled) {
-  background: var(--fill-hover);
+  background-color: var(--fill-hover);
 }
 
 .bar-select:disabled {
@@ -1615,20 +1779,21 @@ code {
 
 .zoom-field {
   width: 52px;
-  height: 24px;
-  padding: 0 6px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
+  border-radius: var(--r-sm);
+  background-color: var(--fill);
   color: var(--text);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   text-align: right;
   font-variant-numeric: tabular-nums;
-  outline: none;
 }
 
 .zoom-field:focus {
   border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .zoom-field:disabled {
@@ -1650,14 +1815,16 @@ code {
   pointer-events: none;
 }
 
+/* a card that rises in; it has no transform of its own (the stack above it does) */
 .toast {
   max-width: 80vw;
   padding: 8px 12px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-2);
+  animation: rd-rise var(--dur-3) var(--ease-out);
   transition: opacity 0.4s;
 }
 
@@ -1670,6 +1837,7 @@ code {
   opacity: 0;
 }
 
+/* a dashed frame over the app while files are dragged in: a backdrop, so it fades in */
 .drop-overlay {
   position: fixed;
   inset: 8px;
@@ -1677,18 +1845,17 @@ code {
   display: none;
   place-items: center;
   border: 1px dashed var(--accent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--chrome) 70%, transparent);
+  border-radius: var(--r-xl);
+  background: var(--scrim);
   color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
   pointer-events: none;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 
 .drop-overlay.on {
   display: grid;
+  animation: rd-fade var(--dur-2) ease;
 }
 
 /* ---- narrow windows: the bars drop what matters least ------------------ */
@@ -1764,7 +1931,7 @@ code {
   }
 
   html #topbar .tb-split-main {
-    border-radius: 6px;
+    border-radius: var(--r-md);
   }
 
   .tb-tools-wrap {
@@ -1773,7 +1940,7 @@ code {
     right: max(8px, env(safe-area-inset-right, 0px));
     bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     height: 44px;
-    padding: 0 2px;
+    padding: 0 var(--sp-1);
   }
 
   #tb-tools {
@@ -1846,6 +2013,11 @@ code {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* the Mode bar's segments are narrower here, so its modes fit beside the tool */
+  .modebar .seg-btn {
+    padding: 0 6px;
+  }
 }
 
 /* the narrowest phones: the top bar's buttons close up */
@@ -1888,9 +2060,9 @@ code {
 
 .info-fold > summary {
   margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
   cursor: default;
 }
 
@@ -1906,9 +2078,9 @@ code {
 .info-check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -1923,7 +2095,7 @@ code {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 4px;
 }
 
@@ -1935,7 +2107,7 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -1955,10 +2127,10 @@ code {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 10px 0 6px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text);
+  margin: 12px 0 8px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
 }
 
 .info-divider::after {
@@ -1970,7 +2142,7 @@ code {
 
 .info-widget {
   margin-bottom: 4px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .info-row,
@@ -1992,7 +2164,7 @@ code {
   opacity: 0.4;
 }
 
-/* the View bar's layer and class visibility lists (visibilityList.ts) */
+/* the View bar's layer and class visibility lists (visibilityList.ts): a popover of rows of --row-h */
 .vl-pop {
   position: fixed;
   z-index: 30;
@@ -2003,28 +2175,30 @@ code {
   max-height: min(460px, calc(100vh - 16px));
   max-height: min(460px, calc(100dvh - 16px));
   padding: 6px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  background: var(--chrome);
-  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .vl-search {
   flex: none;
   width: 100%;
-  height: 26px;
+  height: var(--ctl-h-sm);
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
+  border-radius: var(--r-sm);
+  background-color: var(--fill);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
-  outline: none;
+  font-size: var(--fs-sm);
 }
 
 .vl-search:focus {
   border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .vl-list {
@@ -2036,20 +2210,21 @@ code {
   display: flex;
   align-items: center;
   gap: 1px;
-  height: 26px;
-  border-radius: 6px;
-  font-size: 11px;
+  height: var(--row-h);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
   color: var(--text-soft);
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .vl-row:not(.vl-headrow):hover {
-  background: var(--fill);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .vl-row.active .vl-name {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .vl-headrow {
@@ -2057,7 +2232,7 @@ code {
   border-bottom: 1px solid var(--divider);
   border-radius: 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .vl-col {
@@ -2065,12 +2240,13 @@ code {
   place-items: center;
   flex: none;
   width: 24px;
-  height: 22px;
+  height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text);
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .vl-col svg {
@@ -2093,7 +2269,8 @@ code {
 }
 
 .vl-col.on {
-  background: var(--fill-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .vl-col.vis-hidden {
@@ -2112,7 +2289,7 @@ code {
 .vl-empty {
   margin: 8px;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 /* the tool palettes' display (their title bar's menu): Large Icons above; Small Icons packs more
@@ -2157,7 +2334,7 @@ code {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2165,12 +2342,13 @@ code {
 
 :root[data-tool-display="named"] .pal-tools .tool-key {
   position: static;
-  font-size: 9px;
+  font-size: var(--fs-xs);
 }
 
 /* ---- compact density (Window > Compact Interface, the Dense workspace) ---- */
-/* Vectorworks' tighter rows: the top bar, palette titles, rows, fields and bars
-   give their spacing to the drawing; text stays 11px. */
+/* Vectorworks' tighter rows: the top bar, palette titles, rows, fields and bars give their spacing
+   to the drawing; the text keeps its sizes (--fs-xs and --fs-sm), and the buttons go to 26 px
+   (24 for a .btn) in place of 30 and 28. */
 
 :root[data-density="compact"] {
   --topbar-h: 36px;
@@ -2181,14 +2359,17 @@ code {
 :root[data-density="compact"] .bar-btn,
 :root[data-density="compact"] .tb-btn,
 :root[data-density="compact"] .tb-tool,
-:root[data-density="compact"] .tool,
+:root[data-density="compact"] .tool {
+  height: 26px;
+}
+
 :root[data-density="compact"] .btn {
-  height: 24px;
+  height: var(--ctl-h-sm);
 }
 
 :root[data-density="compact"] .tb-icon,
 :root[data-density="compact"] .bar-btn {
-  min-width: 24px;
+  min-width: 26px;
 }
 
 :root[data-density="compact"] .tb-tool .tool {
@@ -2225,7 +2406,7 @@ code {
 :root[data-density="compact"] .pill,
 :root[data-density="compact"] .hud-top .pill {
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 
 :root[data-density="compact"] .pill-quiet {
@@ -2245,11 +2426,11 @@ code {
 
 :root[data-density="compact"] .sb-toggle,
 :root[data-density="compact"] .sb-more {
-  height: 22px;
+  height: 24px;
 }
 
 :root[data-density="compact"] .sb-toggle {
-  width: 22px;
+  width: 24px;
 }
 
 /* palettes */
@@ -2263,15 +2444,15 @@ code {
 }
 
 :root[data-density="compact"] .pal-btn {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 :root[data-density="compact"] .pal-htab,
 :root[data-density="compact"] .pal-tab {
   height: 20px;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 :root[data-density="compact"] .pal-tabs {
@@ -2289,10 +2470,13 @@ code {
 :root[data-density="compact"] .inline-edit,
 :root[data-density="compact"] .info-text,
 :root[data-density="compact"] .text-content,
-:root[data-density="compact"] .pal .btn,
 :root[data-density="compact"] .swatch {
   height: 20px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
+}
+
+:root[data-density="compact"] .pal .btn {
+  height: var(--ctl-h-sm);
 }
 
 :root[data-density="compact"] .swatch {
@@ -2303,30 +2487,30 @@ code {
 :root[data-density="compact"] .num,
 :root[data-density="compact"] .info-text,
 :root[data-density="compact"] .text-content {
-  padding: 0 5px;
+  padding: 0 6px;
 }
 
 :root[data-density="compact"] .icon-btn {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 :root[data-density="compact"] .row {
-  gap: 5px;
+  gap: 6px;
   padding: 1px 4px 1px 8px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 :root[data-density="compact"] .info-head {
-  padding: 6px 8px;
+  padding: 8px;
 }
 
 :root[data-density="compact"] .info-section {
-  padding: 6px 8px;
+  padding: 8px;
 }
 
 :root[data-density="compact"] .info-section h3 {
-  margin-bottom: 5px;
+  margin-bottom: 4px;
 }
 
 :root[data-density="compact"] .grid {
@@ -2339,16 +2523,16 @@ code {
 }
 
 :root[data-density="compact"] .info-section > .field {
-  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-columns: 64px minmax(0, 1fr);
 }
 
 /* the View bar's layer and class lists */
 :root[data-density="compact"] .vl-row {
-  height: 20px;
+  height: var(--row-h);
 }
 
 :root[data-density="compact"] .vl-col {
-  height: 18px;
+  height: 20px;
 }
 
 :root[data-density="compact"] .vl-search {

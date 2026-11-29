@@ -1,8 +1,10 @@
-/* Search feature: Search Everything, Find Usages and the Query Bar. Colours are the
-   editor's tokens from styles.css, so the light and dark themes follow it. */
+/* Search feature: Search Everything, Find Usages and the Query Bar (docs/DESIGN.md). Everything is a
+   token, so the light and dark themes follow it. Search Everything is the palette: one box, no field
+   box round its input, the caret and a divider show where you type. */
 
 /* ---- Search Everything -------------------------------------------------------- */
 
+/* the dim behind the palette: a light touch of the dialogs' scrim, not a blur */
 .sx-backdrop {
   position: fixed;
   inset: 0;
@@ -11,7 +13,8 @@
   justify-content: center;
   align-items: flex-start;
   padding: 12vh 16px 16px;
-  background: rgba(0, 0, 0, 0.12);
+  background: color-mix(in srgb, var(--scrim) 40%, transparent);
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .sx-palette {
@@ -20,21 +23,29 @@
   width: min(640px, 100%);
   max-height: 68vh;
   min-height: 0;
-  background: var(--chrome);
+  background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--chrome-border);
-  border-radius: 12px;
-  box-shadow: var(--shadow);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-3);
   overflow: hidden;
-  font: 12px/1.35 var(--font);
+  font: var(--fw-regular) var(--fs-md) / 1.35 var(--font);
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
+/* the input row: tall, no box of its own; the divider under it is where you type */
 .sx-input-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--divider);
+  transition: border-color var(--dur-1) ease;
+}
+
+.sx-input-row:focus-within {
+  border-bottom-color: var(--border-strong);
 }
 
 .sx-search-icon,
@@ -53,35 +64,42 @@
   height: 16px;
 }
 
+/* the palette's own box is the field: the row's divider and the caret show focus */
 .sx-input {
   flex: 1;
   min-width: 0;
-  padding: 4px 0;
+  min-height: 44px;
+  padding: 0;
   border: 0;
-  outline: 0;
+  outline: none;
   background: transparent;
   color: var(--text);
-  font: 14px var(--font);
+  font: var(--fw-regular) var(--fs-lg) / 1.3 var(--font);
+}
+
+.sx-input:hover:not(:disabled),
+.sx-input:focus-visible {
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
 }
 
 .sx-input::placeholder {
-  color: var(--text-soft);
-  opacity: 0.8;
+  color: var(--text-3);
 }
 
 .sx-list {
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 6px 6px;
+  padding: 4px 8px 8px;
 }
 
 .sx-group {
-  padding: 10px 8px 4px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-soft);
+  padding: 12px 8px 4px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
 }
 
 .sx-item {
@@ -89,15 +107,22 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
-  border-radius: 7px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: var(--r-md);
   color: inherit;
+  font-size: var(--fs-md);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.sx-item:hover {
+  background: var(--fill-hover);
 }
 
 .sx-item.active {
-  background: var(--select);
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
 .sx-item.active .sx-icon {
@@ -117,133 +142,157 @@
   white-space: nowrap;
 }
 
+/* the letters the query matched: the accent and a heavier weight, not a background */
 .sx-label mark {
   background: none;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .sx-detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
+/* a key cap */
 .sx-keys {
   flex: none;
-  padding: 1px 5px;
-  border-radius: 4px;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
   background: var(--fill-strong);
   color: var(--text-soft);
-  font: 11px var(--mono);
+  font: var(--fs-xs) var(--mono);
+  text-align: center;
 }
 
 .sx-usage-hint {
   flex: none;
-  font-size: 10.5px;
-  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
   white-space: nowrap;
 }
 
 .sx-empty {
-  padding: 18px 12px;
+  padding: 20px 12px;
   text-align: center;
-  color: var(--text-soft);
+  color: var(--text-2);
 }
 
 .sx-foot {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 7px 14px;
+  gap: 8px 16px;
+  padding: 8px 16px;
   border-top: 1px solid var(--divider);
-  font-size: 11px;
-  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 .sx-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
+/* the footer's key caps match the rows' */
 .sx-hint kbd {
-  padding: 0 4px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
   background: var(--fill-strong);
-  font: 10.5px var(--mono);
+  color: var(--text-soft);
+  font: var(--fs-xs) var(--mono);
 }
 
 /* ---- Query Bar ---------------------------------------------------------------- */
 
 .sx-query {
   position: fixed;
-  top: calc(var(--topbar-h) + 10px);
+  top: calc(var(--topbar-h) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 41;
   width: min(580px, calc(100vw - 32px));
-  padding: 8px 10px 9px;
-  background: var(--chrome);
+  padding: 8px 8px 10px;
+  background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  font: 12px/1.35 var(--font);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  font: var(--fw-regular) var(--fs-sm) / 1.35 var(--font);
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .sx-query-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .sx-query-icon {
-  padding-left: 2px;
+  padding-left: 4px;
 }
 
 .sx-query-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--ctl-h);
   padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
   outline: none;
   background: var(--fill);
   color: var(--text);
-  font: 12.5px var(--mono);
+  font: var(--fs-sm) var(--mono);
+  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 
+.sx-query-input:hover {
+  background: var(--fill-hover);
+}
+
+/* a field in use: the accent's hairline and soft ring (the page's outline is off here) */
 .sx-query-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .sx-query-btn {
-  height: 26px;
-  min-width: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  height: var(--ctl-h);
+  min-width: var(--ctl-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
   background: var(--btn);
   color: var(--text);
-  font: 12px var(--font);
+  font: var(--fs-sm) var(--font);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
+.sx-query-btn:hover {
+  background: var(--fill-strong);
+}
+
+/* the palette's one strong action */
 .sx-query-btn.primary {
-  border-color: transparent;
   background: var(--accent);
   color: var(--accent-text);
+}
+
+.sx-query-btn.primary:hover {
+  background: var(--accent-hover);
 }
 
 .sx-query-status {
   min-height: 16px;
   margin-top: 6px;
-  font-size: 11.5px;
-  color: var(--text-soft);
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 .sx-query-status.error {
@@ -251,22 +300,23 @@
 }
 
 .sx-query-error {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .sx-caret {
   margin: 4px 0 0;
+  padding: 0 4px;
   overflow-x: auto;
   white-space: pre;
-  font: 11.5px/1.3 var(--mono);
+  font: var(--fs-sm) / 1.3 var(--mono);
   color: var(--text-soft);
 }
 
 .sx-help {
   margin-top: 8px;
-  padding: 10px 2px 2px;
+  padding: 12px 4px 4px;
   border-top: 1px solid var(--divider);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .sx-help[hidden] {
@@ -279,9 +329,9 @@
   padding: 6px 8px;
   overflow-x: auto;
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
-  font: 11px var(--mono);
+  font: var(--fs-xs) var(--mono);
 }
 
 .sx-help-list {
@@ -300,24 +350,24 @@
 }
 
 .sx-help-examples-title {
-  margin: 6px 0 4px;
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-soft);
+  margin: 8px 0 4px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
 }
 
 .sx-help-example {
   display: block;
   width: 100%;
-  padding: 4px 6px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
   text-align: left;
-  font: 11px var(--mono);
+  font: var(--fs-xs) var(--mono);
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .sx-help-example:hover {
@@ -337,13 +387,13 @@
 .sx-usages-actions {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .sx-usage-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   max-height: min(52vh, 420px);
   margin: 0 -4px;
   overflow-y: auto;
@@ -355,14 +405,16 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
+  min-height: 34px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font: 12px var(--font);
+  font: var(--fs-md) var(--font);
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .sx-usage:hover {
@@ -379,15 +431,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .sx-usage-how {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 .sx-usage-layer {
@@ -396,8 +448,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 /* a Quick Preference's switch, set in place */

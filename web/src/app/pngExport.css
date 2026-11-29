@@ -1,13 +1,13 @@
 /* File > Export > Export Image File…: the size hints under the fields, inside the shared dialog
-   shell (menubar.css). Colours come from the tokens in styles.css, so both themes follow. */
+   shell (menubar.css). Colours come from the tokens in tokens.css, so both themes follow. */
 
 .menu-dialog.png-dialog {
   width: min(400px, 100%);
 }
 
 .png-hint {
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 

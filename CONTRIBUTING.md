@@ -122,6 +122,11 @@ the problem, describe the bytes in the issue, or build a small file yourself
   documentation to the README.
 - A change people will notice also gets an entry in
   `web/src/features/news/releases.ts`, which feeds What's New.
+- How the interface looks and behaves is in [docs/DESIGN.md](docs/DESIGN.md):
+  the tokens (`web/src/tokens.css`) and the rules any change to Rodeo's own
+  interface follows (colours from tokens, nothing under 11 px, visible
+  focus, motion that stops under Reduce Motion). A Work Like layout copies
+  another app on purpose and is outside those rules.
 
 ## Translating Rodeo
 

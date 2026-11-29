@@ -6,23 +6,23 @@
 }
 
 .fb-kinds {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .fb-message {
   width: 100%;
   min-height: 120px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .fb-include {
-  margin: 10px 0 2px;
-  font-size: 12px;
+  margin: 12px 0 2px;
+  font-size: var(--fs-sm);
 }
 
 /* what's wrong, in a click */
 .fb-chips-row {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .fb-chips-row[hidden] {
@@ -31,8 +31,8 @@
 
 .fb-chips-label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin-bottom: 8px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -44,36 +44,38 @@
 
 .fb-chip {
   height: 24px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-full);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .fb-chip:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
 }
 
+/* a chip that is on: the accent's soft fill and its text */
 .fb-chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--select);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 /* the screenshot and the file */
 .fb-attach {
   display: grid;
-  gap: 6px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-lg);
   background: var(--fill);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .fb-attach .menu-dialog-check {
@@ -83,7 +85,7 @@
 
 .fb-attach-note {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   color: var(--text-3);
 }
@@ -98,7 +100,7 @@
   max-height: 120px;
   margin-left: 24px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   object-fit: contain;
   object-position: left top;
 }
@@ -109,7 +111,7 @@
 
 .fb-details {
   margin: 0 0 4px 24px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   color: var(--text-3);
 }
@@ -130,18 +132,20 @@
 
 /* ---- the check after a file comes in ------------------------------------------- */
 
+/* a floating card over the drawing: a popover's depth (a hairline and a shadow, solid) */
 .fb-check {
   position: absolute;
   top: 56px;
   right: 20px;
   z-index: 5;
   width: min(340px, calc(100% - 40px));
-  padding: 12px 12px 12px 14px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 12px;
-  background: var(--chrome);
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-2);
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .stage.rulers .fb-check {
@@ -159,8 +163,8 @@
   min-width: 0;
   margin: 2px 0 0;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -171,8 +175,8 @@
 }
 
 .fb-check-text {
-  margin: 6px 0 10px;
-  font-size: 12px;
+  margin: 6px 0 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -187,8 +191,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin: 0 0 10px;
-  font-size: 12px;
+  margin: 0 0 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -198,15 +202,15 @@
 }
 
 .fb-check-error {
-  margin: -4px 0 10px;
-  font-size: 12px;
-  color: var(--danger, #e5484d);
+  margin: -4px 0 12px;
+  font-size: var(--fs-sm);
+  color: var(--danger);
 }
 
 .fb-check-fine {
   margin: 8px 0 0;
-  font-size: 11px;
-  color: var(--text-3, var(--text-2));
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
 
 .fb-check-body > .fb-check-text:only-child {

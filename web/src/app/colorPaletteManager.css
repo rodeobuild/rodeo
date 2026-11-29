@@ -16,23 +16,24 @@
 .cpm-body {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: 16px;
   align-items: start;
 }
 
 .cpm-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
+/* the palette's and its colours' lists: insets that scroll inside themselves */
 .cpm-list,
 .cpe-list {
   height: 220px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
   background: var(--surface-2);
 }
 
@@ -41,23 +42,35 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
+  min-height: var(--row-h);
   padding: 0 8px;
+  border-radius: var(--r-sm);
   cursor: default;
   user-select: none;
+  transition: background var(--dur-1) ease;
+}
+
+.cpm-row:hover,
+.cpe-row:hover {
+  background: var(--fill-hover);
 }
 
 .cpm-row[aria-selected="true"],
 .cpe-row[aria-selected="true"] {
-  background: var(--fill-strong);
+  background: var(--select);
+  color: var(--text);
 }
 
+/* the column heads stay on top of the list while it scrolls */
 .cpe-head {
   position: sticky;
   top: 0;
   z-index: 1;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  border-bottom: 1px solid var(--divider);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .cpe-num {
@@ -84,13 +97,13 @@
 .cpm-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .cpm-grid {
   max-height: 248px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .cpm-count {

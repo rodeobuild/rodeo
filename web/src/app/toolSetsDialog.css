@@ -19,8 +19,8 @@
   flex-direction: column;
   gap: 2px;
   padding: 8px;
-  border-radius: 8px;
-  background: var(--fill-hover);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .ts-head,
@@ -50,7 +50,7 @@
   width: 14px;
   height: 14px;
   transform: rotate(-90deg);
-  transition: transform 0.12s;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .ts-fold[aria-expanded="true"] svg {
@@ -82,8 +82,8 @@
 
 .ts-origin,
 .ts-count {
-  color: var(--text-soft);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
 }
 
 .ts-count {

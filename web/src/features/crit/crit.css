@@ -1,5 +1,6 @@
 /* crit mode (features/crit): the review overlay's controls over the drawing, its
-   popovers, and the threads palette. Colours are the editor's tokens (styles.css). */
+   popovers, and the threads palette. Colours are the editor's tokens (tokens.css); the pins and
+   redline strokes drawn on the drawing keep their own colours, chosen to show on paper. */
 
 /* the crit canvas: pins and redlines, above the drawing and below the controls */
 .crit-canvas {
@@ -29,7 +30,7 @@
   cursor: crosshair;
 }
 
-/* the floating toolbar, top-centre over the drawing (below the View bar) */
+/* the floating toolbar, top-centre over the drawing (below the View bar): a floating palette */
 .crit-bar {
   position: absolute;
   top: 52px;
@@ -41,14 +42,13 @@
   max-width: calc(100% - 40px);
   padding: 4px 6px;
   transform: translateX(-50%);
-  border: 1px solid var(--pill-border);
-  border-radius: 12px;
-  background: var(--pill);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
   color: var(--text-soft);
-  font: 11px/1 var(--font);
+  font: var(--fs-sm) / 1 var(--font);
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .crit-bar[hidden] {
@@ -59,16 +59,17 @@
 .crit-text-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
+  gap: 6px;
+  height: var(--ctl-h);
+  padding: 0 10px;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
   white-space: nowrap;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .crit-tool svg {
@@ -82,9 +83,10 @@
   color: var(--text);
 }
 
+/* the tool in hand: the accent, as the editor's tools */
 .crit-tool.active {
-  background: var(--fill-strong);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .crit-tool:disabled {
@@ -92,41 +94,52 @@
   cursor: default;
 }
 
+/* the bar's one main action (Done): the brand, as a dialog's */
 .crit-text-btn.primary {
-  background: var(--btn-strong);
-  color: var(--text);
+  background: var(--brand);
+  color: var(--brand-text);
+  font-weight: var(--fw-semi);
+}
+
+.crit-text-btn.primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+  color: var(--brand-text);
+}
+
+.crit-text-btn.primary:active:not(:disabled) {
+  background: var(--brand-press);
 }
 
 .crit-sep {
   width: 1px;
   height: 16px;
-  margin: 0 3px;
+  margin: 0 4px;
   flex: none;
-  background: var(--chrome-border);
+  background: var(--divider);
 }
 
 .crit-swatches {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0 3px;
+  padding: 0 4px;
 }
 
 .crit-swatch {
   width: 14px;
   height: 14px;
   padding: 0;
-  border: 1.5px solid var(--chrome-border);
-  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-full);
   cursor: default;
 }
 
 .crit-swatch.active {
-  box-shadow: 0 0 0 2px var(--pill), 0 0 0 3.5px var(--text-soft);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text-soft);
 }
 
 .crit-draft {
-  padding: 0 2px;
+  padding: 0 4px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -137,10 +150,11 @@
   width: 24px;
   height: 24px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text-2);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .crit-tool-close:hover {
@@ -159,21 +173,21 @@
 }
 
 .crit-top.active {
-  background: var(--fill-strong);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .crit-count {
   position: absolute;
-  top: 1px;
+  top: 0;
   right: -2px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
   background: var(--accent);
   color: var(--accent-text);
-  font: 600 9px/14px var(--font);
+  font: var(--fw-semi) var(--fs-xs) / 16px var(--font);
   text-align: center;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -194,13 +208,14 @@
   max-width: calc(100% - 16px);
   max-height: min(70vh, 520px);
   overflow: auto;
-  padding: 10px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  background: var(--chrome);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
-  font: 12px/1.35 var(--font);
+  box-shadow: var(--shadow-2);
+  font: var(--fs-sm) / 1.35 var(--font);
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .crit-pop[hidden] {
@@ -234,29 +249,31 @@
 }
 
 .crit-head-text strong {
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
+/* a thread's number: an open thread has the accent's dot; a resolved one is quieter */
 .crit-num {
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
-  background: #2f6fdb;
-  color: #ffffff;
-  font: 600 11px/1 var(--font);
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: var(--fw-semi) var(--fs-xs) / 1 var(--font);
   font-variant-numeric: tabular-nums;
 }
 
 .crit-num.resolved {
-  background: #8d8d93;
+  background: var(--fill-strong);
+  color: var(--text-3);
 }
 
 .crit-meta {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .crit-icon-btn {
@@ -267,10 +284,11 @@
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-soft);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .crit-icon-btn:hover {
@@ -296,8 +314,8 @@
 }
 
 .crit-msg {
-  padding: 7px 8px;
-  border-radius: 8px;
+  padding: 8px;
+  border-radius: var(--r-md);
   background: var(--fill);
 }
 
@@ -310,12 +328,12 @@
   align-items: baseline;
   gap: 6px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .crit-msg-meta strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .crit-msg-meta .crit-link {
@@ -332,7 +350,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .crit-audio audio {
@@ -347,7 +365,7 @@
   background: none;
   color: var(--accent);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: default;
 }
 
@@ -358,31 +376,23 @@
 .crit-note {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
+/* a comment field: the base field (fill, accent ring on focus), sized here */
 .crit-text {
   box-sizing: border-box;
   width: 100%;
   min-height: 60px;
   padding: 6px 8px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
   font: inherit;
   resize: vertical;
-}
-
-.crit-text:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .crit-error {
   margin: 0;
   color: var(--danger);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .crit-error[hidden] {
@@ -392,7 +402,7 @@
 .crit-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
 
 /* the voice note: record, stop with its timer, or play and discard */
@@ -412,18 +422,20 @@
 .crit-voice-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--btn);
   color: var(--text-soft);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .crit-voice-btn:hover {
+  background: var(--fill-strong);
   color: var(--text);
 }
 
@@ -433,7 +445,7 @@
 }
 
 .crit-voice-btn.recording {
-  background: rgba(255, 107, 99, 0.18);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -449,7 +461,7 @@
   flex-direction: column;
   min-height: 0;
   gap: 8px;
-  padding: 8px 10px 10px;
+  padding: 8px 12px 12px;
 }
 
 .crit-filter {
@@ -458,14 +470,14 @@
 }
 
 .crit-filter .seg-btn {
-  height: 24px;
-  font-size: 11px;
+  height: var(--ctl-h-sm);
+  font-size: var(--fs-xs);
 }
 
 .crit-status {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .crit-status:empty {
@@ -489,15 +501,16 @@
   grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 6px 6px;
-  border-radius: 7px;
+  padding: 6px;
+  border-radius: var(--r-sm);
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
+/* a focused row shows its focus as the page's outline (the base :focus-visible rule) */
 .crit-row:hover,
 .crit-row:focus-visible {
   background: var(--fill-hover);
-  outline: none;
 }
 
 .crit-row.selected {
@@ -525,7 +538,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .crit-row-voice {
@@ -550,17 +563,19 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: 28px;
+  height: var(--ctl-h);
   padding: 0 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--btn);
   color: var(--text-soft);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .crit-foot-btn:hover {
+  background: var(--fill-strong);
   color: var(--text);
 }
 

@@ -15,19 +15,9 @@
   color: var(--text-2);
 }
 
+/* a field takes the base's look (styles.css); only its width is set here */
 .shop-field input {
   width: 140px;
-  padding: 3px 6px;
-  color: var(--text);
-  font: inherit;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-
-.shop-field input:focus {
-  border-color: var(--accent);
-  outline: none;
 }
 
 .shop-results {
@@ -58,7 +48,7 @@
   overflow: hidden;
   background: var(--fill);
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .shop-bar > div {
@@ -81,7 +71,7 @@
 
 .shop-cuts {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .shop-sheet {
@@ -91,6 +81,7 @@
   gap: 4px;
 }
 
+/* a sheet's picture is the sheet as it is cut: its white is the material's, so the picture keeps it */
 .shop-sheet img {
   display: block;
   align-self: flex-start;
@@ -100,9 +91,10 @@
   height: auto;
   background: #ffffff;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .shop-picked td {
-  background: var(--fill-strong);
+  color: var(--text);
+  background: var(--select);
 }

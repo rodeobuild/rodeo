@@ -1,9 +1,10 @@
-/* Agents panel. Solid surfaces in the editor's tokens (styles.css), so the light and dark themes
-   follow it; no glass. */
+/* Agents panel (docs/DESIGN.md). Solid surfaces and tokens from tokens.css, so the light and dark
+   themes follow it. The person's messages sit in an accent tint; the agent's text is plain on the
+   panel; tool calls are quiet rows; the one strong action is the send button. */
 
 .ag {
   position: relative;
-  font: 12px/1.45 var(--font);
+  font: var(--fw-regular) var(--fs-sm) / 1.45 var(--font);
   color: var(--text);
 }
 
@@ -14,10 +15,10 @@
   display: grid;
   place-items: center;
   border: 1.5px dashed var(--accent);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--chrome);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   pointer-events: none;
   z-index: 3;
 }
@@ -29,7 +30,7 @@
 .ag-head {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 6px 6px 6px 8px;
   border-bottom: 1px solid var(--divider);
   flex: none;
@@ -41,13 +42,15 @@
   gap: 4px;
   min-width: 0;
   max-width: 100%;
-  padding: 3px 6px;
+  min-height: 24px;
+  padding: 2px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text);
-  font: 600 12px var(--font);
+  font: var(--fw-semi) var(--fs-sm) var(--font);
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .ag-title:hover,
@@ -75,14 +78,15 @@
 .ag-icon {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--text-2);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .ag-icon svg {
@@ -93,16 +97,17 @@
 /* the AI credit left: opens the top-ups */
 .ag-credit {
   flex: none;
-  height: 22px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--r-full);
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .ag-credit:hover {
@@ -134,7 +139,7 @@
   padding: 4px 8px;
   border-bottom: 1px solid var(--divider);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   overflow: hidden;
   white-space: nowrap;
 }
@@ -146,7 +151,7 @@
   min-width: 0;
   flex: 0 1 auto;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .ag-where-icon {
@@ -174,17 +179,18 @@
 .ag-where-other {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   max-width: 120px;
-  height: 20px;
-  padding: 0 6px 0 4px;
+  height: 24px;
+  padding: 0 8px 0 6px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-full);
   background: none;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .ag-where-other:hover {
@@ -234,9 +240,11 @@
   }
 }
 
+/* a spinner is a progress indicator: it turns while work runs, and stops still under Reduce Motion */
 @media (prefers-reduced-motion: reduce) {
   .doc-tab-mark.ag-tab.working svg,
-  .ag-where-other.working .ag-where-mark svg {
+  .ag-where-other.working .ag-where-mark svg,
+  [data-state="running"] > * > .ag-status {
     animation: none;
   }
 }
@@ -260,14 +268,14 @@
   overscroll-behavior: contain;
   /* the panel keeps the newest line in view itself (panel.ts follow) */
   overflow-anchor: none;
-  padding: 10px 10px 4px;
+  padding: 12px 12px 4px;
 }
 
 /* back to the newest line, shown while the reader has scrolled up */
 .ag-jump {
   position: absolute;
   left: 50%;
-  bottom: 10px;
+  bottom: 12px;
   z-index: 2;
   display: grid;
   place-items: center;
@@ -276,12 +284,13 @@
   padding: 0;
   transform: translateX(-50%);
   border: none;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   /* the send button's colours, so it stands out from the text it sits on */
   background: var(--text);
   color: var(--chrome);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+  box-shadow: var(--shadow-1);
   cursor: default;
+  transition: opacity var(--dur-1) ease;
 }
 
 .ag-jump[hidden] {
@@ -300,13 +309,13 @@
 /* ---- empty state ---- */
 
 .ag-empty {
-  padding: 18px 4px 8px;
+  padding: 20px 4px 8px;
   color: var(--text-2);
 }
 
 .ag-empty-title {
-  font-size: 15px;
-  font-weight: 650;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
   color: var(--text);
   margin-bottom: 6px;
 }
@@ -316,10 +325,10 @@
 }
 
 .ag-setup {
-  margin: 0 0 14px;
-  padding: 10px;
+  margin: 0 0 16px;
+  padding: 12px;
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--fill);
 }
 
@@ -350,22 +359,23 @@
 .ag .btn.ag-sugg {
   justify-content: flex-start;
   height: auto;
-  padding: 7px 10px;
+  padding: 8px 12px;
   text-align: left;
   white-space: normal;
   line-height: 1.35;
-  font-weight: 450;
+  font-weight: var(--fw-regular);
 }
 
 /* ---- messages ---- */
 
+/* the person's message: the accent's tint, the corner on its own side kept square */
 .ag-user {
-  margin: 4px 0 10px auto;
+  margin: 4px 0 12px auto;
   max-width: 88%;
   width: fit-content;
-  padding: 7px 10px;
-  border-radius: 10px 10px 3px 10px;
-  background: var(--fill-strong);
+  padding: 8px 12px;
+  border-radius: var(--r-lg) var(--r-lg) var(--r-xs) var(--r-lg);
+  background: var(--accent-soft);
   color: var(--text);
 }
 
@@ -401,12 +411,13 @@
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  padding: 2px 7px;
+  min-height: 24px;
+  padding: 2px 8px;
   border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--chrome);
   color: var(--text-2);
-  font: 11px var(--font);
+  font: var(--fs-xs) var(--font);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -421,6 +432,7 @@
 .ag-file.dl {
   cursor: default;
   color: var(--accent);
+  transition: background var(--dur-1) ease;
 }
 
 .ag-file.dl:hover {
@@ -428,7 +440,7 @@
 }
 
 .ag-turn {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .ag-md {
@@ -466,19 +478,19 @@
 .ag-md h5,
 .ag-md h6 {
   margin: 12px 0 6px;
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 .ag-md h3 {
-  font-size: 13.5px;
+  font-size: var(--fs-md);
 }
 
 .ag-md code {
-  padding: 0 3px;
-  border-radius: 4px;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
   background: var(--fill);
-  font: 11px var(--mono);
+  font: var(--fs-xs) var(--mono);
 }
 
 .ag-md a {
@@ -486,21 +498,22 @@
 }
 
 .ag-md blockquote {
-  padding-left: 9px;
-  border-left: 2px solid var(--divider);
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
   color: var(--text-2);
 }
 
 .ag-md hr {
   border: 0;
   border-top: 1px solid var(--divider);
-  margin: 10px 0;
+  margin: 12px 0;
 }
 
+/* a code block: a surface inset, its head quiet */
 .ag-code {
   border: 1px solid var(--chrome-border);
-  border-radius: 7px;
-  background: var(--fill);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
   overflow: hidden;
 }
 
@@ -508,31 +521,34 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 3px 4px 3px 8px;
+  padding: 2px 4px 2px 8px;
   border-bottom: 1px solid var(--divider);
   color: var(--text-soft);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
 }
 
 .ag-copy {
+  min-height: 24px;
   border: 0;
-  border-radius: 4px;
-  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  padding: 0 8px;
   background: none;
   color: var(--text-2);
-  font: 10.5px var(--font);
+  font: var(--fs-xs) var(--font);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .ag-copy:hover {
   background: var(--fill-hover);
+  color: var(--text);
 }
 
 .ag-code pre {
   margin: 0;
-  padding: 7px 8px;
+  padding: 8px 10px;
   overflow-x: auto;
-  font: 11px/1.45 var(--mono);
+  font: var(--fs-xs) / 1.45 var(--mono);
 }
 
 .ag-md .ag-code code {
@@ -546,21 +562,22 @@
 
 .ag-table table {
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .ag-table th,
 .ag-table td {
-  padding: 3px 7px;
+  padding: 4px 8px;
   border: 1px solid var(--divider);
   text-align: left;
 }
 
 .ag-table th {
   background: var(--fill);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
+/* the reasoning: a disclosure, quiet */
 .ag-reason {
   margin: 0 0 6px;
   color: var(--text-soft);
@@ -571,13 +588,13 @@
   gap: 6px;
   min-width: 0;
   cursor: default;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .ag-reason summary::before {
   content: "›";
   flex: none;
-  transition: transform 0.12s;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .ag-reason summary::-webkit-details-marker {
@@ -592,6 +609,7 @@
   flex: none;
 }
 
+/* a live step: it fades in and out while the agent thinks (a progress indicator) */
 .ag-reason.live .ag-reason-label {
   animation: ag-blink 1.6s infinite ease-in-out;
 }
@@ -614,7 +632,7 @@
   max-height: 160px;
   overflow-y: auto;
   padding: 4px 0 0 10px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .ag-reason-body > * {
@@ -625,10 +643,11 @@
   font-size: inherit;
 }
 
+/* thinking: three dots (a progress indicator) */
 .ag-waiting {
   display: flex;
   gap: 4px;
-  padding: 6px 2px;
+  padding: 8px 2px;
 }
 
 .ag-waiting i {
@@ -654,8 +673,8 @@
   gap: 6px;
   min-width: 0;
   padding: 4px 2px 6px;
-  font-size: 11px;
-  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 .ag-writing i {
@@ -679,7 +698,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font: 10.5px var(--mono);
+  font: var(--fs-xs) var(--mono);
   opacity: 0.75;
 }
 
@@ -694,34 +713,46 @@
   }
 }
 
+/* under Reduce Motion the dots and the live step stay lit, rather than blinking */
+@media (prefers-reduced-motion: reduce) {
+  .ag-reason.live .ag-reason-label,
+  .ag-waiting i,
+  .ag-writing i {
+    animation: none;
+  }
+}
+
 /* ---- tool and subagent cards ---- */
 
 .ag-tool {
   margin: 0 0 6px;
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--chrome);
 }
 
 .ag-tool.nested {
   margin-left: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
+/* a tool call's row: quiet, small, its name in the secondary text colour */
 .ag-tool-head,
 .ag-sub-head {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 5px 7px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: none;
-  color: var(--text);
-  font: 11.5px var(--font);
+  color: var(--text-2);
+  font: var(--fs-xs) var(--font);
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .ag-tool-head:hover,
@@ -740,7 +771,7 @@
 
 .ag-tool .ag-chev,
 .ag-sub .ag-chev {
-  transition: transform 0.12s;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .ag-tool.open > .ag-tool-head .ag-chev,
@@ -762,6 +793,7 @@
   height: 11px;
 }
 
+/* running: a ring that turns (a progress indicator); done and error take the status colours */
 [data-state="running"] > * > .ag-status {
   border: 1.5px solid var(--divider);
   border-top-color: var(--accent);
@@ -769,7 +801,7 @@
 }
 
 [data-state="done"] > * > .ag-status {
-  color: var(--accent);
+  color: var(--ok);
 }
 
 [data-state="error"] > * > .ag-status {
@@ -784,8 +816,8 @@
 
 .ag-progress,
 .ag-error-line {
-  padding: 0 8px 5px 27px;
-  font-size: 11px;
+  padding: 0 8px 6px 28px;
+  font-size: var(--fs-xs);
   color: var(--text-soft);
 }
 
@@ -796,14 +828,14 @@
 .ag-pics:not(:empty),
 .ag-files:not(:empty),
 .ag-subs:not(:empty) {
-  padding: 2px 7px 7px;
+  padding: 2px 8px 8px;
 }
 
 .ag-thumb {
   display: block;
   padding: 0;
   border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   overflow: hidden;
   cursor: zoom-in;
@@ -824,38 +856,37 @@
 }
 
 .ag-detail {
-  padding: 0 7px 7px;
+  padding: 0 8px 8px;
 }
 
 .ag-detail-k {
   margin: 4px 0 2px;
-  color: var(--text-soft);
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .ag-detail pre {
   max-height: 220px;
   margin: 0;
-  padding: 6px 7px;
+  padding: 6px 8px;
   overflow: auto;
-  border-radius: 6px;
-  background: var(--fill);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 10.5px/1.45 var(--mono);
+  font: var(--fs-xs) / 1.45 var(--mono);
 }
 
 .ag-subs {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .ag-sub {
   border: 1px solid var(--chrome-border);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--fill);
 }
 
@@ -867,7 +898,7 @@
 }
 
 .ag-sub-title {
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -875,35 +906,36 @@
 
 .ag-sub-now {
   color: var(--text-soft);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+/* a count, a pill */
 .ag-badge {
   flex: none;
-  padding: 1px 6px;
-  border-radius: 9px;
+  padding: 1px 8px;
+  border-radius: var(--r-full);
   background: var(--chrome);
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .ag-sub-log {
-  padding: 4px 7px 7px;
+  padding: 4px 8px 8px;
   border-top: 1px solid var(--divider);
 }
 
 .ag-sub-log .ag-md {
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .ag-note,
 .ag-meta {
   margin-top: 4px;
-  color: var(--text-soft);
-  font-size: 10.5px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
 }
 
 .ag-error {
@@ -912,9 +944,10 @@
   align-items: center;
   gap: 8px;
   margin-top: 6px;
-  padding: 7px 9px;
+  padding: 8px 10px;
   border: 1px solid var(--danger);
-  border-radius: 8px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -925,24 +958,32 @@
 
 /* ---- composer ---- */
 
+/* the composer is a field: the base's fill, and the accent's ring while the person types in it */
 .ag-composer {
   flex: none;
-  margin: 6px 8px 8px;
-  padding: 6px 6px 5px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  background: var(--chrome);
+  margin: 8px 8px 8px;
+  padding: 6px 6px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--fill);
+  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 
+.ag-composer:hover {
+  background: var(--fill-hover);
+}
+
+/* the textarea below has no outline of its own; this ring is the focus it shows */
 .ag-composer:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .ag-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 0 2px 5px;
+  padding: 0 2px 6px;
 }
 
 .ag-chip {
@@ -950,10 +991,10 @@
   align-items: center;
   gap: 2px;
   max-width: 100%;
-  padding: 1px 2px 1px 7px;
-  border-radius: 6px;
-  background: var(--fill);
-  font-size: 11px;
+  padding: 0 2px 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
 }
 
 .ag-chip-name {
@@ -965,13 +1006,18 @@
 .ag-chip-x {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: none;
   color: var(--text-soft);
   cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+.ag-chip-x:hover {
+  background: var(--fill-hover);
 }
 
 .ag-chip-x svg {
@@ -984,13 +1030,13 @@
   width: 100%;
   min-height: 34px;
   max-height: 180px;
-  padding: 3px 4px;
+  padding: 4px 6px;
   border: 0;
   outline: none;
   resize: none;
   background: none;
   color: var(--text);
-  font: 12.5px/1.45 var(--font);
+  font: var(--fw-regular) var(--fs-md) / 1.45 var(--font);
 }
 
 .ag-input::placeholder {
@@ -1007,7 +1053,7 @@
   min-width: 0;
   padding: 2px 6px;
   color: var(--text-soft);
-  font: 10.5px var(--font);
+  font: var(--fs-xs) var(--font);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1015,20 +1061,26 @@
 
 .ag-cost {
   color: var(--text-soft);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
 }
 
+/* the send: the panel's one strong action, in the accent */
 .ag-send {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex: none;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--accent);
   color: var(--accent-text);
   cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+.ag-send:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
 .ag-send svg {
@@ -1036,9 +1088,14 @@
   height: 15px;
 }
 
+/* stop: the same round button, neutral, while an answer is being written */
 .ag-send.stop {
   background: var(--text);
   color: var(--chrome);
+}
+
+.ag-send.stop:hover:not(:disabled) {
+  background: var(--text-soft);
 }
 
 /* ---- picture viewer ---- */
@@ -1053,14 +1110,15 @@
   justify-content: center;
   gap: 10px;
   padding: 24px;
-  background: rgba(10, 11, 13, 0.82);
+  background: color-mix(in srgb, var(--viewport) 88%, transparent);
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .ag-lightbox img {
   max-width: 100%;
   max-height: calc(100% - 52px);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--r-sm);
+  background: var(--paper);
 }
 
 .ag-lightbox-bar {
@@ -1069,9 +1127,11 @@
   gap: 8px;
   max-width: 100%;
   padding: 6px 8px;
-  border-radius: 9px;
-  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
   color: var(--text);
+  box-shadow: var(--shadow-2);
 }
 
 .ag-lightbox-cap {
@@ -1079,6 +1139,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }

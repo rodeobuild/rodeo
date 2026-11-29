@@ -1,7 +1,12 @@
-// Checks the search feature's pure modules (fuzzy scorer, usages, query language)
-// against a drawing, in node, with no browser:
+// Checks the search feature's pure modules (fuzzy scorer and ranking, usages, query
+// language), in node, with no browser:
 //
-//   cd web && npx tsx src/features/search/check.ts ../samples/sample.vwx
+//   cd web && npx tsx src/features/search/check.ts
+//
+// The fuzzy and ranking checks need no drawing and run on their own. Given a drawing path,
+// the usage and query checks run too, against that drawing:
+//
+//   cd web && npx tsx src/features/search/check.ts <path to a .vwx drawing>
 //
 // Prints the counts for each query and usage search, and exits non-zero when a
 // check that should hold does not.
@@ -9,14 +14,10 @@
 import { readFileSync } from "node:fs";
 import { openVwx } from "../../core/index.ts";
 import { namesOf, labelOf, kindName } from "./describe.ts";
-import { fuzzyMatch } from "./fuzzy.ts";
+import { fuzzyMatch, fuzzyScore } from "./fuzzy.ts";
 import { runQuery } from "./query.ts";
 import { findUsages, objectsWithin, targetLabel, usageTargetsOf, type UsageTarget } from "./usages.ts";
 
-const file = process.argv[2] ?? "../samples/sample.vwx";
-const session = openVwx(new Uint8Array(readFileSync(file)), file.split("/").pop() ?? "drawing.vwx");
-const doc = session.doc;
-const names = namesOf(doc);
 let failures = 0;
 
 function check(ok: boolean, what: string): void {
@@ -24,6 +25,16 @@ function check(ok: boolean, what: string): void {
     failures++;
     console.log(`  FAIL: ${what}`);
   }
+}
+
+/** Ends the run: prints the result and sets the exit status (no process.exit, so output is never cut short). */
+function finish(): void {
+  if (failures > 0) {
+    console.log(`${failures} check(s) failed`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log("all checks passed");
 }
 
 // ---- fuzzy scorer ----------------------------------------------------------------
@@ -42,6 +53,65 @@ for (const [q, text, want] of fuzzyCases) {
   const got = fuzzyMatch(q, text) !== null;
   check(got === want, `fuzzy ${JSON.stringify(q)} in ${JSON.stringify(text)} expected ${want}`);
 }
+
+// ---- ranking ----------------------------------------------------------------------
+
+console.log("ranking");
+/** The texts that match the query, best first (ties keep the input order). */
+function rankOf(query: string, texts: string[]): string[] {
+  return texts
+    .map((text) => ({ text, m: fuzzyMatch(query, text) }))
+    .filter((x) => x.m !== null)
+    .sort((a, b) => (b.m?.score ?? 0) - (a.m?.score ?? 0))
+    .map((x) => x.text);
+}
+function expectOrder(query: string, texts: string[], want: string[]): void {
+  const got = rankOf(query, texts);
+  const same = JSON.stringify(got) === JSON.stringify(want);
+  check(same, `order for ${JSON.stringify(query)}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+}
+const wallList = [
+  "Window › Unroll All Palettes",
+  "Window › Roll Up All Palettes",
+  "Window › Reset Palette Layout",
+  "Window › Palettes › Looks",
+  "AEC › Space Planning › Create Spaces from Walls…",
+  "Round Wall",
+  "Wall Join",
+  "Wall",
+];
+expectOrder("wall", wallList, ["Wall", "Wall Join", "Round Wall", "AEC › Space Planning › Create Spaces from Walls…"]);
+check(fuzzyMatch("wall", "Window › Unroll All Palettes") === null, "wall does not match Window › Unroll All Palettes");
+check(fuzzyMatch("wall", "Window › Palettes › Looks") === null, "wall does not match Window › Palettes › Looks");
+expectOrder("rect", ["Remove Edge Cut", "Modify › Convert › Convert to Rectangle", "Rounded Rectangle", "Rectangle"], ["Rectangle", "Rounded Rectangle", "Modify › Convert › Convert to Rectangle", "Remove Edge Cut"]);
+expectOrder("edit copy", ["Edit › Copy Attributes", "Edit › Copy"], ["Edit › Copy", "Edit › Copy Attributes"]);
+check(JSON.stringify(fuzzyMatch("edit copy", "Edit › Copy")?.ranges) === "[[0,4],[7,11]]", "edit copy highlights Edit and Copy");
+check(JSON.stringify(fuzzyMatch("wall", "Round Wall")?.ranges) === "[[6,10]]", "wall highlights the word in Round Wall");
+check(JSON.stringify(fuzzyMatch("ro wa", "Round Wall")?.ranges) === "[[0,2],[6,8]]", "ro wa highlights Ro and Wa");
+expectOrder("rotate", ["Modify › Rotate Left", "Rotate Left", "Modify › Rotate › Rotate…", "Modify › Rotate", "Rotate"], ["Rotate", "Modify › Rotate", "Modify › Rotate › Rotate…", "Rotate Left", "Modify › Rotate Left"]);
+check(fuzzyMatch("dl", "Design Layers") !== null, "dl finds Design Layers");
+check(fuzzyMatch("ssm", "Select Similar") !== null, "ssm finds Select Similar");
+check(fuzzyMatch("pdf", "File › Export › PDF…") !== null, "pdf finds File › Export › PDF…");
+const unrollScore = fuzzyScore("roll", "Unroll");
+check(unrollScore !== null && unrollScore >= 3000 && unrollScore < 4000, "roll is a run inside Unroll (tier 3)");
+check(fuzzyScore("", "Wall") === 0, "an empty query scores 0");
+check((fuzzyScore("wall", "Wall") ?? 0) > (fuzzyScore("wall", "Modify › Wall") ?? 0), "an exact text beats a last part");
+check((fuzzyScore("wall", "Modify › Wall") ?? 0) > (fuzzyScore("wall", "Wall Join") ?? 0), "a last part beats a word run");
+check((fuzzyScore("wall", "Wall Join") ?? 0) > (fuzzyScore("wall", "Round Wall") ?? 0), "a run at the start beats one inside");
+check((fuzzyScore("wall", "Round Wall") ?? 0) > (fuzzyScore("wall", "Unwalled") ?? 0), "a word run beats a run inside a word");
+check((fuzzyScore("wall", "Unwalled") ?? 0) > (fuzzyScore("wall", "Walk Along Layers") ?? 0), "a run inside a word beats a scattered match");
+
+// ---- drawing: only with a path to a .vwx file -------------------------------------
+
+const file = process.argv[2];
+if (!file) {
+  console.log("no drawing given: usage and query checks skipped");
+  finish();
+  process.exit(process.exitCode ?? 0);
+}
+const session = openVwx(new Uint8Array(readFileSync(file)), file.split("/").pop() ?? "drawing.vwx");
+const doc = session.doc;
+const names = namesOf(doc);
 const classes = doc.classes();
 const ranked = classes
   .map((c) => ({ name: c.name, m: fuzzyMatch("wall", c.name) }))
@@ -172,8 +242,4 @@ if (everything.ok && lines.ok && textHits.ok) {
   check(everything.run.hits.length >= lines.run.hits.length, "objects includes lines");
 }
 
-if (failures > 0) {
-  console.log(`${failures} check(s) failed`);
-  process.exit(1);
-}
-console.log("all checks passed");
+finish();

@@ -6,6 +6,7 @@
 // replace the panel's, under a back row, and a panel from a button fills the window.
 
 import { h } from "./dom.ts";
+import { stepIndex, uid } from "./a11y.ts";
 
 /** A menu row, or "-" for a separator. */
 export type Row = Item | "-";
@@ -81,6 +82,8 @@ export interface Panel {
   refresh(): void;
   /** shows the panel under `at`, or beside it for a submenu; `wide` spans the window on a phone */
   open(at: HTMLElement | DOMRect, beside: boolean, wide?: boolean): void;
+  /** moves the keyboard focus to the panel's first row */
+  focusFirst(): void;
   close(): void;
   /** takes the panel and its submenus out of the page */
   remove(): void;
@@ -170,16 +173,18 @@ export function rowEnabled(row: Item): boolean {
 /** A row's button: its check mark or icon, label, shortcut and submenu arrow; the line under it that says why it is off; and the function that re-reads its state. */
 function rowButton(row: Item): { btn: HTMLButtonElement; reason: HTMLElement; update: () => void } {
   const check = h("span", row.icon !== undefined ? { cls: "menu-icon", html: row.icon } : { cls: "menu-check" });
+  // a row with a check state is a checkbox item, which says whether it is ticked
+  const checkable = row.checked !== undefined;
   const btn = h(
     "button",
-    { cls: "menu-item", attrs: { type: "button", role: "menuitem" } },
+    { cls: "menu-item", attrs: { type: "button", role: checkable ? "menuitemcheckbox" : "menuitem" } },
     check,
     h("span", { cls: "menu-label", text: row.label, attrs: row.i18n ? { "data-i18n": row.i18n } : undefined }),
     row.keys !== undefined ? h("kbd", { cls: "menu-keys", text: shortcutText(row.keys) }) : null,
     row.items ? h("span", { cls: "menu-arrow", html: ARROW }) : null,
   );
-  // the tooltip says the same, so the line is hidden from screen readers
-  const reason = h("div", { cls: "menu-why", attrs: { "aria-hidden": "true" }, hidden: true });
+  // the line says why a row is off; the row reads it through aria-describedby, while it is shown
+  const reason = h("div", { cls: "menu-why", attrs: { id: uid("menu-why") }, hidden: true });
   /** the reason on show, in English, so a translated one is not written over again */
   let said: string | null = null;
   const update = (): void => {
@@ -192,32 +197,65 @@ function rowButton(row: Item): { btn: HTMLButtonElement; reason: HTMLElement; up
       said = why;
       reason.textContent = why ?? "";
       reason.hidden = why === null;
-      if (why === null) btn.removeAttribute("title");
-      else btn.title = why;
+      if (why === null) {
+        btn.removeAttribute("title");
+        btn.removeAttribute("aria-describedby");
+      } else {
+        btn.title = why;
+        btn.setAttribute("aria-describedby", reason.id);
+      }
     }
     const on = row.checked?.() ?? false;
+    if (checkable) btn.setAttribute("aria-checked", String(on));
     if (row.icon !== undefined) btn.classList.toggle("checked", on);
     else check.textContent = on ? "✓" : "";
   };
   return { btn, reason, update };
 }
 
-/** Builds a panel of `rows` into the page, hidden; `done` runs before a chosen row does. */
-export function buildPanel(rows: readonly Row[], done: () => void): Panel {
-  const el = h("div", { cls: "menu-panel", attrs: { role: "menu" }, hidden: true });
+/** The row a submenu opens from, and what the submenu tells it when it closes. */
+interface Parent {
+  readonly btn: HTMLElement;
+  readonly closed: () => void;
+}
+
+/**
+ * Builds a panel of `rows` into the page, hidden; `done` runs before a chosen row does. `parent` is
+ * the row a submenu opens from: the keyboard's Left arrow or Escape closes the submenu and returns
+ * focus to that row. Keys: Up and Down move between rows (disabled ones too, so their reason can be
+ * read), Home and End jump, a letter moves to the next row starting with it, Right opens a submenu.
+ */
+export function buildPanel(rows: readonly Row[], done: () => void, parent?: Parent): Panel {
+  const el = h("div", { cls: "menu-panel", attrs: { role: "menu", ...(parent ? { "data-sub": "" } : {}) }, hidden: true });
   /** the submenus built with the panel, as they now stand (the desktop cascade) */
   const children: Panel[] = [];
   /** the submenus built when they open, as they now stand */
   const made: (() => Panel | null)[] = [];
   let sub: Panel | null = null;
+  /** the row whose submenu is open */
+  let subBtn: HTMLElement | null = null;
   const closeSub = (): void => {
     sub?.close();
     sub = null;
+    subBtn?.setAttribute("aria-expanded", "false");
+    subBtn = null;
   };
   /** where the panel was last shown from, so its rows are placed again when they change */
   let at: Placed | null = null;
   /** a phone: the screens drilled down from, the top level first */
   const above: Screen[] = [];
+
+  /** The link a submenu built from `btn` gets to its row: the row is told when the submenu closes. */
+  const linkFrom = (btn: HTMLElement): Parent => ({
+    btn,
+    closed: () => {
+      if (subBtn === btn) {
+        sub = null;
+        subBtn = null;
+      }
+      btn.setAttribute("aria-expanded", "false");
+    },
+  });
 
   /** The rows of one screen, as buttons; a row with a submenu is wired by `submenu`. `title`, when given, heads it with a back row. */
   const screenOf = (list: readonly Row[], title: string | null, submenu: Submenu): Screen => {
@@ -245,12 +283,13 @@ export function buildPanel(rows: readonly Row[], done: () => void): Panel {
         submenu(row.label, row.items, btn);
       } else {
         btn.addEventListener("pointerenter", closeSub);
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
           if (isOff(btn)) {
             showWhy(btn);
             return;
           }
-          btn.blur();
+          // a mouse press blurs the row as it always did; a key press keeps focus, so closing the menu returns it
+          if (e.detail !== 0) btn.blur();
           done();
           row.run?.();
         });
@@ -260,32 +299,45 @@ export function buildPanel(rows: readonly Row[], done: () => void): Panel {
     return { nodes, updates };
   };
 
-  /** A submenu on the desktop opens beside its row on hover; a phone's tap drills down into it instead. */
+  /** A submenu on the desktop opens beside its row on hover; a phone's tap drills down into it instead. Right, Enter or Space opens it too. */
   const cascade: Submenu = (label, items, btn) => {
+    btn.setAttribute("aria-expanded", "false");
     // a fixed submenu is built once; one read when it opens is built afresh each time
-    let child: Panel | null = typeof items === "function" ? null : buildPanel(items, done);
+    let child: Panel | null = typeof items === "function" ? null : buildPanel(items, done, linkFrom(btn));
     if (child) children.push(child);
     else made.push(() => child);
-    btn.addEventListener("pointerenter", () => {
-      // a tap on a phone also enters the row first, so it must not open the submenu beside it
-      if (isPhone()) return;
-      if (child && sub === child) return;
+    /** opens the submenu beside its row; with the keyboard its first row takes focus */
+    const openSub = (byKey: boolean): void => {
+      if (child && sub === child) {
+        if (byKey) child.focusFirst();
+        return;
+      }
       closeSub();
       if (isOff(btn)) return;
       if (typeof items === "function") {
         child?.remove();
-        child = buildPanel(items(), done);
+        child = buildPanel(items(), done, linkFrom(btn));
         child.refresh();
       }
       sub = child;
+      subBtn = btn;
+      btn.setAttribute("aria-expanded", "true");
       child?.open(btn, true);
+      if (byKey) child?.focusFirst();
+    };
+    btn.addEventListener("pointerenter", () => {
+      // a tap on a phone also enters the row first, so it must not open the submenu beside it
+      if (isPhone()) return;
+      openSub(false);
     });
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (e) => {
       if (isOff(btn)) {
         showWhy(btn);
         return;
       }
       if (isPhone()) drill(label, items);
+      // a key press (Enter, Space, or Right through a synthetic click) has no pointer to have opened it
+      else if (e.detail === 0) openSub(true);
     });
   };
 
@@ -331,12 +383,71 @@ export function buildPanel(rows: readonly Row[], done: () => void): Panel {
     for (const update of first.updates) update();
   };
 
+  /** The rows on show, as buttons: a separator is not one. */
+  const rowsShown = (): HTMLElement[] => [...el.querySelectorAll<HTMLElement>(":scope > [role=menuitem], :scope > [role=menuitemcheckbox]")];
+
+  // the keys of the rows; the window's own handler (openContextMenu) leaves these to the panel, and a key
+  // handled here stops where it is, so no window shortcut runs under the menu
+  el.addEventListener("keydown", (e) => {
+    const rows = rowsShown();
+    if (rows.length === 0) return;
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    const handled = (): void => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const closeHere = (): void => {
+      handled();
+      api.close();
+      parent?.btn.focus();
+    };
+    switch (e.key) {
+      case "ArrowDown":
+      case "ArrowUp":
+      case "Home":
+      case "End": {
+        handled();
+        const to = i < 0 ? (e.key === "ArrowUp" || e.key === "End" ? rows.length - 1 : 0) : stepIndex(e.key, i, rows.length, "y", true);
+        if (to !== null) rows[to].focus();
+        return;
+      }
+      case "ArrowRight":
+        handled();
+        if (i >= 0 && rows[i].hasAttribute("aria-haspopup")) rows[i].click();
+        return;
+      case "ArrowLeft":
+        // in a submenu, back to its row; at the top, nothing
+        if (parent) closeHere();
+        else handled();
+        return;
+      case "Escape":
+        // only a submenu's Escape reaches here (openContextMenu closes the menu for the rest)
+        if (parent) closeHere();
+        return;
+      default:
+        // a letter moves to the next row whose name starts with it, and is kept from the window's shortcuts
+        if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          handled();
+          const want = e.key.toLowerCase();
+          const start = i < 0 ? 0 : i + 1;
+          for (let k = 0; k < rows.length; k++) {
+            const row = rows[(start + k) % rows.length];
+            const name = row.querySelector(".menu-label")?.textContent?.trim().toLowerCase() ?? "";
+            if (name.startsWith(want)) {
+              row.focus();
+              break;
+            }
+          }
+        }
+    }
+  });
+
   const root = screenOf(rows, null, cascade);
   let shown = root;
   el.append(...root.nodes);
   document.body.append(el);
 
-  return {
+  const api: Panel = {
     el,
     refresh(): void {
       for (const update of shown.updates) update();
@@ -349,9 +460,13 @@ export function buildPanel(rows: readonly Row[], done: () => void): Panel {
       at = placed;
       place(el, placed.box, beside, wide);
     },
+    focusFirst(): void {
+      rowsShown()[0]?.focus();
+    },
     close(): void {
       closeSub();
       el.hidden = true;
+      parent?.closed();
     },
     remove(): void {
       for (const child of children) child.remove();
@@ -359,6 +474,7 @@ export function buildPanel(rows: readonly Row[], done: () => void): Panel {
       el.remove();
     },
   };
+  return api;
 }
 
 /** Rows without separators at either end or two in a row, as rows left out by a condition can leave them. */
@@ -381,27 +497,57 @@ export function closeContextMenu(): void {
   openContext?.();
 }
 
+/** The keys a menu takes for itself: its rows' arrows, Home and End, Enter and Space, Escape, and a letter for typeahead. */
+function isMenuKey(e: KeyboardEvent): boolean {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Enter", " ", "Escape"].includes(e.key)) return true;
+  return e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
 /**
  * Opens `rows` as a menu at (x, y) in the window, in place of the browser's own. A click outside
  * it, Escape or leaving the window closes it. A menu dropped from a button names it as `owner`:
  * a press on the button is left to the button (see menuButton), which closes the menu again.
- * `onClose` runs when it closes, however it does.
+ * `onClose` runs when it closes, however it does. Its keys (arrows, Home and End, typeahead, Right
+ * and Left for a submenu) are the panel's (menu.ts buildPanel); Escape closes it, and when focus was
+ * in it the element that opened it (or had focus before) gets focus back. `keyboard` opened it from
+ * the keyboard, so its first row takes focus.
  */
-export function openContextMenu(rows: readonly Row[], x: number, y: number, owner?: HTMLElement, onClose?: () => void): void {
+export function openContextMenu(
+  rows: readonly Row[],
+  x: number,
+  y: number,
+  owner?: HTMLElement,
+  onClose?: () => void,
+  keyboard = false,
+): void {
   closeContextMenu();
   const shown = tidy(rows);
   if (shown.length === 0) return;
   const panel = buildPanel(shown, () => close());
   panel.el.classList.add("context-menu");
+  /** the element that had focus before the menu opened, given focus back when a menu that had it closes */
+  const opener = owner ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
   const onDown = (e: PointerEvent): void => {
     if (e.target instanceof Element && e.target.closest(".menu-panel")) return;
     if (owner && e.target instanceof Node && owner.contains(e.target)) return;
     close();
   };
-  // Escape closes the menu and is not passed on, so it does not also clear the selection; a modifier
-  // pressed on its own leaves it open, for a Shift-click on a row
+  // a key the panel takes stays with it (a submenu's Escape goes back to its row); Escape closes the menu
+  // and is not passed on, so it does not also clear the selection; a modifier pressed on its own leaves it
+  // open, for a Shift-click on a row. With focus off the menu (a pointer opened it), an arrow or Home or End
+  // takes focus into its rows.
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return;
+    const target = e.target instanceof Element ? e.target : null;
+    const inMenu = target?.closest(".menu-panel") != null;
+    const inSub = target?.closest("[data-sub]") != null;
+    if (inMenu && isMenuKey(e) && (e.key !== "Escape" || inSub)) return;
+    if (!inMenu && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      panel.focusFirst();
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -413,13 +559,18 @@ export function openContextMenu(rows: readonly Row[], x: number, y: number, owne
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("resize", close);
     window.removeEventListener("blur", close);
+    // focus in the menu or one of its submenus (each a panel of its own, on the page)
+    const hadFocus = document.activeElement instanceof Element && document.activeElement.closest(".menu-panel") !== null;
     panel.remove();
+    if (hadFocus && opener?.isConnected) opener.focus();
+    if (owner?.hasAttribute("aria-haspopup")) owner.setAttribute("aria-expanded", "false");
     openContext = null;
     openOwner = null;
     onClose?.();
   };
   openContext = close;
   openOwner = owner ?? null;
+  if (owner?.hasAttribute("aria-haspopup")) owner.setAttribute("aria-expanded", "true");
   window.addEventListener("pointerdown", onDown, true);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("resize", close);
@@ -427,22 +578,26 @@ export function openContextMenu(rows: readonly Row[], x: number, y: number, owne
   panel.refresh();
   // a menu dropped from a button opens below it, or above it near the bottom of the window, and on a phone spans the window
   panel.open(owner ?? new DOMRect(x, y - 2, 0, 0), false, owner !== undefined);
+  if (keyboard) panel.focusFirst();
 }
 
 /**
  * A button that drops a menu of `rows()` (read each time it opens) from its lower edge; a second
- * press closes it.
+ * press closes it. Opened from the keyboard, the menu takes focus at its first row.
  */
 export function menuButton(btn: HTMLButtonElement, rows: () => readonly Row[]): HTMLButtonElement {
   btn.setAttribute("aria-haspopup", "menu");
-  btn.addEventListener("click", () => {
-    btn.blur();
+  btn.setAttribute("aria-expanded", "false");
+  btn.addEventListener("click", (e) => {
+    // a press blurs the button, as it always did; a key press (a detail of 0) keeps focus for the menu
+    const keyboard = e.detail === 0;
+    if (!keyboard) btn.blur();
     if (openOwner === btn) {
       closeContextMenu();
       return;
     }
     const r = btn.getBoundingClientRect();
-    openContextMenu(rows(), r.left, r.bottom + 2, btn);
+    openContextMenu(rows(), r.left, r.bottom + 2, btn, undefined, keyboard);
   });
   return btn;
 }

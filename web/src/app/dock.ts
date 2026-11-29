@@ -36,6 +36,7 @@
 
 import { h } from "./dom.ts";
 import { menuButton, openContextMenu, type Row } from "./menu.ts";
+import { roving, uid } from "./a11y.ts";
 import "./dock.css";
 
 export type DockSide = "left" | "right";
@@ -1123,6 +1124,9 @@ export class Palettes {
       if (!(e.target as Element).closest("button") && this.docked(side).length > 0) this.toggleFold(side);
     });
     this.rails[side].addEventListener("pointerleave", (e) => this.leaveAutoHidden(side, e));
+    // the rail is one stop in the Tab order; the arrow keys move between its palette icons and buttons
+    const rail = this.rails[side];
+    roving(rail, () => [...rail.querySelectorAll<HTMLElement>("button")], { axis: "y" });
     return h("div", { cls: `dock dock-${side}`, attrs: { "data-side": side } }, this.rails[side], this.cols[side], edge);
   }
 
@@ -1610,7 +1614,19 @@ export class Palettes {
     el.classList.toggle("tabbed", tabs.length > 1);
     // Tab Style: the head's tabs and those of the strip in its body
     el.dataset.tabStyle = this.layout.tabStyle[id] ?? "text";
+    if (!title.dataset.roving) {
+      // the palette's tabs in its head: one stop in the Tab order, Left and Right move along them
+      title.dataset.roving = "1";
+      roving(title, () => [...title.querySelectorAll<HTMLElement>(":scope > [role=tab]")], {
+        axis: "x",
+        wrap: true,
+        current: () => title.querySelector<HTMLElement>(":scope > [aria-selected=true]"),
+        moved: (el) => el.click(),
+      });
+    }
     if (tabs.length > 1) {
+      title.setAttribute("role", "tablist");
+      title.setAttribute("aria-label", this.specs.get(id)!.title);
       title.replaceChildren(
         ...tabs.map((t) => {
           const spec = this.specs.get(t)!;
@@ -1629,6 +1645,8 @@ export class Palettes {
         }),
       );
     } else {
+      title.removeAttribute("role");
+      title.removeAttribute("aria-label");
       title.textContent = this.specs.get(id)!.title;
     }
     const body = this.specs.get(front)!.body;
@@ -3036,12 +3054,17 @@ class TabStrip {
     for (const t of panels) {
       const btn = h(
         "button",
-        { cls: "pal-tab", title: t.title ?? t.label, attrs: { type: "button", role: "tab", "aria-label": t.label, "data-tab": t.id } },
+        { cls: "pal-tab", title: t.title ?? t.label, attrs: { type: "button", role: "tab", "aria-label": t.label, "data-tab": t.id, id: uid("pal-tab") } },
         ...tabFace(t.icon ?? `<span class="dock-icon-letters">${initials(t.label)}</span>`, t.label),
       );
       btn.addEventListener("click", () => this.show(t.id));
       btn.addEventListener("pointerdown", (e) => this.press(t.id, btn, e));
       t.body.classList.add("pal-tab-body");
+      // the tab names its body, and the body is labelled by its tab
+      if (!t.body.id) t.body.id = uid("pal-body");
+      t.body.setAttribute("role", "tabpanel");
+      t.body.setAttribute("aria-labelledby", btn.id);
+      btn.setAttribute("aria-controls", t.body.id);
       this.buttons.set(t.id, btn);
     }
     let first = this.order[0] ?? "";
@@ -3053,6 +3076,13 @@ class TabStrip {
     }
     this.active = first;
     this.el = h("div", { cls: "pal-tabbed" }, this.strip, this.bodies);
+    // one stop in the Tab order; Left and Right move along the strip and select, Home and End jump
+    roving(this.strip, () => [...this.strip.querySelectorAll<HTMLElement>(":scope > [role=tab]")], {
+      axis: "x",
+      wrap: true,
+      current: () => this.buttons.get(this.front()) ?? null,
+      moved: (el) => el.click(),
+    });
     this.render();
     // the strip narrows and widens with its palette, and fits its tabs again
     new ResizeObserver(() => this.fit()).observe(this.strip);

@@ -11,9 +11,9 @@
   width: 128px;
   height: 128px;
   border-radius: 50%;
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  box-shadow: var(--shadow);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
 }
 
 .smart-hub,
@@ -70,15 +70,21 @@
   top: 45px;
 }
 
+.smart-seg,
+.smart-hub {
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+
 .smart-seg:hover,
 .smart-hub:hover {
   background: var(--fill-hover);
   color: var(--text);
 }
 
+/* the side that is on: the accent's soft fill, as a switched-on control */
 .smart-seg.active {
-  background: var(--fill-strong);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--ring);
 }
 
@@ -98,18 +104,20 @@
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
   overflow: hidden;
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .smart-title {
-  padding: 7px 10px 0;
-  font-size: 11px;
-  font-weight: 600;
+  padding: 8px 12px 0;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   color: var(--text-2);
 }
 
@@ -123,14 +131,15 @@
 }
 
 .picker-tab {
-  height: 22px;
+  height: var(--ctl-h-sm);
   padding: 0 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .picker-tab:hover {
@@ -172,7 +181,7 @@
 
 .smart-head {
   padding: 0 4px 4px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -184,19 +193,18 @@
 }
 
 .smart-group {
-  padding: 6px 6px 2px;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  padding: 8px 8px 4px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   color: var(--text-3);
 }
 
 .smart-item {
   flex: none;
   height: var(--row-h);
-  padding: 0 6px;
+  padding: 0 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -205,15 +213,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .smart-item:hover {
   background: var(--fill-hover);
 }
 
+/* the layer or class in use: a selected row */
 .smart-item.active {
-  background: var(--fill-strong);
-  box-shadow: inset 0 0 0 1px var(--ring);
+  background: var(--select);
+  color: var(--text);
 }
 
 /* View: the View menu's rows, a menu panel kept above the ring */

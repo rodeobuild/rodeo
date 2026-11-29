@@ -14,11 +14,14 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px;
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-size: var(--fs-md);
+  /* menu.ts places it by left and top, so it can fade and rise on its own */
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 /* a right-click menu (menu.ts openContextMenu) */
@@ -37,24 +40,50 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 28px;
+  height: var(--row-h);
   padding: 0 8px 0 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text);
+  font-size: var(--fs-md);
   text-align: left;
   white-space: nowrap;
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
+/* the row under the pointer, or the keyboard's: the same fill, and the page's focus ring stays */
 .menu-item:hover:not([aria-disabled="true"]),
-.menu-item.checked {
-  background: var(--fill-strong);
+.menu-item:focus-visible:not([aria-disabled="true"]) {
+  background: var(--fill-hover);
 }
 
+/* a row that is on (an icon row switched on): the accent's soft fill, its icon in the accent */
+.menu-item.checked:not([aria-disabled="true"]) {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.menu-item.checked:hover:not([aria-disabled="true"]),
+.menu-item.checked:focus-visible:not([aria-disabled="true"]) {
+  background: var(--accent-soft-hover);
+}
+
+.menu-item.checked:not([aria-disabled="true"]) .menu-icon {
+  color: var(--accent);
+}
+
+/* a row that is off: its label and icon at the quiet text tone; its reason line stays readable below */
 .menu-item[aria-disabled="true"] {
-  opacity: 0.4;
+  color: var(--text-3);
+  cursor: default;
+}
+
+.menu-item[aria-disabled="true"] .menu-icon,
+.menu-item[aria-disabled="true"] .menu-keys,
+.menu-item[aria-disabled="true"] .menu-arrow {
+  color: var(--text-3);
 }
 
 /*
@@ -69,7 +98,7 @@
   overflow: hidden;
   padding: 0 8px 0 24px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   white-space: normal;
 }
@@ -108,7 +137,8 @@
 .menu-check {
   flex: none;
   width: 12px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
+  color: var(--accent);
   text-align: center;
 }
 
@@ -124,7 +154,7 @@
   padding: 0;
   border: none;
   background: none;
-  font: 11px var(--font);
+  font: var(--fs-xs) var(--font);
   color: var(--text-3);
   letter-spacing: 0.02em;
 }
@@ -136,7 +166,7 @@
 .menu-arrow {
   flex: none;
   margin-left: 12px;
-  color: var(--text-2);
+  color: var(--text-3);
 }
 
 .menu-arrow svg {
@@ -147,7 +177,7 @@
 
 .menu-sep {
   height: 1px;
-  margin: 4px 6px;
+  margin: var(--sp-1);
   background: var(--divider);
 }
 
@@ -157,17 +187,23 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 28px;
+  height: var(--row-h);
   padding: 0 8px 0 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text);
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   text-align: left;
   white-space: nowrap;
   cursor: default;
+  transition: background-color var(--dur-1) ease;
+}
+
+.menu-back:hover,
+.menu-back:focus-visible {
+  background: var(--fill-hover);
 }
 
 .menu-back .menu-arrow {
@@ -197,7 +233,7 @@
   }
 
   .menu-item:active:not([aria-disabled="true"]) {
-    background: var(--fill-strong);
+    background: var(--fill-press);
   }
 }
 
@@ -212,43 +248,49 @@
   grid-template-rows: minmax(0, 1fr);
   place-items: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--scrim);
+  animation: rd-fade var(--dur-2) ease-out;
 }
 
 .menu-dialog {
   width: min(320px, 100%);
   max-height: 100%;
   margin: 0;
-  padding: 16px;
+  padding: 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-3);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 /* a box taller than the window (a long tool's Preferences) scrolls inside it, its buttons kept at
-   the foot; the footer fills the box's bottom padding (sticking at -16px, the padding's edge, or it
+   the foot; the footer fills the box's bottom padding (sticking at -20px, the padding's edge, or it
    would ride up over what is above it) so nothing scrolls by under it */
 .menu-dialog > .menu-dialog-actions {
   position: sticky;
-  bottom: -16px;
+  bottom: -20px;
   z-index: 2;
-  margin: 4px -16px -16px;
-  padding: 10px 16px 16px;
-  background: var(--chrome);
+  margin: 4px -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--surface);
 }
 
 .menu-dialog-title {
-  margin: 0 0 14px;
-  font-size: 13px;
-  font-weight: 600;
+  margin: 0 0 16px;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-title);
 }
 
 .menu-dialog-heading {
-  margin: 14px 0 8px;
+  margin: 16px 0 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 
 .menu-dialog-field {
@@ -261,15 +303,14 @@
 .menu-dialog-label {
   flex: 1 1 auto;
   min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
 }
 
+/* a number field: the base's field, sized for its digits */
 .menu-dialog-input {
   width: 96px;
-  height: 26px;
-  padding: 0 7px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
+  height: var(--ctl-h);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -420,15 +461,10 @@
   width: 196px;
 }
 
-.menu-dialog-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .menu-dialog-unit {
   flex: none;
   min-width: 28px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -448,13 +484,14 @@
 
 .menu-dialog .muted {
   max-width: 320px;
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   line-height: 1.4;
+  color: var(--text-2);
 }
 
 .menu-dialog-error {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--danger);
 }
 
@@ -462,7 +499,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 /* Edit > Preferences…: a tab strip over one pane at a time, the box as wide as the widest */
@@ -484,20 +521,21 @@
 }
 
 .prefs-nav-btn {
-  height: 26px;
+  height: var(--ctl-h);
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .prefs-nav-btn:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
@@ -528,7 +566,7 @@
 .prefs-readout {
   flex: none;
   width: 48px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -551,18 +589,19 @@
 }
 
 .menu-dialog .prefs-note {
-  margin: 2px 0 0 24px;
-  font-size: 11px;
+  margin: 4px 0 0 24px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 
 /* Appearance: a swatch per colour, its field's label beside it */
 .prefs-colour {
   flex: none;
   width: 44px;
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 2px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   background: var(--fill);
   cursor: default;
 }
@@ -586,9 +625,9 @@
 .shortcut-list {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 5px 14px;
+  gap: 6px 16px;
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .shortcut-list dt {
@@ -600,9 +639,9 @@
 }
 
 .shortcut-head {
-  margin: 12px 0 6px;
-  font-size: 12px;
-  font-weight: 600;
+  margin: 16px 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 /* every menu command with a key: scrolls when long */
@@ -627,10 +666,10 @@
   margin-bottom: 6px;
 }
 
+/* the current tab of this strip is navigation: a fill, not a tint (DESIGN.md, rule 6) */
 .org-tabs .seg-btn.active {
-  background: var(--surface);
+  background: var(--fill-strong);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
 .org-search {
@@ -644,7 +683,7 @@
   height: min(360px, calc(100vh - 260px));
   height: min(360px, calc(100dvh - 260px));
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--surface);
 }
 
@@ -735,7 +774,7 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .org-head > span {
@@ -757,7 +796,7 @@
 .org-input:hover:not(:disabled),
 .org-input:focus {
   border-color: var(--border);
-  background: var(--bg);
+  background: var(--fill);
 }
 
 .org-input:disabled {
@@ -785,7 +824,7 @@
 
 .org-note {
   margin: 0 0 0 auto;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 /* Tools > Find and Modify… (findModify.ts): the criteria as Custom Selection, then the changes */
@@ -807,7 +846,7 @@
 
 .fm-to {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .fm-value {

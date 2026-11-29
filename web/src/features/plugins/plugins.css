@@ -1,6 +1,6 @@
 /* Plug-ins: the Manager, the editor, the Script Console, prompts and progress. The
    dialogs use the shared shell (menubar.css: .menu-dialog, .menu-dialog-backdrop);
-   colours come from the tokens in styles.css, so light and dark both follow. */
+   colours and sizes come from the tokens (tokens.css), so light and dark both follow. */
 
 /* ---- dialog sizes --------------------------------------------------------- */
 
@@ -27,19 +27,19 @@
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   overflow: hidden;
 }
 
 .pi-note {
-  margin: -4px 0 10px;
-  font-size: 11.5px;
+  margin: -4px 0 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--text-2);
 }
 
 .pi-warning {
-  margin: 6px 0;
+  margin: 8px 0;
   color: var(--warn);
   line-height: 1.45;
 }
@@ -63,6 +63,7 @@
 .pi-link {
   padding: 2px 4px;
   border: 0;
+  border-radius: var(--r-xs);
   background: none;
   color: var(--accent);
   font: inherit;
@@ -78,24 +79,24 @@
 .pi-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   max-height: 52vh;
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   overflow: auto;
 }
 
 .pi-empty {
   margin: 12px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .pi-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 12px;
   align-items: start;
-  padding: 10px;
-  border-radius: 8px;
+  padding: 12px;
+  border-radius: var(--r-md);
   background: var(--fill);
 }
 
@@ -115,22 +116,22 @@
 }
 
 .pi-row-name {
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
-.pi-row-meta,
-.pi-row-desc {
-  font-size: 11.5px;
+.pi-row-meta {
+  font-size: var(--fs-xs);
 }
 
 .pi-row-desc {
   margin-top: 2px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 
 .pi-row-status {
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -142,13 +143,13 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 78px;
+  min-width: 80px;
 }
 
 .btn.pi-small {
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .pi-manager-actions {
@@ -159,14 +160,14 @@
 }
 
 .pi-manager-note {
-  margin-top: 10px;
-  font-size: 11px;
+  margin-top: 12px;
+  font-size: var(--fs-xs);
 }
 
 .pi-import-name {
   margin: 0 0 4px;
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: var(--fw-semi);
+  font-size: var(--fs-md);
 }
 
 /* ---- editor --------------------------------------------------------------- */
@@ -174,7 +175,7 @@
 .pi-editor-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 12px;
 }
 
 .pi-editor-title {
@@ -187,7 +188,7 @@
 }
 
 .pi-status {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -199,17 +200,18 @@
 .pi-elapsed {
   min-width: 6em;
   text-align: right;
-  font: 12px var(--mono);
+  font: var(--fs-sm) var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
 
+/* the script well: mono on the editor's surface, its gutter a quieter strip */
 .pi-code {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   height: min(46vh, 400px);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--surface-2);
   overflow: hidden;
 }
@@ -219,7 +221,7 @@
   overflow: hidden;
   white-space: pre;
   text-align: right;
-  font: 12px/18px var(--mono);
+  font: var(--fs-sm) / 18px var(--mono);
   color: var(--text-3);
   user-select: none;
   background: var(--fill);
@@ -234,21 +236,28 @@
   margin: 0;
   padding: 8px 10px;
   border: 0;
-  outline: none;
+  border-radius: 0;
   resize: none;
   background: transparent;
   color: var(--text);
-  font: 12px/18px var(--mono);
+  font: var(--fs-sm) / 18px var(--mono);
   tab-size: 2;
   white-space: pre;
   overflow: auto;
+}
+
+/* the editor's focus: the page's outline, inside the well */
+.pi-text:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .pi-console {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   overflow: hidden;
 }
 
@@ -257,7 +266,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 4px 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
   border-bottom: 1px solid var(--divider);
 }
@@ -266,7 +275,7 @@
   height: 118px;
   overflow: auto;
   padding: 6px 10px;
-  font: 11.5px/1.5 var(--mono);
+  font: var(--fs-sm) / 1.5 var(--mono);
 }
 
 .pi-line,
@@ -283,6 +292,7 @@
   min-width: 0;
 }
 
+/* console output: errors, warnings, log and results (the data-free meanings of the tokens) */
 .pi-line.pi-error,
 .pi-repl-line.pi-error {
   color: var(--danger);
@@ -309,7 +319,7 @@
 }
 
 .pi-repl-line.pi-result {
-  color: var(--accent);
+  color: var(--text-soft);
 }
 
 .pi-line-no {
@@ -338,6 +348,7 @@ button.pi-line-no {
 
 /* ---- Script Console -------------------------------------------------------- */
 
+/* a floating card over the drawing's corner */
 .pi-repl {
   position: fixed;
   right: 16px;
@@ -348,11 +359,12 @@ button.pi-line-no {
   width: min(440px, calc(100vw - 32px));
   height: min(340px, 50vh);
   overflow: hidden;
-  border: 1px solid var(--chrome-border);
-  border-radius: 12px;
-  background: var(--chrome);
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .pi-repl[hidden] {
@@ -363,16 +375,16 @@ button.pi-line-no {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--divider);
 }
 
 .pi-repl-title {
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .pi-repl .pi-close {
-  font-size: 16px;
+  font-size: var(--fs-lg);
   line-height: 1;
   color: var(--text-2);
 }
@@ -381,8 +393,8 @@ button.pi-line-no {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 8px 10px;
-  font: 11.5px/1.5 var(--mono);
+  padding: 8px 12px;
+  font: var(--fs-sm) / 1.5 var(--mono);
 }
 
 .pi-repl-output .pi-system {
@@ -392,33 +404,39 @@ button.pi-line-no {
 .pi-repl-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 6px 12px;
   border-top: 1px solid var(--divider);
 }
 
 .pi-repl-prompt {
-  font: 13px var(--mono);
+  font: var(--fs-md) var(--mono);
   color: var(--accent);
 }
 
+/* the console's input: a bare line; its focus is the page's outline */
 .pi-repl-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
+  height: var(--ctl-h);
   border: 0;
-  outline: none;
   background: transparent;
   color: var(--text);
-  font: 12px var(--mono);
+  font: var(--fs-sm) var(--mono);
+}
+
+.pi-repl-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
 }
 
 /* ---- Help ------------------------------------------------------------------ */
 
 .pi-help-h {
   margin: 16px 0 4px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .pi-help-h:first-child {
@@ -433,15 +451,15 @@ button.pi-line-no {
 }
 
 .pi-help-list {
-  padding-left: 18px;
+  padding-left: 20px;
 }
 
 .pi-help-code {
-  margin: 6px 0;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--fill);
-  font: 11.5px/1.5 var(--mono);
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font: var(--fs-sm) / 1.5 var(--mono);
   white-space: pre;
   overflow: auto;
 }
@@ -454,19 +472,20 @@ button.pi-line-no {
   bottom: 16px;
   z-index: 35;
   width: 260px;
-  padding: 10px 12px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 10px;
-  background: var(--chrome);
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .pi-progress-track {
   height: 4px;
   margin-top: 8px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
 }
 

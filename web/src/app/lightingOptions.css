@@ -2,15 +2,15 @@
 .lighting-group {
   min-width: 0;
   margin: 0 0 8px;
-  padding: 6px 10px 2px;
+  padding: 8px 12px 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .lighting-group legend {
   padding: 0 4px;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .lighting-group .menu-dialog-input:disabled {

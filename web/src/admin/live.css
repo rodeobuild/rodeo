@@ -29,20 +29,6 @@
   margin-bottom: 0;
 }
 
-.adm-livev-now .adm-live.on {
-  animation: adm-livev-pulse 2s ease-out infinite;
-}
-
-@keyframes adm-livev-pulse {
-  from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 60%, transparent);
-  }
-
-  to {
-    box-shadow: 0 0 0 8px color-mix(in srgb, var(--good) 0%, transparent);
-  }
-}
-
 .adm-livev-side .adm-tiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -65,13 +51,13 @@
 
 .adm-livev-facts dt {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-livev-facts dd {
   margin: 2px 0 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semi);
   font-variant-numeric: tabular-nums;
 }
 
@@ -95,7 +81,7 @@
   gap: 4px 14px;
   margin: 8px 0 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-livev-key > span {
@@ -117,7 +103,7 @@
 }
 
 .adm-livev-go {
-  cursor: pointer;
+  cursor: default;
 }
 
 .adm-livev-go:hover td {
@@ -185,13 +171,6 @@
 
   .adm-livev-card-globe {
     width: 160px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .adm-livev-now .adm-live.on,
-  .adm-livev-new td {
-    animation: none;
   }
 }
 

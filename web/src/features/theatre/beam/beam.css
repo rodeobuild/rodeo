@@ -45,7 +45,7 @@
 .beam-ramp {
   height: 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
 }
 
 .beam-ramp-scale {
@@ -66,10 +66,10 @@
 }
 
 .beam-plan {
-  padding: 6px;
+  padding: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .beam-plan svg {

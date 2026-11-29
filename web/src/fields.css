@@ -1,0 +1,68 @@
+/* The base every field starts from: text and number fields, text areas, drop-downs, checkboxes
+   and sliders (docs/DESIGN.md, rule 8). :where keeps it under any class rule, so a local rule sets
+   size and layout only. Shared by the editor (styles.css) and the converter, gallery and guide
+   pages, which import it after tokens.css. A Work Like layout (:root[data-look]) is left out: its
+   fields keep the browser's own look, as the app it copies was matched against. */
+
+:where(:root:not([data-look])) :where(input[type="checkbox"], input[type="radio"], input[type="range"], progress, meter) {
+  accent-color: var(--accent);
+}
+
+:where(:root:not([data-look])) :where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], textarea, select) {
+  min-height: var(--ctl-h-sm);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background-color: var(--fill);
+  color: var(--text);
+  transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
+}
+
+:where(:root:not([data-look])) :where(textarea) {
+  padding: 6px 8px;
+  line-height: 1.45;
+}
+
+:where(:root:not([data-look])) :where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], textarea, select):hover:not(:disabled) {
+  background-color: var(--fill-hover);
+}
+
+/* a field in use: the accent's hairline and a soft ring, in place of the page's outline */
+:where(:root:not([data-look])) :where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="tel"], input[type="date"], input[type="time"], textarea, select):focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  background-color: var(--fill);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+:where(:root:not([data-look])) :where(input, textarea, select):disabled {
+  opacity: 0.45;
+}
+
+:where(:root:not([data-look])) :where(input, textarea)::placeholder {
+  color: var(--text-3);
+}
+
+/* a drop-down: the app's own chevron in place of the system's arrow (keep 22 px clear at its end) */
+:where(:root:not([data-look])) :where(select) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 22px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238a8d94' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 5px center;
+  background-size: 14px 14px;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+:where(:root:not([data-look])) :where(select[multiple], select[size]:not([size="1"])) {
+  padding-right: 8px;
+  background-image: none;
+}
+
+/* the browser's own list keeps the theme's surface */
+:where(:root:not([data-look])) :where(select) option {
+  background: var(--surface);
+  color: var(--text);
+}

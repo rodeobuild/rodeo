@@ -1,6 +1,7 @@
 /* Tools > Reports > Edit Worksheet…: the worksheet picker, the entry bar and the cell grid,
-   inside the shared dialog shell (menubar.css). Colours come from the tokens in styles.css, so
-   both themes follow. */
+   inside the shared dialog shell (menubar.css). A spreadsheet: a dense grid in an inset card, the
+   cell being edited ringed in the accent. Colours come from the tokens in tokens.css, so both
+   themes follow. */
 
 .menu-dialog.ws-dialog {
   width: min(760px, 100%);
@@ -10,15 +11,10 @@
   margin-bottom: 8px;
 }
 
+/* a select: the base's field and chevron, sized to the bar */
 .ws-picker {
   width: min(280px, 100%);
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
+  height: var(--ctl-h-sm);
 }
 
 .ws-name {
@@ -30,65 +26,65 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
+/* the cell's address, as a quiet chip */
 .ws-ref {
   flex: none;
   min-width: 44px;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 6px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   color: var(--text-2);
   font-family: var(--mono);
-  font-size: 11px;
-  line-height: 26px;
+  font-size: var(--fs-xs);
+  line-height: var(--ctl-h-sm);
   text-align: center;
 }
 
 .ws-entry {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
-  padding: 0 7px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
-  color: var(--text);
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
   font: inherit;
 }
 
+/* the entry bar and the picker show the same focus as every field: the accent's edge and a soft ring */
 .ws-entry:focus,
 .ws-picker:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .ws-entry:read-only {
   color: var(--text-2);
 }
 
+/* the grid's frame: an inset card that scrolls inside itself */
 .ws-scroll {
   max-height: min(420px, 55vh);
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--surface-2);
 }
 
 .ws-grid {
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
+/* dense and exact: 24 px rows, hairlines between cells */
 .ws-grid th,
 .ws-grid td {
-  height: 22px;
-  padding: 0 6px;
+  height: var(--ctl-h-sm);
+  padding: 0 8px;
   border-right: 1px solid var(--divider);
   border-bottom: 1px solid var(--divider);
   white-space: nowrap;
@@ -115,6 +111,7 @@
   color: var(--accent);
 }
 
+/* the cell being edited: a 2 px accent ring inside its edge */
 .ws-grid td.on {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -124,17 +121,17 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text-2);
-  font-weight: 500;
+  font-weight: var(--fw-semi);
 }
 
 .ws-grid tbody th {
   position: sticky;
   left: 0;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text-2);
-  font-weight: 500;
+  font-weight: var(--fw-semi);
   text-align: right;
 }
 
@@ -149,7 +146,7 @@
   background: var(--fill);
   color: var(--text);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .ws-grid tr.db th {
@@ -170,25 +167,25 @@
 }
 
 .ws-grid tr.sub th {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .ws-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .ws-note {
-  margin: 6px 0 0;
-  font-size: 11px;
+  margin: 8px 0 0;
+  font-size: var(--fs-xs);
 }
 
 .ws-hint {
   min-height: 1.4em;
   max-width: none;
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
 
 .ws-dialog .muted,
@@ -211,73 +208,50 @@
 }
 
 .ws-db-label {
-  margin: 10px 0 4px;
+  margin: 12px 0 4px;
   color: var(--text-2);
 }
 
 .ws-db-objects {
   width: 100%;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
+  height: var(--ctl-h);
 }
 
 .ws-db-field {
   box-sizing: border-box;
   width: 100%;
-  height: 26px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
+  height: var(--ctl-h);
+  padding: 0 8px;
   font-family: var(--mono);
-  font-size: 12px;
-}
-
-.ws-db-field:focus,
-.ws-db-objects:focus,
-.ws-db-add:focus,
-.ws-db-sort:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
+  font-size: var(--fs-sm);
 }
 
 .ws-db-note {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
+/* one line per column: its letter, its formula, its sort and its check boxes */
 .ws-db-col {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) 150px 120px auto auto;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .ws-db-name {
   color: var(--text-2);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-align: right;
 }
 
 .ws-db-add,
 .ws-db-sort {
-  height: 26px;
+  height: var(--ctl-h);
   padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .ws-db-check {
@@ -285,7 +259,7 @@
   align-items: center;
   gap: 4px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 

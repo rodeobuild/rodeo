@@ -1,38 +1,40 @@
 /* Text > Check Spelling: the scope, language and options, then the word not in the dictionary in
    its context, the field to change it to, the suggestions and the actions, inside the shared
-   dialog shell (menubar.css). Colours come from the tokens in styles.css, so both themes follow. */
+   dialog shell (menubar.css). Colours come from the tokens in tokens.css, so both themes follow. */
 
 .menu-dialog.sc-dialog {
   width: min(440px, 100%);
 }
 
 .sc-status {
-  margin: 8px 0 6px;
+  margin: 8px 0 8px;
   min-height: 1.4em;
 }
 
+/* the word's card: an inset box */
 .sc-card {
-  padding: 10px;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
   background: var(--surface-2);
 }
 
 .sc-label {
   margin-bottom: 4px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .sc-context {
   min-height: 2.6em;
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   color: var(--text-soft);
   overflow-wrap: anywhere;
 }
 
+/* the misspelt word: the selection's tint with a danger underline */
 .sc-context mark {
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   background: var(--select);
   color: var(--text);
   box-shadow: inset 0 -2px 0 var(--danger);
@@ -47,23 +49,29 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  min-height: 24px;
-  margin-bottom: 10px;
+  min-height: var(--ctl-h-sm);
+  margin-bottom: 12px;
 }
 
+/* a suggestion: a pill-shaped chip */
 .sc-suggestion {
-  height: 22px;
-  padding: 0 8px;
+  height: var(--ctl-h-sm);
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--r-full);
   background: var(--fill);
   color: var(--text);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .sc-suggestion:hover {
   background: var(--fill-hover);
+}
+
+.sc-suggestion:active {
+  background: var(--fill-press);
 }
 
 .sc-actions {
@@ -74,7 +82,7 @@
 
 .sc-credit {
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .sc-credit a {

@@ -12,6 +12,7 @@ import type { Pt } from "../core/index.ts";
 import type { ModelFormat } from "../export/model3d.ts";
 import type { MeshImportFormat } from "./meshImport.ts";
 import { h } from "./dom.ts";
+import { tabStops, uid } from "./a11y.ts";
 import { shell } from "../platform/shell.ts";
 import { IS_MAC, menuButton, openContextMenu, rowEnabled, setFallbackWhy, shortcutText, type Item, type Row } from "./menu.ts";
 import { NO_DRAWING, STEP, need, whyIn, whyNot } from "./menuReasons.ts";
@@ -1398,18 +1399,46 @@ function focusControl(el: HTMLElement): void {
 /**
  * In-page modal with a title, a body of controls, an error line and Cancel / OK. Resolves with the
  * checked value, or null when cancelled (Cancel, Esc or a click outside the box). Every key stays
- * inside the dialog, so the window shortcuts do not run under it.
+ * inside the dialog, so the window shortcuts do not run under it. Focus starts on the first field,
+ * Tab and Shift+Tab stay inside the box, and closing it returns focus to what had it before.
  */
 export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
   return new Promise((resolve) => {
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const error = h("p", { cls: "menu-dialog-error", attrs: { role: "alert" }, hidden: true });
     const backdrop = h("div", { cls: "menu-dialog-backdrop" });
+    const titleId = uid("dialog-title");
     const finish = (value: T | null): void => {
+      document.removeEventListener("keydown", onKeyOutside, true);
       backdrop.remove();
-      returnFocus?.focus();
+      if (returnFocus?.isConnected) returnFocus.focus();
       resolve(value);
     };
+
+    /** A key pressed in the box (or with focus outside it): Escape cancels, Tab stays within the box. */
+    const dialogKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        finish(null);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      e.preventDefault();
+      const stops = tabStops(form);
+      if (stops.length === 0) return;
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      const last = stops.length - 1;
+      const to = e.shiftKey ? (at <= 0 ? last : at - 1) : at === -1 || at === last ? 0 : at + 1;
+      stops[to].focus();
+    };
+    // a key while focus is outside the box (on the page itself) comes here first, so the window shortcuts never see it
+    const onKeyOutside = (e: KeyboardEvent): void => {
+      // a menu opened from the box has its own keys (menu.ts), and so does a menu on the page
+      if (backdrop.contains(e.target as Node) || (e.target instanceof Element && e.target.closest(".menu-panel"))) return;
+      e.stopPropagation();
+      dialogKey(e);
+    };
+    document.addEventListener("keydown", onKeyOutside, true);
 
     const cancel = h("button", { cls: "btn", text: spec.cancelLabel ?? "Cancel", attrs: { type: "button" } });
     cancel.addEventListener("click", () => finish(null));
@@ -1417,9 +1446,9 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
       "form",
       {
         cls: spec.cls ? `menu-dialog ${spec.cls}` : "menu-dialog",
-        attrs: { role: "dialog", "aria-modal": "true", "aria-label": spec.title },
+        attrs: { role: "dialog", "aria-modal": "true", "aria-labelledby": titleId },
       },
-      h("h2", { cls: "menu-dialog-title", text: spec.title }),
+      h("h2", { cls: "menu-dialog-title", text: spec.title, attrs: { id: titleId } }),
       ...spec.body,
       error,
       h(
@@ -1449,17 +1478,15 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
     // every key stays inside the dialog, so the window shortcuts do not run under it
     backdrop.addEventListener("keydown", (e) => {
       e.stopPropagation();
-      if (e.key === "Escape") {
-        e.preventDefault();
-        finish(null);
-      }
+      dialogKey(e);
     });
     backdrop.addEventListener("pointerdown", (e) => {
       if (e.target === backdrop) finish(null);
     });
     backdrop.append(form);
     document.body.append(backdrop);
-    const first = form.querySelector<HTMLElement>("input, select");
+    const stops = tabStops(form);
+    const first = stops.find((el) => el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) ?? stops[0];
     if (first) focusControl(first);
   });
 }

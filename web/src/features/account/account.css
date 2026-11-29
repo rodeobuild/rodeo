@@ -51,10 +51,11 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: none;
   overflow: hidden;
   cursor: default;
+  transition: box-shadow var(--dur-1) ease;
 }
 
 .acct-avatar:hover:not(:disabled) {
@@ -66,19 +67,20 @@
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: var(--r-full);
 }
 
 .acct-avatar-img {
   object-fit: cover;
 }
 
+/* the initials sit on the user's own colour (set inline), so their text is the paper white */
 .acct-initials {
   display: grid;
   place-items: center;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--paper);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   letter-spacing: 0.02em;
 }
 
@@ -91,15 +93,16 @@
   height: 20px;
   padding: 0 9px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
   font: inherit;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   line-height: 20px;
   white-space: nowrap;
   cursor: default;
+  transition: background-color var(--dur-1) ease;
 }
 
 .acct-strip-signin:hover {
@@ -112,7 +115,7 @@
 }
 
 .acct-strip .acct-initials {
-  font-size: 9px;
+  font-size: var(--fs-xs);
 }
 
 /* ---- dialogs ------------------------------------------------------------- */
@@ -126,9 +129,9 @@
 }
 
 .acct-subtitle {
-  margin: -6px 0 10px;
+  margin: -6px 0 12px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .acct-lead {
@@ -139,29 +142,29 @@
 
 .acct-headline {
   margin: 0 0 4px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .acct-status {
   margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
   line-height: 1.4;
 }
 
 .acct-note {
   margin: 0 0 12px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 
 .acct-section {
-  margin: 14px 0 6px;
+  margin: 16px 0 8px;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   letter-spacing: 0.02em;
 }
 
@@ -169,30 +172,32 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .acct-field-label {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
+/* a field: the base in styles.css sets its look; this one sets its size and its focus ring */
 .acct-input {
   box-sizing: border-box;
   width: 100%;
-  height: 30px;
+  height: 32px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--fill);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
-.acct-input:focus {
+.acct-input:focus-visible {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .acct-input:disabled {
@@ -235,7 +240,7 @@
 .acct-providers {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 4px;
 }
 
@@ -250,7 +255,7 @@
   gap: 8px;
   margin: 12px 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .acct-divider::before,
@@ -266,10 +271,10 @@
 .acct-info {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr);
-  gap: 10px 12px;
+  gap: 12px;
   align-items: center;
-  margin: 0 0 6px;
-  font-size: 12px;
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
 }
 
 .acct-info dt {
@@ -285,13 +290,13 @@
 .acct-badge {
   display: inline-flex;
   align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 999px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-full);
   background: var(--select);
   color: var(--text);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .acct-storage {
@@ -302,7 +307,7 @@
   height: 6px;
   margin-top: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
 }
 
@@ -313,7 +318,7 @@
 }
 
 .acct-danger-zone {
-  margin-top: 14px;
+  margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--divider);
 }
@@ -325,31 +330,32 @@
 /* Rodeo Plus */
 
 .acct-perks {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding: 0 0 0 16px;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
 }
 
 .acct-buttons {
   display: flex;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .acct-buttons .btn {
   flex: 1 1 0;
   height: 34px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* AI credit */
 
 .acct-credit {
-  margin: 0 0 10px;
-  font-size: 22px;
-  font-weight: 600;
+  margin: 0 0 12px;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-title);
   font-variant-numeric: tabular-nums;
 }
 
@@ -357,14 +363,14 @@
   margin: 0 0 4px;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .acct-history-list li {
   display: grid;
   grid-template-columns: 7.5em 1fr auto;
   gap: 8px;
-  padding: 5px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--divider);
   color: var(--text-soft);
 }
@@ -379,8 +385,8 @@
 .acct-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 14px;
+  gap: 8px;
+  margin: 0 0 16px;
 }
 
 .acct-links .btn {
@@ -399,13 +405,14 @@
 }
 
 .hub-ad-remove {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
+/* the ad sits in the hub's card: a card on a card, so one step lighter, with a hairline */
 .hub-ad-body {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-2);
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+  background: var(--surface-3);
   overflow: hidden;
 }
 
@@ -417,6 +424,7 @@
   padding: 10px 12px;
   color: var(--text);
   text-decoration: none;
+  transition: background-color var(--dur-1) ease;
 }
 
 .hub-ad-sponsor:hover {
@@ -427,7 +435,7 @@
   flex: none;
   width: 72px;
   height: 48px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   object-fit: contain;
 }
@@ -437,7 +445,7 @@
   flex: 1;
   gap: 2px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 
@@ -477,12 +485,12 @@
 .hub-ad-carbon .carbon-img img {
   width: 100px;
   height: auto;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .hub-ad-carbon .carbon-text {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   text-decoration: none;
 }
@@ -490,7 +498,7 @@
 .hub-ad-carbon .carbon-poweredby {
   margin-left: auto;
   color: var(--text-3);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   text-decoration: none;
 }
 
@@ -502,18 +510,18 @@
 
 .acct-benefits {
   display: grid;
-  gap: 9px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-soft);
 }
 
 .acct-benefits li {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
   line-height: 1.35;
 }
@@ -524,7 +532,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: var(--fill-strong);
   color: var(--text);
 }
@@ -537,15 +545,15 @@
 /* the start screen's: the short words in two columns */
 .acct-benefits-short {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 14px;
+  gap: 8px 16px;
 }
 
 /* ---- the start screen's account block (join.ts) ---- */
 
 .hub-join-body {
   display: grid;
-  gap: 14px;
-  margin-top: 14px;
+  gap: 16px;
+  margin-top: 12px;
 }
 
 .hub-join-actions {
@@ -559,12 +567,12 @@
   min-width: max-content;
   height: 34px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .hub-join-fine {
   margin: -4px 0 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -578,20 +586,6 @@
   width: min(740px, 100%);
   padding: 0;
   overflow: auto;
-  animation: signin-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes signin-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.985);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu-dialog.signin-dialog {
-    animation: none;
-  }
 }
 
 /* the shell's own title and button row: this dialog has its heading and its close button inside */
@@ -607,7 +601,7 @@
   grid-row: 1 / span 2;
   padding: 28px 24px;
   border-right: 1px solid var(--divider);
-  border-radius: 13px 0 0 13px;
+  border-radius: calc(var(--r-xl) - 1px) 0 0 calc(var(--r-xl) - 1px);
   background: var(--fill);
 }
 
@@ -618,18 +612,18 @@
 
 .signin-aside-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-tight);
 }
 
 .signin-aside .acct-benefits {
-  gap: 11px;
+  gap: 12px;
 }
 
 .signin-aside-fine {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   color: var(--text-3);
 }
@@ -654,14 +648,15 @@
   right: 12px;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-2);
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .signin-close:hover {
@@ -675,17 +670,17 @@
 }
 
 .signin-title {
-  margin: 0 28px 6px 0;
-  font-size: 19px;
-  font-weight: 600;
+  margin: 0 28px 8px 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semi);
   line-height: 1.2;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-title);
   text-wrap: balance;
 }
 
 .signin-lead {
   margin: 0 0 20px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -693,24 +688,24 @@
 .signin-main .acct-provider,
 .signin-main .acct-go {
   height: 36px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .signin-main .acct-input {
   height: 36px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .signin-main .acct-divider {
-  margin: 14px 0;
+  margin: 16px 0;
 }
 
 .signin-main .acct-status {
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .signin-main .acct-note {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* a narrow window: the ways in first, what the account adds under them */
@@ -738,7 +733,7 @@
     padding: 18px 22px 22px;
     border-top: 1px solid var(--divider);
     border-right: none;
-    border-radius: 0 0 13px 13px;
+    border-radius: 0 0 calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px);
   }
 
   .signin-logo {

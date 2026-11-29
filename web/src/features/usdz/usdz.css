@@ -8,15 +8,15 @@
 .usdz-hint,
 .usdz-summary {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   color: var(--text-2);
 }
 
 .usdz-heading {
   margin: 4px 0 4px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   color: var(--text-soft);
 }
 
@@ -27,7 +27,7 @@
   overflow-y: auto;
   margin: 0 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .usdz-layer {
@@ -37,10 +37,11 @@
   padding: 6px 8px;
   color: var(--text);
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .usdz-layer:hover {
-  background: var(--surface-hover);
+  background: var(--fill-hover);
 }
 
 .usdz-layer input:disabled {
@@ -58,7 +59,7 @@
 
 .usdz-layer-meta {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -82,11 +83,12 @@
   display: none;
 }
 
+/* a warning about the model's scale: the warn token (amber in both themes) */
 .usdz-warn {
   margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #c26a14;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
+  color: var(--warn);
 }
 
 .usdz-warn[hidden] {

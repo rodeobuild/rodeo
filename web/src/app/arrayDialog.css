@@ -1,27 +1,16 @@
 /* Edit > Duplicate Array… and Modify > Create Symbol…: the mode select, the groups of fields and the
    name field, inside the shared dialog shell (menubar.css). Colours come from the tokens in
-   styles.css, so both themes follow. */
+   tokens.css, so both themes follow. */
 
 .menu-dialog.array-dialog {
   width: min(340px, 100%);
 }
 
+/* a drop-down: sized to its row; the base's field and chevron */
 .array-select {
   flex: none;
   width: 170px;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-
-.array-select:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
+  height: var(--ctl-h-sm);
 }
 
 .menu-dialog-input.array-name {
@@ -43,6 +32,6 @@
 
 .array-hint {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }

@@ -36,8 +36,8 @@
   align-items: center;
   justify-content: center;
   color: var(--text-2);
-  font-size: 22px;
-  font-weight: 600;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semi);
 }
 
 .adm-mod-info {
@@ -47,7 +47,7 @@
 }
 
 .adm-mod-title {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   overflow-wrap: anywhere;
 }
 
@@ -63,7 +63,7 @@
 .adm-mod-line {
   margin: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 
@@ -98,7 +98,7 @@
 
 .adm-mod-meta {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-mod-hide {
@@ -113,7 +113,7 @@
 
 .adm-mod-notice {
   margin: 0 0 4px;
-  color: var(--good);
+  color: var(--ok);
   overflow-wrap: anywhere;
 }
 
@@ -143,7 +143,7 @@
   gap: 4px;
   min-width: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-fund-field .adm-input {
@@ -170,19 +170,19 @@
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--surface-2);
 }
 
 .adm-fund-preview > .adm-muted {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-fund-title {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .adm-fund-bar {
@@ -217,7 +217,7 @@
   flex: none;
   width: 72px;
   height: 48px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   object-fit: contain;
 }
@@ -227,7 +227,7 @@
   flex: 1;
   gap: 2px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }

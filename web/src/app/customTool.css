@@ -8,26 +8,27 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin: 6px 0 10px;
+  margin: 8px 0 12px;
 }
 
+/* each group: a box with its name on the edge */
 .ct-group {
   margin: 0;
-  padding: 4px 10px 8px;
-  border: 1px solid var(--divider);
-  border-radius: 6px;
+  padding: 8px 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
   min-width: 0;
 }
 
 .ct-group legend {
   padding: 0 4px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .ct-group .menu-dialog-check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 4px 0;
 }
 
@@ -56,11 +57,12 @@
   gap: 4px;
 }
 
+/* a colour chip: its colour is the data, only the frame is the interface's */
 .ct-swatch {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
-  border: 1px solid var(--divider);
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 520px) {

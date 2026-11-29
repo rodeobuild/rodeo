@@ -241,12 +241,15 @@ function objectIcon(o: ObjectInfo): string {
   }
 }
 
-/** Fuzzy match of an item: its label, or its detail at half weight. */
+/**
+ * Fuzzy match of an item: its label, or its detail at half weight. A detail is capped below
+ * the lowest label tier (the scattered band starts at 2000), so a label match always ranks above one found only in the detail.
+ */
 export function scoreItem(query: string, item: Item): Scored | null {
   const label = fuzzyMatch(query, item.label);
   const detail = item.detail ? fuzzyMatch(query, item.detail) : null;
   if (!label && !detail) return null;
-  const detailScore = detail ? detail.score * 0.5 : -Infinity;
+  const detailScore = detail ? Math.min(detail.score * 0.5, 1999) : -Infinity;
   if (label && label.score >= detailScore) return { item, score: label.score, ranges: label.ranges };
   return { item, score: detailScore, ranges: [] };
 }

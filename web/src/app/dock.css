@@ -81,6 +81,50 @@
   border-left: 1px solid var(--chrome-border);
 }
 
+/* Rodeo's own layout (no data-look): the rail lies on the window's backdrop and the palettes beside
+   it are one rounded card, as the drawing is. The stage's padding (8 px) is the gap between the two,
+   and the dock's own top and bottom padding keep the card 8 px clear of the top bar and the window's
+   foot, as the drawing card is. A Work Like layout keeps its app's flat docks. */
+:root:not([data-look]) .dock {
+  padding: var(--gap-panel) 0;
+  border: none;
+  background: var(--base);
+}
+
+:root:not([data-look]) .dock-cols {
+  overflow: hidden;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-lg);
+  background: var(--chrome);
+  box-shadow: var(--shadow-1);
+}
+
+/* the rail sits on the backdrop: no rule between it and the card */
+:root:not([data-look]) .dock .dock-rail {
+  border: none;
+}
+
+/* the docking bars: each a card on the backdrop, 8 px clear of the top bar, the docks and the drawing
+   (the drawing's top is the bar's height plus 8 px, see app.ts syncDocks; the bar's own height includes
+   that padding, so the card is the bar's box less the padding) */
+:root:not([data-look]) .shelf {
+  padding: var(--gap-panel) var(--gap-panel) 0;
+  border: none;
+  background: var(--base);
+}
+
+:root:not([data-look]) .shelf-bottom {
+  padding: 0 var(--gap-panel) var(--gap-panel);
+}
+
+:root:not([data-look]) .shelf-row {
+  overflow: hidden;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-lg);
+  background: var(--chrome);
+  box-shadow: var(--shadow-1);
+}
+
 /* ---- the docking bars along the drawing's top and bottom (Vectorworks 2027's):
    palettes side by side between the docks, a hairline between each two ------- */
 
@@ -260,10 +304,11 @@
   height: var(--rail-btn);
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-3);
   cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .dock-icon svg {
@@ -329,7 +374,7 @@
   background: var(--chrome);
   border: 1px solid var(--chrome-border);
   border-top: none;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-2);
 }
 
 .dock-flyout.fill {
@@ -337,11 +382,11 @@
 }
 
 .dock-flyout[data-side="left"] {
-  border-radius: 0 0 var(--glass-radius) 0;
+  border-radius: 0 0 var(--r-lg) 0;
 }
 
 .dock-flyout[data-side="right"] {
-  border-radius: 0 0 0 var(--glass-radius);
+  border-radius: 0 0 0 var(--r-lg);
 }
 
 .dock-flyout > .pal {
@@ -366,8 +411,8 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
-  box-shadow: var(--shadow);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
   background: var(--chrome);
 }
 
@@ -403,7 +448,7 @@
   position: absolute;
   z-index: 8;
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   pointer-events: none;
 }
@@ -434,7 +479,7 @@
   height: 26px;
   box-sizing: border-box;
   border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--chrome);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
@@ -531,7 +576,7 @@
   min-height: 0;
   overflow: hidden;
   background: var(--chrome);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .dock-col > .pal + .pal {
@@ -548,8 +593,8 @@
 
 .pal.floating {
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
-  box-shadow: var(--shadow);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
 }
 
 .pal.dragging {
@@ -588,7 +633,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
 }
 
@@ -666,11 +711,11 @@
   overflow: hidden;
   white-space: nowrap;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   cursor: default;
 }
@@ -830,11 +875,11 @@
   height: 24px;
   padding: 0 7px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   cursor: default;
   white-space: nowrap;
@@ -970,8 +1015,8 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--chrome);
   border-top: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius) var(--glass-radius) 0 0;
-  box-shadow: var(--shadow);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-2);
   transition: height 0.18s ease;
 }
 
@@ -1036,4 +1081,104 @@
 /* a look without rails (View › Work Like, dock.ts setRails): the palettes take the dock's whole width */
 .dock.no-rail .dock-rail {
   display: none;
+}
+
+/* ---- Rodeo's own layout (no data-look): the card's palettes, rail, floating palettes ------------ */
+
+/* the rail: its icons on the backdrop, the palette an icon opens lit in the accent */
+:root:not([data-look]) .dock-rail {
+  padding: var(--sp-2) 0;
+}
+
+:root:not([data-look]) .dock-icon {
+  border-radius: var(--r-md);
+  color: var(--text-soft);
+}
+
+:root:not([data-look]) .dock-icon:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+:root:not([data-look]) .dock-icon.active,
+:root:not([data-look]) .dock-icon.active:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+
+:root:not([data-look]) .dock-icon-letters,
+:root:not([data-look]) .tab-icon .dock-icon-letters {
+  font-size: var(--fs-xs);
+}
+
+/* the palette an icon opens: the card's corners all round, a shadow over the drawing */
+:root:not([data-look]) .dock-flyout {
+  top: var(--gap-panel);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+
+:root:not([data-look]) .dock-flyout.fill {
+  bottom: var(--gap-panel);
+}
+
+/* floating palettes: a card of the surface above the drawing, no blur, one hairline edge */
+:root:not([data-look]) .pal.floating,
+:root:not([data-look]) .dock-float > .pal-stack {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+
+:root:not([data-look]) .pal-stack > .pal.floating {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* palettes stacked in one card (a dock column, a floating stack) are divided by a hairline */
+:root:not([data-look]) .dock-col > .pal + .pal,
+:root:not([data-look]) .pal-stack > .pal + .pal {
+  border-top: 1px solid var(--divider);
+}
+
+/* the title bar: a quiet section heading, 12 px semibold */
+:root:not([data-look]) .pal-head {
+  color: var(--text-2);
+}
+
+:root:not([data-look]) .pal-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
+}
+
+:root:not([data-look]) .pal-btn {
+  border-radius: var(--r-sm);
+}
+
+/* palette tabs: navigation tabs, the current one filled, the others quiet */
+:root:not([data-look]) .pal-htab,
+:root:not([data-look]) .pal-tab {
+  height: 24px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+:root:not([data-look]) .pal-htab:hover,
+:root:not([data-look]) .pal-tab:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+:root:not([data-look]) .pal-htab.active,
+:root:not([data-look]) .pal-tab.active {
+  background: var(--fill-strong);
+  color: var(--text);
+  box-shadow: none;
 }

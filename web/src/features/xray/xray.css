@@ -1,5 +1,7 @@
 /* File X-ray dialog (dialog.ts): the shell is the shared menu dialog (menubar.css); colours come
-   from the tokens in styles.css, so both themes follow. */
+   from the tokens in styles.css, so both themes follow. The contents table's head sticks on
+   --surface-2; a category or item row lights with --fill-hover; the current tab is switched on
+   (accent text, tinted fill and an accent underline, so the state keeps a shape too). */
 
 .menu-dialog.xr-dialog {
   display: flex;
@@ -21,8 +23,8 @@
 
 .xr-title {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -40,7 +42,7 @@
   display: flex;
   height: 18px;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--fill);
 }
 
@@ -55,7 +57,7 @@
   flex-wrap: wrap;
   gap: 4px 14px;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -70,7 +72,7 @@
   display: inline-block;
   width: 9px;
   height: 9px;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
 }
 
 /* ---- tabs ---- */
@@ -86,14 +88,22 @@
   padding: 6px 10px;
   border: 0;
   border-bottom: 2px solid transparent;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
   background: none;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.xr-tab:hover {
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .xr-tab.on {
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
   border-bottom-color: var(--accent);
 }
 
@@ -136,7 +146,7 @@
   gap: 8px;
   min-height: 24px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 .xr-head-row {
@@ -144,18 +154,23 @@
   top: 0;
   z-index: 1;
   min-height: 22px;
-  background: var(--chrome);
-  font-size: 11px;
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
 .xr-cat {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .xr-cat:hover,
 .xr-item:hover {
   background: var(--fill-hover);
+}
+
+.xr-cat,
+.xr-item {
+  transition: background var(--dur-1) ease;
 }
 
 .xr-item {
@@ -196,10 +211,17 @@
   height: 20px;
   padding: 0;
   border: 0;
+  border-radius: var(--r-xs);
   background: none;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease;
+}
+
+.xr-caret:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 .xr-caret:disabled {
@@ -212,7 +234,7 @@
   left: 22px;
   bottom: 0;
   height: 2px;
-  border-radius: 1px;
+  border-radius: var(--r-full);
   opacity: 0.85;
 }
 
@@ -232,7 +254,7 @@
 .xr-finding {
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-lg);
   background: var(--surface-2);
 }
 
@@ -245,8 +267,8 @@
 
 .xr-finding-title {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .xr-finding-bytes {
@@ -304,7 +326,7 @@
 
 .xr-note {
   margin: 6px 0 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 

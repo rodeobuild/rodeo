@@ -4,14 +4,14 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 10px 10px;
+  padding: 12px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .looks-palette .btn {
-  padding: 3px 7px;
-  font-size: 11px;
+  padding: 3px 8px;
+  font-size: var(--fs-xs);
 }
 
 .looks-palette .th-cell {
@@ -23,7 +23,7 @@
 }
 
 .looks-note {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
 }
 
@@ -35,13 +35,12 @@
   flex: 1 1 auto;
 }
 
+/* a section's name over its list: quiet text, not a shouting label */
 .looks-head {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .looks-list {
@@ -53,18 +52,20 @@
   list-style: none;
 }
 
+/* a look is a card; the one that is live (or picked) gets a 2 px accent ring */
 .looks-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px;
+  padding: 8px;
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .looks-row.on {
-  background: var(--fill);
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .looks-row-top {
@@ -105,7 +106,7 @@
 .looks-fade-label {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   color: var(--text-2);
 }
 
@@ -122,7 +123,7 @@
   height: 4px;
   overflow: hidden;
   background: var(--fill-strong);
-  border-radius: 2px;
+  border-radius: var(--r-xs);
 }
 
 .looks-progress-fill {
@@ -134,23 +135,24 @@
 .looks-channels {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .looks-group {
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .looks-chan {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) 96px 36px;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
+/* a channel's colour chip is data: the gel or light colour it stands for */
 .looks-swatch {
   width: 10px;
   height: 10px;
@@ -202,24 +204,25 @@
   min-height: 0;
 }
 
+/* the matrix is a table: a hairline frame, headers on surface-2 */
 .looks-grid-wrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .looks-grid {
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .looks-grid th,
 .looks-grid td {
-  padding: 4px 6px;
+  padding: 4px 8px;
   border-top: 1px solid var(--divider);
   border-left: 1px solid var(--divider);
   vertical-align: middle;
@@ -233,9 +236,9 @@
   max-width: 160px;
   padding-top: 6px;
   color: var(--text-2);
-  font-weight: 500;
+  font-weight: var(--fw-semi);
   text-align: left;
-  background: var(--surface);
+  background: var(--surface-2);
 }
 
 .looks-grid tbody th {
@@ -244,11 +247,12 @@
   z-index: 1;
   padding-right: 8px;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   text-align: left;
-  background: var(--surface);
+  background: var(--surface-2);
 }
 
+/* the gel's colour chip is data, so it keeps its own colour; only its frame is chrome */
 .looks-chip {
   display: inline-block;
   width: 12px;
@@ -256,7 +260,7 @@
   margin-right: 6px;
   vertical-align: -2px;
   border: 1px solid var(--border);
-  border-radius: 2px;
+  border-radius: var(--r-xs);
 }
 
 .looks-cell {
@@ -270,7 +274,7 @@
   height: 36px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .looks-split > span {
@@ -281,7 +285,7 @@
   display: block;
   margin-top: 3px;
   color: var(--text-2);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .looks-cell.dead .looks-tag {
@@ -317,6 +321,7 @@
   padding: 0;
   background: none;
   border: 1px solid var(--border);
+  border-radius: var(--r-sm);
 }
 
 .looks-matrix .th-cell {

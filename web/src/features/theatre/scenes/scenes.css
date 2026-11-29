@@ -3,10 +3,10 @@
 .scenes-palette {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 8px 10px 12px;
+  gap: 12px;
+  padding: 8px 12px 12px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .scenes-toolbar {
@@ -37,18 +37,20 @@
   gap: 6px;
 }
 
+/* a scene is a card; the current one gets a 2 px accent ring */
 .scenes-scene {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 8px;
-  background: var(--surface);
+  padding: 8px;
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .scenes-scene.current {
   border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .scenes-head {
@@ -74,17 +76,18 @@
   font: inherit;
   background: none;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .scenes-name:hover {
   background: var(--fill);
 }
 
+/* a name in use: the surface and the accent's hairline (the base's focus ring shows keyboard focus) */
 .scenes-name:focus {
   background: var(--surface);
   border-color: var(--accent);
-  outline: none;
 }
 
 .scenes-actions {
@@ -95,7 +98,7 @@
 
 .scenes-actions .btn {
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .scenes-warnings {
@@ -157,7 +160,7 @@
   max-height: 240px;
   background: var(--fill);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .scenes-plan svg {

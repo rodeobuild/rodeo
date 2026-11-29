@@ -4,15 +4,17 @@
   position: fixed;
   z-index: 70;
   max-width: 280px;
-  padding: 7px 9px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: var(--chrome);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-3);
   color: var(--text);
-  box-shadow: var(--shadow);
-  font-size: 11px;
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
   line-height: 1.4;
   pointer-events: none;
+  /* a tip only fades in (it is placed with left and top, and it never moves while it shows) */
+  animation: rd-fade 120ms ease-out;
 }
 
 .screen-tip[hidden] {
@@ -27,12 +29,14 @@
 
 .screen-tip-title {
   flex: 1;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 .screen-tip-key {
   color: var(--text-2);
   font: inherit;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -53,9 +57,9 @@
 }
 
 .screen-tip-chip {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--fill-hover);
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--fill-strong);
   color: var(--text-2);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }

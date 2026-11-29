@@ -1,0 +1,130 @@
+// Quick start: a row of tool chips centred over an empty drawing, so a newcomer has somewhere to
+// start. It shows only on the 2D drawing with no objects in it, in Rodeo's own layout and a window
+// wider than 760 px. Once a drawing has an object, a tool is picked from the row or the bar, or the
+// canvas is pressed, it goes away for that drawing; a new empty drawing brings it back. Registers
+// with app/ext.ts when imported. Every label and key is the app's own (its tools, Search Everything).
+
+import type { EditSession } from "../../core/index.ts";
+import { byId, h } from "../../app/dom.ts";
+import { appContext, onDocument, onReady } from "../../app/ext.ts";
+import { TOOL_ICON } from "../../app/icons.ts";
+import { shortcutText } from "../../app/menu.ts";
+import { onToolKeys, toolKeyLabel } from "../../app/toolKeys.ts";
+import { allTools } from "../../app/toolbar.ts";
+import { store, type ToolId } from "../../app/state.ts";
+import { SEARCH_ICON } from "../search/glyphs.ts";
+import { openSearch } from "../search/palette.ts";
+import "./quickstart.css";
+
+/** The tools the row offers, in its order (the tools' own ids). */
+const CHIP_TOOLS: readonly ToolId[] = ["line", "rect", "circle", "wall", "dimension", "text"];
+
+/** The Edit menu's row for Search Everything, and its shortcut as the menus write it. */
+const SEARCH_ROW = "Search Everything…";
+const SEARCH_KEYS = "⇧⌘K";
+
+/** The drawings the row was dismissed in: once dismissed, a drawing never shows it again. */
+const dismissed = new WeakSet<EditSession>();
+/** The drawings already listening for their changes. */
+const listening = new WeakSet<EditSession>();
+/** The tool as last seen, to tell a pick from the selection tool apart from the tool's staying put. */
+let lastTool: ToolId = store.tool;
+/** The wide-window test: the row needs more than 760 px. */
+const wide = window.matchMedia("(min-width: 761px)");
+
+let root: HTMLElement | null = null;
+
+/** Whether a drawing has any object on any of its layers. */
+function hasObjects(session: EditSession): boolean {
+  return session.doc.layers().some((l) => l.objectCount > 0);
+}
+
+/** Shows the row when it should be: a drawing open and empty, not dismissed, 2D, Rodeo's layout, wide enough. */
+function refresh(): void {
+  if (!root) return;
+  const session = store.session;
+  if (session && hasObjects(session)) dismissed.add(session);
+  const show =
+    session !== null &&
+    !dismissed.has(session) &&
+    !store.view3d &&
+    document.documentElement.dataset.look === undefined &&
+    wide.matches;
+  root.hidden = !show;
+}
+
+/** Dismisses the row for the drawing in front, for good. */
+function dismiss(): void {
+  if (store.session) dismissed.add(store.session);
+  refresh();
+}
+
+function keyCap(key: string): HTMLElement {
+  return h("span", { cls: "qs-key", text: key });
+}
+
+function toolChip(id: ToolId): HTMLElement | null {
+  const def = allTools().find((t) => t.id === id);
+  if (!def) return null;
+  const key = toolKeyLabel(id);
+  const chip = h(
+    "button",
+    { cls: "qs-chip", attrs: { type: "button", "aria-label": def.label } },
+    h("span", { cls: "qs-icon", html: TOOL_ICON[id] }),
+    h("span", { cls: "qs-name", text: def.label }),
+    ...(key ? [keyCap(key)] : []),
+  );
+  chip.addEventListener("click", () => {
+    dismiss();
+    appContext()?.setTool(id);
+  });
+  return chip;
+}
+
+/** Builds the chips from the tools and keys as they stand (again when the keys change). */
+function build(): void {
+  if (!root) return;
+  const chips = CHIP_TOOLS.map(toolChip).filter((c): c is HTMLElement => c !== null);
+  const search = h(
+    "button",
+    { cls: "qs-chip qs-search", attrs: { type: "button", "aria-label": SEARCH_ROW } },
+    h("span", { cls: "qs-icon", html: SEARCH_ICON }),
+    h("span", { cls: "qs-name", text: SEARCH_ROW }),
+    keyCap(shortcutText(SEARCH_KEYS)),
+  );
+  search.addEventListener("click", () => openSearch());
+  root.replaceChildren(h("div", { cls: "qs-row" }, ...chips, search));
+}
+
+onDocument((session) => {
+  if (session && !listening.has(session)) {
+    listening.add(session);
+    // every change to the drawing, its own edits and a collaborator's: an object ends the row for good
+    session.onChange(() => refresh());
+  }
+  lastTool = store.tool;
+  refresh();
+});
+
+store.on("tool", () => {
+  // picking any tool but the selection tool from the empty drawing ends the row
+  if (lastTool === "select" && store.tool !== "select") dismiss();
+  lastTool = store.tool;
+  refresh();
+});
+
+store.on(["session", "file", "view3d"], () => refresh());
+
+wide.addEventListener("change", () => refresh());
+new MutationObserver(() => refresh()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-look"] });
+
+onToolKeys(() => build());
+
+onReady((ctx) => {
+  root = h("div", { cls: "qs", attrs: { role: "group", "aria-label": "Tools" }, hidden: true });
+  byId("stage").append(root);
+  build();
+  refresh();
+  // a press on the drawing's canvas starts work there: the row goes
+  ctx.canvas.addEventListener("pointerdown", () => dismiss(), { passive: true });
+});

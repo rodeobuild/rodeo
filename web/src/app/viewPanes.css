@@ -52,7 +52,7 @@
   position: absolute;
   z-index: 1;
   display: block;
-  background: #e6e7ea;
+  background: var(--viewport);
   cursor: default;
 }
 
@@ -78,7 +78,7 @@
   background: var(--chrome);
   color: var(--text-soft);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
   cursor: default;
@@ -92,6 +92,13 @@
 .pane-chip.active {
   border-color: var(--accent);
   color: var(--text);
+}
+
+/* Rodeo's own layout (no data-look): the active pane's chip is on, as a tab or a tool is */
+:root:not([data-look]) .pane-chip.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .pane-chip-view::before {

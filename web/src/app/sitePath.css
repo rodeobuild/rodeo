@@ -2,32 +2,48 @@
   width: 420px;
   max-width: 92vw;
 }
+
 .site-path-plot {
   display: block;
   width: 100%;
   height: 90px;
   margin-bottom: 8px;
-  color: var(--text, currentColor);
+  color: var(--text);
 }
+
+/* the points table: an inset that scrolls inside itself */
 .site-path-scroll {
   max-height: 36vh;
   overflow: auto;
   margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
+
 .site-path-table {
   width: 100%;
   border-collapse: collapse;
 }
+
 .site-path-table th {
-  padding: 2px 4px;
-  font-weight: 500;
-  font-size: 11px;
+  position: sticky;
+  top: 0;
+  padding: 0 8px;
+  height: var(--row-h);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: var(--fw-semi);
+  font-size: var(--fs-xs);
   text-align: left;
-  opacity: 0.7;
+  border-bottom: 1px solid var(--divider);
 }
+
 .site-path-table td {
-  padding: 1px 2px;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--divider);
 }
+
 .site-path-table input {
   width: 100%;
   box-sizing: border-box;

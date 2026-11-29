@@ -16,6 +16,7 @@ import "./sitecontext/index.ts";
 import "./xray/index.ts";
 import "./visgrid/index.ts";
 import "./search/index.ts";
+import "./quickstart/index.ts";
 import "./plugins/index.ts";
 import "./python/index.ts";
 import "./vwplugins/index.ts";

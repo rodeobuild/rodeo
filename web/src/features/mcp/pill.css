@@ -10,10 +10,10 @@
   height: 26px;
   padding: 0 3px 0 9px;
   border: 1px solid var(--pill-border);
-  border-radius: 13px;
+  border-radius: var(--r-full);
   background: var(--pill);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -46,7 +46,7 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--accent);
 }
 
@@ -75,15 +75,16 @@
   height: 20px;
   padding: 0 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
   color: var(--text);
   font: inherit;
   cursor: default;
+  transition: background-color var(--dur-1) ease;
 }
 
 .mcp-pill-stop:hover {
-  background: var(--btn);
+  background: var(--fill-press);
 }
 
 .mcp-pill[data-mode="working"] .mcp-pill-stop {

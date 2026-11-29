@@ -11,6 +11,7 @@ import { byId, h } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { PALETTE_ICON, TOOL_ICON, UI_ICON } from "./icons.ts";
 import { menuButton, type Item, type Row } from "./menu.ts";
+import { roving } from "./a11y.ts";
 import { allMenus } from "./menubar.ts";
 import { store, type ToolId } from "./state.ts";
 import { onToolKeys, toolKeyLabel } from "./toolKeys.ts";
@@ -835,6 +836,8 @@ function toolGrid(tools: readonly ToolDef[], setTool: (id: ToolId) => void): { e
   };
   offs.push(store.on("tool", sync));
   sync();
+  // one stop in the Tab order; the arrows move along the grid (a flat list, so Up and Down step as Left and Right)
+  roving(grid, () => [...grid.querySelectorAll<HTMLElement>("button.tool")], { axis: "both" });
   return { el: grid, dispose: () => offs.forEach((off) => off()) };
 }
 
@@ -860,7 +863,7 @@ export function toolSetsPalette(setTool: (id: ToolId) => void): HTMLElement {
         cls: "tool",
         html: setIcon(s),
         title: s.label,
-        attrs: { type: "button", "aria-label": s.label, "data-set": s.id },
+        attrs: { type: "button", role: "tab", "aria-label": s.label, "data-set": s.id },
       });
       btn.addEventListener("click", () => {
         btn.blur();
@@ -873,12 +876,20 @@ export function toolSetsPalette(setTool: (id: ToolId) => void): HTMLElement {
       for (const btn of setButtons) {
         const on = btn.dataset.set === id;
         btn.classList.toggle("active", on);
-        btn.setAttribute("aria-pressed", String(on));
+        btn.setAttribute("aria-selected", String(on));
       }
       host.replaceChildren(byId.get(id)?.el ?? "");
       keep(SET_KEY, id);
     };
-    root.replaceChildren(h("div", { cls: "tool-grid toolset-strip", attrs: { role: "tablist", "aria-label": "Tool sets" } }, ...setButtons), host);
+    const strip = h("div", { cls: "tool-grid toolset-strip", attrs: { role: "tablist", "aria-label": "Tool sets" } }, ...setButtons);
+    // one stop in the Tab order; Left and Right move along the sets and choose them
+    roving(strip, () => setButtons.filter((b) => b.isConnected), {
+      axis: "x",
+      wrap: true,
+      current: () => strip.querySelector<HTMLElement>("[aria-selected=true]"),
+      moved: (el) => choose(el.dataset.set ?? ""),
+    });
+    root.replaceChildren(strip, host);
     choose(sets.some((s) => s.id === current) ? current : sets[0].id);
   };
   // a set's tool chosen by its key brings the set forward
@@ -916,7 +927,15 @@ export function toolPicker(setTool: (id: ToolId) => void): { el: HTMLElement; fr
       for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.set === id));
       host.replaceChildren(byId.get(id)?.el ?? "");
     };
-    root.replaceChildren(h("div", { cls: "picker-tabs", attrs: { role: "tablist", "aria-label": "Tool sets" } }, ...tabs), host);
+    const strip = h("div", { cls: "picker-tabs", attrs: { role: "tablist", "aria-label": "Tool sets" } }, ...tabs);
+    // one stop in the Tab order; Left and Right move along the tabs and choose them
+    roving(strip, () => tabs, {
+      axis: "x",
+      wrap: true,
+      current: () => strip.querySelector<HTMLElement>("[aria-selected=true]"),
+      moved: (el) => choose(el.dataset.set ?? ""),
+    });
+    root.replaceChildren(strip, host);
     choose(all[0].id);
   };
   setListeners.add(build);
@@ -1000,6 +1019,8 @@ function toolGroup(tools: readonly ToolId[], setTool: (id: ToolId) => void): HTM
 function mountTools(setTool: (id: ToolId) => void): void {
   const row = byId("tb-tools");
   row.append(...TOP_GROUPS.map((g) => (g === "-" ? h("div", { cls: "tb-sep", attrs: { role: "separator" } }) : toolGroup(g, setTool))));
+  // one stop in the Tab order for the whole row; Left and Right move between its tools (letters are left to the shortcuts)
+  roving(row, () => [...row.querySelectorAll<HTMLElement>("button")], { axis: "x" });
   scrollTools(row);
   mountToolSets(setTool);
 }

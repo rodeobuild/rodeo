@@ -24,11 +24,11 @@
   /* the buttons stay on screen while the body above them scrolls */
   .menu-dialog > .menu-dialog-actions {
     position: sticky;
-    bottom: -16px;
+    bottom: -20px;
     z-index: 2;
-    margin: 14px -16px -16px;
-    padding: 10px 16px 16px;
-    background: var(--chrome);
+    margin: 16px -20px -20px;
+    padding: 12px 20px 20px;
+    background: var(--surface);
     border-top: 1px solid var(--divider);
   }
 

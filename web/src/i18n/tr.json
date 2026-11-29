@@ -20016,5 +20016,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Bir kart nedenini tek satırda söyler. Dosyayı gönder onu bize yollar; haber almak isterseniz e-postanızla birlikte.",
   "When a fix lands, everyone whose file failed the same way gets an email.": "Bir düzeltme geldiğinde, dosyası aynı şekilde açılmayan herkes bir e-posta alır.",
   "Clipped blocks in DWG and DXF": "DWG ve DXF'te kırpılmış bloklar",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "AutoCAD'de kırpılmış (XCLIP) bir blok ya da dış referans kırpılmış olarak gelir: yalnızca sınırının içindeki kısım görünür; eskiden çizgileri paftanın çerçevesinin dışına taşıyordu."
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "AutoCAD'de kırpılmış (XCLIP) bir blok ya da dış referans kırpılmış olarak gelir: yalnızca sınırının içindeki kısım görünür; eskiden çizgileri paftanın çerçevesinin dışına taşıyordu.",
+  "Best Match": "En iyi eşleşme",
+  "Snap to grid": "Izgaraya yakala",
+  "A new look, and tools that are easier to find": "Yeni bir görünüm ve daha kolay bulunan araçlar",
+  "Rodeo's own interface is redrawn, in dark and light.": "Rodeo’nun kendi arayüzü yeniden çizildi; koyu ve açık modda.",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "Çizim ve paneller, daha koyu bir zemin üzerinde kartlar halindedir. Seçili ya da açık olan şey mavidir, ekrandaki ana düğme ise turuncudur.",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "Daha keskin yazı, hiçbir zaman 11 px’ten küçük değil. Pencere, sistemin azaltılmış hareket ve kontrast ayarlarını izler.",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Her şeyde ara en yakın eşleşmeyi en üste koyar: “wall” yazın, Duvar aracı “En iyi eşleşme” altında en üstte çıkar.",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "Boş bir çizim, çoğu çizimin başladığı araçları, her birinin kısayoluyla birlikte gösterir.",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menüler, sekmeler, araç çubukları ve iletişim kutuları klavyeyle çalışır: ok tuşları her birinin içinde hareket eder, Tab ise bir iletişim kutusunun içinde kalır.",
+  "A Work Like layout keeps the look of its app.": "“Gibi çalış” düzeni, uygulamasının görünümünü korur."
 }

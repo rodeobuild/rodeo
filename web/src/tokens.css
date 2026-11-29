@@ -1,13 +1,298 @@
-/* Rodeo's colour tokens, after Spline's editor: dark on :root; [data-theme="light"] and
-   [data-theme="system"] (theme.ts) swap them. Shared by the editor (styles.css) and the admin
-   page (admin/admin.css). */
+/* Rodeo's design tokens ("Rodeo 2", see docs/DESIGN.md): cool graphite neutrals, one interactive
+   accent (cobalt: selection, focus, what is switched on) and the brand's ember for the one main
+   action on a screen. Dark on :root; [data-theme="light"] and [data-theme="system"] (theme.ts) swap
+   the colours. Shared by the editor (styles.css), the admin page (admin/admin.css), the guide, the
+   converter and the gallery. Colours are hex or rgba (designed in OKLCH): some are read by scripts. */
+
+@import "@fontsource-variable/inter/wght.css";
 
 :root {
   color-scheme: dark;
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* ---- type: 11 px is the smallest text anywhere ---- */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 18px;
+  --fs-2xl: 24px;
+  --fs-3xl: 32px;
+  --fw-regular: 420;
+  --fw-medium: 520;
+  --fw-semi: 620;
+  --tracking-tight: -0.011em;
+  --tracking-title: -0.022em;
+
+  /* ---- shape ---- */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-full: 999px;
+  --radius: var(--r-sm);
+
+  /* ---- space: a 4 px grid ---- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  /* ---- sizes of things you press ---- */
+  --ctl-h: 28px;
+  --ctl-h-sm: 24px;
+  --ctl-h-lg: 34px;
+  --row-h: 28px;
+  --topbar-h: 48px;
+  --gap-panel: 8px;
+
+  /* ---- motion (all of it stops under prefers-reduced-motion, styles.css) ---- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-1: 90ms;
+  --dur-2: 160ms;
+  --dur-3: 260ms;
+
+  /* ---- colour: surfaces, from the window's backdrop up ---- */
+  --base: #0e0f12;
+  --chrome: #17191c;
+  --surface-2: #1c1e22;
+  --surface: #222528;
+  --surface-3: #2a2d31;
+  --chrome-border: #2a2c31;
+  --border-strong: #404248;
+  --viewport: #0a0b0d;
+  --divider: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.09);
+
+  /* text: 15.9, 11.5, 7.6 and 4.5 to 1 on --chrome */
+  --text: #f2f3f5;
+  --text-soft: #cfd1d4;
+  --text-2: #a8abb0;
+  --text-3: #7d8086;
+
+  /* fills laid over any surface */
+  --fill: rgba(255, 255, 255, 0.05);
+  --fill-hover: rgba(255, 255, 255, 0.08);
+  --fill-strong: rgba(255, 255, 255, 0.11);
+  --fill-press: rgba(255, 255, 255, 0.15);
+  --ring: rgba(255, 255, 255, 0.08);
+  --btn: rgba(255, 255, 255, 0.09);
+  --btn-strong: rgba(255, 255, 255, 0.18);
+
+  /* the accent: selection, focus, switched on */
+  --accent: #6ca2ff;
+  --accent-hover: #89b7ff;
+  --accent-text: #081123;
+  --accent-soft: rgba(108, 162, 255, 0.16);
+  --accent-soft-hover: rgba(108, 162, 255, 0.24);
+  --accent-line: rgba(108, 162, 255, 0.5);
+  --select: var(--accent-soft);
+  --focus: var(--accent);
+  --axis: #4c9dff;
+
+  /* the brand: one main action on a screen */
+  --brand: #ff6f31;
+  --brand-hover: #ff8850;
+  --brand-press: #f25f20;
+  --brand-text: #21110a;
+  --brand-soft: rgba(255, 111, 49, 0.14);
+
+  --danger: #fe626c;
+  --danger-soft: rgba(254, 98, 108, 0.14);
+  --warn: #f4c352;
+  --warn-soft: rgba(244, 195, 82, 0.14);
+  --ok: #4ed589;
+  --ok-soft: rgba(78, 213, 137, 0.14);
+
+  --paper: #fcfcfb;
+  --pill: #1c1e22;
+  --pill-border: rgba(255, 255, 255, 0.1);
+  --scrim: rgba(6, 7, 9, 0.6);
+
+  /* ---- elevation: a hairline and a shadow, never blur ---- */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.22);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 4px 8px rgba(0, 0, 0, 0.3), 0 24px 64px rgba(0, 0, 0, 0.55);
+  --shadow: var(--shadow-2);
+
+  /* ---- the names older stylesheets use ---- */
+  --bg: var(--chrome);
+  --surface-hover: var(--fill-hover);
+  --surface-active: var(--select);
+  --glass-bg: var(--chrome);
+  --glass-bg-float: var(--surface-2);
+  --glass-bar: var(--chrome);
+  --glass-border: var(--chrome-border);
+  --glass-divider: var(--divider);
+  --glass-highlight: transparent;
+  --glass-chip: var(--fill-strong);
+  --glass-shadow: none;
+  --glass-shadow-float: var(--shadow);
+  --glass-blur: none;
+  --glass-radius: var(--r-lg);
+}
+
+/* Chinese, Japanese and Korean (i18n.ts sets <html lang>): the system's faces for the characters Inter lacks */
+:root:lang(zh) {
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+}
+:root:lang(zh-TW) {
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC", "Segoe UI", system-ui, sans-serif;
+}
+:root:lang(ja) {
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", system-ui, sans-serif;
+}
+:root:lang(ko) {
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+}
+
+/* while a language other than English loads (index.html, i18n.ts) the page waits unseen, and shows after 3 s whatever happens */
+html.i18n-pending body {
+  visibility: hidden;
+  animation: i18n-reveal 0s 3s forwards;
+}
+
+@keyframes i18n-reveal {
+  to {
+    visibility: visible;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --base: #ebedef;
+  --chrome: #f9fafb;
+  --surface-2: #f4f5f7;
+  --surface: #ffffff;
+  --surface-3: #ffffff;
+  --chrome-border: #dfe1e5;
+  --border-strong: #bbbec2;
+  --viewport: #dfe1e5;
+  --divider: rgba(16, 20, 30, 0.07);
+  --border: rgba(16, 20, 30, 0.11);
+  --text: #16181d;
+  --text-soft: #35383e;
+  --text-2: #52555c;
+  --text-3: #74777f;
+  --fill: rgba(16, 20, 30, 0.045);
+  --fill-hover: rgba(16, 20, 30, 0.07);
+  --fill-strong: rgba(16, 20, 30, 0.1);
+  --fill-press: rgba(16, 20, 30, 0.14);
+  --ring: rgba(16, 20, 30, 0.08);
+  --btn: rgba(16, 20, 30, 0.07);
+  --btn-strong: #16181d;
+  --accent: #1d5fe2;
+  --accent-hover: #064cce;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(29, 95, 226, 0.12);
+  --accent-soft-hover: rgba(29, 95, 226, 0.18);
+  --accent-line: rgba(29, 95, 226, 0.45);
+  --axis: #1a7fe0;
+  --brand: #f4661d;
+  --brand-hover: #e85a12;
+  --brand-press: #d94f0a;
+  --brand-text: #21110a;
+  --brand-soft: rgba(244, 102, 29, 0.12);
+  --danger: #d01b2d;
+  --danger-soft: rgba(208, 27, 45, 0.1);
+  --warn: #b77900;
+  --warn-soft: rgba(212, 142, 0, 0.14);
+  --ok: #00824a;
+  --ok-soft: rgba(0, 147, 81, 0.12);
+  --pill: #ffffff;
+  --pill-border: rgba(16, 20, 30, 0.12);
+  --scrim: rgba(22, 24, 29, 0.38);
+  --shadow-1: 0 1px 2px rgba(16, 20, 30, 0.06), 0 4px 12px rgba(16, 20, 30, 0.07);
+  --shadow-2: 0 2px 4px rgba(16, 20, 30, 0.06), 0 12px 32px rgba(16, 20, 30, 0.14);
+  --shadow-3: 0 4px 8px rgba(16, 20, 30, 0.07), 0 24px 64px rgba(16, 20, 30, 0.2);
+}
+
+/* System: light tokens while the system is light, the dark ones otherwise */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    color-scheme: light;
+    --base: #ebedef;
+    --chrome: #f9fafb;
+    --surface-2: #f4f5f7;
+    --surface: #ffffff;
+    --surface-3: #ffffff;
+    --chrome-border: #dfe1e5;
+    --border-strong: #bbbec2;
+    --viewport: #dfe1e5;
+    --divider: rgba(16, 20, 30, 0.07);
+    --border: rgba(16, 20, 30, 0.11);
+    --text: #16181d;
+    --text-soft: #35383e;
+    --text-2: #52555c;
+    --text-3: #74777f;
+    --fill: rgba(16, 20, 30, 0.045);
+    --fill-hover: rgba(16, 20, 30, 0.07);
+    --fill-strong: rgba(16, 20, 30, 0.1);
+    --fill-press: rgba(16, 20, 30, 0.14);
+    --ring: rgba(16, 20, 30, 0.08);
+    --btn: rgba(16, 20, 30, 0.07);
+    --btn-strong: #16181d;
+    --accent: #1d5fe2;
+    --accent-hover: #064cce;
+    --accent-text: #ffffff;
+    --accent-soft: rgba(29, 95, 226, 0.12);
+    --accent-soft-hover: rgba(29, 95, 226, 0.18);
+    --accent-line: rgba(29, 95, 226, 0.45);
+    --axis: #1a7fe0;
+    --brand: #f4661d;
+    --brand-hover: #e85a12;
+    --brand-press: #d94f0a;
+    --brand-text: #21110a;
+    --brand-soft: rgba(244, 102, 29, 0.12);
+    --danger: #d01b2d;
+    --danger-soft: rgba(208, 27, 45, 0.1);
+    --warn: #b77900;
+    --warn-soft: rgba(212, 142, 0, 0.14);
+    --ok: #00824a;
+    --ok-soft: rgba(0, 147, 81, 0.12);
+    --pill: #ffffff;
+    --pill-border: rgba(16, 20, 30, 0.12);
+    --scrim: rgba(22, 24, 29, 0.38);
+    --shadow-1: 0 1px 2px rgba(16, 20, 30, 0.06), 0 4px 12px rgba(16, 20, 30, 0.07);
+    --shadow-2: 0 2px 4px rgba(16, 20, 30, 0.06), 0 12px 32px rgba(16, 20, 30, 0.14);
+    --shadow-3: 0 4px 8px rgba(16, 20, 30, 0.07), 0 24px 64px rgba(16, 20, 30, 0.2);
+  }
+}
+
+/* More contrast, when the system asks for it: stronger hairlines and the quiet texts a step up */
+@media (prefers-contrast: more) {
+  :root {
+    --chrome-border: #5a5d64;
+    --border: rgba(255, 255, 255, 0.28);
+    --divider: rgba(255, 255, 255, 0.2);
+    --text-2: #cfd1d4;
+    --text-3: #a8abb0;
+  }
+  :root[data-theme="light"] {
+    --chrome-border: #8a8d94;
+    --border: rgba(16, 20, 30, 0.4);
+    --divider: rgba(16, 20, 30, 0.28);
+    --text-2: #35383e;
+    --text-3: #52555c;
+  }
+}
+
+/* ---- Work Like layouts (app/looks, :root[data-look]) keep the tokens they were matched against ----
+   Each layout copies another app and was tuned on the values below, the ones from before Rodeo's own
+   redesign. They are here, after the blocks above and with the same weight as those (:where adds
+   none), so they win over them by order in every bundle, and a layout's own palette
+   (:root[data-look="rhino"] …) still wins over these as it always did. */
+
+:root:where([data-look]) {
+  color-scheme: dark;
   --font: "Spline Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  /* Spline's palette */
   --chrome: #1d1d1d;
   --chrome-border: #2e2e2e;
   --viewport: #111111;
@@ -26,13 +311,8 @@
   --axis: #2b99ff;
   --pill: rgba(29, 29, 29, 0.92);
   --pill-border: rgba(255, 255, 255, 0.08);
-
-  /* the tokens the rest of the app's stylesheets use, in Spline's terms */
-  --bg: var(--chrome);
   --surface: #262626;
   --surface-2: #232323;
-  --surface-hover: var(--fill-hover);
-  --surface-active: var(--select);
   --border: rgba(255, 255, 255, 0.08);
   --accent: #5ea8ff;
   --accent-text: #111111;
@@ -53,37 +333,10 @@
   --glass-shadow-float: var(--shadow);
   --glass-blur: none;
   --glass-radius: 12px;
-
   --topbar-h: 48px;
 }
 
-/* Chinese, Japanese and Korean (i18n.ts sets <html lang>): the system's faces for the characters Spline Sans lacks */
-:root:lang(zh) {
-  --font: "Spline Sans", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
-}
-:root:lang(zh-TW) {
-  --font: "Spline Sans", "Inter", -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans TC", "Segoe UI", system-ui, sans-serif;
-}
-:root:lang(ja) {
-  --font: "Spline Sans", "Inter", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", system-ui, sans-serif;
-}
-:root:lang(ko) {
-  --font: "Spline Sans", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
-}
-
-/* while a language other than English loads (index.html, i18n.ts) the page waits unseen, and shows after 3 s whatever happens */
-html.i18n-pending body {
-  visibility: hidden;
-  animation: i18n-reveal 0s 3s forwards;
-}
-
-@keyframes i18n-reveal {
-  to {
-    visibility: visible;
-  }
-}
-
-:root[data-theme="light"] {
+:root[data-theme="light"]:where([data-look]) {
   color-scheme: light;
   --chrome: #f6f6f6;
   --chrome-border: #e2e2e2;
@@ -113,9 +366,8 @@ html.i18n-pending body {
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
-/* System: light tokens while the system is light, the dark ones otherwise */
 @media (prefers-color-scheme: light) {
-  :root[data-theme="system"] {
+  :root[data-theme="system"]:where([data-look]) {
     color-scheme: light;
     --chrome: #f6f6f6;
     --chrome-border: #e2e2e2;

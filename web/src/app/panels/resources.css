@@ -8,10 +8,10 @@
   flex: 1 1 110px;
   min-width: 0;
   height: 24px;
-  padding: 0 4px;
+  padding: 0 22px 0 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface);
+  border-radius: var(--r-xs);
+  background-color: var(--surface);
 }
 
 /* New Resource: a square button closing the toolbar row */
@@ -42,7 +42,7 @@
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fcfcfb;
+  background: var(--paper);
   overflow: hidden;
 }
 
@@ -58,7 +58,7 @@
 
 .res-meta {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
@@ -75,7 +75,7 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.03em;
   text-align: left;
@@ -83,7 +83,7 @@
 }
 
 .res-folder:hover {
-  background: var(--surface-hover);
+  background: var(--fill-hover);
 }
 
 .res-caret {
@@ -132,12 +132,12 @@
 }
 
 .res-tile:hover {
-  background: var(--surface-hover);
+  background: var(--fill-hover);
 }
 
 /* the active symbol, or the resource the detail area shows */
 .res-tile[aria-pressed="true"] {
-  background: var(--surface-active);
+  background: var(--select);
   border-color: var(--accent);
 }
 
@@ -148,7 +148,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.25;
 }
 
@@ -161,7 +161,7 @@
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fcfcfb;
+  background: var(--paper);
   overflow: hidden;
 }
 
@@ -248,4 +248,38 @@
 
 :root[data-res-view="list"] .res-none {
   font-size: 8px;
+}
+
+/* ---- Rodeo's own layout (no data-look): the library's tiles are small quiet buttons, the selected one
+   in the selection tint, the folders as section heads ---- */
+
+:root:not([data-look]) .res-kind {
+  border-color: transparent;
+  border-radius: var(--r-sm);
+  background-color: var(--fill);
+}
+
+:root:not([data-look]) .res-folder {
+  font-weight: var(--fw-semi);
+  letter-spacing: normal;
+}
+
+:root:not([data-look]) .res-caret,
+:root:not([data-look]) .res-none,
+:root:not([data-look]) .res-kind-label {
+  font-size: var(--fs-xs);
+}
+
+:root:not([data-look]) .res-tile {
+  border-radius: var(--r-sm);
+  transition: background-color var(--dur-1) ease;
+}
+
+:root:not([data-look]) .res-tile[aria-pressed="true"] {
+  border-color: var(--accent-line);
+}
+
+:root:not([data-look]) .res-thumb,
+:root:not([data-look]) .res-detail-img {
+  border-radius: var(--r-sm);
 }

@@ -6,6 +6,7 @@
 
 import type { TabMark } from "./ext.ts";
 import { openContextMenu, type Row } from "./menu.ts";
+import { roving } from "./a11y.ts";
 import { h } from "./dom.ts";
 import { store } from "./state.ts";
 import { runCommand } from "./looks/commands.ts";
@@ -75,8 +76,21 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
   const strip = h("div", { cls: "doc-tabs", attrs: { role: "tablist", "aria-label": "Open drawings" } });
   stage.prepend(strip);
   let drawn = "";
+  // the drawing tabs (not the Start tab, which a click opens): one stop in the Tab order, Left and Right
+  // select the drawing before or after, and Home and End the first or last
+  const drawingTabs = (): HTMLElement[] => [...strip.querySelectorAll<HTMLElement>(":scope > .doc-tab:not(.doc-tab-start)")];
+  roving(strip, drawingTabs, {
+    axis: "x",
+    wrap: true,
+    current: () => strip.querySelector<HTMLElement>(":scope > .doc-tab.front"),
+    moved: (el) => {
+      actions.select(drawingTabs().indexOf(el));
+      // a select redraws the strip, so the tab in front takes the focus again
+      strip.querySelector<HTMLElement>(".doc-tab.front")?.focus();
+    },
+  });
 
-  const newMenu = (anchor: HTMLElement): void => {
+  const newMenu = (anchor: HTMLElement, keyboard = false): void => {
     const r = anchor.getBoundingClientRect();
     openContextMenu(
       [
@@ -89,6 +103,8 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
       r.left,
       r.bottom + 4,
       anchor,
+      undefined,
+      keyboard,
     );
   };
 
@@ -141,19 +157,11 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
         e.preventDefault();
         actions.close(i);
       });
-      tab.addEventListener("keydown", (e) => {
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-          e.preventDefault();
-          const to = (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-          actions.select(to);
-          strip.querySelector<HTMLElement>(".doc-tab.front")?.focus();
-        }
-      });
       strip.append(tab);
     });
     const add = h("button", { cls: "doc-tab-new", attrs: { type: "button", title: "New or open a drawing", "aria-label": "New or open a drawing", "aria-haspopup": "menu" } });
     add.innerHTML = NEW_ICON;
-    add.addEventListener("click", () => newMenu(add));
+    add.addEventListener("click", (e) => newMenu(add, e.detail === 0));
     strip.append(add);
     strip.querySelector(".doc-tab.front")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };

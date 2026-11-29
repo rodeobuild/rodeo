@@ -20093,5 +20093,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Một thẻ nói lý do trong một dòng. Gửi tệp sẽ gửi nó cho chúng tôi, kèm email của bạn nếu muốn nhận tin.",
   "When a fix lands, everyone whose file failed the same way gets an email.": "Khi bản sửa ra, mọi người có tệp bị lỗi theo cùng cách sẽ nhận được email.",
   "Clipped blocks in DWG and DXF": "Khối bị cắt trong DWG và DXF",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Khối hoặc xref được cắt trong AutoCAD (XCLIP) được nhập vào ở dạng đã cắt: chỉ phần bên trong đường biên hiện ra, trước đây các đường của nó chạy tràn ra ngoài khung bản vẽ."
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Khối hoặc xref được cắt trong AutoCAD (XCLIP) được nhập vào ở dạng đã cắt: chỉ phần bên trong đường biên hiện ra, trước đây các đường của nó chạy tràn ra ngoài khung bản vẽ.",
+  "Best Match": "Khớp tốt nhất",
+  "Snap to grid": "Bắt điểm vào lưới",
+  "A new look, and tools that are easier to find": "Diện mạo mới, và các công cụ dễ tìm hơn",
+  "Rodeo's own interface is redrawn, in dark and light.": "Giao diện của chính Rodeo đã được vẽ lại, có cả chế độ tối và sáng.",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "Bản vẽ và các bảng điều khiển là thẻ trên nền tối hơn. Mục đang chọn hoặc bật có màu xanh, còn nút chính trên màn hình có màu cam.",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "Chữ sắc nét hơn, không bao giờ nhỏ hơn 11 px. Cửa sổ theo cài đặt hệ thống về giảm chuyển động và độ tương phản.",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Tìm mọi thứ đưa kết quả gần nhất lên đầu: gõ “wall” thì công cụ Tường đứng đầu, trong mục Khớp tốt nhất.",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "Bản vẽ trống hiển thị các công cụ mà hầu hết bản vẽ thường bắt đầu, kèm phím tắt của từng công cụ.",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menu, thẻ, thanh công cụ và hộp thoại đều dùng được bằng bàn phím: phím mũi tên di chuyển trong từng thành phần, còn Tab giữ bạn trong hộp thoại.",
+  "A Work Like layout keeps the look of its app.": "Bố cục Làm việc như giữ nguyên diện mạo của ứng dụng gốc."
 }

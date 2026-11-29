@@ -8,6 +8,7 @@
 // Appearance Settings: the colours of the selection, pre-selection, snap indicators and cursor).
 // Changes apply on OK.
 
+import { roving } from "./a11y.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import {
@@ -265,6 +266,10 @@ export async function preferencesDialog(): Promise<void> {
   };
   show(lastPane);
 
+  // the sections' tabs: one stop in the Tab order, Up and Down between them
+  const nav = h("div", { cls: "prefs-nav", attrs: { role: "tablist", "aria-orientation": "vertical" } }, ...buttons);
+  roving(nav, () => buttons, { axis: "y", wrap: true, moved: (el) => el.click() });
+
   const next = await showDialog<{ prefs: Prefs; theme: Theme; language: string; black: boolean; zoomLines: boolean; snapRadius: number }>({
     title: "Preferences",
     okLabel: "OK",
@@ -273,7 +278,7 @@ export async function preferencesDialog(): Promise<void> {
       h(
         "div",
         { cls: "prefs-body" },
-        h("div", { cls: "prefs-nav", attrs: { role: "tablist", "aria-orientation": "vertical" } }, ...buttons),
+        nav,
         h("div", { cls: "prefs-panes" }, ...PANES.map(([id]) => panes[id])),
       ),
     ],

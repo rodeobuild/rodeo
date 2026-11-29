@@ -1,6 +1,6 @@
 /* A story's levels, in Navigation > Stories' Edit Story and Organization's Levels…: each row a
    level type, its elevation above the story, the design layer at it and a remove button, then Add
-   Level, inside the shared dialog shell (menubar.css). Colours come from the tokens in styles.css,
+   Level, inside the shared dialog shell (menubar.css). Colours come from the tokens in tokens.css,
    so both themes follow. */
 
 .menu-dialog.story-levels-dialog {
@@ -10,15 +10,15 @@
 .sl-head,
 .sl-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) 96px minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(0, 1.2fr) 96px minmax(0, 1fr) 24px;
   align-items: center;
-  gap: 4px;
+  gap: 4px 8px;
 }
 
 .sl-head {
-  margin: 10px 0 4px;
+  margin: 12px 0 4px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .sl-list {
@@ -30,17 +30,13 @@
   margin-bottom: 8px;
 }
 
+/* the row's fields: the base's, sized to the grid */
 .sl-type,
 .sl-elevation,
 .sl-layer {
   width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: var(--fill);
-  color: var(--text);
+  height: var(--ctl-h-sm);
   font: inherit;
 }
 
@@ -48,24 +44,18 @@
   text-align: right;
 }
 
-.sl-type:focus,
-.sl-elevation:focus,
-.sl-layer:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
-}
-
+/* a row's remove button: small and quiet */
 .sl-remove {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .sl-remove:hover {
@@ -73,10 +63,14 @@
   color: var(--text);
 }
 
+.sl-remove:active {
+  background: var(--fill-press);
+}
+
 .sl-empty {
   color: var(--text-2);
-  font-size: 12px;
-  padding: 2px 0;
+  font-size: var(--fs-sm);
+  padding: 4px 0;
 }
 
 .sl-add {
@@ -86,6 +80,6 @@
 @media (max-width: 520px) {
   .sl-head,
   .sl-row {
-    grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr) 22px;
+    grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr) 24px;
   }
 }

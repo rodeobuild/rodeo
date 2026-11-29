@@ -17,7 +17,7 @@
 }
 
 .cp-button:hover {
-  background: var(--surface-hover);
+  background: var(--fill-hover);
 }
 
 .cp-chip {
@@ -59,7 +59,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-2);
 }
 
 .cp-head {
@@ -86,7 +86,7 @@
 }
 
 .cp-clear:hover {
-  background: var(--surface-hover);
+  background: var(--fill-hover);
 }
 
 .cp-palette {
@@ -163,4 +163,49 @@
 .attr-opacity .attr-num {
   flex: none;
   width: 104px;
+}
+
+/* ---- Rodeo's own layout (no data-look): the colour popover is a menu, its fields and buttons are small
+   quiet fields over the palette's surface ---- */
+
+:root:not([data-look]) .cp-pop {
+  border-radius: var(--r-lg);
+  animation: rd-pop var(--dur-2) var(--ease-out);
+}
+
+:root:not([data-look]) .cp-button {
+  border-color: transparent;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  transition: background-color var(--dur-1) ease;
+}
+
+:root:not([data-look]) .cp-button:hover {
+  background: var(--fill-hover);
+}
+
+:root:not([data-look]) .cp-chip {
+  border-radius: var(--r-xs);
+}
+
+:root:not([data-look]) .cp-search,
+:root:not([data-look]) .cp-palette {
+  border-color: transparent;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+}
+
+:root:not([data-look]) .cp-clear {
+  border-color: transparent;
+  border-radius: var(--r-sm);
+  background: var(--btn);
+  transition: background-color var(--dur-1) ease;
+}
+
+:root:not([data-look]) .cp-clear:hover {
+  background: var(--fill-strong);
+}
+
+:root:not([data-look]) .cp-cell {
+  border-radius: var(--r-xs);
 }

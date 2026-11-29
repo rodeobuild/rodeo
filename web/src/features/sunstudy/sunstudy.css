@@ -1,5 +1,6 @@
-/* Sun Study: the bar over the 3D view, and the export's progress box. Colours come from the tokens
-   in styles.css, so both themes follow. The bar sits in the 3D view's host (bottom centre). */
+/* Sun Study: the bar over the 3D view, and the export's progress box. A floating pill on the drawing
+   (docs/DESIGN.md: a pill is --pill with a hairline and --shadow-1, no blur). The bar sits in the 3D
+   view's host (bottom centre). */
 
 .sunstudy {
   position: absolute;
@@ -14,13 +15,12 @@
   transform: translateX(-50%);
   padding: 10px 12px;
   border: 1px solid var(--pill-border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--pill);
   color: var(--text);
-  font-size: 12px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-1);
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .sunstudy[hidden] {
@@ -36,7 +36,7 @@
 
 .sunstudy-title {
   margin-right: 2px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .sunstudy-field,
@@ -73,7 +73,7 @@
   margin-left: auto;
   min-width: 26px;
   padding: 0 6px;
-  font-size: 14px;
+  font-size: var(--fs-lg);
   line-height: 1;
 }
 
@@ -88,20 +88,21 @@
 
 .sunstudy-num {
   width: 84px;
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   color: var(--text);
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
 
-.sunstudy-num:focus,
-.sunstudy-query:focus {
-  outline: none;
+/* a field in use: the accent's hairline and a soft ring (the base field rule, styles.css) */
+.sunstudy-num:focus-visible,
+.sunstudy-query:focus-visible {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .sunstudy-dial {
@@ -109,7 +110,7 @@
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   cursor: grab;
   touch-action: none;
 }
@@ -119,7 +120,7 @@
 }
 
 .sunstudy-dial:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -170,10 +171,10 @@
 
 .sunstudy-query {
   width: 220px;
-  height: 24px;
+  height: var(--ctl-h-sm);
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--fill);
   color: var(--text);
   font: inherit;
@@ -205,7 +206,7 @@
 /* File > Export Sun Study…: the options dialog's hint, and the progress box */
 .sunstudy-hint {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   color: var(--text-2);
 }
@@ -224,6 +225,7 @@
   color: var(--text-soft);
 }
 
+/* the export's progress bar: the filled part in the accent */
 .sunstudy-bar {
   display: block;
   width: 100%;

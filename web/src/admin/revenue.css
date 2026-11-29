@@ -18,7 +18,7 @@
 }
 
 .adm-rev-bad {
-  color: var(--bad);
+  color: var(--danger);
 }
 
 /* a name with its email under it, both cut short rather than widening the table */
@@ -35,12 +35,12 @@
 
 .adm-rev-email {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-rev-total td {
   border-top: 1px solid var(--border);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 /* the Review button sits under its number, not stretched across the tile */

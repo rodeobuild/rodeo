@@ -40,6 +40,8 @@
 
 /* ---- the menu bar: Windows' 22px strip of titles ---------------------------------------------- */
 
+:root[data-look="sketchup"] .btn.small { padding-left: 8px; padding-right: 8px; }
+
 :root[data-look="sketchup"] .menu-strip {
   height: 22px;
   padding: 0 2px;

@@ -1,5 +1,5 @@
 /* Resources > New Texture and Edit Texture: one solid dialog that scrolls inside itself, with a
-   section per shader. Colours come from the tokens in styles.css, so both themes follow. */
+   section per shader. Colours come from the tokens in tokens.css, so both themes follow. */
 
 .menu-dialog.tx-dialog {
   width: min(480px, 100%);
@@ -36,7 +36,7 @@
 .tx-radio {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: default;
 }
 
@@ -46,7 +46,7 @@
   margin-left: auto;
   padding: 0 2px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--fill);
   cursor: default;
 }
@@ -54,14 +54,14 @@
 .tx-image {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
 .tx-image-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -76,17 +76,18 @@
   height: 48px;
   object-fit: cover;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 
 .tx-unit {
   flex: 0 0 auto;
   min-width: 24px;
+  color: var(--text-2);
 }
 
 .tx-note,
 .tx-uses {
-  margin: 2px 0 8px;
+  margin: 4px 0 8px;
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
@@ -94,9 +95,9 @@
 .tx-section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   padding: 8px 0 4px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--divider);
 }
 
 .tx-head {
@@ -105,7 +106,7 @@
   gap: 8px;
   min-width: 0;
   margin-bottom: 4px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .tx-title {
@@ -145,7 +146,7 @@
   display: flex;
   justify-content: flex-end;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--divider);
 }
 
 .tx-preview,
@@ -155,13 +156,14 @@
   width: 96px;
   height: 96px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
   object-fit: contain;
 }
 
+/* the preview is a drawn swatch: it keeps the paper colour in both themes */
 .tx-preview {
   position: relative;
-  background: #ffffff;
+  background: var(--paper);
 }
 
 .tx-preview-img {

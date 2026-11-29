@@ -29,9 +29,8 @@
 /* Pick looks pressed while it waits for a click on the model, hovered or not (.btn's hover would win otherwise) */
 .btn.rs-materials-pick[aria-pressed="true"],
 .btn.rs-materials-pick[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--select);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .rs-materials-list {
@@ -50,12 +49,13 @@
   min-width: 0;
   padding: 5px 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .rs-material-row:hover {
@@ -63,7 +63,7 @@
 }
 
 .rs-material-row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -83,12 +83,12 @@
 }
 
 .rs-material-name {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .rs-material-meta {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .rs-material-chevron {
@@ -102,7 +102,7 @@
   width: 28px;
   height: 28px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--fill-strong);
   box-shadow: inset 0 0 0 1px var(--border);
 }
@@ -128,12 +128,13 @@
   margin: 6px 12px 0;
   padding: 3px 8px 3px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .rs-materials-back:hover {
@@ -142,7 +143,7 @@
 }
 
 .rs-materials-back:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -160,7 +161,7 @@
 .rs-materials-hero .rs-material-art {
   width: 64px;
   height: 64px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
 }
 
 .rs-materials-hero-text {
@@ -175,14 +176,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .rs-materials-hero-meta {
   margin: 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 /* the library line: a thumb, the name (or None), and the two buttons */
@@ -197,7 +198,7 @@
 .rs-materials-lib-art {
   width: 24px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--r-md);
 }
 
 .rs-materials-lib-name {

@@ -11,7 +11,7 @@
   gap: 8px;
   padding: 8px 10px 10px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .br-reqs-list {
@@ -36,12 +36,13 @@
   width: 100%;
   padding: 6px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .br-req-row:hover {
@@ -58,7 +59,7 @@
 
 .br-req-title {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -66,7 +67,7 @@
 .br-req-meta {
   overflow: hidden;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -78,9 +79,9 @@
   align-items: center;
   height: 18px;
   padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
+  border-radius: var(--r-full);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   white-space: nowrap;
 }
 
@@ -90,8 +91,8 @@
 }
 
 .br-state-merged {
-  background: var(--br-added);
-  color: #ffffff;
+  background: var(--ok);
+  color: var(--accent-text);
 }
 
 .br-state-closed {
@@ -131,15 +132,15 @@
   min-width: 0;
   margin: 0;
   color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
   overflow-wrap: anywhere;
 }
 
 .br-detail-body {
   margin: 0;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -147,13 +148,13 @@
 .br-section {
   margin-top: 4px;
   color: var(--text-2);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .br-approval {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .br-actions {
@@ -166,12 +167,13 @@
   align-self: flex-start;
   padding: 2px 4px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: transparent;
   color: var(--accent);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .br-link:hover {
@@ -180,7 +182,7 @@
 
 .br-back {
   padding-left: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* ---- the discussion: the branch's general comments ---- */
@@ -209,19 +211,19 @@
 .br-comment {
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--surface);
 }
 
 .br-comment-head {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .br-comment-body {
   margin-top: 2px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -242,7 +244,7 @@
   width: 100%;
   min-width: 0;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   resize: vertical;
 }
 
@@ -270,18 +272,18 @@
   gap: 4px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--surface);
 }
 
 .br-conflict-label {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .br-conflict-what {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .br-conflict-pick {
@@ -313,7 +315,7 @@
   gap: 8px;
   padding: 8px 10px 10px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .br-legend {
@@ -333,12 +335,13 @@
   height: var(--row-h);
   padding: 0 6px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .br-author:hover {
@@ -349,7 +352,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .br-author-name {

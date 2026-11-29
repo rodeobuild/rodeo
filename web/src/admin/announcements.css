@@ -32,7 +32,7 @@
 
 .adm-ann-label {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .adm-ann-text {
@@ -96,11 +96,11 @@
   min-width: 0;
   padding: 8px 10px 8px 14px;
   border: 1px solid var(--chrome-border);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--chrome);
   color: var(--text);
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  box-shadow: var(--shadow-1);
+  font-size: var(--fs-sm);
 }
 
 .adm-ann-bar-text {
@@ -112,8 +112,8 @@
 
 .adm-ann-bar-title {
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -135,7 +135,7 @@
   flex: none;
   width: 24px;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--fs-xl);
   line-height: 1;
   text-align: center;
 }
@@ -155,7 +155,7 @@
 }
 
 .adm-ann-item + .adm-ann-item {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--divider);
 }
 
 .adm-ann-head {
@@ -169,14 +169,14 @@
   flex: 1;
   min-width: 0;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   overflow-wrap: anywhere;
 }
 
 .adm-ann-date {
   flex: none;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -189,7 +189,7 @@
 
 .adm-ann-state {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* the item being edited: its fields, with Save and Cancel under them */

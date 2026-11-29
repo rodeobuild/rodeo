@@ -10,8 +10,8 @@
 }
 
 .embed-panel-summary {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   cursor: default;
 }
 
@@ -34,7 +34,7 @@
   height: 84px;
   object-fit: cover;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--surface-2);
 }
 
@@ -49,7 +49,7 @@
 .embed-panel-status {
   margin: 0;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .embed-panel-options {
@@ -89,11 +89,11 @@
   gap: 4px;
 }
 
-/* the tab in front is pressed: the accent, as the editor shows a chosen option */
+/* the tab in front is on: the accent's tinted fill and its text, as the editor shows a chosen option */
 .embed-panel .embed-panel-tab[aria-pressed="true"],
 .embed-panel .embed-panel-tab[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .embed-panel-code {

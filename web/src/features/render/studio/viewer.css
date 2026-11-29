@@ -1,10 +1,15 @@
 /* The render viewer (viewer.ts): a full-window lightbox over the editor. It stays dark in both themes,
-   so its root sets the dark tokens, and the kit's buttons (studio/ui.ts, styles.css's .btn) follow
-   them. Solid panels, no glass or blur. */
+   so its root sets the dark tokens (the stage's own greys included, below), and the kit's buttons
+   (studio/ui.ts, styles.css's .btn) follow them. Solid panels, no glass or blur. */
 
 .render-viewer-backdrop {
+  --base: #0b0b0c;
   --chrome: #151517;
+  --surface: #1b1b1e;
+  --surface-3: #26262b;
   --chrome-border: #2a2a2e;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: #2c2c31;
   --divider: rgba(255, 255, 255, 0.07);
   --text: rgba(255, 255, 255, 0.95);
   --text-soft: rgba(255, 255, 255, 0.7);
@@ -17,6 +22,7 @@
   --btn: rgba(255, 255, 255, 0.1);
   --select: rgba(142, 178, 242, 0.24);
   --accent: #5ea8ff;
+  --accent-soft: rgba(94, 168, 255, 0.2);
   --accent-text: #0b0b0c;
 
   position: fixed;
@@ -29,10 +35,16 @@
     "top top"
     "stage info"
     "strip info";
-  background: #0b0b0c;
+  background: var(--base);
   color: var(--text);
   color-scheme: dark;
-  outline: none;
+  animation: rd-fade var(--dur-3) var(--ease-out);
+}
+
+/* the root takes keyboard keys; its focus shows as an inset line, not nothing */
+.render-viewer-backdrop:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 /* the info panel shown by the Info button, or from a wide window: the stage takes the whole width without it */
@@ -75,8 +87,8 @@
 .render-viewer-title {
   margin: 0;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -85,7 +97,7 @@
   margin: 2px 0 0;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -99,7 +111,7 @@
 .render-viewer-readout {
   min-width: 52px;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
@@ -127,8 +139,8 @@
   background: var(--btn);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   cursor: default;
 }
 
@@ -138,8 +150,8 @@
 }
 
 .render-viewer-actions .btn[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ---- the stage: the picture fitted and centred, zoomed and panned as one view ---- */
@@ -150,7 +162,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #0b0b0c;
+  background: var(--base);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -177,7 +189,7 @@
 }
 
 .render-viewer-picture {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 1px var(--border);
 }
 
 /* Compare: the earlier picture over this one, cut off at the wipe (the clip-path is set by viewer.ts) */
@@ -196,12 +208,12 @@
   top: 12px;
   left: 12px;
   padding: 3px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: #0b0b0c;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--base);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .render-viewer-tag.is-after {
@@ -240,7 +252,7 @@
   width: 34px;
   height: 34px;
   margin-top: -17px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: #ffffff;
   color: #111111;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
@@ -259,14 +271,15 @@
   margin-top: -18px;
   padding: 0;
   justify-content: center;
-  border: 1px solid #2c2c31;
-  border-radius: 50%;
-  background: #1b1b1e;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--surface);
   color: var(--text);
+  transition: background var(--dur-1) ease;
 }
 
 .render-viewer-nav:hover:not(:disabled) {
-  background: #26262b;
+  background: var(--surface-3);
   box-shadow: none;
 }
 
@@ -292,11 +305,11 @@
   margin: 0;
   padding: 6px 12px;
   overflow: hidden;
-  border: 1px solid #2c2c31;
-  border-radius: 999px;
-  background: #1b1b1e;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -318,7 +331,7 @@
   padding: 10px 14px;
   overflow-x: auto;
   border-top: 1px solid var(--divider);
-  background: #0b0b0c;
+  background: var(--base);
   justify-content: safe center;
 }
 
@@ -329,16 +342,17 @@
   margin: 0;
   padding: 2px;
   border: 2px solid transparent;
-  border-radius: 6px;
-  background: #1b1b1e;
+  border-radius: var(--r-md);
+  background: var(--surface);
   cursor: default;
+  transition: border-color var(--dur-1) ease;
 }
 
 .render-viewer-thumb canvas {
   display: block;
   width: auto;
   height: 52px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .render-viewer-thumb[aria-current="true"] {
@@ -353,8 +367,8 @@
   min-height: 0;
   overflow-y: auto;
   padding: 18px;
-  border-left: 1px solid #26262a;
-  background: #151517;
+  border-left: 1px solid var(--chrome-border);
+  background: var(--chrome);
 }
 
 .render-viewer-facts {
@@ -365,13 +379,13 @@
 
 .render-viewer-facts dt {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .render-viewer-facts dd {
   margin: 2px 0 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -379,7 +393,7 @@
 .render-viewer-fact-sub {
   display: block;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 /* ---- narrow windows: the action labels go, the icons stay; the zoom sits on its own row ---- */
@@ -440,6 +454,6 @@
     align-self: stretch;
     justify-self: end;
     width: min(260px, 80%);
-    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--shadow-2);
   }
 }

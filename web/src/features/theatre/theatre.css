@@ -1,4 +1,5 @@
-/* The Stage menu's windows (ui.ts): solid panels in the app's tokens, so both themes follow. */
+/* The Stage menu's windows (ui.ts): solid panels in the app's tokens, so both themes follow. A window is a
+   floating palette: the surface, a hairline and the menus' shadow, opening with the popover entrance. */
 
 .th-panel {
   position: fixed;
@@ -13,11 +14,12 @@
   overflow: hidden;
   resize: both;
   color: var(--text);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm);
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .th-panel-head {
@@ -26,7 +28,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 8px 8px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--divider);
   cursor: move;
   touch-action: none;
   user-select: none;
@@ -35,8 +37,8 @@
 .th-panel-title {
   flex: 1;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -53,7 +55,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 10px 12px;
+  padding: 12px;
   overflow: auto;
 }
 
@@ -64,7 +66,7 @@
   justify-content: flex-end;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--divider);
 }
 
 .th-tabbed {
@@ -82,17 +84,20 @@
   gap: 2px;
 }
 
+/* a palette's tab strip is navigation: the current tab is a fill, not a switched-on accent */
 .th-tab {
   padding: 4px 10px;
   color: var(--text-2);
   font: inherit;
   background: none;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .th-tab:hover {
+  color: var(--text);
   background: var(--fill-hover);
 }
 
@@ -109,12 +114,13 @@
   gap: 8px;
 }
 
+/* a table in a window: a hairline frame, a header on the surface-2 row, rows of --row-h */
 .th-table-wrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .th-table {
@@ -127,34 +133,40 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 5px 8px;
+  padding: 4px 8px;
   color: var(--text-2);
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
   text-align: left;
   white-space: nowrap;
-  background: var(--surface);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--divider);
   cursor: default;
   user-select: none;
 }
 
+/* the sort arrows take the header's size */
 .th-table th.up::after {
   content: " ▲";
-  font-size: 9px;
 }
 
 .th-table th.down::after {
   content: " ▼";
-  font-size: 9px;
+}
+
+.th-table tbody tr {
+  height: var(--row-h);
 }
 
 .th-table td {
-  padding: 4px 8px;
+  padding: 2px 8px;
   white-space: nowrap;
+  vertical-align: middle;
   border-top: 1px solid var(--divider);
 }
 
 .th-table tbody tr:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
 }
 
 .th-table .num {
@@ -165,6 +177,7 @@
   padding: 1px 2px;
 }
 
+/* a cell that edits in place: it looks like text until it is hovered or used */
 .th-cell {
   width: 100%;
   min-width: 44px;
@@ -173,7 +186,8 @@
   font: inherit;
   background: none;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .th-table .num .th-cell {
@@ -184,10 +198,10 @@
   background: var(--fill);
 }
 
+/* a cell in use: the surface and the accent's hairline (the base's focus ring shows keyboard focus) */
 .th-cell:focus {
   background: var(--surface);
   border-color: var(--accent);
-  outline: none;
 }
 
 .th-bad,

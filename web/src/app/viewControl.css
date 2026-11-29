@@ -108,7 +108,7 @@
 
 .ovc-axis-label {
   font-family: var(--font);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   text-anchor: middle;
   dominant-baseline: central;
@@ -174,13 +174,18 @@
   place-items: center;
   padding: 0;
   border: 1px solid var(--pill-border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--pill);
   color: var(--text-soft);
   pointer-events: auto;
   cursor: default;
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity var(--dur-2) ease, color var(--dur-1) ease, border-color var(--dur-1) ease;
+}
+
+.ovc-menu:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .ovc[data-position="bl"] .ovc-menu,
@@ -231,15 +236,15 @@
 .ovc-compass-ring,
 .ovc-compass-tick {
   fill: none;
-  stroke: #7a808a;
+  stroke: var(--text-3);
   stroke-width: 1;
 }
 
 .ovc-compass-letter {
   font-family: var(--font);
-  font-size: 8px;
+  font-size: var(--fs-xs);
   font-weight: 700;
-  fill: #7a808a;
+  fill: var(--text-3);
   text-anchor: middle;
   dominant-baseline: central;
 }

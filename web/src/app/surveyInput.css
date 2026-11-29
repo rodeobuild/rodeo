@@ -3,45 +3,65 @@
   min-width: 360px;
   max-width: 92vw;
 }
+
+/* the heights table: an inset that scrolls inside itself */
 .survey-z-scroll {
   max-height: 46vh;
   overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
+
 .survey-z-table {
   border-collapse: collapse;
 }
+
 .survey-z-table th {
-  padding: 2px 6px;
-  font-weight: 500;
-  font-size: 11px;
-  opacity: 0.7;
+  position: sticky;
+  top: 0;
+  padding: 0 8px;
+  height: var(--row-h);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: var(--fw-semi);
+  font-size: var(--fs-xs);
+  border-bottom: 1px solid var(--divider);
 }
+
 .survey-z-table td {
-  padding: 1px;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--divider);
 }
+
 .survey-z-table input {
   width: 72px;
 }
+
 .menu-dialog.survey-import-dialog {
   width: min(560px, 92vw);
 }
+
+/* the values of one surveyed line: chips in a row that scrolls sideways */
 .survey-line {
   display: flex;
   gap: 4px;
   overflow-x: auto;
-  min-height: 24px;
-  font-size: 12px;
+  min-height: var(--ctl-h-sm);
+  font-size: var(--fs-sm);
 }
+
 .survey-line span {
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--surface-2, rgba(127, 127, 127, 0.15));
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   white-space: nowrap;
 }
+
 .survey-line-row {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 4px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }

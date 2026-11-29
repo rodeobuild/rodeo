@@ -39,6 +39,7 @@
 }
 
 /* a cool look: whites take a blue cast */
+/* the look previews are pictures: their blue cast and vignette are the looks' own colours, not the chrome's */
 .rs-look-cool {
   background: #9cc2ff;
   mix-blend-mode: multiply;
@@ -61,7 +62,7 @@
   margin: 10px 12px 12px;
   padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   background: var(--fill);
 }
 
@@ -69,9 +70,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .rs-ai-head .rs-icon {
@@ -81,7 +82,7 @@
 .rs-ai-cost {
   margin: 0 0 4px;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 
@@ -99,18 +100,20 @@
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   resize: vertical;
 }
 
+/* a field in use: the accent's hairline and the soft ring of the base fields */
 .rs-ai-words:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .rs-ai-words::placeholder {

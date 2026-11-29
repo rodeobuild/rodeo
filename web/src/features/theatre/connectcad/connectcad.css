@@ -16,14 +16,16 @@
 .ccad-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .ccad-table th {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
   text-align: left;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   white-space: nowrap;
-  padding: 2px 6px 4px 0;
+  padding: 2px 8px 4px 0;
 }
 
 .ccad-table td {
@@ -49,7 +51,7 @@
 }
 
 .ccad-table tr.ccad-focus td {
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  background: var(--select);
 }
 
 .ccad-table tr.ccad-gone td {
@@ -182,7 +184,7 @@
 .ccad-slot-face {
   display: block;
   margin: 4px 0 6px;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--fill);
   cursor: crosshair;
 }
@@ -210,8 +212,9 @@
   cursor: default;
 }
 
+/* a slot switched on: the accent's tint over the face's grey, and the accent line */
 .ccad-slot-on .ccad-slot-rect {
-  fill: #fff3c4;
+  fill: var(--accent-soft-hover);
   stroke: var(--accent);
 }
 
@@ -231,7 +234,7 @@
 }
 
 .ccad-slot-bad {
-  stroke: #e5484d;
+  stroke: var(--danger);
 }
 
 .ccad-slot-note,
@@ -243,5 +246,5 @@
   margin: 4px 0 0;
   padding: 8px 12px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-md);
 }

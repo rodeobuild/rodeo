@@ -6,7 +6,7 @@
 }
 
 .tb-head {
-  margin: 10px 0 6px;
+  margin: 12px 0 8px;
 }
 
 .tb-head:first-of-type {
@@ -15,15 +15,15 @@
 
 .tb-fields {
   display: grid;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .tb-row {
   display: grid;
   grid-template-columns: minmax(110px, 160px) 1fr;
   align-items: center;
-  gap: 8px;
+  gap: 8px 12px;
 }
 
 .tb-label {
@@ -45,30 +45,32 @@
 .tb-check {
   display: flex;
   align-items: center;
-  height: 26px;
+  height: var(--ctl-h);
 }
 
+/* the ticked sheets: an inset list that scrolls inside itself */
 .tb-sheets {
   max-height: 128px;
   overflow-y: auto;
   margin-bottom: 4px;
   padding: 0 8px;
-  border: 1px solid var(--divider);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .tb-sheets .menu-dialog-check {
-  margin: 5px 0;
+  margin: 6px 0;
   overflow-wrap: anywhere;
 }
 
 .tb-all {
-  margin: 4px 0 10px;
+  margin: 4px 0 12px;
 }
 
 @media (max-width: 480px) {
   .tb-row {
     grid-template-columns: 1fr;
-    gap: 3px;
+    gap: 4px;
   }
 }

@@ -1,7 +1,8 @@
 /* Stage > Venue's windows: the lineset table's selected row and the hang plot. Solid panels in the app's tokens. */
 
 .venue-row-on td {
-  background: var(--fill-strong);
+  color: var(--text);
+  background: var(--select);
 }
 
 .venue-plot {
@@ -24,11 +25,11 @@
 }
 
 .venue-plot .venue-label {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .venue-plot .venue-small {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   fill: var(--text-2);
 }
 
@@ -64,5 +65,5 @@
   display: inline-block;
   width: 12px;
   height: 12px;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
 }

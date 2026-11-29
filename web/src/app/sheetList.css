@@ -7,7 +7,7 @@
 .sl-lists {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
-  gap: 10px;
+  gap: 12px;
   align-items: start;
 }
 
@@ -42,8 +42,8 @@
 .sl-buttons {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 20px;
+  gap: 8px;
+  padding-top: 24px;
 }
 
 @media (max-width: 560px) {

@@ -1,15 +1,15 @@
-/* The check under a converted file and the report dialog (report.ts). Solid panels in the editor's
-   tokens, as the rest of the converter page: no glass, blur or gradients. The buttons are the
-   page's own (cv-btn, cv-btn-primary, cv-btn-quiet, page.css). */
+/* The check under a converted file and the report dialog (report.ts). Solid panels in the design system's
+   tokens, as the rest of the converter page: no glass, blur or gradients. The buttons are the page's own
+   (cv-btn, cv-btn-primary, cv-btn-quiet, page.css). */
 
 /* the check: one quiet line under the file's row */
 .cv-check {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  margin-top: 8px;
-  font-size: 13px;
+  gap: 6px var(--sp-2);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 
@@ -18,12 +18,12 @@
 }
 
 .cv-check-btn {
-  min-height: 30px;
+  height: var(--ctl-h);
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
-/* the report dialog: a solid panel, centred, scrolling on a short screen */
+/* the report dialog: a surface card over the scrim, centred, scrolling on a short screen (the dialog recipe) */
 .cv-report {
   width: min(460px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
@@ -32,31 +32,41 @@
   padding: 0;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--r-xl);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-3);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
+  animation: rd-rise var(--dur-3) var(--ease-out);
 }
 
 .cv-report::backdrop {
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--scrim);
+  animation: rd-fade var(--dur-2) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-report,
+  .cv-report::backdrop {
+    animation: none;
+  }
 }
 
 .cv-report-title {
   margin: 0;
-  padding: 20px 20px 0;
-  font-size: 17px;
-  font-weight: 600;
+  padding: var(--sp-5) var(--sp-5) 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-tight);
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .cv-report-body {
   display: grid;
-  gap: 14px;
-  padding: 16px 20px 4px;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5) var(--sp-1);
 }
 
 .cv-report-body > .cv-report-thanks {
@@ -71,7 +81,7 @@
 }
 
 .cv-report-label {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -81,38 +91,38 @@
   gap: 6px;
 }
 
+/* the problem chips: a fill, a full round end; on is the accent's soft fill and accent text */
 .cv-report-chip {
-  min-height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: transparent;
+  height: var(--ctl-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-full);
+  background: var(--fill);
   color: var(--text-soft);
   font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+  font-size: var(--fs-sm);
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .cv-report-chip:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .cv-report-chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
+/* a text field or a text area: the base field (styles.css) does the work; the local rule sets the size */
 .cv-report-input {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  color: var(--text);
+  min-height: var(--ctl-h-lg);
+  padding: 6px var(--sp-2);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .cv-report-input::placeholder {
@@ -129,13 +139,13 @@
 .cv-report-attach,
 .cv-report-pictures {
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .cv-report-check {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--sp-2);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -148,7 +158,7 @@
 
 .cv-report-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text-2);
 }
@@ -163,8 +173,8 @@
   max-height: 160px;
   object-fit: contain;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  border-radius: var(--r-md);
+  background: var(--viewport);
 }
 
 .cv-report-thumb[hidden] {
@@ -173,20 +183,20 @@
 
 /* what else is sent: the values, as the report carries them */
 .cv-report-details {
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .cv-report-details summary {
-  cursor: pointer;
+  cursor: default;
   color: var(--text-2);
 }
 
 .cv-report-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 14px;
-  margin: 10px 0 0;
-  font-size: 12px;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
 }
 
 .cv-report-facts dt {
@@ -201,7 +211,7 @@
 .cv-report-error {
   margin: 0;
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.45;
 }
 
@@ -223,14 +233,28 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-  padding: 12px 20px 16px;
-  border-top: 1px solid var(--border);
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5) var(--sp-4);
+  border-top: 1px solid var(--divider);
 }
 
 .cv-report-foot .cv-btn {
   min-width: 96px;
+}
+
+/* the dialog's one main action is the brand's */
+.cv-report-foot .cv-btn-primary {
+  background: var(--brand);
+  color: var(--brand-text);
+}
+
+.cv-report-foot .cv-btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.cv-report-foot .cv-btn-primary:active:not(:disabled) {
+  background: var(--brand-press);
 }
 
 .cv-report-foot .cv-btn[disabled] {

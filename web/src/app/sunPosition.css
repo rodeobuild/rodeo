@@ -30,9 +30,9 @@
 }
 
 .sun-head {
-  margin: 12px 0 6px;
-  font-size: 12px;
-  font-weight: 600;
+  margin: 12px 0 8px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   color: var(--text-2);
 }
 

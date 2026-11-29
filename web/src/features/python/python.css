@@ -23,11 +23,10 @@
   padding: 8px 10px;
   border: 0;
   border-bottom: 1px solid var(--divider);
-  outline: none;
   resize: none;
-  background: transparent;
+  background: var(--surface-2);
   color: var(--text);
-  font: 12px/1.5 var(--mono);
+  font: var(--fs-sm) / 1.5 var(--mono);
   tab-size: 4;
   white-space: pre;
 }
@@ -69,7 +68,7 @@
 }
 
 .ld-bold {
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .ld-dialog .menu-dialog-input {
@@ -108,9 +107,9 @@
 .ld-group {
   min-width: 0;
   margin: 0;
-  padding: 8px 10px 10px;
+  padding: 8px 12px 12px;
   border: 1px solid var(--chrome-border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 
 .ld-group.ld-plain {
@@ -120,7 +119,7 @@
 
 .ld-group > legend {
   padding: 0 4px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .ld-group:disabled > :not(legend) {
@@ -135,24 +134,25 @@
 }
 
 .ld-tab {
-  height: 26px;
+  height: var(--ctl-h-sm);
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-soft);
   font: inherit;
   cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .ld-tab:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .ld-tab[aria-selected="true"] {
-  background: var(--select);
-  color: var(--text);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* the panes share one cell, so the tab control keeps its tallest pane's size */
@@ -208,12 +208,12 @@
 }
 
 .ld-caption {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-soft);
 }
 
 .ld-reduced {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .ld-just-center,
@@ -246,7 +246,7 @@
   display: flex;
   border: 1px solid var(--chrome-border);
   border-bottom: 0;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
   background: var(--fill);
   overflow: hidden;
 }
@@ -265,8 +265,8 @@
   background: transparent;
   color: var(--text-soft);
   font: inherit;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -281,7 +281,7 @@
 .ld-tree {
   overflow: auto;
   border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--surface);
   outline: none;
 }
@@ -333,7 +333,7 @@
 }
 
 .ld-lb-box {
-  border-radius: 3px;
+  border-radius: var(--r-xs);
 }
 
 .ld-lb-radio {
@@ -371,9 +371,9 @@
   padding: 2px 6px;
   box-sizing: border-box;
   border: 1px solid var(--chrome-border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* Script Palettes (scriptPalettes.ts): a section per palette, its scripts run with a double-click */
@@ -392,24 +392,25 @@
   min-height: var(--row-h);
   padding: 2px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: default;
+  transition: background var(--dur-1) ease;
 }
 
 .sp-head:hover,
 .sp-none:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
 }
 
 .sp-head .sp-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -443,7 +444,7 @@
   flex: none;
   width: 20px;
   color: var(--text-3);
-  font: 600 9px/1 var(--mono);
+  font: var(--fw-semi) var(--fs-xs) / 1 var(--mono);
   text-align: center;
 }
 
@@ -467,12 +468,12 @@
   width: 100%;
   height: min(320px, 45vh);
   padding: 8px 10px;
-  border: 1px solid var(--divider);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   resize: vertical;
-  background: transparent;
+  background: var(--surface-2);
   color: var(--text);
-  font: 12px/1.5 var(--mono);
+  font: var(--fs-sm) / 1.5 var(--mono);
   tab-size: 4;
   white-space: pre;
 }
@@ -498,11 +499,11 @@
   max-height: min(56vh, 520px);
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid var(--divider);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--text);
-  font: 12px/1.5 var(--mono);
+  font: var(--fs-sm) / 1.5 var(--mono);
   tab-size: 4;
   white-space: pre;
   user-select: text;
@@ -523,7 +524,7 @@
 
 .mn-network-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .mn-node {
@@ -561,35 +562,41 @@
   gap: 6px;
   max-width: calc(100vw - 32px);
   padding: 6px 8px;
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
+  animation: rd-fade var(--dur-2) var(--ease-out);
 }
 
 .vt-name {
   padding: 0 4px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   white-space: nowrap;
 }
 
 .vt-mode {
   min-width: 28px;
-  height: 26px;
+  height: var(--ctl-h);
   padding: 0 8px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 4px;
-  background: var(--fill);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--btn);
   color: var(--text);
   font: inherit;
-  cursor: pointer;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.vt-mode:hover:not(:disabled) {
+  background: var(--fill-strong);
 }
 
 .vt-mode[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--select);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .vt-mode:disabled,
@@ -606,11 +613,9 @@
 }
 
 .vt-select {
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 4px;
-  background: var(--chrome);
+  height: var(--ctl-h);
+  padding: 0 22px 0 8px;
+  border-radius: var(--r-sm);
   color: var(--text);
   font: inherit;
 }
@@ -622,14 +627,20 @@
 
 .vt-end {
   margin-left: auto;
-  height: 26px;
+  height: var(--ctl-h);
   padding: 0 8px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 4px;
-  background: var(--fill);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--btn);
   color: var(--text-soft);
   font: inherit;
-  cursor: pointer;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.vt-end:hover:not(:disabled) {
+  background: var(--fill-strong);
+  color: var(--text);
 }
 
 /* a drawing's own scripts: a section head that is not a button, and the read-only view */
@@ -646,7 +657,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -666,11 +677,11 @@
   max-height: min(56vh, 520px);
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid var(--divider);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--text);
-  font: 12px/1.5 var(--mono);
+  font: var(--fs-sm) / 1.5 var(--mono);
   tab-size: 4;
   white-space: pre;
 }

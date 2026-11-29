@@ -19,10 +19,12 @@
   z-index: 2;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-sm);
   background: var(--surface);
+  box-shadow: var(--shadow-2);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   pointer-events: none;
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }

@@ -3,20 +3,22 @@
   width: min(440px, 100%);
 }
 
+/* the list's inset: it scrolls inside itself */
 .props-holder {
   max-height: min(360px, 50vh);
   overflow-y: auto;
-  margin: 4px 0 10px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--fill);
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .props-list {
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 16px;
-  row-gap: 3px;
+  row-gap: 4px;
   margin: 0;
 }
 
@@ -34,5 +36,5 @@
 .props-group {
   grid-column: 1 / -1;
   margin-top: 8px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }

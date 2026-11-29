@@ -20098,5 +20098,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Sebuah kartu menjelaskan alasannya dalam satu baris. Kirim file mengirimkannya kepada kami, dengan email Anda jika ingin dikabari.",
   "When a fix lands, everyone whose file failed the same way gets an email.": "Saat perbaikan tiba, semua orang yang filenya gagal dengan cara yang sama mendapat email.",
   "Clipped blocks in DWG and DXF": "Blok terpotong di DWG dan DXF",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Blok atau xref yang dipotong di AutoCAD (XCLIP) masuk dalam keadaan terpotong: hanya bagian di dalam batasnya yang tampil, padahal dulu garisnya keluar melewati bingkai lembar."
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Blok atau xref yang dipotong di AutoCAD (XCLIP) masuk dalam keadaan terpotong: hanya bagian di dalam batasnya yang tampil, padahal dulu garisnya keluar melewati bingkai lembar.",
+  "Best Match": "Kecocokan terbaik",
+  "Snap to grid": "Snap ke grid",
+  "A new look, and tools that are easier to find": "Tampilan baru, dan alat yang lebih mudah ditemukan",
+  "Rodeo's own interface is redrawn, in dark and light.": "Antarmuka Rodeo sendiri digambar ulang, dalam mode gelap dan terang.",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "Gambar dan panel berupa kartu di atas latar yang lebih gelap. Yang dipilih atau diaktifkan berwarna biru, dan tombol utama di layar berwarna oranye.",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "Huruf lebih tajam, tidak pernah lebih kecil dari 11 px. Jendela mengikuti pengaturan sistem untuk gerakan berkurang dan kontras.",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Cari semuanya menampilkan kecocokan terdekat lebih dulu: ketik “wall” dan alat Dinding ada di urutan teratas, di bawah Kecocokan terbaik.",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "Gambar kosong menampilkan alat yang biasa dipakai untuk memulai gambar, masing-masing dengan pintasan tombolnya.",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menu, tab, bilah alat, dan dialog dapat dioperasikan dengan keyboard: tombol panah bergerak di dalam masing-masing, dan Tab tetap berada di dalam dialog.",
+  "A Work Like layout keeps the look of its app.": "Tata letak Bekerja Seperti mempertahankan tampilan aplikasinya."
 }

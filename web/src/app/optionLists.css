@@ -3,6 +3,7 @@
   width: min(540px, 100%);
 }
 
+/* the rows: an inset list that scrolls inside itself */
 .option-list {
   display: flex;
   flex-direction: column;
@@ -10,23 +11,25 @@
   max-height: min(340px, 50vh);
   overflow-y: auto;
   margin: 4px 0 8px;
-  padding: 6px;
-  border-radius: 6px;
-  background: var(--fill);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .option-list-head,
 .option-list-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 84px 72px 72px auto auto;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
 .option-list-head {
   color: var(--text-2);
-  font-size: 11px;
-  padding: 0 2px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+  padding: 0 4px;
 }
 
 /* names and styles read from the left, numbers from the right, as their fields do */
@@ -62,5 +65,5 @@
 
 .option-list-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }

@@ -27,7 +27,8 @@
 }
 
 .sightlines-selected td {
-  background: var(--fill-strong);
+  color: var(--text);
+  background: var(--select);
 }
 
 .sightlines-sketches {
@@ -40,10 +41,10 @@
 .sightlines-sketch {
   flex: 1 1 360px;
   margin: 0;
-  padding: 6px;
-  background: var(--surface);
+  padding: 8px;
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--r-md);
 }
 
 .sightlines-sketch svg {
@@ -102,7 +103,7 @@
 
 .sightlines-sketch text {
   fill: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-family: inherit;
 }
 

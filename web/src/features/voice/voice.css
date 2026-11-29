@@ -1,10 +1,11 @@
 /* Voice commands (features/voice): the bubble by the cursor, the numbered pins on the
-   drawing, the microphone buttons and the Tools > Voice Commands settings dialog. Colours
-   are tokens from tokens.css, so the light and dark themes follow. Every surface is solid:
+   drawing, the microphone buttons and the Tools > Voice Commands settings dialog (docs/DESIGN.md).
+   Colours are tokens from tokens.css, so the light and dark themes follow. Every surface is solid:
    no glass, blur or translucent panels. */
 
 /* ---- the bubble ------------------------------------------------------------ */
 
+/* a popover in the depth recipe: a surface, a hairline and a shadow; it opens with rd-pop */
 .voice-bubble {
   --voice-halo: color-mix(in srgb, var(--accent) 30%, var(--surface));
   position: fixed;
@@ -13,15 +14,15 @@
   min-width: 240px;
   /* a phone is narrower than the bubble's 420 px: the bubble fits the screen with an 8 px margin */
   max-width: min(420px, calc(100vw - 16px));
-  padding: 10px 12px 9px;
+  padding: 12px 12px 10px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
   color: var(--text);
-  font: 13px/1.4 var(--font);
+  font: var(--fw-regular) var(--fs-md) / 1.4 var(--font);
   user-select: none;
-  animation: voice-in 140ms ease-out;
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .voice-bubble[hidden] {
@@ -30,28 +31,17 @@
 
 .voice-bubble.is-leaving {
   opacity: 0;
-  transition: opacity 160ms ease-in;
+  transition: opacity var(--dur-2) ease-in;
 }
 
 .voice-bubble.is-intro {
   width: 340px;
 }
 
-@keyframes voice-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .voice-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 28px;
 }
 
@@ -60,17 +50,17 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 6px;
-  font-size: 11px;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: var(--fs-xs);
 }
 
 .voice-bubble kbd {
   padding: 0 4px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--surface-2);
-  font: 10px var(--mono);
+  font: var(--fs-xs) var(--mono);
 }
 
 /* ---- the ring: the microphone, its level halo, the spinner ----------------- */
@@ -82,7 +72,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
   color: var(--text-2);
 }
@@ -100,7 +90,8 @@
   transition: box-shadow 60ms linear;
 }
 
-/* no level for a moment (no meter, or the mic refused): the halo breathes instead */
+/* no level for a moment (no meter, or the mic refused): the halo breathes instead. This is the
+   listening indicator, so it loops; it stops under Reduce Motion (below) */
 .voice-bubble.is-live .voice-ring.is-pulsing {
   animation: voice-pulse 1.2s ease-in-out infinite;
 }
@@ -115,7 +106,7 @@
   }
 }
 
-/* the agent is working: the ring is a spinner, with a 2 px accent arc */
+/* the agent is working: the ring is a spinner, with a 2 px accent arc (a progress indicator) */
 .voice-bubble.is-working .voice-ring {
   border: 2px solid var(--fill-strong);
   border-top-color: var(--accent);
@@ -147,7 +138,7 @@
 
 .voice-empty,
 .voice-word.is-interim {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .voice-word.is-missing {
@@ -155,17 +146,17 @@
   text-underline-offset: 3px;
 }
 
-/* "this" and "here" carry the number of the pin they mean */
+/* "this" and "here" carry the number of the pin they mean: a pill with its number */
 .voice-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   height: 20px;
-  padding: 0 6px 0 2px;
-  border-radius: 10px;
+  padding: 0 8px 0 2px;
+  border-radius: var(--r-full);
   background: var(--accent);
   color: var(--accent-text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -175,11 +166,11 @@
   place-items: center;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--accent-text);
   color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .voice-chip-n svg {
@@ -229,7 +220,7 @@
 
 .voice-keys {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   white-space: nowrap;
 }
 
@@ -244,13 +235,13 @@
 }
 
 .voice-bubble .btn {
-  height: 26px;
+  height: var(--ctl-h);
 }
 
 .voice-hint {
   margin-left: auto;
-  color: var(--text-3);
-  font-size: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
@@ -262,7 +253,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--accent);
   color: var(--accent-text);
 }
@@ -287,15 +278,15 @@
 }
 
 .voice-outcome-title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
 }
 
 .voice-outcome-body {
   margin-top: 2px;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 5;
@@ -305,14 +296,14 @@
 /* ---- the first-use card ---------------------------------------------------- */
 
 .voice-intro-title {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
 }
 
 .voice-intro-line {
   margin: 6px 0 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* ---- pins on the drawing --------------------------------------------------- */
@@ -359,7 +350,7 @@
   top: -3px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--accent);
   box-shadow: 0 0 0 1.5px var(--surface);
 }
@@ -374,11 +365,11 @@
   width: 22px;
   height: 22px;
   border: 2px solid var(--surface);
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--accent);
   color: var(--accent-text);
-  font: 600 12px/1 var(--font);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  font: var(--fw-semi) var(--fs-sm) / 1 var(--font);
+  box-shadow: var(--shadow-1);
 }
 
 .voice-pin-label {
@@ -390,10 +381,10 @@
   max-width: 220px;
   padding: 1px 6px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
@@ -401,7 +392,7 @@
 }
 
 .voice-pin-detail {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* ---- the microphone buttons: the top bar's and the touch button ------------ */
@@ -439,20 +430,21 @@
   cursor: default;
 }
 
-/* a spinning arc around the button while the agent works */
+/* a spinning arc around the button while the agent works (a progress indicator) */
 .voice-mic[data-state="working"]::after,
 .voice-fab[data-state="working"]::after {
   content: "";
   position: absolute;
   inset: 3px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   border: 1.5px solid transparent;
   border-top-color: var(--accent);
   animation: voice-spin 800ms linear infinite;
   pointer-events: none;
 }
 
-/* the round button over a touch drawing; index.ts places it at the lower right of #stage */
+/* the round button over a touch drawing; index.ts places it at the lower right of #stage. A finger
+   needs 40 px at least; this one is 56 px */
 .voice-fab {
   --voice-halo: color-mix(in srgb, var(--accent) 30%, var(--surface));
   position: absolute;
@@ -467,13 +459,14 @@
   height: 56px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-2);
   touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .voice-fab svg {
@@ -484,7 +477,7 @@
 .voice-fab[data-state="listening"] {
   background: var(--accent);
   color: var(--accent-text);
-  box-shadow: 0 0 0 calc(2px + var(--voice-level, 0) * 6px) var(--voice-halo), var(--shadow);
+  box-shadow: 0 0 0 calc(2px + var(--voice-level, 0) * 6px) var(--voice-halo), var(--shadow-2);
   transition: box-shadow 60ms linear;
 }
 
@@ -501,24 +494,24 @@
 }
 
 .voice-settings > p.menu-dialog-label {
-  margin: 14px 0 6px;
+  margin: 16px 0 8px;
 }
 
 /* a note under a control: the language and the browser's support */
 .voice-set-note {
   margin: 0 0 8px;
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 
 /* the on-device recognition box, shown only where the browser can say */
 .voice-set-device {
-  margin: 4px 0 10px;
-  padding: 8px 10px 10px;
+  margin: 4px 0 12px;
+  padding: 8px 12px 12px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 
 .voice-set-device[hidden] {
@@ -526,15 +519,15 @@
 }
 
 .voice-set-device .menu-dialog-check {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
 }
 
 .voice-set-device .voice-set-note {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
 }
 
 .voice-set-device .btn {
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 /* what happens to the voice: one line per fact, under the controls */
@@ -556,10 +549,10 @@
 }
 
 .voice-set-examples li {
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
   background: var(--surface-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* ---- reduced motion: no fades, slides, scaling, pulsing or spinning -------- */

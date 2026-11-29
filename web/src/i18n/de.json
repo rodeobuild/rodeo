@@ -19987,5 +19987,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "Eine Karte nennt den Grund in einer Zeile. „Datei senden“ schickt sie uns, mit Ihrer E-Mail-Adresse, wenn Sie Bescheid bekommen möchten.",
   "When a fix lands, everyone whose file failed the same way gets an email.": "Sobald eine Korrektur da ist, bekommen alle, deren Datei auf dieselbe Weise scheiterte, eine E-Mail.",
   "Clipped blocks in DWG and DXF": "Zugeschnittene Blöcke in DWG und DXF",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Ein in AutoCAD zugeschnittener Block oder eine zugeschnittene externe Referenz (XCLIP) kommt zugeschnitten an: Nur der Teil innerhalb der Begrenzung ist zu sehen, wo seine Linien früher über den Rahmen eines Plans hinausliefen."
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "Ein in AutoCAD zugeschnittener Block oder eine zugeschnittene externe Referenz (XCLIP) kommt zugeschnitten an: Nur der Teil innerhalb der Begrenzung ist zu sehen, wo seine Linien früher über den Rahmen eines Plans hinausliefen.",
+  "Best Match": "Beste Übereinstimmung",
+  "Snap to grid": "Am Raster fangen",
+  "A new look, and tools that are easier to find": "Ein neues Aussehen und Werkzeuge, die sich leichter finden lassen",
+  "Rodeo's own interface is redrawn, in dark and light.": "Die eigene Oberfläche von Rodeo ist neu gezeichnet, im dunklen und im hellen Design.",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "Zeichnung und Bedienfelder sind Karten auf einem dunkleren Hintergrund. Was ausgewählt oder eingeschaltet ist, leuchtet blau, und die Hauptschaltfläche auf einem Bildschirm ist orange.",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "Schrift schärfer, nie kleiner als 11 px. Das Fenster folgt den Systemeinstellungen für reduzierte Bewegung und Kontrast.",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "Alles durchsuchen zeigt den nächsten Treffer zuerst: Geben Sie „wall“ ein, und das Werkzeug Wand steht unter Beste Übereinstimmung ganz oben.",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "Eine leere Zeichnung zeigt die Werkzeuge, mit denen die meisten Zeichnungen beginnen, jeweils mit ihrem Tastenkürzel.",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "Menüs, Registerkarten, Werkzeugleisten und Dialoge lassen sich über die Tastatur bedienen. Mit den Pfeiltasten bewegen Sie sich innerhalb jedes davon, und Tab bleibt in einem Dialog.",
+  "A Work Like layout keeps the look of its app.": "Ein Layout aus „Arbeiten wie“ behält das Aussehen seiner App bei."
 }

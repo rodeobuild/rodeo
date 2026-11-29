@@ -1,21 +1,23 @@
 /* The drawing's Unhide Objects button (objectVisibility.ts), shown while objects are hidden, in the edit bars' stack */
 
 .unhide-objects {
-  height: 26px;
+  height: var(--ctl-h);
   padding: 0 12px;
   border: 1px solid var(--pill-border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--pill);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-1);
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   cursor: default;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  transition: background var(--dur-1) ease;
+  animation: rd-pop var(--dur-2) var(--ease-out);
 }
 
 .unhide-objects svg {
@@ -25,13 +27,17 @@
 
 /* Use Small Buttons: the icon alone */
 .unhide-objects.icon-only {
-  width: 26px;
+  width: var(--ctl-h);
   padding: 0;
   justify-content: center;
 }
 
 .unhide-objects:hover {
   background: var(--fill-hover);
+}
+
+.unhide-objects:active {
+  background: var(--fill-press);
 }
 
 .unhide-objects[hidden] {

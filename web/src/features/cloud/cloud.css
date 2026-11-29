@@ -53,36 +53,27 @@
 .cloud-tabs {
   flex: none;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--fill);
 }
 
+/* the strip is navigation (Mine, Shared): its current tab takes the strong fill, not the accent */
 .cloud-tabs .seg-btn.active {
-  background: var(--btn);
+  background: var(--fill-strong);
   color: var(--text);
 }
 
+/* fields: the base in styles.css sets their look (the focus ring included); these set the size */
 .cloud-search,
 .share-input {
   min-width: 0;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
+  height: var(--ctl-h);
+  padding: 0 8px;
   font: inherit;
 }
 
 .cloud-search {
   flex: 1 1 180px;
-}
-
-.cloud-search:focus,
-.share-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-active);
 }
 
 .cloud-grid {
@@ -100,12 +91,13 @@
   padding: 6px;
   overflow: hidden;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--fill);
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: default;
+  transition: background-color var(--dur-1) ease;
 }
 
 .cloud-card:hover {
@@ -118,6 +110,7 @@
   width: 100%;
   aspect-ratio: 3 / 2;
   object-fit: contain;
+  border-radius: var(--r-sm);
   background: var(--paper);
 }
 
@@ -144,7 +137,7 @@
 
 .cloud-name {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -152,7 +145,7 @@
 .cloud-meta {
   overflow: hidden;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -176,13 +169,13 @@
 
 .cloud-usage-text {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .cloud-bar {
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--fill-strong);
 }
 
@@ -209,8 +202,8 @@
 
 .share-heading {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 .share-people {
@@ -235,10 +228,10 @@
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 50%;
+  border-radius: var(--r-full);
   background: var(--select);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
 }
 
 .share-who {
@@ -257,7 +250,7 @@
 
 .share-email {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .share-role {
@@ -298,7 +291,7 @@
 .share-hint {
   margin: 0;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .share-copy-row {
@@ -310,7 +303,7 @@
 .share-code {
   flex: 1 1 auto;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .share-link {
@@ -319,7 +312,7 @@
   gap: 6px;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 
 .share-link-head,
@@ -337,7 +330,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .cloud-history .cloud-note {
@@ -360,12 +353,13 @@
   width: 100%;
   padding: 6px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: default;
+  transition: background-color var(--dur-1) ease;
 }
 
 .ver-row:hover {
@@ -375,7 +369,7 @@
 .ver-when {
   grid-column: 1;
   grid-row: 1;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .ver-tag {
@@ -383,10 +377,10 @@
   grid-row: 1;
   justify-self: end;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--select);
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .ver-who,
@@ -394,7 +388,7 @@
   grid-column: 1 / -1;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

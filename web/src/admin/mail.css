@@ -64,7 +64,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
+  border-radius: var(--r-lg);
   background: var(--card);
 }
 
@@ -79,7 +79,7 @@
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--chrome-border);
-  border-radius: var(--glass-radius);
+  border-radius: var(--r-lg);
   background: var(--card);
 }
 
@@ -132,8 +132,9 @@
   gap: 2px;
   min-width: 0;
   padding: 10px 12px;
-  color: var(--text);
+  color: var(--text-2);
   text-decoration: none;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 
 .mail-row-link:hover {
@@ -142,6 +143,7 @@
 
 .mail-row.on .mail-row-link {
   background: var(--select);
+  color: var(--text);
 }
 
 .mail-row-top {
@@ -170,7 +172,7 @@
 .mail-row-when {
   flex: none;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -191,7 +193,7 @@
 .mail-row-count {
   flex: none;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-clip {
@@ -211,13 +213,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-row.unread .mail-row-who,
 .mail-row.unread .mail-row-subject-text {
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .mail-star {
@@ -272,13 +274,13 @@
 }
 
 .mail-head .adm-muted {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-subject {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semi);
   overflow-wrap: anywhere;
 }
 
@@ -327,7 +329,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .mail-msg.unread .mail-msg-from {
@@ -346,7 +348,7 @@
 .mail-msg-when {
   flex: none;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 
@@ -370,19 +372,19 @@
 
 .mail-msg-from-row .adm-muted {
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-msg-line {
   margin: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 
 .mail-msg-date {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-body {
@@ -407,7 +409,7 @@
   border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* the HTML of a message: a white page, as tall as its content */
@@ -419,13 +421,16 @@
   max-width: 100%;
   border: 0;
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--paper);
 }
 
+/* a message's text: readable at --fs-md, about 72 characters a line */
 .mail-text {
   min-width: 0;
+  max-width: 72ch;
   color: var(--text);
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  line-height: 1.55;
 }
 
 .mail-chunk {
@@ -509,7 +514,7 @@
 
 .mail-compose-head h3,
 .mail-settings h3 {
-  font-size: 14px;
+  font-size: var(--fs-lg);
 }
 
 .mail-subhead {
@@ -526,7 +531,7 @@
 
 .mail-label {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-field > .adm-input,
@@ -538,19 +543,20 @@
 .mail-textarea {
   width: 100%;
   min-height: 140px;
-  padding: 8px 9px;
-  border: 1px solid var(--border);
+  padding: 8px;
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: var(--surface);
+  background-color: var(--fill);
   color: var(--text);
   font: inherit;
   line-height: 1.5;
   resize: vertical;
 }
 
-.mail-textarea:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+.mail-textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .mail-compose-foot {
@@ -563,13 +569,13 @@
 
 .mail-compose-foot .adm-muted {
   flex: 1 1 auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .mail-note {
   margin: 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 

@@ -11,8 +11,8 @@
   overflow-y: auto;
   margin-bottom: 6px;
   padding: 2px 8px;
-  border: 1px solid var(--divider);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
 }
 
 .ldd-fields {

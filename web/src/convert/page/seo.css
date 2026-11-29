@@ -1,11 +1,11 @@
 /* The text under the converter and the viewer (the about sections, the steps, the breadcrumb trail
-   and the related links). It uses page.css's tokens and classes, with solid colours, as the rest of the page does. */
+   and the related links). It uses page.css's tokens and classes, as the rest of the page does. */
 
 /* the trail above the headline: Rodeo › Convert › DWG to PDF */
 .cv-crumbs {
   color: var(--text-2);
-  font-size: 13px;
-  margin: 0 0 10px;
+  font-size: var(--fs-md);
+  margin: 0 0 var(--sp-3);
 }
 
 .cv-crumbs ol {
@@ -20,12 +20,13 @@
 .cv-crumbs li + li::before {
   color: var(--text-3);
   content: "›";
-  margin: 0 8px;
+  margin: 0 var(--sp-2);
 }
 
 .cv-crumbs a {
   color: var(--text-2);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .cv-crumbs a:hover {
@@ -44,24 +45,24 @@
 .cv-about p,
 .cv-about li {
   color: var(--text-2);
-  font-size: 15px;
+  font-size: var(--fs-lg);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
 .cv-about p {
-  margin: 0 0 12px;
+  margin: 0 0 var(--sp-3);
 }
 
 .cv-steps,
 .cv-list {
-  margin: 0 0 12px;
+  margin: 0 0 var(--sp-3);
   padding-left: 22px;
 }
 
 .cv-steps li,
 .cv-list li {
-  margin: 0 0 8px;
+  margin: 0 0 var(--sp-2);
 }
 
 .cv-steps li {
@@ -73,21 +74,23 @@
 }
 
 .cv-about code.cv-cli {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 /* links in the running text are underlined, as the questions' links are */
 .cv-about a {
-  color: var(--text);
+  color: var(--accent);
   text-decoration: underline;
-  text-decoration-color: var(--text-3);
+  text-decoration-color: var(--accent-line);
   text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .cv-about a:hover {
-  color: var(--accent);
+  color: var(--accent-hover);
+  text-decoration-color: currentColor;
 }
 
 /* the page in each language it is served in, under the footer; and, on an English page for a visitor
@@ -95,15 +98,17 @@
 .cv-langs ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: var(--sp-1) var(--sp-4);
   list-style: none;
-  margin: 14px 0 0;
+  margin: var(--sp-3) 0 0;
   padding: 0;
 }
 
 .cv-langs a {
   color: var(--text-2);
+  font-size: var(--fs-md);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .cv-langs a:hover {

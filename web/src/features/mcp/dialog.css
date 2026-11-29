@@ -16,8 +16,8 @@
 
 .mcp-heading {
   margin: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
 }
 
 .mcp-status {
@@ -71,8 +71,8 @@
 
 .mcp-token-name strong {
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -80,19 +80,19 @@
 /* an app whose name Rodeo couldn't check: a quiet warning after its name */
 .mcp-unverified {
   color: var(--warn);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .mcp-token-prefix {
   flex: none;
   color: var(--text-2);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .mcp-token-meta {
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .mcp-token-actions {
@@ -150,7 +150,7 @@
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -161,9 +161,11 @@
   gap: 8px;
 }
 
+/* a text link */
 .mcp-link {
   display: inline-flex;
   align-items: center;
   color: var(--text);
   text-decoration: none;
+  cursor: pointer;
 }

@@ -19959,5 +19959,15 @@
   "A card says why in a line. Send file sends it to us, with your email if you'd like to hear back.": "卡片用一行說明原因。按「傳送檔案」即可寄給我們；想收到通知就留下電子郵件。",
   "When a fix lands, everyone whose file failed the same way gets an email.": "修正上線後，所有因同樣原因打不開檔案的人都會收到郵件。",
   "Clipped blocks in DWG and DXF": "DWG 和 DXF 中的裁剪圖塊",
-  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "在 AutoCAD 中裁剪（XCLIP）的圖塊或外部參考匯入後保持裁剪：只顯示邊界內的部分，線條不再像以前那樣伸出圖紙邊框。"
+  "A block or xref clipped in AutoCAD (XCLIP) comes in clipped: only the part inside its boundary shows, where its lines used to run out past a sheet's frame.": "在 AutoCAD 中裁剪（XCLIP）的圖塊或外部參考匯入後保持裁剪：只顯示邊界內的部分，線條不再像以前那樣伸出圖紙邊框。",
+  "Best Match": "最佳符合",
+  "Snap to grid": "鎖點至格線",
+  "A new look, and tools that are easier to find": "全新外觀，工具更容易找到",
+  "Rodeo's own interface is redrawn, in dark and light.": "Rodeo 本身的介面已重新繪製，同時提供深色與淺色模式。",
+  "The drawing and the panels are cards on a darker backdrop. What is selected or switched on is blue, and the main button on a screen is orange.": "繪圖與面板是位於較暗背景上的卡片。被選取或開啟的項目為藍色，畫面上的主要按鈕為橘色。",
+  "Sharper type, never smaller than 11 px. The window follows your system's settings for reduced motion and contrast.": "字型更清晰，且不小於 11 px。視窗會依照系統的減少動態效果與對比設定。",
+  "Search Everything lists the closest match first: type \"wall\" and the Wall tool leads, under Best Match.": "「搜尋全部」會先列出最接近的符合項目：輸入「wall」，「牆」工具會排在「最佳符合」下方的第一位。",
+  "An empty drawing shows the tools most drawings start with, each with its key.": "空白的繪圖會顯示大多數繪圖一開始會用到的工具，每個都附上其快捷鍵。",
+  "Menus, tabs, toolbars and dialogs work from the keyboard: the arrow keys move inside each, and Tab stays inside a dialog.": "功能表、分頁、工具列與對話方塊都能用鍵盤操作：方向鍵可在各項目內移動，Tab 鍵則會把焦點留在對話方塊內。",
+  "A Work Like layout keeps the look of its app.": "「仿照軟體」版面會保留其所仿照軟體的外觀。"
 }
