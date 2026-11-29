@@ -1,5 +1,5 @@
-// The admin page's Funding and sponsor: what hosting costs a month and what has come in toward it
-// (the bar in Help > Support Rodeo), the donation links, and the sponsor card on the start hub.
+// The admin page's Funding and sponsor: the donation links (Help > Support Rodeo and the landing
+// page's support section) and the sponsor card on the start hub.
 // One Save writes both to the server. Each card shows how it will look to visitors, as it is typed.
 // A save that fails keeps what was typed.
 
@@ -10,14 +10,11 @@ import { isWebUrl } from "../features/account/format.ts";
 import { billing } from "../platform/api.ts";
 import type { Funding, FundingLink, Sponsor } from "../platform/protocol.ts";
 import type { AdminContext } from "./context.ts";
-import { money } from "./format.ts";
 import { card, section } from "./ui.ts";
 
 /** The page's controls, read together when it is saved. */
 interface Form {
   readonly currency: HTMLInputElement;
-  readonly goal: HTMLInputElement;
-  readonly raised: HTMLInputElement;
   readonly links: HTMLTextAreaElement;
   readonly noSponsor: HTMLInputElement;
   readonly name: HTMLInputElement;
@@ -34,12 +31,6 @@ function textInput(value: string, attrs: Record<string, string> = {}): HTMLInput
 /** A labelled control, the label above it. */
 function field(label: string, control: HTMLElement): HTMLElement {
   return h("label", { cls: "adm-fund-field" }, h("span", { text: label }), control);
-}
-
-/** A non-negative whole number, or null. */
-function wholeNumber(text: string): number | null {
-  const t = text.trim();
-  return /^\d+$/.test(t) ? Number(t) : null;
 }
 
 /** The donation links as typed, the lines that read "Label | https://…" and have a web address. */
@@ -59,10 +50,6 @@ function linksTyped(text: string): FundingLink[] {
 function readForm(form: Form, previous: Sponsor | null): { funding: Funding; sponsor: Sponsor | null } | string {
   const currency = form.currency.value.trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return "Currency: enter a three-letter code, such as GBP.";
-  const goal = wholeNumber(form.goal.value);
-  if (goal === null) return "Goal per month: enter a whole number of currency units.";
-  const raised = wholeNumber(form.raised.value);
-  if (raised === null) return "Raised this month: enter a whole number of currency units.";
 
   const links: FundingLink[] = [];
   const lines = form.links.value.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
@@ -91,7 +78,7 @@ function readForm(form: Form, previous: Sponsor | null): { funding: Funding; spo
       cta: form.cta.value.trim() || "Visit",
     };
   }
-  return { funding: { currency, goalMonthly: goal, raisedThisMonth: raised, links }, sponsor };
+  return { funding: { currency, links }, sponsor };
 }
 
 /**
@@ -103,32 +90,9 @@ function sponsorId(previous: Sponsor | null, name: string, url: string): string 
   return `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** The goal's bar: how much of it is covered, 0 to 100. */
-function bar(covered: number, goal: number): HTMLElement {
-  const pct = Math.min(100, (covered / goal) * 100);
-  const fill = h("span", { cls: "adm-fund-fill" });
-  fill.style.width = `${pct}%`;
-  return h(
-    "div",
-    {
-      cls: "adm-fund-bar",
-      attrs: { role: "progressbar", "aria-label": "Hosting covered this month", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pct)) },
-    },
-    fill,
-  );
-}
-
-/** The Support Rodeo dialog as visitors see it: the bar when there is a goal, then the donation links. */
-function hostingPreview(form: Form, donated: number): Node[] {
-  const currency = form.currency.value.trim().toUpperCase();
-  const goal = wholeNumber(form.goal.value) ?? 0;
-  const covered = (wholeNumber(form.raised.value) ?? 0) + donated;
+/** The Support Rodeo dialog's donation links as visitors see them. */
+function hostingPreview(form: Form): Node[] {
   const out: Node[] = [h("p", { cls: "adm-fund-title", text: "Support Rodeo, as visitors see it" })];
-  if (goal > 0) {
-    out.push(bar(covered, goal), h("p", { cls: "adm-muted", text: `${money(covered, currency, true)} of ${money(goal, currency, true)} this month` }));
-  } else {
-    out.push(h("p", { cls: "adm-muted", text: "No goal set, so there is no bar." }));
-  }
   const links = linksTyped(form.links.value);
   if (links.length > 0) out.push(h("div", { cls: "adm-fund-links" }, ...links.map((l) => h("span", { cls: "adm-btn small", text: l.label }))));
   return out;
@@ -164,16 +128,12 @@ function sponsorPreview(form: Form, carbon: boolean): Node[] {
 export function fundingView(ctx: AdminContext): HTMLElement {
   const funding = ctx.config.funding;
   const sponsor = ctx.config.sponsor ?? null;
-  // Stripe donations counted by the server; the save doesn't return them, so the page keeps the figure it opened with
-  const donated = funding?.donatedThisMonth ?? 0;
   const carbon = Boolean(ctx.config.carbon);
   // the sponsor last saved: the next save keeps its id while its name and link are unchanged
   let saved: Sponsor | null = sponsor;
 
   const form: Form = {
     currency: textInput(funding?.currency ?? "GBP", { maxlength: "3" }),
-    goal: textInput(String(funding?.goalMonthly ?? 0), { inputmode: "numeric" }),
-    raised: textInput(String(funding?.raisedThisMonth ?? 0), { inputmode: "numeric" }),
     links: h("textarea", {
       cls: "adm-input",
       value: (funding?.links ?? []).map((l) => `${l.label} | ${l.url}`).join("\n"),
@@ -191,7 +151,7 @@ export function fundingView(ctx: AdminContext): HTMLElement {
   const hostingBox = h("div", { cls: "adm-fund-preview" });
   const sponsorBox = h("div", { cls: "adm-fund-preview" });
   const drawPreviews = (): void => {
-    hostingBox.replaceChildren(...hostingPreview(form, donated));
+    hostingBox.replaceChildren(...hostingPreview(form));
     sponsorBox.replaceChildren(...sponsorPreview(form, carbon));
   };
   const syncSponsor = (): void => {
@@ -202,10 +162,9 @@ export function fundingView(ctx: AdminContext): HTMLElement {
     "Hosting",
     h("p", {
       cls: "adm-card-note",
-      text: "What hosting costs a month, and what has come in toward it. Donations through a Stripe donation link are added on their own each month.",
+      text: "The donation links. Stripe has what came in.",
     }),
     field("Currency (a code, such as GBP)", form.currency),
-    h("div", { cls: "adm-fund-row" }, field("Goal per month", form.goal), field("Raised elsewhere this month", form.raised)),
     field("Donation links, one per line: Label | https://…", form.links),
     hostingBox,
   );
@@ -268,5 +227,5 @@ export function fundingView(ctx: AdminContext): HTMLElement {
   syncSponsor();
   drawPreviews();
 
-  return section("Funding and sponsor", "What Rodeo costs a month, and the sponsor card on the start hub. One Save writes both.", body);
+  return section("Funding and sponsor", "The donation links, and the sponsor card on the start hub. One Save writes both.", body);
 }

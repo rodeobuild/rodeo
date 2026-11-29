@@ -21,7 +21,7 @@ behind it, `/api/config` answers 404 and the account features stay hidden.
    - `ADMIN_EMAILS=you@…`: these accounts get the admin panel at `/admin`
      (Help > Admin Panel… in the editor): analytics, accounts, bug reports,
      error reports, the gallery's moderation queue, announcements, the
-     funding bar and the sponsor. With email set up (step 2), each report is
+     donation links and the sponsor. With email set up (step 2), each report is
      also emailed to these addresses.
 4. Point the domain at it. On Cloudflare, proxying (orange cloud) is fine:
    WebSockets pass through by default. Add a cache rule that **bypasses cache
@@ -137,20 +137,18 @@ deployed with. Users need credit to render, so Stripe (above) or an admin grant 
 
 ## 5. Donations and the ad slot
 
-Donations are kept quiet: a Donate link in the start hub's footer opens a small
-Support dialog with the month's goal bar and the links. Nothing else asks for money.
+Donations are kept quiet in the editor: a Donate link in the start hub's footer opens a
+small Support dialog with the links. No goal or total is shown anywhere.
 
 - Donation link: in Stripe, make a Payment Link for a "Donation to Rodeo" product
   with a customer-chosen price (Products > Add product > "Customer chooses price"),
   call it a donation (`submit_type=donate`) and give it the metadata `kind=donation`.
   Then `FUNDING_LINKS="Donate|https://buy.stripe.com/…"`. Other links (Ko-fi,
   GitHub Sponsors) can follow, comma-separated; the first one is the main button.
-- Donations through that link count themselves: the Stripe webhook (step 3) adds each
-  paid one to the month's total, which starts again each calendar month (UTC).
-- The monthly goal: `FUNDING_GOAL=200` and `FUNDING_CURRENCY=GBP`. Money given
-  elsewhere goes in `FUNDING_RAISED` by hand. You can also edit these in the editor
-  under Help > Funding and Sponsor Settings, which also covers the sponsor: name,
-  logo, link and one line.
+- `FUNDING_CURRENCY=GBP` sets the currency of the landing page's suggested amounts.
+  You can also edit the links in the editor under Help > Funding and Sponsor
+  Settings, which also covers the sponsor: name, logo, link and one line.
+- What came in is in Stripe; Rodeo doesn't count donations.
 - The start hub has one ad, under Recent. A sponsor set as above takes it. With no
   sponsor, a Carbon Ads placement fills it: apply at carbonads.net/join, and once
   accepted set `CARBON_SERVE` and `CARBON_PLACEMENT` to the codes in Carbon's embed

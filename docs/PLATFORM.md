@@ -74,7 +74,7 @@ is tried again on the next start. It is never called from development or tests.
 | `FREE_FILES`, `FREE_BYTES`, `FREE_VERSIONS`, `FREE_SHARE_LINKS` | free plan limits (defaults 5, 250 MB, 10, true) |
 | `SUPPORTER_FILES`, `SUPPORTER_BYTES`, `SUPPORTER_VERSIONS` | Rodeo Plus limits (defaults 0 = no limit, 20 GB, 0 = all) |
 | `MAX_UPLOAD_BYTES` | largest drawing or cloud render job accepted (default 1 GB). The editor sends anything over 8 MB in parts, since Cloudflare takes at most 100 MB a request |
-| `FUNDING_GOAL`, `FUNDING_RAISED`, `FUNDING_CURRENCY` | the starting funding bar (monthly goal and amount raised, currency default `GBP`); an admin can change it in the editor |
+| `FUNDING_CURRENCY` | the currency of the landing page's suggested amounts, default `GBP` |
 | `FUNDING_LINKS` | donation links, comma-separated `Label\|https://…` pairs, e.g. `Ko-fi\|https://ko-fi.com/you,GitHub Sponsors\|https://github.com/sponsors/you`. The landing page's support section (with `APP_URL`) uses them too: the first link whose label does not say "month" takes its suggested one-off amounts (a Stripe pay-what-you-want payment link gets the amount filled in through `prefilled_amount`), links labelled with an amount a month (`£10 a month\|https://…`, up to four) become its monthly amounts, shown first, and a link whose label says "manage" or "cancel" (`Manage a monthly gift\|https://billing.stripe.com/p/login/…`, Stripe's customer portal sign-in page) is offered beside them as the way to stop one. With no link, the page has no support section. It shows no goal or total |
 | `CARBON_SERVE`, `CARBON_PLACEMENT` | the start hub's ad from Carbon Ads (carbonads.net): the two codes Carbon gives the site once it is accepted. A sponsor an admin sets takes the slot first; Rodeo Plus members see no ad |
 | `AI_API_KEY` (or `OPENROUTER_API_KEY`) | the server's key for the Agents panel's models; without it the panel says the agents aren't set up. It never leaves the server. Set a credit limit on the key at the provider |
@@ -104,11 +104,11 @@ is tried again on the next start. It is never called from development or tests.
 | `RENDER_JOBS_PER_USER` | jobs one user may have running at once, default `2` |
 | `RENDER_KEEP_DAYS` | days the pictures are kept on the server, default `7` |
 
-Funding (goal, raised, donation links) and the sponsor (the start hub's ad) are set by an admin
+Funding (the donation links and their currency) and the sponsor (the start hub's ad) are set by an admin
 (`PUT /api/admin/funding`, `PUT /api/admin/sponsor`, or Help > Funding and Sponsor Settings
-in the editor) and kept in the database. Paid Stripe checkouts with the metadata
-`kind=donation` (a donation Payment Link) are added to the month's total by the webhook,
-on top of the admin's raised figure, and the total starts again each calendar month (UTC).
+in the editor) and kept in the database. Rodeo shows no goal or total and keeps no count of
+donations: Stripe has them. The webhook only logs paid checkouts with the metadata
+`kind=donation` (a donation Payment Link), so a monthly gift never grants Rodeo Plus.
 Admins also post, edit and delete the start hub's
 announcements on the admin page's Announcements tab (`PUT /api/admin/announcements`); one can
 also show once as a bar across the top of the editor until a date (`bannerUntil`).

@@ -61,13 +61,8 @@ export interface CarbonAd {
 }
 
 export interface Funding {
+  /** the currency the landing page's suggested amounts are in */
   readonly currency: string;
-  /** what hosting costs a month, in whole currency units */
-  readonly goalMonthly: number;
-  /** what an admin has put down as raised this month (donations from elsewhere, say) */
-  readonly raisedThisMonth: number;
-  /** given through the Stripe donation link this calendar month (UTC), counted by the server, on top of raisedThisMonth */
-  readonly donatedThisMonth?: number;
   readonly links: readonly FundingLink[];
 }
 

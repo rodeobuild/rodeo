@@ -9,7 +9,6 @@ import { config } from "./config.ts";
 import { addCredit, MICRO } from "./credit.ts";
 import { get, run } from "./db.ts";
 import { readJson } from "./http.ts";
-import { recordDonation } from "./settings.ts";
 import { fail } from "./util.ts";
 
 const STRIPE_API = "https://api.stripe.com/v1";
@@ -98,13 +97,15 @@ function creditTopUp(session: Record<string, unknown>): void {
   if (balance !== null) console.log(`[billing] top-up ${id}: ${pence / 100} ${String(session.currency)} of AI credit`);
 }
 
-/** A paid donation through the donation link (a Payment Link with metadata kind "donation"), counted toward this month's hosting. */
+/**
+ * A paid donation through a donation link (a Payment Link with metadata kind "donation"), one-off or
+ * the first payment of a monthly gift. Only logged: Stripe is where donations are counted. Handled
+ * before the Plus branch so a monthly gift's subscription can never grant Plus.
+ */
 function donation(session: Record<string, unknown>): void {
   if (session.payment_status !== "paid") return;
-  const id = typeof session.id === "string" ? session.id : null;
   const amount = typeof session.amount_total === "number" ? session.amount_total : 0;
-  if (!id || amount <= 0 || typeof session.currency !== "string") return;
-  if (recordDonation(id, amount, session.currency)) console.log(`[billing] donation ${id}: ${amount / 100} ${session.currency}`);
+  console.log(`[billing] donation ${String(session.id)}: ${amount / 100} ${String(session.currency)}`);
 }
 
 /** Stripe's signature: HMAC-SHA256 of "t.body", 5 minutes of tolerance. */

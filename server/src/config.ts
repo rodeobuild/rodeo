@@ -351,8 +351,6 @@ const supporter: Limits = {
 };
 
 function fundingFromEnv(): Funding | null {
-  const goal = envNumber("FUNDING_GOAL");
-  const raised = envNumber("FUNDING_RAISED");
   const links: FundingLink[] = [];
   for (const item of envList("FUNDING_LINKS")) {
     const bar = item.indexOf("|");
@@ -361,13 +359,8 @@ function fundingFromEnv(): Funding | null {
     const url = item.slice(bar + 1).trim();
     if (label && /^https?:\/\//.test(url)) links.push({ label, url });
   }
-  if (goal === undefined && raised === undefined && links.length === 0) return null;
-  return {
-    currency: env("FUNDING_CURRENCY") ?? "GBP",
-    goalMonthly: goal ?? 0,
-    raisedThisMonth: raised ?? 0,
-    links,
-  };
+  if (links.length === 0) return null;
+  return { currency: env("FUNDING_CURRENCY") ?? "GBP", links };
 }
 
 /**

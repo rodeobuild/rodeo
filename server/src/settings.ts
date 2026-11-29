@@ -24,43 +24,11 @@ export function saveSetting(key: string, value: unknown): void {
   run("INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json", key, JSON.stringify(value));
 }
 
-/** The donations through the Stripe donation link in a month: their total in minor units, and the
- * Checkout sessions counted (Stripe sends an event again when it is not sure it arrived). */
-interface DonationTally {
-  readonly month: string;
-  readonly currency: string;
-  readonly amount: number;
-  readonly sessions: readonly string[];
-}
-
-/** This calendar month in UTC, as "2026-11". */
-const thisMonth = (): string => new Date().toISOString().slice(0, 7);
-
-/**
- * Adds a paid donation (Checkout session `id`, `amount` in minor units) to this month's total, which
- * starts again each month. False when it was counted already or is in another currency.
- */
-export function recordDonation(id: string, amount: number, paidIn: string): boolean {
-  const month = thisMonth();
-  const currency = paidIn.toLowerCase();
-  const kept = setting<DonationTally>("donations");
-  const tally = kept && kept.month === month ? kept : { month, currency, amount: 0, sessions: [] };
-  if (tally.sessions.includes(id)) return false;
-  if (tally.currency !== currency) {
-    console.error(`[billing] donation ${id} was paid in ${currency}, not ${tally.currency}: add it to Raised elsewhere by hand`);
-    return false;
-  }
-  saveSetting("donations", { month, currency, amount: tally.amount + amount, sessions: [...tally.sessions, id] });
-  return true;
-}
-
 export function fundingNow(): Funding | null {
   const funding = setting<Funding>("funding") ?? config.fundingEnv;
-  if (!funding) return null;
-  const tally = setting<DonationTally>("donations");
-  const counted = tally && tally.month === thisMonth() && tally.currency === funding.currency.toLowerCase();
-  // amounts in pence or cents: a hundredth of the currency
-  return { ...funding, donatedThisMonth: counted ? tally.amount / 100 : 0 };
+  if (!funding || funding.links.length === 0) return null;
+  // a setting saved before the goal was dropped may still carry goalMonthly and raisedThisMonth
+  return { currency: funding.currency, links: funding.links };
 }
 
 export function sponsorNow(): Sponsor | null {
@@ -79,11 +47,6 @@ function httpUrl(v: unknown, what: string): string {
   return v;
 }
 
-function num(v: unknown, what: string): number {
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1_000_000_000) fail(400, `${what} must be a number`);
-  return v;
-}
-
 function parseFunding(v: Record<string, unknown>): Funding {
   const currency = cleanLine(v.currency, 8) || "GBP";
   const rawLinks: unknown = v.links ?? [];
@@ -94,12 +57,7 @@ function parseFunding(v: Record<string, unknown>): Funding {
     if (!label) fail(400, "Every link needs a label");
     return { label, url: httpUrl(link.url, "A link") };
   });
-  return {
-    currency,
-    goalMonthly: num(v.goalMonthly, "goalMonthly"),
-    raisedThisMonth: num(v.raisedThisMonth, "raisedThisMonth"),
-    links,
-  };
+  return { currency, links };
 }
 
 function parseSponsor(v: Record<string, unknown>): Sponsor {
@@ -203,7 +161,7 @@ export function registerSettings(app: Hono): void {
     if (!isAdmin(user)) fail(403, "Only admins can change funding", "forbidden");
     const funding = parseFunding(await readJson(c));
     saveSetting("funding", funding);
-    logAdmin(user, "funding.save", null, `goal ${funding.goalMonthly} ${funding.currency}`);
+    logAdmin(user, "funding.save", null, `${funding.links.length} links, ${funding.currency}`);
     return c.json({ funding });
   });
 

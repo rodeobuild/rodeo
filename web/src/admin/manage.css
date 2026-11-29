@@ -1,5 +1,5 @@
 /* The admin page's Gallery (moderation) and Funding and sponsor tabs. The cards are admin.css's
-   solid panels; the previews are drawn the way the editor draws the funding bar and the start
+   solid panels; the previews are drawn the way the editor draws the donation links and the start
    hub's sponsor card. Colours come from the tokens only, and the layout holds at 375 px. */
 
 /* ---- gallery moderation ------------------------------------------------------------ */
@@ -158,11 +158,6 @@
   opacity: 0.5;
 }
 
-.adm-fund-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
-}
 
 .adm-fund-preview {
   display: grid;
@@ -185,19 +180,7 @@
   font-weight: var(--fw-semi);
 }
 
-.adm-fund-bar {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--fill-strong);
-}
 
-.adm-fund-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-}
 
 .adm-fund-links {
   display: flex;
