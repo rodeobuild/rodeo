@@ -1,0 +1,352 @@
+/* The Studies window (gallery.ts): a list of small pictures beside the picked study's large picture,
+   its look pickers and its settings. Tokens only; the pictures' own colours are the drawing's. */
+
+.st-win {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: var(--sp-3);
+}
+
+.st-list {
+  flex: none;
+  width: 268px;
+  padding-right: var(--sp-1);
+  overflow-y: auto;
+}
+
+.st-family {
+  margin: var(--sp-3) 0 var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+}
+
+.st-family:first-child {
+  margin-top: 0;
+}
+
+.st-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+
+.st-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease;
+}
+
+.st-card:hover {
+  background: var(--fill-hover);
+}
+
+.st-card.on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.st-thumb {
+  width: 100%;
+  height: 84px;
+  /* the drawing's paper */
+  background: #fff;
+  border-radius: var(--r-xs);
+}
+
+.st-card-name {
+  padding: 0 2px 2px;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.st-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--sp-2);
+}
+
+.st-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.st-title {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
+}
+
+.st-blurb {
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.st-editor {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--sp-2) var(--sp-3);
+  min-height: 0;
+}
+
+.st-preview-box {
+  grid-row: 1;
+  grid-column: 1;
+  min-height: 200px;
+  overflow: hidden;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-md);
+}
+
+.st-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* the drawing's paper */
+  background: #fff;
+}
+
+.st-looks {
+  display: flex;
+  grid-row: 2;
+  grid-column: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.st-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.st-chip {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  cursor: default;
+}
+
+.st-chip.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.st-hand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-form {
+  display: grid;
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  grid-template-columns: 1fr;
+  /* each row as tall as what it holds: the form scrolls, its rows never squeeze */
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 6px;
+  min-height: 0;
+  padding-right: var(--sp-1);
+  overflow-y: auto;
+}
+
+/* a study's own window is narrow: the picture over the settings */
+.st-win-edit .st-editor {
+  grid-template-rows: 250px auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.st-win-edit .st-form {
+  grid-row: 3;
+  grid-column: 1;
+}
+
+.st-group {
+  grid-column: 1 / -1;
+  margin-top: var(--sp-2);
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--divider);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semi);
+}
+
+.st-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 132px);
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+}
+
+.st-row[hidden] {
+  display: none;
+}
+
+.st-row-wide {
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr;
+}
+
+.st-row-wide > .st-row-name {
+  display: none;
+}
+
+.st-row-name {
+  overflow: hidden;
+  color: var(--text-soft);
+  text-overflow: ellipsis;
+}
+
+.st-row input:not([type="checkbox"]),
+.st-row select {
+  width: 100%;
+  min-width: 0;
+}
+
+.st-row select {
+  padding-right: 22px;
+}
+
+.st-row input[type="checkbox"] {
+  justify-self: start;
+}
+
+.st-search-box {
+  position: relative;
+  grid-column: 1 / -1;
+}
+
+.st-search {
+  width: 100%;
+}
+
+.st-results {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  animation: rd-pop var(--dur-2) var(--ease-out);
+}
+
+.st-result {
+  padding: 6px var(--sp-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.st-result:hover {
+  background: var(--fill-hover);
+}
+
+.st-result-none {
+  padding: 6px var(--sp-2);
+  color: var(--text-3);
+}
+
+.st-layers-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.st-layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.st-layer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 56px 24px 24px;
+  gap: var(--sp-1);
+}
+
+.st-layer-btn {
+  width: 24px;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+}
+
+.st-layers-foot {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.st-layer-preset {
+  width: 150px;
+  padding-right: 22px;
+}
+
+@media (max-width: 760px) {
+  .st-win {
+    flex-direction: column;
+  }
+
+  .st-list {
+    width: auto;
+    max-height: 132px;
+  }
+
+  .st-cards {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .st-editor {
+    grid-template-rows: 220px auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .st-form {
+    grid-row: 3;
+    grid-column: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .st-chip {
+    width: 40px;
+    height: 40px;
+  }
+}

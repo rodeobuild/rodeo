@@ -828,6 +828,29 @@ const TOOLS: Tool[] = [
   },
   {
     spec: spec(
+      "study",
+      "Study diagrams (the Studies menu): a site's sun (Sun Path, Sun Chart, Sun Section, Shadow Plan from the 3D model, Daylight), moon and tides (Moon Phases, Moon Cycle, Moon Path, Moon Year, Tide Chart, Tide Forces, Tide Levels), ground (Soil Profile, Ground Section, Ground Block, Soil Texture) and climate (Wind Rose, Climate Chart), each drawn from settings and drawn again when one changes. With no arguments it lists the kinds and the studies in the drawing. kind with describe true lists that kind's settings. kind (with settings, and at in world mm) places one on the active layer, as one undo step, and gives its id. id with settings changes one; id alone reads its settings. Every kind has Look (scientific: every measure labelled; clean: a presentation figure; abstract: shapes alone, no text), Palette (ink, mono, solar, night, earth, ocean, blueprint, pastel), HandDrawn, Size (mm on paper, so it scales with the layer) and Title. Places take Latitude (north +), Longitude (east +) and UtcOffset (hours the clock is ahead of UTC). Look at the plan afterwards to see it.",
+      {
+        kind: { type: "string", description: "a kind's name as the list gives it, e.g. Sun Path" },
+        describe: { type: "boolean", description: "with kind: list its settings instead of placing one" },
+        settings: { type: "object", description: "settings by name; those left out keep their starting value (placing) or their present one (changing)" },
+        at: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "where to place it, world mm; the drawing's origin when left out. A Shadow Plan lies where the model is wherever it is placed" },
+        id: { type: "string", description: "a study in the drawing, to change or read" },
+      },
+    ),
+    label: (a) => (typeof a.id === "string" && a.settings ? "Changing a study" : typeof a.kind === "string" && a.describe !== true ? `Drawing a ${a.kind} study` : "Reading the studies"),
+    needs: (a) => ((typeof a.kind === "string" && a.describe !== true) || (typeof a.id === "string" && a.settings !== undefined) ? "edit" : undefined),
+    async run(a, ctx) {
+      const { studyTool } = await import("../studies/agentTool.ts");
+      const d = ctx.drawing();
+      const out = studyTool(d.session, d.activeLayerId(), store.viz3d.north || 0, a);
+      const made = (out as { id?: unknown }).id;
+      if (typeof made === "string" && (a.kind || a.settings)) d.setSelection([made]);
+      return { text: toText(out) };
+    },
+  },
+  {
+    spec: spec(
       "lighting",
       "The light in the 3D view and the renders, and the drawing's light objects. With no arguments it reads them: the 3D view's sun, ambient light and haze (Visualization), the renders' sky, sun, light objects, exposure, fog and bloom (Render palette), and the light objects (how many, how many on, spots, Spotlight lighting devices, the first few with ids). Light objects are weighed against the sun as real lamps are (a fixture 6 m away gives about 3 % of daylight), so in daylight they hardly show: for a stage, a concert or any scene lit at night set preset dark_stage (sun off, a night sky, exposure +5, haze so the spots show as beams); daylight puts back what was there before. viz and render change only the fields given. lights switches, colours, dims, widens and aims light objects (ids, or every one), as one undo step: aimAt points each spot at one place, a performer say. Lighting devices' lights change through their parameters (Light On, RGBColor, Brightness, Pan, Tilt, Field and Beam Angle). Look or render afterwards to see it.",
       {

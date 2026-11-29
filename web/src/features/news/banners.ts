@@ -221,6 +221,17 @@ const ART = {
     acc(rect(66, 9, 32, 19, 4) + "M74 28l-3 7 9-7") +
     ink("M71 23.5l3.8-9.5 3.8 9.5M72.5 20h4.6M84 14.5h9M88.5 12v2.5M85.5 16.5c1.8 3.6 4 5.6 7 7M91.5 16.5c-1.5 3.6-3.5 5.6-6.5 7"),
   // a megaphone, for announcements
+  // a sky dome with the sun on its path, a half moon, and the ground's layers with the water table
+  studies:
+    ink(ellipse(32, 24, 15) + "M17 24h30M32 9v30") +
+    acc("M19.5 16a15 12 0 0 0 25 0") +
+    afill(ellipse(39.5, 23.5, 2.4)) +
+    ink(ellipse(62, 24, 8)) +
+    fill("M62 16a8 8 0 0 1 0 16z") +
+    tint(rect(80, 10, 26, 8)) +
+    ink(rect(80, 10, 26, 28) + "M80 18h26M80 29c7-3 13 3 26 0") +
+    dash("M80 24h26"),
+
   announce: ink("M38 20h8l16-9v26l-16-9h-8zM42 28l2 8h4l-1-8") + acc("M68 18a8 8 0 0 1 0 12M73 14a14 14 0 0 1 0 20"),
 };
 

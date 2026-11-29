@@ -22,6 +22,7 @@ import "./python/index.ts";
 import "./vwplugins/index.ts";
 import "./usdz/index.ts";
 import "./sunstudy/index.ts";
+import "./studies/index.ts";
 import "./theatre/index.ts";
 import "./landmark/index.ts";
 import "./timelapse/index.ts";

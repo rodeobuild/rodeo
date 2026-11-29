@@ -22,6 +22,22 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-29T12:30:00Z",
+    "studies",
+    "Studies: sun, moon, tide, ground and climate diagrams",
+    `A new Studies menu draws the diagrams a site analysis needs, each from a few settings.
+- Studies > Study Gallery shows every kind as a picture. Pick one, set its place and date, and Place puts it on the drawing.
+- Sun: the sun's path in plan and as a chart, sun angles through a window in section, the 3D model's shadows on the ground through a day, hours of sun on the ground, and daylight through the year.
+- Moon and tide: a moon calendar for a month or a year, the moon's cycle, its path across the night sky, full moons through the seasons, a tide chart with the moon's phases, the pulls that make spring and neap tides, and a shore in section with its tide levels.
+- Ground: a soil profile, a section across a site with foundations, the ground as a block pulled apart layer by layer, and the soil texture triangle.
+- Climate: a wind rose and a climate chart, from figures you type or ready-made examples.
+- Each study has three looks: scientific with every measure labelled, clean for a presentation, and abstract with no text. There are eight palettes and a hand-drawn line.
+- A study is drawn again when a setting changes: edit it in Object Info or double-click it. Convert Study to Shapes turns one into plain shapes to rework by hand.
+- Studies > Place a Set puts a board of matching studies down with one click, and an agent can make and change studies too.
+- The tide chart is a model from the moon's and sun's positions, not a prediction for a port.`,
+    "studies",
+  ),
+  release(
     "2026-11-29T12:20:00Z",
     "fixes-new-resources-templates",
     "New resources in a new drawing, and other fixes",

@@ -1,0 +1,117 @@
+// A model tide for the study diagrams: the sea's height at a place from where the moon and the sun
+// really are (astro.ts), scaled to the spring and neap ranges the user gives for their shore. It
+// shows what makes tides what they are: two tides a lunar day, springs after new and full moon and
+// neaps after the quarters, bigger tides when the moon is near (perigee), unequal tides when it is
+// far from the equator. It is a teaching model, not a prediction for a port: real tides turn on the
+// shape of each sea, which only measured harmonic constants hold. Heights are metres above chart
+// datum; instants are ms since 1970 UTC.
+
+import { AU_KM, MOON_MEAN_KM, moonPosition, siderealTime, sunPosition, wrap180 } from "./astro.ts";
+
+const RAD = Math.PI / 180;
+
+export interface TideModel {
+  /** the mean range at springs and at neaps, metres */
+  readonly springRange: number;
+  readonly neapRange: number;
+  /** hours from the moon crossing the meridian to high water (the lunitidal interval) */
+  readonly lag: number;
+  /** days from new or full moon to the biggest tides (the age of the tide) */
+  readonly age: number;
+  /** how unequal a day's two tides are: 0 for none (semidiurnal), toward 1 for a mixed tide */
+  readonly diurnal: number;
+  /** mean sea level above chart datum, metres */
+  readonly meanLevel: number;
+}
+
+/** A mean level that puts the lowest spring tides just above datum, for a model without one. */
+export function defaultMeanLevel(springRange: number): number {
+  return Math.round(springRange * 0.62 * 100) / 100;
+}
+
+/** The moon's and the sun's mean hourly motion past the meridian, degrees, and the moon's daily gain on the sun. */
+const MOON_RATE = 14.4920521;
+const SUN_RATE = 15;
+const ELONGATION_RATE = 12.1907;
+
+/** The sea's height at an instant at a place (latitude north positive, longitude east positive). */
+export function tideHeight(ms: number, latitude: number, longitude: number, m: TideModel): number {
+  const moon = moonPosition(ms);
+  const sun = sunPosition(ms);
+  const lst = siderealTime(ms) + longitude;
+  const hm = wrap180(lst - moon.ra);
+  const hs = wrap180(lst - sun.ra);
+  const am = (m.springRange + m.neapRange) / 4;
+  const as = (m.springRange - m.neapRange) / 4;
+  // nearer bodies pull harder (as the cube of the distance); bodies far from the equator raise less of a twice-daily tide
+  const fm = (MOON_MEAN_KM / moon.km) ** 3 * (Math.cos(moon.dec * RAD) ** 2 / 0.93);
+  const fs = (AU_KM / sun.km) ** 3 * (Math.cos(sun.dec * RAD) ** 2 / 0.92);
+  const gm = 2 * MOON_RATE * m.lag;
+  const gs = 2 * SUN_RATE * m.lag + 2 * ELONGATION_RATE * m.age;
+  let h = am * fm * Math.cos((2 * hm - gm) * RAD) + as * fs * Math.cos((2 * hs - gs) * RAD);
+  if (m.diurnal > 0) {
+    // the once-daily part: none with the body over the equator, most at its greatest declination, opposite in the two hemispheres
+    const side = latitude < 0 ? -1 : 1;
+    const k = 1.25 * m.diurnal * side;
+    h += k * (am * (MOON_MEAN_KM / moon.km) ** 3 * Math.sin(2 * moon.dec * RAD) * Math.cos((hm - gm / 2) * RAD) + as * Math.sin(2 * sun.dec * RAD) * Math.cos((hs - gs / 2) * RAD));
+  }
+  return m.meanLevel + h;
+}
+
+export interface TideTurn {
+  readonly ms: number;
+  readonly height: number;
+  readonly kind: "high" | "low";
+}
+
+/** The high and low waters from `from` up to `to`, in order. */
+export function tideTurns(from: number, to: number, latitude: number, longitude: number, m: TideModel): TideTurn[] {
+  const out: TideTurn[] = [];
+  const step = 600_000;
+  const h = (ms: number): number => tideHeight(ms, latitude, longitude, m);
+  let a = h(from);
+  let b = h(from + step);
+  for (let t = from + step; t < to; t += step) {
+    const c = h(t + step);
+    if ((b > a && b >= c) || (b < a && b <= c)) {
+      // the turn to a few seconds: where the slope changes sign around the sample
+      const high = b > a;
+      let lo = t - step;
+      let hi = t + step;
+      while (hi - lo > 5000) {
+        const m1 = lo + (hi - lo) / 3;
+        const m2 = hi - (hi - lo) / 3;
+        if (h(m1) < h(m2) === high) lo = m1;
+        else hi = m2;
+      }
+      const at = (lo + hi) / 2;
+      out.push({ ms: at, height: h(at), kind: high ? "high" : "low" });
+    }
+    a = b;
+    b = c;
+  }
+  return out;
+}
+
+export interface TideLevels {
+  /** mean high and low water at springs and at neaps, and mean sea level, metres above chart datum */
+  readonly mhws: number;
+  readonly mhwn: number;
+  readonly msl: number;
+  readonly mlwn: number;
+  readonly mlws: number;
+}
+
+/** The standard levels a model's ranges give. */
+export function tideLevels(m: TideModel): TideLevels {
+  return { mhws: m.meanLevel + m.springRange / 2, mhwn: m.meanLevel + m.neapRange / 2, msl: m.meanLevel, mlwn: m.meanLevel - m.neapRange / 2, mlws: m.meanLevel - m.springRange / 2 };
+}
+
+/**
+ * How hard the moon and the sun pull the sea into a bulge at an instant, as the height of the
+ * equilibrium tide each would raise on an ocean-covered Earth, metres (crest to trough): about
+ * 0.54 for the moon and 0.25 for the sun, more when each is near.
+ */
+export function tidalPull(ms: number): { readonly moon: number; readonly sun: number } {
+  return { moon: 0.536 * (MOON_MEAN_KM / moonPosition(ms).km) ** 3, sun: 0.246 * (AU_KM / sunPosition(ms).km) ** 3 };
+}
