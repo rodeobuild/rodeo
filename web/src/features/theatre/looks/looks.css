@@ -335,3 +335,8 @@
 .looks-gel-pick {
   min-width: 220px;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .looks-palette .btn { padding: 3px 8px; font-size: var(--fs-xs); }
+html:root[data-look] .looks-row-top .btn { height: 22px; padding: 0; }

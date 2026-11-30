@@ -2,7 +2,7 @@
    keeps its own tiles' colours; the controls, the search field, the selection's handles and the
    dialog's chrome take the tokens (docs/DESIGN.md). */
 
-.menu-dialog.sc-dialog {
+.menu-dialog.sctx-dialog {
   width: min(960px, 100%);
   height: min(680px, calc(100vh - 32px));
   height: min(680px, calc(100dvh - 32px));
@@ -15,7 +15,7 @@
   font-size: var(--fs-sm);
 }
 
-.sc-title {
+.sctx-title {
   margin: 0;
   padding: 13px 18px 11px;
   border-bottom: 1px solid var(--chrome-border);
@@ -23,14 +23,14 @@
   font-weight: var(--fw-semi);
 }
 
-.sc-body {
+.sctx-body {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
 }
 
-.sc-side {
+.sctx-side {
   min-height: 0;
   overflow-y: auto;
   padding: 4px 16px 12px;
@@ -41,24 +41,24 @@
 }
 
 /* the panel scrolls instead: without this, the results list is squeezed to nothing */
-.sc-side > * {
+.sctx-side > * {
   flex-shrink: 0;
 }
 
-.sc-heading {
+.sctx-heading {
   margin: 14px 0 2px;
   font-size: var(--fs-xs);
   font-weight: var(--fw-semi);
   color: var(--text-soft);
 }
 
-.sc-search {
+.sctx-search {
   width: 100%;
   height: var(--ctl-h);
   text-align: left;
 }
 
-.sc-results {
+.sctx-results {
   list-style: none;
   margin: 0;
   padding: 2px;
@@ -68,7 +68,7 @@
   background: var(--fill);
 }
 
-.sc-result {
+.sctx-result {
   display: block;
   width: 100%;
   padding: 6px 8px;
@@ -84,45 +84,45 @@
 }
 
 /* hovered or focused: --fill-hover; the page's focus ring shows where the keyboard is */
-.sc-result:hover,
-.sc-result:focus-visible {
+.sctx-result:hover,
+.sctx-result:focus-visible {
   background: var(--fill-hover);
 }
 
-.sc-hint {
+.sctx-hint {
   margin: 2px 0 0;
   font-size: var(--fs-xs);
 }
 
-.sc-draw,
-.sc-signin {
+.sctx-draw,
+.sctx-signin {
   align-self: flex-start;
 }
 
 /* drawing the area is switched on: the tinted fill and the accent text (docs/DESIGN.md, What is on) */
-.sc-draw[aria-pressed="true"] {
+.sctx-draw[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
-.sc-area {
+.sctx-area {
   margin: 6px 0 0;
   font-variant-numeric: tabular-nums;
 }
 
-.sc-warning {
+.sctx-warning {
   margin: 0;
   color: var(--danger);
   font-size: var(--fs-xs);
 }
 
-.sc-kind {
+.sctx-kind {
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.sc-kind-options {
+.sctx-kind-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -130,71 +130,71 @@
   padding-left: 22px;
 }
 
-.sc-sub {
+.sctx-sub {
   font-size: var(--fs-xs);
 }
 
-.sc-option {
+.sctx-option {
   width: auto;
   min-width: 64px;
   height: var(--ctl-h-sm);
   text-align: left;
 }
 
-.sc-credit {
+.sctx-credit {
   margin: 14px 0 0;
   font-size: var(--fs-xs);
   line-height: 1.45;
 }
 
-.sc-map {
+.sctx-map {
   position: relative;
   min-width: 0;
   min-height: 0;
   background: var(--viewport);
 }
 
-.sc-map.sc-drawing,
-.sc-map.sc-drawing .leaflet-interactive {
+.sctx-map.sctx-drawing,
+.sctx-map.sctx-drawing .leaflet-interactive {
   cursor: crosshair;
 }
 
 /* the map's zoom buttons and attribution take the surfaces and text tokens (the tiles keep their colours) */
-.sc-map .leaflet-bar {
+.sctx-map .leaflet-bar {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-1);
   overflow: hidden;
 }
 
-.sc-map .leaflet-bar a {
+.sctx-map .leaflet-bar a {
   background-color: var(--surface);
   border-bottom: 1px solid var(--divider);
   color: var(--text-soft);
   transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
 }
 
-.sc-map .leaflet-bar a:hover {
+.sctx-map .leaflet-bar a:hover {
   background-color: var(--fill-hover);
   color: var(--text);
 }
 
-.sc-map .leaflet-bar a:last-child {
+.sctx-map .leaflet-bar a:last-child {
   border-bottom: 0;
 }
 
-.sc-map .leaflet-control-attribution {
+.sctx-map .leaflet-control-attribution {
   background: var(--surface-2);
   color: var(--text-2);
   border-radius: var(--r-xs);
   font-size: var(--fs-xs);
 }
 
-.sc-map .leaflet-control-attribution a {
+.sctx-map .leaflet-control-attribution a {
   color: var(--text-soft);
 }
 
-.sc-foot {
+.sctx-foot {
   padding: 10px 16px 12px;
   border-top: 1px solid var(--chrome-border);
   display: flex;
@@ -202,11 +202,11 @@
   gap: 6px;
 }
 
-.sc-foot .menu-dialog-actions {
+.sctx-foot .menu-dialog-actions {
   margin-top: 0;
 }
 
-.sc-steps {
+.sctx-steps {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -215,32 +215,37 @@
   font-size: var(--fs-sm);
 }
 
-.sc-step {
+.sctx-step {
   padding: 1px 0;
   color: var(--text-soft);
 }
 
-.sc-step.done::before {
+.sctx-step.done::before {
   content: "\2713\00a0";
 }
 
-.sc-step.current {
+.sctx-step.current {
   color: var(--text);
   font-weight: var(--fw-semi);
 }
 
-.sc-step.current::before {
+.sctx-step.current::before {
   content: "\2026\00a0";
 }
 
 @media (max-width: 720px) {
-  .sc-body {
+  .sctx-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 46%) minmax(0, 1fr);
   }
 
-  .sc-side {
+  .sctx-side {
     border-right: 0;
     border-bottom: 1px solid var(--chrome-border);
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .menu-dialog.sctx-dialog { padding: 0; font-size: var(--fs-sm); }
+html:root[data-look] .sctx-foot .menu-dialog-actions { margin-top: 0; }

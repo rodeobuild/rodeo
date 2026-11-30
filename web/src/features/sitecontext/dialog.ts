@@ -142,13 +142,13 @@ class SiteContextDialog {
   }
 
   open(): void {
-    const backdrop = h("div", { cls: "menu-dialog-backdrop sc-backdrop" });
+    const backdrop = h("div", { cls: "menu-dialog-backdrop sctx-backdrop" });
     this.backdrop = backdrop;
     const panel = h(
       "div",
-      { cls: "menu-dialog sc-dialog", attrs: { role: "dialog", "aria-modal": "true", "aria-label": "Import Site Context" } },
-      h("h2", { cls: "sc-title", text: "Import Site Context" }),
-      h("div", { cls: "sc-body" }, this.sidebar(), this.mapPane()),
+      { cls: "menu-dialog sctx-dialog", attrs: { role: "dialog", "aria-modal": "true", "aria-label": "Import Site Context" } },
+      h("h2", { cls: "sctx-title", text: "Import Site Context" }),
+      h("div", { cls: "sctx-body" }, this.sidebar(), this.mapPane()),
       this.footer(),
     );
     backdrop.append(panel);
@@ -182,7 +182,7 @@ class SiteContextDialog {
 
   private sidebar(): HTMLElement {
     this.searchInput = h("input", {
-      cls: "menu-dialog-input sc-search",
+      cls: "menu-dialog-input sctx-search",
       attrs: { type: "search", "aria-label": "Find a place", placeholder: "Find a place…", spellcheck: "false", autocomplete: "off" },
     });
     this.searchInput.addEventListener("input", () => this.onSearchInput());
@@ -193,18 +193,18 @@ class SiteContextDialog {
         this.runSearch(this.searchInput?.value.trim() ?? "");
       }
     });
-    this.resultList = h("ul", { cls: "sc-results", attrs: { role: "listbox", "aria-label": "Places" }, hidden: true });
-    this.searchStatus = h("p", { cls: "sc-hint muted" });
+    this.resultList = h("ul", { cls: "sctx-results", attrs: { role: "listbox", "aria-label": "Places" }, hidden: true });
+    this.searchStatus = h("p", { cls: "sctx-hint muted" });
 
     this.drawButton = h("button", {
-      cls: "btn sc-draw",
+      cls: "btn sctx-draw",
       text: "Draw Area",
       attrs: { type: "button", "aria-pressed": "false" },
     });
     this.drawButton.addEventListener("click", () => this.setDrawing(!this.drawing));
-    this.areaText = h("p", { cls: "sc-area" });
-    this.warning = h("p", { cls: "sc-warning", attrs: { role: "status" }, hidden: true });
-    this.signInButton = h("button", { cls: "btn primary sc-signin", text: "Sign In…", attrs: { type: "button" }, hidden: true });
+    this.areaText = h("p", { cls: "sctx-area" });
+    this.warning = h("p", { cls: "sctx-warning", attrs: { role: "status" }, hidden: true });
+    this.signInButton = h("button", { cls: "btn primary sctx-signin", text: "Sign In…", attrs: { type: "button" }, hidden: true });
     this.signInButton.addEventListener(
       "click",
       () => void requireSignIn(`Sign in to import areas up to ${MAX_SIGNED_IN_M / 1000} km × ${MAX_SIGNED_IN_M / 1000} km.`, "site"),
@@ -212,7 +212,7 @@ class SiteContextDialog {
 
     const kindRows = KINDS.map(({ cat, label }) => this.kindRow(cat, label));
     const placeRadio = (value: "origin" | "view", label: string): HTMLElement => {
-      const box = h("input", { attrs: { type: "radio", name: "sc-place", value } });
+      const box = h("input", { attrs: { type: "radio", name: "sctx-place", value } });
       box.checked = this.settings.placement === value;
       box.addEventListener("change", () => {
         if (box.checked) this.settings.placement = value;
@@ -220,7 +220,7 @@ class SiteContextDialog {
       return h("label", { cls: "menu-dialog-check" }, box, label);
     };
     const layerRadio = (perKind: boolean, label: string): HTMLElement => {
-      const box = h("input", { attrs: { type: "radio", name: "sc-layers", value: perKind ? "kind" : "one" } });
+      const box = h("input", { attrs: { type: "radio", name: "sctx-layers", value: perKind ? "kind" : "one" } });
       box.checked = this.settings.layerPerKind === perKind;
       box.addEventListener("change", () => {
         if (box.checked) this.settings.layerPerKind = perKind;
@@ -228,35 +228,35 @@ class SiteContextDialog {
       return h("label", { cls: "menu-dialog-check" }, box, label);
     };
     const placing = this.known
-      ? [h("p", { cls: "sc-hint muted", text: "Placed by the drawing's georeferencing, so it lines up with what is already there." })]
+      ? [h("p", { cls: "sctx-hint muted", text: "Placed by the drawing's georeferencing, so it lines up with what is already there." })]
       : [
           placeRadio("origin", "Drawing origin (0, 0)"),
           placeRadio("view", "Current view centre"),
-          h("p", { cls: "sc-hint muted", text: "This sets the drawing's georeferencing, so later imports line up with this one." }),
+          h("p", { cls: "sctx-hint muted", text: "This sets the drawing's georeferencing, so later imports line up with this one." }),
         ];
 
     return h(
       "aside",
-      { cls: "sc-side" },
-      h("h3", { cls: "sc-heading", text: "Find a place" }),
+      { cls: "sctx-side" },
+      h("h3", { cls: "sctx-heading", text: "Find a place" }),
       this.searchInput,
       this.resultList,
       this.searchStatus,
-      h("h3", { cls: "sc-heading", text: "Area" }),
+      h("h3", { cls: "sctx-heading", text: "Area" }),
       this.drawButton,
       this.areaText,
       this.warning,
       this.signInButton,
-      h("h3", { cls: "sc-heading", text: "Include" }),
+      h("h3", { cls: "sctx-heading", text: "Include" }),
       ...kindRows,
-      h("h3", { cls: "sc-heading", text: "Layers" }),
+      h("h3", { cls: "sctx-heading", text: "Layers" }),
       layerRadio(false, "One layer, a class for each kind"),
       layerRadio(true, "A layer for each kind"),
-      h("h3", { cls: "sc-heading", text: "Place the area's centre" }),
+      h("h3", { cls: "sctx-heading", text: "Place the area's centre" }),
       ...placing,
       h(
         "p",
-        { cls: "sc-credit muted" },
+        { cls: "sctx-credit muted" },
         "Data: © OpenStreetMap contributors (ODbL) through Overpass, and AWS terrain tiles. Heights are in metres, drawn at true scale.",
       ),
     );
@@ -274,7 +274,7 @@ class SiteContextDialog {
     if (cat === "terrain") {
       const select = h(
         "select",
-        { cls: "menu-dialog-input menu-dialog-select sc-option", attrs: { "aria-label": "Contour interval" } },
+        { cls: "menu-dialog-input menu-dialog-select sctx-option", attrs: { "aria-label": "Contour interval" } },
         ...CONTOUR_INTERVALS.map((m) => h("option", { value: String(m), text: `${m} m` })),
       );
       select.value = String(this.settings.contourInterval);
@@ -282,7 +282,7 @@ class SiteContextDialog {
         this.settings.contourInterval = Number(select.value);
       });
       this.intervalSelect = select;
-      extra.push(h("span", { cls: "sc-sub muted", text: "contours every" }), select);
+      extra.push(h("span", { cls: "sctx-sub muted", text: "contours every" }), select);
     }
     if (cat === "buildings") {
       this.labelBox = h("input", { attrs: { type: "checkbox" } });
@@ -290,7 +290,7 @@ class SiteContextDialog {
       this.labelBox.addEventListener("change", () => {
         this.settings.labelHeights = this.labelBox?.checked ?? false;
       });
-      extra.push(h("label", { cls: "menu-dialog-check sc-sub" }, this.labelBox, "Label heights"));
+      extra.push(h("label", { cls: "menu-dialog-check sctx-sub" }, this.labelBox, "Label heights"));
     }
     if (cat === "roads") {
       this.centreBox = h("input", { attrs: { type: "checkbox" } });
@@ -298,24 +298,24 @@ class SiteContextDialog {
       this.centreBox.addEventListener("change", () => {
         this.settings.centreLines = this.centreBox?.checked ?? false;
       });
-      extra.push(h("label", { cls: "menu-dialog-check sc-sub" }, this.centreBox, "Centre lines"));
+      extra.push(h("label", { cls: "menu-dialog-check sctx-sub" }, this.centreBox, "Centre lines"));
     }
     return h(
       "div",
-      { cls: "sc-kind" },
+      { cls: "sctx-kind" },
       h("label", { cls: "menu-dialog-check" }, box, label),
-      extra.length > 0 ? h("div", { cls: "sc-kind-options" }, ...extra) : null,
+      extra.length > 0 ? h("div", { cls: "sctx-kind-options" }, ...extra) : null,
     );
   }
 
   private mapPane(): HTMLElement {
-    const el = h("div", { cls: "sc-map", attrs: { "aria-label": "Map" } });
+    const el = h("div", { cls: "sctx-map", attrs: { "aria-label": "Map" } });
     this.mapEl = el;
     return el;
   }
 
   private footer(): HTMLElement {
-    this.steps = h("ol", { cls: "sc-steps", hidden: true });
+    this.steps = h("ol", { cls: "sctx-steps", hidden: true });
     this.error = h("p", { cls: "menu-dialog-error", attrs: { role: "alert" }, hidden: true });
     this.cancelButton = h("button", { cls: "btn", text: "Cancel", attrs: { type: "button" } });
     this.cancelButton.addEventListener("click", () => {
@@ -326,7 +326,7 @@ class SiteContextDialog {
     this.importButton.addEventListener("click", () => void this.importNow());
     return h(
       "div",
-      { cls: "sc-foot" },
+      { cls: "sctx-foot" },
       this.steps,
       this.error,
       h("div", { cls: "menu-dialog-actions" }, this.cancelButton, this.importButton),
@@ -422,7 +422,7 @@ class SiteContextDialog {
     this.drawing = on;
     this.drawButton?.setAttribute("aria-pressed", String(on));
     if (this.drawButton) this.drawButton.textContent = on ? "Drag on the map…" : this.settings.area ? "Redraw Area" : "Draw Area";
-    this.mapEl?.classList.toggle("sc-drawing", on);
+    this.mapEl?.classList.toggle("sctx-drawing", on);
     if (this.map) {
       if (on) {
         this.map.dragging.disable();
@@ -513,7 +513,7 @@ class SiteContextDialog {
     if (!this.resultList || !this.searchStatus) return;
     this.resultList.replaceChildren(
       ...places.map((p) => {
-        const item = h("button", { cls: "sc-result", text: p.name, attrs: { type: "button", role: "option" } });
+        const item = h("button", { cls: "sctx-result", text: p.name, attrs: { type: "button", role: "option" } });
         item.addEventListener("click", () => this.goTo(p));
         return h("li", {}, item);
       }),
@@ -785,7 +785,7 @@ class SiteContextDialog {
     this.steps.replaceChildren(
       ...this.stepLabels.map((label, i) => {
         const current = running && i === this.stepLabels.length - 1 && label !== "Cancelled";
-        return h("li", { cls: current ? "sc-step current" : "sc-step done", text: label });
+        return h("li", { cls: current ? "sctx-step current" : "sctx-step done", text: label });
       }),
     );
   }

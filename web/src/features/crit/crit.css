@@ -583,3 +583,7 @@
   width: 14px;
   height: 14px;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .crit-filter .seg-btn { height: var(--ctl-h-sm); font-size: var(--fs-xs); }

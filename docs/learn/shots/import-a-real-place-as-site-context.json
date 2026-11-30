@@ -23,7 +23,7 @@
   },
   {
    "do": "click",
-   "sel": ".sc-result"
+   "sel": ".sctx-result"
   },
   {
    "do": "wait",
@@ -32,7 +32,7 @@
   {
    "do": "click",
    "text": "Draw Area",
-   "in": ".sc-dialog"
+   "in": ".sctx-dialog"
   },
   {
    "do": "wait",
@@ -70,24 +70,24 @@
   {
    "do": "click",
    "text": "A layer for each kind",
-   "in": ".sc-dialog"
+   "in": ".sctx-dialog"
   },
   {
    "do": "shot",
    "name": "1",
    "clip": {
-    "sel": ".sc-dialog",
+    "sel": ".sctx-dialog",
     "pad": 0
    }
   },
   {
    "do": "click",
    "text": "Import",
-   "in": ".sc-dialog"
+   "in": ".sctx-dialog"
   },
   {
    "do": "eval",
-   "code": "for (let i = 0; i < 200; i++) { if (!document.querySelector('.sc-dialog')) return 'closed after ' + i + ' s'; await new Promise((r) => setTimeout(r, 1000)); } return 'still open';"
+   "code": "for (let i = 0; i < 200; i++) { if (!document.querySelector('.sctx-dialog')) return 'closed after ' + i + ' s'; await new Promise((r) => setTimeout(r, 1000)); } return 'still open';"
   },
   {
    "do": "wait",

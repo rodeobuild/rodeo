@@ -60,7 +60,7 @@ function write(kind: "print" | "warn" | "error" | "system" | "result", text: str
   if (!output) return;
   const row = h("div", { cls: `pi-repl-line pi-${kind === "print" ? "log" : kind}` });
   if (line !== null) {
-    const go = h("button", { cls: "pi-line-no", text: `Line ${line}`, attrs: { type: "button", title: "Go to the line" } });
+    const go = h("button", { cls: "py-line-no", text: `Line ${line}`, attrs: { type: "button", title: "Go to the line" } });
     go.addEventListener("click", () => goToLine(line));
     row.append(go);
   }

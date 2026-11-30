@@ -155,7 +155,7 @@ export async function batchRenameDialog(): Promise<void> {
   const numberFields = [field("Start at", start), field("Step", step), field("Separator", separator)];
 
   const table = h("div", { cls: "org-table br-table", attrs: { role: "table" } });
-  const note = h("p", { cls: "muted br-note" });
+  const note = h("p", { cls: "muted brn-note" });
 
   const rules = (): RenameRules => ({
     find: find.value,
@@ -296,7 +296,7 @@ export async function batchRenameDialog(): Promise<void> {
         field("Prefix", prefix),
         field("Suffix", suffix),
         field("Case", caseTo),
-        h("label", { cls: "br-field br-check" }, matchCase, h("span", { text: "Match case" })),
+        h("label", { cls: "br-field brn-check" }, matchCase, h("span", { text: "Match case" })),
         field("Number", number),
         ...numberFields,
       ),

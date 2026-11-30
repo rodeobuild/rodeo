@@ -268,3 +268,8 @@
     grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .ws-picker:focus { border-color: var(--accent); }
+html:root[data-look] .ws-entry:focus { border-color: var(--accent); }

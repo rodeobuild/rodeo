@@ -262,3 +262,7 @@ body.embed .canvas-wrap { inset: 0 !important; border-radius: 0 !important; box-
   text-decoration: none;
   cursor: default;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .embed-error-card .btn { height: 32px; padding: 0 14px; font-size: var(--fs-sm); font-weight: var(--fw-semi); display: inline-flex; align-items: center; }

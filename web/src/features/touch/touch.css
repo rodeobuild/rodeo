@@ -287,3 +287,18 @@ html .touch-palettes {
     height: 40px;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it).
+   A look that sizes its own menus or tools (its file in app/looks) keeps them, as before. */
+@media (pointer: coarse) { html:root[data-look] .tb-icon { min-width: 40px; height: 40px; } }
+@media (pointer: coarse) { html:root[data-look] .bar-btn { min-width: 40px; height: 40px; } }
+@media (pointer: coarse) { html:root[data-look] .tb-btn { height: 40px; padding: 0 14px; } }
+@media (pointer: coarse) { html:root[data-look] .tb-tool .tool { width: 40px; } }
+@media (pointer: coarse) { html:root[data-look]:not([data-look="vectorworks"]) .tb-tool .tool { height: 40px; } }
+@media (pointer: coarse) { html:root[data-look] .tb-tool { height: 40px; } }
+@media (pointer: coarse) { html:root[data-look] .tb-tool.has-more .tool { width: 32px; } }
+@media (pointer: coarse) { html:root[data-look] .tb-tool-more { width: 22px; } }
+@media (pointer: coarse) { html:root[data-look] .seg-btn { height: 40px; } }
+@media (pointer: coarse) { html:root[data-look]:not([data-look="archicad"], [data-look="illustrator"], [data-look="rhino"], [data-look="sketchup"], [data-look="vectorworks"]) .menu-panel { font-size: var(--fs-lg); } }
+@media (pointer: coarse) { html:root[data-look]:not([data-look="rhino"], [data-look="sketchup"], [data-look="vectorworks"]) .menu-item { height: 40px; } }

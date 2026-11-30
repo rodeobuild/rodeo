@@ -271,3 +271,14 @@
 .ovc-compass-letter.north {
   fill: #e5484d;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it).
+   The menu button keeps the old quick fade, after the same wait: hidden, it takes no click, so it
+   has to stay long enough to be reached. */
+html:root[data-look] .ovc-menu { transition: opacity 0.12s ease 0.5s, visibility 0s linear 0.7s; }
+html:root[data-look] .ovc:hover .ovc-menu,
+html:root[data-look] .ovc.off .ovc-menu:hover,
+html:root[data-look] .ovc-menu:hover,
+html:root[data-look] .ovc-menu:focus-visible,
+html:root[data-look] .ovc-menu[aria-expanded="true"] { transition-delay: 0s; }

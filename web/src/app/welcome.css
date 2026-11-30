@@ -594,3 +594,9 @@ body:has(.drop-overlay.on) .hub-drop {
     height: 40px;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .hub-drop:hover { border-color: var(--accent); }
+html:root[data-look] .hub-drop:focus-visible { border-color: var(--accent); }
+html:root[data-look] .hub-actions .btn { height: 32px; padding: 0 14px; }

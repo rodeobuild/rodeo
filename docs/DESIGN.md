@@ -99,3 +99,12 @@ names above.
 - `@media print` rules.
 - Layout numbers other code depends on: `--dock-left`, `--dock-right`, `--dock-top`,
   `--dock-bottom`, `--topbar-h`, `--rail-w`, and any width or height a script reads or sets.
+
+## New dialogs and panels in the Work Like layouts
+
+- **A class of its own.** Give a dialog a prefix no other file uses: two stylesheets that style the
+  same `.menu-dialog.x-dialog` both stay loaded, and whichever loaded last sizes the other.
+- **Changing the shared shell.** `looks.css` states the old shared rules again under
+  `:root[data-look]`, which outweighs a rule like `.menu-dialog.x-dialog { padding: 0 }` in every
+  Work Like layout. State such a change again at the end of its file under `html:root[data-look]`.
+- Run `npx tsx src/app/looks/restate.check.ts` from `web/`: it finds both and prints the line to add.

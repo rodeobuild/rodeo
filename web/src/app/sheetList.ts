@@ -159,7 +159,7 @@ async function sheetListDialog(doc: VwxDocument): Promise<SheetEntry[] | null> {
   const available = titleBlockEntries(doc);
   const proposed: SheetEntry[] = [];
   const label = (e: SheetEntry): string => [e.no, e.title].filter(Boolean).join("  ") || "(blank)";
-  const list = (name: string): HTMLSelectElement => h("select", { cls: "sl-list", attrs: { size: "10", "aria-label": name } });
+  const list = (name: string): HTMLSelectElement => h("select", { cls: "shl-list", attrs: { size: "10", "aria-label": name } });
   const left = list("Title Block Entries");
   const right = list("Proposed Sheet List");
   // the whole of the title block entry picked, which the list may cut off

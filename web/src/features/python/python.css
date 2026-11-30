@@ -35,7 +35,7 @@
   flex: 2 1 0;
 }
 
-.py-output .pi-line-no {
+.py-output .py-line-no {
   border: 0;
   background: none;
   color: var(--accent);

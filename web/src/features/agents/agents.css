@@ -1142,3 +1142,9 @@
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .ag-setup .acct-buttons .btn { height: 28px; }
+html:root[data-look] .ag-error .acct-buttons .btn { height: 28px; }
+html:root[data-look] .ag .btn.ag-sugg { height: auto; padding: 8px 12px; }

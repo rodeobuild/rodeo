@@ -367,3 +367,7 @@
     margin-left: auto;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .menu-dialog.vg-dialog { padding: 14px 16px 12px; }

@@ -179,3 +179,8 @@
     display: none;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .fh-bubble.fail { border-color: var(--danger); }
+html:root[data-look] .fh-bubble.partly { border-color: var(--danger); }

@@ -518,3 +518,8 @@ button.pi-line-no {
     height: 36px;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .btn.pi-small { height: var(--ctl-h-sm); font-size: var(--fs-xs); padding: 0 10px; }
+@media (pointer: coarse) { html:root[data-look] .menu-dialog .btn.pi-small { height: 36px; } }

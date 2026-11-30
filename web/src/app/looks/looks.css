@@ -604,10 +604,10 @@
 :root[data-look] .br-scope { gap: 6px 14px; }   /* app/batchRename.css */
 :root[data-look] .br-rules { gap: 6px 14px; }   /* app/batchRename.css */
 :root[data-look] .br-label { font-size: 12px; }   /* app/batchRename.css */
-:root[data-look] .br-check { font-size: 12px; }   /* app/batchRename.css */
+:root[data-look] .brn-check { font-size: 12px; }   /* app/batchRename.css */
 :root[data-look] .br-table .org-row { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr); }   /* app/batchRename.css */
 :root[data-look] .br-table.ri-table .org-row { grid-template-columns: 22px minmax(0, 1.3fr) 88px minmax(0, 1fr); }   /* app/batchRename.css */
-:root[data-look] .menu-dialog .muted.br-note { font-size: 11px; }   /* app/batchRename.css */
+:root[data-look] .menu-dialog .muted.brn-note { font-size: 11px; }   /* app/batchRename.css */
 :root[data-look] .beam-preview { margin: 2px 0 8px; }   /* app/calculators.css */
 :root[data-look] .conduit-buttons { gap: 6px; margin: 2px 0 8px; }   /* app/calculators.css */
 :root[data-look] .mapping-table { padding: revert; border: revert; border-radius: revert; background: revert; }   /* app/classLayerMapping.css */
@@ -802,7 +802,7 @@
 @media (max-width: 520px) { :root[data-look] .rf-row { grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 22px 22px 22px; } }   /* app/recordFormatEditor.css */
 :root[data-look] .re-bar { margin: 2px 0 10px; border-radius: var(--radius); }   /* app/resourceEditor.css */
 :root[data-look] .grad-row { gap: 6px; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr) minmax(0, 1fr) 22px; }   /* app/resourceEditor.css */
-:root[data-look] .lt-row { gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px; }   /* app/resourceEditor.css */
+:root[data-look] .lte-row { gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 22px; }   /* app/resourceEditor.css */
 :root[data-look] .re-head { font-size: 11px; }   /* app/resourceEditor.css */
 :root[data-look] .re-input { height: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: var(--fill); color: var(--text); font: inherit; }   /* app/resourceEditor.css */
 :root[data-look] .re-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--surface-active); }   /* app/resourceEditor.css */

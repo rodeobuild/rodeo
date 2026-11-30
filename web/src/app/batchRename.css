@@ -44,7 +44,7 @@
   text-align: right;
 }
 
-.br-check {
+.brn-check {
   font-size: var(--fs-sm);
 }
 
@@ -75,12 +75,12 @@
   color: var(--danger);
 }
 
-.menu-dialog .muted.br-note {
+.menu-dialog .muted.brn-note {
   max-width: none;
   font-size: var(--fs-xs);
 }
 
-.br-note.br-bad {
+.brn-note.br-bad {
   color: var(--danger);
 }
 

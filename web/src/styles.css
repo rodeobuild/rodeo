@@ -2540,3 +2540,10 @@ code {
 :root[data-density="compact"] .vl-search {
   height: 22px;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .toast.error { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+html:root[data-look] .tb-btn.tb-split-caret { padding: 0; }
+html:root[data-look] #viewbar.vb-compact .bar-btn { padding: 0 2px; }
+html:root[data-look] .btn.small { padding: 0 8px; }

@@ -317,7 +317,7 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
   });
   const field = (label: string, input: HTMLElement): HTMLElement => h("label", { cls: "br-field" }, h("span", { cls: "br-label", text: label }), input);
   const table = h("div", { cls: "org-table br-table ri-table", attrs: { role: "table" } });
-  const note = h("p", { cls: "muted br-note" });
+  const note = h("p", { cls: "muted brn-note" });
 
   /** the listed rows, each with what its import would do */
   function plan(): { it: Item; ticked: boolean; out: Outcome }[] {

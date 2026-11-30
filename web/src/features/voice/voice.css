@@ -575,3 +575,9 @@
     animation: none;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .voice-bubble .btn { height: var(--ctl-h); }
+html:root[data-look] .tb-icon.voice-mic[data-state="listening"]:hover { background: var(--accent); color: var(--accent-text); }
+html:root[data-look] .voice-set-device .menu-dialog-check { margin: 0 0 8px; }

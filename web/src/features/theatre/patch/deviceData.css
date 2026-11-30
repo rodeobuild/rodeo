@@ -61,3 +61,7 @@
 .ldd-link .menu-dialog-input {
   width: 100%;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .ldd-fields .menu-dialog-check { margin: 4px 0; }

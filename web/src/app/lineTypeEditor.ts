@@ -124,7 +124,7 @@ async function openEditor(index: number | null, name: string, start: readonly nu
   const render = (): void => {
     bad.clear();
     list.replaceChildren(
-      h("div", { cls: "re-head lt-row" }, h("span", { text: `Dash (${unit})` }), h("span", { text: `Gap (${unit})` }), h("span")),
+      h("div", { cls: "re-head lte-row" }, h("span", { text: `Dash (${unit})` }), h("span", { text: `Gap (${unit})` }), h("span")),
       ...Array.from({ length: dashes.length / 2 }, (_, p) => {
         const field = (i: number, label: string): HTMLInputElement => {
           const shown = String(Math.round((dashes[i] / perUnit) * 10000) / 10000);
@@ -155,7 +155,7 @@ async function openEditor(index: number | null, name: string, start: readonly nu
           render();
           redraw();
         });
-        return h("div", { cls: "lt-row" }, field(2 * p, "Dash"), field(2 * p + 1, "Gap"), remove);
+        return h("div", { cls: "lte-row" }, field(2 * p, "Dash"), field(2 * p + 1, "Gap"), remove);
       }),
     );
     add.disabled = dashes.length / 2 >= MAX_PAIRS;

@@ -868,3 +868,9 @@
 .menu-dialog-backdrop ~ .cp-pop {
   z-index: 45;
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .prefs-pane > .menu-dialog-check:first-child { margin-top: 0; }
+html:root[data-look] .org-input:disabled { color: var(--text-2); }
+html:root[data-look] .org-input:focus { border-color: var(--border); }

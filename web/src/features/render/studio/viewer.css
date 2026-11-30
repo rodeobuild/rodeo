@@ -457,3 +457,8 @@
     box-shadow: var(--shadow-2);
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .render-viewer-actions .btn { height: 30px; }
+@media (max-width: 899px) { html:root[data-look] .render-viewer-actions .btn:not(.render-viewer-keep) { padding: 0; } }

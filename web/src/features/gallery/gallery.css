@@ -284,3 +284,8 @@
     display: none;
   }
 }
+
+/* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
+   file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it) */
+html:root[data-look] .gallery-dialog .menu-dialog-heading { margin: 0; }
+html:root[data-look] .gallery-dialog .menu-dialog-check { margin: 0; }
