@@ -54,6 +54,8 @@ assert.equal(sectionMembers(none, 1000, 500, (s, y, z) => [s, y, z], 1).length, 
 
 // a straight truss 6 m long at a 3 m interval: two sections of 30 members each
 assert.equal(straightTrussMembers(straight, 6000, 6000).length, 60);
+// a drag a hair short of 6 m is still two equal sections, not a short last one
+assert.equal(straightTrussMembers(straight, 5999.8, 6000).length, 60);
 // its last short section drawn only past a chord's width
 assert.equal(straightTrussMembers(straight, 3000 + 40, 6000).length, 30);
 

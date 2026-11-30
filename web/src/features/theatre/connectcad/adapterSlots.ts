@@ -20,6 +20,8 @@ import { adapterSlotEditor, setAdapterSlots, slotFace, slotShown } from "./equip
 import { MOUNTINGS, type Mounting } from "./rackShapes.ts";
 
 /** what the tool places slots with: its mode, side and size, and the name the next slot takes when the item has no device */
+/** What the Socket field is, said on hover: it names the slot to be placed next, so it moves on after each one. */
+const NEXT_SOCKET = "The socket the next slot takes. It moves on to the following one after each slot you place.";
 export const adapterSlotSettings = { mode: "single" as SlotMode, side: "Front" as Mounting, width: 80, height: 30, socket: "SLOT1" };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -69,8 +71,9 @@ export async function editAdapterSlots(id: string): Promise<void> {
   const width = text("Width", "", true);
   const height = text("Height", "", true);
   // a socket of the item's device to pick, or a name to type when it has none
-  const socketPick = h("select", { cls: "menu-dialog-input ccad-slot-socket", attrs: { "aria-label": "Socket" } });
+  const socketPick = h("select", { cls: "menu-dialog-input ccad-slot-socket", attrs: { "aria-label": "Socket", title: NEXT_SOCKET } });
   const socketText = text("Socket", k.socket);
+  socketText.title = NEXT_SOCKET;
   const socketField = field("Socket", socketPick);
   const socketTextField = field("Socket", socketText);
   const note = h("p", { cls: "muted ccad-slot-note" });

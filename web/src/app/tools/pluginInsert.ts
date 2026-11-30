@@ -96,7 +96,7 @@ export class PluginInsertTool extends BaseTool {
 
   hint(): string {
     const c = this.current();
-    if (!c) return "This drawing has no plug-in object to copy";
+    if (!c) return "Nothing to place yet: the drawing has no plug-in object to copy and no installed plug-in to draw. Place one with its own tool or install a plug-in first";
     const d = c.driver;
     if (d?.shape === "path") {
       if (this.path) return `Click the next corner of a ${d.name} · Double-click or Enter ends it · Esc cancels`;

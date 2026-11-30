@@ -5,13 +5,13 @@ kind: how-to
 area: import-export
 level: intermediate
 time: 3 min
-menu: File › Export › Export FBX
+menu: File › Export › Export FBX…
 tool: Extruded Rectangle (3D Modeling)
 keywords: fbx, export fbx, fbx 7.4, 3d model export, game model, fbx file
 related: export-gltf-for-web, export-obj-model, import-fbx-model
 ---
 
-Use this when a model is going into a program that reads FBX. **File › Export › Export FBX** writes the 3D model of the design layers the 3D view shows, as a binary FBX 7.4 file in centimetres with y up.
+Use this when a model is going into a program that reads FBX. **File › Export › Export FBX…** writes the 3D model of the design layers the 3D view shows, as a binary FBX 7.4 file in centimetres with y up.
 
 ## Steps
 
@@ -20,7 +20,7 @@ Use this when a model is going into a program that reads FBX. **File › Export 
 2. Choose **View › 3D View** to see the model. Its three boxes are the model the file will hold.
 
    ![The three boxes in the 3D view](img/export-fbx-for-game-engines-1.webp)
-3. Choose **File › Export › Export FBX**. There is no window to fill in: the export starts at once, and the browser saves a file named after the drawing with the extension `.fbx`.
+3. Choose **File › Export › Export FBX…**. A small window asks which **Version** to write, and keeps your last choice: click **OK** to accept the one shown, and the browser saves a file named after the drawing with the extension `.fbx`.
 
    ![The Export submenu with Export FBX picked out](img/export-fbx-for-game-engines-2.webp)
 

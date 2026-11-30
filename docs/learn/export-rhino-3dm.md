@@ -5,13 +5,13 @@ kind: how-to
 area: import-export
 level: intermediate
 time: 3 min
-menu: File › Export › Export Rhino 3DM
+menu: File › Export › Export Rhino 3DM…
 tool: Extruded Rectangle (3D Modeling)
 keywords: rhino, 3dm, export rhino, rhino file, rhino 3dm, rhino solid
 related: export-sketchup-skp, export-step-for-cad, export-fbx-for-game-engines
 ---
 
-Use this when you want to keep working on a model in Rhino. **File › Export › Export Rhino 3DM** writes a Rhino file of the design layers the 3D view shows, in millimetres.
+Use this when you want to keep working on a model in Rhino. **File › Export › Export Rhino 3DM…** writes a Rhino file of the design layers the 3D view shows, in millimetres.
 
 ## Steps
 
@@ -20,7 +20,7 @@ Use this when you want to keep working on a model in Rhino. **File › Export �
 2. Choose **View › 3D View** to see the model. Its three boxes are the model the file will hold.
 
    ![The three boxes in the 3D view](img/export-rhino-3dm-1.webp)
-3. Choose **File › Export › Export Rhino 3DM**. There is no window to fill in: the export starts at once, and the browser saves a file named after the drawing with the extension `.3dm`.
+3. Choose **File › Export › Export Rhino 3DM…**. A small window asks which **Version** to write, and keeps your last choice: click **OK** to accept the one shown, and the browser saves a file named after the drawing with the extension `.3dm`.
 
    ![The Export submenu with Export Rhino 3DM picked out](img/export-rhino-3dm-2.webp)
 

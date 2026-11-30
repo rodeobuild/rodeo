@@ -111,8 +111,8 @@ function coilCentre(c: Coils, from = 0): Point3[] {
 
 const roundSection = (wire: number): Pt[] => circleOutline({ x: 0, y: 0 }, wire / 2, WIRE_SIDES);
 
-/** A compression spring lying along x; a ground end is cut flat at 0 or the working length. */
-export function coilSolid(c: Coils): Solid {
+/** A compression spring lying along x, or with `upright` standing on the layer with its axis up like a shaft's; a ground end is cut flat at 0 or the working length. */
+export function coilSolid(c: Coils, upright = false): Solid {
   const path = coilCentre(c);
   let faces: Solid;
   if (c.wire.kind === "round") faces = sweep(path, roundSection(c.wire.width));
@@ -127,6 +127,7 @@ export function coilSolid(c: Coils): Solid {
     faces = sweep(path, section, false, [1, 0, 0]);
   }
   if (c.ground) faces = mapSolid(faces, ([x, y, z]) => [Math.min(Math.max(x, 0), c.length), y, z]);
+  if (upright) faces = mapSolid(faces, ([x, y, z]) => [y, z, x]);
   return onLayer(faces);
 }
 

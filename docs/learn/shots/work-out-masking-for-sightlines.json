@@ -18,7 +18,7 @@
    "path": [
     "Stage",
     "Sightlines",
-    "Masking Solver…"
+    "Masking Solver\u2026"
    ]
   },
   {
@@ -74,10 +74,6 @@
   {
    "do": "wait",
    "ms": 800
-  },
-  {
-   "do": "click",
-   "sel": ".th-close"
   },
   {
    "do": "wait",

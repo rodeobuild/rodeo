@@ -40,5 +40,5 @@ If you have drawn the outline of a building in plain lines, you can turn it into
 
 ## Limits
 
-- A slab is the other choice in **Object type**, but it copies a rectangular slab the drawing already has. In a new drawing the list reads **None in this drawing** and the dialog says there is no slab to copy, so this tutorial makes walls only.
+- A slab is the other choice in **Object type**, but it copies a rectangular slab the drawing already has. In a new drawing there is none, so **Slab** is not offered and this tutorial makes walls only.
 - For drawing walls one run at a time, use [Draw connected walls round a room](draw-connected-walls-round-a-room.md).

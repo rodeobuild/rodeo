@@ -18,9 +18,9 @@ A colour palette is a set of colours you use again and again, such as the colour
 
    ![The Tools › Utilities menu with Color Palette Manager picked out](img/set-up-colour-palette-for-drawing-1.webp)
 
-2. In the **Color Palette Manager**, click **New…**. In the **New Palette** dialog, type a name in **Name**, such as **Site colours**.
+2. In the **Color Palette Manager**, click **New Palette…**. In the **New Palette** dialog, type a name in **Name**, such as **Site colours**.
 
-3. Click **New…** to add a colour. In **New Color**, click the **Color** swatch and choose a colour, type its **Name**, and click **OK**. Repeat for each colour.
+3. Click **New Color…** to add a colour. In **New Color**, click the **Color** swatch and choose a colour, type its **Name**, and click **OK**. Repeat for each colour.
 
 4. When the palette has its colours, click **OK**. The palette is listed in the manager with its box ticked, so it shows in the colour pickers.
 

@@ -1,4 +1,4 @@
 UID	Instrument Type	Position	Unit Number	Channel	Universe/Address	Universe	Address	DMX Footprint	Dimmer	Circuit	Color	Gobo	Purpose	Accessory	Notes	Wattage	Weight (kg)	Beam Angle	Field Angle	Lumens	Z Height	Aim	X Location	Y Location	Layer	Class
-f0c7f42e-3f62-4308-8239-de423ff869ee	Profile 26°		1	1				1								750	7.7	18	26	10500	6000	90	1000	0	Design Layer-1	None
-939a199e-81a2-42fb-a2cd-aa9a86d47d79	Profile 26°		2	2				1								750	7.7	18	26	10500	6000	90	3000	0	Design Layer-1	None
-b1132479-04e7-4139-9f7b-4a60b85ae663	Profile 26°		3	3				1								750	7.7	18	26	10500	6000	90	5000	0	Design Layer-1	None
+919dc570-6a2a-494d-9b9b-b0cf8ab02b35	Profile 26°		1	1				1								750	7.7	18	26	10500	6000	90	1000	0	Design Layer-1	None
+9d5566d9-c6c2-42fc-93a2-d2799029ba15	Profile 26°		2	2				1								750	7.7	18	26	10500	6000	90	3000	0	Design Layer-1	None
+45aec6ad-7923-4e58-9d5d-fed22400f532	Profile 26°		3	3				1								750	7.7	18	26	10500	6000	90	5000	0	Design Layer-1	None

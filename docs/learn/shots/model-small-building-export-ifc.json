@@ -1,253 +1,257 @@
 {
-  "steps": [
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1500,
+    9500,
+    6500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    8000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    8000,
+    5000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    5000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "tool",
+   "id": "door"
+  },
+  {
+   "do": "click",
+   "world": [
+    2000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "tool",
+   "id": "window"
+  },
+  {
+   "do": "click",
+   "world": [
+    8000,
+    2500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "hover",
+   "world": [
+    -1200,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "text": "Object Info",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   }
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "world": [
+    -1200,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "3D View"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 2000
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "Standard Views",
+    "Top/Plan"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Export",
+    "Export IFC…"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "menus",
+   "marks": [
     {
-      "do": "zoom",
-      "box": [
-        -1500,
-        -1500,
-        9500,
-        6500
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "click",
-      "button": "Tool sets"
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "click",
-      "text": "Building Shell",
-      "in": ".menu-panel"
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "click",
-      "text": "Wall",
-      "in": ".menu-panel"
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "click",
-      "world": [
-        0,
-        0
-      ]
-    },
-    {
-      "do": "click",
-      "world": [
-        8000,
-        0
-      ]
-    },
-    {
-      "do": "click",
-      "world": [
-        8000,
-        5000
-      ]
-    },
-    {
-      "do": "click",
-      "world": [
-        0,
-        5000
-      ]
-    },
-    {
-      "do": "click",
-      "world": [
-        0,
-        0
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "key",
-      "keys": "Escape"
-    },
-    {
-      "do": "tool",
-      "id": "door"
-    },
-    {
-      "do": "click",
-      "world": [
-        2000,
-        0
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 500
-    },
-    {
-      "do": "tool",
-      "id": "window"
-    },
-    {
-      "do": "click",
-      "world": [
-        8000,
-        2500
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 500
-    },
-    {
-      "do": "key",
-      "keys": "Escape"
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "wait",
-      "ms": 500
-    },
-    {
-      "do": "click",
-      "button": "Select"
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "hover",
-      "world": [
-        -1200,
-        2000
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "shot",
-      "name": "1",
-      "clip": "canvas"
-    },
-    {
-      "do": "click",
-      "world": [
-        4000,
-        0
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 500
-    },
-    {
-      "do": "click",
-      "text": "Object Info",
-      "in": ".dock-right"
-    },
-    {
-      "do": "wait",
-      "ms": 500
-    },
-    {
-      "do": "shot",
-      "name": "2",
-      "clip": {
-        "sel": ".dock-right",
-        "pad": 0
-      }
-    },
-    {
-      "do": "key",
-      "keys": "Escape"
-    },
-    {
-      "do": "click",
-      "world": [
-        -1200,
-        2000
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 300
-    },
-    {
-      "do": "menu",
-      "path": [
-        "View",
-        "3D View"
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 2000
-    },
-    {
-      "do": "shot",
-      "name": "3",
-      "clip": "canvas"
-    },
-    {
-      "do": "menu",
-      "path": [
-        "View",
-        "Standard Views",
-        "Top/Plan"
-      ]
-    },
-    {
-      "do": "wait",
-      "ms": 800
-    },
-    {
-      "do": "menu",
-      "path": [
-        "File",
-        "Export",
-        "Export IFC"
-      ],
-      "open": true
-    },
-    {
-      "do": "shot",
-      "name": "4",
-      "clip": "menus",
-      "marks": [
-        {
-          "text": "Export IFC",
-          "in": ".menu-panel"
-        }
-      ]
-    },
-    {
-      "do": "click",
-      "text": "Export IFC",
-      "in": ".menu-panel",
-      "download": "small-building.ifc"
-    },
-    {
-      "do": "wait",
-      "ms": 800
+     "text": "Export IFC…",
+     "in": ".menu-panel"
     }
-  ]
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Export IFC…",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "download": "small-building.ifc"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  }
+ ]
 }

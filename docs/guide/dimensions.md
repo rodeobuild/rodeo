@@ -72,7 +72,7 @@ A chain left with one dimension is that dimension on its own. Each command is on
 
 To use the **Arc Length Dimension** tool (Dims/Notes):
 
-1. Click a circle or arc where the stretch starts.
+1. Click the line of a circle or arc where the stretch starts.
 2. Click where it ends.
 3. Move out (or in) and click to place a dimension arc about the same centre with the stretch's length.
 

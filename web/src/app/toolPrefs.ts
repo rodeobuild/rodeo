@@ -74,7 +74,7 @@ export interface PrefValues {
 type Read = { readonly value: number | boolean | string } | { readonly error: string; readonly focus: HTMLElement };
 
 /** Opens `title`'s preferences with `fields`; resolves to the values entered, or null when cancelled. */
-export async function toolPrefs(title: string, fields: readonly PrefField[], note?: string): Promise<PrefValues | null> {
+export async function toolPrefs(title: string, fields: readonly PrefField[], note?: string | ((v: PrefValues) => string)): Promise<PrefValues | null> {
   const units = store.session?.doc.info.units;
   const rows: HTMLElement[] = [];
   const reads = new Map<string, () => Read>();
@@ -117,10 +117,33 @@ export async function toolPrefs(title: string, fields: readonly PrefField[], not
     rows.push(field(f.label, input, f.kind === "length" ? lengthSuffix(units) : (f.unit ?? "")));
     reads.set(f.key, () => (f.kind === "length" ? (input.value === shown ? { value: f.value } : readLength(f, input, units)) : readNumber(f, input)));
   }
+  const asValues = (values: Map<string, number | boolean | string>): PrefValues => ({
+    num: (key) => Number(values.get(key)),
+    flag: (key) => values.get(key) === true,
+    choice: (key) => String(values.get(key) ?? ""),
+  });
+  const noteEl = note ? h("p", { cls: "muted", text: typeof note === "string" ? note : "" }) : null;
+  if (typeof note === "function" && noteEl) {
+    // a note worked out from the fields follows them as they change
+    const refresh = (): void => {
+      const out = new Map<string, number | boolean | string>();
+      for (const [key, read] of reads) {
+        const r = read();
+        if ("error" in r) return;
+        out.set(key, r.value);
+      }
+      noteEl.textContent = note(asValues(out));
+    };
+    refresh();
+    for (const r of rows) {
+      r.addEventListener("input", refresh);
+      r.addEventListener("change", refresh);
+    }
+  }
   const values = await showDialog<Map<string, number | boolean | string>>({
     title,
     okLabel: "OK",
-    body: [...rows, note ? h("p", { cls: "muted", text: note }) : null].filter((r): r is HTMLElement => r !== null),
+    body: [...rows, noteEl].filter((r): r is HTMLElement => r !== null),
     check: () => {
       const out = new Map<string, number | boolean | string>();
       for (const [key, read] of reads) {
@@ -132,11 +155,7 @@ export async function toolPrefs(title: string, fields: readonly PrefField[], not
     },
   });
   if (!values) return null;
-  return {
-    num: (key) => Number(values.get(key)),
-    flag: (key) => values.get(key) === true,
-    choice: (key) => String(values.get(key) ?? ""),
-  };
+  return asValues(values);
 }
 
 function field(label: string, input: HTMLElement, unit: string): HTMLElement {

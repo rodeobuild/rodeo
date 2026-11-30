@@ -175,7 +175,7 @@ export async function conductorSizingDialog(): Promise<void> {
       // a hair of slack, so an area typed back from a rounded answer still fits its own size
       const listed = WIRE_SIZES.find((w) => w.cmil >= r * (1 - 1e-4));
       rows.push(["Sectional area of the wire", `${numberText(Math.round(r))} cmil`]);
-      if (r < 250000) rows.push(["Approximate AWG", approxAwg(r)]);
+      if (r < 250000) rows.push(["Nearest AWG (rounded, may be too small)", approxAwg(r)]);
       rows.push(["Next size up", listed ? listed.label : "larger than 1000 kcmil"]);
       size.value = listed ? String(listed.cmil) : "other";
     } else if (c === "k") {

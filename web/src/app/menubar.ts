@@ -80,7 +80,7 @@ import {
 import { canJoin, joinSelection } from "./join.ts";
 import { canJoinFillet, joinAndFillet } from "./joinFillet.ts";
 import { canSimplifyMesh, simplifyMeshDialog } from "./simplifyMesh.ts";
-import { canHatch } from "./hatchCommand.ts";
+import { canHatch, hasHatches, hasHatchTarget } from "./hatchCommand.ts";
 import { setSunPosition } from "./sunPosition.ts";
 import { canExportWorksheet, exportWorksheetDialog } from "./worksheetExport.ts";
 import { importWorksheetFile } from "./worksheetImport.ts";
@@ -701,7 +701,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Zoom In", keys: "⌘=", enabled: hasDoc, run: () => zoomBy(view, ZOOM_STEP) },
         { label: "Zoom Out", keys: "⌘-", enabled: hasDoc, run: () => zoomBy(view, 1 / ZOOM_STEP) },
         { label: "Fit to Window", keys: "⌘0", enabled: hasDoc, run: () => actions.fit() },
-        { label: "Fit to Objects", keys: "⌘6", enabled: hasDoc, run: () => actions.fitObjects() },
+        { label: "Fit to Objects", tip: "Fits what is selected, in the plan and in 3D. With nothing selected it fits every visible object. Fit to Window fits the whole drawing.", keys: "⌘6", enabled: hasDoc, run: () => actions.fitObjects() },
         { label: "Fit to Page Area", why: need.sheetActive, enabled: () => canFitToPage(scene), run: () => fitToPage(scene, view) },
         {
           label: "Normal Scale",
@@ -869,7 +869,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Join and Fillet", why: whyIn("Select four lines that make two double lines first"), keys: "⌥⌘J", enabled: canJoinFillet, run: () => void joinAndFillet() },
           ],
         },
-        { label: "Hatch…", why: whyIn("Select one closed shape first"), enabled: canHatch, run: () => actions.hatch() },
+        { label: "Hatch…", why: whyNot([() => hasHatchTarget(), "Select one closed shape first"], [() => hasHatches(), "Make a hatch first: Resource Manager"]), enabled: canHatch, run: () => actions.hatch() },
         {
           label: "Convert",
           why: need.selection,
@@ -1069,7 +1069,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
           items: [
             { label: "Conductor Sizing Calc…", enabled: hasDoc, run: () => void conductorSizingDialog() },
             { label: "Conduit Sizing Calc…", enabled: hasDoc, run: () => void conduitSizingDialog() },
-            { label: "Create Piping Runs…", why: whyIn("Select polygons or polylines first"), enabled: canCreatePipingRuns, run: () => void createPipingRuns() },
+            { label: "Create Piping Runs…", why: whyIn("Select rectangles, polygons or polylines first"), enabled: canCreatePipingRuns, run: () => void createPipingRuns() },
           ],
         },
         { label: "Existing Trees", enabled: hasDoc, items: [{ label: "Create Existing Trees from Loci…", why: whyIn("Select loci or symbols first"), enabled: canCreateTreesFromLoci, run: () => void treesFromLociDialog() }, { label: "Import Tree Survey File…", enabled: hasDoc, run: () => void importTreeSurveyDialog() }] },
@@ -1345,9 +1345,12 @@ async function desktopLine(): Promise<string | null> {
   }
 }
 
+declare const __RODEO_BUILD__: string | undefined;
+
 /** Help > About Rodeo… */
 async function aboutDialog(): Promise<void> {
   const app = await desktopLine();
+  const build = typeof __RODEO_BUILD__ === "string" ? __RODEO_BUILD__ : "";
   await showDialog({
     title: "About Rodeo",
     okLabel: "Close",
@@ -1355,6 +1358,7 @@ async function aboutDialog(): Promise<void> {
       h("p", {
         text: "Rodeo is a drawing and 3D modelling tool that runs in your browser. It opens and saves Vectorworks files, opens AutoCAD DWG files and Revit projects, and imports DXF, PDF, images, OBJ, glTF, 3DS and IFC, with more formats to come.",
       }),
+      ...(build ? [h("p", { cls: "muted", text: `Rodeo ${build}` })] : []),
       ...(app ? [h("p", { cls: "muted", text: app })] : []),
       h("p", { cls: "muted", text: "Files you open stay on this computer unless you save them to the cloud." }),
       h(
@@ -1589,6 +1593,7 @@ async function extrudeDialog(title: string, extrude: (mm: number) => void): Prom
     ],
     check: () => {
       const v = parseLength(input.value, units);
+      if (v !== null && v < 0) return { error: "Extrusion: enter a length more than 0. To go below the layer, extrude upward, then use Modify › Move 3D with a negative Z offset.", focus: input };
       if (v === null || v <= 0) return { error: "Extrusion: enter a length more than 0.", focus: input };
       return { value: v };
     },

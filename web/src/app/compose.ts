@@ -560,7 +560,10 @@ export function convertTo3DPolygonsSelection(): void {
     return;
   }
   const r = attempt("Convert to 3D Polygons", (s) => s.convertTo3DPolygons(ids));
-  if (r) setSelection(r.value);
+  if (r) {
+    setSelection(r.value);
+    toast(`Converted to ${r.value.length === 1 ? "a group" : `${r.value.length} groups`} of 3D polygons, one for each flat face. It looks the same: the difference is in Object Info and when you pick a face.`, "info");
+  }
 }
 
 // ---- Convert to Mesh -----------------------------------------------------------
@@ -910,8 +913,17 @@ export function convertToLinesSelection(): void {
     toast("Convert to Lines works on rectangles, polygons, polylines, arcs, circles and ellipses.", "info");
     return;
   }
+  // lines carry no fill: say so when a filled shape's fill goes
+  const doc = store.session?.doc;
+  const filled = jobs.some((j) => {
+    const a = doc?.object(j.id)?.attrs;
+    return !!a && a.fillPattern > 0;
+  });
   const r = attempt("Convert to Lines", (s) => s.batch(() => jobs.flatMap((j) => s.replaceObjects([j.id], j.result))));
-  if (r) setSelection(r.value);
+  if (r) {
+    setSelection(r.value);
+    if (filled) toast("Lines have no fill, so the fill is gone. Convert Copy to Lines keeps the shape.", "info");
+  }
 }
 
 /** Leaves each selected rectangle, polygon, polyline, arc, circle or ellipse and makes the lines of its outline from a copy. */

@@ -44,6 +44,8 @@ export interface Item {
   readonly usage?: UsageTarget;
   /** a Quick Preference: whether it is on; picking it turns it over and leaves the palette open */
   readonly checked?: () => boolean;
+  /** a command that can't run now: the step that makes it work. It is listed greyed, and picking it says this */
+  readonly off?: string;
 }
 
 /** An item and how well it matched the query. */
@@ -57,39 +59,43 @@ export interface Scored {
 /** Submenus that list files, drawings or commands already listed, rather than commands of their own. */
 const LIST_MENUS: ReadonlySet<string> = new Set(["File › Open Recent", "Edit › Recent Commands", "Window › Drawings"]);
 
-/** Every enabled menu command with a run, as "Menu › Item" with its shortcut. Submenus are read as they stand, those built as they open too. */
+/** Every menu command with a run, as "Menu › Item" with its shortcut; the ones that can't run now carry the reason (`off`). Submenus are read as they stand, those built as they open too. */
 export function commandItems(): Item[] {
   const out: Item[] = [];
-  const walk = (prefix: string, rows: readonly Row[]): void => {
+  const walk = (prefix: string, rows: readonly Row[], inheritedOff: string | null): void => {
     for (const row of rows) {
       if (row === "-") continue;
       const path = `${prefix} › ${row.label}`;
+      const off = inheritedOff ?? (row.enabled && !row.enabled() ? ((): string => { try { return row.why?.() || OFF_FALLBACK; } catch { return OFF_FALLBACK; } })() : null);
       if (row.items) {
-        if (LIST_MENUS.has(path) || (row.enabled && !row.enabled())) continue;
+        if (LIST_MENUS.has(path)) continue;
         let sub: readonly Row[];
         try {
           sub = typeof row.items === "function" ? row.items() : row.items;
         } catch {
           continue;
         }
-        walk(path, sub);
+        walk(path, sub, off);
         continue;
       }
-      if (!row.run || (row.enabled && !row.enabled())) continue;
+      if (!row.run) continue;
       out.push({
         id: `cmd:${path}`,
         group: "Commands",
         label: path,
-        detail: "",
+        detail: off ?? "",
         ...(row.keys ? { keys: shortcutText(row.keys) } : {}),
         icon: COMMAND_ICON,
         run: row.run,
+        ...(off ? { off } : {}),
       });
     }
   };
-  for (const menu of allMenus()) walk(menu.title, menu.rows);
+  for (const menu of allMenus()) walk(menu.title, menu.rows, null);
   return out;
 }
+
+const OFF_FALLBACK = "Not available now";
 
 export function toolItems(ctx: AppContext): Item[] {
   const seen = new Set<string>();

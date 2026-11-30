@@ -26,7 +26,7 @@ The **Conductor Sizing Calc…** dialog works out the wire a circuit needs. Give
 
    ![The calculator with 20 amps, 100 feet, 120 volts and a 3% drop, and the next size up shown as 8 AWG](img/size-a-wire-for-a-circuit-2.webp)
 
-The answer is in the box at the foot of the dialog. **Sectional area of the wire** is the area the run needs in circular mils, 14333 here. **Next size up** is the size to buy, 8 AWG. **Approximate AWG** is the nearest gauge to that area on the AWG scale, 9 here, so read **Next size up** for the wire to use.
+The answer is in the box at the foot of the dialog. **Sectional area of the wire** is the area the run needs in circular mils, 14333 here. **Next size up** is the size to buy, 8 AWG. **Nearest AWG (rounded, may be too small)** is the gauge nearest to that area on the AWG scale, 9 here, which can be a size too small, so read **Next size up** for the wire to use.
 
 ## Tips
 

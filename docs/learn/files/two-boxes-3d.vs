@@ -1,4 +1,4 @@
-{ Untitled 1.vwx: written by Rodeo (File > Export > Export Simple VectorScript (3D only)) on 2026-11-29, in the 3D view. }
+{ Untitled 1.vwx: written by Rodeo (File > Export > Export Simple VectorScript (3D only)) on 2026-11-30, in the 3D view. }
 { 2 objects as 12 3D polygons, one for each flat face, each object's grouped; in millimeters. }
 PROCEDURE Simple3D;
 

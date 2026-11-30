@@ -970,7 +970,6 @@ abstract class WingNutTool extends PinTool<WingView> {
   protected abstract unit(mm: number): string;
 
   async preferences(): Promise<void> {
-    const w = this.wing(this.size, this.style);
     const fields = [
       ...(this.styles.length ? [{ kind: "choice" as const, key: "style", label: "Style", value: this.style, options: this.styles }] : []),
       { kind: "choice" as const, key: "size", label: "Size", value: this.size.id, options: this.sizes(this.style).map((s) => ({ value: s.id, label: s.label })) },
@@ -979,7 +978,13 @@ abstract class WingNutTool extends PinTool<WingView> {
     const v = await toolPrefs(
       `${this.label} Preferences`,
       fields,
-      `Now: ${this.size.label}, its wings spreading ${this.unit(w.spread)} and standing ${this.unit(w.height)} high, ${this.unit(w.boss)} across the boss (${this.source()}). Front shows the wings spread, Side one wing edge on, Top looks down on them.`,
+      (now) => {
+        // follows the Style and Size as they are changed in the dialog
+        const style = this.styles.length ? (this.styles.find((s) => s.value === now.choice("style"))?.value ?? this.style) : this.style;
+        const size = this.sizes(style).find((s) => s.id === now.choice("size")) ?? this.size;
+        const w = this.wing(size, style);
+        return `Now: ${size.label}, its wings spreading ${this.unit(w.spread)} and standing ${this.unit(w.height)} high, ${this.unit(w.boss)} across the boss (${this.source()}). Front shows the wings spread, Side one wing edge on, Top looks down on them.`;
+      },
     );
     if (!v) return;
     if (this.styles.length) this.style = this.styles.find((s) => s.value === v.choice("style"))?.value ?? this.style;

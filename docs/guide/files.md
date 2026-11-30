@@ -15,7 +15,7 @@ Its first column starts work:
 Its second column shows what Rodeo can be:
 
 - **Work like the app you know** has a picture of each layout of [Work Like](workspace.md#work-like): Rodeo's own, Archicad, AutoCAD, Illustrator, Revit, Rhino, SketchUp and Vectorworks. A click puts that layout on, and the editor behind the card rearranges itself. It is the same choice as **View › Work Like**, and is left out on a phone, which keeps Rodeo's touch layout.
-- **Create a free account** is there while you are not signed in: what an account adds, **Continue with Google** and **Continue with email**. See [Your account](#your-account).
+- **Create a free account** is there while you are not signed in, and only where the server offers accounts (a copy run without the server, such as the editor alone on a development machine, has no such block): what an account adds, **Continue with Google** and **Continue with email**. See [Your account](#your-account).
 - **What's new** takes its place once you are signed in: the three newest releases, and **See all** for the whole list.
 
 The links along the foot open What's new, the user guide, the gallery, the converter, the desktop app's downloads, feedback and donations, and the list at their end changes the interface's language.

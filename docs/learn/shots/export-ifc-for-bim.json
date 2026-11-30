@@ -19,9 +19,9 @@
     { "do": "menu", "path": ["View", "3D View"] },
     { "do": "wait", "ms": 2000 },
     { "do": "shot", "name": "1", "clip": "canvas" },
-    { "do": "menu", "path": ["File", "Export", "Export IFC"], "open": true },
-    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Export IFC", "in": ".menu-panel", "label": "1" }] },
-    { "do": "click", "text": "Export IFC", "in": ".menu-panel" },
+    { "do": "menu", "path": ["File", "Export", "Export IFC…"], "open": true },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Export IFC…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Export IFC…", "in": ".menu-panel" },
     { "do": "wait", "ms": 1200 }
   ]
 }

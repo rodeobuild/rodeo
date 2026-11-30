@@ -10,10 +10,11 @@ import type { BBox, EditSession } from "../../../core/index.ts";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
+import { layerScaleOf } from "../../../app/spaces.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
-import { addEquipmentFor, belowRack, equipmentSize, itemNames, unitsFree } from "./equipmentItem.ts";
+import { addEquipmentFor, belowRack, equipmentSize, itemNames, LABEL_MM, unitsFree } from "./equipmentItem.ts";
 import { rackNamed, rackPlace } from "./equipmentRack.ts";
 import { layoutRooms } from "./layoutRoom.ts";
 import { roundDrawing, roundRoom } from "./layoutShapes.ts";
@@ -134,6 +135,18 @@ function missingLocations(wanted: readonly Wanted[]): Promise<boolean | null> {
   });
 }
 
+/** How wide a piece of equipment's name reads on the drawing, about, mm. */
+const nameWidth = (name: string, layerId: string): number => name.length * 0.62 * LABEL_MM * layerScaleOf(layerId);
+
+/**
+ * Spots for `sizes` by `place`, the equipment spaced as wide as its name reads so the names don't print
+ * over each other; each piece then stands in the middle of the room it was given.
+ */
+function spaced<T extends { width: number }>(names: readonly string[], sizes: readonly T[], layerId: string, place: (sizes: T[]) => { at: { x: number; y: number }; angle: number }[]): { at: { x: number; y: number }; angle: number }[] {
+  const wide = sizes.map((z, k) => ({ ...z, width: Math.max(z.width, nameWidth(names[k], layerId)) }));
+  return place(wide);
+}
+
 /** Makes the equipment, in the session's open batch: what was made, and how many went in racks, rooms and round the drawing. */
 function makeEquipment(s: EditSession, layerId: string, wanted: readonly Wanted[], box: BBox): { made: string[]; racked: number; roomed: number; around: number } {
   const made: string[] = [];
@@ -156,12 +169,12 @@ function makeEquipment(s: EditSession, layerId: string, wanted: readonly Wanted[
   let roomed = 0;
   for (const [objectId, list] of inRooms) {
     const ring = rooms.find((r) => r.objectId === objectId)!.ring;
-    const spots = roundRoom(ring, list.map((w) => equipmentSize(s, w.name)), GAP);
+    const spots = spaced(list.map((w) => w.name), list.map((w) => equipmentSize(s, w.name)), layerId, (z) => roundRoom(ring, z, GAP));
     list.forEach((w, k) => made.push(addEquipmentFor(s, layerId, w.name, spots[k].at, spots[k].angle, null, 0)));
     roomed += list.length;
   }
   const sizes = around.map((w) => equipmentSize(s, w.name));
-  const spots = roundDrawing(box, sizes.map((z) => ({ ...z, rack: z.rackWidth !== "Non-rack" })), GAP);
+  const spots = spaced(around.map((w) => w.name), sizes.map((z) => ({ ...z, rack: z.rackWidth !== "Non-rack" })), layerId, (z) => roundDrawing(box, z, GAP));
   around.forEach((w, k) => made.push(addEquipmentFor(s, layerId, w.name, spots[k].at, spots[k].angle, null, 0, w.missing.rack ? w.rack : "")));
   return { made, racked, roomed, around: around.length };
 }

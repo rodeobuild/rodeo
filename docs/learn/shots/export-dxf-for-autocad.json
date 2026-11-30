@@ -107,7 +107,7 @@
       "path": [
         "File",
         "Export",
-        "Export DXF"
+        "Export DXF…"
       ],
       "open": true
     },
@@ -117,7 +117,7 @@
       "clip": "menus",
       "marks": [
         {
-          "text": "Export DXF",
+          "text": "Export DXF…",
           "in": ".menu-panel",
           "label": "1"
         }
@@ -125,7 +125,7 @@
     },
     {
       "do": "click",
-      "text": "Export DXF",
+      "text": "Export DXF…",
       "in": ".menu-panel"
     },
     {

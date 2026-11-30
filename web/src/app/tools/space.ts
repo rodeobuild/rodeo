@@ -4,10 +4,11 @@
 // active layer's elevation) or Picked Walls (click each of those walls, Enter makes the space within them). Esc cancels. Spaces are Space objects;
 // the rooms found from walls keep their gross boundary and stay kept to their walls.
 
-import type { Pt } from "../../core/index.ts";
+import type { ObjectInfo, Pt } from "../../core/index.ts";
 import { attempt, setSelection } from "../commands.ts";
 import { pointInPolygon } from "../geom.ts";
 import { pickObject } from "../hittest.ts";
+import { isDerivedId } from "../scene.ts";
 import { addSpaces, layerScaleOf, spacePreferences, WALL, type SpacePath } from "../spaces.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
@@ -130,10 +131,16 @@ export class SpaceTool extends OutlineTool {
     const doc = store.session?.doc;
     const elevation = doc?.layers().find((l) => l.id === layerId)?.elevation ?? 0;
     const level = (doc?.layers() ?? []).filter((l) => l.kind === "design" && Math.abs((l.elevation ?? 0) - elevation) <= 1).map((l) => l.id);
-    const wall = pickObject(this.env.scene, this.env.view, p.screen, level.length ? level : [layerId], (o) => o.type === WALL);
+    // a wall draws as geometry derived from it, so a click lands on that and the wall is its unit
+    const unit = (o: ObjectInfo): string | null => (isDerivedId(o.id) ? null : this.env.scene.unitOf(o, null));
+    const hit = pickObject(this.env.scene, this.env.view, p.screen, level.length ? level : [layerId], (o) => {
+      const id = unit(o);
+      return id !== null && doc?.object(id)?.type === WALL;
+    });
+    const wall = hit ? unit(hit) : null;
     if (!wall) return;
-    if (this.picked.has(wall.id)) this.picked.delete(wall.id);
-    else this.picked.add(wall.id);
+    if (this.picked.has(wall)) this.picked.delete(wall);
+    else this.picked.add(wall);
     setSelection([...this.picked]);
     store.setHint(this.hint());
   }

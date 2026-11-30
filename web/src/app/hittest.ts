@@ -57,11 +57,19 @@ function pickInLayer(
   const p = view.toWorld(screen.x, screen.y);
   const tol = pickPx() / view.scale;
   const objects = scene.index(layerId).objects;
+  // a Space covers the walls it is kept to (its gross boundary runs to their middles), so under a
+  // click on a wall the Space is passed over for the wall, and wins only where nothing else is
+  let space: ObjectInfo | null = null;
   for (let i = objects.length - 1; i >= 0; i--) {
-    if (hitsObject(scene, view, objects[i], p, tol, accept, anyClass)) return objects[i];
+    if (!hitsObject(scene, view, objects[i], p, tol, accept, anyClass)) continue;
+    if (objects[i].type !== PLUGIN_TYPE || scene.document?.pluginNameOf(objects[i].id) !== "Space") return objects[i];
+    space ??= objects[i];
   }
-  return null;
+  return space;
 }
+
+/** Vectorworks' plug-in object type (space/model.ts PLUGIN), under which a Space is named */
+const PLUGIN_TYPE = 86;
 
 /** Every drawable object under a screen point that a click could pick, topmost first, the layers in the order given. */
 export function pickAllObjects(scene: Scene, view: View, screen: Pt, layerIds: readonly string[], accept?: (obj: ObjectInfo) => boolean): ObjectInfo[] {
@@ -168,7 +176,20 @@ export function topIdsInRect(
     const hit = crossing ? bboxIntersects(e.bbox, rect) : bboxInside(e.bbox, rect);
     if (hit) out.push(e.id);
   }
-  return out;
+  return withOpenings(scene, layerId, scope, out, (b) => (crossing ? bboxIntersects(b, rect) : bboxInside(b, rect)));
+}
+
+/**
+ * `ids` and, for each wall not among them, the doors, windows and symbols set in it that `catches` (by their
+ * bounds): a box round a door picks the door out of its wall, as a click on it does.
+ */
+function withOpenings(scene: Scene, layerId: string, scope: string | null, ids: string[], catches: (b: BBox) => boolean): string[] {
+  const walls = new Set(ids);
+  for (const o of scene.openingEntries(layerId, scope)) {
+    if (!o.visible || !o.bbox || walls.has(o.wall) || !catches(o.bbox)) continue;
+    ids.push(o.id);
+  }
+  return ids;
 }
 
 /**
@@ -190,7 +211,7 @@ export function topIdsInPolygon(
     const hit = crossing ? bboxTouchesPolygon(e.bbox, poly) : bboxInPolygon(e.bbox, poly);
     if (hit) out.push(e.id);
   }
-  return out;
+  return withOpenings(scene, layerId, scope, out, (b) => bboxIntersects(b, around) && (crossing ? bboxTouchesPolygon(b, poly) : bboxInPolygon(b, poly)));
 }
 
 /**
@@ -212,7 +233,10 @@ export function topIdsInFrame(
     const b = boundsInFrame(scene, layerId, e.id, frame);
     if (b && (crossing ? bboxIntersects(b, box) : bboxInside(b, box))) out.push(e.id);
   }
-  return out;
+  return withOpenings(scene, layerId, scope, out, (b0) => {
+    const b = bboxOfPoints(corners(b0).map(frame));
+    return !!b && (crossing ? bboxIntersects(b, box) : bboxInside(b, box));
+  });
 }
 
 /** The bounds of an object and everything inside it, along the frame `frame` takes a drawing point to. */

@@ -121,7 +121,7 @@
       "path": [
         "File",
         "Export",
-        "Export Rhino 3DM"
+        "Export Rhino 3DM…"
       ],
       "open": true
     },
@@ -131,7 +131,7 @@
       "clip": "menus",
       "marks": [
         {
-          "text": "Export Rhino 3DM",
+          "text": "Export Rhino 3DM…",
           "in": ".menu-panel",
           "label": "1"
         }
@@ -139,7 +139,7 @@
     },
     {
       "do": "click",
-      "text": "Export Rhino 3DM",
+      "text": "Export Rhino 3DM…",
       "in": ".menu-panel"
     },
     {

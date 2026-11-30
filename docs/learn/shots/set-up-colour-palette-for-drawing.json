@@ -44,9 +44,8 @@
   },
   {
    "do": "click",
-   "text": "New…",
-   "in": ".cpm-dialog",
-   "nth": 1
+   "text": "New Palette…",
+   "in": ".cpm-dialog"
   },
   {
    "do": "wait",
@@ -59,9 +58,8 @@
   },
   {
    "do": "click",
-   "text": "New…",
-   "in": ".cpm-dialog",
-   "nth": 2
+   "text": "New Color…",
+   "in": ".cpm-dialog"
   },
   {
    "do": "wait",
@@ -89,9 +87,8 @@
   },
   {
    "do": "click",
-   "text": "New…",
-   "in": ".cpm-dialog",
-   "nth": 2
+   "text": "New Color…",
+   "in": ".cpm-dialog"
   },
   {
    "do": "wait",
@@ -119,9 +116,8 @@
   },
   {
    "do": "click",
-   "text": "New…",
-   "in": ".cpm-dialog",
-   "nth": 2
+   "text": "New Color…",
+   "in": ".cpm-dialog"
   },
   {
    "do": "wait",
@@ -149,9 +145,8 @@
   },
   {
    "do": "click",
-   "text": "New…",
-   "in": ".cpm-dialog",
-   "nth": 2
+   "text": "New Color…",
+   "in": ".cpm-dialog"
   },
   {
    "do": "wait",

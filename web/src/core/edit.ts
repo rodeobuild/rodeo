@@ -8466,6 +8466,20 @@ export class Session implements EditSession {
       }
     }
     if (!lo.every(Number.isFinite)) throw new Error("these objects show no 3D faces");
+    if (subtract) {
+      // a cutter that meets nothing of the first solid would change nothing: say so rather than make a solid that looks the same
+      const clo = [Infinity, Infinity, Infinity];
+      const chi = [-Infinity, -Infinity, -Infinity];
+      for (const r of recs.slice(1)) {
+        for (const { triangles: t } of objectTriangles(this.doc, r)) {
+          for (let i = 0; i < t.length; i++) [clo[i % 3], chi[i % 3]] = [Math.min(clo[i % 3], t[i]), Math.max(chi[i % 3], t[i])];
+        }
+      }
+      const eps = 1e-6;
+      if (clo.every(Number.isFinite) && [0, 1, 2].some((k) => chi[k] <= lo[k] + eps || clo[k] >= hi[k] - eps)) {
+        throw new Error("the other solids do not reach into the first one, so nothing would be cut. A drilled hole starts at the layer's level and goes down: lower the solid with Modify › Move 3D (a negative Z offset) so the hole's mouth is its top face");
+      }
+    }
     // an extrude's records with a solid's longer header
     const made = this.instantiate(this.extrudeShell(), recs[0].owner);
     const d = new Uint8Array(SOLID_HEADER);

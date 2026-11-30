@@ -151,6 +151,7 @@ function driverFor(kind: Kind): PluginDriver {
     resets: false,
     note: NOTE,
     label: (field) => LABELS[field],
+    tip: (field) => (field === "IDLabel" ? `The ${kind.toLowerCase()}'s Mark: a ${kind.toLowerCase()} schedule's Mark column reads it. A new one takes the next number.` : undefined),
     readOnly: () => false,
     choices: (field) => choicesOf(kind, field)?.map((value) => ({ value, label: value })),
     place(layerId, at, angle) {

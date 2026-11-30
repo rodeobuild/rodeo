@@ -88,7 +88,7 @@ export async function createReportDialog(): Promise<void> {
   );
   const only = check("Only objects that meet these criteria:", false);
   const criteriaBox = h("div", { cls: "cr-criteria", hidden: true });
-  const builtIn = reportColumns(doc.info.units, (id) => layerNames.get(id) ?? "", [], () => null);
+  const builtIn = reportColumns(doc.info.units, (id) => layerNames.get(id) ?? "", [], () => null, (o) => doc.profileOf(o.id));
   const builtInChecks = builtIn.map((c) => ({ column: c.id, ...check(c.label, STARTING.has(c.id)) }));
   const fieldList = h("div", { cls: "cr-fields", attrs: { role: "group", "aria-label": "Record fields" } });
   let fieldChecks: { field: { format: string; field: string }; box: HTMLInputElement; row: HTMLLabelElement }[] = [];
@@ -159,7 +159,7 @@ export async function createReportDialog(): Promise<void> {
       };
       const fields = fieldChecks.filter((f) => f.box.checked).map((f) => f.field);
       const wanted = new Set(builtInChecks.filter((c) => c.box.checked).map((c) => c.column));
-      const columns: ReportColumn[] = reportColumns(doc.info.units, (id) => layerNames.get(id) ?? "", fields, recordOf).filter(
+      const columns: ReportColumn[] = reportColumns(doc.info.units, (id) => layerNames.get(id) ?? "", fields, recordOf, (o) => doc.profileOf(o.id)).filter(
         (c) => wanted.has(c.id) || c.id.startsWith("field:"),
       );
       if (columns.length === 0) return { error: "Choose a column to report.", focus: builtInChecks[0].box };

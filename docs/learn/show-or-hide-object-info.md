@@ -26,5 +26,5 @@ Object Info shows the details of what you have selected: its class, layer, name,
 
 ## Tips
 
-- Object Info comes back at the foot of the right side panel, under Navigation, and it is short. Choose **Window › Reset Palette Layout** to put every palette back where it starts, with Object Info at the top.
+- Object Info comes back where it was, at the top of the right side panel above Attributes (it is no longer a tab of the same palette, so Attributes keeps its own title). **Window › Reset Palette Layout** puts every palette back as it starts, with Attributes a tab of Object Info again.
 - **Window › Palettes** lists every palette and its tabs, so you can show any of them the same way.

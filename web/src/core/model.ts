@@ -1504,6 +1504,42 @@ export class Model implements VwxDocument {
     return r ? this.symbolDrawables(r, IDENTITY, 0).map((f) => f.shape) : [];
   }
 
+  /**
+   * What a definition with no 2D drawing looks like from above: the faces of its 3D parts as closed triangles in plan (the
+   * outline of all of them, when there are very many), in symbol coordinates. Empty when it has no 3D parts either.
+   */
+  symbolPlan(index: number): Shape[] {
+    const r = this.symbols.get(index);
+    if (!r) return [];
+    const flat: number[] = [];
+    for (const c of objectChildren(r)) for (const { triangles: t } of objectTriangles(this, c)) for (let i = 0; i + 2 < t.length; i += 3) flat.push(t[i], t[i + 1]);
+    const tri = (a: Pt, b: Pt, c: Pt, closed = true): Shape => ({ kind: "polygon", points: [a, b, c], closed, bbox: { x0: Math.min(a.x, b.x, c.x), y0: Math.min(a.y, b.y, c.y), x1: Math.max(a.x, b.x, c.x), y1: Math.max(a.y, b.y, c.y) } });
+    const corners: Pt[] = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) if (Number.isFinite(flat[i]) && Number.isFinite(flat[i + 1])) corners.push({ x: flat[i], y: flat[i + 1] });
+    if (corners.length < 3) return [];
+    if (corners.length <= 3 * 3000) {
+      const out: Shape[] = [];
+      for (let i = 0; i + 2 < corners.length; i += 3) out.push(tri(corners[i], corners[i + 1], corners[i + 2]));
+      return out;
+    }
+    // too many to draw as faces: the convex outline of all their corners
+    const sorted = [...corners].sort((a, b) => a.x - b.x || a.y - b.y);
+    const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const half = (pts: Pt[]): Pt[] => {
+      const h: Pt[] = [];
+      for (const p of pts) {
+        while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+        h.push(p);
+      }
+      h.pop();
+      return h;
+    };
+    const hull = [...half(sorted), ...half([...sorted].reverse())];
+    if (hull.length < 3) return [];
+    const bbox = hull.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+    return [{ kind: "polygon", points: hull, closed: true, bbox }];
+  }
+
   viewports(layerId: string): ViewportView[] {
     const cached = this.planViews.get(layerId);
     if (cached) return cached;
@@ -2092,6 +2128,17 @@ export class Model implements VwxDocument {
       }
     }
     return min <= max ? { min, max } : null;
+  }
+
+  /** An extrude's profile, the closed shape it stands on (in its own frame); null for any other object, or one with no profile to read. */
+  profileOf(id: string): Shape | null {
+    const r = this.rec(id);
+    if (!r || r.type !== 24) return null;
+    for (const c of objectChildren(r)) {
+      const s = c.type === 11 ? null : shapeOf(c);
+      if (s) return s;
+    }
+    return null;
   }
 
   symbolRecords(index: number): ObjectRecord[] {

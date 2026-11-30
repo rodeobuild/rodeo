@@ -10,6 +10,7 @@ import {
   orbitPath,
   pathLength,
   readPath,
+  routeTooClose,
   setKeyframe,
   spinPath,
   viewsPath,
@@ -160,6 +161,12 @@ const P = (x: number, y: number, z = 0): V3 => ({ x, y, z });
   const through = walkPath([P(-1500, 3000), P(9500, 3000)], [], "walk", 55, model);
   assert.equal(through.keys[0].target, null, "through the model it looks ahead");
   assert.equal(walkPath(ring, [], "walk", 55, null).keys[0].target, null, "no model, looks ahead");
+  // a route 1.5 m out is too close to keep the model in a 55 degree picture; one far out is not; one through it is left alone
+  const close = routeTooClose(ring, model, 55)!;
+  assert.ok(close && Math.abs(close.near - 1500) < 1, "1.5 m out is flagged");
+  near(close.need, 8000 / 2 / Math.tan((55 / 2) * Math.PI / 180), 1e-6);
+  assert.equal(routeTooClose([P(-20000, -20000), P(30000, -20000)], model, 55), null, "far out is fine");
+  assert.equal(routeTooClose(through.points, model, 55), null, "through the model is not flagged");
 }
 
 // written and read back

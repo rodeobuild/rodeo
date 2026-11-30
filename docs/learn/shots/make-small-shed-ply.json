@@ -116,8 +116,12 @@
    "path": [
     "File",
     "Export",
-    "Export PLY"
-   ],
+    "Export PLY…"
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
    "download": "small-shed.ply"
   },
   {

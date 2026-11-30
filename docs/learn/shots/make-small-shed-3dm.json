@@ -116,8 +116,12 @@
    "path": [
     "File",
     "Export",
-    "Export Rhino 3DM"
-   ],
+    "Export Rhino 3DM…"
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
    "download": "small-shed.3dm"
   },
   {

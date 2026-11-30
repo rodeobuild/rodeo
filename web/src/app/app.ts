@@ -1576,6 +1576,8 @@ export class App {
   private async newDrawing(): Promise<void> {
     try {
       await this.openUntitled(blankDrawing(imperialRegion() ? "ftin" : "mm"));
+      // a new drawing starts in plan, not in the 3D view the last one was left in (unless the look shows only 3D)
+      if (store.view3d && !multiPane() && !lookCanvas()?.start3d) this.topPlan();
     } catch (err) {
       toast(`Could not start a drawing: ${errorMessage(err)}`);
     }

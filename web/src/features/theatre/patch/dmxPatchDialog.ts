@@ -293,7 +293,10 @@ export async function dmxPatch(): Promise<void> {
 
   patch.addEventListener("click", async () => {
     const ids = order.filter((id) => selected.has(id));
-    if (!ids.length) return;
+    if (!ids.length) {
+      say("Select the devices to patch first: click a row, or Select All.", true);
+      return;
+    }
     const s = readSettings();
     if (typeof s === "string") {
       say(s, true);
@@ -325,6 +328,10 @@ export async function dmxPatch(): Promise<void> {
   });
 
   unpatch.addEventListener("click", () => {
+    if (!selected.size) {
+      say("Select the devices to unpatch first: click a row, or Select All.", true);
+      return;
+    }
     for (const id of selected) rows.set(id, unpatched(rows.get(id)!, fields()));
     refresh(true);
     say(`Unpatched ${counted(selected.size, "device")}.`);

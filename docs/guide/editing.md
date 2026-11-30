@@ -382,7 +382,7 @@ It needs a mesh in the drawing to copy settings from.
 
 ### Make 2D Drawing
 
-**Modify › Convert › Make 2D Drawing** (Rhino's Make2D, AutoCAD's FLATSHOT) draws the selected 3D objects as flat lines, seen from the direction the 3D view looks (from the top while the plan shows). The edges you would see go in the class Make2D-Visible; the edges something nearer hides go in Make2D-Hidden, dashed where the drawing has a dashed line type. The drawing is one group on the active design layer, to the right of the selection, made in one undo step.
+**Modify › Convert › Make 2D Drawing** (Rhino's Make2D, AutoCAD's FLATSHOT) draws the selected 3D objects as flat lines, seen from the direction the 3D view looks (from the top while the plan shows). The edges you would see go in the class Make2D-Visible; the edges something nearer hides go in Make2D-Hidden, dashed where the drawing has a dashed line type. The drawing is one group on the active design layer, to the right of the selection (its left edge a quarter of the selection's width past the selection's right edge, the bottoms level), made in one undo step.
 
 ### Replace with Symbol…
 

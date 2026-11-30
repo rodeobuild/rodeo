@@ -82,7 +82,7 @@ export class LightingDeviceTool extends BaseTool {
   hint(): string {
     return this.from
       ? `Click or release where it focuses · Shift ${ANGLE_STEP_DEG}°`
-      : `Click where the ${fixtureType(this.type)?.label ?? "device"} hangs, then where it focuses · unit ${this.unit || "—"}, channel ${this.channel || "—"}`;
+      : `Two clicks place one ${fixtureType(this.type)?.label ?? "device"}: where it hangs, then where it focuses · unit ${this.unit || "—"}, channel ${this.channel || "—"}`;
   }
 
   down(p: PointerInfo): void {

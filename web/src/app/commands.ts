@@ -16,6 +16,8 @@ import type {
 } from "../core/index.ts";
 import { clipboardHolds, expandClipboard } from "../core/index.ts";
 import { copiedFrom, cutFrom } from "./copyPicture.ts";
+import { renumberCopies } from "./copyNumbers.ts";
+import { spaceSettings } from "./spaces.ts";
 import { degToRad, unionBBox } from "./geom.ts";
 import { glide, stopGlide } from "./glide.ts";
 import type { Scene } from "./scene.ts";
@@ -185,7 +187,13 @@ export function moveObjects(ids: string[], dx: number, dy: number): void {
 
 export function duplicateObjects(ids: string[], step: number): void {
   if (ids.length === 0) return;
-  const r = attempt("Duplicate", (s) => s.duplicateObjects(ids, step, -step));
+  const r = attempt("Duplicate", (s) =>
+    s.batch(() => {
+      const copies = s.duplicateObjects(ids, step, -step);
+      renumberCopies(s, copies, spaceSettings);
+      return copies;
+    }),
+  );
   if (r) setSelection(r.value);
 }
 
@@ -397,7 +405,13 @@ async function pasteCopy(view: View | null): Promise<void> {
     dx = view.cx - (data.bbox.x0 + data.bbox.x1) / 2;
     dy = view.cy - (data.bbox.y0 + data.bbox.y1) / 2;
   }
-  const r = attempt("Paste", (s) => s.pasteObjects(layerId, data, dx, dy));
+  const r = attempt("Paste", (s) =>
+    s.batch(() => {
+      const ids = s.pasteObjects(layerId, data, dx, dy);
+      renumberCopies(s, ids, spaceSettings);
+      return ids;
+    }),
+  );
   if (r) setEditGroup(null, r.value);
 }
 

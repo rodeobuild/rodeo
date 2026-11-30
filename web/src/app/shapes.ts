@@ -79,6 +79,27 @@ function buildPath(shape: Shape): Path2D | null {
   return null;
 }
 
+/**
+ * The edges of a polygon that run along an edge in the opposite direction: the bridges Clip Surface
+ * and its kin join a hole to the outline by, walked there and back. They fill as nothing and must
+ * not be stroked as a line. Null when it has none.
+ */
+export function bridgeEdges(shape: Shape): number[] | null {
+  const pts = shape.points;
+  const n = pts.length;
+  if (shape.kind !== "polygon" || n < 8 || n > 20000) return null;
+  const key = (a: Pt, b: Pt): string => `${a.x},${a.y}>${b.x},${b.y}`;
+  const seen = new Map<string, number>();
+  for (let i = 0; i < n; i++) seen.set(key(pts[i], pts[(i + 1) % n]), i);
+  let out: number[] | null = null;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    if (seen.has(key(b, a))) (out ??= []).push(i);
+  }
+  return out;
+}
+
 /** The edges of a polyline that are not hidden, as separate runs. */
 function visibleEdges(pts: readonly Pt[], hidden: readonly number[], closed: boolean): Path2D {
   const skip = new Set(hidden);
@@ -276,7 +297,8 @@ export function reshape(shape: Shape, index: number, to: Pt): NewShape | null {
 export function buildGeom(shape: Shape): Geom {
   const bbox = shapeBBox(shape);
   const path = buildPath(shape);
-  const stroke = shape.hidden ? visibleEdges(shape.points, shape.hidden, isClosedShape(shape)) : path;
+  const bridges = shape.hidden ? null : bridgeEdges(shape);
+  const stroke = shape.hidden ? visibleEdges(shape.points, shape.hidden, isClosedShape(shape)) : bridges ? visibleEdges(shape.points, bridges, true) : path;
   return { source: shape, path, stroke, bbox, handles: handlesOf(shape), edges: edgesOf(shape) };
 }
 

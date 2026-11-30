@@ -91,6 +91,9 @@ ok(firstFreeSlot(4, 2, new Set([1, 2]), 2, "Horizontal") === 3 && firstFreeSlot(
 const tray = frameSolid("Tray", 482.6, RACK_UNIT, 300, [], true, 0);
 const tz = tray.body.flatMap((f) => f.filter((_, i) => i % 3 === 2));
 ok(near(Math.max(...tz), RACK_UNIT * 0.25) && tray.door.length > 0 && near(tray.outline[0].y, -6), "a tray: a bottom and low back lip, a door in front, clear of the fronts behind it");
+const bare = frameSolid("Frame", 482.6, 3 * RACK_UNIT, 300, [], false, 0);
+const divided = frameSolid("Frame", 482.6, 3 * RACK_UNIT, 300, [], false, 0, face.slots);
+ok(divided.body.length > bare.body.length, "a frame's slots are drawn as dividers in its solid");
 
 console.log(failed ? `${failed} failed` : "all passed");
 if (failed) process.exit(1);

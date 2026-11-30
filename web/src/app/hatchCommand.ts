@@ -71,8 +71,17 @@ function target(): { id: string; outline: Pt[]; layerId: string } | null {
   return outline ? { id, outline, layerId: o.layerId } : null;
 }
 
-export function canHatch(): boolean {
+export function hasHatchTarget(): boolean {
   return target() !== null;
+}
+
+export function canHatch(): boolean {
+  return target() !== null && hasHatches();
+}
+
+/** Whether the drawing has a hatch to fill with. */
+export function hasHatches(): boolean {
+  return !!store.session?.doc.resources().some((r) => r.kind === "hatch" && r.hatch);
 }
 
 /**

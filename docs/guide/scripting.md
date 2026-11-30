@@ -22,7 +22,7 @@ The script runs in Pyodide in a Web Worker (fetched from jsDelivr the first time
 - moving, turning, scaling, mirroring and duplicating, and on the selection FlipHor, FlipVer, Scale, Forward, MoveFront…
 - changing a shape: SetPolyPt, InsertVertex, DelVertex, SetPolylineVertex, SetPolyClosed, SetSegPt1, SetArc, SetRRDiam
 - layers and classes: a class's fill, pen, line weight and opacity (SetClFPat, SetClLW, GetClFillFore…), RenameClass, DelClass, Class and Layer Options, CreateLayer, a layer's scale, elevation and visibility
-- the attributes new objects take: FFillPat, FPenSize, FFillFore…
+- the attributes new objects take: FFillPat, FPenSize, FFillFore… (as in Vectorworks, FillPat(1) fills with the background colour, FillBack; FillPat(2) is the solid foreground fill that FillFore colours)
 - text: SetTextSize, SetTextFont with GetFontID, SetTextStyle, SetTextJust, SetTextOrientation, TextFont and TextFace for new texts… A text is styled as a whole, so a call's run of characters styles all of it.
 - math, strings, vectors and 2D geometry: Sqrt, Num2StrF, SubString, Ang2Vec, Vec2Ang, CrossProduct, LineLineIntersection, CircleCircleInters, PtInPoly, Centroid…
 - 3D: BeginXtrd with EndXtrd, BeginMXtrd, BeginSweep, HExtrude, CreateExtrudeAlongPath, CreateTaperedExtrude, AddSolid, SubtractSolid, IntersectSolid, CreateSphere, CreateCone, Locus3D, Move3DObj, Set3DRot, Rotate3D, Get3DCntr, Get3DInfo, ObjVolume, ObjSurfaceArea…
@@ -142,7 +142,7 @@ Rodeo reads the Marionette networks in a drawing. It doesn't run them.
 
 ### Export Simple VectorScript (3D only)
 
-**Export Simple VectorScript (3D only)** (**File › Export**) writes the 3D objects on the visible design layers as a plain script of 3D polygons, one per flat face and grouped by object, in Front view or the current view, for other programs to read. It runs back in Rodeo too.
+**Export Simple VectorScript (3D only)** (**File › Export**) writes the 3D objects on the visible design layers as a plain script of 3D polygons, one per flat face and grouped by object, in Front view or the current view, for other programs to read. Front view turns the model so the front is what looks down on it, so run back in Rodeo the objects come back turned from how they stood; the current view keeps them as seen. The dialog says so. It runs back in Rodeo too.
 
 ## The format library and command line
 

@@ -38,6 +38,8 @@ Drawings export as DXF and SVG, and with **Export EPSF**, **Export Metafile** (.
 
 **File › Export › Export DXF…** asks which AutoCAD the file is for: Release 11 and 12 (as before), 2000, 2004, 2007, 2010, 2013 or 2018 and newer. The choice is kept for next time. The newer versions keep more of the drawing: polylines as one object each, ellipses as true ellipses, layer names of any length, and text in any alphabet.
 
+The file's coordinates are always millimetres, whatever units the drawing shows, and the file declares them so.
+
 **Limits:** a Release 12 file keeps layer names to 31 plain characters and draws an ellipse as a polyline, and its text beyond plain Latin letters may show wrongly in older programs. Images are left out.
 
 ### Export Vectorworks…
@@ -139,7 +141,7 @@ A part's colour (an OBJ vertex colour, a glTF material's base colour, a 3DS mate
 
 New meshes copy their settings from a mesh in the drawing, or, in a drawing that has none (a new one), a built-in mesh.
 
-**Limits:** lines, points, textures, Draco-compressed glTF and a `.gltf` whose buffers are in separate files are left out; at most 100,000 faces.
+**Limits:** lines, points, textures, Draco-compressed glTF and a `.gltf` whose buffers are in separate files are left out; at most 1,000,000 faces.
 
 ### STL
 

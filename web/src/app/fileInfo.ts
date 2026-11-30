@@ -63,10 +63,10 @@ export async function fileInfoLines(untitled: boolean): Promise<{ title?: string
       ],
     },
     {
-      title: "Vectorworks",
+      title: "File format",
       lines: [
-        ["Created with", versionName(info.createdWith)],
-        ["Last saved with", versionName(info.savedWith)],
+        ["Created for", versionName(info.createdWith)],
+        ["Last saved for", versionName(info.savedWith)],
         ["Build", info.build ? String(info.build) : "Not known"],
         ["Units", info.units || "Not known"],
       ],

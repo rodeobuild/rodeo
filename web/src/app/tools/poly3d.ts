@@ -43,6 +43,7 @@ const bar = h("div", { cls: "symbol-bar solid-edit-bar", hidden: true, attrs: { 
 function show(): void {
   bar.hidden = !active || !store.view3d;
   statusLabel.textContent = corners.length ? `${corners.length} corner${corners.length === 1 ? "" : "s"}. Click the next, or the first to close it` : "Click the first corner, on a face or at the Elevation";
+  finishBtn.title = "Ends the polygon, closed when it has three corners or more";
   finishBtn.disabled = corners.length < 2;
   clearBtn.disabled = !corners.length;
   const lines: number[] = [];
@@ -50,6 +51,11 @@ function show(): void {
   // a lone corner shows as a short mark
   if (corners.length === 1) lines.push(...corners[0], corners[0][0], corners[0][1], corners[0][2] + 100);
   appContext()?.view3d()?.setHighlightLines(lines.length ? lines : null);
+}
+
+/** Finish, Enter and a double-click close the polygon once it has three corners (an open one is only a line, with no face to see). */
+function finishNow(): void {
+  finish(corners.length >= 3);
 }
 
 function finish(closed: boolean): void {
@@ -67,7 +73,7 @@ function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   if (!v) return;
   // the second click of a double-click ends it, adding nothing
   if (e.detail >= 2) {
-    finish(false);
+    finishNow();
     return;
   }
   const first = corners[0] ? v.screenOf(corners[0]) : null;
@@ -87,7 +93,7 @@ function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
 /** Puts the bar over the drawing, and has the tool take the 3D view's clicks while it's in use. */
 export function mountPoly3dBar(wrap: HTMLElement): void {
   editBars(wrap).append(bar);
-  finishBtn.addEventListener("click", () => finish(false));
+  finishBtn.addEventListener("click", finishNow);
   clearBtn.addEventListener("click", () => {
     corners = [];
     show();
@@ -121,7 +127,7 @@ export function mountPoly3dBar(wrap: HTMLElement): void {
     (e) => {
       if (!active || !store.view3d || !corners.length) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === "Enter") finish(false);
+      if (e.key === "Enter") finishNow();
       else if (e.key === "Escape") {
         corners = [];
         show();

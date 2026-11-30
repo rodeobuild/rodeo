@@ -273,6 +273,8 @@ function drawOnPlan(sol: Solution): void {
     ]);
   }
   addPieces("Masking Solver", pieces);
+  // the results window covers the plan it just drew on
+  results?.close();
   toast(`Drew ${sol.legs.length} leg pair${sol.legs.length === 1 ? "" : "s"} and their sight lines on the plan.`, "info");
 }
 

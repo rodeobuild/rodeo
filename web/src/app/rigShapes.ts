@@ -133,7 +133,7 @@ export function straightTruss(t: StraightTruss, length: number): TrussPlan | str
   if (problem) return problem;
   const d = empty();
   const odd = { outlines: [] as Pt[][], lines: [] as Pt[][] };
-  const full = Math.floor(length / t.interval + 1e-9);
+  const full = Math.floor((length + 0.5) / t.interval);
   const rest = length - full * t.interval;
   const starts = Array.from({ length: full }, (_, i) => i * t.interval);
   for (const x0 of starts) section(d, t, t.interval, t.ladderSpacing, (s, y) => at(x0 + s, y), 1);

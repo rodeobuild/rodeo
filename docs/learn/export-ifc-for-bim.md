@@ -5,13 +5,13 @@ kind: how-to
 area: import-export
 level: intermediate
 time: 3 min
-menu: File › Export › Export IFC
+menu: File › Export › Export IFC…
 tool: Wall (Building Shell)
 keywords: ifc, bim, export ifc, ifc4, archicad, revit, solibri, building model, storey, walls
 related: export-dxf-for-autocad, export-stl-for-3d-printing, concept-formats-read-and-write
 ---
 
-IFC is the format BIM programs use to exchange a building. **File › Export › Export IFC** writes the 3D model of the design layers you can see as an IFC4 file, in millimetres, for a BIM program to open. The model here is a room of four walls.
+IFC is the format BIM programs use to exchange a building. **File › Export › Export IFC…** writes the 3D model of the design layers you can see as an IFC4 file, in millimetres, for a BIM program to open. The model here is a room of four walls.
 
 ## Steps
 
@@ -21,7 +21,7 @@ IFC is the format BIM programs use to exchange a building. **File › Export ›
 
    ![The four walls of a room in the 3D view](img/export-ifc-for-bim-1.webp)
 
-3. Choose **File › Export › Export IFC**. There is no window to fill in: the export starts at once, and the browser saves a file named after the drawing with the extension `.ifc`.
+3. Choose **File › Export › Export IFC…**. A small window asks which **Version** to write, and keeps your last choice: click **OK** to accept the one shown, and the browser saves a file named after the drawing with the extension `.ifc`.
 
    ![The Export submenu with Export IFC picked out](img/export-ifc-for-bim-2.webp)
 

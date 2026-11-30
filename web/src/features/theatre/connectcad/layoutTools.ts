@@ -9,6 +9,7 @@ import type { Pt, VwxDocument } from "../../../core/index.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
+import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { OutlineTool } from "../../../app/tools/planning.ts";
 import { adapterSlotSettings, editAdapterSlots } from "./adapterSlots.ts";
@@ -210,6 +211,7 @@ export class EquipmentItemTool extends BaseTool {
       "Click over an equipment rack to put equipment in it at the first free unit from the top, on its front or rear, or anywhere else for equipment on its own. Full and Half equipment is as wide as the rack's opening or half of it; Modular equipment goes into the first rack frame there with that many slots free. Named after a device on the schematic, with Link device name, it takes the device's make and model and keeps the device's physical and location data. A new item's name is numbered on when other equipment has it.",
     );
     if (!v) return false;
+    const [wasHeight, wasRu] = [k.height, k.ru];
     k.name = v.choice("name");
     k.link = v.flag("link");
     k.make = v.choice("make");
@@ -220,6 +222,11 @@ export class EquipmentItemTool extends BaseTool {
     k.power = v.num("power");
     k.weight = v.num("weight");
     k.ru = v.num("ru");
+    // rack equipment's Height and Height RU go together: whichever one was changed sets the other
+    if (v.choice("rackWidth") !== "Non-rack") {
+      if (k.ru !== wasRu && k.height === wasHeight) k.height = k.ru * RACK_UNIT;
+      else if (k.height !== wasHeight && k.ru === wasRu) k.ru = Math.max(1, Math.ceil(k.height / RACK_UNIT - 1e-6));
+    }
     k.rackWidth = v.choice("rackWidth") as RackWidth;
     k.mounting = v.choice("mounting") as Mounting;
     k.mountDepth = v.num("mountDepth");

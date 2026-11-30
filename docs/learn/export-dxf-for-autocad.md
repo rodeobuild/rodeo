@@ -5,13 +5,13 @@ kind: how-to
 area: import-export
 level: intermediate
 time: 3 min
-menu: File › Export › Export DXF
+menu: File › Export › Export DXF…
 tool: Rectangle (Basic)
 keywords: dxf, autocad, export dxf, cad, dwg alternative, plan, layers, send to autocad
 related: export-stl-for-3d-printing, export-ifc-for-bim, concept-formats-read-and-write
 ---
 
-Rodeo cannot write a DWG file, the drawing format AutoCAD saves. A DXF file is the format AutoCAD opens instead, and Rodeo writes it from **File › Export › Export DXF**. Use this when someone needs your plan in AutoCAD.
+Rodeo cannot write a DWG file, the drawing format AutoCAD saves. A DXF file is the format AutoCAD opens instead, and Rodeo writes it from **File › Export › Export DXF…**. Use this when someone needs your plan in AutoCAD.
 
 ## Steps
 
@@ -19,7 +19,7 @@ Rodeo cannot write a DWG file, the drawing format AutoCAD saves. A DXF file is t
 
    ![The plan: two rooms and a dividing line, drawn in plan](img/export-dxf-for-autocad-1.webp)
 
-2. Choose **File › Export › Export DXF**. There is no window to fill in: the export starts at once.
+2. Choose **File › Export › Export DXF…**. A small window asks which **Version** to write, and keeps your last choice: click **OK** to accept the one shown.
 
    ![The Export submenu with Export DXF picked out](img/export-dxf-for-autocad-2.webp)
 

@@ -150,8 +150,12 @@ function clicked(_hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   if (chosen.some((c) => c.id === candidate.id)) chosen = chosen.filter((c) => c.id !== candidate.id);
   else if (settings.mode === "birail" && sectionsOf().length && chosen.length >= 3) toast("Birail Sweep takes just one cross section.", "info");
   else {
-    // a closed section starts at the click; an open one at its nearer end
-    const share = shareNearest(candidate.curve, point);
+    // a closed section starts at the click; an open one at its nearer end. A closed section after the first
+    // starts where it lies nearest the previous section's start, so that clicks elsewhere don't twist the loft
+    // (the % start in the Loft Creation dialog still sets it)
+    const before = sectionsOf().at(-1);
+    const follows = candidate.curve.closed && before && settings.mode === "norail";
+    const share = follows ? shareNearest(candidate.curve, aligned(before.curve, before.reverse, before.start).points[0]) : shareNearest(candidate.curve, point);
     chosen = [...chosen, { ...candidate, start: candidate.curve.closed ? share : 0, reverse: !candidate.curve.closed && share > 0.5 }];
   }
   show();
@@ -193,7 +197,7 @@ async function create(): Promise<void> {
   const sectionsNow = (): Chosen[] => sectionsOf().map((c, i) => ({ ...c, reverse: rows[i].reverse.checked, start: Math.max(0, Math.min(100, Number(rows[i].start.value) || 0)) / 100 }));
   const preview = (): void => show(loftWires(ringsFor(sectionsNow(), ruled.checked, closed.checked), !open));
   const row = (input: HTMLInputElement, text: string): HTMLElement => h("label", { cls: "menu-dialog-check" }, input, text);
-  const body = [...rows.map((r) => r.el), row(ruled, "Ruled"), row(closed, "Closed"), row(solid, "Create Solid"), row(keep, "Keep Curves"), h("p", { cls: "muted", text: "The 3D view shows the loft as these change: turn a curve or move its start to untwist it." })];
+  const body = [...rows.map((r) => r.el), row(ruled, "Ruled"), row(closed, "Closed"), row(solid, "Create Solid"), row(keep, "Keep Curves"), h("p", { cls: "muted", text: "The 3D view shows the loft as these change: turn a curve or move its start to untwist it. A later closed curve starts nearest the one before." })];
   for (const el of body) el.addEventListener("input", preview);
   preview();
   const v = await showDialog<{ sections: Chosen[] }>({

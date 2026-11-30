@@ -178,7 +178,7 @@ export class LineTool extends TwoPointTool {
   hint(): string {
     return this.start
       ? `Click or release at the end point · Tab length, angle · Shift ${ANGLE_STEP_DEG}°`
-      : "Click or drag to draw a line · Tab X, Y";
+      : "Click or drag to draw a line, one segment at a time (Polyline for a chain) · Tab X, Y";
   }
 
   snapFrom(): Pt | null {

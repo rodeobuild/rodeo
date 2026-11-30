@@ -227,6 +227,8 @@ export function renderPanel(): HTMLElement {
     // a part a span, so each is translated on its own
     const { parts, named } = outputSummary(outputPrefs());
     const part = (text: string, i: number): HTMLElement => h("span", { text, attrs: i === 0 && named ? { translate: "no" } : {} });
+    // the whole line, for when the panel is too narrow to show it
+    summary.title = `${parts.join(" · ")}. Change it in Output`;
     summaryText.replaceChildren(...parts.flatMap((text, i) => (i ? [h("span", { text: " · ", attrs: { "aria-hidden": "true" } }), part(text, i)] : [part(text, i)])));
   };
 

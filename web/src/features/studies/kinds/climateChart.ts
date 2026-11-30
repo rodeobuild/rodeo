@@ -267,7 +267,7 @@ export const climateChart: StudyKind = {
   blurb: "A year's temperature, rain and sunshine by month",
   size: 170,
   fields: [
-    { name: "Place", label: "Place name", type: "text", value: "London", group: "Climate" },
+    { name: "Place", label: "Place name (blank: the example's place)", type: "text", value: "", group: "Climate" },
     { name: "Example", label: "Start from", type: "choice", value: "london", choices: CHOICES, group: "Climate" },
     { name: "Highs", label: "Mean daily high °C, Jan to Dec", type: "text", value: "8 9 12 15 18 21 24 23 20 16 11 9", group: "Climate", when: ownOnly },
     { name: "Lows", label: "Mean daily low °C, Jan to Dec", type: "text", value: "3 3 4 6 9 12 14 14 11 9 5 3", group: "Climate", when: ownOnly },

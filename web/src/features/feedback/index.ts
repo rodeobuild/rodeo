@@ -15,7 +15,14 @@ import { config, onConfig } from "../account/config.ts";
 import { openFeedback } from "./report.ts";
 
 registerMenu("Help", () => {
-  if (!config()) return [];
+  // with no server to send to the rows stay, greyed, and say why
+  if (!config()) {
+    const why = "Reports go to the Rodeo server, which isn't reachable here";
+    return [
+      { label: "Report a Bug…", enabled: () => false, why: () => why, run: () => {} },
+      { label: "Request a Feature…", enabled: () => false, why: () => why, run: () => {} },
+    ];
+  }
   const rows: Row[] = [
     { label: "Report a Bug…", run: () => openFeedback("bug") },
     { label: "Request a Feature…", run: () => openFeedback("idea") },

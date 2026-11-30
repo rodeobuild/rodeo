@@ -8,6 +8,7 @@
 //
 // The dictionaries are SCOWL's Hunspell ones (MIT and BSD), loaded on first use; nspell reads them.
 
+import { closestFirst } from "./spellRank.ts";
 import NSpell from "nspell";
 import type { ObjectInfo, VwxDocument } from "../core/index.ts";
 import { attempt, setSelection } from "./commands.ts";
@@ -224,7 +225,7 @@ export async function spellCheckDialog(): Promise<void> {
       h("mark", { text: word }),
       flat(after) + (index + word.length + CONTEXT < text.text.length ? "…" : ""),
     );
-    const offered = spell!.suggest(plain(word)).slice(0, MAX_SUGGESTIONS).map((w) => inCaseOf(word, w));
+    const offered = closestFirst(plain(word), spell!.suggest(plain(word))).slice(0, MAX_SUGGESTIONS).map((w) => inCaseOf(word, w));
     changeTo.value = offered[0] ?? word;
     suggestions.replaceChildren(
       ...(offered.length

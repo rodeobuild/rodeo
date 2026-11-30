@@ -82,5 +82,10 @@ export function convertToDimensionSelection(): void {
       }),
     ),
   );
-  if (r) setSelection(r.value);
+  if (!r) return;
+  setSelection(r.value);
+  // dimension objects are copied from one the drawing has; without one, a line is drawn as grouped pieces
+  if (todo.some(({ d }) => !(template && d.linear))) {
+    toast(template ? "Arcs become grouped lines, arcs and text, not dimension objects." : "No dimension in this drawing to copy yet, so these are grouped lines and text. Draw one with the Dimension tool first to get dimension objects.", "info");
+  }
 }

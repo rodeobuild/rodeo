@@ -38,7 +38,7 @@ Extrude gives a flat closed shape a height, so it becomes a solid you can see in
 ## Variations
 
 - **Model › Tapered Extrude…** asks for a taper angle as well as a height, so the sides lean in.
-- **Model › Multiple Extrude…** makes one solid from two or more shapes at different heights.
+- **Model › Multiple Extrude…** makes one solid through two or more shapes: the back shape at the bottom, the front one at the top, sloping between them. It is a loft, not stacked steps; for steps, extrude each shape to its own height.
 
 ## Limits
 

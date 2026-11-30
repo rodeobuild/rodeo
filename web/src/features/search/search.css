@@ -458,3 +458,10 @@
   margin: 0;
   pointer-events: none;
 }
+
+/* a command that can't run now: listed greyed, with what makes it work */
+.sx-off .sx-icon,
+.sx-off .sx-label,
+.sx-off .sx-keys {
+  opacity: 0.5;
+}

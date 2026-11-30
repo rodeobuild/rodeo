@@ -28,7 +28,7 @@ import type { CameraState, PaneLook, RenderMode, View3D } from "../../app/view3d
 import { RENDER_MODES } from "../../app/viewbar.ts";
 import { activePlane } from "../../app/workingPlanes.ts";
 import type { Pt, Vec3 } from "../../core/index.ts";
-import { MAX_ANGLE, MIN_ANGLE, orbitPath, spinPath, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
+import { MAX_ANGLE, MIN_ANGLE, orbitPath, routeTooClose, spinPath, viewsPath, walkPath, type CameraPath, type V3 } from "./animationPath.ts";
 import { addAnimationPath, keepMovieSettings, movieSource, type MovieSettings } from "./animationPathObject.ts";
 import { showProgress } from "./progress.ts";
 import "./savedViewsPath.css";
@@ -150,6 +150,7 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
   // the 3D view's angle across, as the camera's View Angle
   const angle = Math.round(clamp(2 * deg(Math.atan(Math.tan(rad(start.fov / 2)) * aspect)), MIN_ANGLE, MAX_ANGLE) * 100) / 100;
   let made: Made | string;
+  let warn = "";
   if (kind === "orbit") {
     const v = await toolPrefs(
       "Orbit Options",
@@ -185,17 +186,20 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
     others.delete(route.id);
     const model = view.boundsOf(others);
     made = { path: walkPath(points, route.corners, "walk", angle, model && { min: v3(model.min), max: v3(model.max) }), half: start.half, duration: Math.min(600, Math.max(5, Math.round(route.length / WALKING_PACE))) };
+    // a route close to the model looks at its middle, so its walls fill the picture
+    const close = model && routeTooClose(points, { min: v3(model.min), max: v3(model.max) }, angle);
+    if (close) warn = ` The route passes ${(close.near / 1000).toFixed(1)} m from the model, so its walls will fill the picture. Draw it about ${Math.ceil(close.need / 1000)} m out or more to keep the whole model in view.`;
   } else return;
   back();
   if (typeof made === "string") {
     toast(made, "info");
     return;
   }
-  place(kind, layer.id, made, route?.id ?? null);
+  place(kind, layer.id, made, route?.id ?? null, warn);
 }
 
 /** The animation path `made` on `layerId`, selected; the object `replaces` (a walkthrough's path) deleted. */
-function place(kind: AnimationKind, layerId: string, made: Made, replaces: string | null): void {
+function place(kind: AnimationKind, layerId: string, made: Made, replaces: string | null, warn = ""): void {
   const { path, half, duration } = made;
   const r = attempt(TITLES[kind], (s) =>
     s.batch(() => {
@@ -207,7 +211,7 @@ function place(kind: AnimationKind, layerId: string, made: Made, replaces: strin
   );
   if (!r) return;
   setEditGroup(null, [r.value]);
-  toast("Animation path made: play it, edit its keyframes or make its movie in Object Info.", "info");
+  toast(`Animation path made: play it, edit its keyframes or make its movie in Object Info.${warn}`, "info");
 }
 
 /** Create Walkthrough Path's dialog: the saved views to go through, in order; null when cancelled or there are too few. */

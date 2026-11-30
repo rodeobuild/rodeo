@@ -256,7 +256,7 @@ async function editPalette(title: string, start: ColorPalette, taken: readonly s
   const buttons = h(
     "div",
     { cls: "cpm-buttons" },
-    button("New…", async () => {
+    button("New Color…", async () => {
       const c = await colorDialog("New Color", { css: "#808080", name: "" });
       if (c) insert(sel.size ? Math.max(...sel) + 1 : colors.length, [c]);
     }),
@@ -346,7 +346,7 @@ export async function colorPaletteManager(): Promise<void> {
   const buttons = h(
     "div",
     { cls: "cpm-buttons" },
-    button("New…", async () => {
+    button("New Palette…", async () => {
       const start = { name: freePaletteName("Untitled Palette", names()), colors: [], active: true };
       const p = await editPalette("New Palette", start, names(), all);
       if (!p) return;

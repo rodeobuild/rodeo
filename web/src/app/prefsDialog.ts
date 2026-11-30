@@ -184,7 +184,7 @@ export async function preferencesDialog(): Promise<void> {
       "div",
       { cls: "prefs-pane" },
       offsetRow,
-      note("Edit > Duplicate places the copies a grid step up and to the right; without this, on top of the originals."),
+      note("Edit > Duplicate places the copies a grid step to the right and down; without this, on top of the originals."),
       wheelRow,
       note("Without this the wheel scrolls the drawing (Shift scrolls sideways), and zooms with ⌘ or Ctrl held. A trackpad pinch always zooms."),
     ),

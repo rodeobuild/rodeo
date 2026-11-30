@@ -329,6 +329,7 @@ function interrogate(hit: FaceHit | null, e: MouseEvent): void {
   const under = curveUnder(e, candidates);
   if (under) {
     subject = { id: under.candidate.id, curve: under.candidate, surface: null, lines: segmentsOf(under.candidate.curve) };
+    toast("Curve chosen. Move along it to see its curvature circle and tangent (straight parts have no curvature), and click for Curve Properties.", "info");
     return;
   }
   const tris = hit ? trianglesAt(hit.objectId) : null;

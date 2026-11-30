@@ -548,6 +548,30 @@ export class Scene {
     return out;
   }
 
+  /**
+   * The doors, windows and symbols set in the walls among `topLevelEntries`, with the bounds of each: a marquee
+   * round one of them picks it out of its wall, as a click does (pickedUnitOf). Each carries its wall's id.
+   */
+  openingEntries(layerId: string, scope: string | null = null): readonly (TopEntry & { readonly wall: string })[] {
+    const idx = this.index(layerId);
+    const out: (TopEntry & { readonly wall: string })[] = [];
+    const units = scope === null ? idx.objects.filter((o) => o.parentId === null) : (idx.children.get(scope) ?? []);
+    const visible = (o: ObjectInfo): boolean => this.isClassPickable(o.classIndex) && !hiddenObjects().has(o.id) && !this.isLocked(o);
+    for (const wall of units) {
+      if (wall.type !== WALL_TYPE) continue;
+      for (const o of idx.children.get(wall.id) ?? []) {
+        if (o.type !== PLUGIN_TYPE && o.type !== SYMBOL_TYPE) continue;
+        out.push({
+          id: o.id,
+          wall: wall.id,
+          bbox: this.subtreeBBox(o, idx),
+          visible: visible(o),
+        });
+      }
+    }
+    return out;
+  }
+
   private subtreeBBox(root: ObjectInfo, idx: LayerIndex): BBox | null {
     let box: BBox | null = null;
     const stack: ObjectInfo[] = [root];

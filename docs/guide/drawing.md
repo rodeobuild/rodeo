@@ -8,6 +8,8 @@ Drawing tools come first on this page: lines, shapes and curves, and the tools t
 
 The **Line**, **Rectangle**, **Circle**, **Oval** (<kbd>B</kbd>) and **Regular Polygon** (<kbd>⇧G</kbd>) tools draw those shapes. **Rounded Rectangle** (<kbd>⇧R</kbd>) rounds the corners by a share of the shorter side, or by fixed radii set in its preferences.
 
+**Esc** gives up what a drawing tool is part-way through (a corner placed, a polygon's vertices), and keeps what is already drawn. Pressed again with nothing selected and nothing under way, it ends the tool and returns to Select.
+
 ### Polygon
 
 The **Polygon** tool (<kbd>P</kbd>) has three modes (keys <kbd>1</kbd>–<kbd>3</kbd>):
@@ -112,10 +114,12 @@ A shape that can't keep its kind becomes a polygon. Each change is one undo step
 
 ### Text
 
-The **Text** tool places text on the point clicked. Its Mode bar modes set how the text sits on that point:
+The **Text** tool places text on the point clicked. It stays the active tool after you finish a text (Enter places the text), as Vectorworks' does, so you can click again for more; pick another tool to stop. Its Mode bar modes set how the text sits on that point:
 
 - justified left, centre or right (keys <kbd>1</kbd>–<kbd>3</kbd>)
 - aligned top, top baseline, centre, bottom baseline or bottom
+
+Changing the justification of text already placed keeps its box where it is, as Vectorworks does: the lines align within the box, so one line of text does not move.
 
 Rotated and justified text is drawn as Vectorworks lays it out, in its own font, bold, italic or underlined. A narrow font this machine lacks is drawn squeezed to its width.
 
@@ -247,7 +251,7 @@ The markers are in the Dims/Notes tool set. Each is a group of plain objects, wi
 
 ### Section-Elevation Marker
 
-The **Section-Elevation Marker** draws a section line with a bubble past each end, its arrows looking to the line's left or right (keys <kbd>3</kbd> and <kbd>4</kbd>). In Elevation (key <kbd>2</kbd>) it draws one bubble looking from the first click toward the second.
+The **Section-Elevation Marker** draws a section line with a bubble past each end, its arrows looking to the line's left or right (keys <kbd>3</kbd> and <kbd>4</kbd>). In Elevation (key <kbd>2</kbd>) it draws one bubble looking from the first click toward the second. The drawing number counts on with each marker placed (1, 2, 3, or A, B, C); set it again in the tool's Preferences. The Detail Callout and Drawing Label count on the same way.
 
 ### Interior Elevation Marker
 
@@ -282,11 +286,11 @@ Each takes the next label, stepped on as Vectorworks does (1.9 to 2.0, Z to AA, 
 
 A **Redline** rings a change in red, as a cloud, rounded or plain (dashed when the drawing has a dashed line type):
 
-- Keys <kbd>1</kbd> and <kbd>2</kbd>: a box or an oval, by a drag or two clicks.
-- Key <kbd>3</kbd>: clicked corners.
+- Key <kbd>1</kbd>: an oval, and key <kbd>2</kbd>: a box (the Mode bar's Rectangular), each by a drag or two clicks.
+- Key <kbd>3</kbd>: a regular polygon, by clicked corners.
 - Key <kbd>4</kbd>: a freehand stroke.
 
-It then asks for the note, and a leader runs to a tag with the date and who authorised and was assigned it.
+It then asks for the note, and a leader runs to a tag with the date, then who authorised it (**Show Authorizer**, on at first) and who it is assigned to (**Show Assignee**, off at first: turn it on in the tool's Preferences to see the name typed for **Assigned To**).
 
 Redlines live in the Notes-Redlines class. **Text › Redlines** picks one up (it turns yellow with today's date), restores it, shows or hides them all, and makes a Redlines Status Report worksheet of the open and closed ones.
 

@@ -213,7 +213,10 @@ export abstract class TwoPointTool extends BaseTool {
     if (!this.from) {
       const one = this.oneClick(p.pos);
       if (one === undefined) this.from = p.pos;
-      else if (one) this.addOne(one, p.pos);
+      else if (one) {
+        this.addOne(one, p.pos);
+        this.afterPlacing?.();
+      }
       else toast(this.refusal(), "info");
       this.pressScreen = one === undefined ? p.screen : null;
       return;
@@ -284,7 +287,11 @@ export abstract class TwoPointTool extends BaseTool {
       return;
     }
     this.add(pieces, a, b);
+    this.afterPlacing?.();
   }
+
+  /** After each drawing, for a tool that counts on (automatic numbering). */
+  protected afterPlacing?(): void;
 
   /** Adds what the tool drew from `a` to `b`. */
   protected add(pieces: readonly (readonly Part[])[], _a: Pt, _b: Pt): void {
@@ -442,6 +449,14 @@ export class RepetitiveUnitTool extends TwoPointTool {
 }
 
 /** A click to place, or a press dragged to turn what is placed toward the pointer: the gesture the section tools share. */
+/** The number after `n` for marks that count on: 7 gives 8, B gives C; a name that is neither stays. */
+export function nextNumber(n: string): string {
+  const t = n.trim();
+  if (/^\d+$/.test(t)) return String(Number(t) + 1);
+  if (/^[A-Ya-y]$/.test(t)) return String.fromCharCode(t.charCodeAt(0) + 1);
+  return n;
+}
+
 export abstract class PlaceTool extends BaseTool {
   private press: { at: Pt; screen: Pt } | null = null;
   private pointer: PointerInfo | null = null;

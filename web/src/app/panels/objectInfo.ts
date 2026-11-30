@@ -46,6 +46,7 @@ import type {
 import { TEXT_STYLE_BY_CLASS, TEXTURE_BY_CLASS, TEXTURE_NONE } from "../../core/index.ts";
 import { isLightingDevice } from "../../core/lightingDevice.ts";
 import { attempt, moveObjects, setActiveClass, setSelection } from "../commands.ts";
+import { toast } from "../toast.ts";
 import { dimensionValue, measureShape } from "../dimension.ts";
 import { showTab, tabbed } from "../dock.ts";
 import { h } from "../dom.ts";
@@ -54,6 +55,7 @@ import { bboxOfPoints, clamp } from "../geom.ts";
 import { MONTHS, dayOfYear, hourLabel, readHour } from "../heliodon.ts";
 import { TAB_ICON } from "../icons.ts";
 import { canAimLight, setLightToView, setViewToLight } from "../lightView.ts";
+import { lineTypePreviews } from "../lineTypeEditor.ts";
 import { openContextMenu } from "../menu.ts";
 import { isDerivedId } from "../scene.ts";
 import { layerInfo, setViz, store } from "../state.ts";
@@ -260,9 +262,13 @@ function classField(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement 
   const current = shared(objs.map((o) => o.classIndex));
   const options = classOptions(doc);
   if (current === null) options.unshift({ value: "", label: MIXED });
-  const control = selectInput(options, current === null ? "" : String(current), (v) =>
-    attempt("Set class", (s) => s.setObjectClass(ids, Number(v))),
-  );
+  const control = selectInput(options, current === null ? "" : String(current), (v) => {
+    const r = attempt("Set class", (s) => s.setObjectClass(ids, Number(v)));
+    // an object with attributes of its own keeps them in its new class: say how to take the class's look
+    if (r !== null && objs.some((o) => o.attrs && (o.byClass?.length ?? 0) < 5)) {
+      toast("Its attributes aren't by class, so its look stays. Modify › Attributes › Make All Attributes by Class applies the class's look.", "info");
+    }
+  });
   return field("Class", control);
 }
 
@@ -796,7 +802,7 @@ function sharedParameters(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLEl
   const order: Item[] = layout
     ? layout.flatMap((w): Item[] => (w.kind === "param" && w.field ? [{ field: w.field, label: w.label }] : w.kind === "divider" ? [{ label: w.label, divider: true }] : []))
     : first.fields.map((f): Item => ({ field: f.name, label: "" }));
-  const rows: HTMLElement[] = [];
+  const rows: ListRow[] = [];
   let divider: HTMLElement | null = null;
   for (const item of order) {
     if (item.divider) {
@@ -814,13 +820,14 @@ function sharedParameters(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLEl
     const control = sharedControl(doc, objs, recs, driver, f0, same);
     if (!control) continue;
     if (divider) {
-      rows.push(divider);
+      rows.push({ name: "", el: divider, internal: false });
       divider = null;
     }
-    rows.push(infoRow(f0.kind === "angle" ? `${label} °` : label, control));
+    rows.push({ name: label, el: infoRow(f0.kind === "angle" ? `${label} °` : label, control), internal: false });
   }
   if (rows.length === 0) return null;
-  return section(`Parameters: ${first.name}`, note("Shared by the selected objects: a change goes to all of them."), ...rows);
+  // as with one object, a long list gets the filter box
+  return section(`Parameters: ${first.name}`, note("Shared by the selected objects: a change goes to all of them."), ...filterableList(rows, keptState(`shared/${first.name}`)));
 }
 
 /** The control for one shared parameter: its value when the objects agree (`same`), "Mixed" when they do not; null for a kind not edited here. */
@@ -1530,6 +1537,8 @@ function readOnly(text: string): HTMLElement {
 
 /** A compact row: the name on the left, its control on the right. */
 function infoRow(name: string, control: Node): HTMLElement {
+  // a drop-down inside a label is named by its chosen option too ("Cable CAT6"): name it by the row, so it is found by that
+  if ((control instanceof HTMLSelectElement || control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) && !control.hasAttribute("aria-label")) control.setAttribute("aria-label", name);
   return h("label", { cls: "info-row" }, h("span", { cls: "info-name", text: name, title: name }), control);
 }
 
@@ -1777,6 +1786,7 @@ function recordRows(doc: VwxDocument, id: string, rec: ObjectRecord, saved: Kept
   if (rec.parametric) {
     out.push(
       note(
+        ctx.driver?.noteFor?.(doc, id) ??
         ctx.driver?.note ??
           (ctx.driver?.builtIn
           ? "Drawn by Rodeo: a change draws it again"
@@ -1878,11 +1888,10 @@ function widgetRow(ctx: RecordCtx, w: PluginWidget, byName: ReadonlyMap<string, 
 
 /** One record field as a row, under `label` or its display name when its plug-in is installed. Fields named "__..." are internal. */
 function fieldRow(ctx: RecordCtx, f: RecordField, label = ctx.driver?.label(f.name) ?? f.name): ListRow {
-  return {
-    name: label,
-    el: infoRow(f.kind === "angle" ? `${label} °` : label, fieldControl(ctx, f)),
-    internal: f.name.startsWith("__"),
-  };
+  const el = infoRow(f.kind === "angle" ? `${label} °` : label, fieldControl(ctx, f));
+  const tip = ctx.driver?.tip?.(f.name);
+  if (tip) el.title = tip;
+  return { name: label, el, internal: f.name.startsWith("__") };
 }
 
 /** The control for a field, by its kind. Every edit goes through setRecordField, or to the installed plug-in that draws the object. */
@@ -2343,6 +2352,13 @@ function weightField(t: AttrTarget): HTMLElement {
   return field("Line weight", control);
 }
 
+/** Dash styles offered in a drawing that has none: paper inches of dash, gap, dash, gap. */
+const STARTER_DASHES: readonly { name: string; dashes: readonly number[] }[] = [
+  { name: "Dashed", dashes: [0.15, 0.1] },
+  { name: "Dotted", dashes: [0.02, 0.06] },
+  { name: "Dash Dot", dashes: [0.15, 0.06, 0.02, 0.06] },
+];
+
 /** Line type select: None, Solid, then the document's line types in order. */
 function lineStyleField(doc: VwxDocument, t: AttrTarget): HTMLElement {
   // 0 is the pen None; any other non-negative value shows as Solid.
@@ -2353,6 +2369,8 @@ function lineStyleField(doc: VwxDocument, t: AttrTarget): HTMLElement {
     { value: String(NO_PEN_STYLE), label: "None" },
     { value: String(SOLID_STYLE), label: "Solid" },
     ...types.map((lt) => ({ value: String(lt.style), label: lt.name })),
+    // a drawing with no dash styles of its own still offers the common ones: choosing one adds it to the drawing
+    ...STARTER_DASHES.filter((d) => !types.some((lt) => lt.name === d.name)).map((d) => ({ value: `new:${d.name}`, label: d.name })),
   ];
   if (typeof v === "number" && v < 0 && !types.some((lt) => lt.style === v)) {
     // A style the document does not define: keep it visible rather than showing nothing.
@@ -2360,7 +2378,12 @@ function lineStyleField(doc: VwxDocument, t: AttrTarget): HTMLElement {
   }
   const control = selectInput(options, selectValue(v), (sel) => {
     if (sel === TEMPLATE) t.set("Set line style", { lineStyle: undefined });
-    else t.set("Set line style", { lineStyle: Number(sel) });
+    else if (sel.startsWith("new:")) {
+      const d = STARTER_DASHES.find((x) => x.name === sel.slice(4));
+      if (!d) return;
+      const made = attempt("New line type", (s) => s.createLineType(d.name, d.dashes, lineTypePreviews(s.doc, d.dashes)));
+      if (made) t.set("Set line style", { lineStyle: -made.value });
+    } else t.set("Set line style", { lineStyle: Number(sel) });
   });
   return field("Line style", control);
 }

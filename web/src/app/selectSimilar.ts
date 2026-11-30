@@ -243,7 +243,7 @@ export async function similarPrefsDialog(): Promise<void> {
     title: "Select Similar Preferences",
     okLabel: "OK",
     cls: "similar-dialog",
-    body: [h("p", { cls: "muted", text: "Objects are similar when they are the same in every attribute ticked." }), h("div", { cls: "similar-groups" }, ...groups)],
+    body: [h("p", { cls: "muted", text: "Objects are similar when they are the same in every attribute ticked. Your ticks are kept in this browser for next time." }), h("div", { cls: "similar-groups" }, ...groups)],
     check: () => {
       const on = new Set([...boxes].filter(([, b]) => b.checked).map(([id]) => id));
       return on.size ? { value: on } : { error: "Tick at least one attribute to match." };

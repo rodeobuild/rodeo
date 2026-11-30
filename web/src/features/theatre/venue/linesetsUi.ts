@@ -229,11 +229,17 @@ function drawOnPlan(): void {
       const stale = old.filter((id) => s.doc.object(id) !== null);
       if (stale.length) s.deleteObjects(stale);
       const ids: string[] = [];
-      for (const ls of list) {
+      // names closer together than a line of text step out to the next column, so none prints over another
+      const columns: number[] = [];
+      for (const ls of [...list].sort((x, y) => x.upMm - y.upMm)) {
+        let col = columns.findIndex((last) => ls.upMm - last >= 1.4 * textMm);
+        if (col < 0) col = columns.length;
+        columns[col] = ls.upMm;
+        const wide = Math.max(...list.map((l) => l.name.length)) * 0.65 * textMm + textMm;
         const a: Pt = fromStage(frame, { across: ls.battenMm / 2, up: ls.upMm });
         const b: Pt = fromStage(frame, { across: -ls.battenMm / 2, up: ls.upMm });
         ids.push(s.addObject(layerId, { kind: "line", a, b }, cls));
-        const at = fromStage(frame, { across: ls.battenMm / 2 + textMm, up: ls.upMm });
+        const at = fromStage(frame, { across: ls.battenMm / 2 + textMm + col * wide, up: ls.upMm });
         ids.push(s.addObject(layerId, { kind: "text", at, text: ls.name, height: textMm, hAlign: 1, vAlign: 3 }, cls));
       }
       writeShowIn(s, DRAWING_KEY, ids);

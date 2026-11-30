@@ -236,7 +236,13 @@ function selectedPaths(): { id: string; path: RunPath }[] {
   for (const id of store.selection) {
     const o = doc.object(id);
     const shape = o?.shape;
-    if (!o || !shape || (shape.kind !== "polygon" && shape.kind !== "polyline")) continue;
+    if (!o || !shape) continue;
+    // a rectangle is its four corners, a closed path
+    if (shape.kind === "rect") {
+      out.push({ id, path: { points: shape.points, closed: true, layerId: o.layerId, classIndex: o.classIndex, attrs: o.attrs ? { penFore: o.attrs.penFore, lineWeight: o.attrs.lineWeight, lineStyle: o.attrs.lineStyle } : undefined } });
+      continue;
+    }
+    if (shape.kind !== "polygon" && shape.kind !== "polyline") continue;
     out.push({ id, path: { points: pathOf(shape), closed: shape.closed, layerId: o.layerId, classIndex: o.classIndex, attrs: o.attrs ? { penFore: o.attrs.penFore, lineWeight: o.attrs.lineWeight, lineStyle: o.attrs.lineStyle } : undefined } });
   }
   return out;

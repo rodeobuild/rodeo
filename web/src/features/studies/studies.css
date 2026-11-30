@@ -176,8 +176,12 @@
 
 /* a study's own window is narrow: the picture over the settings */
 .st-win-edit .st-editor {
-  grid-template-rows: 250px auto minmax(0, 1fr);
+  grid-template-rows: 160px auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
+}
+
+.st-win-edit .st-preview-box {
+  min-height: 0;
 }
 
 .st-win-edit .st-form {

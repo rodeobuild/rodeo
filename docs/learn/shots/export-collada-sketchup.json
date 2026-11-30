@@ -121,7 +121,7 @@
    "path": [
     "File",
     "Export",
-    "Export Collada (SketchUp)"
+    "Export Collada (SketchUp)…"
    ],
    "open": true
   },
@@ -135,7 +135,7 @@
    "clip": "menus",
    "marks": [
     {
-     "text": "Export Collada (SketchUp)",
+     "text": "Export Collada (SketchUp)…",
      "in": ".menu-panel",
      "label": "1"
     }
@@ -143,7 +143,7 @@
   },
   {
    "do": "click",
-   "text": "Export Collada (SketchUp)",
+   "text": "Export Collada (SketchUp)…",
    "in": ".menu-panel"
   },
   {

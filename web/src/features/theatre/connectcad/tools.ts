@@ -120,7 +120,7 @@ export class DeviceTool extends BaseTool {
 
   hint(): string {
     if (this.mode === "pickup") return "Click the device to pick up";
-    if (this.mode === "apply") return picked ? `Click a device, or one of those selected, to give it ${picked.name}'s properties` : "Pick up a device first (Pick Up mode)";
+    if (this.mode === "apply") return picked ? `Click a device, or one of those selected, to give it ${picked.name}'s properties: its description and manufacturer replace the device's own, its name and tag stay` : "Pick up a device first (Pick Up mode)";
     return this.from ? "Click the box's opposite corner · Esc cancels" : "Click the device's first corner, or click twice in one place for the usual size";
   }
 

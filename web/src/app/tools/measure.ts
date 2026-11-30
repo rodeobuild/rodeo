@@ -187,10 +187,16 @@ export class MeasureTool extends BaseTool {
     const dy = to.y - from.y;
     const main = `${formatLength(length, units)} · ${angleText(angle)}°`;
     let total = 0;
-    for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);
+    let count = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const d = dist(pts[i - 1], pts[i]);
+      total += d;
+      // the segment to the pointer is none while the pointer sits on the last point clicked
+      if (d >= MIN_WORLD) count++;
+    }
     const detail =
       this.mode === "multiple"
-        ? `Total ${formatLength(total, units)} · ${pts.length - 1} segment${pts.length === 2 ? "" : "s"}`
+        ? `Total ${formatLength(total, units)} · ${count} segment${count === 1 ? "" : "s"}`
         : `ΔX ${formatLength(dx, units)} · ΔY ${formatLength(dy, units)}`;
 
     ctx.font = MAIN_FONT;

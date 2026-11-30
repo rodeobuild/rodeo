@@ -33,7 +33,7 @@ export interface Prefs {
   autosave: boolean;
   /** minutes between copies */
   autosaveMinutes: number;
-  /** Edit > Duplicate places its copies a grid step up and to the right (else on the originals) */
+  /** Edit > Duplicate places its copies a grid step to the right and down (else on the originals) */
   offsetDuplicates: boolean;
   /** crosshairs across the whole drawing at the pointer */
   fullCursor: boolean;

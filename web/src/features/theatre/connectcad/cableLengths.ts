@@ -153,6 +153,6 @@ export async function calculateCableLengths(): Promise<void> {
   if (!r) return;
   const { worked, kept, marked } = r.value;
   const many = (n: number, one: string, more: string): string => `${n} ${n === 1 ? one : more}`;
-  const parts = [many(worked, "circuit worked out", "circuits worked out"), kept ? many(kept, "circuit kept its own Cable Length", "circuits kept their own Cable Length") : null, marked.length ? `${many(marked.length, "circuit couldn't be worked out", "circuits couldn't be worked out")}, marked in the class ${MARKUP_CLASS}` : null].filter(Boolean);
+  const parts = [many(worked, "circuit worked out", "circuits worked out"), kept ? many(kept, "circuit kept its own Cable Length", "circuits kept their own Cable Length") : null, marked.length ? `${many(marked.length, "circuit couldn't be worked out", "circuits couldn't be worked out")}, marked in the class ${MARKUP_CLASS} (${marked[0].information}: ${marked[0].problem})` : null].filter(Boolean);
   toast(`Calculate Cable Lengths: ${parts.join(", ")}.`, "info");
 }

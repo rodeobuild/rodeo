@@ -21,7 +21,8 @@
 //            with "open": true the last row is only pointed at, the menus left open for a shot
 //   tool     { "id": "rect" }                                        picks a tool by its id
 //   click | dblclick | hover | rightclick                            at a target (below)
-//   drag     { "from": target, "to": target }
+//   drag     { "from": target, "to": target }     with "through": [target, ...] the pointer passes those points in order
+//            before it reaches "to" (a freehand stroke, an arc swept past 180 degrees)
 //   any step may carry "choose": "plan.dxf" (the step opens a file dialog, which is given docs/learn/files/plan.dxf)
 //            or "download": "plan.dxf" (the step saves a file, which is kept as docs/learn/files/plan.dxf)
 //            click, dblclick, rightclick and drag take "with": "Shift" (or "Alt", "Meta", "Alt+Shift") to hold keys down
@@ -70,6 +71,7 @@ interface Locator {
   waitFor(o?: object): Promise<void>;
   boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
   count(): Promise<number>;
+  isVisible(): Promise<boolean>;
 }
 interface Page {
   goto(url: string, o?: object): Promise<unknown>;
@@ -348,11 +350,16 @@ async function runScript(browser: Browser, slug: string): Promise<{ shots: numbe
             await page.keyboard.press("Escape");
             await page.waitForTimeout(150);
           }
-          await page.click("#btn-menu");
+          // a look with its own menu bar (Vectorworks) has no menu button: the path's first name is a title there
+          const strip = page.locator(`.menu-strip-title[data-title="${path[0]}"]`);
+          const bar = !(await page.locator("#btn-menu").isVisible()) && (await strip.count()) > 0;
+          if (bar) await strip.first().click();
+          else await page.click("#btn-menu");
           await page.waitForTimeout(150);
           // the rows already taken, by where they are: a submenu's row can carry its parent's name (Modify › Join › Join)
           const taken: string[] = [];
           for (const [k, label] of path.entries()) {
+            if (bar && k === 0) continue;
             const rows = page.locator(".menu-panel .menu-label").filter({ hasText: esc(label), visible: true });
             // the row in the panel opened last is the rightmost one: a submenu row can carry a top-level name (Tools › Plug-ins)
             let row: Locator | null = null;
@@ -389,11 +396,14 @@ async function runScript(browser: Browser, slug: string): Promise<{ shots: numbe
             return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
           };
           const [from, to] = [await p(a), await p(b)];
+          const via: { x: number; y: number }[] = [];
+          if (Array.isArray(step.through)) for (const t of step.through) via.push(await p(await locate(page, t as { [key: string]: Json })));
           if (!("locator" in a)) await clearOfFurniture(page, from, "the point the drag starts at");
           await holding(page, step.with, async () => {
             await page.mouse.move(from.x, from.y);
             await page.mouse.down();
-            await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+            if (!via.length) await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+            for (const v of via) await page.mouse.move(v.x, v.y, { steps: 6 });
             await page.mouse.move(to.x, to.y, { steps: 6 });
             if (step.hold !== true) await page.mouse.up();
           });

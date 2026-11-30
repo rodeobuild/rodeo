@@ -13,7 +13,7 @@ import { toolPrefs } from "../toolPrefs.ts";
 import { formatArea, formatLength } from "../units.ts";
 import { isComputed, LABEL_FIELDS_BUTTON, spaceChoices, spaceLabel, spaceLayout } from "./driverLayout.ts";
 import { extraFields, LABEL_FIELD_CHOICES, setExtraFields } from "./label.ts";
-import { F, netBoundaryOf, ownUnits, SPACE, setSpaceValues, spaceOf } from "./model.ts";
+import { F, keptBoundaries, netBoundaryOf, ownUnits, SPACE, setSpaceValues, spaceOf } from "./model.ts";
 import { refitSpace } from "./refit.ts";
 
 /** Why `values` can't be set on a Space, or null. */
@@ -51,6 +51,8 @@ export const driver: PluginDriver = {
   shape: "point",
   builtIn: true,
   note: "A Space made by Vectorworks shows as Vectorworks drew it until a change here draws it again Rodeo's way.",
+  // only a Space Vectorworks made keeps its boundaries beside its path; one from Rodeo's tool is drawn by Rodeo
+  noteFor: (doc, id) => (keptBoundaries(doc, id) ? undefined : "Drawn by Rodeo: a change draws it again"),
   resets: false,
   label: spaceLabel,
   readOnly: isComputed,

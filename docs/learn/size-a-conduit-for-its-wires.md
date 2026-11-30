@@ -30,7 +30,7 @@ The result shows the wires' total area, the actual inside diameter the conduit n
 
 ## Tips
 
-- **Conduit stuff percentage** starts at the fill the NEC's Table 1 suggests: 53% for one wire, 31% for two, and 40% for more. It follows the wire count and the number of conduits. Type a figure to change it.
+- **Conduit fill percentage** starts at the fill the NEC's Table 1 suggests: 53% for one wire, 31% for two, and 40% for more. It follows the wire count and the number of conduits. Type a figure to change it.
 - With more than one conduit, set **Number of conduits** and the wires are shared between them.
 - **Remove** takes out the selected line in the list, or the last line if none is selected. **Clear All** empties the list.
 - For a wire that is not listed, choose **Other** under **Type** and type its area in **C-S Area of conductor in sq inches**.

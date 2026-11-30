@@ -248,7 +248,7 @@ export class RedlineTool extends BaseTool {
       { kind: "text", key: "notation", label: "Redline Notation", value: "" },
       { kind: "text", key: "authorized", label: "Authorized By", value: this.authorized },
       { kind: "text", key: "assigned", label: "Assigned To", value: this.assigned },
-    ]).finally(() => {
+    ], this.showAssignee ? undefined : "The tag shows who it is assigned to only when Show Assignee is on in the tool's Preferences.").finally(() => {
       this.busy = false;
     });
     if (!v) return;

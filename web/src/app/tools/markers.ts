@@ -61,7 +61,7 @@ import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type Materia
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { addPieces, drawn, layerScale, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
+import { addPieces, drawn, layerScale, nextNumber, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 
 /** a bubble's diameter on paper, mm, until Preferences change it */
 export const BUBBLE_MM = 10;
@@ -155,6 +155,11 @@ export class SectionMarkerTool extends TwoPointTool {
     return d ? markerParts(d) : null;
   }
 
+  /** the next mark takes the next number */
+  protected afterPlacing(): void {
+    this.number = nextNumber(this.number);
+  }
+
   protected refusal(): string {
     return this.kind === "section" ? "Drag a section line longer than its bubble." : "Drag from the marker toward what it looks at.";
   }
@@ -218,6 +223,10 @@ export class DetailCalloutTool extends TwoPointTool {
     return d ? markerParts(d) : null;
   }
 
+  protected afterPlacing(): void {
+    this.number = nextNumber(this.number);
+  }
+
   protected refusal(): string {
     return "Drag a detail boundary bigger than the callout's bubble.";
   }
@@ -250,6 +259,10 @@ export class DrawingLabelTool extends PlaceTool {
     const scale = this.scale();
     const d = scale === null ? null : drawingLabel(at, (BUBBLE_MM / 2) * scale, this.number, this.sheet, this.title, `Scale 1:${scale}`, LABEL_LINE_MM * scale);
     return d ? markerParts(d) : null;
+  }
+
+  protected afterPlacing(): void {
+    this.number = nextNumber(this.number);
   }
 }
 

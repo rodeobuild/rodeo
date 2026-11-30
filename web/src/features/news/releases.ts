@@ -22,6 +22,21 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T13:00:00Z",
+    "tutorial-fixes-2",
+    "Sixty more fixes from the tutorials",
+    `More of what the tutorial writers ran into, fixed:
+- Esc with nothing in progress goes back to the Select tool, and a drag box now picks doors and windows in walls.
+- Search Everything shows commands that can't run yet, greyed, with the reason.
+- Reports list the area and perimeter of extrudes; File Info shows which Vectorworks version a file was made for.
+- glTF colours come in as bright as they were drawn, and resources import into a blank drawing.
+- Subtract Solids refuses a cutter that doesn't reach, 3D polygons close, and lofts start where you'd expect.
+- Pasted spaces and doors get new numbers, walls win over spaces when clicked, and contour labels are never upside down.
+- Truss lengths no longer leave a tiny extra piece, rack slots show in 3D, and springs stand up by default.
+- Area units, density units, duct labels and calculator labels read properly, and many hints and messages say more clearly what happens.`,
+    "browser",
+  ),
+  release(
     "2026-11-30T12:50:00Z",
     "rhino-layers-groups-looks",
     "Rhino files: layers, groups, textures and Rhino's grey",

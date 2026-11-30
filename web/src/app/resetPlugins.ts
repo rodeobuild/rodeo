@@ -75,7 +75,7 @@ export async function resetAllPluginsDialog(): Promise<void> {
     await showDialog({
       title: "Reset All Plug-Ins",
       okLabel: "Close",
-      body: [h("p", { cls: "menu-dialog-text", text: `None of this drawing's plug-in objects can be drawn here.${otherNote} Install a plug-in (Plug-ins > Vectorworks Plug-ins > Install…) to draw its objects.` })],
+      body: [h("p", { cls: "menu-dialog-text", text: `None of this drawing's plug-in objects can be drawn again here.${otherNote}${other.some((o) => driverOf(o.name) === undefined) ? " Install the plug-in an object came from (Plug-ins > Vectorworks Plug-ins > Install…) to draw it again." : ""}` })],
       check: () => ({ value: true }),
     });
     return;

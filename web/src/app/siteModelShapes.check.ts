@@ -187,6 +187,13 @@ const grid = (n: number, height: (x: number, y: number) => number): Pt3[] => {
   const a = (place.angle * Math.PI) / 180;
   // up the text is towards +x, the uphill way
   assert.ok(-Math.sin(a) > 0.99);
+  // a contour running the other way along the same ground still never reads upside down
+  const flat = surface(grid(10, (_x, y) => y));
+  const across = contourLines(flat, 455)[0];
+  for (const f of [0.1, 0.5, 0.9]) {
+    const p = labelPlace(across, lineLength(across) * f, heightLookup(flat));
+    assert.ok(Math.cos((p.angle * Math.PI) / 180) > -1e-6, `a label at ${p.angle} degrees reads upside down`);
+  }
 }
 
 // volumes over a datum: a block, and one half below it

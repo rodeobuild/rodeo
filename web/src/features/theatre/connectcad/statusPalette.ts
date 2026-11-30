@@ -143,8 +143,8 @@ export function openConnectcadStatus(): void {
     title: "ConnectCAD Status",
     body: host,
     anchor: "side",
-    width: 620,
-    height: 380,
+    width: 540,
+    height: 300,
     onClose: () => {
       if (timer) clearTimeout(timer);
       stopWatching?.();

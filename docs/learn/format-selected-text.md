@@ -35,5 +35,5 @@ Use **Format Text…** to change how texts look. It works on every selected text
 ## Tips
 
 - If the selected texts differ, a field shows **Mixed**. Leave a field as it is to keep each text's own setting for it.
-- **Justification** and **Vertical** set where each text sits on its anchor point: left, centre or right, and top, centre or bottom.
+- **Justification** and **Vertical** set how each text lines up inside its box: left, centre or right, and top, centre or bottom. The box stays where it is, so one line of text does not move; lines of different lengths line up within it.
 - The change is one undo step: press <kbd>⌘Z</kbd> to take it back.

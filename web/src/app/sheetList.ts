@@ -51,10 +51,11 @@ const SAMPLE_PX = 100;
 
 const text = (v: unknown): string => (v === undefined || v === null ? "" : String(v));
 
-/** The drawing's title blocks as entries, sheets first in their order: their sheet data's number and title, or their layer's. */
+/** The drawing's title blocks as entries, sheets first in their order: their sheet data's number and title, or their layer's; then the sheets that have none. */
 export function titleBlockEntries(doc: VwxDocument): SheetEntry[] {
   const layers = new Map(doc.layers().map((l) => [l.id, l]));
-  return findTitleBlocks(doc).map((b) => {
+  const blocks = findTitleBlocks(doc);
+  const entries = blocks.map((b) => {
     const data = dataRecord(doc, b.id, SHEET_DATA);
     const field = (name: string): string => text(data?.fields.find((f) => f.name === name)?.value);
     const layer = layers.get(b.layerId);
@@ -64,6 +65,10 @@ export function titleBlockEntries(doc: VwxDocument): SheetEntry[] {
       from: b.id,
     };
   });
+  // a sheet with no Vectorworks title block (a border drawn with Rodeo's tool is plain lines and text) is listed by its own number and title
+  const withBlock = new Set(blocks.map((b) => b.layerId));
+  for (const l of doc.layers()) if (l.kind === "sheet" && !withBlock.has(l.id)) entries.push({ no: l.name, title: l.title ?? "", from: `sheet:${l.id}` });
+  return entries;
 }
 
 /** how far a line of the list runs, in drawing units, at its text size */

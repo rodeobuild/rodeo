@@ -2179,10 +2179,22 @@ abstract class CoilSpringTool extends SpringTool {
     return c ? springDrawing(c, display, beyond) : null;
   }
 
+  /** a new spring's 3D solid stands up like a shaft; "along x" keeps the old lying one */
+  protected standing: "up" | "x" = "up";
+
+  protected commonFields(): PrefField[] {
+    return [...super.commonFields(), { kind: "choice", key: "standing", label: "3D Axis", value: this.standing, options: [{ value: "up", label: "Up (like a shaft)" }, { value: "x", label: "Along X" }] }];
+  }
+
+  protected readCommon(v: PrefValues): void {
+    super.readCommon(v);
+    this.standing = v.choice("standing") === "x" ? "x" : "up";
+  }
+
   solid(): Solid | null {
     this.ready();
     const c = this.coils(this.length, this.leftHand);
-    return c && coilSolid(c);
+    return c && coilSolid(c, this.standing === "up");
   }
 }
 

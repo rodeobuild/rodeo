@@ -26,7 +26,7 @@ Masking is the black cloth that hides the wings and the gap over the top of the 
 
 4. Click **Draw on Plan**. Rodeo draws the legs and their sight lines on the plan, and labels each leg.
 
-5. Close the window with **×**. The masking is on the drawing.
+5. The window closes by itself and the masking is on the drawing.
 
    ![The plan with four legs, their sight lines and the labels L1 to L4](img/work-out-masking-for-sightlines-3.webp)
 

@@ -366,7 +366,7 @@
 
 .tk-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 4px 18px;
   max-height: min(56vh, 420px);
   overflow-y: auto;
@@ -374,6 +374,7 @@
 }
 
 .tk-row {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -409,7 +410,7 @@
 
 .mk-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 3px 18px;
   max-height: min(56vh, 440px);
   overflow-y: auto;
@@ -417,6 +418,7 @@
 }
 
 .mk-row {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;

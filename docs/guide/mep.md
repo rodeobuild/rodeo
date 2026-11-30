@@ -6,7 +6,7 @@ This page covers piping, ducts, electrical and communication devices, speakers, 
 
 ### Piping Run
 
-With the **Piping Run** tool (MEP tool set), click a run's corners, or turn selected polygons and polylines into runs with **AEC › MEP › Create Piping Runs…**.
+With the **Piping Run** tool (MEP tool set), click a run's corners, or turn selected rectangles, polygons and polylines into runs with **AEC › MEP › Create Piping Runs…**.
 
 It works out the length, sections and couplings a run takes, and its elbows or bends, and tags it with its size and material. They're worked out once, when it's placed, and go in a Piping Run record.
 

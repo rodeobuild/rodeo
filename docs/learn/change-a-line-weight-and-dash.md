@@ -33,4 +33,4 @@ The weight of a line is how thick it prints, in millimetres. You set it on the l
 
 ## Limits
 
-- Dash styles come from the drawing's file. A new drawing offers only **Solid** and **None** in the **Line style** menu, so this tutorial does not cover dashed lines. A file that has dashed styles shows them in **Object Info**.
+- Dash styles belong to the drawing. A new drawing's **Line style** menu offers **Dashed**, **Dotted** and **Dash Dot** after **Solid** and **None**: choosing one adds it to the drawing's line types (see **Resources**) and sets it on the lines. A file that has dash styles of its own lists them there too.

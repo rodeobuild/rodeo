@@ -164,10 +164,14 @@ export interface PluginDriver {
   readonly builtIn?: boolean;
   /** what Object Info says over its parameters, instead of how a change draws it */
   readonly note?: string;
+  /** the note for one object, when it depends on the object (over `note`) */
+  noteFor?(doc: VwxDocument, id: string): string | undefined;
   /** false for those drawn again only when a parameter changes (Vectorworks' own Landmark objects): Reset All Plug-Ins leaves them as they were */
   readonly resets?: boolean;
   /** what Object Info calls a parameter (its display name), or undefined for its field name */
   label(field: string): string | undefined;
+  /** a tooltip for a parameter's row, saying what reads it or what it does */
+  tip?(field: string): string | undefined;
   /** whether a parameter is only shown (static text the script sets) */
   readOnly(field: string): boolean;
   /**

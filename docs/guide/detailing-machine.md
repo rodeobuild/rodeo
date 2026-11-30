@@ -82,7 +82,7 @@ Keys <kbd>6</kbd> and <kbd>7</kbd> switch the teeth between Detailed and Schemat
 
 ### Sprocket and roller chains
 
-A **Sprocket** for an ANSI or ISO roller chain is placed like a gear. It's seen from the front (key <kbd>1</kbd>) with its teeth in the ISO 606 tooth form, or from the side (key <kbd>2</kbd>) with a row of teeth for each strand. It shares the gear's hub, bore, recess and web hole Preferences.
+A **Sprocket** for an ANSI or ISO roller chain is placed like a gear. It's seen from the front (key <kbd>1</kbd>) with its teeth in the ISO 606 tooth form, or from the side (key <kbd>2</kbd>), the body cut through its axis with the teeth shown as a row standing on it for each strand (a simplified side view, not every tooth drawn). It shares the gear's hub, bore, recess and web hole Preferences.
 
 A **Roller Chain - Linear** runs right from the click (a press dragged turns it). A **Roller Chain - Circular** wraps round a sprocket's pitch circle about the click, from a start angle, clockwise or counterclockwise. Both draw link plates and pins as seen from the side; placed on a sprocket's centre, a circular chain's rollers sit in its seats.
 
@@ -163,7 +163,7 @@ These are in the Detailing tool set. Vectorworks makes plug-in objects of them; 
 
 - **Keyway** draws a shaft (key <kbd>1</kbd>) or bore (key <kbd>2</kbd>) cut across with its keyway, the key a standard size for the diameter.
 - **Shaft Break** draws a round shaft's break, solid or hollow, of the diameter and width in Preferences, on a click (a press dragged turns it).
-- **Shaft Break 2** draws one at each end of a shortened shaft, a click on each.
+- **Shaft Break 2** draws one at each end of a shortened shaft, a click on each. It draws only the two breaks: the shaft between them is yours to draw.
 
 ### Bearings and shafts in 3D
 
@@ -195,7 +195,7 @@ Keys <kbd>1</kbd> to <kbd>5</kbd> show the front coils, the rear coils or both, 
 
 ### Belleville Spring
 
-**Belleville Spring** places a stack of disc springs nested, or in groups facing alternately down and up, cut through its axis (key <kbd>1</kbd>), or one seen down its axis (key <kbd>2</kbd>).
+**Belleville Spring** places a stack of disc springs nested, or in groups facing alternately down and up, cut through its axis (**Section**, key <kbd>1</kbd>), or one seen end on (**Front**, key <kbd>2</kbd>).
 
 ### Torsion springs
 
@@ -206,7 +206,7 @@ Plain objects, grouped.
 
 ### Springs in 3D
 
-Springs each have a "- 3D" tool beside the 2D one, with the same sizes, placing a solid with its top view for plan. They have real coils.
+Springs each have a "- 3D" tool beside the 2D one, with the same sizes, placing a solid with its top view for plan. They have real coils. A compression spring's solid stands upright on the layer like a shaft's, so the two can share an axis; its Preferences have a **3D Axis** choice, **Up** (the default for new ones) or **Along X** for the old lying position. Springs already placed keep their solid.
 
 ## Fasteners
 

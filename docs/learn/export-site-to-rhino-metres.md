@@ -5,13 +5,13 @@ kind: how-to
 area: import-export
 level: intermediate
 time: 6 min
-menu: File › Export › Export Rhino 3DM
+menu: File › Export › Export Rhino 3DM…
 tool: Extruded Rectangle (3D Modeling)
 keywords: site model rhino, export site rhino, rhino metres, rhino terrain, rhino 3dm site, rhino contours, rhino make2d site
 related: export-rhino-3dm, make-a-ground-model-from-survey-points, export-sketchup-skp
 ---
 
-Use this when a site model is going into Rhino and you want to keep editing it there. Rhino's advice is to model a site in metres, because its Make2D, booleans and intersections can leave out objects in a millimetre model kilometres across. **File › Export › Export Rhino 3DM** writes a drawing that reaches more than 100 m from its origin, such as a site, in metres.
+Use this when a site model is going into Rhino and you want to keep editing it there. Rhino's advice is to model a site in metres, because its Make2D, booleans and intersections can leave out objects in a millimetre model kilometres across. **File › Export › Export Rhino 3DM…** writes a drawing that reaches more than 100 m from its origin, such as a site, in metres.
 
 The example is a small site of 4 by 4 survey points at 5 m spacing, placed about 150 m from the origin.
 
@@ -31,7 +31,7 @@ The example is a small site of 4 by 4 survey points at 5 m spacing, placed about
 
    ![The site model in 3D, a surface of 16 points about 150 m from the origin](img/export-site-to-rhino-metres-2.webp)
 
-6. Choose **File › Export › Export Rhino 3DM**. There is no window to fill in: the export starts at once, and the browser saves a file named after the drawing with the extension `.3dm`. Because the site is more than 100 m from the origin, the file is in metres.
+6. Choose **File › Export › Export Rhino 3DM…**. A small window asks which **Version** to write, and keeps your last choice: click **OK** to accept the one shown, and the browser saves a file named after the drawing with the extension `.3dm`. Because the site is more than 100 m from the origin, the file is in metres.
 
    ![The Export submenu with Export Rhino 3DM picked out](img/export-site-to-rhino-metres-3.webp)
 

@@ -5,7 +5,7 @@ kind: how-to
 area: architecture
 level: intermediate
 time: 10 min
-menu: File › Export › Export IFC
+menu: File › Export › Export IFC…
 tool: Wall (Building Shell)
 keywords: export IFC, IFC4, BIM export, building model IFC, ArchiCAD IFC, Revit IFC, export building to BIM
 related: model-a-small-house-to-its-roof, walls-are-objects-not-lines
@@ -31,7 +31,7 @@ A blank drawing, from the start screen or **File › New**. The building is 8000
 
    ![The four walls seen in the 3D view](img/model-small-building-export-ifc-3.webp)
 
-4. Choose **View › Standard Views › Top/Plan** to go back to the plan. Then choose **File › Export › Export IFC**.
+4. Choose **View › Standard Views › Top/Plan** to go back to the plan. Then choose **File › Export › Export IFC…**.
 
    ![The File menu open at Export IFC, under Export](img/model-small-building-export-ifc-4.webp)
 

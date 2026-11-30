@@ -71,6 +71,8 @@ export function symbolShapesOf(doc: VwxDocument, index: number): readonly Shape[
   let shapes = m.get(index);
   if (!shapes) {
     shapes = doc.symbolShapes(index);
+    // a definition that is only 3D (a SketchUp component) is drawn as seen from above
+    if (!shapes.length) shapes = doc.symbolPlan(index);
     m.set(index, shapes);
   }
   return shapes;

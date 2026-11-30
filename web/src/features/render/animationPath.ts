@@ -264,6 +264,25 @@ export function walkPath(points: readonly V3[], corners: readonly number[], type
   return { type, points: [...points], keys: at.map((i) => ({ at: i, target: look, angle, speed: 0 })) };
 }
 
+/**
+ * How near a route that runs beside the model gets, and how far out the whole model fits in a picture
+ * `angle` degrees across (it looks at the model's middle); null when the route runs through the model or
+ * keeps that far off. Distances in mm, to the model's outline in plan.
+ */
+export function routeTooClose(points: readonly V3[], model: { readonly min: V3; readonly max: V3 }, angle: number): { readonly near: number; readonly need: number } | null {
+  if (runsThrough(points, model)) return null;
+  const span = Math.max(model.max.x - model.min.x, model.max.y - model.min.y);
+  const need = span / 2 / Math.tan(rad(clamp(angle, MIN_ANGLE, MAX_ANGLE)) / 2);
+  const samples: V3[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const n = Math.max(1, Math.ceil(len(sub(points[i], points[i - 1])) / 100));
+    for (let k = 1; k <= n; k++) samples.push(lerp(points[i - 1], points[i], k / n));
+  }
+  let near = Infinity;
+  for (const q of samples) near = Math.min(near, Math.hypot(Math.max(model.min.x - q.x, 0, q.x - model.max.x), Math.max(model.min.y - q.y, 0, q.y - model.max.y)));
+  return near < need ? { near, need } : null;
+}
+
 /** Whether the polyline `points` passes through the plan of `box` (its height ignored). */
 function runsThrough(points: readonly V3[], box: { readonly min: V3; readonly max: V3 }): boolean {
   const inside = (p: V3): boolean => p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y;

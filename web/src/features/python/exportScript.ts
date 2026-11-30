@@ -413,7 +413,7 @@ export async function exportSimpleScript(): Promise<void> {
       h("p", { cls: "menu-dialog-label", text: "Export in" }),
       h("label", { cls: "menu-dialog-check" }, front, "Front view"),
       h("label", { cls: "menu-dialog-check" }, current, `Current view (${here})`),
-      h("p", { cls: "muted", text: "The 3D objects on the visible design layers, each flat face a 3D polygon, turned so the view chosen looks down on them." }),
+      h("p", { cls: "muted", text: "The 3D objects on the visible design layers, each flat face a 3D polygon, turned so the view chosen looks down on them. Front view turns the model to face the front, so run back in Rodeo the objects come back turned from how they stood; pick Current view to keep them as seen." }),
     ],
     check: () => ({ value: front.checked }),
   });

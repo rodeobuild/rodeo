@@ -374,7 +374,7 @@ export function firstFreeSlot(across: number, up: number, taken: ReadonlySet<num
  * tray's bottom and back lip, between ears at its front; its power supplies' boxes; and a door
  * across its front when asked for; leaning back `slope` degrees.
  */
-export function frameSolid(type: FrameType, width: number, height: number, depth: number, psus: readonly FaceRect[], door: boolean, slope: number): { body: Solid; ears: Solid; psu: Solid; door: Solid; outline: Pt[] } {
+export function frameSolid(type: FrameType, width: number, height: number, depth: number, psus: readonly FaceRect[], door: boolean, slope: number, slots: readonly FaceRect[] = []): { body: Solid; ears: Solid; psu: Solid; door: Solid; outline: Pt[] } {
   const w = width / 2;
   const inner = w - EAR;
   const t = FRAME_WALL;
@@ -382,9 +382,15 @@ export function frameSolid(type: FrameType, width: number, height: number, depth
     type === "Tray"
       ? [...box(-inner, inner, 0, depth, 0, t), ...box(-inner, inner, depth - t, depth, t, Math.max(2 * t, height * TRAY_LIP))]
       : [...pair(inner - t, inner, 0, depth, 0, height), ...box(-inner + t, inner - t, 0, depth, 0, t), ...box(-inner + t, inner - t, 0, depth, height - t, height), ...box(-inner + t, inner - t, depth - t, depth, t, height - t)];
+  // a thin divider along each slot's edge inside the frame, so the slots show from the front and from above
+  const edges = (values: number[], lo: number, hi: number): number[] => [...new Set(values.map((v) => Math.round(v * 100) / 100))].filter((v) => v > lo + 1 && v < hi - 1);
+  const split = type === "Tray" ? [] : slots;
+  const innerX = edges(split.flatMap((r) => [r.x0, r.x1]), -inner + t, inner - t);
+  const innerZ = edges(split.flatMap((r) => [r.z0, r.z1]), t, height - t);
+  const dividers = [...innerX.flatMap((x) => box(x - t / 4, x + t / 4, 0, depth, t, height - t)), ...innerZ.flatMap((z) => box(-inner + t, inner - t, 0, depth, z - t / 4, z + t / 4))];
   const ears = pair(inner, w, -FACE_PLATE, 0, 0, height);
   const psu = psus.flatMap((p) => box(p.x0 + PSU_GAP, p.x1 - PSU_GAP, -FACE_PLATE, depth / 2, p.z0 + PSU_GAP, p.z1 - PSU_GAP));
   const front = door ? box(-inner, inner, -FACE_PLATE - DOOR_GAP - FRAME_DOOR, -FACE_PLATE - DOOR_GAP, 0, height) : [];
-  const parts = { body: leanBack(body, slope), ears: leanBack(ears, slope), psu: leanBack(psu, slope), door: leanBack(front, slope) };
+  const parts = { body: leanBack([...body, ...dividers], slope), ears: leanBack(ears, slope), psu: leanBack(psu, slope), door: leanBack(front, slope) };
   return { ...parts, outline: outlineOf(width, [parts.body, parts.ears, parts.door]) };
 }

@@ -127,7 +127,7 @@ export async function conduitSizingDialog(): Promise<void> {
   const kind = select("Conduit Type", CONDUIT_TYPES.map((c): [string, string] => [c.id, c.label]));
   kind.value = last.conduit;
   const conduits = input("Number of conduits", last.conduits);
-  const fill = input("Conduit stuff percentage", "40");
+  const fill = input("Conduit fill percentage", "40");
   const holder = h("div", { cls: "props-holder" });
   const added = [...last.added];
 
@@ -227,7 +227,7 @@ export async function conduitSizingDialog(): Promise<void> {
       h("label", { cls: "menu-dialog-field conduit-list-field" }, h("span", { cls: "menu-dialog-label", text: "Conductors Currently in Conduit" }), list),
       field("Conduit Type", kind),
       field("Number of conduits", conduits),
-      field("Conduit stuff percentage", fill),
+      field("Conduit fill percentage", fill),
       holder,
       h("p", { cls: "muted", text: "Areas and fill from the NEC's Chapter 9, Tables 1, 4 and 5. Check them against the code edition that applies." }),
     ],

@@ -154,7 +154,7 @@ The copy keeps that object's class, parameters and drawing, since Rodeo can't re
 
 **File › Title Block Manager…** edits the title blocks' data: project data on all of them, sheet data on the sheets ticked (several at once, differing values shown as Varies). Their drawn text follows where it shows a value exactly, and Sheet Number and Sheet Title rename the sheet, all in one undo step.
 
-**Limits:** revision data isn't edited yet.
+**Limits:** revision data isn't edited yet. It works on title block borders from Vectorworks files, not on the borders Rodeo's own Title Block Border tool draws (plain lines and text): with only those in the drawing it says so, and their text is edited on the sheet. **Tools › Reports › Create Sheet List…** lists a sheet that has no such title block by its own number and title.
 
 ### Duplicate on Layers
 

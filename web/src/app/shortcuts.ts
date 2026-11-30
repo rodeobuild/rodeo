@@ -202,7 +202,15 @@ export function installShortcuts(deps: ShortcutDeps): void {
         e.preventDefault();
         return;
       }
-      if (store.selection.size > 0) setSelection([]);
+      if (store.selection.size > 0) {
+        setSelection([]);
+        return;
+      }
+      // nothing in progress and nothing selected: Esc ends the tool, back to Select (what it drew stays)
+      if (deps.controller.activeId !== "select") {
+        deps.controller.setTool("select");
+        e.preventDefault();
+      }
       return;
     }
 

@@ -418,15 +418,17 @@ function drawSection(s: EditSession, a: SectionAsked, line: readonly Pt[], t: Te
   if (a.existing) curve(existing, a.existingColour);
   if (a.proposed) curve(proposed, a.proposedColour);
   if (a.elevations) {
-    const write = (at: HeightAt, colour: number, side: number): void => {
+    const write = (at: HeightAt, colour: number, side: number, same?: HeightAt): void => {
       for (const d of stations) {
         const p = pointAtStation(line, d);
         const z = at(p.x, p.y);
+        // where the proposed ground is the existing ground, its figure is written once
+        if (z !== null && same && Math.abs((same(p.x, p.y) ?? Number.NaN) - z) < 0.5) continue;
         if (z !== null) text({ x: xOf(d) + (side * small) / 2, y: yOf(z) + small / 2 }, formatLength(z, units), small, colour, 1, 3, 90);
       }
     };
     if (a.existing) write(t.existingAt, a.existingColour, -1);
-    if (a.proposed) write(t.proposedAt, a.proposedColour, 1);
+    if (a.proposed) write(t.proposedAt, a.proposedColour, 1, a.existing ? t.existingAt : undefined);
   }
   if (a.legend) {
     const rows: [string, number][] = [];
@@ -721,6 +723,7 @@ function makeVolumeList(rows: readonly TriangleFigures[], asked: VolumeAsked, mo
     const lines = [heads.join("\t"), ...rows.map((r) => figures(asked.columns.map((c) => c.of(r))).join("\t")), ["Total", ...figures(totals).slice(1)].join("\t")];
     downloadBlob("Site Model Volume List.txt", new Blob([`${lines.join("\r\n")}\r\n`], { type: "text/plain" }));
   }
+  let sheetMade = false;
   if (asked.sheet) {
     if (rows.length > MAX_SHEET_ROWS) toast(`That's ${rows.length} triangles, more than a worksheet is made with here (${MAX_SHEET_ROWS}): the text file takes any number.`, "error");
     else {
@@ -737,7 +740,10 @@ function makeVolumeList(rows: readonly TriangleFigures[], asked: VolumeAsked, mo
           return s.createWorksheet({ name: "Volume List", widths: heads.map(() => 100), rowHeight: 14, rows: cells });
         }),
       );
-      if (made) void editWorksheet(made.value);
+      if (made) {
+        sheetMade = true;
+        void editWorksheet(made.value);
+      }
     }
   }
   if (asked.group) {
@@ -775,7 +781,7 @@ function makeVolumeList(rows: readonly TriangleFigures[], asked: VolumeAsked, mo
   const net = rows.reduce((sum, r) => sum + r.fill - r.cut, 0);
   const cut = rows.reduce((sum, r) => sum + r.cut, 0);
   const fill = rows.reduce((sum, r) => sum + r.fill, 0);
-  toast(`${rows.length} triangles: ${formatVolume(cut, units)} of cut, ${formatVolume(fill, units)} of fill, ${formatVolume(Math.abs(net), units)} net ${net > 0 ? "fill" : "cut"}.`, "info");
+  toast(`${rows.length} triangles: ${formatVolume(cut, units)} of cut, ${formatVolume(fill, units)} of fill, ${formatVolume(Math.abs(net), units)} net ${net > 0 ? "fill" : "cut"}.${sheetMade ? " The list is the worksheet Volume List, in Resources; it isn't drawn on the plan." : ""}`, "info");
 }
 
 const modifiersClass = (doc: VwxDocument) => doc.classes().find((c) => c.name === MODIFIER_CLASS);

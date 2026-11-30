@@ -1672,7 +1672,10 @@ export class Palettes {
       this.sheetId = null;
       return;
     }
+    // a palette with tabs passes its place to its next tab, and comes back above it
+    const heir = this.layout.palettes[id].group === null ? this.tabs(id)[1] : undefined;
     this.detach(id);
+    if (heir !== undefined) this.layout.palettes[id].order = this.layout.palettes[heir].order - 0.5;
     this.layout.palettes[id].shown = false;
     // a tab goes back into its palette, at the end of the strip
     const l = this.loose.get(id);
@@ -2319,7 +2322,15 @@ export class Palettes {
     this.reconcileStacks();
     for (const side of ["left", "right"] as const) {
       this.reconcile(side);
-      this.docked(side).forEach((id, i) => {
+      // a palette closed in this dock keeps its place among the open ones, for when it comes back
+      const open = this.docked(side);
+      for (const [id, q] of Object.entries(this.layout.palettes)) {
+        if (q.where !== side || q.shown || q.group !== null || !this.specs.has(id)) continue;
+        const col = this.colOf(id);
+        const before = open.filter((o) => this.colOf(o) < col || (this.colOf(o) === col && this.layout.palettes[o].order < q.order)).length;
+        q.order = before - 0.5;
+      }
+      open.forEach((id, i) => {
         this.layout.palettes[id].order = i;
       });
     }

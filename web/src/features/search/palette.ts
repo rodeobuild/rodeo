@@ -7,6 +7,7 @@
 // the Query Bar.
 
 import { h } from "../../app/dom.ts";
+import { toast } from "../../app/toast.ts";
 import { appContext, type AppContext } from "../../app/ext.ts";
 import { IS_MAC } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
@@ -205,6 +206,11 @@ function setActive(index: number, scroll: boolean): void {
 function run(item: Item): void {
   const s = session;
   if (!s) return;
+  // a command that can't run now says what makes it work, and the palette stays
+  if (item.off) {
+    toast(item.off, "info");
+    return;
+  }
   rememberRecent(item.id);
   if (item.checked) {
     item.run();
@@ -248,12 +254,12 @@ function sectionsFor(s: Session, query: string): Section[] {
       } else {
         item = byId.get(id);
       }
-      if (item) recent.push({ item, score: 0, ranges: [] });
+      if (item && !item.off) recent.push({ item, score: 0, ranges: [] });
     }
     const out: Section[] = [{ title: "Recent", hits: recent }];
     for (const title of GROUP_ORDER) {
       if (title === "Recent" || BROWSE_GROUPS.has(title)) continue;
-      const hits = s.statics.filter((item) => item.group === title).map((item): Scored => ({ item, score: 0, ranges: [] }));
+      const hits = s.statics.filter((item) => item.group === title && !item.off).map((item): Scored => ({ item, score: 0, ranges: [] }));
       out.push({ title, hits });
     }
     return out;
@@ -355,7 +361,7 @@ function itemElement(hit: Scored, index: number): HTMLElement {
   const el = h(
     "div",
     {
-      cls: "sx-item",
+      cls: item.off ? "sx-item sx-off" : "sx-item",
       attrs: {
         role: "option",
         id: `sx-row-${index}`,

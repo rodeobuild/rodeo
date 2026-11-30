@@ -47,12 +47,12 @@ import { errorMessage, toast } from "./toast.ts";
 type Kind = "hatch" | "gradient" | "line-type" | "symbol" | "texture" | "text-style" | "record-format";
 type Taken = "rename" | "replace" | "skip";
 
-/** each kind, and the drawing's kinds a new one of it is copied from (a first gradient comes from a hatch; a texture is all its own) */
+/** each kind, and the drawing's kinds a new one of it is copied from (a first gradient comes from a hatch; a texture and a symbol definition have built-in ones) */
 const KINDS: readonly { readonly kind: Kind; readonly from: readonly ResourceKind[]; readonly one: string }[] = [
   { kind: "hatch", from: ["hatch"], one: "hatch" },
   { kind: "gradient", from: ["gradient", "hatch"], one: "gradient" },
   { kind: "line-type", from: ["line-type"], one: "line type" },
-  { kind: "symbol", from: ["symbol"], one: "symbol definition" },
+  { kind: "symbol", from: [], one: "symbol definition" },
   { kind: "texture", from: [], one: "texture" },
   { kind: "text-style", from: ["text-style", "hatch", "gradient"], one: "text style" },
   { kind: "record-format", from: ["record-format"], one: "record format" },

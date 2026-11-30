@@ -320,5 +320,8 @@ export function intersectSurface(): void {
     s.batch(() => shapes.map((shape) => s.addObject(layerId, shape, top.classIndex, top.attrs ?? undefined))),
   );
   // new objects go on the layer, not into the group being edited (as addAndSelect does)
-  if (r) setEditGroup(null, r.value);
+  if (r) {
+    setEditGroup(null, r.value);
+    toast("The overlap is a new shape on top; the originals stay under it.", "info");
+  }
 }

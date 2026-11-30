@@ -311,9 +311,9 @@ function openReadout(): void {
   readout = openPanel({
     key: "sightlines.coverage",
     title: "Seat Coverage Map",
-    body: h("div", { cls: "sightlines-body" }, summary, para("Worst Seats: click one to see from it.", "th-note"), table.element),
-    width: 460,
-    height: 580,
+    body: h("div", { cls: "sightlines-body" }, summary, para("Worst Seats: click one to look through the 3D view from that seat. That needs a 3D model of the house; on a plan alone the view is empty.", "th-note"), table.element),
+    width: 380,
+    height: 560,
     anchor: "side",
     actions: [
       { label: "Use Selection as Masking", run: useSelection, primary: true },

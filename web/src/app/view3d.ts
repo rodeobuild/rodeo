@@ -2764,7 +2764,9 @@ export class View3D {
     const on = c.on && !this.modelBox.isEmpty();
     if (on) {
       const { min, max } = this.modelBox;
-      const at = (lo: number, hi: number, f: number) => lo + (hi - lo) * f;
+      // a side left whole sits a hair outside the model: a face lying exactly on a clip plane would speckle
+      const edge = Math.max(max.x - min.x, max.y - min.y, max.z - min.z) * 1e-4 + 0.01;
+      const at = (lo: number, hi: number, f: number) => (f <= 0 ? lo - edge : f >= 1 ? hi + edge : lo + (hi - lo) * f);
       const x0 = at(min.x, max.x, Math.min(c.x[0], c.x[1]));
       const x1 = at(min.x, max.x, Math.max(c.x[0], c.x[1]));
       const y0 = at(min.y, max.y, Math.min(c.y[0], c.y[1]));
@@ -2785,6 +2787,10 @@ export class View3D {
     for (const m of this.materials()) {
       if ((m.clippingPlanes ?? null) === planes) continue;
       m.clippingPlanes = planes;
+      // what the cube cuts away must not shade what is left: its shadow would speckle the cut faces' insides
+      m.clipShadows = true;
+      // and a face seen from behind (the inside of a cut solid) must not shade itself: only faces turned to the sun cast
+      m.shadowSide = on ? THREE.FrontSide : null;
       m.needsUpdate = true;
     }
     // the clip cube's planes move without a new set of them

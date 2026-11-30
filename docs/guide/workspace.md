@@ -119,7 +119,7 @@ On a phone, a window 560 px wide or less:
 - The tools are a bar along the bottom, with the **Tool sets** button at its end.
 - The top bar holds the Menu, 2D, 3D and Split, **Palettes** and Save. Save's caret is left out, so Save As, Export and Print are in **File**, and crit mode is in **View › Crit Mode**.
 - The quick keys lie in a row above the Mode bar at the drawing's lower left, and the round microphone at its lower right.
-- The palettes are one bottom sheet, opened from the **Palettes** button.
+- The palettes are one bottom sheet. The **Palettes** button lists them by name; pick one and it comes up as the sheet, and its title lists the others to switch to.
 
 ### Smart Options display
 
@@ -323,7 +323,7 @@ Object Info names any object. Names are unique in a drawing; emptied, the object
 
 ### Language
 
-Rodeo's interface comes in English, Bahasa Indonesia, Deutsch, Español, Français, Italiano, Nederlands, Polski, Português (Brasil), Tiếng Việt, Türkçe, Русский, Українська, 日本語, 简体中文, 繁體中文 and 한국어. It starts in your browser's language when it has it, and otherwise in English. To change it, use the globe at the end of the start screen's footer, or the Language list in **Edit › Preferences…** › General. The change is immediate, keeps the open drawing as it is, and is remembered in this browser; the gallery and the converter follow it.
+Rodeo's interface comes in English, Bahasa Indonesia, Deutsch, Español, Français, Italiano, Nederlands, Polski, Português (Brasil), Tiếng Việt, Türkçe, Русский, Українська, 日本語, 简体中文, 繁體中文 and 한국어. It starts in your browser's language when it has it, and otherwise in English. To change it, use the globe at the end of the start screen's footer, or the Language list in **Edit › Preferences…** › General. The globe changes it at once; the Preferences list changes it when you click OK. Either way the open drawing stays as it is, and the choice is remembered in this browser; the gallery and the converter follow it.
 
 Menus, tools, palettes, dialogs, messages (the server's too), What's New and the converter and gallery pages are translated, and the agents in the Agents panel reply in the interface's language. Your drawing's own text (layer, class and resource names, record fields, worksheets, text objects) stays as it was written, and files you save or export are the same whatever the interface's language.
 
@@ -360,7 +360,7 @@ Its **Customize…** picks from those, Snap to Objects, the selection and snap b
 
 ### Moving and docking palettes
 
-Panels stay configurable. Drag a palette by its title to another place in a side panel, to the other side or out to float, or onto another palette's title to make it a tab there (drag the tab out to separate it). Roll it up, close it, resize the side panels and split the height between palettes.
+Panels stay configurable. Drag a palette by its title to another place in a side panel, to the other side or out to float, or onto another palette so that the docking guide's **tab** square (see below) makes it a tab there (dropped on a title instead, it stacks above or below; drag a tab out to separate it). Roll it up, close it, resize the side panels and split the height between palettes.
 
 As in Vectorworks, a docking guide shows while a palette is dragged:
 
@@ -613,7 +613,7 @@ Rodeo has File, Edit, View, Modify, Model, AEC, Tools, Text, Window and Help men
 
 ### Quick Search
 
-<kbd>F</kbd> opens Quick Search (Tools menu), as Vectorworks keys it: Search Everything, which finds the menus' commands, the tools and the Quick Preferences (set in place there) with the drawing's layers, classes, views, symbols and objects.
+<kbd>F</kbd> opens Quick Search (Tools menu), as Vectorworks keys it: Search Everything, which finds the menus' commands, the tools and the Quick Preferences (set in place there) with the drawing's layers, classes, views, symbols and objects. A command that can't run yet (one that needs a selection) is listed greyed with what makes it work, and picking it says so.
 
 What you type is matched as a whole name first ("wall" gives the Wall tool), then as the start of a word, then as the first letters of words ("dl" gives Double Line and Design Layers). The five closest results are listed first under Best Match, tools before commands of the same name, with the rest under their kinds.
 
@@ -731,11 +731,11 @@ Every instance follows, after a confirmation naming how many definitions change,
 **Tools › Utilities › Color Palette Manager…** (also at the foot of every colour picker) keeps palettes of your own beside the drawing's colours.
 
 - Tick a palette's **Active** box to offer it in the colour pickers. **Colors in Active Document**, the drawing's own colours, is always there.
-- **New…**, **Edit…**, **Duplicate** and **Delete** manage the custom palettes. **Cancel** undoes all of it.
+- **New Palette…**, **Edit…**, **Duplicate** and **Delete** manage the custom palettes. **Cancel** undoes all of it.
 
 Editing a palette, you can:
 
-- Name it, and add or edit colours with **New…** and **Edit…**.
+- Name it, and add or edit colours with **New Color…** and **Edit…**.
 - Take colours from another palette with **Get…**, or from another .vwx file with **Import…**.
 - **Lighten** or **Darken** the colours picked.
 - Make up to 1000 colours between two picked with **RGB Blend…** or **HSV Blend…**.

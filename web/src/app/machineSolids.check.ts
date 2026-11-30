@@ -51,6 +51,16 @@ near(volume(left), volume(coil), 0.05, "a left-hand coil is outward too");
 const die = coilSolid({ wire: { kind: "rect", width: 2, height: 3 }, total: 6, along: [{ u: 0, s: 1 }, { u: 6, s: 37 }], r0: r, r1: r, length: 38, ground: false, leftHand: false });
 near(volume(die), 2 * 3 * 6 * Math.hypot(2 * Math.PI * r, 6), 0.05, "a rectangular wire's coil");
 
+// an upright coil: the same wire, its axis up (z spans the length, x and y the coil's width)
+{
+  const up = coilSolid({ wire: { kind: "round", width: wire }, total: 6, along: [{ u: 0, s: 1 }, { u: 6, s: 37 }], r0: r, r1: r, length: 38, ground: false, leftHand: false }, true);
+  near(volume(up), volume(coil), 0.01, "an upright coil spring keeps its volume");
+  onLayer(up, "an upright coil spring");
+  const zs = up.flatMap((f) => Array.from({ length: f.length / 3 }, (_, i) => f[3 * i + 2]));
+  const xs = up.flatMap((f) => Array.from({ length: f.length / 3 }, (_, i) => f[3 * i]));
+  if (Math.max(...zs) < 30 || Math.max(...xs) - Math.min(...xs) > 22) throw new Error("an upright coil spring should stand along z");
+}
+
 // a shaft 25 mm across and 60 long drawn along x: a round bar standing on the layer through the origin
 const bar = shaftSolid([{ x: 0, y: 12.5 }, { x: 60, y: 12.5 }, { x: 60, y: -12.5 }, { x: 0, y: -12.5 }]);
 near(volume(bar), Math.PI * 12.5 ** 2 * 60, 0.02, "a shaft's volume, outward");

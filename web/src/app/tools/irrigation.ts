@@ -457,8 +457,21 @@ const ZONE_TITLE_MM = 3.5;
 const ZONE_TEXT_MM = 2.5;
 
 /** Lines of text centred on `at`, one under another, the first `title` high and the rest `text` high; blank lines left out. */
-function zoneLabel(at: Pt, lines: readonly string[], title: number, text: number): Part[] {
+function zoneLabel(at: Pt, lines: readonly string[], title: number, text: number, within?: readonly Pt[]): Part[] {
   const kept = lines.map((l) => l.trim()).filter(Boolean);
+  if (within && within.length && kept.length) {
+    // a small zone gets smaller writing, to stay inside it
+    const xs = within.map((p) => p.x);
+    const ys = within.map((p) => p.y);
+    const box = { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    const wide = Math.max(...kept.map((l, i) => l.length * (i === 0 ? title : text) * 0.6));
+    const tall = kept.reduce((a, _, i) => a + (i === 0 ? title : text) * 1.4, 0);
+    const k = Math.min(1, (box.w * 0.9) / wide, (box.h * 0.9) / tall);
+    if (k < 1) {
+      title *= k;
+      text *= k;
+    }
+  }
   const heights = kept.map((_, i) => (i === 0 ? title : text));
   const total = heights.reduce((a, b) => a + b * 1.4, 0);
   let y = at.y + total / 2;
@@ -501,7 +514,7 @@ export class DesignZoneTool extends OutlineTool {
       toast(problem ?? "", "info");
       return;
     }
-    const label = zoneLabel(zone.labelAt, [this.showId ? this.zoneId : "", this.zoneName], ZONE_TITLE_MM * scale, ZONE_TEXT_MM * scale);
+    const label = zoneLabel(zone.labelAt, [this.showId ? this.zoneId : "", this.zoneName], ZONE_TITLE_MM * scale, ZONE_TEXT_MM * scale, zone.outline);
     addPieces("Design Zone", [[{ shape: { kind: "polygon", points: zone.outline, closed: true }, attrs: { fillPattern: 0 } }, ...label]]);
     this.zoneId = nextZoneId(this.zoneId);
   }
@@ -562,7 +575,7 @@ export class HydrozoneTool extends OutlineTool {
     }
     const use = `${WATER_USES.find((w) => w.value === this.use)?.label ?? ""} water use (${this.useValue})`;
     const lines = [this.name, this.method, this.plantType, use, formatArea(zone.area, store.session?.doc.info.units)];
-    const label = this.showLabel ? zoneLabel(zone.labelAt, lines, ZONE_TITLE_MM * scale, ZONE_TEXT_MM * scale) : [];
+    const label = this.showLabel ? zoneLabel(zone.labelAt, lines, ZONE_TITLE_MM * scale, ZONE_TEXT_MM * scale, zone.outline) : [];
     addPieces("Hydrozone", [[{ kind: "polygon", points: zone.outline, closed: true }, ...label]]);
   }
 }

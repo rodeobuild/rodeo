@@ -375,7 +375,7 @@ export function gappedLine(line: ContourLine, stations: readonly number[], gap: 
   return pieces.filter((p) => p.length >= 2).map((p) => ({ points: p, closed: false }));
 }
 
-/** Where a contour's label at a distance along it goes: reading along the line with its top uphill. */
+/** Where a contour's label at a distance along it goes: reading along the line, its top uphill where it can be and still read the right way up. */
 export function labelPlace(line: ContourLine, distance: number, heightAt: HeightAt): { at: Pt; angle: number } {
   const n = line.points.length;
   const last = line.closed ? n : n - 1;
@@ -395,7 +395,9 @@ export function labelPlace(line: ContourLine, distance: number, heightAt: Height
     const up = heightAt(at.x - Math.sin(angle) * d, at.y + Math.cos(angle) * d);
     const down = heightAt(at.x + Math.sin(angle) * d, at.y - Math.cos(angle) * d);
     if (up !== null && down !== null && up < down) angle += Math.PI;
-    return { at, angle: (angle * 180) / Math.PI };
+    // a label that would read upside down is turned over: readable matters more than which way is uphill
+    if (Math.cos(angle) < -1e-6) angle += Math.PI;
+    return { at, angle: (((angle * 180) / Math.PI + 540) % 360) - 180 };
   }
   return { at: line.points[0], angle: 0 };
 }

@@ -16,7 +16,7 @@ Object Info shows and edits an extrude's footprint (X, Y, Width and Depth, from 
 
 ### Multiple Extrude
 
-**Model › Multiple Extrude…** (<kbd>⌥⌘E</kbd>) makes one multiple extrude of the height given through two or more of the shapes Extrude takes, on one layer or group: the backmost at the bottom and the frontmost at the top (more evenly between). It takes the backmost's class, attributes and material. It too copies settings from an extrude and has no cached body. Object Info shows and edits its footprint and Bottom, as for an extrude.
+**Model › Multiple Extrude…** (<kbd>⌥⌘E</kbd>) makes one multiple extrude of the height given through two or more of the shapes Extrude takes, on one layer or group: the backmost at the bottom and the frontmost at the top (more evenly between). The result is a loft: it slopes from one shape to the next rather than stepping, so three stacked rectangles of different sizes make a ramp, not three steps; for steps, extrude each shape to its own height. It takes the backmost's class, attributes and material. It too copies settings from an extrude and has no cached body. Object Info shows and edits its footprint and Bottom, as for an extrude.
 
 ### Tapered Extrude
 
@@ -52,6 +52,10 @@ Object Info changes Flip, ribs, thickness, spacing, datum and elevation, and **D
 
 Add Solids now takes meshes too, such as the caps Create Planar Caps makes (see 3D Power Pack, below).
 
+Subtract Solids and Intersect Solids take only extrudes, multiple extrudes, sweeps and solids, not meshes. A solid changed by Push/Pull, Offset Edge, Tapered Extrude and the like is a mesh, and Object Info reads **Mesh**, so it can be added to but not subtracted from. Subtract Solids refuses a selection whose later solids do not reach into the first, and says why: a drilled hole starts at the layer's level and goes down, so a solid standing on that level needs lowering first with **Modify › Move 3D** (a negative Z offset).
+
+Extrude takes only a length above 0. To go below the layer, extrude upward and then use Move 3D with a negative Z offset.
+
 ### Intersect Solids
 
 **Model › Intersect Solids** (<kbd>⌥⌘I</kbd>) replaces the same kind of selection by a mesh of the volume they all enclose, in the backmost's class and attributes. It refuses solids that don't all overlap.
@@ -60,7 +64,7 @@ Vectorworks makes an editable solid; the kind it saves for one isn't known.
 
 ### Section Solids
 
-**Model › Section Solids…** (<kbd>⌥⌘T</kbd>) cuts a solid or mesh with a flat 3D polygon, taking away the part on its normal's side, or with another solid, taking away the part inside it (reversed, the other side or only the inside). What is left becomes a mesh, the cut faces in the sectioning object's attributes.
+**Model › Section Solids…** (<kbd>⌥⌘T</kbd>) cuts a solid or mesh with a flat 3D polygon (draw one with the **3D Polygon** tool: in Top/Plan its Elevation in Preferences sets its height, in 3D its corners go on faces or at the Elevation; Finish closes it), taking away the part on its normal's side, or with another solid, taking away the part inside it (reversed, the other side or only the inside). What is left becomes a mesh, the cut faces in the sectioning object's attributes.
 
 Vectorworks makes an editable solid section.
 

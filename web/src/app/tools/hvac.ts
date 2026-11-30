@@ -107,6 +107,14 @@ const units = (): string | undefined => store.session?.doc.info.units;
 function labelText(d: Duct): string {
   const s = d.section;
   const template = s.shape === "round" && d.label === LABEL ? LABEL_ROUND : d.label;
+  if (template === LABEL) {
+    // the unit once, after both: 600x300 mm
+    const w = formatLength(s.width, units());
+    const h = formatLength(sectionHigh(s), units());
+    const unit = /\s[a-zA-Z]+$/.exec(w)?.[0];
+    if (unit && h.endsWith(unit)) return `${w.slice(0, w.length - unit.length)}x${h}`;
+    return `${w}x${h}`;
+  }
   return template.replaceAll("{W}", formatLength(s.width, units())).replaceAll("{H}", formatLength(sectionHigh(s), units()));
 }
 

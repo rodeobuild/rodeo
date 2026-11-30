@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
@@ -127,10 +128,29 @@ function readDesktopVersion(): string {
 }
 const desktopVersion = readDesktopVersion();
 
+// The build's name for Help > About Rodeo: the web package's version and, where git is there, the commit. A build
+// made without git beside it gets the version alone.
+function readBuild(): string {
+  let version = "";
+  try {
+    version = (JSON.parse(readFileSync(resolve(import.meta.dirname, "package.json"), "utf8")) as { version?: string }).version ?? "";
+  } catch {
+    // no package.json beside: no version
+  }
+  let commit = "";
+  try {
+    commit = execSync("git rev-parse --short=8 HEAD", { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "ignore"], encoding: "utf8" }).trim();
+  } catch {
+    // no git here: the version alone
+  }
+  return [version && `version ${version}`, commit && `(${commit})`].filter(Boolean).join(" ");
+}
+const buildName = readBuild();
+
 // Relative base so the build also works from file:// inside Electron/Tauri.
 export default defineConfig({
   base: "./",
-  define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion) },
+  define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
   plugins: [devSample(), devAdmin(), devGallery(), devConvert(), devGuide(), devLearn()],
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
   server: { port: 5173, strictPort: true, proxy: { "/api": { target: "http://localhost:8080", ws: true } } },

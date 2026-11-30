@@ -108,7 +108,7 @@ export class ChamferTool extends BaseTool {
       return true;
     }
     if (e.key === "Tab") {
-      if (!this.pointer) return false;
+      // Tab before the pointer has entered the drawing still opens the bar, in the middle of the view
       dataBar.show();
       this.syncBar();
       return dataBar.focusField(e.shiftKey);
@@ -218,7 +218,8 @@ export class ChamferTool extends BaseTool {
     dataBar.setStage(CHAMFER_STAGE, this.barHandlers);
     dataBar.update({ d1: this.d1, d2: this.d2 });
     const p = this.pointer;
-    if (p) dataBar.position(this.env.view.toScreen(p.pos), this.env.view);
+    const v = this.env.view;
+    dataBar.position(p ? v.toScreen(p.pos) : { x: v.width / 2, y: v.height / 2 }, v);
   }
 
   /** Topmost object of the active layer under `screen`; contents of symbol instances are never picked. */

@@ -116,8 +116,12 @@
    "path": [
     "File",
     "Export",
-    "Export DXF"
-   ],
+    "Export DXF…"
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
    "download": "small-shed.dxf"
   },
   {

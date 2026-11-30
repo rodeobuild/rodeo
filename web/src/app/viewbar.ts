@@ -312,26 +312,29 @@ export function mountViewBar(deps: ViewBarDeps): void {
     title: "Zoom of the 2D plan, as a percentage: type one to set it",
     attrs: { type: "text", inputmode: "decimal", "aria-label": "Zoom percentage", spellcheck: "false" },
   });
+  // Enter or leaving the field (Tab, a click elsewhere) sets the zoom; Escape puts the old one back
+  let zoomCancelled = false;
+  const commitZoom = (): void => {
+    const pct = parseFloat(zoomField.value);
+    if (!zoomCancelled && Number.isFinite(pct) && pct > 0 && zoomField.value.trim() !== percent(view.scale)) {
+      // with several panes, the live plan's pane made the active one
+      if (store.view3d) deps.topPlan();
+      zoomBy(view, pct / 100 / view.scale);
+    }
+    zoomCancelled = false;
+    zoomField.value = percent(view.scale);
+  };
   zoomField.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
-      const pct = parseFloat(zoomField.value);
-      if (Number.isFinite(pct) && pct > 0) {
-        // with several panes, the live plan's pane made the active one
-        if (store.view3d) deps.topPlan();
-        zoomBy(view, pct / 100 / view.scale);
-      }
-      zoomField.value = percent(view.scale);
       zoomField.blur();
     } else if (e.key === "Escape") {
-      zoomField.value = percent(view.scale);
+      zoomCancelled = true;
       zoomField.blur();
     }
     e.stopPropagation();
   });
   zoomField.addEventListener("focus", () => zoomField.select());
-  zoomField.addEventListener("blur", () => {
-    zoomField.value = percent(view.scale);
-  });
+  zoomField.addEventListener("blur", commitZoom);
   const zoomMenu = barMenu("", "", "Zoom options", () => [
     { label: "Zoom In", keys: menuKeyOf("View › Zoom In"), run: () => zoomBy(view, ZOOM_STEP) },
     { label: "Zoom Out", keys: menuKeyOf("View › Zoom Out"), run: () => zoomBy(view, 1 / ZOOM_STEP) },

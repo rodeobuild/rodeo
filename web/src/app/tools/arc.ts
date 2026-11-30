@@ -209,7 +209,7 @@ export class ArcTool extends BaseTool {
     }
     if (!this.centre) return "Click the centre · 1–4 mode";
     if (!this.hasStart) return "Click the start to set the radius · Shift 15°";
-    return "Click to set the end angle · Shift 15°";
+    return "Move round the circle to sweep the arc (either way, up to a full turn), click to end · Shift 15°";
   }
 
   down(p: PointerInfo): void {

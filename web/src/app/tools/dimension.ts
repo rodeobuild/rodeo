@@ -64,7 +64,7 @@ const MIN_ARC_STEPS = 16;
 const ARC_STEP_DEG = 2;
 const RADIUS_PREFIX = "R";
 const DIAMETER_PREFIX = "⌀";
-const NOT_CIRCLE = "Radius and diameter work on circles and arcs.";
+const NOT_CIRCLE = "Radius and diameter work on circles and arcs: click on the circle's line.";
 const NOT_LINE = "Angular dimensions work on straight lines.";
 const PARALLEL = "Lines are parallel";
 
@@ -128,9 +128,9 @@ export class DimensionTool extends BaseTool {
         if (!this.placed) return "click to place the line";
         return "click the next point · Enter or double-click finishes · Backspace undo point";
       case "radial":
-        return picks === 0 ? "click a circle or arc" : "click to place the radius";
+        return picks === 0 ? "click the line of a circle or arc" : "click to place the radius";
       case "diameter":
-        return picks === 0 ? "click a circle or arc" : "click to place the diameter";
+        return picks === 0 ? "click the line of a circle or arc" : "click to place the diameter";
       case "angular":
         if (picks === 0) return "click the first line";
         return picks === 1 ? "click the second line" : "click to place the arc";
@@ -408,7 +408,7 @@ const INDICATOR: readonly { readonly id: string; readonly label: string }[] = [
   { id: "visible", label: "Arc Indicator Visible" },
   { id: "invisible", label: "Arc Indicator Invisible" },
 ];
-const NOT_ARC = "Arc length dimensions measure circles and arcs: click one where the dimension starts.";
+const NOT_ARC = "Arc length dimensions measure circles and arcs: click on its line where the dimension starts.";
 const TOO_CLOSE = "Chord witness lines can't reach a dimension that close to the centre: place it further out.";
 
 /** A circle or circular arc with the stretch it covers: from `start` counter-clockwise through `sweep`, radians; a circle's sweep is a whole turn. */
@@ -440,7 +440,7 @@ export class ArcLengthTool extends BaseTool {
   hint(): string {
     const step =
       this.ends.length === 0
-        ? "click a circle or arc where the dimension starts"
+        ? "click on the line of a circle or arc where the dimension starts"
         : this.ends.length === 1
           ? "click where it ends"
           : "click to place the dimension";

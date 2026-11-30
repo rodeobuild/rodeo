@@ -121,7 +121,7 @@
       "path": [
         "File",
         "Export",
-        "Export FBX"
+        "Export FBX…"
       ],
       "open": true
     },
@@ -131,7 +131,7 @@
       "clip": "menus",
       "marks": [
         {
-          "text": "Export FBX",
+          "text": "Export FBX…",
           "in": ".menu-panel",
           "label": "1"
         }
@@ -139,7 +139,7 @@
     },
     {
       "do": "click",
-      "text": "Export FBX",
+      "text": "Export FBX…",
       "in": ".menu-panel"
     },
     {

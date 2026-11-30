@@ -96,7 +96,7 @@ export function sectionMembers(t: TrussSection, length: number, spacing: number,
 
 /** The members of a straight truss `length` long from the origin along +x, its underside at `height`: sections as straightTruss lays them. */
 export function straightTrussMembers(t: StraightTruss, length: number, height: number): Member[] {
-  const full = Math.floor(length / t.interval + 1e-9);
+  const full = Math.floor((length + 0.5) / t.interval);
   const rest = length - full * t.interval;
   const out: Member[] = [];
   for (let i = 0; i < full; i++) {

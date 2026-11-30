@@ -5,7 +5,7 @@
 // an imperial drawing), as Vectorworks' worksheets keep them. Kept apart from the dialog so it
 // runs without the page.
 
-import type { NewSheetCell, NewWorksheet, ObjectInfo, RecordValue } from "../core/index.ts";
+import type { NewSheetCell, NewWorksheet, ObjectInfo, RecordValue, Shape } from "../core/index.ts";
 import { measureShape } from "./dimension.ts";
 import { millimetresPerUnit } from "./units.ts";
 
@@ -57,11 +57,16 @@ export function reportColumns(
   layerName: (id: string) => string,
   fields: readonly { readonly format: string; readonly field: string }[],
   record: (o: ObjectInfo, format: string, field: string) => RecordValue | null,
+  /** the closed shape a 3D object (an extrude) stands on, whose area and perimeter it reports */
+  profile: (o: ObjectInfo) => Shape | null = () => null,
 ): ReportColumn[] {
   const perUnit = millimetresPerUnit(units);
   const lengthAccuracy = imperial(units) ? 4 : Math.min(10, Math.max(0, Math.round(Math.log10(perUnit))));
   const area = (mm2: number): number => mm2 / (imperial(units) ? 304.8 * 304.8 : 1e6);
-  const measure = (o: ObjectInfo) => (o.shape ? measureShape(o.shape) : null);
+  const measure = (o: ObjectInfo) => {
+    const shape = o.shape ?? profile(o);
+    return shape ? measureShape(shape) : null;
+  };
   return [
     { id: "type", label: "Type", value: (o) => typeLabel(o.typeName) },
     { id: "name", label: "Name", value: (o) => o.name || null },

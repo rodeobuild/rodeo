@@ -382,6 +382,7 @@ async function generateDialog(start: Settings): Promise<Settings | null> {
       h("div", { cls: "gp-row" }, field("Date", date), button("Date", today)),
       field("Page Height", height, suffix),
       field("Page Width", width, suffix),
+      h("p", { cls: "menu-dialog-text muted", text: "Your choices here are kept in this browser for next time." }),
     ],
     check: () => {
       const chosen = SCHEDULES.some((s) => schedules[s.id].checked) || shop.checked || gobo.checked || magic.checked || cuts.checked;

@@ -484,7 +484,8 @@ export function parseGltf(bytes: Uint8Array, maxFaces = MAX_FACES): MeshFile {
         else if (mode === TRIANGLE_STRIP) for (let i = 0; i + 2 < idx.length; i++) tris.push(...(i % 2 ? [idx[i + 1], idx[i], idx[i + 2]] : [idx[i], idx[i + 1], idx[i + 2]]));
         else for (let i = 1; i + 1 < idx.length; i++) tris.push(idx[0], idx[i], idx[i + 1]);
         const factor = prim.material !== undefined ? json.materials?.[prim.material]?.pbrMetallicRoughness?.baseColorFactor : undefined;
-        const color = factor && factor.length >= 3 ? { r: clamp01(factor[0]), g: clamp01(factor[1]), b: clamp01(factor[2]) } : undefined;
+        // a material's base colour is linear light (glTF); the drawing's colours are sRGB, as the other formats' are
+        const color = factor && factor.length >= 3 ? { r: srgb(factor[0]), g: srgb(factor[1]), b: srgb(factor[2]) } : undefined;
         const key = color ? `${color.r},${color.g},${color.b}` : "";
         let part = byColour.get(key);
         if (!part) {
@@ -529,6 +530,12 @@ function readJson(text: string): Gltf {
   } catch {
     throw new Error("it isn't a glTF file");
   }
+}
+
+/** A linear light value as sRGB, 0 to 1. */
+function srgb(v: number): number {
+  const c = clamp01(v);
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
 }
 
 function clamp01(v: number): number {

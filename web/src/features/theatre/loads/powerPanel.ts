@@ -119,7 +119,8 @@ function contentOf(snap: Snapshot, volts: number, phases: number, redraw: () => 
   const loadTable = dataTable(loadColumns(volts, phases, redraw), () => snap.rows, { empty: "Nothing on the supply yet." }).element;
   const lookTable = dataTable(lookColumns(volts), () => snap.looks, { empty: "No looks are saved yet, so there's no look demand to show." }).element;
   const notes: HTMLElement[] = [];
-  notes.push(noteLine(`Total ${(total / 1000).toFixed(2)} kW. Balanced, each line carries ${serviceAmps(total, volts, phases).toFixed(1)} A.`));
+  const evenly = phases === 1 || pct <= 10;
+  notes.push(noteLine(`Total ${(total / 1000).toFixed(2)} kW. ${evenly ? "Balanced, each line carries" : "Not balanced yet. Balanced, each line would carry"} ${serviceAmps(total, volts, phases).toFixed(1)} A.`));
   if (phases === 3) notes.push(noteLine(`Neutral ${neutralAmps(amps[0], amps[1], amps[2]).toFixed(1)} A, the current that doesn't cancel between the phases.`));
   else notes.push(noteLine("On one phase the neutral carries the same current as the phase."));
   notes.push(noteLine(`Imbalance ${pct.toFixed(1)}%. Keep it under 10%.`, pct > 25 ? "th-bad" : pct > 10 ? "th-warn" : undefined));

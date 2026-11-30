@@ -126,6 +126,9 @@ export function formatArea(mm2: number, units?: string): string {
   if (isArchitectural(key)) return `${areaNumber(mm2 / (MM_PER_FOOT * MM_PER_FOOT), 2)} sq ft`;
   if (key === "yards") return `${areaNumber(mm2 / (914.4 * 914.4), 2)} sq yd`;
   if (key === "miles") return `${areaNumber(mm2 / (1609344 * 1609344), 3)} sq mi`;
+  // a part-sized area reads in mm² (or cm²) rather than as "< 0.001 m²"
+  if (mm2 > 0 && mm2 < 1e3) return `${areaNumber(mm2, 2)} mm²`;
+  if (mm2 > 0 && mm2 < 1e5 && areaNumber(mm2 / 1e6, 3).startsWith("0.00")) return `${areaNumber(mm2 / 100, 2)} cm²`;
   return `${areaNumber(mm2 / 1e6, 3)} m²`;
 }
 

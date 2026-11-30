@@ -139,7 +139,7 @@ const DOOR_OPACITY = 45;
 const OUTLINE_MILS = 7;
 const FRONT_MILS = 14;
 /** the name's height on paper, mm */
-const LABEL_MM = 2;
+export const LABEL_MM = 2;
 /** round a module in its slots, so neighbours show apart, mm */
 const SLOT_GAP = 1.5;
 
@@ -498,7 +498,8 @@ function drawItem(s: EditSession, i: Item, p: Placement): void {
   const depth = numOf(i.value(FIELD.depth));
   const type = FRAME_TYPES.find((t) => t === i.value(FIELD.frameType)) ?? "Frame";
   // a frame's walls or tray, its ears, power supplies and door; or a piece's body and front panel
-  const parts = i.frame ? frameSolid(type, p.width, p.height, depth, slotsOf(i, p.width).front.psus, i.value(FIELD.door) === true, p.slope) : null;
+  const face = i.frame ? slotsOf(i, p.width).front : null;
+  const parts = face ? frameSolid(type, p.width, p.height, depth, face.psus, i.value(FIELD.door) === true, p.slope, face.slots) : null;
   const piece = parts ? null : equipmentSolid(p.width, p.height, depth, p.eared, p.slope, p.module ? 0 : EAR);
   const outline = parts?.outline ?? piece!.outline;
   const meshes: [Solid, string, number][] = parts

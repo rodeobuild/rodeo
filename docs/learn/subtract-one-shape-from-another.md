@@ -29,5 +29,5 @@ Use **Clip Surface** to take one closed shape away from another, such as a notch
 ## Tips
 
 - Only the top-most shape cuts. To cut with a different shape, move it to the top first with **Modify › Send to Front**.
-- A shape that lies wholly inside another makes a hole in it. Rodeo draws a thin line from the hole to the outline, where the hole is joined in.
+- A shape that lies wholly inside another makes a hole in it. The hole is joined to the outline inside the shape, and that join is not drawn. The cutting shape stays where it was, so move or delete it to see the hole.
 - To join two shapes into one instead, use [Combine two closed shapes into one](combine-two-closed-shapes-into-one.md).

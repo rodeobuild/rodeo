@@ -1514,6 +1514,10 @@ export interface VwxDocument {
   dataVizs(): readonly DataViz[];
   /** A path plug-in's path (a hardscape's outline, a plant line's run): the polyline or polygon in its path group, by id; null when it has none. */
   pluginPath(id: string): string | null;
+  /** A definition's 3D parts seen from above, as closed triangles (their outline when very many), in symbol coordinates; for a definition with no 2D drawing. Empty when it has no 3D parts. */
+  symbolPlan(index: number): Shape[];
+  /** An extrude's profile, the closed shape it stands on (in its own frame); null for any other object, or one with no profile to read. */
+  profileOf(id: string): Shape | null;
   /** The heights an object spans in 3D, in its layer's frame (its elevation not added); null when it shows nothing in 3D. */
   heightsOf(id: string): { readonly min: number; readonly max: number } | null;
   /** The data records attached to a symbol definition (by its SymbolInfo.index), which instances placed after start with. */

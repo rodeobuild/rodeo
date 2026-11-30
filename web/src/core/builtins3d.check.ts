@@ -76,6 +76,17 @@ function run(label: string, bytes: Uint8Array): void {
   const [hole] = s.extrudeObjects([s.addObject(layer, { kind: "rect", x0: 1500, y0: 2900, x1: 2500, y1: 3400 })], 1200);
   s.moveObjects3D([hole], 0, 0, 900);
   const cut = s.combineSolids([wall, hole], true);
+  // a cutter that does not reach into the solid is refused, not silently left doing nothing
+  const [far] = s.extrudeObjects([s.addObject(layer, { kind: "rect", x0: 20000, y0: 0, x1: 21000, y1: 1000 })], 500);
+  const [farCut] = s.extrudeObjects([s.addObject(layer, { kind: "rect", x0: 20200, y0: 200, x1: 20600, y1: 600 })], 300);
+  s.moveObjects3D([farCut], 0, 0, 4000);
+  let refused = "";
+  try {
+    s.combineSolids([far, farCut], true);
+  } catch (e) {
+    refused = e instanceof Error ? e.message : String(e);
+  }
+  check(/nothing would be cut/.test(refused), `${label}: Subtract Solids refuses a cutter that misses the solid (${refused})`);
   const [ring] = s.sweepObjects([s.addObject(layer, { kind: "rect", x0: 6000, y0: 0, x1: 6500, y1: 1000 })], 360, 15);
   // two blocks in one change, each with its own height and the ground it stands on
   const pair = [

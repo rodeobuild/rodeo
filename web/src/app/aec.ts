@@ -74,8 +74,10 @@ export async function createObjectsFromShapesDialog(): Promise<void> {
         : s.slabTemplates().map((k) => ({ value: k.id, label: slabLabel(k, units) }));
   const select = (label: string): HTMLSelectElement => h("select", { cls: "menu-dialog-input menu-dialog-select", attrs: { "aria-label": label } });
   const kind = select("Object type");
-  for (const [value, text] of [["wall", "Walls"], ["slab", "Slab"], ["modifier", "Site Modifier"], ["massing", "Massing Model"], ...shapeObjectMakers().map((m) => [`object:${m.label}`, m.label] as const)]) kind.append(h("option", { value, text }));
-  kind.value = last.kind;
+  // Walls and Slab copy one the drawing has, so a blank drawing offers neither (it has none to copy)
+  const copies = (k: "wall" | "slab"): boolean => styles(k).length > 0;
+  for (const [value, text] of [...(copies("wall") ? [["wall", "Walls"] as const] : []), ...(copies("slab") ? [["slab", "Slab"] as const] : []), ["modifier", "Site Modifier"], ["massing", "Massing Model"], ...shapeObjectMakers().map((m) => [`object:${m.label}`, m.label] as const)]) kind.append(h("option", { value, text }));
+  kind.value = [...kind.options].some((o) => o.value === last.kind) ? last.kind : "modifier";
   const style = select("Style");
   const fill = (): void => {
     const k = kind.value as Made;
@@ -98,7 +100,7 @@ export async function createObjectsFromShapesDialog(): Promise<void> {
       h("label", { cls: "menu-dialog-check" }, remove, "Delete source shapes"),
       h("p", {
         cls: "muted",
-        text: "Walls run along each side of the selected lines, rectangles, polygons and polylines, mitred at the corners; a slab covers each rectangle square to the drawing. Each copies one the drawing has in that style. A massing model goes on each closed shape, as the Massing Model tool last made one, and so does a layout room, as its tool's preferences say.",
+        text: "Walls run along each side of the selected lines, rectangles, polygons and polylines, mitred at the corners; a slab covers each rectangle square to the drawing. Each copies one the drawing has in that style, so a drawing with none offers neither. A massing model goes on each closed shape, as the Massing Model tool last made one, and so does a layout room, as its tool's preferences say.",
       }),
     ],
     check: () => {

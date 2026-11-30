@@ -98,7 +98,7 @@ A Stories tab names, suffixes, raises, adds and deletes the stories (a story's l
 
 Its **Levels…** sets a story's levels: each a level type, an elevation above the story and the design layer at it, which sits at the story's elevation plus the level's. Levels can be added and removed.
 
-The Navigation palette's Stories tab does the same with its **Edit…**, where each story's layers and levels are listed under it.
+The Navigation palette's Stories tab does the same with its **Edit…**, where each story's layers and levels are listed under it. The line under a layer there gives its elevation relative to the story (+ above it, - below it: a layer at 0 under a story at 3000 mm reads -3000 mm), not its elevation in the drawing; that is the Elevation box on the Layers tab.
 
 ### Saved views tab
 

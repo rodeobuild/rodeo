@@ -94,6 +94,17 @@ async function massDialog(solid: Solid): Promise<Group | null> {
     };
     holder.replaceChildren(propertyList([group], { label: "", mm: 1 }));
   };
+  // a density typed in one system means nothing in the other: carry it across (0.2836 lb/cu in is 7850 kg/cu m)
+  let shown = system.value as MassSystem;
+  const LB_PER_CU_IN_TO_KG_PER_CU_M = 27679.9047;
+  system.addEventListener("input", () => {
+    const n = Number(value.value.trim().replace(",", "."));
+    if (by.value === "density" && Number.isFinite(n) && n > 0 && system.value !== shown) {
+      const k = system.value === "metric" ? LB_PER_CU_IN_TO_KG_PER_CU_M : 1 / LB_PER_CU_IN_TO_KG_PER_CU_M;
+      value.value = String(Number((n * k).toPrecision(5)));
+    }
+    shown = system.value as MassSystem;
+  });
   for (const el of [system, by, value]) el.addEventListener("input", solve);
   solve();
   const field = (label: string, ...control: Node[]): HTMLElement => h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), ...control);
