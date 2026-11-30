@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T12:20:00Z",
+    "tutorials",
+    "Tutorials: 741 step-by-step guides",
+    `rodeo.build/learn has 741 tutorials, each with pictures taken in the editor as its steps are done.
+- Help > Tutorials opens them. Short ones cover one tool, how-tos one task, and longer ones a whole project from a blank page.
+- Search Everything lists them under Tutorials: type what you want to do.
+- Ask an agent how to do something and it answers with a tutorial's steps and a link.
+- Fixes found while writing them: doors and windows in IFC exports, fills and line weights in SVG, Fit in 3D, built-in lights, Esc in several tools, areas and door sizes in schedules, plant data, typing a colour, text widths, walkthroughs beside a model, shafts through gears, light heights, door and window marks, editing several objects at once in Object Info, and Compress Images on transparent pictures.`,
+    "browser",
+  ),
+  release(
     "2026-11-30T12:10:00Z",
     "open-any-file-big-models",
     "Open any file from the start screen, and much bigger 3D models",
