@@ -1,0 +1,181 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: -4000, y0: 0, x1: 4000, y1: 5000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 1000, y0: -5000, x1: 1500, y1: -4000 }, { fill: '#e76f51' }); L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -6000,
+        -11000,
+        6000,
+        4000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Event",
+        "Create Stage…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Sightlines",
+        "Audience…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "Add Block",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "sel": ".th-panel .th-close"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        1250,
+        -4500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Sightlines",
+        "Show Seats"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Sightlines",
+        "Seat Coverage Map"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "Use Selection as Masking",
+      "in": ".th-panel"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "sel": ".th-panel-head"
+      },
+      "to": {
+        "at": [
+          0.25,
+          0.05
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "sel": ".th-panel table tbody tr",
+      "nth": 0
+    },
+    {
+      "do": "wait",
+      "ms": 3000
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "window"
+    }
+  ]
+}

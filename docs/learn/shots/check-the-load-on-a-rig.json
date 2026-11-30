@@ -1,0 +1,219 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1500,
+    7000,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Pipe",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Convert to Hanging Position\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Position Name",
+   "in": ".menu-dialog",
+   "value": "Electric 1"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    5000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    5000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Loads and Power",
+    "Load Check\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "window",
+   "marks": [
+    {
+     "text": "Electric 1",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "fill",
+   "sel": "input.th-cell",
+   "nth": 1,
+   "value": "40"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "window"
+  }
+ ]
+}

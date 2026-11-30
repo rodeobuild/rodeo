@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["AEC", "Framing", "Simple Beam Calculator…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Beam Length (L)", "in": ".menu-dialog", "value": "4" },
+    { "do": "fill", "label": "Distributed Load (w)", "in": ".menu-dialog", "value": "10" },
+    { "do": "fill", "label": "Modulus of Elasticity", "in": ".menu-dialog", "value": "200" },
+    { "do": "fill", "label": "Moment of Inertia", "in": ".menu-dialog", "value": "8000" },
+    { "do": "fill", "label": "Section Modulus", "in": ".menu-dialog", "value": "800" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [
+      { "field": "Beam Length (L)", "label": "1" },
+      { "field": "Distributed Load (w)", "label": "2" },
+      { "text": "Max. Bending Moment (mMax)", "in": ".menu-dialog", "label": "3" },
+      { "text": "Max. Deflection", "in": ".menu-dialog", "label": "4" }
+    ] }
+  ]
+}

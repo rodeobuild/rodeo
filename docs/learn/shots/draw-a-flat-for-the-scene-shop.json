@@ -1,0 +1,108 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1500,
+        -3500,
+        9500,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "New Flat…"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "New Flat…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Wall flat"
+    },
+    {
+      "do": "fill",
+      "label": "Width",
+      "in": ".menu-dialog",
+      "value": "1219"
+    },
+    {
+      "do": "fill",
+      "label": "Height",
+      "in": ".menu-dialog",
+      "value": "2438"
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Style",
+          "label": "1"
+        },
+        {
+          "field": "Stock",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

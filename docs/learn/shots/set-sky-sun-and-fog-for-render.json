@@ -1,0 +1,150 @@
+{
+  "steps": [
+    {
+      "do": "view",
+      "mode": "2d"
+    },
+    {
+      "do": "eval",
+      "code": "const a = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e9c46a' }); L.select([a]); L.fit();"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "300"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "const b = L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 2800, y1: 2600 }, { fill: '#e76f51' }); const c = L.add({ kind: 'rect', x0: 3400, y0: 1000, x1: 5200, y1: 2600 }, { fill: '#2a9d8f' }); L.select([b, c]);"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "1200"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Render Settings"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Scene",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Realistic",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "eval",
+      "code": "const el=[...document.querySelectorAll('.dock-right button')].find(b=>b.textContent.trim()==='Golden hour'); if(el){el.scrollIntoView({block:'center'}); return 'found';} return 'none';"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "Golden hour",
+          "in": ".dock-right",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "eval",
+      "code": "[...document.querySelectorAll('.dock-right button')].find(b=>b.textContent.trim()==='Golden hour').click(); return 'clicked';"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

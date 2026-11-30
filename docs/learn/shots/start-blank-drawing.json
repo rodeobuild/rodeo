@@ -1,0 +1,48 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "New"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "New",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".doc-tabs",
+        "pad": 28
+      },
+      "marks": [
+        {
+          "text": "Untitled 2",
+          "in": ".doc-tabs",
+          "label": "2"
+        }
+      ]
+    }
+  ]
+}

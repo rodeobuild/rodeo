@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 2000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4500, y0: 800, x1: 6500, y1: 3300 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 9000, y0: -500, x1: 10000, y1: 1500 }, { fill: '#e9c46a' }); L.zoom([-1000, -1500, 11000, 4000]); L.select(L.ids()); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Align", "Align/Distribute…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "select", "sel": ".menu-dialog select", "nth": 1, "value": "distribute" },
+    { "do": "select", "sel": ".menu-dialog select", "nth": 2, "value": "spacing" },
+    { "do": "check", "label": "Vertical", "in": ".menu-dialog", "on": true },
+    { "do": "select", "sel": ".menu-dialog select", "nth": 3, "value": "align" },
+    { "do": "select", "sel": ".menu-dialog select", "nth": 4, "value": "center" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "sel": ".menu-dialog select", "nth": 2, "label": "1" }, { "sel": ".menu-dialog select", "nth": 4, "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

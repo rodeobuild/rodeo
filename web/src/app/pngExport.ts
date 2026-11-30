@@ -155,6 +155,7 @@ function askSettings(paperOf: (area: Area) => PaperSize, scale: number, viewOk: 
   const alpha = h("input", { checked: last.alpha, attrs: { type: "checkbox", "aria-label": "Save Alpha Channel" } });
   const size = h("p", { cls: "png-hint" });
   const cap = h("p", { cls: "png-hint" });
+  const kindNote = h("p", { cls: "png-hint" });
   const typedDpi = (): number | null => {
     const v = Number(dpi.value.trim().replace(/\s*dpi$/i, ""));
     return v >= MIN_DPI && v <= MAX_DPI ? v : null;
@@ -162,6 +163,8 @@ function askSettings(paperOf: (area: Area) => PaperSize, scale: number, viewOk: 
   const update = (): void => {
     alpha.disabled = !canAlpha(type.value as ImageType, color.value as ImageColor);
     quality.disabled = type.value !== "jpeg";
+    // TIFF and BMP are written uncompressed, so the file is far bigger than the same picture as a PNG
+    kindNote.textContent = type.value === "tiff" || type.value === "bmp" ? `${type.value === "tiff" ? "TIFF" : "BMP"} files are not compressed, so this one is large: PNG makes the same picture much smaller.` : "";
     const d = typedDpi();
     if (d === null) {
       size.textContent = `Type a resolution of ${MIN_DPI} to ${MAX_DPI} dpi.`;
@@ -191,6 +194,7 @@ function askSettings(paperOf: (area: Area) => PaperSize, scale: number, viewOk: 
       h("label", { cls: "menu-dialog-check" }, alpha, "Save Alpha Channel"),
       size,
       cap,
+      kindNote,
     ],
     check: () => {
       const d = typedDpi();

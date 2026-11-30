@@ -1,0 +1,136 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Study Gallery…"
+      ]
+    },
+    {
+      "do": "waitFor",
+      "sel": ".st-card"
+    },
+    {
+      "do": "click",
+      "text": "Wind Rose",
+      "in": ".st-list"
+    },
+    {
+      "do": "click",
+      "text": "Clean",
+      "in": ".st-looks"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Place",
+      "in": ".th-panel-foot"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -4000,
+        -4000,
+        8000,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "at": [
+        0.42,
+        0.5
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Edit Study…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Edit Study…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Edit Study…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "waitFor",
+      "sel": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "sel": ".th-panel label:has-text(\"Calm (% of the time)\") input",
+      "value": "10"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "sel": ".th-panel label:has-text(\"Calm (% of the time)\") input",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "×",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

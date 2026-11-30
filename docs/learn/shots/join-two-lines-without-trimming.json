@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'line', a: { x: 5000, y: -2000 }, b: { x: 5000, y: 1000 } }, { pen: '#2a9d8f', weight: 1.5 }); L.zoom([-1000, -3000, 7000, 2500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [2000, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [5000, -1000], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Join", "Join (No Trim)"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Join (No Trim)", "in": ".menu-panel", "label": "2" }] },
+    { "do": "click", "text": "Join (No Trim)", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

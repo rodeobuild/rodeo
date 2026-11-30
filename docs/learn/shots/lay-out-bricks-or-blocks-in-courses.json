@@ -1,0 +1,30 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-100, -150, 1100, 250] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Detailing", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Repetitive Unit", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Unit length", "value": "215" },
+    { "do": "fill", "label": "Unit height", "value": "65" },
+    { "do": "fill", "label": "Joint", "value": "10" },
+    { "do": "fill", "label": "Courses", "value": "4" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Unit length", "label": "1" }, { "field": "Courses", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [1000, 0] } },
+    { "do": "wait", "ms": 600 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-60, -60, 1060, 360]);" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

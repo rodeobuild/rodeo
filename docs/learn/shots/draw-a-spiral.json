@@ -1,0 +1,333 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1000,
+    8000,
+    6000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "spiral"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "hover",
+   "world": [
+    3788,
+    2455
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    3510,
+    2883
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    3000,
+    3130
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    2380,
+    3074
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    1831,
+    2675
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    1540,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    1640,
+    1215
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    2160,
+    545
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    3000,
+    210
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    3950,
+    355
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    4741,
+    995
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    5120,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    4931,
+    3115
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    4170,
+    4026
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    3000,
+    4450
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    1720,
+    4217
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    688,
+    3335
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    220,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    497,
+    555
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    1500,
+    -598
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    3000,
+    -1110
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    4610,
+    -789
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    5884,
+    335
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "hover",
+   "world": [
+    6440,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 40
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "click",
+   "world": [
+    6440,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 8000, 6000]); return L.ids().length"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

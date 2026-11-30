@@ -1,0 +1,308 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1500,
+    13000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 2000 }, { fill: '#ffffff' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 2000 }, { fill: '#ffffff' }); L.add({ kind: 'rect', x0: 8000, y0: 0, x1: 11000, y1: 2000 }, { fill: '#ffffff' }); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Records",
+    "New Record Format…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".menu-dialog",
+   "value": "Asset Data"
+  },
+  {
+   "do": "fill",
+   "sel": "input[aria-label='Field name']",
+   "nth": 1,
+   "value": "Install Year"
+  },
+  {
+   "do": "select",
+   "sel": "select[aria-label='Type']",
+   "nth": 1,
+   "value": "integer"
+  },
+  {
+   "do": "fill",
+   "sel": "input[aria-label='Default']",
+   "nth": 1,
+   "value": "2020"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     -500,
+     -500
+    ]
+   },
+   "to": {
+    "world": [
+     11500,
+     2500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Records",
+    "Attach Record…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "select",
+   "sel": "select[aria-label='Record format']",
+   "value": "Asset Data"
+  },
+  {
+   "do": "click",
+   "text": "Attach",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Data",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Record: Asset Data",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Install Year",
+   "value": "2018"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    5500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Record: Asset Data",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Install Year",
+   "value": "2022"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    9500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Record: Asset Data",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Install Year",
+   "value": "2026"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     -500,
+     -500
+    ]
+   },
+   "to": {
+    "world": [
+     11500,
+     2500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Records",
+    "Modify by Record…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "Color Gradient",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "field": "Record Field",
+     "label": "1"
+    },
+    {
+     "field": "Lower bound",
+     "label": "2"
+    },
+    {
+     "text": "Entire drawing",
+     "in": ".menu-dialog",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "hover",
+   "sel": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "world": [
+     -900,
+     -1000,
+     11700,
+     2500
+    ],
+    "pad": 20
+   }
+  }
+ ]
+}

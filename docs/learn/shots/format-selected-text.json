@@ -1,0 +1,143 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 7000, y1: 5000 }, { fill: '#b7e4c7' }); L.add({ kind: 'text', at: { x: 1000, y: 1500 }, text: 'Kitchen', height: 250 }); L.add({ kind: 'text', at: { x: 5000, y: 1500 }, text: 'Office', height: 250 }); L.add({ kind: 'text', at: { x: 1000, y: 3900 }, text: 'Hall', height: 250 }); L.zoom([-1000, -1000, 8000, 6000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        1400,
+        1380
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        5400,
+        1380
+      ],
+      "with": "Shift"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Text",
+        "Format Text…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Format Text…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Format Text…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "select",
+      "label": "Font",
+      "value": "Georgia"
+    },
+    {
+      "do": "fill",
+      "sel": ".menu-dialog input[aria-label='Size in points']",
+      "value": "14"
+    },
+    {
+      "do": "check",
+      "label": "Bold",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "sel": ".menu-dialog select[aria-label='Font']",
+          "label": "2"
+        },
+        {
+          "sel": ".menu-dialog input[aria-label='Size in points']",
+          "label": "3"
+        },
+        {
+          "sel": ".menu-dialog .menu-dialog-check",
+          "nth": 1,
+          "label": "4"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Format",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.9,
+        0.35
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -200,
+          -200,
+          7200,
+          5200
+        ],
+        "pad": 30
+      }
+    }
+  ]
+}

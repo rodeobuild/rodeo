@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 2800, y0: 0, x1: 4800, y1: 1500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 1000, y0: 2200, x1: 3800, y1: 3400 }, { fill: '#e9c46a' }); L.zoom([-800, -800, 5600, 4000]); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "click", "world": [1000, 750] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["View", "Hide Selected Objects"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["View", "Unhide Objects"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [2000, 2800] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["View", "Show Selected Objects Only"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" },
+    { "do": "menu", "path": ["View", "Unhide Objects"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 300 }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 9000, 6000] },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 8000, y1: 2000 }, { fill: '#8ecae6' }); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Edit", "Preferences…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "text": "Autosave", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "text": "Keep a copy of a drawing with unsaved changes", "in": ".menu-dialog", "label": "1" }, { "sel": ".menu-dialog input:not([type=checkbox])", "label": "2" }] },
+    { "do": "click", "text": "Cancel", "in": ".menu-dialog" }
+  ]
+}

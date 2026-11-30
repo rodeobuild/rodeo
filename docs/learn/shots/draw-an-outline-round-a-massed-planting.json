@@ -1,0 +1,217 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 7000, 6000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Site Planning",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Plant",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    2000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    2500,
+    2866
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    3500,
+    2866
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    3732
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "hover",
+   "sel": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "0",
+   "clip": {
+    "sel": "#modebar",
+    "pad": 6
+   }
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 7000, 6000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     6000,
+     5800
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "AEC",
+    "Plants",
+    "Vegetation Line\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 7000, 6000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "hover",
+   "sel": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 7000, 6000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  }
+ ]
+}

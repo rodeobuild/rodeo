@@ -1,0 +1,225 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -500,
+        -500,
+        4500,
+        3300
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Building Shell",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Wall",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3800,
+        0
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        300
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        2000
+      ]
+    },
+    {
+      "do": "hover",
+      "world": [
+        -400,
+        2800
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "world": [
+          -150,
+          -150,
+          4250,
+          3150
+        ],
+        "pad": 20
+      },
+      "marks": [
+        {
+          "world": [
+            3800,
+            0
+          ],
+          "label": "1"
+        },
+        {
+          "world": [
+            4000,
+            300
+          ],
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1900,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        1500
+      ],
+      "with": "Shift"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Join",
+        "Join"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Join",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Join",
+        "Join"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        2000
+      ]
+    },
+    {
+      "do": "hover",
+      "world": [
+        -400,
+        2800
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -150,
+          -150,
+          4250,
+          3150
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

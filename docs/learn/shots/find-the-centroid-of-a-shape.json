@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 1000 }, { x: 2000, y: 1000 }, { x: 2000, y: 3000 }, { x: 0, y: 3000 }], closed: true }, { fill: '#8ecae6' }); L.fit(); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "zoom", "box": [-1000, -1000, 7000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [6600, 3800] }, "to": { "world": [-100, -200] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Tools", "Machine Design", "Centroid…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "check", "label": "Place locus at centroid", "on": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 } },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

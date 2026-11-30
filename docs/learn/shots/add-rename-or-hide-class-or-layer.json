@@ -1,0 +1,140 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 5000, y1: 4000 }, { fill: '#8d99ae' }); L.zoom([-800, -800, 5800, 4800]); return 1;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization\u2026"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Walls"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".org-dialog",
+        "pad": 16
+      }
+    },
+    {
+      "do": "click",
+      "text": "Design Layers",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "click",
+      "sel": ".org-row:has(button[aria-label='Design Layer-1: Visible']) .org-input"
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Ground floor"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Upper floor"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Classes",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "sel": ".class-row:has-text('Walls') button[aria-label='Visible']"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      }
+    }
+  ]
+}

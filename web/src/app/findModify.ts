@@ -7,7 +7,7 @@
 // objects by search criteria and makes the class, colour, line weight and
 // opacity changes with vs calls (customScripts.ts).
 
-import type { VwxDocument } from "../core/index.ts";
+import { solidFillPatch, type VwxDocument } from "../core/index.ts";
 import { setSelection } from "./commands.ts";
 import { modificationScript, quoted, type ScriptChange, type ScriptMode } from "./customScripts.ts";
 import { criteriaEditor, scopeObjects, scriptModeSelect } from "./customSelection.ts";
@@ -293,7 +293,7 @@ function apply(ids: readonly string[], changes: readonly Change[]): void {
           s.setObjectClass(all, c.index);
           break;
         case "fill":
-          if (drawn.length) s.setAttributes(drawn, { fillPattern: 1, fillFore: c.color });
+          if (drawn.length) s.setAttributes(drawn, solidFillPatch(c.color));
           break;
         case "pen":
           if (drawn.length) s.setAttributes(drawn, { penFore: c.color });

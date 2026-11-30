@@ -1,0 +1,62 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'polygon', points: [{ x: 0, y: 6000 }, { x: 4000, y: 6000 }, { x: 4000, y: 7000 }, { x: 1000, y: 7000 }, { x: 1000, y: 9000 }, { x: 0, y: 9000 }], closed: true }, { fill: '#e76f51' }); L.zoom([-1000, -800, 11000, 10000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        500,
+        7500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Flip Horizontal"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Modify",
+          "in": ".menu-panel",
+          "label": "1"
+        },
+        {
+          "text": "Flip Horizontal",
+          "in": ".menu-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Flip Horizontal",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

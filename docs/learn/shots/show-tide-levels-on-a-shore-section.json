@@ -1,0 +1,113 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Moon and Tide",
+    "Tide Levels\u2026"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Tide Levels\u2026",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Tide Levels\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "waitFor",
+   "sel": ".st-card"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "select",
+   "sel": ".th-panel select",
+   "value": "Sea wall"
+  },
+  {
+   "do": "fill",
+   "label": "Storm surge allowance (m)",
+   "value": "0.5"
+  },
+  {
+   "do": "fill",
+   "label": "Sea level rise allowance (m)",
+   "value": "0.3"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "sel": ".th-panel select",
+     "label": "2"
+    },
+    {
+     "field": "Storm surge allowance (m)",
+     "label": "3"
+    },
+    {
+     "field": "Sea level rise allowance (m)",
+     "label": "4"
+    },
+    {
+     "text": "Place",
+     "in": ".th-panel-foot",
+     "label": "5"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Place",
+   "in": ".th-panel-foot"
+  },
+  {
+   "do": "click",
+   "at": [
+    0.42,
+    0.5
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  }
+ ]
+}

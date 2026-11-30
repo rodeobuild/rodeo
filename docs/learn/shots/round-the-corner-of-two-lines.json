@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 6000, y: 0 } }, { pen: '#e76f51', weight: 1 }); L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 0, y: 4500 } }, { pen: '#2a9d8f', weight: 1 }); L.zoom([-1500, -1500, 7500, 5500]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Fillet" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [3000, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Tab" },
+    { "do": "wait", "ms": 200 },
+    { "do": "type", "text": "1000" },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [5000, 4000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "world": [3000, 0], "label": "1" }, { "world": [0, 2500], "label": "2" }] },
+    { "do": "click", "world": [0, 2500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [5000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

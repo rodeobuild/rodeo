@@ -1,0 +1,257 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -2000,
+        -2000,
+        6000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "3D Modeling",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "3D Polygon",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "fill",
+      "label": "Elevation",
+      "in": ".menu-dialog",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        2500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        2500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Rectangle"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "3D Modeling",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Loft Surface",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "click",
+      "at": [
+        0.335,
+        0.66
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "at": [
+        0.5006,
+        0.7261
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "fill",
+      "sel": ".menu-dialog input:not([type=checkbox])",
+      "nth": 1,
+      "value": "0"
+    },
+    {
+      "do": "fill",
+      "sel": ".menu-dialog input:not([type=checkbox])",
+      "nth": 2,
+      "value": "0"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Create",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

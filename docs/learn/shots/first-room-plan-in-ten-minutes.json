@@ -1,0 +1,452 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1800,
+        5000,
+        3600
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Building Shell",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Building Shell",
+          "in": ".menu-panel",
+          "label": "1"
+        },
+        {
+          "text": "Wall",
+          "in": ".menu-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Wall",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        3000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "hover",
+      "world": [
+        -600,
+        -1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -400,
+          -400,
+          4400,
+          3400
+        ],
+        "pad": 20
+      },
+      "marks": [
+        {
+          "world": [
+            0,
+            0
+          ],
+          "label": "1"
+        },
+        {
+          "world": [
+            0,
+            3000
+          ],
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Building Shell",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Door",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        50
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "hover",
+      "world": [
+        -600,
+        -1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": {
+        "world": [
+          -400,
+          -400,
+          4400,
+          3400
+        ],
+        "pad": 20
+      },
+      "marks": [
+        {
+          "world": [
+            2000,
+            50
+          ],
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Building Shell",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Window",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        3950,
+        1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "hover",
+      "world": [
+        -600,
+        -1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "5",
+      "clip": {
+        "world": [
+          -400,
+          -400,
+          4400,
+          3400
+        ],
+        "pad": 20
+      },
+      "marks": [
+        {
+          "world": [
+            3950,
+            1500
+          ],
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "key",
+      "keys": "d"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        -600
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        -600
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        -900
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "hover",
+      "world": [
+        -600,
+        -1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "6",
+      "clip": {
+        "world": [
+          -400,
+          -1200,
+          4400,
+          3400
+        ],
+        "pad": 20
+      },
+      "marks": [
+        {
+          "world": [
+            0,
+            -600
+          ],
+          "label": "1"
+        },
+        {
+          "world": [
+            4000,
+            -600
+          ],
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "key",
+      "keys": "t"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1500
+      ]
+    },
+    {
+      "do": "type",
+      "text": "Study"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "hover",
+      "world": [
+        -600,
+        -1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "7",
+      "clip": {
+        "world": [
+          -400,
+          -1200,
+          4400,
+          3400
+        ],
+        "pad": 20
+      },
+      "marks": [
+        {
+          "world": [
+            2000,
+            1500
+          ],
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Fit to Objects"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    }
+  ]
+}

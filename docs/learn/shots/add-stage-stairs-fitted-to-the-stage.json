@@ -1,0 +1,130 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -2000,
+    -4000,
+    8000,
+    7000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     3000
+    ]
+   },
+   "to": {
+    "world": [
+     6000,
+     6000
+    ]
+   }
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return L.ids().length;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Event",
+    "Create Stair\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "fill",
+   "label": "Width",
+   "in": ".menu-dialog",
+   "value": "1200"
+  },
+  {
+   "do": "fill",
+   "label": "Stage Height (where no stage is found)",
+   "in": ".menu-dialog",
+   "value": "900"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "field": "Stage Height (where no stage is found)",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([500,-800,5500,4200]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

@@ -16,6 +16,7 @@ import { robotsTxt } from "../../web/src/features/gallery/rules.ts";
 import { VIEWER_PAGES, PAIRS } from "../../web/src/convert/pages.ts";
 import { pageLanguages } from "./pageLanguages.ts";
 import { loadGuide } from "./guide.ts";
+import { loadLearn } from "./learn.ts";
 
 /** The title and description the editor's home page gets from the server. */
 const TITLE = "Rodeo: free browser CAD that opens Vectorworks (VWX) files";
@@ -41,7 +42,7 @@ const FEATURES = [
   "Free and open source under AGPL-3.0",
 ];
 /** Pages that have their own head or sitemap: the editor's head is not added to them. */
-const OWN_PATHS = /^\/(gallery|guide|convert|viewer|admin|api)(\/|$)/;
+const OWN_PATHS = /^\/(gallery|guide|learn|convert|viewer|admin|api)(\/|$)/;
 /** Address parameters that name a drawing, a file or a sign-in; those pages are not the home page. */
 const OTHER_PARAMS = ["share", "embed", "invite", "url", "file", "convert"];
 
@@ -151,7 +152,7 @@ const HOUR_CACHE = "public, max-age=3600";
 
 /** The sitemap index: the sitemaps the site lists. The guide's sitemap is served by the guide's own routes. */
 export function sitemapIndexXml(publicUrl: string): string {
-  const maps = ["/sitemap-pages.xml", "/sitemap-convert.xml", "/sitemap-guide.xml", "/sitemap-gallery.xml"];
+  const maps = ["/sitemap-pages.xml", "/sitemap-convert.xml", "/sitemap-guide.xml", "/sitemap-learn.xml", "/sitemap-gallery.xml"];
   const items = maps.map((path) => `  <sitemap><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></sitemap>`);
   return [`<?xml version="1.0" encoding="UTF-8"?>`, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`, ...items, `</sitemapindex>`, ""].join("\n");
 }
@@ -180,7 +181,13 @@ function viewerLinks(): LlmsPage[] {
  * from the converter's page data; `languages` are the address prefixes of the other languages the
  * converter's and viewers' pages are served in ("/de", "/pt-br").
  */
-export function llmsTxt(publicUrl: string, guide: readonly LlmsPage[] = [], languages: readonly string[] = [], appUrl: string | null = null): string {
+export function llmsTxt(
+  publicUrl: string,
+  guide: readonly LlmsPage[] = [],
+  languages: readonly string[] = [],
+  appUrl: string | null = null,
+  tutorials: readonly LlmsPage[] = [],
+): string {
   const line = (p: LlmsPage): string => `- [${p.title}](${publicUrl}${p.path}): ${p.description}`;
   return [
     "# Rodeo",
@@ -193,6 +200,9 @@ export function llmsTxt(publicUrl: string, guide: readonly LlmsPage[] = [], lang
     `- [User guide](${publicUrl}/guide): how to draw, model, import, export, share and embed drawings in Rodeo.`,
     ...guide.map(line),
     "",
+    ...(tutorials.length
+      ? ["## Tutorials", "", `- [Tutorials](${publicUrl}/learn): short step-by-step guides with pictures, by area.`, ...tutorials.map(line), ""]
+      : []),
     "## Tools",
     "",
     `- [File converter](${publicUrl}/convert): converts CAD and 3D files between formats in the browser, free. Each of its ${PAIRS.length} pairs has a page at ${publicUrl}/convert/<from>-to-<to>, for example ${publicUrl}/convert/dwg-to-pdf.`,
@@ -367,8 +377,10 @@ export function registerSeo(app: Hono): void {
     c.header("Cache-Control", HOUR_CACHE);
     const guide = await loadGuide();
     const pages = guide ? [...guide.docs.values()].filter((d) => d.slug !== "readme").map((d) => ({ path: d.path, title: d.h1, description: d.description })) : [];
+    const learn = await loadLearn();
+    const tutorials = learn ? learn.ordered.map((t) => ({ path: t.path, title: t.title, description: t.summary })) : [];
     const languages = pageLanguages().map((l) => l.prefix).filter(Boolean);
-    return c.body(llmsTxt(config.publicUrl, pages, languages, config.appUrl));
+    return c.body(llmsTxt(config.publicUrl, pages, languages, config.appUrl, tutorials));
   });
 
   const key = indexNowKey();

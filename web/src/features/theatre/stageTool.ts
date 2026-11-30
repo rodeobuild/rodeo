@@ -132,11 +132,12 @@ export class StageOriginTool extends BaseTool {
 
   cancel(): void {
     this.from = null;
+    this.cursorAt = null;
   }
 
   key(e: KeyboardEvent): boolean {
-    if (e.key !== "Escape" || !this.from) return false;
-    this.from = null;
+    if (e.key !== "Escape" || (!this.from && !this.cursorAt)) return false;
+    this.cancel();
     return true;
   }
 

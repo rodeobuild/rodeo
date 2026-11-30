@@ -1,0 +1,415 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -2000,
+    -2000,
+    14000,
+    10000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Rectangle"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     12000,
+     8000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     6000
+    ]
+   },
+   "to": {
+    "world": [
+     3000,
+     8000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     4000,
+     4500
+    ]
+   },
+   "to": {
+    "world": [
+     8000,
+     6500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     8500,
+     500
+    ]
+   },
+   "to": {
+    "world": [
+     11500,
+     2500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Select",
+   "in": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Site Planning",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Plant",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Spread",
+   "value": "4000",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Spread",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    2000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    10000,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Spread",
+   "value": "1200",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    4800,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    6400,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    4800,
+    6000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    6400,
+    6000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "hover",
+   "sel": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "5",
+   "clip": "canvas"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Spread",
+   "value": "800",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "fill",
+   "label": "Row spacing",
+   "value": "1500",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "key",
+   "keys": "2"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     8800,
+     1200
+    ]
+   },
+   "to": {
+    "world": [
+     11200,
+     1200
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Plant Schedule"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".ws-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "text": "Quantity",
+     "in": ".ws-dialog",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Done"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  }
+ ]
+}

@@ -1,0 +1,95 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        10000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Polyline"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#topbar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "button": "Polyline",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        3000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        9000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    }
+  ]
+}

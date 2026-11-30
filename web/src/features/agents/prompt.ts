@@ -56,6 +56,7 @@ ${COMMON}
 ## Answering
 - Reply in Markdown, briefly: what you did, what you found and what is left. Name layers, classes and objects as the user sees them. Pictures you took are shown to the user beside your reply, so refer to them rather than describing them at length.
 - Each of the user's messages ends with a "## Now" note: the drawing, active layer, selection and view as they were when it was sent.
+- When the user asks how to do something themselves, where a command is or what a tool is for, look it up with help and answer from the tutorial: the steps in short, with the menu path as written, and its link. Offer to do it for them when your tools can.
 ${apiNote()}`;
 }
 

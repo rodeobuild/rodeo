@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- the tutorials' links and assets are written relative to the root, also on /learn/<tutorial> -->
+    <base href="/" />
+    <!-- learn:head -->
+    <title>Rodeo tutorials: short step-by-step guides with pictures</title>
+    <meta name="description" content="Short tutorials that show how to do one thing in Rodeo, the drawing and 3D modelling app. Each step has a picture taken from the editor." />
+    <!-- /learn:head -->
+    <meta name="theme-color" content="#0e0f12" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- the editor's theme, before the first paint (as guide.html does) -->
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("openvwx.theme") || "dark";
+      } catch {
+        document.documentElement.dataset.theme = "dark";
+      }
+    </script>
+    <link rel="stylesheet" href="./src/guide/guide.css" />
+    <link rel="stylesheet" href="./src/guide/learn.css" />
+  </head>
+  <body>
+    <header class="g-top">
+      <a class="g-brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />Rodeo</a>
+      <a class="g-where" href="/learn">Tutorials</a>
+      <nav class="g-top-links" aria-label="Rodeo">
+        <a href="/">Open the editor</a>
+        <a href="/guide">User guide</a>
+        <a href="/convert">Convert files</a>
+      </nav>
+    </header>
+    <div class="g-layout">
+      <!-- learn:nav -->
+      <!-- /learn:nav -->
+      <main class="g-main">
+        <!-- learn:body -->
+        <!-- /learn:body -->
+        <!-- learn:pager -->
+        <!-- /learn:pager -->
+      </main>
+      <!-- learn:toc -->
+      <!-- /learn:toc -->
+    </div>
+    <footer class="g-foot">
+      <!-- learn:foot -->
+      <!-- /learn:foot -->
+    </footer>
+    <!-- the index's filter box: shows the cards that have every word typed, opens the areas that have some, and hides an area left empty;
+         areas are folded until opened (by a click, the sidebar's link, or the filter) so a long index stays light -->
+    <script>
+      (() => {
+        const areas = [...document.querySelectorAll(".l-area")];
+        const openFromHash = () => {
+          const target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+          const fold = target && target.querySelector("details.l-fold");
+          if (fold) fold.open = true;
+        };
+        openFromHash();
+        window.addEventListener("hashchange", openFromHash);
+        const box = document.getElementById("l-filter");
+        if (!box) return;
+        const none = document.querySelector(".l-filter-none");
+        const apply = () => {
+          const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+          let shown = 0;
+          for (const area of areas) {
+            let hits = 0;
+            for (const card of area.querySelectorAll("li[data-find]")) {
+              const hit = words.every((w) => card.dataset.find.includes(w));
+              card.hidden = !hit;
+              if (hit) hits++;
+            }
+            shown += hits;
+            area.hidden = hits === 0;
+            const count = area.querySelector(".l-count");
+            if (count) count.textContent = words.length ? hits + " of " + count.dataset.total : count.dataset.total;
+            const fold = area.querySelector("details.l-fold");
+            if (fold && words.length) fold.open = hits > 0;
+          }
+          if (none) none.hidden = shown > 0;
+        };
+        box.addEventListener("input", apply);
+        // a search engine's or the editor's link can carry the words: /learn?q=mirror
+        const q = new URLSearchParams(location.search).get("q");
+        if (q) (box.value = q), apply();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Studies", "Ground", "Ground Section…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Ground Section…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Ground Section…", "in": ".menu-panel" },
+    { "do": "waitFor", "sel": ".st-card" },
+    { "do": "click", "text": "Clean", "in": ".st-looks" },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "text": "Place", "in": ".th-panel-foot" },
+    { "do": "zoom", "box": [-4000, -6000, 16000, 6000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "at": [0.42, 0.5] },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

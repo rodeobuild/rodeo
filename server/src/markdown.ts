@@ -2,8 +2,9 @@
 // HTML with no dependencies, and covers what the guide uses: ATX headings with GitHub's anchor ids,
 // paragraphs, bold, italic, inline code, fenced code blocks, ordered and unordered lists (nested too),
 // GFM tables, block quotes, rules, links and the <kbd> tag. Every other piece of HTML is escaped and
-// shown as text, so a page can't add markup or script. Links to the guide's own .md files become the
-// site's /guide addresses.
+// shown as text, so a page can't add markup or script. Links to .md files beside the page become the
+// site's addresses (/guide, or /learn for a tutorial). Pictures (![alt](src)) become <img>, and a picture alone in its paragraph
+// becomes a <figure>; the tutorials (docs/learn) use them.
 
 /** A heading of a page: its level, its text as plain words, and the id its anchor link uses. */
 export interface Heading {
@@ -22,20 +23,24 @@ export interface RenderedMarkdown {
 /** Where a page is rendered: its own address, which its #anchor links point to. */
 export interface RenderOptions {
   readonly pagePath: string;
+  /** maps a picture's src as written to the address it is served at (the tutorials' img/x.webp becomes /learn/img/x.webp) */
+  readonly imageSrc?: (src: string) => string;
 }
 
-/** Inline content: text, code, an HTML entity kept as it is, a span with children, or a line break. */
+/** Inline content: text, code, an HTML entity kept as it is, a span with children, a picture, or a line break. */
 type Inline =
   | { readonly kind: "text"; readonly value: string }
   | { readonly kind: "entity"; readonly html: string }
   | { readonly kind: "code"; readonly value: string }
   | { readonly kind: "em" | "strong" | "kbd"; readonly children: readonly Inline[] }
   | { readonly kind: "link"; readonly href: string; readonly children: readonly Inline[] }
+  | { readonly kind: "image"; readonly src: string; readonly alt: string }
   | { readonly kind: "break" };
 
-/** What the block and inline renderers share: the page's address, its anchor ids and its headings. */
+/** What the block and inline renderers share: the page's address, its anchor ids, its headings and its picture addresses. */
 interface Ctx {
   readonly pagePath: string;
+  readonly imageSrc: ((src: string) => string) | null;
   readonly ids: Set<string>;
   readonly headings: Heading[];
   /** how deep in lists and quotes the block being rendered is; the first paragraph is at depth 0 */
@@ -66,9 +71,11 @@ export function slugify(text: string): string {
 }
 
 /**
- * Where a link goes on the site. The guide's .md pages become /guide addresses (README.md is /guide),
- * a bare #anchor stays on the page, other relative links are kept, and only http, https and mailto
- * addresses are let through: any other scheme (javascript: and the like) becomes "#".
+ * Where a link goes on the site. A link to a .md page beside this one becomes its address in this page's
+ * own part of the site: /guide for the guide's pages (README.md is /guide), /learn for the tutorials'.
+ * One part can link to the other by its folder (../guide/files.md, ../learn/draw-a-rectangle.md). A bare
+ * #anchor stays on the page, other relative links are kept, and only http, https and mailto addresses
+ * are let through: any other scheme (javascript: and the like) becomes "#".
  */
 export function linkTarget(href: string, pagePath: string): string {
   const h = href.trim();
@@ -77,15 +84,16 @@ export function linkTarget(href: string, pagePath: string): string {
   const hash = h.indexOf("#");
   const file = hash < 0 ? h : h.slice(0, hash);
   const frag = hash < 0 ? "" : h.slice(hash);
-  const m = /^(?:\.\/)?([^/]+)\.md$/i.exec(file);
+  const m = /^(?:\.\/|\.\.\/(guide|learn)\/)?([^/]+)\.md$/i.exec(file);
   if (!m) return h;
-  const stem = m[1].toLowerCase();
-  return (stem === "readme" ? "/guide" : `/guide/${stem}`) + frag;
+  const part = `/${(m[1] ?? (pagePath.startsWith("/learn") ? "learn" : "guide")).toLowerCase()}`;
+  const stem = m[2].toLowerCase();
+  return (stem === "readme" ? part : `${part}/${stem}`) + frag;
 }
 
 /** Renders one page's markdown. `options.pagePath` is the page's own address, such as /guide/files. */
 export function renderMarkdown(source: string, options: RenderOptions): RenderedMarkdown {
-  const ctx: Ctx = { pagePath: options.pagePath, ids: new Set(), headings: [], depth: 0, firstParagraph: null };
+  const ctx: Ctx = { pagePath: options.pagePath, imageSrc: options.imageSrc ?? null, ids: new Set(), headings: [], depth: 0, firstParagraph: null };
   const lines = source.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
   const html = renderBlocks(lines, ctx, false);
   return { html, headings: ctx.headings, firstParagraph: ctx.firstParagraph ?? "" };
@@ -248,6 +256,11 @@ function renderBlocks(lines: readonly string[], ctx: Ctx, tight: boolean): strin
       })
       .join("\n");
     const nodes = parseInline(text);
+    // a picture alone in its paragraph is a figure of its own (not the page's first paragraph)
+    if (nodes.length === 1 && nodes[0].kind === "image") {
+      out.push(`<figure class="md-figure">${inlineHtml(nodes, ctx)}</figure>`);
+      continue;
+    }
     if (ctx.depth === 0 && ctx.firstParagraph === null) ctx.firstParagraph = plain(nodes);
     const html = inlineHtml(nodes, ctx);
     out.push(tight ? html : `<p>${html}</p>`);
@@ -421,6 +434,17 @@ function parseInline(src: string): Inline[] {
       }
     }
 
+    // a picture: ![alt](src), read as a link and then taken as one
+    if (c === "!" && src[i + 1] === "[") {
+      const pic = parseLink(src, i + 1);
+      if (pic && pic.node.kind === "link") {
+        flush();
+        out.push({ kind: "image", src: pic.node.href, alt: plain(pic.node.children) });
+        i = pic.end;
+        continue;
+      }
+    }
+
     if (c === "[") {
       const link = parseLink(src, i);
       if (link) {
@@ -565,11 +589,23 @@ function inlineHtml(nodes: readonly Inline[], ctx: Ctx): string {
           const rel = /^https?:\/\//i.test(target) ? ' rel="noopener"' : "";
           return `<a href="${escapeHtml(target)}"${rel}>${inlineHtml(n.children, ctx)}</a>`;
         }
+        case "image":
+          return imageHtml(n.src, n.alt, ctx);
         case "break":
           return "<br />\n";
       }
     })
     .join("");
+}
+
+/**
+ * A picture as HTML. Only web and page-relative addresses are loaded: any other scheme (javascript:
+ * and the like) is shown as the picture's words, so nothing runs and nothing unexpected is fetched.
+ */
+function imageHtml(src: string, alt: string, ctx: Ctx): string {
+  const to = ctx.imageSrc ? ctx.imageSrc(src.trim()) : src.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(to) && !/^https?:/i.test(to)) return escapeHtml(alt);
+  return `<img src="${escapeHtml(to)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`;
 }
 
 /** Inline nodes as plain text: the words a reader sees, without markup. */
@@ -582,6 +618,8 @@ function plain(nodes: readonly Inline[]): string {
           return n.value;
         case "entity":
           return n.html;
+        case "image":
+          return "";
         case "break":
           return " ";
         default:

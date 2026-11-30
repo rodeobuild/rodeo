@@ -10,7 +10,7 @@
 import type { NewShape } from "../core/index.ts";
 import { canvasBlob, MAX_PNG_SIDE, svgToCanvas, svgViewing } from "../export/png.ts";
 import { attempt, setEditGroup } from "./commands.ts";
-import { copiedBounds, copiedPicture, type CopyPicture } from "./copyPicture.ts";
+import { copiedBounds, copiedCentre, copiedPicture, type CopyPicture } from "./copyPicture.ts";
 import { h } from "./dom.ts";
 import { layerInfo, store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -85,12 +85,15 @@ const imageShape = (picture: Picture, cx: number, cy: number, w: number, hgt: nu
   height: picture.height,
 });
 
-/** Places the picture on the active layer, centred in the view, and selects it: `size` in the drawing, or 72 dpi on paper. */
-function place(picture: Picture, view: View, label: string, size?: { readonly w: number; readonly h: number }): void {
+/**
+ * Places the picture on the active layer and selects it: `size` in the drawing, or 72 dpi on paper;
+ * centred at `at`, or in the view.
+ */
+function place(picture: Picture, view: View, label: string, size?: { readonly w: number; readonly h: number }, at?: { readonly x: number; readonly y: number }): void {
   const layerId = store.activeLayerId;
   if (!layerId || !store.session) return;
   const { w, h: hgt } = size ?? placedSize(picture);
-  const r = attempt(label, (s) => s.addObject(layerId, imageShape(picture, view.cx, view.cy, w, hgt), store.activeClassIndex));
+  const r = attempt(label, (s) => s.addObject(layerId, imageShape(picture, at?.x ?? view.cx, at?.y ?? view.cy, w, hgt), store.activeClassIndex));
   if (r) setEditGroup(null, [r.value]);
 }
 
@@ -124,7 +127,7 @@ export function placePng(bytes: Uint8Array, width: number, height: number, view:
 
 /**
  * Edit > Paste as Bitmap: the picture on the system clipboard, or else the objects last copied or
- * cut here drawn as one picture their own size, placed as an image object.
+ * cut here drawn as one picture their own size, placed over where they were as an image object.
  */
 export async function pasteAsBitmap(view: View): Promise<void> {
   if (!ready("pasting a bitmap")) return;
@@ -155,7 +158,8 @@ export async function pasteAsBitmap(view: View): Promise<void> {
       return;
     }
     const drawn = await drawnPicture(copied, view);
-    place(drawn.picture, view, "Paste as bitmap", drawn.size);
+    // the picture goes where the objects were, so it lies over them
+    place(drawn.picture, view, "Paste as bitmap", drawn.size, copiedCentre(copied));
   } catch (err) {
     toast(`Paste as bitmap failed: ${errorMessage(err)}`);
   }

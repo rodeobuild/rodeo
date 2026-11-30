@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2500, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 6500, y1: 1500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 1500, y1: 4500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4000, y0: 3000, x1: 6500, y1: 4500 }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 7500, 5500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Edit", "Select by Query…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "type", "text": "rectangles where fill = #e76f51" },
+    { "do": "shot", "name": "1", "clip": { "sel": ".sx-query", "pad": 12 }, "marks": [{ "sel": ".sx-query-input", "label": "1" }] },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 500 },
+    { "do": "hover", "sel": "#btn-undo" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

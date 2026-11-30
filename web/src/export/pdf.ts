@@ -11,7 +11,7 @@
 // fitted to paper scales them with the drawing, as it does text. A saved view's page draws the
 // layers and classes the view shows, cropped to the area it shows.
 
-import { drawsPen, fillPatternBits } from "../core/attrs.ts";
+import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
 import { isNarrowFont } from "../core/fonts.ts";
 import { textBaselines } from "../core/geometry.ts";
 import { type MarkerPath, markerPaths } from "../core/markers.ts";
@@ -867,16 +867,6 @@ function rgb(ctx: Ctx, index: number): string {
 }
 
 /** "r g b" operands in 0..1 for a "#rrggbb" colour; black when malformed. */
-/** The colour a bitmap pattern averages to: `fore` where its bits are set, `back` elsewhere. */
-function mixByBits(fore: string, back: string, bits: readonly number[]): string {
-  if (!/^#[0-9a-f]{6}$/i.test(fore) || !/^#[0-9a-f]{6}$/i.test(back)) return back;
-  const share = bits.reduce((n, row) => n + row.toString(2).replace(/0/g, "").length, 0) / 64;
-  const f = parseInt(fore.slice(1), 16);
-  const b = parseInt(back.slice(1), 16);
-  const channel = (shift: number) => Math.round(((f >> shift) & 255) * share + ((b >> shift) & 255) * (1 - share));
-  return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, "0")}`;
-}
-
 function rgbOperands(css: string): string {
   const m = /^#([0-9a-f]{6})$/i.exec(css);
   if (!m) return BLACK;

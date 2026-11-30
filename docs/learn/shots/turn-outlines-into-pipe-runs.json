@@ -1,0 +1,138 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        7000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          500,
+          500
+        ]
+      },
+      "to": {
+        "world": [
+          4500,
+          3500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2500,
+        500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Convert",
+        "Convert to Polygons"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        2500,
+        500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "AEC",
+        "MEP",
+        "Create Piping Runs\u2026"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Create Piping Runs\u2026",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Create Piping Runs\u2026",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

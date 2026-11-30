@@ -1,0 +1,28 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Window", "Script Palettes", "New Script Palette…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Name", "value": "Drawing Helpers" },
+    { "do": "click", "text": "Create", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "rightclick", "sel": "[data-palette='Drawing Helpers']" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "text": "New Script…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Name", "value": "Four Rectangles" },
+    { "do": "click", "sel": ".sp-editor textarea" },
+    { "do": "key", "keys": "Meta+a" },
+    { "do": "type", "text": "import vs\nfor i in range(4):\n    x = i * 2000\n    vs.Rect(x, 0, x + 1500, 1000)\n" },
+    { "do": "click", "text": "Save", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".dock-right", "pad": 0 }, "marks": [{ "sel": "[aria-label='Run Four Rectangles']", "label": "1" }] },
+    { "do": "dblclick", "sel": "[aria-label='Run Four Rectangles']" },
+    { "do": "wait", "ms": 4000 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": "canvas" },
+    { "do": "key", "keys": "Meta+z" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "return L.ids().length;" }
+  ]
+}

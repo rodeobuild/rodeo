@@ -1,0 +1,104 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        8000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Line"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "click",
+      "text": "Attributes"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "const l = [...document.querySelectorAll('.dock-right label')].find((x) => x.textContent.includes('End marker')); if (l) l.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 300)); return !!l;"
+    },
+    {
+      "do": "select",
+      "sel": "label:has-text(\"End marker\") select",
+      "value": "Arrow"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "sel": "label:has-text(\"End marker\") select",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "select",
+      "sel": "label:has-text(\"Start marker\") select",
+      "value": "Dot"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "text": "Pen opacity"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ import { isScattered } from "./fuzzy.ts";
 import { namesOf } from "./describe.ts";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
-import { BROWSE_GROUPS, GROUP_ORDER, objectItem, objectSearch, scoreItem, staticItems, type GroupName, type Item, type Scored } from "./items.ts";
+import { BROWSE_GROUPS, GROUP_ORDER, loadTutorials, objectItem, objectSearch, scoreItem, staticItems, tutorialsListed, type GroupName, type Item, type Scored } from "./items.ts";
 import { SEARCH_ICON } from "./glyphs.ts";
 import { showUsages } from "./usagesDialog.ts";
 
@@ -45,8 +45,8 @@ interface Session {
   readonly root: HTMLElement;
   readonly input: HTMLInputElement;
   readonly list: HTMLElement;
-  /** every item but objects, built when the palette opens */
-  readonly statics: readonly Item[];
+  /** every item but objects, built when the palette opens (and again when the tutorials are listed) */
+  statics: readonly Item[];
   /** the rows on screen, in order, and their elements */
   rows: Scored[];
   els: HTMLElement[];
@@ -98,7 +98,16 @@ export function openSearch(initial = ""): void {
     ),
   );
   document.body.append(root);
-  session = { ctx, root, input, list, statics: staticItems(ctx), rows: [], els: [], active: 0 };
+  const opened: Session = { ctx, root, input, list, statics: staticItems(ctx), rows: [], els: [], active: 0 };
+  session = opened;
+  // the tutorials come from the site: the first palette to open lists them once they arrive
+  if (!tutorialsListed()) {
+    void loadTutorials().then(() => {
+      if (session !== opened) return;
+      opened.statics = staticItems(ctx);
+      render();
+    });
+  }
 
   root.addEventListener("pointerdown", (e) => {
     if (e.target === root) close();

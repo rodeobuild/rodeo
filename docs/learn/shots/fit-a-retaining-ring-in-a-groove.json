@@ -1,0 +1,145 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: -10, x1: 90, y1: 10 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 90, y0: -8, x1: 96, y1: 8 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 96, y0: -10, x1: 200, y1: 10 }, { fill: '#e9c46a' }); L.fit(); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -20,
+        -40,
+        220,
+        60
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Fasteners",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Retaining Ring (DIN)",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "select",
+      "label": "Type",
+      "value": "Shafts, Regular"
+    },
+    {
+      "do": "select",
+      "label": "Size (mm)",
+      "value": "20"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Type",
+          "label": "1"
+        },
+        {
+          "field": "Size (mm)",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Side-Section",
+      "in": "#modebar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        93,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.zoom([50, -35, 135, 35]);"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

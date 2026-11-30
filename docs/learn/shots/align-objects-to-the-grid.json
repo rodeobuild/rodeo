@@ -1,0 +1,86 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 300, y0: 300, x1: 4300, y1: 3300 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 5600, y0: 700, x1: 9600, y1: 3700 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 2300, y0: 4800, x1: 5300, y1: 6300 }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 11000, 7000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          -800,
+          6800
+        ]
+      },
+      "to": {
+        "world": [
+          10200,
+          -800
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Align",
+        "Align to Grid"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Align to Grid",
+          "in": ".menu-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Align to Grid",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.5,
+        0.2
+      ]
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

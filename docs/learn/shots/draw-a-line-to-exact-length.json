@@ -1,0 +1,152 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        8000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Line"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "window"
+    },
+    {
+      "do": "type",
+      "text": "6000"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "type",
+      "text": "30"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    },
+    {
+      "do": "click",
+      "button": "Line"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "type",
+      "text": "-3000"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "type",
+      "text": "0"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "type",
+      "text": "3000"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "type",
+      "text": "90"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    }
+  ]
+}

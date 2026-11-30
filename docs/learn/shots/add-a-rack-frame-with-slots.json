@@ -1,0 +1,175 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.fit(); return 1;"
+  },
+  {
+   "do": "tool",
+   "id": "ccrack"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -2000,
+    6000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.zoom([-1500, -3000, 1500, 1000]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "ccrackframe"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Slots H",
+     "label": "1"
+    },
+    {
+     "field": "Slots V",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    -450
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-600, -1000, 600, 100]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-600, -1000, 600, 100]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

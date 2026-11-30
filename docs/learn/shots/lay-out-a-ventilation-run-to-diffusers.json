@@ -1,0 +1,567 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        9000,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Building Shell",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Wall",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        8000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        8000,
+        5000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        5000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "MEP",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "HVAC Vertical Duct",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "HVAC Vertical Duct",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        500,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "MEP",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "HVAC Straight Duct",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        500,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        6500,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "MEP",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "HVAC Damper",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          1500,
+          2500
+        ]
+      },
+      "to": {
+        "world": [
+          2000,
+          2500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -300,
+        1000,
+        7000,
+        3800
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            1420,
+            2250,
+            1780,
+            2750
+          ],
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "MEP",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "HVAC Flex Duct",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        2500,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2500,
+        1200
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        1200
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        1200
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "MEP",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "HVAC Diffuser",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        2500,
+        1200
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        1200
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        1200
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -700,
+        -500,
+        8700,
+        5500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            250,
+            2300,
+            750,
+            2700
+          ],
+          "label": "1"
+        },
+        {
+          "world": [
+            1420,
+            2250,
+            1780,
+            2750
+          ],
+          "label": "2"
+        },
+        {
+          "world": [
+            2200,
+            900,
+            2950,
+            1500
+          ],
+          "label": "3"
+        },
+        {
+          "world": [
+            3950,
+            900,
+            4750,
+            1500
+          ],
+          "label": "4"
+        },
+        {
+          "world": [
+            5600,
+            900,
+            6400,
+            1500
+          ],
+          "label": "5"
+        }
+      ]
+    },
+    {
+      "do": "zoom",
+      "box": [
+        1500,
+        600,
+        4200,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "5",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            2150,
+            850,
+            2850,
+            2650
+          ],
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "sel": "#btn-3d"
+    },
+    {
+      "do": "wait",
+      "ms": 2500
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 2000, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 2000 }, { x: 4000, y: 4000 }, { x: 2000, y: 4000 }, { x: 0, y: 4000 }], closed: true }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 5000, 5000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [2000, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Drafting Aids", "Simplify Polys…"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "text": "Maximum deviation", "in": ".menu-dialog", "label": "1" }] },
+    { "do": "click", "text": "Simplify", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

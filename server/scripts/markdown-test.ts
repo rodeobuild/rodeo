@@ -89,6 +89,11 @@ check("links rewrite .md files to /guide addresses, keeping anchors", () => {
   assert.equal(linkTarget("./workspace.md#the-agents-panel", PAGE), "/guide/workspace#the-agents-panel");
   assert.equal(linkTarget("README.md", PAGE), "/guide");
   assert.equal(linkTarget("README.md#x", PAGE), "/guide#x");
+  // a tutorial's links stay among the tutorials, and each part can reach the other by its folder
+  assert.equal(linkTarget("draw-a-rectangle.md", "/learn/draw-a-line"), "/learn/draw-a-rectangle");
+  assert.equal(linkTarget("../guide/files.md#saving", "/learn/draw-a-line"), "/guide/files#saving");
+  assert.equal(linkTarget("../learn/draw-a-rectangle.md", PAGE), "/learn/draw-a-rectangle");
+  assert.equal(linkTarget("../guide/README.md", "/learn/draw-a-line"), "/guide");
   assert.equal(linkTarget("#editing", PAGE), "/guide/files#editing");
   assert.equal(linkTarget("mailto:cal@rodeo.build", PAGE), "mailto:cal@rodeo.build");
   const out = html("See [the files page](files.md#open-save-and-open-recent) and [the top](#top).");
@@ -160,6 +165,47 @@ check("a page with no first paragraph has an empty one", () => {
 
 check("a hard line break from two trailing spaces", () => {
   assert.equal(html("first  \nsecond"), "<p>first<br />\nsecond</p>");
+});
+
+check("a picture inline in text is an img with lazy loading, and its alt is escaped", () => {
+  const out = html('See ![a "box" <here>](img/x-1.webp) now.');
+  assert.equal(
+    out,
+    '<p>See <img src="img/x-1.webp" alt="a &quot;box&quot; &lt;here&gt;" loading="lazy" decoding="async"> now.</p>',
+  );
+});
+
+check("a picture alone in its paragraph is a figure", () => {
+  assert.equal(
+    html("![The Studies menu](img/make-1.webp)"),
+    '<figure class="md-figure"><img src="img/make-1.webp" alt="The Studies menu" loading="lazy" decoding="async"></figure>',
+  );
+});
+
+check("a picture indented under a list item is a figure inside the item", () => {
+  const out = html("1. Choose **Studies**.\n\n   ![The menu](img/make-1.webp)\n\n2. Click **Sun Path**.");
+  assert.ok(out.includes('<li><p>Choose <strong>Studies</strong>.</p>\n<figure class="md-figure"><img src="img/make-1.webp"'), out);
+  assert.ok(out.includes("<li><p>Click <strong>Sun Path</strong>.</p></li>"), out);
+});
+
+check("imageSrc maps a picture's address, and a picture is not the first paragraph", () => {
+  const r = renderMarkdown("![p](img/a.webp)\n\nHello there.", {
+    pagePath: "/learn/x",
+    imageSrc: (src) => (src.startsWith("img/") ? `/learn/${src}` : src),
+  });
+  assert.ok(r.html.includes('src="/learn/img/a.webp"'), r.html);
+  assert.equal(r.firstParagraph, "Hello there.");
+});
+
+check("a picture with a script address is shown as its words, and nothing is loaded", () => {
+  const out = html("![bad](javascript:alert(1))");
+  assert.ok(!out.includes("<img"), out);
+  assert.ok(!out.includes("javascript:"), out);
+  assert.ok(out.includes("bad"), out);
+});
+
+check("an exclamation mark that is not a picture stays text", () => {
+  assert.equal(html("Hi! there [a](b)"), '<p>Hi! there <a href="b">a</a></p>');
 });
 
 console.log(failures === 0 ? "markdown tests passed" : `${failures} markdown test(s) failed`);

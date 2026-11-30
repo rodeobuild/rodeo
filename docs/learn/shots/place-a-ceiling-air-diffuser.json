@@ -1,0 +1,131 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e9c46a' }); L.fit(); return 1;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        7000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "MEP",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "HVAC Diffuser",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "HVAC Diffuser",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        1500,
+        2000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        2000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        7000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            1150,
+            1650,
+            1850,
+            2350
+          ],
+          "label": "1"
+        },
+        {
+          "world": [
+            4150,
+            1650,
+            4850,
+            2350
+          ],
+          "label": "2"
+        }
+      ]
+    }
+  ]
+}

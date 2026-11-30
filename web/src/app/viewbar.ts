@@ -5,7 +5,7 @@
 // names the active tool, offers its modes and says what it does next.
 
 import { canFitToPage, fitToPage, normalScale, redo, setActiveClass, setActiveLayer, undo, zoomBy, zoomToSelection, ZOOM_STEP } from "./commands.ts";
-import { hasNextView, hasPreviousView, nextView, previousView } from "./viewHistory.ts";
+import { hasNextView, hasPreviousView, nextView, PREVIOUS_VIEW_TIP, previousView } from "./viewHistory.ts";
 import { byId, h } from "./dom.ts";
 import { TOOL_ICON, UI_ICON, visibilityIcon } from "./icons.ts";
 import { menuButton, type Row } from "./menu.ts";
@@ -336,7 +336,7 @@ export function mountViewBar(deps: ViewBarDeps): void {
     { label: "Zoom In", keys: menuKeyOf("View › Zoom In"), run: () => zoomBy(view, ZOOM_STEP) },
     { label: "Zoom Out", keys: menuKeyOf("View › Zoom Out"), run: () => zoomBy(view, 1 / ZOOM_STEP) },
     { label: "Zoom to Selection", why: need.selection, enabled: () => store.selection.size > 0, run: () => zoomToSelection(scene, view) },
-    { label: "Previous View", why: whyNot([() => !store.view3d, STEP.plan], [hasPreviousView, "There's no earlier view"]), keys: menuKeyOf("View › Previous View"), enabled: hasPreviousView, run: () => previousView(view) },
+    { label: "Previous View", tip: PREVIOUS_VIEW_TIP, why: whyNot([() => !store.view3d, STEP.plan], [hasPreviousView, "There's no earlier view"]), keys: menuKeyOf("View › Previous View"), enabled: hasPreviousView, run: () => previousView(view) },
     { label: "Next View", why: whyNot([() => !store.view3d, STEP.plan], [hasNextView, "There's no later view"]), keys: menuKeyOf("View › Next View"), enabled: hasNextView, run: () => nextView(view) },
     { label: "Fit to Window", keys: menuKeyOf("View › Fit to Window"), run: deps.fit },
     { label: "Fit to Objects", keys: menuKeyOf("View › Fit to Objects"), run: deps.fitObjects },

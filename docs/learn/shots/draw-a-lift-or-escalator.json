@@ -1,0 +1,127 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1000,
+    10000,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Elevator",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": "#modebar",
+    "pad": 6
+   },
+   "marks": [
+    {
+     "text": "Elevator",
+     "in": "#modebar",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Escalator",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 14000, 4000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

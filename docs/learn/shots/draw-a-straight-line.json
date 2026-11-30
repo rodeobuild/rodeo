@@ -1,0 +1,74 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        8000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Line"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#topbar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "button": "Line",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    }
+  ]
+}

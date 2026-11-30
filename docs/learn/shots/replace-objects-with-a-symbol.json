@@ -1,0 +1,31 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'arc', center: { x: 0, y: 0 }, radius: 300, startAngle: 0, sweepAngle: 360 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 2000, y0: 0, x1: 2600, y1: 600 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 3200, y0: 0, x1: 3800, y1: 600 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 2600, y0: 1000, x1: 3200, y1: 1600 }, { fill: '#e9c46a' }); L.zoom([-600, -600, 4400, 2200]); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "drag", "from": { "world": [-400, 800] }, "to": { "world": [900, -600] } },
+    { "do": "menu", "path": ["Modify", "Create Symbol…"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "fill", "field": "Name", "value": "Round table", "in": ".menu-dialog" },
+    { "do": "click", "text": "Create", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-600, -600, 4400, 2200]); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [1800, -200] }, "to": { "world": [3900, 1800] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Convert", "Replace with Symbol…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Replace with Symbol…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Replace with Symbol…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "sel": ".menu-dialog select", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "3", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "text": "Replace", "in": ".menu-dialog", "label": "3" }] },
+    { "do": "click", "text": "Replace", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-600, -600, 4400, 2200]); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "4", "clip": "canvas" }
+  ]
+}

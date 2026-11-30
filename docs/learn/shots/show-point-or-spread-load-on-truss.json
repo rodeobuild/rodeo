@@ -1,0 +1,197 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -3200,
+    7000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Straight Truss",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     6000,
+     0
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging Load",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "hover",
+   "world": [
+    -900,
+    -2900
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "world": [
+     -300,
+     -1300,
+     8000,
+     600
+    ],
+    "pad": 10
+   }
+  },
+  {
+   "do": "key",
+   "keys": "2"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    500,
+    -2400
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    5500,
+    -2400
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "world": [
+     -300,
+     -3000,
+     8000,
+     1200
+    ],
+    "pad": 10
+   }
+  }
+ ]
+}

@@ -1,0 +1,329 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.zoom([-1000, -1500, 6000, 2500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          1200,
+          800
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Dimension"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#modebar",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "text": "Linear",
+          "in": "#modebar",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1200,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "world": [
+        600,
+        -500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        600,
+        -500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Callout",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        900,
+        500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1100
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "type",
+      "text": "Oak top, solid"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2600,
+        1200
+      ],
+      "with": "Meta"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Text",
+        "Format Text…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Format Text…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Format Text…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "select",
+      "label": "Font",
+      "value": "Georgia"
+    },
+    {
+      "do": "fill",
+      "sel": ".menu-dialog input[aria-label='Size in points']",
+      "value": "14"
+    },
+    {
+      "do": "check",
+      "sel": ".menu-dialog .menu-dialog-check",
+      "nth": 1,
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "sel": ".menu-dialog select[aria-label='Font']",
+          "label": "2"
+        },
+        {
+          "sel": ".menu-dialog input[aria-label='Size in points']",
+          "label": "3"
+        },
+        {
+          "sel": ".menu-dialog .menu-dialog-check",
+          "nth": 1,
+          "label": "4"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Format",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.zoom([-400, -1000, 6400, 1700]);"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": {
+        "world": [
+          -200,
+          -850,
+          6200,
+          1500
+        ],
+        "pad": 10
+      }
+    }
+  ]
+}

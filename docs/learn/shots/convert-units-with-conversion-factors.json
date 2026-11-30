@@ -1,0 +1,49 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Machine Design",
+        "Conversion Factors…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "fill",
+      "label": "Multiply",
+      "value": "1.5"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Multiply",
+          "label": "1"
+        },
+        {
+          "text": "To Obtain",
+          "in": ".menu-dialog",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Close",
+      "in": ".menu-dialog"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Plug-ins"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Plug-ins",
+     "in": ".menu-panel",
+     "nth": 2,
+     "label": "1"
+    },
+    {
+     "text": "Run Script\u2026",
+     "in": ".menu-panel",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Run Script\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 1500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".py-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "text": "Run",
+     "in": ".py-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Run",
+   "in": ".py-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 6000
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".py-panel",
+    "pad": 16
+   }
+  },
+  {
+   "do": "click",
+   "sel": ".py-panel .pi-close"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

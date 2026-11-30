@@ -1,19 +1,22 @@
 // SVG export of design layers. Document coordinates are y-up and SVG is y-down,
 // so every y is negated. Geometry stays in world millimetres, whatever the document's units.
 
-import { drawsPen } from "../core/attrs.ts";
+import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
+import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
 import { arcBounds, textBaselines } from "../core/geometry.ts";
 import { markerPaths } from "../core/markers.ts";
 import { composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
-import type { BBox, ClassInfo, Clip, DropShadow, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Attributes, BBox, ClassInfo, Clip, DropShadow, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
 
 const DEFAULT_STROKE = "#1d1d1f";
 const GRAYED_OPACITY = "0.3";
-const STROKE_WIDTH = "0.6";
+/** the thinnest line, paper millimetres: 0.1 pt, as Export PDF draws one */
+const MIN_LINE_MM = 0.0353;
+/** paper millimetres in a mil (a line weight is in mils, thousandths of an inch) */
+const MM_PER_MIL = 0.0254;
 const FONT_FAMILY = "Arial, Helvetica, sans-serif";
-const NON_SCALING = ' vector-effect="non-scaling-stroke"';
 const ARC_SAMPLES = 64;
 const PAPER_INCH_MM = 25.4;
 
@@ -22,7 +25,9 @@ const PAPER_INCH_MM = 25.4;
  * Inkscape layer group holding one <g data-class> per class. Objects of hidden classes
  * are skipped; grayed classes are drawn at 30% opacity. Dashed line types become explicit
  * dash geometry in document units (see dashPattern), and line markers keep their paper size
- * the same way. Objects inside a viewport are cropped to its box with a clipPath; a plan
+ * the same way. Fills are what the canvas paints (a solid fill is the fill background colour, a
+ * hatch its ground, a bitmap pattern the mix of its two colours) and a line is as thick as its weight
+ * says on paper, in drawing units: both match Export PDF. Objects inside a viewport are cropped to its box with a clipPath; a plan
  * viewport's design layers are carried onto the sheet. Drop shadows are blurred copies of
  * what the export draws (outlines and text), made by a filter on the objects that cast one.
  */
@@ -48,7 +53,7 @@ export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ` +
-    `viewBox="${viewBox(bounds)}" fill="none" stroke-width="${STROKE_WIDTH}">\n` +
+    `viewBox="${viewBox(bounds)}" fill="none">\n` +
     clipDefs(clips) +
     (filters.length > 0 ? `<defs>${filters.join("")}</defs>\n` : "") +
     groups.map((g) => `${g}\n`).join("") +
@@ -133,18 +138,22 @@ function renderLayer(
   const byClass = new Map<number, { name: string; grayed: boolean; frags: Frag[] }>();
   // sections and details draw from their caches, which their data visualisations can restyle
   const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
-  for (const obj of doc.objects(layer.id)) {
+  const grounds = hatchGrounds(doc);
+  const ownObjects = doc.objects(layer.id);
+  const ownKids = childrenByParent(ownObjects);
+  for (const obj of ownObjects) {
     const shape = obj.shape;
     if (!shape) continue;
     const style = styles?.get(obj.id);
     const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
     const cls = classes.get(obj.classIndex);
-    if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden" || penless(obj, lineStyle)) continue;
-    const stroke = xmlEscape(style?.pen ?? (obj.attrs ? doc.color(obj.attrs.penFore) : DEFAULT_STROKE));
+    if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
+    const look = lookOf(doc, obj, style, layer.scale, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s);
+    if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     const dash = dashPattern(lineStyle, lineTypes, layer.scale);
-    const outline = shapeSvg(shape, stroke, dash, doc.fonts());
+    const outline = shapeSvg(shape, look, dash, doc.fonts());
     if (outline === null) continue;
-    const frag = outline + markersSvg(obj, shape, stroke, layer.scale);
+    const frag = outline + (look.pen ? markersSvg(obj, shape, look.pen, layer.scale) : "");
     let group = byClass.get(obj.classIndex);
     if (!group) {
       group = { name: cls?.name ?? obj.className, grayed: cls?.visibility === "grayed", frags: [] };
@@ -168,20 +177,23 @@ function renderLayer(
       if (shown.visibility === "hidden") continue;
       const vpClasses = shown.via?.classes ?? vp.classes;
       const m = shown.via ? composeAffine(vp.m, shown.via.m) : vp.m;
-      for (const obj of doc.objects(shown.id)) {
+      const shownObjects = doc.objects(shown.id);
+      const kids = childrenByParent(shownObjects);
+      for (const obj of shownObjects) {
         // a data visualisation can change the pen
         const style = vp.styles?.get(obj.id);
         const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
-        if (!obj.shape || penless(obj, lineStyle)) continue;
+        if (!obj.shape) continue;
         const cls = classes.get(obj.classIndex);
         const own = vpClasses.get(obj.classIndex) ?? cls?.visibility ?? "visible";
         const visibility = withContainers(own, obj, (i) => vpClasses.get(i) ?? classes.get(i)?.visibility);
         if (visibility === "hidden") continue;
         const shape = mapShape(obj.shape, m);
-        const stroke = xmlEscape(style?.pen ?? (obj.attrs ? doc.color(obj.attrs.penFore) : DEFAULT_STROKE));
-        const outline = shapeSvg(shape, stroke, dashPattern(lineStyle, lineTypes, paper), doc.fonts());
+        const look = lookOf(doc, obj, style, paper, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m));
+        if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
+        const outline = shapeSvg(shape, look, dashPattern(lineStyle, lineTypes, paper), doc.fonts());
         if (outline === null) continue;
-        const frag = outline + markersSvg(obj, shape, stroke, paper);
+        const frag = outline + (look.pen ? markersSvg(obj, shape, look.pen, paper) : "");
         let group = byClass.get(obj.classIndex);
         if (!group) {
           group = { name: cls?.name ?? obj.className, grayed: cls?.visibility === "grayed", frags: [] };
@@ -275,34 +287,103 @@ function clipDefs(clips: Map<string, ClipDef>): string {
   return `<defs>${paths.join("")}</defs>\n`;
 }
 
-/**
- * The export draws outlines only, so a shape without one (drawsPen) leaves nothing; text and images have no pen.
- * `lineStyle` replaces the object's own when a data visualisation sets it.
- */
-function penless(obj: ObjectInfo, lineStyle = obj.attrs?.lineStyle): boolean {
-  const kind = obj.shape?.kind;
-  const attrs = obj.attrs && lineStyle !== undefined ? { ...obj.attrs, lineStyle } : obj.attrs;
-  return !drawsPen(attrs) && kind !== "text" && kind !== "image";
+/** How a shape's line is drawn: its colour, its thickness in drawing units, its opacity 0..1. */
+interface Pen {
+  color: string;
+  width: number;
+  opacity: number;
 }
 
-function shapeSvg(s: Shape, stroke: string, dash: number[] | null, fonts: readonly string[] = []): string | null {
+/** How a shape is filled: a colour and an opacity 0..1; `holes` are left open (the fill runs even-odd round them). */
+interface Fill {
+  color: string;
+  opacity: number;
+  holes: Pt[][];
+}
+
+/** What an object draws with: its pen (null when it draws no outline) and its fill (null when it paints none). */
+interface Look {
+  pen: Pen | null;
+  fill: Fill | null;
+  /** the colour text and images take: the pen's, drawn or not */
+  ink: string;
+}
+
+/** The colour each hatch resource paints under its lines, by resource index. */
+function hatchGrounds(doc: VwxDocument): Map<number, number> {
+  return new Map(doc.resources().flatMap((r): [number, number][] => (r.hatch ? [[r.index, r.hatch.background]] : [])));
+}
+
+/**
+ * What `obj` draws with, as the canvas does: a line `lineWeight` mils thick on paper (`scale` times
+ * that in the drawing, never thinner than a hairline), and a solid fill in its fill background
+ * colour, a hatch in its ground and a bitmap pattern in the mix of its two colours. A data
+ * visualisation's `style` changes them; a wireframe solid and a hole of a polyline are not filled.
+ */
+function lookOf(
+  doc: VwxDocument,
+  obj: ObjectInfo,
+  style: StyleOverride | undefined,
+  scale: number,
+  grounds: ReadonlyMap<number, number>,
+  hole: boolean,
+  holes: readonly ObjectInfo[],
+  place: (s: Shape) => Shape,
+): Look {
+  const base = obj.attrs;
+  const a: Attributes | null = base ? { ...base, fillPattern: obj.wireframe ? 0 : (style?.fillPattern ?? base.fillPattern), lineStyle: style?.lineStyle ?? base.lineStyle } : null;
+  const ink = xmlEscape(style?.pen ?? (a ? doc.color(a.penFore) : DEFAULT_STROKE));
+  const pen: Pen | null = drawsPen(a)
+    ? { color: ink, width: Math.max(a ? a.lineWeight * MM_PER_MIL : 0, MIN_LINE_MM) * scale, opacity: a ? Math.min(1, Math.max(0, a.penOpacity / 100)) : 1 }
+    : null;
+  let fill: Fill | null = null;
+  if (a && a.fillPattern !== 0 && !hole && a.fillOpacity > 0) {
+    const ground = grounds.get(-a.fillPattern);
+    const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
+    const back = style?.fillBack ?? doc.color(a.fillBack);
+    const color = ground !== undefined ? doc.color(ground) : bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back;
+    const open = holes.flatMap((h) => (h.shape && "points" in h.shape ? [place(h.shape).points] : []));
+    fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open };
+  }
+  return { pen, fill, ink };
+}
+
+/** The attributes of a line drawn with `pen`. */
+function strokeOf(pen: Pen): string {
+  return `stroke="${pen.color}" stroke-width="${num(pen.width)}"${pen.opacity < 1 ? ` stroke-opacity="${num(pen.opacity)}"` : ""}`;
+}
+
+/** The attributes of a shape filled with `fill`. */
+function fillOf(fill: Fill): string {
+  return `fill="${fill.color}"${fill.opacity < 1 ? ` fill-opacity="${num(fill.opacity)}"` : ""}${fill.holes.length ? ' fill-rule="evenodd"' : ""} stroke="none"`;
+}
+
+function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly string[] = []): string | null {
   switch (s.kind) {
     case "line":
     case "rect":
     case "polygon":
     case "polyline": {
-      if (s.hidden) {
-        const d = visiblePathData(s.points, s.hidden, s.closed);
-        return d === null ? null : `<path d="${d}" stroke="${stroke}"${NON_SCALING}/>`;
+      // the fill under the outline, as the canvas paints them; a polyline with holes fills round them
+      const fills = s.kind === "rect" || s.closed || (s.kind !== "line" && s.points.length > 2);
+      const filled = look.fill && fills ? shapeFill(s.points, look.fill) : "";
+      let outline: string | null = null;
+      if (look.pen) {
+        if (s.hidden) {
+          const d = visiblePathData(s.points, s.hidden, s.closed);
+          outline = d === null ? null : `<path d="${d}" ${strokeOf(look.pen)}/>`;
+        } else if (dash) outline = dashedSvg(s.points, s.closed, dash, look.pen);
+        else {
+          const d = pathData(s.points, s.closed);
+          outline = d === null ? null : `<path d="${d}" ${strokeOf(look.pen)}/>`;
+        }
       }
-      if (dash) return dashedSvg(s.points, s.closed, dash, stroke);
-      const d = pathData(s.points, s.closed);
-      return d === null ? null : `<path d="${d}" stroke="${stroke}"${NON_SCALING}/>`;
+      return filled + (outline ?? "") || null;
     }
     case "arc":
-      return arcSvg(s, stroke, dash);
+      return arcSvg(s, look, dash);
     case "text":
-      return textSvg(s, stroke, fonts);
+      return textSvg(s, look.ink, fonts);
     case "image":
       return imageSvg(s);
     default:
@@ -310,18 +391,26 @@ function shapeSvg(s: Shape, stroke: string, dash: number[] | null, fonts: readon
   }
 }
 
+/** A closed shape's fill, as a path without an outline: its holes cut out of it. */
+function shapeFill(points: Pt[], fill: Fill): string {
+  const outer = pathData(points, true);
+  if (outer === null) return "";
+  const cut = fill.holes.map((h) => pathData(h, true)).filter((d): d is string => d !== null);
+  return `<path d="${[outer, ...cut].join(" ")}" ${fillOf(fill)}/>`;
+}
+
 /**
  * An object's line markers, drawn at the ends of `shape` in the pen colour: arrows and dots
  * filled, slashes stroked. Their sizes are paper inches, `scale` times larger in the drawing.
  */
-function markersSvg(obj: ObjectInfo, shape: Shape, stroke: string, scale: number): string {
+function markersSvg(obj: ObjectInfo, shape: Shape, pen: Pen, scale: number): string {
   if (!obj.markers) return "";
   const at = (p: Pt) => `${num(p.x)} ${num(-p.y)}`;
   return markerPaths(shape, obj.markers, PAPER_INCH_MM * scale)
     .map((m) => {
-      if (m.kind === "polygon") return `<path d="M${m.points.map(at).join(" L")} Z" fill="${stroke}" stroke="none"/>`;
-      if (m.kind === "circle") return `<circle cx="${num(m.center.x)}" cy="${num(-m.center.y)}" r="${num(m.r)}" fill="${stroke}" stroke="none"/>`;
-      return `<path d="M${at(m.a)} L${at(m.b)}" stroke="${stroke}"${NON_SCALING}/>`;
+      if (m.kind === "polygon") return `<path d="M${m.points.map(at).join(" L")} Z" fill="${pen.color}" stroke="none"/>`;
+      if (m.kind === "circle") return `<circle cx="${num(m.center.x)}" cy="${num(-m.center.y)}" r="${num(m.r)}" fill="${pen.color}" stroke="none"/>`;
+      return `<path d="M${at(m.a)} L${at(m.b)}" ${strokeOf(pen)}/>`;
     })
     .join("");
 }
@@ -407,14 +496,14 @@ function dashPolyline(pts: Pt[], pattern: number[]): Pt[][] {
 }
 
 /** The dash runs of a polyline as one path. A closed shape repeats its first point. */
-function dashedSvg(points: Pt[], closed: boolean, pattern: number[], stroke: string): string | null {
+function dashedSvg(points: Pt[], closed: boolean, pattern: number[], pen: Pen): string | null {
   if (points.length < 2) return null;
   const pts = closed ? [...points, points[0]] : points;
   const d = dashPolyline(pts, pattern)
     .map((run) => pathData(run, false))
     .filter((part): part is string => part !== null)
     .join(" ");
-  return d === "" ? null : `<path d="${d}" stroke="${stroke}"${NON_SCALING}/>`;
+  return d === "" ? null : `<path d="${d}" ${strokeOf(pen)}/>`;
 }
 
 /** Points along an arc or full ellipse, at most half a degree apart. */
@@ -425,18 +514,24 @@ function arcSamples(c: Pt, rx: number, ry: number, a0: number, sweep: number): P
   return pts;
 }
 
-function arcSvg(s: Shape, stroke: string, dash: number[] | null): string | null {
+function arcSvg(s: Shape, look: Look, dash: number[] | null): string | null {
   const c = s.center;
   if (!c || s.rx === undefined || s.ry === undefined) return null;
   const rx = Math.abs(s.rx);
   const ry = Math.abs(s.ry);
   const a0 = s.startAngle ?? 0;
   const sweep = s.sweepAngle ?? 0;
-  if (dash) return dashedSvg(arcSamples(c, rx, ry, a0, sweep), false, dash, stroke);
+  const { pen, fill } = look;
   if (Math.abs(sweep) >= 360) {
-    return `<ellipse cx="${num(c.x)}" cy="${num(-c.y)}" rx="${num(rx)}" ry="${num(ry)}" stroke="${stroke}"${NON_SCALING}/>`;
+    // a whole circle or ellipse: filled, and outlined as dashes when the line is dashed
+    const ellipse = `cx="${num(c.x)}" cy="${num(-c.y)}" rx="${num(rx)}" ry="${num(ry)}"`;
+    const filled = fill && rx > 0 && ry > 0 ? `<ellipse ${ellipse} ${fillOf(fill)}/>` : "";
+    if (!pen) return filled || null;
+    if (dash) return filled + (dashedSvg(arcSamples(c, rx, ry, a0, sweep), false, dash, pen) ?? "");
+    return `${filled}<ellipse ${ellipse} ${strokeOf(pen)}/>`;
   }
-  if (sweep === 0) return null;
+  if (!pen || sweep === 0) return null;
+  if (dash) return dashedSvg(arcSamples(c, rx, ry, a0, sweep), false, dash, pen);
   const start = arcPoint(c, rx, ry, a0);
   const end = arcPoint(c, rx, ry, a0 + sweep);
   // Negating y mirrors the sense of rotation: a positive (counter-clockwise) world sweep
@@ -446,7 +541,7 @@ function arcSvg(s: Shape, stroke: string, dash: number[] | null): string | null 
   const d =
     `M${num(start.x)} ${num(-start.y)} A${num(rx)} ${num(ry)} 0 ${largeArc} ${sweepFlag} ` +
     `${num(end.x)} ${num(-end.y)}`;
-  return `<path d="${d}" stroke="${stroke}"${NON_SCALING}/>`;
+  return `<path d="${d}" ${strokeOf(pen)}/>`;
 }
 
 /** A text's lines, in its own font (then Arial) and style. */

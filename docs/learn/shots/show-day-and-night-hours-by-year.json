@@ -1,0 +1,119 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Sun",
+    "Daylight\u2026"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Daylight\u2026",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Daylight\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "waitFor",
+   "sel": ".st-card"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Place name",
+   "value": "Oslo"
+  },
+  {
+   "do": "fill",
+   "label": "Latitude (\u00b0, north +)",
+   "value": "59.91"
+  },
+  {
+   "do": "fill",
+   "label": "Longitude (\u00b0, east +)",
+   "value": "10.75"
+  },
+  {
+   "do": "fill",
+   "label": "Clock ahead of UTC (h)",
+   "value": "1"
+  },
+  {
+   "do": "check",
+   "label": "Summer time (+1 h, late March to late October)",
+   "on": true
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Latitude (\u00b0, north +)",
+     "label": "2"
+    },
+    {
+     "field": "Summer time (+1 h, late March to late October)",
+     "label": "3"
+    },
+    {
+     "text": "Place",
+     "in": ".th-panel-foot",
+     "label": "4"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Place",
+   "in": ".th-panel-foot"
+  },
+  {
+   "do": "click",
+   "at": [
+    0.42,
+    0.5
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  }
+ ]
+}

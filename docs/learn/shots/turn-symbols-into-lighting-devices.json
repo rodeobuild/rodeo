@@ -1,0 +1,154 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -800,
+    -800,
+    2600,
+    1800
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     600,
+     600
+    ]
+   }
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     800,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     1400,
+     600
+    ]
+   }
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     -300,
+     -300
+    ]
+   },
+   "to": {
+    "world": [
+     1700,
+     900
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Create Symbol…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".menu-dialog",
+   "value": "LED Profile"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "sel": ".menu-dialog input[type=text]",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Create",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Convert To Lighting Device"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "key",
+   "keys": "Meta+a"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "window",
+   "marks": [
+    {
+     "text": "Instrument Type",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  }
+ ]
+}

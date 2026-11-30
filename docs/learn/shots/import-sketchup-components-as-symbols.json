@@ -1,0 +1,110 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1500,
+    7000,
+    4500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Import",
+    "Import SketchUp…"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Import SketchUp…",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Import SketchUp…",
+   "in": ".menu-panel",
+   "choose": "small-shed-symbols.skp"
+  },
+  {
+   "do": "wait",
+   "ms": 7000
+  },
+  {
+   "do": "eval",
+   "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); return \"ok\";"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "3D View"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 2000
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "view",
+   "mode": "2d"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "Resources",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "wait",
+   "ms": 2500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": []
+  }
+ ]
+}

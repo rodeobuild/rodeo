@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 12000, 3500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Stage", "Scene Shop", "New Platform…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "New Platform…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "New Platform…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Name", "value": "Deck A" },
+    { "do": "fill", "label": "Width", "value": "2438" },
+    { "do": "fill", "label": "Depth", "value": "1219" },
+    { "do": "fill", "label": "Height of Top", "value": "600" },
+    { "do": "wait", "ms": 200 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Height of Top", "label": "1" }, { "field": "Plan Mark", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

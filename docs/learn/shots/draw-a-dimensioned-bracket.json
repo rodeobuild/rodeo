@@ -1,0 +1,598 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -40,
+    -40,
+    150,
+    105
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Scale of the active design layer",
+   "value": "1"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "key",
+   "keys": "Tab"
+  },
+  {
+   "do": "type",
+   "text": "120"
+  },
+  {
+   "do": "key",
+   "keys": "Tab"
+  },
+  {
+   "do": "type",
+   "text": "80"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "window",
+   "marks": [
+    {
+     "field": "Scale of the active design layer",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Convert",
+    "Convert to Lines"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Convert to Lines",
+     "in": ".menu-panel",
+     "label": "4"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Convert to Lines",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "tool",
+   "id": "fillet"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    112,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "key",
+   "keys": "Tab"
+  },
+  {
+   "do": "type",
+   "text": "10"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "5",
+   "clip": "canvas"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    120,
+    8
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "tool",
+   "id": "circle"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    25,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "key",
+   "keys": "Tab"
+  },
+  {
+   "do": "type",
+   "text": "5"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    95,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "key",
+   "keys": "Tab"
+  },
+  {
+   "do": "type",
+   "text": "5"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "6",
+   "clip": "canvas"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "tool",
+   "id": "dimension"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    80
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    120,
+    80
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    60,
+    92
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    80
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    -14,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    25,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    12,
+    -12
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    120,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    95,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    107,
+    -12
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    25,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    95,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    60,
+    -24
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Diameter",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    30,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    40,
+    58
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    100,
+    40
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    112,
+    58
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Radial",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    117.07,
+    2.93
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    132,
+    -6
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "hover",
+   "world": [
+    60,
+    100
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return JSON.stringify(L.doc.objects(L.layer).map((o) => o.kind));"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  }
+ ]
+}

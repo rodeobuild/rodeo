@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Tools"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Plug-ins", "in": ".menu-panel", "nth": 2 },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "text": "Run Script…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "click", "sel": ".py-code" },
+    { "do": "key", "keys": "Meta+a" },
+    { "do": "type", "text": "import vs\n\nprint(\"Starting the posts\")\nvs.Rect(0, 0, 300, 300)\nprint(\"Drew one post at 0, 0\")\nvs.Recta(0, 0, 300, 300)\n" },
+    { "do": "click", "text": "Run", "in": ".py-panel" },
+    { "do": "wait", "ms": 6000 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".py-panel", "pad": 16 }, "marks": [{ "text": "Line 6", "in": ".py-panel", "label": "1" }] }
+  ]
+}

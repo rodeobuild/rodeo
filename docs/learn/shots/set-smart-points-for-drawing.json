@@ -1,0 +1,11 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Tools", "Smart Point Settings…"] },
+    { "do": "wait", "ms": 400 },
+    { "do": "fill", "label": "Acquire smart point if mouse stops for", "in": ".menu-dialog", "value": "0.5" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "label": "Acquire smart point if mouse stops for", "in": ".menu-dialog", "field": "Acquire smart point if mouse stops for", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 300 }
+  ]
+}

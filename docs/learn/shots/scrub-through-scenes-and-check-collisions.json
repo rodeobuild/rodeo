@@ -1,0 +1,192 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 6000, y1: 1500 }, { fill: '#2a9d8f' }); L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        750
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        5000,
+        750
+      ],
+      "with": "Shift"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scenes"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "Add Selected as Pieces"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "sel": ".scenes-palette input[aria-label='Piece name']",
+      "nth": 1,
+      "value": "Wagon"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "fill",
+      "sel": ".scenes-palette input[aria-label='Piece name']",
+      "nth": 2,
+      "value": "Tower"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "text": "New Scene"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        750
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          1000,
+          750
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          750
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "New Scene"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "sel": ".scenes-scene:first-child .scenes-actions button:first-child"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "sel": ".scenes-scrub input[type=range]"
+    },
+    {
+      "do": "key",
+      "keys": "PageUp"
+    },
+    {
+      "do": "key",
+      "keys": "PageUp"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      }
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        7500,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

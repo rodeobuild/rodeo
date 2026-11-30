@@ -1,0 +1,168 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        8000,
+        6000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Fit to Window"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "click",
+      "text": "3D Modeling",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Chamfer Edge",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Chamfer Edge",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "at": [
+        0.5754,
+        0.7725
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Setback",
+      "value": "800"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas",
+      "marks": [
+        {
+          "at": [
+            0.5754,
+            0.7725
+          ],
+          "label": "2"
+        },
+        {
+          "field": "Setback",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

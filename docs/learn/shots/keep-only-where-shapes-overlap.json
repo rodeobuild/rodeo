@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 5000, y1: 4000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 3000, y0: 2000, x1: 8000, y1: 6000 }, { fill: '#e76f51' }); L.zoom([-1000, -1000, 9000, 7000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1000, 1000] },
+    { "do": "click", "world": [7000, 5000], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Surfaces", "Intersect Surface"], "open": true },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Intersect Surface", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Intersect Surface", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

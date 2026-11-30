@@ -1,0 +1,228 @@
+{
+  "steps": [
+    {
+      "do": "tool",
+      "id": "extrect"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -2500,
+        -2000,
+        9500,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          5000,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          8000,
+          2000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "view",
+      "mode": "3d"
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Export",
+        "Export Simple VectorScript (3D only)…"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Export Simple VectorScript (3D only)…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "check",
+      "label": "Current view",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      }
+    },
+    {
+      "do": "click",
+      "text": "Export",
+      "in": ".menu-dialog",
+      "download": "two-boxes-3d.vs"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Delete"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "text": "Plug-ins",
+      "in": ".menu-panel",
+      "nth": 2
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "text": "Run Script…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "click",
+      "text": "Open…",
+      "in": ".py-panel",
+      "choose": "two-boxes-3d.vs"
+    },
+    {
+      "do": "wait",
+      "ms": 1000
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".py-panel",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "text": "Run",
+          "in": ".py-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Run",
+      "in": ".py-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 6000
+    },
+    {
+      "do": "click",
+      "sel": ".py-panel .pi-close"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "view",
+      "mode": "3d"
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    }
+  ]
+}

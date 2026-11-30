@@ -1,0 +1,152 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.fit(); return 1;"
+  },
+  {
+   "do": "tool",
+   "id": "cclayoutroom"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -2000,
+    -10000,
+    14000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Room ID",
+   "in": ".menu-dialog",
+   "value": "MAIN"
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Room ID",
+     "label": "1"
+    },
+    {
+     "field": "Height",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     12000,
+     -8000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Room ID",
+   "in": ".menu-dialog",
+   "value": "AV1"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     1000,
+     -1000
+    ]
+   },
+   "to": {
+    "world": [
+     6000,
+     -6000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -9000, 13000, 1000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

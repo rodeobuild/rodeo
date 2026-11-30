@@ -1,0 +1,799 @@
+{
+ "steps": [
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Schematics",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -600,
+    -6800,
+    11600,
+    500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Device Name",
+   "in": ".menu-dialog",
+   "value": "Camera 1"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     4000,
+     -2400
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Schematics",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -600,
+    -6800,
+    11600,
+    500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Device Name",
+   "in": ".menu-dialog",
+   "value": "Vision Mixer"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     7000,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     11000,
+     -2400
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Schematics",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Socket",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Input",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Input",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    7050,
+    -600
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 250
+  },
+  {
+   "do": "click",
+   "text": "Input",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Output",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    3950,
+    -600
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 250
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Schematics",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Connect",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    3950,
+    -600
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 250
+  },
+  {
+   "do": "click",
+   "world": [
+    7050,
+    -600
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -3000,
+    -1000,
+    13000,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Layout",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Equipment Item",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".menu-dialog",
+   "value": "Camera 1"
+  },
+  {
+   "do": "fill",
+   "label": "Height",
+   "in": ".menu-dialog",
+   "value": "88.9"
+  },
+  {
+   "do": "fill",
+   "label": "Height RU",
+   "in": ".menu-dialog",
+   "value": "2"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    -1000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Layout",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Equipment Item",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".menu-dialog",
+   "value": "Vision Mixer"
+  },
+  {
+   "do": "fill",
+   "label": "Height",
+   "in": ".menu-dialog",
+   "value": "133.35"
+  },
+  {
+   "do": "fill",
+   "label": "Height RU",
+   "in": ".menu-dialog",
+   "value": "3"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    12000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Cable Route",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Drop Point",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    -1000,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    -1000,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    12000,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    12000,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -3000,
+    -1000,
+    13000,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    -1000,
+    3100
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "select",
+   "label": "Drop Point",
+   "in": ".dock-right",
+   "value": "A"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    12000,
+    3100
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "select",
+   "label": "Drop Point",
+   "in": ".dock-right",
+   "value": "B"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "ConnectCAD",
+    "Analyze Cable Routes"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   }
+  },
+  {
+   "do": "click",
+   "text": "Mark up Circuits",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit(); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1000,
+    13000,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "ConnectCAD",
+    "Clear Markup"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -3000,
+    -1000,
+    13000,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Cable Route",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Cable Route",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    -1000,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    12000,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    5500,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "ConnectCAD",
+    "Create Cabling Sheet\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Design Layer (Source)",
+     "label": "1"
+    },
+    {
+     "field": "Cable Annotation Style: Arcs (the nearest first; the rest Home Runs)",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

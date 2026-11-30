@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 6000, 4000] },
+    { "do": "tool", "id": "rect" },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "Document Settings", "Units…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Units…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Units…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "field": "Length unit", "label": "1" }] },
+    { "do": "select", "label": "Length unit", "value": "Meters" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "window", "marks": [{ "field": "Width", "label": "1" }, { "field": "Height", "label": "2" }] }
+  ]
+}

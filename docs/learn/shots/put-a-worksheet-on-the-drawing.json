@@ -1,0 +1,283 @@
+{
+ "steps": [
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "ConnectCAD Schematics",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -600,
+    -6800,
+    11600,
+    500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Device Name",
+   "in": ".menu-dialog",
+   "value": "Camera 1"
+  },
+  {
+   "do": "fill",
+   "label": "Description",
+   "in": ".menu-dialog",
+   "value": "Camera"
+  },
+  {
+   "do": "fill",
+   "label": "Manufacturer",
+   "in": ".menu-dialog",
+   "value": "Example Co"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     4000,
+     -2400
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Device Name",
+   "in": ".menu-dialog",
+   "value": "Vision Mixer"
+  },
+  {
+   "do": "fill",
+   "label": "Description",
+   "in": ".menu-dialog",
+   "value": "Switcher"
+  },
+  {
+   "do": "fill",
+   "label": "Manufacturer",
+   "in": ".menu-dialog",
+   "value": "Example Co"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     7000,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     11000,
+     -2400
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    2000,
+    -1200
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Power (W)",
+   "value": "30"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    9000,
+    -1200
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Power (W)",
+   "value": "150"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "ConnectCAD",
+    "Current Layer Device Report"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  },
+  {
+   "do": "click",
+   "text": "Done",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -4000,
+    13000,
+    12000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Worksheet on Drawing…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "Place",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return L.ids().length;"
+  },
+  {
+   "do": "hover",
+   "sel": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  }
+ ]
+}

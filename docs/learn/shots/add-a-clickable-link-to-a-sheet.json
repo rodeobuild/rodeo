@@ -1,0 +1,150 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9f5f2' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#e9c46a' }); L.zoom([-1000, -1500, 9000, 5000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Hyperlink",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Hyperlink",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Label",
+      "value": "Rodeo on the web"
+    },
+    {
+      "do": "fill",
+      "label": "Webpage",
+      "value": "https://rodeo.build"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "label": "2",
+          "field": "Label"
+        },
+        {
+          "label": "3",
+          "field": "Webpage"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        -600
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.5,
+        0.15
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -300,
+          -1000,
+          7300,
+          3300
+        ],
+        "pad": 10
+      }
+    }
+  ]
+}

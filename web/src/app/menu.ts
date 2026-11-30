@@ -29,6 +29,8 @@ export interface Item {
    * shown under the row and as its tooltip; null gives none (menuReasons.ts has the shared reasons)
    */
   readonly why?: () => string | null;
+  /** a tooltip for the row while it is on (an off row's tooltip is its reason) */
+  readonly tip?: string;
 }
 
 const ARROW = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3 7.5 6 4.5 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -183,6 +185,7 @@ function rowButton(row: Item): { btn: HTMLButtonElement; reason: HTMLElement; up
     row.keys !== undefined ? h("kbd", { cls: "menu-keys", text: shortcutText(row.keys) }) : null,
     row.items ? h("span", { cls: "menu-arrow", html: ARROW }) : null,
   );
+  if (row.tip) btn.title = row.tip;
   // the line says why a row is off; the row reads it through aria-describedby, while it is shown
   const reason = h("div", { cls: "menu-why", attrs: { id: uid("menu-why") }, hidden: true });
   /** the reason on show, in English, so a translated one is not written over again */
@@ -198,7 +201,8 @@ function rowButton(row: Item): { btn: HTMLButtonElement; reason: HTMLElement; up
       reason.textContent = why ?? "";
       reason.hidden = why === null;
       if (why === null) {
-        btn.removeAttribute("title");
+        if (row.tip) btn.title = row.tip;
+        else btn.removeAttribute("title");
         btn.removeAttribute("aria-describedby");
       } else {
         btn.title = why;

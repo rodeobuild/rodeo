@@ -1,0 +1,172 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1000,
+    6500,
+    4700
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     1000,
+     1000
+    ]
+   },
+   "to": {
+    "world": [
+     5000,
+     3500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Irrigation",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Drip Outlet",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Drip Outlet",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "Drip Area",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    1000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    5000,
+    1000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    5000,
+    3500
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    3500
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    500,
+    500,
+    5500,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas",
+   "marks": [
+    {
+     "world": [
+      1000,
+      1000,
+      5000,
+      3500
+     ],
+     "label": "1"
+    }
+   ]
+  }
+ ]
+}

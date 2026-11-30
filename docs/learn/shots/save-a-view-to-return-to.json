@@ -1,0 +1,90 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 2800, y0: 0, x1: 4800, y1: 1500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 1000, y0: 2200, x1: 3800, y1: 3400 }, { fill: '#e9c46a' }); L.zoom([-800, -800, 5600, 4000]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Save View…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "value": "Whole plan",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      }
+    },
+    {
+      "do": "click",
+      "text": "Save",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.zoom([2600, -200, 5000, 1700]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "button": "Saved views"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-panel",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "text": "Whole plan",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Whole plan"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

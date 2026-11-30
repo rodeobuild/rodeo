@@ -1,0 +1,78 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 2000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 7000, y0: 0, x1: 10000, y1: 2000 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 11000, 4000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        1500,
+        1000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Move\u2026"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Horizontal",
+      "in": ".menu-dialog",
+      "value": "2500"
+    },
+    {
+      "do": "fill",
+      "label": "Vertical",
+      "in": ".menu-dialog",
+      "value": "1500"
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Horizontal",
+          "label": "1"
+        },
+        {
+          "field": "Vertical",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Move",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

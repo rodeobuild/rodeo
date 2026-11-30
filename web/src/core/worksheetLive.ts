@@ -492,12 +492,50 @@ export function cellValueAt(data: Uint8Array, row: number, col: number): Value {
  * holds: for deciding how a formula just typed is saved.
  */
 export function evaluateCell(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas, row: number, col: number, node: Node): Value {
+  return evaluatePlain(rec, ctx, kept, new Map([[`${row},${col}`, node]]), new Map()).get(`${row},${col}`) ?? null;
+}
+
+/** An edit typed into a plain cell and not yet in the drawing: a number or text, or a formula as typed. */
+export type PendingEntry = { readonly value: string | number } | { readonly formula: string };
+
+/**
+ * What each formula among `pending` edits comes to, "row,col" to its value, if the drawing had all of
+ * them: the worksheet's own cells, the formulas it holds and Rodeo holds (`kept`), and the pending entries,
+ * which replace what those cells hold. A formula that can't be read or worked out has no entry.
+ */
+export function previewPending(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas, pending: ReadonlyMap<string, PendingEntry>): Map<string, Value> {
+  const formulas = new Map<string, Node>();
+  const values = new Map<string, Value>();
+  for (const [key, entry] of pending) {
+    if ("value" in entry) {
+      values.set(key, entry.value === "" ? null : entry.value);
+      continue;
+    }
+    const [row, col] = key.split(",").map(Number) as [number, number];
+    try {
+      formulas.set(key, parse(entry.formula, { ...ctx.parse, at: { row, col } }));
+    } catch (err) {
+      if (!(err instanceof FormulaError)) throw err;
+    }
+  }
+  const all = evaluatePlain(rec, ctx, kept, formulas, values);
+  const out = new Map<string, Value>();
+  for (const key of formulas.keys()) {
+    const v = all.get(key);
+    if (v !== undefined) out.set(key, v);
+  }
+  return out;
+}
+
+/** Every plain formula cell worked out, the worksheet as it stands but for `formulas` (cells given a formula) and `values` (cells given a value, whatever they held). */
+function evaluatePlain(rec: SheetRecord, ctx: RecalcContext, kept: KeptFormulas, formulas: ReadonlyMap<string, Node>, values: ReadonlyMap<string, Value>): Map<string, Value> {
   const s = readSheet(rec.data);
-  if (!s) return null;
+  if (!s) return new Map();
   const nodes = new Map<string, Node>();
   for (let r = 0; r < s.rows; r++) {
     if (isDatabaseRow(s, r)) continue;
     for (let c = 0; c < s.cols; c++) {
+      if (values.has(`${r},${c}`)) continue;
       const text = kept.get(`${r},${c}`);
       let n: Node | null = null;
       if (text !== undefined) {
@@ -513,9 +551,16 @@ export function evaluateCell(rec: SheetRecord, ctx: RecalcContext, kept: KeptFor
       if (n) nodes.set(`${r},${c}`, n);
     }
   }
-  nodes.set(`${row},${col}`, node);
+  for (const [key, n] of formulas) nodes.set(key, n);
   const env = plainEnv(ctx);
-  return evaluateSheet(nodes, (r, c) => storedValue(s.cells[r]?.[c]?.item ?? null), () => env).get(`${row},${col}`) ?? null;
+  return evaluateSheet(
+    nodes,
+    (r, c) => {
+      const key = `${r},${c}`;
+      return values.has(key) ? values.get(key)! : storedValue(s.cells[r]?.[c]?.item ?? null);
+    },
+    () => env,
+  );
 }
 
 /** What a plain cell's formula reads of the drawing and of other worksheets. */

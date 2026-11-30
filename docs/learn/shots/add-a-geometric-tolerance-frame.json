@@ -1,0 +1,31 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 2000 }, { fill: '#8ecae6' }); L.fit(); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "zoom", "box": [-1500, -1500, 8000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Feature Control Frame", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 600 },
+    { "do": "select", "label": "Geometric Characteristic", "value": "Position" },
+    { "do": "fill", "label": "Tolerance", "value": "0.25" },
+    { "do": "fill", "label": "Primary Datum Reference", "value": "A" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 } },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [0, 2600] },
+    { "do": "wait", "ms": 400 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "zoom", "box": [-1000, -800, 6500, 3500] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

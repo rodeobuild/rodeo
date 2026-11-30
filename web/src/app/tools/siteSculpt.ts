@@ -175,12 +175,15 @@ export class SiteSculptTool extends OutlineTool {
 
   cancel(): void {
     this.press = null;
+    this.hover = null;
     super.cancel();
   }
 
   key(e: KeyboardEvent): boolean {
-    if (e.key === "Escape" && this.press) {
+    // Esc drops a press in progress, then the ring that follows the pointer until it moves again
+    if (e.key === "Escape" && (this.press || (this.action === "sculptor" && this.hover))) {
       this.press = null;
+      this.hover = null;
       return true;
     }
     const mode = modeForKey(e, this.modes());

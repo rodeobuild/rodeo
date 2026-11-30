@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "do": "click", "sel": "#btn-plan" },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 1000, y1: 2500 }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 4000, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Edit", "Select All"] },
+    { "do": "menu", "path": ["Model", "Sweep…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Arc angle", "value": "270" },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Arc angle", "label": "1" }] },
+    { "do": "click", "text": "Sweep", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 1500 },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

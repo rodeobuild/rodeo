@@ -1,0 +1,237 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 1500, y0: 1000, x1: 3000, y1: 2500 }, { fill: '#8ecae6' }); L.zoom([-3500, -1500, 7500, 5000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "leadersimple"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        -1600,
+        2600
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -400,
+        2600
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        2000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -1600,
+        1000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -1100,
+        1000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1800
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -1600,
+        -400
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        400,
+        -400
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4200,
+        1400
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "world": [
+          -3500,
+          -1000,
+          6500,
+          3500
+        ],
+        "pad": 20
+      }
+    },
+    {
+      "do": "click",
+      "world": [
+        -1300,
+        2600
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -1300,
+        1000
+      ],
+      "with": "Shift"
+    },
+    {
+      "do": "click",
+      "world": [
+        -1300,
+        -400
+      ],
+      "with": "Shift"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Align",
+        "Align/Distribute Leader Lines…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Align/Distribute Leader Lines…",
+          "in": ".menu-panel"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Align/Distribute Leader Lines…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -2400,
+        -900
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -2400,
+        3600
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -4600,
+        -1500,
+        7600,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": {
+        "world": [
+          -4300,
+          -700,
+          6500,
+          4300
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

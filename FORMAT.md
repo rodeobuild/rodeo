@@ -1724,7 +1724,7 @@ read so it lies inside 15 of 16 and at the centre of 7; read the other way,
 inside 13. A new light (the Light tool) is a copy of one the drawing has, a
 fixture's in preference to a Heliodon's, with its position (its z the
 layer's elevation plus the height above it), kind, direction and on byte
-written and its plan box carried along as a move would. The
+written and its plan box carried along as a move would. A drawing with no light gets one from a built-in 396-byte record (a point light, on, warm white at 100 %, 1000 lumens, 3000 K, a spot's 85° and 45°, both directions straight down; `lightTemplate`), added only when a light is placed; Vectorworks has not opened one made so. The
 fixtures' lights have a white pen (colour 256), so plan draws light objects
 in a colour of its own rather than their pen's.
 
@@ -1763,7 +1763,7 @@ The plug-in's own box isn't its drawing's as the matrix places it (off by
 Setting the longitude writes `__Longitude` and `__EastWest`, and daylight
 saving `DaylightSavings`; a clock `Time` then stays and the sun moves.
 `StdMeridian` names the zone as `GMT -05:00 ...`, followed by text from a
-list Rodeo doesn't have. A new Heliodon is a copy of one the drawing has.
+list Rodeo doesn't have. A new Heliodon is a copy of one the drawing has; a drawing with none gets one made from built-in parameters (`heliodonParams`, Greenwich on 21 June at noon), a compass drawing and a directional light, as a first camera is (`cameraFields`: a 60° perspective lens, a body, a lens and the edges of its view), in `viewObjects.ts`, added only when one is placed. Untested in Vectorworks.
 Untested in Vectorworks.
 
 **Typed dictionaries** (`TDMD` aux, also used for the colour table, §4.2):

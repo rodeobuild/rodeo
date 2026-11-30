@@ -1,0 +1,197 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -3500,
+    5500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    -3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    -3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    -3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    -3000
+   ]
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    0
+   ],
+   "with": "Shift"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Replace Lighting Devices…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "select",
+   "sel": ".replace-device-pick",
+   "value": "type:ledprofile"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "sel": ".replace-device-pick",
+     "label": "1"
+    },
+    {
+     "text": "Replace",
+     "in": ".menu-dialog",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Replace",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Instrument Type",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  }
+ ]
+}

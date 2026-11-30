@@ -1,0 +1,232 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 1000, y1: 1000 }, { fill: '#e76f51' }); L.zoom([-2000, -2000, 9000, 5000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "world": [
+    500,
+    500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Edit",
+    "Duplicate Array\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "select",
+   "label": "Array",
+   "in": ".menu-dialog",
+   "value": "Rectangular"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Rows",
+   "in": ".menu-dialog",
+   "value": "3"
+  },
+  {
+   "do": "fill",
+   "label": "Columns",
+   "in": ".menu-dialog",
+   "value": "4"
+  },
+  {
+   "do": "fill",
+   "label": "Row spacing",
+   "in": ".menu-dialog",
+   "value": "1500"
+  },
+  {
+   "do": "fill",
+   "label": "Column spacing",
+   "in": ".menu-dialog",
+   "value": "2000"
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "field": "Array",
+     "in": ".menu-dialog",
+     "label": "1"
+    },
+    {
+     "field": "Rows",
+     "in": ".menu-dialog",
+     "label": "2"
+    },
+    {
+     "field": "Columns",
+     "in": ".menu-dialog",
+     "label": "3"
+    },
+    {
+     "field": "Row spacing",
+     "in": ".menu-dialog",
+     "label": "4"
+    },
+    {
+     "field": "Column spacing",
+     "in": ".menu-dialog",
+     "label": "5"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Duplicate",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-2000, -2000, 9000, 5000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "click",
+   "button": "Undo"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "world": [
+    500,
+    500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Edit",
+    "Duplicate Array\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "select",
+   "label": "Array",
+   "in": ".menu-dialog",
+   "value": "Circular"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Copies",
+   "in": ".menu-dialog",
+   "value": "7",
+   "nth": 2
+  },
+  {
+   "do": "fill",
+   "label": "Centre X",
+   "in": ".menu-dialog",
+   "value": "2500"
+  },
+  {
+   "do": "fill",
+   "label": "Centre Y",
+   "in": ".menu-dialog",
+   "value": "500"
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "field": "Copies",
+     "in": ".menu-dialog",
+     "label": "1",
+     "nth": 2
+    },
+    {
+     "field": "Centre X",
+     "in": ".menu-dialog",
+     "label": "2"
+    },
+    {
+     "field": "Centre Y",
+     "in": ".menu-dialog",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Duplicate",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-2000, -2000, 9000, 5000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

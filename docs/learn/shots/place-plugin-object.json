@@ -1,0 +1,107 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -2000,
+        -2000,
+        10000,
+        6000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "space"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "plugin"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "window",
+      "marks": [
+        {
+          "sel": "#modebar",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        1000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "sel": "#topbar"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1500,
+        -1500,
+        7500,
+        5500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Rectangle"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Line"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "polygon"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "2"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#modebar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "text": "Inner Boundary",
+          "in": "#modebar",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "hover",
+      "world": [
+        1000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Attributes"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "select",
+      "sel": "label:has-text(\"Fill style\") select",
+      "value": "Solid"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Fill colour"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "#ff6633"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return L.ids().length"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

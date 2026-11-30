@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 9000, y1: 6000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 4000, y1: 6000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 9000, y1: 6000 }, { fill: '#e76f51' }); L.select([]); L.fit(); return 1;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["View", "Create Viewport…"] },
+    { "do": "wait", "ms": 700 },
+    { "do": "fill", "label": "Scale 1:", "value": "50" },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["View", "Create Viewport…"] },
+    { "do": "wait", "ms": 700 },
+    { "do": "select", "label": "Create on Layer", "option": "New Sheet Layer" },
+    { "do": "fill", "label": "Scale 1:", "value": "100" },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["Window", "Palettes", "Viewports"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Filter viewports", "value": "Viewport-2" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right", "pad": 0 }, "marks": [{ "text": "Viewport-2", "in": ".dock-right", "label": "1" }] },
+    { "do": "click", "text": "Viewport-2", "in": ".dock-right" },
+    { "do": "wait", "ms": 700 },
+    { "do": "shot", "name": "3", "clip": "window" }
+  ]
+}

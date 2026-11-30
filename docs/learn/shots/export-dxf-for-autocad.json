@@ -1,0 +1,136 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        10000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "line"
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        4000
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          6500,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          9000,
+          2500
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Export",
+        "Export DXF"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Export DXF",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Export DXF",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    }
+  ]
+}

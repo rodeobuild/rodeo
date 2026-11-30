@@ -1,0 +1,139 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 5000, y1: 3500 }, { fill: '#8ecae6' }); L.fit(); return 1;"
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1000,
+    6500,
+    4700
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Irrigation",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "System Component",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "System Component",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    1800
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    1800
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "value": "F1"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return L.doc.objects(L.layer).filter(o=>!o.parentId && o.kind!=='wall' && o.kind!=='polygon').map(o=>o.name||'-').join(' ; ');"
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -200,
+    -200,
+    5400,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas",
+   "marks": [
+    {
+     "world": [
+      400,
+      1600,
+      800,
+      2000
+     ],
+     "label": "1"
+    }
+   ]
+  }
+ ]
+}

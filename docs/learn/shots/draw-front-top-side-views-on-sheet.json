@@ -1,0 +1,116 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 9000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 4000, y1: 6000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 9000, y1: 6000 }, { fill: '#e76f51' }); L.select([]); L.fit();"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Select All"
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Create Multiple Viewports…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus"
+    },
+    {
+      "do": "click",
+      "text": "Create Multiple Viewports…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "check",
+      "label": "Isometric",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "field": "Method",
+          "label": "1"
+        },
+        {
+          "text": "Isometric",
+          "in": ".menu-dialog",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

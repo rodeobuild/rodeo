@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 6000, y0: 5000, x1: 9500, y1: 8500 }, { fill: '#2a9d8f' }); L.zoom([2500, -500, 10500, 4500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["View", "Snap to Objects"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus" },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "line" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [4000, 3000] },
+    { "do": "wait", "ms": 900 },
+    { "do": "click", "world": [4000, 3000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [9000, 1500] },
+    { "do": "wait", "ms": 900 },
+    { "do": "shot", "name": "2", "clip": "canvas", "marks": [{ "world": [4000, 3000], "label": "1" }, { "world": [9000, 1500], "label": "2" }] },
+    { "do": "click", "world": [9000, 1500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Place a Set"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Place a Set",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "text": "Moon and Tide",
+   "in": ".menu-panel",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "at": [
+    0.42,
+    0.5
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -23000,
+    -25000,
+    84000,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "at": [
+    0.813,
+    0.428
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Edit Study\u2026"
+   ]
+  },
+  {
+   "do": "waitFor",
+   "sel": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "select",
+   "sel": ".th-panel select",
+   "value": "Sea wall"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "sel": ".th-panel select",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "\u00d7",
+   "in": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "at": [
+    0.52,
+    0.45
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Edit Study\u2026"
+   ]
+  },
+  {
+   "do": "waitFor",
+   "sel": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "const l=[...document.querySelectorAll('.th-panel *')].find(e=>e.children.length===0&&e.textContent.trim()==='Spring range (m)'); const row=l&&l.closest('label, .row, div'); let inp=row&&row.querySelector('input'); if(!inp&&l){inp=l.parentElement.querySelector('input');} if(!inp) return 'no input'; inp.scrollIntoView({block:'center'}); inp.focus(); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(inp,'6'); inp.dispatchEvent(new Event('input',{bubbles:true})); inp.dispatchEvent(new Event('change',{bubbles:true})); inp.blur(); return inp.value;"
+  },
+  {
+   "do": "eval",
+   "code": "const l=[...document.querySelectorAll('.th-panel label, .th-panel span, .th-panel div')].find(e=>e.textContent.trim()==='Spring range (m)'); if(l) l.scrollIntoView({block:'center'}); return !!l;"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Spring range (m)",
+     "in": ".th-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "\u00d7",
+   "in": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]);"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

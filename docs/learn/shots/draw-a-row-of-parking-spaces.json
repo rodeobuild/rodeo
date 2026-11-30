@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: -2000, y0: -2000, x1: 26000, y1: 0 }, { fill: '#8ecae6' }); L.select([]); L.zoom([-4000, -8000, 30000, 6000]);" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "sel": "#btn-toolsets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Site Planning", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Parking Space", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 6 } },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [20000, 0] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

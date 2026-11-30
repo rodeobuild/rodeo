@@ -1,0 +1,164 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        8000,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Circle"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#topbar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "button": "Circle",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          3000,
+          2000
+        ]
+      },
+      "to": {
+        "world": [
+          5500,
+          2000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -4000,
+        -4000,
+        6000,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Circle"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        -2500,
+        -2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        -1500,
+        -2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Circle"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        -2500,
+        2500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "type",
+      "text": "500"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "steps": [
+    {
+      "do": "tool",
+      "id": "extrect"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -2000,
+        -1500,
+        7000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Volumetric Properties\u2026"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Volumetric Properties\u2026",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Volumetric Properties\u2026",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "text": "Volume",
+          "in": ".menu-dialog",
+          "label": "2"
+        }
+      ]
+    }
+  ]
+}

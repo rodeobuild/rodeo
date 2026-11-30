@@ -1,0 +1,238 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        7000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Building Shell",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Wall",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        4000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        4000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Furniture/Fixtures",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Desk",
+          "in": ".menu-panel",
+          "label": "1"
+        },
+        {
+          "text": "Shelving Unit",
+          "in": ".menu-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Desk",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "1"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          2000,
+          100
+        ]
+      },
+      "to": {
+        "world": [
+          1000,
+          100
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Furniture/Fixtures",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Shelving Unit",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "1"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          100,
+          2500
+        ]
+      },
+      "to": {
+        "world": [
+          100,
+          3500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            1200,
+            -100,
+            2800,
+            900
+          ],
+          "label": "1"
+        },
+        {
+          "world": [
+            -100,
+            2400,
+            400,
+            3600
+          ],
+          "label": "2"
+        }
+      ]
+    }
+  ]
+}

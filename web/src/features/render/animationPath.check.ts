@@ -145,6 +145,23 @@ const P = (x: number, y: number, z = 0): V3 => ({ x, y, z });
   nearPt(o2.keys[1].target!, P(0, 0, 0));
 }
 
+// a route round a model looks at the model; a route through it, or with no model, looks ahead
+{
+  const model = { min: P(0, 0, 0), max: P(8000, 6000, 3200) };
+  const ring = [P(-1500, -1500), P(9500, -1500), P(9500, 7500), P(-1500, 7500), P(-1500, -1500)];
+  const round = walkPath(ring, [1, 2, 3], "walk", 55, model);
+  for (const t of [0, 0.15, 0.5, 0.85]) {
+    const c = cameraAt(round, t);
+    nearPt(c.target, P(4000, 3000, 0), 1e-6, "looks at the model's middle, level");
+    // the model's middle is inside the view's width
+    const look = Math.atan2(c.target.y - c.eye.y, c.target.x - c.eye.x);
+    near(look, Math.atan2(3000 - c.eye.y, 4000 - c.eye.x), 1e-9);
+  }
+  const through = walkPath([P(-1500, 3000), P(9500, 3000)], [], "walk", 55, model);
+  assert.equal(through.keys[0].target, null, "through the model it looks ahead");
+  assert.equal(walkPath(ring, [], "walk", 55, null).keys[0].target, null, "no model, looks ahead");
+}
+
 // written and read back
 {
   const p = setKeyframe(orbitPath(P(0, 0, 0), P(10000, 0, 1600), 180, 50, "orbit"), 2, { speed: -30 });

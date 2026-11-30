@@ -1,0 +1,227 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "const a = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 8000, y1: 6000 }, { fill: '#e9c46a' }); L.select([a]); L.fit();"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude…"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "200"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "const b = L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 4000, y1: 4000 }, { fill: '#8ecae6' }); const c = L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 7000, y1: 5000 }, { fill: '#e76f51' }); L.select([b, c]);"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude…"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "3000"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-7000,-7000,15000,13000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "polyline"
+  },
+  {
+   "do": "click",
+   "world": [
+    -5000,
+    -5000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    13000,
+    -5000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    13000,
+    11000
+   ]
+  },
+  {
+   "do": "dblclick",
+   "world": [
+    -5000,
+    11000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    -5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Create Animation",
+    "Create Walkthrough Path from Selection"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "eval",
+   "code": "const el = [...document.querySelectorAll('.dock-right *')].find((e) => e.children.length === 0 && e.textContent.trim() === 'Length'); if (el) el.scrollIntoView({ block: 'center' }); return !!el;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "field": "Camera Height",
+     "label": "1"
+    },
+    {
+     "field": "Duration (seconds)",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Activate Camera View",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "fill",
+   "label": "Time (0%–100%)",
+   "value": "35"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  },
+  {
+   "do": "fill",
+   "label": "Time (0%–100%)",
+   "value": "70"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  },
+  {
+   "do": "click",
+   "text": "Create Movie…",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "5",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   }
+  },
+  {
+   "do": "click",
+   "text": "Cancel",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  }
+ ]
+}

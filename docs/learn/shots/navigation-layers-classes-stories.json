@@ -1,0 +1,94 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 8000, y1: 3000 }, { fill: '#ffb703' }); L.zoom([-1000, -1000, 9000, 4500]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Layers",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "+ Design layer",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "+ Design layer",
+          "in": ".dock-right",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Design Layer-1",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "Design Layer-1",
+          "in": ".dock-right",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Classes",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      }
+    }
+  ]
+}

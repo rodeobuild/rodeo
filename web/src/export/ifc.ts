@@ -179,6 +179,8 @@ export function exportIfc(
     for (const sp of list) spaces.set(sp.id, sp);
   }
 
+  /** each door or window set in a wall: the wall's id, by its own */
+  const wallOf = new Map<string, string>();
   // each object's pieces (one per colour), by layer in model order; a Space's volume is filed under the Space
   const byLayer = new Map<string, Map<string, Mesh3D[]>>();
   for (const m of doc.model3d()) {
@@ -186,7 +188,9 @@ export function exportIfc(
     let objects = byLayer.get(m.layerId);
     if (!objects) byLayer.set(m.layerId, (objects = new Map()));
     const parent = doc.object(m.objectId)?.parentId;
-    const key = parent && spaces.has(parent) ? parent : m.objectId;
+    // a door or window set in a wall has its faces filed under the wall: it is its own element, set in that wall
+    const key = m.insertId ?? (parent && spaces.has(parent) ? parent : m.objectId);
+    if (m.insertId) wallOf.set(m.insertId, m.objectId);
     const pieces = objects.get(key);
     if (pieces) pieces.push(m);
     else objects.set(key, [m]);
@@ -244,14 +248,19 @@ export function exportIfc(
     return add(`IFCTRIANGULATEDFACESET(${points},$,$,(${corners.map((c) => `(${c.join(",")})`).join(",")}),$)`);
   };
   /** An object's pieces as one face set of `t`'s triangles (9 floats each, absolute z, the storey at `elevation`); null when none is a face. */
-  const tessellate = (t: ArrayLike<number>, elevation: number): string | null => {
+  const tessellate = (t: ArrayLike<number>, elevation: number, dx = 0, dy = 0, turn = 0): string | null => {
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
     const at = new Map<string, number>();
     const coords: string[] = [];
     const corners: number[][] = [];
     for (let i = 0; i < t.length; i += 9) {
       const corner: number[] = [];
       for (let k = 0; k < 9; k += 3) {
-        const p = `(${real(t[i + k])},${real(t[i + k + 1])},${real(t[i + k + 2] - elevation)})`;
+        // about the placement's origin and turned by `turn` (so seen from its own axes)
+        const x = t[i + k] - dx;
+        const y = t[i + k + 1] - dy;
+        const p = `(${real(x * cos + y * sin)},${real(y * cos - x * sin)},${real(t[i + k + 2] - elevation)})`;
         let n = at.get(p);
         if (n === undefined) {
           coords.push(p);
@@ -339,6 +348,21 @@ export function exportIfc(
     return space;
   };
 
+  /** a door's or window's size, mm, from the first of `heights` and of `widths` its parameters have; null with none */
+  const sizeOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: string; width: string } | null => {
+    const fields = doc.records(objectId).find((r) => r.parametric)?.fields ?? [];
+    const pick = (names: readonly string[]): number | null => {
+      for (const n of names) {
+        const v = fields.find((f) => f.name === n)?.value;
+        if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
+      }
+      return null;
+    };
+    const height = pick(heights);
+    const width = pick(widths);
+    return height !== null && width !== null ? { height: real(height), width: real(width) } : null;
+  };
+
   const layers = doc.layers();
   const storeys: string[] = [];
   // a storey for each layer with a body or a Space, in model order
@@ -355,11 +379,22 @@ export function exportIfc(
     // a Space is a spatial element: aggregated under its storey, not contained in it
     const rooms = (spacesOn.get(layerId) ?? []).map((sp) => spaceElement(sp, objects.get(sp.id) ?? [], storeyPlace, elevation));
     const elements: string[] = [];
-    for (const [objectId, pieces] of objects) {
+    const walls = new Map<string, string>();
+    const inserts: string[] = [];
+    // the walls and everything else first, then the doors and windows set in walls
+    const order = [...objects.keys()].sort((a, b) => Number(wallOf.has(a)) - Number(wallOf.has(b)));
+    for (const objectId of order) {
+      const pieces = objects.get(objectId)!;
       if (spaces.has(objectId)) continue;
+      const insert = wallOf.has(objectId);
+      const o = doc.object(objectId);
+      // a door or window is written about its own insertion point: its faces are given from there
+      const at = insert ? o?.insertion : undefined;
+      // and turned as its wall runs, so a door or window in a wall along Y has its own x axis along that wall
+      const turn = at ? ((o?.turned ?? 0) * Math.PI) / 180 : 0;
       const items: string[] = [];
       for (const m of pieces) {
-        const set = tessellate(m.triangles, elevation);
+        const set = tessellate(m.triangles, elevation, at?.x ?? 0, at?.y ?? 0, turn);
         if (!set) continue;
         add(`IFCSTYLEDITEM(${set},(${styleOf(m)}),$)`);
         items.push(set);
@@ -367,17 +402,33 @@ export function exportIfc(
       if (items.length === 0) continue;
       const rep = add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`);
       const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
-      const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
-      const o = doc.object(objectId);
+      const origin = at ? add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},$,${add(`IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`)})`) : placement;
+      const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
       const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
       const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : undefined;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
       const head = `${root(ifcGuid(objectId))},${name},$,${type},${place},${shape},$`;
-      const element = add(kind ? `${kind.entity}(${head}${is2x3 ? kind.tail2x3 : kind.tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
-      elements.push(element);
+      // a door's or window's OverallHeight and OverallWidth come after its Tag, from its own parameters
+      const size = insert && kind ? sizeOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
+      const rest = kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "";
+      const tail = size ? `,${size.height},${size.width}${rest.slice(4)}` : rest;
+      const element = add(kind ? `${kind.entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
       propertySets(objectId, element);
+      if (insert) {
+        // set in its wall: an opening of the wall (its faces already have the hole, so the opening has no shape of its own) that the door or window fills
+        const wall = walls.get(wallOf.get(objectId)!);
+        if (wall) {
+          const opening = add(`IFCOPENINGELEMENT(${root(ifcGuid())},${name},$,$,${place},$,$${is2x3 ? "" : ",.OPENING."})`);
+          add(`IFCRELVOIDSELEMENT(${root(ifcGuid())},$,$,${wall},${opening})`);
+          add(`IFCRELFILLSELEMENT(${root(ifcGuid())},$,$,${opening},${element})`);
+          inserts.push(opening);
+        }
+      } else walls.set(objectId, element);
+      elements.push(element);
     }
+    // the openings are in the storey too, with what they hold
+    elements.push(...inserts);
     if (elements.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${root(ifcGuid())},$,$,(${elements.join(",")}),${storey})`);
     if (rooms.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${storey},(${rooms.join(",")}))`);
   }

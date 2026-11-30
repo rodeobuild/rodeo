@@ -1,0 +1,95 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "AEC",
+        "MEP",
+        "Conduit Sizing Calc…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Conduit Sizing Calc…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Conduit Sizing Calc…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "waitFor",
+      "sel": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "select",
+      "sel": "select[aria-label=\"Size\"]",
+      "value": "2"
+    },
+    {
+      "do": "fill",
+      "label": "Number of conductors",
+      "value": "3"
+    },
+    {
+      "do": "click",
+      "text": "Add >>",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "select",
+      "sel": "select[aria-label=\"Size\"]",
+      "value": "3"
+    },
+    {
+      "do": "fill",
+      "label": "Number of conductors",
+      "value": "2"
+    },
+    {
+      "do": "click",
+      "text": "Add >>",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "sel": ".conduit-list",
+          "label": "1"
+        },
+        {
+          "field": "Conduit Type",
+          "label": "2"
+        },
+        {
+          "text": "Nominal Conduit (Trade) size required",
+          "in": ".menu-dialog",
+          "label": "3"
+        }
+      ]
+    }
+  ]
+}

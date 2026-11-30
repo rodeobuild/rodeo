@@ -1,0 +1,257 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -2000,
+    6500,
+    2000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Label Legend Manager\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "click",
+   "text": "Add\u2026",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "fill",
+   "sel": ".menu-dialog input[type=text]",
+   "nth": 1,
+   "value": "Plan labels"
+  },
+  {
+   "do": "check",
+   "sel": ".menu-dialog input[type=checkbox]",
+   "nth": 16,
+   "on": true
+  },
+  {
+   "do": "check",
+   "sel": ".menu-dialog input[type=checkbox]",
+   "nth": 12,
+   "on": false
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": []
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog input[type=radio]",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    -3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    -3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    -3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    -3000
+   ]
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "key",
+   "keys": "Meta+a"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Spotlight Numbering\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "select",
+   "sel": "[aria-label='Available Fields']",
+   "value": "Dimmer"
+  },
+  {
+   "do": "click",
+   "text": "Add \u203a",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "world": [
+    5800,
+    1600
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

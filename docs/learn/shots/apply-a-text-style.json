@@ -1,0 +1,158 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#ffb703' }); L.add({ kind: 'text', at: { x: 1000, y: 1500 }, text: 'Kitchen', height: 250 }); L.add({ kind: 'text', at: { x: 4500, y: 1500 }, text: 'Office', height: 250 }); L.zoom([-1000, -1000, 8000, 4500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Resources",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "sel": ".res-new"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "New Text Style…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "value": "Room name"
+    },
+    {
+      "do": "select",
+      "label": "Font",
+      "value": "Georgia"
+    },
+    {
+      "do": "fill",
+      "label": "Size (pt)",
+      "value": "18"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "field": "Name",
+          "label": "1"
+        },
+        {
+          "field": "Font",
+          "label": "2"
+        },
+        {
+          "field": "Size (pt)",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "world": [
+        1300,
+        1400
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4800,
+        1400
+      ],
+      "with": "Shift"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Text",
+        "Text Style",
+        "Room name"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Room name",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Room name",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -200,
+          -200,
+          7200,
+          3400
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

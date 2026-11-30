@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["File", "Open…"], "choose": "small-house-plan.vwx" },
+    { "do": "wait", "ms": 7000 },
+    { "do": "eval", "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); return \"ok\"; L.zoom([-1000, -1000, 7000, 4800]);" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["File", "File Info…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "text": "Vectorworks 2026 (31.2.0)", "in": ".menu-dialog", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["File", "Save"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Save", "in": ".menu-panel", "label": "1" }, { "text": "Save a Copy As…", "in": ".menu-panel", "label": "2" }] }
+  ]
+}

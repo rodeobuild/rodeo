@@ -1,0 +1,169 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: -150, y0: -40, x1: -50, y1: 40 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 20, y0: -40, x1: 110, y1: 40 }, { fill: '#8ecae6' }); L.fit();"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -160,
+        -50,
+        130,
+        50
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Fasteners",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dowel Pin (Inch)",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Length",
+      "value": "50"
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Nominal Size",
+          "label": "1"
+        },
+        {
+          "field": "Length",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -120,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Fasteners",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Parallel Pin (DIN)",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        40,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -160,
+        -50,
+        130,
+        50
+      ]
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.zoom([-1000, -1000, 8000, 6000]); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Circle" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [3000, 2000] }, "to": { "world": [4800, 2000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Dimension" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Diameter", "in": "#modebar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 8 }, "marks": [{ "text": "Diameter", "in": "#modebar", "label": "1" }] },
+    { "do": "click", "world": [3000, 3800] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [4000, 3000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "hover", "sel": "#btn-save" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

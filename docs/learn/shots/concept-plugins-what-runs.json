@@ -1,0 +1,24 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Tools"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Plug-ins", "in": ".menu-panel", "nth": 2 },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Run Script…", "in": ".menu-panel", "label": "1" }, { "text": "Plug-in Manager…", "in": ".menu-panel", "label": "2" }] },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Plug-ins"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Vectorworks Plug-ins", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Vectorworks Plug-ins", "in": ".menu-panel", "label": "3" }] },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Window"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Script Palettes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "3", "clip": "menus", "marks": [{ "text": "Script Palettes", "in": ".menu-panel", "label": "4" }] },
+    { "do": "key", "keys": "Escape" }
+  ]
+}

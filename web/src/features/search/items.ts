@@ -1,5 +1,5 @@
 // What Search Everything can pick: menu commands, tools, Quick Preferences, palettes,
-// layers, classes, saved views, symbol definitions and objects. Each is an Item with a group, its
+// layers, classes, saved views, tutorials (rodeo.build/learn), symbol definitions and objects. Each is an Item with a group, its
 // text, an icon, what picking it does and, for a symbol or a class, the target
 // Find Usages looks for (⌘Enter). Objects are scored as they are scanned, with a cap
 // on the hits.
@@ -17,17 +17,17 @@ import { allTools } from "../../app/toolbar.ts";
 import { toolKeyLabel } from "../../app/toolKeys.ts";
 import { fuzzyMatch } from "./fuzzy.ts";
 import { isDerivedId, kindName, labelOf, namesOf, textOf, type Names } from "./describe.ts";
-import { COMMAND_ICON, GROUP_ICON, PALETTE_ICON, QUERY_ICON, SYMBOL_ICON } from "./glyphs.ts";
+import { COMMAND_ICON, GROUP_ICON, LEARN_ICON, PALETTE_ICON, QUERY_ICON, SYMBOL_ICON } from "./glyphs.ts";
 import { revealObject } from "./select.ts";
 import type { UsageTarget } from "./usages.ts";
 
-export type GroupName = "Recent" | "Commands" | "Tools" | "Quick Preferences" | "Palettes" | "Layers" | "Classes" | "Saved Views" | "Symbols" | "Objects";
+export type GroupName = "Recent" | "Commands" | "Tools" | "Quick Preferences" | "Palettes" | "Layers" | "Classes" | "Saved Views" | "Tutorials" | "Symbols" | "Objects";
 
 /** The order the groups are listed in. */
-export const GROUP_ORDER: readonly GroupName[] = ["Recent", "Commands", "Tools", "Quick Preferences", "Palettes", "Layers", "Classes", "Saved Views", "Symbols", "Objects"];
+export const GROUP_ORDER: readonly GroupName[] = ["Recent", "Commands", "Tools", "Quick Preferences", "Palettes", "Layers", "Classes", "Saved Views", "Tutorials", "Symbols", "Objects"];
 
 /** Groups an empty query does not list: they are long, and a query is what finds in them. */
-export const BROWSE_GROUPS: ReadonlySet<GroupName> = new Set<GroupName>(["Symbols", "Objects"]);
+export const BROWSE_GROUPS: ReadonlySet<GroupName> = new Set<GroupName>(["Tutorials", "Symbols", "Objects"]);
 
 export interface Item {
   /** a stable key, which the recent picks keep */
@@ -190,6 +190,38 @@ export function symbolItems(ctx: AppContext, doc: VwxDocument): Item[] {
   }));
 }
 
+/** The tutorials on rodeo.build/learn, once the server has listed them; null until then. */
+let tutorials: Item[] | null = null;
+let tutorialsAsked: Promise<void> | null = null;
+
+/**
+ * Asks the site for its tutorials, once; settles when they are listed (or cannot be: the desktop app and a
+ * page that is offline go without). The palette asks as it opens and gathers its items again when this settles.
+ */
+export function loadTutorials(): Promise<void> {
+  tutorialsAsked ??= fetch("/api/learn/index", { headers: { Accept: "application/json" } })
+    .then((res) => (res.ok ? (res.json() as Promise<{ tutorials?: { slug: string; title: string; summary: string; url: string }[] }>) : null))
+    .then((data) => {
+      tutorials = (data?.tutorials ?? []).map((t) => ({
+        id: `learn:${t.slug}`,
+        group: "Tutorials",
+        label: t.title,
+        detail: `Tutorial · ${t.summary}`,
+        icon: LEARN_ICON,
+        run: () => void window.open(t.url, "_blank", "noopener"),
+      }));
+    })
+    .catch(() => {
+      tutorials = [];
+    });
+  return tutorialsAsked;
+}
+
+/** Whether the tutorials have been listed (or found to be out of reach). */
+export function tutorialsListed(): boolean {
+  return tutorials !== null;
+}
+
 /** The items of every group but Objects, which are searched as the query is typed. */
 export function staticItems(ctx: AppContext): Item[] {
   const doc = store.session?.doc ?? null;
@@ -201,6 +233,7 @@ export function staticItems(ctx: AppContext): Item[] {
     ...(doc ? layerItems(doc) : []),
     ...(doc ? classItems(doc) : []),
     ...viewItems(),
+    ...(tutorials ?? []),
     ...(doc ? symbolItems(ctx, doc) : []),
   ];
 }

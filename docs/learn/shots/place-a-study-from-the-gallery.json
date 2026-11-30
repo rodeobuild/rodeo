@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Studies", "Study Gallery…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Study Gallery…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Study Gallery…", "in": ".menu-panel" },
+    { "do": "waitFor", "sel": ".st-card" },
+    { "do": "click", "text": "Sun Path", "in": ".st-list" },
+    { "do": "wait", "ms": 500 },
+    { "do": "fill", "label": "Latitude (°, north +)", "value": "51.5" },
+    { "do": "fill", "label": "Longitude (°, east +)", "value": "-0.13" },
+    { "do": "shot", "name": "2", "clip": { "sel": ".th-panel", "pad": 16 }, "marks": [{ "sel": ".st-card.on", "label": "2" }, { "field": "Latitude (°, north +)", "label": "3" }, { "text": "Place", "in": ".th-panel-foot", "label": "4" }] },
+    { "do": "click", "text": "Place", "in": ".th-panel-foot" },
+    { "do": "zoom", "box": [-6000, -4000, 14000, 10000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "at": [0.42, 0.5] },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit();" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

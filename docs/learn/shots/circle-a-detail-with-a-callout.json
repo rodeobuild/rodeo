@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 7000, y1: 4000 }, { fill: '#b7e4c7' }); L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 2000, y1: 2000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 4000, y0: 2200, x1: 6000, y1: 3500 }, { fill: '#8ecae6' }); L.zoom([-300, -200, 4800, 3000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Detail Callout", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Detail Callout", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [1500, 1500] }, "to": { "world": [2100, 1500] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "world": [300, 300, 4300, 2700], "pad": 20 } }
+  ]
+}

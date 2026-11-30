@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["File", "Import", "Import DXF…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Import DXF…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "key", "keys": "Escape" },
+    { "do": "key", "keys": "Escape" },
+    { "do": "menu", "path": ["File", "Export", "Export DXF"], "open": true },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Export DXF", "in": ".menu-panel", "label": "2" }] }
+  ]
+}

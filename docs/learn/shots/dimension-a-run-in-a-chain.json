@@ -1,0 +1,161 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 7000, y0: 0, x1: 9000, y1: 3000 }, { fill: '#b7e4c7' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 9000, y1: 5000 }, { fill: '#e9c46a' }); L.zoom([-1000, -1500, 10000, 5000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Dimension"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Chain",
+      "in": "#modebar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.9,
+        0.35
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#topbar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "button": "Dimension",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": "#modebar",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "text": "Chain",
+          "in": "#modebar",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        -900
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        7000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        9000,
+        0
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.9,
+        0.35
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -800,
+          -1200,
+          9800,
+          5300
+        ],
+        "pad": 30
+      }
+    }
+  ]
+}

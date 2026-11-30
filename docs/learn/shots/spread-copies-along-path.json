@@ -1,0 +1,99 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 800, y1: 800 }, { fill: '#e76f51' }); L.add({ kind: 'line', a: { x: 0, y: 3000 }, b: { x: 9000, y: 3000 } }, { pen: '#2a9d8f', weight: 1.5 }); L.zoom([-2000, -2000, 11000, 5000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "world": [
+    400,
+    400
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    3000
+   ],
+   "with": "Shift"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Edit",
+    "Duplicate Along Path\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "fill",
+   "value": "4",
+   "sel": ".menu-dialog input",
+   "nth": 1
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "field": "Path",
+     "in": ".menu-dialog",
+     "label": "1"
+    },
+    {
+     "field": "Place by",
+     "in": ".menu-dialog",
+     "label": "2"
+    },
+    {
+     "label": "3",
+     "sel": ".menu-dialog input",
+     "nth": 1
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Duplicate",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "hover",
+   "sel": "#btn-undo"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

@@ -1,0 +1,175 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -2500,
+        17000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "New Flat…"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "New Flat…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Door flat"
+    },
+    {
+      "do": "fill",
+      "label": "Width",
+      "in": ".menu-dialog",
+      "value": "1219"
+    },
+    {
+      "do": "fill",
+      "label": "Height",
+      "in": ".menu-dialog",
+      "value": "2438"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "New Platform…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Riser"
+    },
+    {
+      "do": "fill",
+      "label": "Width",
+      "in": ".menu-dialog",
+      "value": "2438"
+    },
+    {
+      "do": "fill",
+      "label": "Depth",
+      "in": ".menu-dialog",
+      "value": "1219"
+    },
+    {
+      "do": "fill",
+      "label": "Height of Top",
+      "in": ".menu-dialog",
+      "value": "600"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        14000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "Cut List…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "Cut List",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    }
+  ]
+}

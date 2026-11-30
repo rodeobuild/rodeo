@@ -940,6 +940,9 @@ export function proposedPoints(existing: Surface, heightAt: HeightAt, modifiers:
   return [...pending, ...out];
 }
 
+/** True when grade limits are the only modifiers: on their own they hold the ground as it is, so updating shows nothing new. */
+export const onlyGradeLimits = (modifiers: readonly Pick<SiteModifier, "kind">[]): boolean => modifiers.some((m) => m.kind === "limits") && modifiers.every((m) => m.kind === "limits");
+
 /** The flat points inside a boundary and along it, on a grid of this spacing from an origin. */
 export function boundaryPoints(ring: readonly Pt[], spacing: number, origin: Pt, z = 0): Pt3[] {
   const xs = ring.map((p) => p.x);
@@ -1185,6 +1188,16 @@ export const slopeBand = (a: Pt3, b: Pt3, c: Pt3): number => {
 export const ELEVATION_BANDS = 8;
 
 export const elevationBand = (z: number, min: number, max: number): number => (max > min ? Math.min(ELEVATION_BANDS - 1, Math.max(0, Math.floor(((z - min) / (max - min)) * ELEVATION_BANDS))) : 0);
+
+/**
+ * The step a contour interval is counted in for a drawing's units: the unit itself when it is a metre or more,
+ * else a metre (metric) or a foot (feet, inches, yards, miles), so a flat site in a millimetre drawing starts at
+ * 1 m contours, not 1 mm ones. `oneUnit` is one length unit in mm.
+ */
+export function contourStep(units: string, oneUnit: number): number {
+  if (oneUnit >= 300) return oneUnit;
+  return /inch|feet|foot|yard|mile/i.test(units) ? 304.8 : 1000;
+}
 
 /** A contour interval of 1, 2 or 5 of a unit (mm) times a power of ten that gives about ten contours. */
 export function niceInterval(range: number, unit: number): number {

@@ -1,0 +1,438 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 9000, 7000]);"
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     8000,
+     6000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude\u2026"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "200"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     500,
+     500
+    ]
+   },
+   "to": {
+    "world": [
+     800,
+     800
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude\u2026"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "2700"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     7200,
+     500
+    ]
+   },
+   "to": {
+    "world": [
+     7500,
+     800
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude\u2026"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "2700"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     500,
+     5200
+    ]
+   },
+   "to": {
+    "world": [
+     800,
+     5500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude\u2026"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "2700"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     7200,
+     5200
+    ]
+   },
+   "to": {
+    "world": [
+     7500,
+     5500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude\u2026"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "2700"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "+ Design layer",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "fill",
+   "sel": ".dock-right input[type=text]",
+   "nth": 1,
+   "value": "2700"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Elevation",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 9000, 7000]);"
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     8000,
+     6000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Model",
+    "Extrude\u2026"
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Extrusion",
+   "value": "150"
+  },
+  {
+   "do": "click",
+   "text": "Extrude",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "3D View"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "Render Studio"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 2500
+  },
+  {
+   "do": "click",
+   "text": "Golden hour",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 4000
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Golden hour",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "eval",
+   "code": "L.fit(); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "Output",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "HD",
+   "in": ".dock-right"
+  },
+  {
+   "do": "click",
+   "text": "Fast",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "HD",
+     "in": ".dock-right",
+     "label": "1"
+    },
+    {
+     "text": "Engine",
+     "in": ".dock-right",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Render",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 7000
+  },
+  {
+   "do": "shot",
+   "name": "5",
+   "clip": "window"
+  }
+ ]
+}

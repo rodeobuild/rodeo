@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'arc', center: { x: 2000, y: 2000 }, radius: 1200, startAngle: 0, sweepAngle: 360 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4300, y0: 1000, x1: 6500, y1: 3000 }, { fill: '#8ecae6' }); L.zoom([-1000, -800, 7500, 4500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Center Mark", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [2000, 2300] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [5400, 2000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "eval", "code": "L.select([]); return L.ids().map((id) => L.doc.object(id)?.kind);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "world": [-500, -300, 7000, 4000], "pad": 20 } }
+  ]
+}

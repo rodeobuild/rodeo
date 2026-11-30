@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 2000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4500, y0: 0, x1: 7500, y1: 2000 }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 8500, 3500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1500, 1000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "rightclick", "world": [1500, 1000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "text": "Create Class Using Object Attributes…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Name", "in": ".menu-dialog", "value": "Hazard" },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [6000, 1000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "select", "sel": ".dock-right select", "nth": 1, "value": "Hazard" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Attributes", "Make All Attributes by Class"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

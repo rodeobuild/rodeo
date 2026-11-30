@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["File", "Open…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Open…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Open…", "in": ".menu-panel", "choose": "small-house-plan.vwx" },
+    { "do": "wait", "ms": 7000 },
+    { "do": "eval", "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); return \"ok\"; L.zoom([-1000, -1000, 7000, 4800]);" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

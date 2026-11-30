@@ -1,0 +1,108 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Import",
+    "Import Site Context…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "fill",
+   "label": "Find a place",
+   "value": "Trafalgar Square, London"
+  },
+  {
+   "do": "wait",
+   "ms": 3000
+  },
+  {
+   "do": "click",
+   "sel": ".sc-result"
+  },
+  {
+   "do": "wait",
+   "ms": 2500
+  },
+  {
+   "do": "click",
+   "text": "Draw Area",
+   "in": ".sc-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "at": [
+     0.616,
+     0.2107
+    ]
+   },
+   "to": {
+    "at": [
+     0.9797,
+     0.6882
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 1500
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".sc-dialog",
+    "pad": 0
+   }
+  },
+  {
+   "do": "click",
+   "text": "Import",
+   "in": ".sc-dialog"
+  },
+  {
+   "do": "eval",
+   "code": "for (let i = 0; i < 200; i++) { if (!document.querySelector('.sc-dialog')) return 'closed after ' + i + ' s'; await new Promise((r) => setTimeout(r, 1000)); } return 'still open';"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "click",
+   "sel": "#btn-3d"
+  },
+  {
+   "do": "wait",
+   "ms": 2500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  }
+ ]
+}

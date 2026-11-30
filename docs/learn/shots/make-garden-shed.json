@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1500, 7000, 4500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "click", "text": "3D Modeling", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Extruded Rectangle", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [3000, 2000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [3500, 0] }, "to": { "world": [5000, 1500] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [0, 2500] }, "to": { "world": [2000, 3500] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "menu", "path": ["File", "Export", "Export SketchUp"], "download": "garden-shed.skp" },
+    { "do": "wait", "ms": 800 }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 9000, y: 0 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'rect', x0: 2000, y0: 1500, x1: 4000, y1: 3500 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 5000, y0: -3000, x1: 7000, y1: -1000 }, { fill: '#e9c46a' }); L.zoom([-1000, -4000, 10000, 6000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "split"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "world": [
+        6000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            6000,
+            0
+          ],
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        1500,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

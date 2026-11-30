@@ -1,0 +1,101 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2500, y1: 1500 }, { fill: '#e9c46a', pen: '#e76f51', weight: 1.5 }); L.zoom([-1000, -1000, 8000, 4000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    750
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Attributes",
+    "Set Default Attributes"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Set Default Attributes",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Set Default Attributes",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "tool",
+   "id": "rect"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     3500,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     6000,
+     2500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "hover",
+   "sel": "#btn-undo"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 8000, 4000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

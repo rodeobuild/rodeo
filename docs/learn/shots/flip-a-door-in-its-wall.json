@@ -1,0 +1,246 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1000,
+    5000,
+    4000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Door",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    2000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([300, -1800, 3700, 900]);"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "world": [
+    1872,
+    -325
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "world": [
+     300,
+     -1800,
+     3700,
+     900
+    ],
+    "pad": 10
+   },
+   "marks": [
+    {
+     "world": [
+      2000,
+      0
+     ],
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Flip in Wall",
+    "Side"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "world": [
+     300,
+     -1800,
+     3700,
+     900
+    ],
+    "pad": 10
+   }
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Flip in Wall",
+    "Hinge"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "world": [
+     300,
+     -1800,
+     3700,
+     900
+    ],
+    "pad": 10
+   }
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Take Out of Wall"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "return L.ids().map(id => L.doc.object(id).kind).join(',');"
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": {
+    "world": [
+     300,
+     -1800,
+     3700,
+     900
+    ],
+    "pad": 10
+   }
+  }
+ ]
+}

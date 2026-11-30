@@ -1,0 +1,61 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "const c = { pen: '#e76f51', weight: 3 }; L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } }, c); L.add({ kind: 'line', a: { x: 4000, y: 0 }, b: { x: 4000, y: 3000 } }, c); L.add({ kind: 'line', a: { x: 4000, y: 3000 }, b: { x: 7000, y: 3000 } }, c); L.add({ kind: 'line', a: { x: 0, y: 5000 }, b: { x: 3000, y: 6000 } }, { pen: '#2a9d8f', weight: 3 }); L.zoom([-1000, -1000, 8500, 7000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Select Connected Objects"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Select Connected Objects",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Select Connected Objects",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

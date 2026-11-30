@@ -1,0 +1,168 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -2500,
+        -2000,
+        8500,
+        6000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Fit to Window"
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          1500,
+          1000
+        ]
+      },
+      "to": {
+        "world": [
+          3500,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "5000"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Fit to Window"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Select All"
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Subtract Solids"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Subtract Solids",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Subtract Solids",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

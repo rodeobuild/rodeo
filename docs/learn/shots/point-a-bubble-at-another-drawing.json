@@ -1,0 +1,28 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#b7e4c7' }); L.add({ kind: 'rect', x0: 2400, y0: 1200, x1: 3600, y1: 2800 }, { fill: '#e9c46a' }); L.zoom([-2500, -1500, 8500, 5500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Reference Marker", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 400 },
+    { "do": "fill", "label": "Drawing Number", "in": ".menu-dialog", "value": "5" },
+    { "do": "fill", "label": "Sheet Number", "in": ".menu-dialog", "value": "A-502" },
+    { "do": "fill", "label": "Note", "in": ".menu-dialog", "value": "Detail" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 } },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [-1200, 3200] },
+    { "do": "click", "world": [2700, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "select" },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "world": [-1800, -1000, 6500, 4800], "pad": 20 } }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 9000, 6000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "Import", "Import Image File(s)…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Import Image File(s)…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Import Image File(s)…", "in": ".menu-panel", "choose": "logo.png" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 16 } },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 1000 },
+    { "do": "menu", "path": ["View", "Fit to Objects"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

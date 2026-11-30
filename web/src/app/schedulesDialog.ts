@@ -2,9 +2,10 @@
 // windows, rooms or room finishes: schedules.ts), Worksheet on Drawing… (shows a worksheet on a
 // layer) and Recalculate Worksheets. The worksheet made is opened in the worksheet editor.
 
-import type { LayerInfo, VwxDocument } from "../core/index.ts";
+import type { BBox, LayerInfo, VwxDocument } from "../core/index.ts";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
+import { unionBBox } from "./geom.ts";
 import { showDialog } from "./menubar.ts";
 import { appContext } from "./ext.ts";
 import { PRESETS, createSchedule, freeScheduleName, placementOn, scheduleSourceOf, scheduleSpec, type SchedulePreset } from "./schedules.ts";
@@ -102,14 +103,25 @@ export async function createScheduleDialog(): Promise<void> {
     },
   });
   if (!result) return;
-  const at = result.layerId ? { layerId: result.layerId, ...placementOn(doc.layers(), result.layerId, visibleOn(result.layerId)) } : null;
+  const at = result.layerId ? { layerId: result.layerId, ...placementOn(doc.layers(), result.layerId, visibleOn(result.layerId), drawnOn(result.layerId)) } : null;
   const made = attempt("Create Schedule", (s) => createSchedule(s, result.preset, result.name, at));
   if (!made) return;
   const after = store.session?.doc ?? doc;
+  // the worksheet shown on the drawing is selected, so the person sees where it went
+  const shown = result.layerId ? after.objects(result.layerId).find((o) => o.worksheet === made.value) : undefined;
+  if (shown) setSelection([shown.id]);
   const lines = after.worksheetLive(made.value)?.database[0]?.subrows ?? 0;
   const left = result.missing.length ? ` ${result.preset.leftOut} ${result.missing.join(", ")}` : "";
   toast(`${result.name}: ${lines} ${lines === 1 ? "line" : "lines"}.${left}`, "info");
   await editWorksheet(made.value);
+}
+
+/** The bounds of what is drawn on layer `layerId`, or null when it has nothing (a schedule is placed clear of it). */
+function drawnOn(layerId: string): BBox | null {
+  const scene = appContext()?.scene;
+  let box: BBox | null = null;
+  for (const e of scene?.topLevelEntries(layerId, null) ?? []) if (e.bbox) box = unionBBox(box, e.bbox);
+  return box;
 }
 
 /** Whether the drawing has a worksheet to show on a layer. */
@@ -145,7 +157,7 @@ export async function worksheetOnDrawingDialog(): Promise<void> {
     },
   });
   if (!v) return;
-  const where = placementOn(doc.layers(), v.layerId, visibleOn(v.layerId));
+  const where = placementOn(doc.layers(), v.layerId, visibleOn(v.layerId), drawnOn(v.layerId));
   const made = attempt("Worksheet on Drawing", (s) => s.placeWorksheet(v.index, v.layerId, where.at, where.scale));
   if (made) setSelection([made.value]);
 }

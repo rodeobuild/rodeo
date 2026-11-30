@@ -1,0 +1,148 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: -3500, y0: -2500, x1: 3500, y1: 2500 }, { fill: '#e9c46a' }); L.fit(); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -5000,
+        -4000,
+        5000,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Lighting",
+        "Wash Planner…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Wash Planner…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Wash Planner…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Area Across",
+      "value": "6000"
+    },
+    {
+      "do": "fill",
+      "label": "Area Up",
+      "value": "3000"
+    },
+    {
+      "do": "fill",
+      "label": "Pipe (up from PL)",
+      "value": "4500"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Area Across",
+          "label": "1"
+        },
+        {
+          "field": "Area Up",
+          "label": "2"
+        },
+        {
+          "field": "Pipe (up from PL)",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Place 3",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Lighting",
+        "Show Beam Pools",
+        "All"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": "canvas"
+    }
+  ]
+}

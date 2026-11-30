@@ -1,0 +1,108 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Study Gallery…"
+      ]
+    },
+    {
+      "do": "waitFor",
+      "sel": ".st-card"
+    },
+    {
+      "do": "click",
+      "text": "Wind Rose",
+      "in": ".st-list"
+    },
+    {
+      "do": "click",
+      "text": "Clean",
+      "in": ".st-looks"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Place",
+      "in": ".th-panel-foot"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -4000,
+        -4000,
+        8000,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "at": [
+        0.42,
+        0.5
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "eval",
+      "code": "return L.ids().map((id) => { const r = L.doc.records(id).find((r) => r.parametric); return r ? r.name : 'no record'; });"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Convert Study to Shapes"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Convert Study to Shapes",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Convert Study to Shapes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "eval",
+      "code": "return L.ids().map((id) => { const r = L.doc.records(id).find((r) => r.parametric); return r ? r.name : 'no record'; });"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

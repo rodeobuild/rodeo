@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-150, -80, 150, 80] },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "slot" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [-100, 0] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [100, 0] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [100, 30] },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "shot", "name": "1", "clip": "canvas" }
+  ]
+}

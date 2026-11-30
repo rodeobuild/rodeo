@@ -1,0 +1,32 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1500, -1500, 7500, 5500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Building Shell", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Wall", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "click", "world": [6000, 0] },
+    { "do": "click", "world": [6000, 4000] },
+    { "do": "click", "world": [0, 4000] },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [-900, 4900] }, "to": { "world": [6900, -900] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["AEC", "Create Roof…"] },
+    { "do": "wait", "ms": 700 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Roof Pitch", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Select" },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

@@ -1,0 +1,150 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 2500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 11000, y0: 0, x1: 13000, y1: 2500 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 14000, 4000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1250
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "fpresize"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          2000,
+          1250
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          1250
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "hover",
+      "world": [
+        6000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        12000,
+        1250
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "shear"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        11000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          12000,
+          1250
+        ]
+      },
+      "to": {
+        "world": [
+          13000,
+          1250
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "hover",
+      "world": [
+        6000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

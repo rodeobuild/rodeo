@@ -11,7 +11,8 @@ import { hardscape, landscapeArea } from "./areas.ts";
 import { landmarkDriver, type LandmarkKind } from "./kinds.ts";
 import { massingModel } from "./massing.ts";
 import { plant } from "./plant.ts";
-import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT } from "./read.ts";
+import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, RODEO_PLANT } from "./read.ts";
+import { rodeoPlant } from "./rodeoPlantKind.ts";
 import { areaQuantities, plantSchedule, treeSchedule } from "./scheduleRows.ts";
 import { hasAny, makeSchedule } from "./schedules.ts";
 import { existingTree } from "./tree.ts";
@@ -51,13 +52,13 @@ const hedgerow: LandmarkKind = {
   computed: ["Hedge length", "Total Plants", "Perimeter", "Area", "VertexCount"],
 };
 
-const drivers = [existingTree, plant, hardscape, landscapeArea, massingModel, laubwerk, hedgerow].map(landmarkDriver);
+const drivers = [existingTree, plant, rodeoPlant, hardscape, landscapeArea, massingModel, laubwerk, hedgerow].map(landmarkDriver);
 registerPluginDrivers(() => drivers);
 
 registerMenu("Tools › Reports", () => {
   const doc = store.session?.doc;
   return [
-    { label: "Plant Schedule", why: whyIn("Place plants first"), enabled: () => hasAny(doc, PLANT, LAUBWERK), run: () => makeSchedule(plantSchedule) },
+    { label: "Plant Schedule", why: whyIn("Place plants first"), enabled: () => hasAny(doc, PLANT, LAUBWERK, RODEO_PLANT), run: () => makeSchedule(plantSchedule) },
     { label: "Existing Tree Schedule", why: whyIn("Place existing trees first"), enabled: () => hasAny(doc, EXISTING_TREE), run: () => makeSchedule(treeSchedule) },
     { label: "Landscape Quantities", why: whyIn("Place landscape areas, hardscapes or massing models first"), enabled: () => hasAny(doc, LANDSCAPE_AREA, HARDSCAPE, MASSING), run: () => makeSchedule(areaQuantities) },
   ];

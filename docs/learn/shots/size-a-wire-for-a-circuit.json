@@ -1,0 +1,89 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "AEC",
+        "MEP",
+        "Conductor Sizing Calc…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Conductor Sizing Calc…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Conductor Sizing Calc…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "waitFor",
+      "sel": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label=\"Amps\"]",
+      "value": "20"
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label=\"Length (ft.)\"]",
+      "value": "100"
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label=\"Voltage\"]",
+      "value": "120"
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label=\"Voltage Drop value\"]",
+      "value": "3"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Phase Factor",
+          "label": "1"
+        },
+        {
+          "field": "Amps",
+          "label": "2"
+        },
+        {
+          "sel": "input[aria-label=\"Voltage Drop value\"]",
+          "label": "3"
+        },
+        {
+          "text": "Next size up",
+          "in": ".menu-dialog",
+          "label": "4"
+        }
+      ]
+    }
+  ]
+}

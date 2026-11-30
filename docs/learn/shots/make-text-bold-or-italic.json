@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 2600, y0: 0, x1: 6000, y1: 3800 }, { fill: '#e9c46a' }); L.add({ kind: 'text', at: { x: 300, y: 3300 }, text: 'Kitchen', height: 400 }); L.add({ kind: 'text', at: { x: 300, y: 1700 }, text: 'Office', height: 400 }); L.add({ kind: 'text', at: { x: 300, y: 100 }, text: 'Hall', height: 400 }); L.zoom([-400, -900, 4400, 3800]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [800, 3100] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Text", "Style", "Bold"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Bold", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Bold", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [800, 1500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Text", "Style", "Italic"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [800, -100] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Text", "Style", "Underline"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "world": [-200, -450, 4200, 3500], "pad": 20 } }
+  ]
+}

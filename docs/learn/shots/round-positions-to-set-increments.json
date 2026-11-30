@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 1200, y0: 0, x1: 2200, y1: 1000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 3900, y0: 2000, x1: 4900, y1: 3000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 7300, y0: 4100, x1: 8300, y1: 5100 }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 10000, 6500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Edit", "Select All"] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Align", "Align by Increment…"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "fill", "label": "Round to the nearest", "in": ".menu-dialog", "value": "1000" },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Round to the nearest", "in": ".menu-dialog", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

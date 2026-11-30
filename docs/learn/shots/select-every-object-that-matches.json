@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 3000, y0: 0, x1: 5000, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 6000, y0: 0, x1: 8000, y1: 1500 }, { fill: '#2a9d8f' }); L.add({ kind: 'arc', center: { x: 1000, y: 4000 }, radius: 800, startAngle: 0, sweepAngle: 360 }, { fill: '#e9c46a' }); L.add({ kind: 'arc', center: { x: 5000, y: 4000 }, radius: 800, startAngle: 0, sweepAngle: 360 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 9500, 5800]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Tools", "Custom Selection…"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "select", "sel": ".cs-field", "value": "fill" },
+    { "do": "wait", "ms": 200 },
+    { "do": "select", "sel": ".cs-value", "value": "#2a9d8f" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 } },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

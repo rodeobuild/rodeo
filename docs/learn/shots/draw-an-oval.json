@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 12000, 6000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "key", "keys": "b" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 6 } },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 3000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [8000, 0] }, "to": { "world": [10000, 2000] }, "with": "Shift" },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length" },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

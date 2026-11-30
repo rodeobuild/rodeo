@@ -1,0 +1,31 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 7000, 5000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#b7e4c7' }); L.select([]); return 1;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Irrigation", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Point of Connection", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Point of Connection", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 500 },
+    { "do": "fill", "sel": "input.menu-dialog-input", "nth": 1, "value": "Water supply" },
+    { "do": "wait", "ms": 200 },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [500, 2000] },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]); return 1;" },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "zoom", "box": [-1000, 1000, 3000, 3000] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

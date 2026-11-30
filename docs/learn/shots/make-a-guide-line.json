@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 7000, y1: 4500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 0, y0: 5000, x1: 3000, y1: 6000 }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 8000, 7000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1000, 750] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [6000, 3750], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Guides", "Make Guide"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Make Guide", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Make Guide", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "L.select([]); L.fit();" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Guides", "Show Guides"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

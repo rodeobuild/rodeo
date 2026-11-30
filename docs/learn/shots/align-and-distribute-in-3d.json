@@ -1,0 +1,210 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -2500,
+        -2500,
+        10500,
+        6500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "3D Modeling",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Extruded Rectangle",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          2000,
+          2000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          2500,
+          500
+        ]
+      },
+      "to": {
+        "world": [
+          3000,
+          1500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          6000,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          8000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          9500,
+          4500
+        ]
+      },
+      "to": {
+        "world": [
+          -500,
+          -500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas",
+      "marks": []
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Align",
+        "Align/Distribute 3D\u2026"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "check",
+      "sel": ".menu-dialog input[type=checkbox]",
+      "nth": 1,
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "check",
+      "sel": ".menu-dialog input[type=checkbox]",
+      "nth": 3,
+      "on": false
+    },
+    {
+      "do": "select",
+      "sel": ".menu-dialog select",
+      "nth": 2,
+      "value": "Distribute"
+    },
+    {
+      "do": "select",
+      "sel": ".menu-dialog select",
+      "nth": 3,
+      "value": "Spacing"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

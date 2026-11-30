@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 8000, y0: 0, x1: 11000, y1: 2000 }, { fill: '#2a9d8f' }); L.zoom([-1500, -1500, 12500, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [3000, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Scale Objects…"], "open": true },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Scale Objects…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Scale Objects…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "fill", "label": "Scale", "in": ".menu-dialog", "value": "50" },
+    { "do": "shot", "name": "3", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Scale", "in": ".menu-dialog", "label": "2" }] },
+    { "do": "click", "text": "Scale", "in": ".menu-dialog", "nth": 2 },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); L.fit();" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "4", "clip": "canvas" }
+  ]
+}

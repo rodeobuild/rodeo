@@ -1,0 +1,390 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1500,
+    10500,
+    7000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    9000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    9000,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    3000
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    3000
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Space Planning",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Space",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "Inner Boundary",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "sel": "input[placeholder='Filter by name']",
+   "value": "Name"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "nth": 2,
+   "value": "Study"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "sel": "input[placeholder='Filter by name']",
+   "value": "Name"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "nth": 2,
+   "value": "Kitchen"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    7500,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "sel": "input[placeholder='Filter by name']",
+   "value": "Name"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "nth": 2,
+   "value": "Hall"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "button": "Select",
+   "in": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Create Schedule\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "select",
+   "label": "Schedule",
+   "option": "Room Schedule"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Create",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".ws-dialog",
+    "pad": 16
+   }
+  },
+  {
+   "do": "click",
+   "text": "Done"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1500,
+    10500,
+    7000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "sel": "input[placeholder='Filter by name']",
+   "value": "Name"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "nth": 2,
+   "value": "Dining"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "button": "Select",
+   "in": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Edit Worksheet\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".ws-dialog",
+    "pad": 16
+   }
+  }
+ ]
+}

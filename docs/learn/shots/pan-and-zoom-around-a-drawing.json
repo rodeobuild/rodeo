@@ -1,0 +1,30 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 9000, y1: 3000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 0, y0: 4000, x1: 4000, y1: 7000 }, { fill: '#e76f51' }); return 'ok'" },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "button": "Pan", "in": "#topbar" },
+    { "do": "drag", "from": { "at": [0.6, 0.5] }, "to": { "at": [0.4, 0.5] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "window", "marks": [
+      { "button": "Pan", "in": "#topbar", "label": "1" },
+      { "sel": "#modebar", "label": "2" }
+    ] },
+    { "do": "click", "button": "More tools like Pan", "in": "#topbar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Zoom", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "at": [0.5, 0.5] },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "sel": "input.zoom-field[aria-label='Zoom percentage']" },
+    { "do": "key", "keys": "Meta+a" },
+    { "do": "type", "text": "50" },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 600 },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "wait", "ms": 700 },
+    { "do": "shot", "name": "2", "clip": "window", "marks": [
+      { "sel": "input.zoom-field[aria-label='Zoom percentage']", "label": "4" }
+    ] }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1500, -1500, 9500, 6500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "Import", "Import IFC…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Import IFC…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Import IFC…", "in": ".menu-panel", "choose": "small-building.ifc" },
+    { "do": "wait", "ms": 3000 },
+    { "do": "eval", "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

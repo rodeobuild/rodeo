@@ -218,7 +218,7 @@ Selected, a Heliodon shows a Sun section in Object Info:
 - its time zone
 - the sun's altitude and azimuth, and the sunrise and sunset by its clock
 
-A change, there or to those parameters in its record, writes the figures it shows again as Vectorworks does, prints its label's time and date again and turns its lights to shine from the sun (level when it is below the horizon). The rest of its plan drawing stays as it was. "Light the 3D view" puts the 3D view's sun where the Heliodon's is.
+A change, there or to those parameters in its record, writes the figures it shows again as Vectorworks does, prints its label's time and date again and turns its lights to shine from the sun (level when it is below the horizon). The rest of its plan drawing stays as it was. "Light the 3D view" puts the 3D view's sun where the Heliodon's is: a Heliodon placed in the drawing does not change the 3D view by itself, and its shadows and daylight show in Realistic mode, so Object Info says so beside the button.
 
 **Limits:** a drawing without a Heliodon can't take one yet.
 
@@ -446,7 +446,7 @@ Path Traced shows its progress; **Finish now** keeps the picture so far.
 
 - **Create Orbit Path…** goes round a centre: the active layer plane, the working plane or the selection. Tick **Orthogonal Projection** for a view without perspective.
 - **Create Spin Path** goes round the selection, over it and under it, so every side shows.
-- **Create Walkthrough Path from Selection** follows the selected line, arc, polyline or polygon, which becomes the path. The camera stands at **Camera Height** above the layer and looks ahead.
+- **Create Walkthrough Path from Selection** follows the selected line, arc, polyline or polygon, which becomes the path. The camera stands at **Camera Height** above the layer and looks ahead; when the route runs beside the model rather than through it, it looks at the middle of the model instead, so the frames show it.
 - **Create Walkthrough Path from Saved Views…** goes from one saved view to the next. Add the views to **Walkthrough Path to Create** and put them in order with **Move Up** and **Move Down**. Only views saved in the 3D view, in perspective, are listed.
 
 In plan the path shows a dot at each keyframe and the camera's wedge where **Time** puts it. In Object Info:

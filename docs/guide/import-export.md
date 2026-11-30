@@ -62,7 +62,7 @@ Several exports ask for a **Version**: DXF, PDF, IFC, STEP, FBX, Collada, Rhino 
 
 ### Export Image File…
 
-**Export Image File…** writes PNG, JPEG, TIFF or BMP at a typed resolution and the layer scale. It writes all the visible objects or the part the window shows, in colour, greyscale or black and white. PNG and TIFF can optionally go on a transparent background.
+**Export Image File…** writes PNG, JPEG, TIFF or BMP at a typed resolution and the layer scale. It writes all the visible objects or the part the window shows, in colour, greyscale or black and white. PNG and TIFF can optionally go on a transparent background. TIFF and BMP files are not compressed, so they come out much bigger than the same picture as a PNG; the dialog says so when either is chosen.
 
 ## Importing 2D drawings and images
 
@@ -306,11 +306,11 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 **Export IFC…** asks for the version, IFC 2x3, IFC 4 (as before) or IFC 4.3, and writes the same model for BIM tools. IFC 2x3 is what older Revit, Archicad and most checking tools expect.
 
 - a storey per design layer, each storey placed at its layer's elevation
-- each object a wall, slab, roof, door, window, stair, column, beam or railing when its plug-in name says so (else a building element proxy)
+- each object a wall, slab, roof, door, window, stair, column, beam or railing when its plug-in name says so (else a building element proxy); a door or window set in a wall is its own element, with its width and height and an opening in its wall that it fills
 - its triangles as coloured tessellated face sets in millimetres
 - each object's records (a plug-in's parameters too) as property sets, which ArchiCAD and Revit show as properties.
 
-**Limits:** materials and openings are not carried over.
+**Limits:** materials are not carried over, and an opening has no shape of its own (the wall's faces already have the hole).
 
 ### Rhino 3DM
 

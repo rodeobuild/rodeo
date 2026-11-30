@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Design Layer-1", "in": "#viewbar" },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "text": "+ Design layer" },
+    { "do": "wait", "ms": 600 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 6500, y0: 0, x1: 9000, y1: 2500 }, { fill: '#e76f51' }); L.select([]); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".dock-right", "pad": 0 } },
+    { "do": "menu", "path": ["File", "Export", "Export PDF…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Export PDF…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Export PDF…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 1000 },
+    { "do": "click", "text": "Visible design layers", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "3", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "text": "Visible design layers", "in": ".menu-dialog", "label": "1" }, { "text": "Export", "in": ".menu-dialog", "label": "2" }] },
+    { "do": "click", "text": "Export", "in": ".menu-dialog", "download": "rooms-by-layer.pdf" },
+    { "do": "wait", "ms": 1000 }
+  ]
+}

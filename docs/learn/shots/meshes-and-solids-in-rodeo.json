@@ -1,0 +1,30 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 10000, 7000] },
+    { "do": "tool", "id": "rect" },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "menu", "path": ["Model", "Extrude…"] },
+    { "do": "fill", "label": "Extrusion", "value": "3000" },
+    { "do": "click", "text": "Extrude", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "zoom", "box": [-1000, -1000, 10000, 7000] },
+    { "do": "tool", "id": "rect" },
+    { "do": "drag", "from": { "world": [3500, 1000] }, "to": { "world": [5500, 3000] } },
+    { "do": "menu", "path": ["Model", "Extrude…"] },
+    { "do": "fill", "label": "Extrusion", "value": "5000" },
+    { "do": "click", "text": "Extrude", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "menu", "path": ["Edit", "Select All"] },
+    { "do": "menu", "path": ["Model", "Add Solids"] },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length;" },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "eval", "code": "L.select(L.ids()); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right :text-is(\"Solid\")", "pad": 130 }, "marks": [{ "text": "Solid", "in": ".dock-right", "label": "1" }] }
+  ]
+}

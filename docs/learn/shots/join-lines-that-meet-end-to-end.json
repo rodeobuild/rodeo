@@ -1,0 +1,14 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } }, { pen: '#e76f51', weight: 2 }); L.add({ kind: 'line', a: { x: 4000, y: 0 }, b: { x: 4000, y: 3000 } }, { pen: '#e76f51', weight: 2 }); L.add({ kind: 'line', a: { x: 4000, y: 3000 }, b: { x: 0, y: 3000 } }, { pen: '#e76f51', weight: 2 }); L.zoom([-1000, -1000, 5000, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "drag", "from": { "world": [-600, 3600] }, "to": { "world": [4600, -600] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Compose"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "world": [2000, 0] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right", "pad": 0 } }
+  ]
+}

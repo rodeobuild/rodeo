@@ -98,7 +98,7 @@ function under(path: string, base: string): boolean {
 
 /** The site's own pages, which the app host sends to the site (the landing page is listed apart). */
 function isSitePage(path: string, prefixes: readonly string[]): boolean {
-  if (under(path, "/gallery") || under(path, "/guide")) return true;
+  if (under(path, "/gallery") || under(path, "/guide") || under(path, "/learn")) return true;
   if (prefixes.some((p) => under(path, `${p}/convert`) || under(path, `${p}/viewer`))) return true;
   return path === "/sitemap.xml" || /^\/sitemap-[^/]*\.xml$/.test(path) || path === "/llms.txt";
 }

@@ -1,0 +1,157 @@
+{
+  "steps": [
+    {
+      "do": "view",
+      "mode": "2d"
+    },
+    {
+      "do": "eval",
+      "code": "const a = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e9c46a' }); L.select([a]); L.fit();"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "300"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "const b = L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 2800, y1: 2600 }, { fill: '#e76f51' }); const c = L.add({ kind: 'rect', x0: 3400, y0: 1000, x1: 5200, y1: 2600 }, { fill: '#2a9d8f' }); L.select([b, c]);"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "1200"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Render Studio"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 3000
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "window",
+      "marks": [
+        {
+          "text": "Done",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "Presets",
+          "in": ".dock-right",
+          "label": "1"
+        },
+        {
+          "text": "Sun",
+          "in": ".dock-right",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Done"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Render Settings"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "Render",
+          "in": ".dock-right",
+          "label": "1"
+        }
+      ]
+    }
+  ]
+}

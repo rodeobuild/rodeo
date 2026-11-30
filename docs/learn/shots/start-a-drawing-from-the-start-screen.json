@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Window", "Home Screen"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#welcome > div", "pad": 0 }, "marks": [
+      { "sel": "#welcome-new", "label": "2" }
+    ] },
+    { "do": "click", "sel": "#welcome-new" },
+    { "do": "wait", "ms": 900 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

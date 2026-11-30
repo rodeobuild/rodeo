@@ -1,0 +1,99 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Sun",
+    "Sun Section\u2026"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Sun Section\u2026",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Sun Section\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "waitFor",
+   "sel": ".st-card"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Overhang depth (m, 0 = none)",
+   "value": "1.2"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Window faces (bearing \u00b0)",
+     "label": "2"
+    },
+    {
+     "field": "Overhang depth (m, 0 = none)",
+     "label": "3"
+    },
+    {
+     "text": "Place",
+     "in": ".th-panel-foot",
+     "label": "4"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Place",
+   "in": ".th-panel-foot"
+  },
+  {
+   "do": "click",
+   "at": [
+    0.42,
+    0.5
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  }
+ ]
+}

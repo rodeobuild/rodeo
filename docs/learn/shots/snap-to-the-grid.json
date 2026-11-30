@@ -1,0 +1,130 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.zoom([-1000, -1000, 11000, 6500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Snap to Grid"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Snap to Grid",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Snap to Grid",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "line"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "world": [
+        2345,
+        4876
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "click",
+      "world": [
+        2345,
+        4876
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "world": [
+        7810,
+        1320
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "click",
+      "world": [
+        7810,
+        1320
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            2500,
+            5000
+          ],
+          "label": "2"
+        },
+        {
+          "world": [
+            8000,
+            1500
+          ],
+          "label": "3"
+        }
+      ]
+    }
+  ]
+}

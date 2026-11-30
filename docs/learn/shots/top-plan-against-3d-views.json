@@ -1,0 +1,109 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -2500,
+        -2000,
+        8500,
+        6000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Fit to Window"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    },
+    {
+      "do": "click",
+      "sel": "#btn-split"
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "window"
+    }
+  ]
+}

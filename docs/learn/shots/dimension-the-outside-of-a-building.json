@@ -1,0 +1,29 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 8000, 5000] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Building Shell", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Wall", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "click", "world": [6000, 0] },
+    { "do": "click", "world": [6000, 4000] },
+    { "do": "click", "world": [0, 4000] },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["AEC", "Dimension Exterior Walls…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "field": "Dimension to", "label": "1" }, { "field": "Walls", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-3300, -4300, 9400, 9000]);" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

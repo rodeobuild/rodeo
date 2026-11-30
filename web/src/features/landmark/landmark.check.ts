@@ -9,6 +9,7 @@
 import { blankDrawing } from "../../core/blank.ts";
 import { openVwx } from "../../core/index.ts";
 import type { PluginFieldSpec, RecordValue } from "../../core/index.ts";
+import { addRodeoPlant } from "./rodeoPlant.ts";
 import { areaUnit, EXISTING_TREE, LAUBWERK, paramsOf, PLANT, PLANT_RECORD } from "./read.ts";
 import { areaQuantities, plantSchedule, scheduleCsv, treeSchedule } from "./scheduleRows.ts";
 import { bedFace, canopyFaces, perimeter, prismFaces, signedArea } from "./shapes.ts";
@@ -58,6 +59,40 @@ check(row("AC", "Acer campestre")?.[5] === "Extra heavy standard", "its schedule
 check(row("BX", "Buxus")?.[6] === 1 && row("BX", "Buxus")?.[3] === "300 mm", `a plant without a record counts one, its spread in the drawing's units (${row("BX", "Buxus")?.[3]})`);
 check(row("", "Acer campestre")?.[6] === 2, "Laubwerk plants are counted by botanical name");
 check(plants.rows[0][0] === "" && plants.rows[1][0] === "AC" && plants.rows[2][0] === "BX", "rows go by ID");
+
+// plants placed with Rodeo's own Plant tool are counted too: one each, in a schedule of a drawing that has no Landmark plants
+{
+  const r = openVwx(blankDrawing("mm"));
+  const l = r.createLayer("Planting", "design", 100);
+  check(plantSchedule(r.doc).rows.length === 0, "a drawing with no plants has an empty plant schedule");
+  const first = r.batch(() => addRodeoPlant(r, l, { x: 0, y: 0 }, 3000, "scalloped", null));
+  r.batch(() => addRodeoPlant(r, l, { x: 5000, y: 0 }, 3000, "circle", null));
+  r.batch(() => addRodeoPlant(r, l, { x: 10000, y: 0 }, 1500, "scalloped", null));
+  const sched = plantSchedule(r.doc);
+  check(sched.rows.length === 2 && sched.rows.some((row) => row[2] === "" && row[3] === "3000 mm" && row[5] === "3000 mm" && row[6] === 2) && sched.rows.some((row) => row[3] === "1500 mm" && row[6] === 1), `Rodeo's plants are listed, by size (${JSON.stringify(sched.rows)})`);
+  const rec = r.doc.records(first).find((x) => x.parametric)!;
+  r.setRecordField(first, rec.format, "plant ID", "AC");
+  r.setRecordField(first, rec.format, "latin name", "Acer campestre");
+  check(plantSchedule(r.doc).rows.some((row) => row[0] === "AC" && row[1] === "Acer campestre" && row[6] === 1), "a plant given an ID and a latin name has a row of its own");
+  // names, a size note and a height given to the tool fill the row: the Size says what was typed, else the spread
+  r.batch(() => addRodeoPlant(r, l, { x: 15000, y: 0 }, 2000, "circle", null, { common: "Oak", latin: "Quercus robur", size: "20-25 cm girth", height: 8000 }, 5));
+  const oak = plantSchedule(r.doc).rows.find((row) => row[1] === "Quercus robur");
+  check(oak?.[2] === "Oak" && oak[3] === "2000 mm" && oak[4] === "8000 mm" && oak[5] === "20-25 cm girth", `a plant given names, a size and a height has them in its row (${JSON.stringify(oak)})`);
+  // a drawing saved before the Size parameter has plants without it: they still list, by their spread
+  {
+    const old = openVwx(blankDrawing("mm"));
+    const ol = old.createLayer("Planting", "design", 100);
+    const specs = [
+      { name: "plant ID", type: 4, value: "" }, { name: "latin name", type: 4, value: "" }, { name: "common name", type: 4, value: "Plant" },
+      { name: "spread", type: 7, value: 2500 }, { name: "height", type: 7, value: 0 }, { name: "plant style", type: 4, value: "circle" },
+    ];
+    old.batch(() => old.addPluginObject(ol, "Rodeo Plant", specs, Object.fromEntries(specs.map((f) => [f.name, f.value])), { x: 0, y: 0 }, 0));
+    old.batch(() => addRodeoPlant(old, ol, { x: 4000, y: 0 }, 2500, "circle", null, { common: "Oak", size: "big" }));
+    const rows = plantSchedule(old.doc).rows;
+    check(rows.length === 2 && rows.some((row) => row[5] === "2500 mm"), `plants saved without a Size still list, by their spread (${JSON.stringify(rows)})`);
+  }
+  check(r.doc.objects(l).filter((o) => o.shape?.kind === "arc").length > 0 && r.doc.object(first)?.insertion?.x === 0, "a plant is drawn and stands where it was placed");
+}
 
 const other = s.createLayer("Survey", "design", 100);
 for (const [no, x] of [["T10", 0], ["T2", 3000], ["T1", 6000]] as const) {

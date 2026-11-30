@@ -1,0 +1,24 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 6000, 4000] },
+    { "do": "wait", "ms": 800 },
+    { "do": "tool", "id": "space" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 600 },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [2000, 0] },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "const f=[...document.querySelectorAll('.dock-right *')].find(e=>e.childElementCount===0&&e.textContent.trim()==='Finishes'); if(f) f.scrollIntoView({block:'start'}); return [L.ids().length, !!f];" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".dock-right", "pad": 0 }, "marks": [{ "field": "Floor Finish", "label": "1" }, { "field": "North Wall Finish", "label": "2" }] },
+    { "do": "fill", "label": "Floor Finish", "value": "Oak parquet" },
+    { "do": "wait", "ms": 300 },
+    { "do": "fill", "label": "North Wall Finish", "value": "Painted plaster" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Floor Key", "in": ".dock-right" },
+    { "do": "wait", "ms": 200 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right", "pad": 0 }, "marks": [{ "field": "Floor Finish", "label": "3" }, { "field": "North Wall Finish", "label": "4" }] }
+  ]
+}

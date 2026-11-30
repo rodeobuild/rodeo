@@ -828,6 +828,33 @@ const TOOLS: Tool[] = [
   },
   {
     spec: spec(
+      "help",
+      "Rodeo's own tutorials (rodeo.build/learn): step-by-step instructions for doing a thing by hand in the editor, with menu paths, tool names and buttons as the screen writes them. Call it when the user asks how to do something themselves, where a command or tool is, or what a feature is for, and answer from what it returns: the steps in short, and the tutorial's link so they can read it with its pictures. query is a few words of the task (\"join two walls\", \"export pdf\", \"sun path diagram\"). It gives up to three tutorials with their steps; none means no tutorial covers it yet, so answer from what your tools and the menus show and say that it is your own reading.",
+      {
+        query: { type: "string", description: "a few words of what the user wants to do" },
+        limit: { type: "number", description: "how many tutorials at most, 1 to 8; 3 when left out" },
+      },
+      ["query"],
+    ),
+    label: (a) => `Looking up ${typeof a.query === "string" && a.query ? `"${clip(a.query, 40)}"` : "the tutorials"}`,
+    async run(a) {
+      const query = typeof a.query === "string" ? a.query.trim() : "";
+      if (!query) throw new Error("query is empty: give a few words of the task");
+      const limit = typeof a.limit === "number" && Number.isFinite(a.limit) ? Math.min(8, Math.max(1, Math.round(a.limit))) : 3;
+      let res: Response;
+      try {
+        res = await fetch(`/api/learn/search?q=${encodeURIComponent(query)}&limit=${limit}`, { headers: { Accept: "application/json" } });
+      } catch {
+        throw new Error("the tutorials could not be reached (they are on rodeo.build, which needs the internet)");
+      }
+      if (!res.ok) throw new Error(`the tutorials answered ${res.status}`);
+      const found = ((await res.json()) as { results?: { title: string; url: string; summary: string; menu?: string; tool?: string; text: string }[] }).results ?? [];
+      if (!found.length) return { text: `No tutorial covers "${query}" yet. All tutorials: https://rodeo.build/learn` };
+      return { text: toText(found.map((t) => ({ title: t.title, url: t.url, summary: t.summary, ...(t.menu ? { menu: t.menu } : {}), ...(t.tool ? { tool: t.tool } : {}), tutorial: t.text }))) };
+    },
+  },
+  {
+    spec: spec(
       "study",
       "Study diagrams (the Studies menu): a site's sun (Sun Path, Sun Chart, Sun Section, Shadow Plan from the 3D model, Daylight), moon and tides (Moon Phases, Moon Cycle, Moon Path, Moon Year, Tide Chart, Tide Forces, Tide Levels), ground (Soil Profile, Ground Section, Ground Block, Soil Texture) and climate (Wind Rose, Climate Chart), each drawn from settings and drawn again when one changes. With no arguments it lists the kinds and the studies in the drawing. kind with describe true lists that kind's settings. kind (with settings, and at in world mm) places one on the active layer, as one undo step, and gives its id. id with settings changes one; id alone reads its settings. Every kind has Look (scientific: every measure labelled; clean: a presentation figure; abstract: shapes alone, no text), Palette (ink, mono, solar, night, earth, ocean, blueprint, pastel), HandDrawn, Size (mm on paper, so it scales with the layer) and Title. Places take Latitude (north +), Longitude (east +) and UtcOffset (hours the clock is ahead of UTC). Look at the plan afterwards to see it.",
       {

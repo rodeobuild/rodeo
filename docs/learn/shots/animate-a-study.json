@@ -1,0 +1,33 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Studies", "Study Gallery…"] },
+    { "do": "waitFor", "sel": ".st-card" },
+    { "do": "click", "text": "Sun Path", "in": ".st-list" },
+    { "do": "click", "text": "Clean", "in": ".st-looks" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "text": "Place", "in": ".th-panel-foot" },
+    { "do": "click", "at": [0.42, 0.5] },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "at": [0.398, 0.758] },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Studies", "Animate Study…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Animate Study…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Animate Study…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "select", "label": "Animate", "value": "Clock time" },
+    { "do": "wait", "ms": 300 },
+    { "do": "fill", "label": "From", "value": "06:00" },
+    { "do": "fill", "label": "To", "value": "18:00" },
+    { "do": "fill", "label": "Frames", "value": "24" },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "text": "Pause", "in": ".th-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".th-panel", "pad": 0 }, "marks": [{ "field": "Animate", "label": "2" }] },
+    { "do": "select", "label": "Animate", "value": "Date" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "3", "clip": { "sel": ".th-panel", "pad": 0 }, "marks": [{ "field": "Animate", "label": "3" }] }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 9000, 6000] },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["File", "New"] },
+    { "do": "wait", "ms": 1000 },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 3000 }, { fill: '#2a9d8f' }); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["File", "Close"] },
+    { "do": "wait", "ms": 1000 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 20 }, "marks": [{ "text": "Cancel", "label": "1" }, { "text": "Discard", "label": "2" }] },
+    { "do": "click", "text": "Discard" },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["File", "Close All"] },
+    { "do": "wait", "ms": 1000 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 20 }, "marks": [{ "text": "Cancel", "label": "1" }, { "text": "Discard", "label": "2" }] },
+    { "do": "click", "text": "Discard" },
+    { "do": "wait", "ms": 800 }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["File", "New from Template…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "New from Template…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "New from Template…", "in": ".menu-panel", "choose": "small-house-plan.vwx" },
+    { "do": "wait", "ms": 7000 },
+    { "do": "eval", "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); return \"ok\";" },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": { "sel": "#canvas", "pad": 60 }, "marks": [{ "text": "Untitled 2", "in": ".doc-tabs", "label": "1" }] }
+  ]
+}

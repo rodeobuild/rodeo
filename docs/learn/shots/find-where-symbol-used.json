@@ -1,0 +1,157 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 0, y0: 1000, x1: 1000, y1: 2000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 6000, y0: 0, x1: 8000, y1: 1000 }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 9000, 3500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select(L.ids().slice(0,2)); return L.ids().length;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Create Symbol…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Chair"
+    },
+    {
+      "do": "click",
+      "text": "Create",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Duplicate"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Move…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Horizontal",
+      "in": ".menu-dialog",
+      "value": "3000"
+    },
+    {
+      "do": "fill",
+      "label": "Vertical",
+      "in": ".menu-dialog",
+      "value": "0"
+    },
+    {
+      "do": "click",
+      "text": "Move",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "world": [
+        500,
+        1500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Find Usages…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "text": "Find",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "text": "Select All (2)",
+          "in": ".menu-dialog",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Select All (2)",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.fit(); return L.s.selection ? 'ok' : 'ok';"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

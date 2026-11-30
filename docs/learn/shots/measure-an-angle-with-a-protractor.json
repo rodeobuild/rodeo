@@ -1,0 +1,96 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 6000, y: 0 } }, { pen: '#264653', weight: 2 }); L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 3000, y: 5196 } }, { pen: '#264653', weight: 2 }); L.zoom([-1500, -1500, 7500, 6000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Protractor",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Protractor",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        5196
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "world": [
+          -1500,
+          -1500,
+          7500,
+          6000
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

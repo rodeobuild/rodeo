@@ -1,0 +1,18 @@
+{ "steps": [
+  { "do": "eval", "code": "L.add({kind:'rect',x0:0,y0:0,x1:4000,y1:3000},{fill:'#e9c46a',pen:'#264653',weight:0.5}); L.add({kind:'rect',x0:4500,y0:0,x1:7500,y1:3000},{fill:'#8ecae6',pen:'#264653',weight:0.5}); L.add({kind:'arc',center:{x:2000,y:5500},radius:1500,startAngle:0,sweepAngle:360},{fill:'#e76f51',pen:'#264653',weight:1}); L.zoom([-1000,-1000,8500,7500]); return L.ids().length;" },
+  { "do": "wait", "ms": 600 },
+  { "do": "shot", "name": "1", "clip": "canvas" },
+  { "do": "menu", "path": ["File", "Export", "Export SVG"], "open": true },
+  { "do": "wait", "ms": 300 },
+  { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Export SVG", "in": ".menu-panel", "label": "1" }, { "text": "Export EPSF", "in": ".menu-panel", "label": "2" }, { "text": "Export Metafile", "in": ".menu-panel", "label": "3" }] },
+  { "do": "click", "text": "Export SVG", "in": ".menu-panel", "download": "shapes-export.svg" },
+  { "do": "wait", "ms": 1200 },
+  { "do": "menu", "path": ["File", "Export", "Export EPSF"], "open": true },
+  { "do": "wait", "ms": 300 },
+  { "do": "click", "text": "Export EPSF", "in": ".menu-panel", "download": "shapes-export.eps" },
+  { "do": "wait", "ms": 1200 },
+  { "do": "menu", "path": ["File", "Export", "Export Metafile"], "open": true },
+  { "do": "wait", "ms": 300 },
+  { "do": "click", "text": "Export Metafile", "in": ".menu-panel", "download": "shapes-export.emf" },
+  { "do": "wait", "ms": 1200 }
+] }

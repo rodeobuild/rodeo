@@ -1,0 +1,228 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1500,
+        -12000,
+        13500,
+        4000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "New Flat…"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "New Flat…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Wall flat"
+    },
+    {
+      "do": "fill",
+      "label": "Width",
+      "in": ".menu-dialog",
+      "value": "1219"
+    },
+    {
+      "do": "fill",
+      "label": "Height",
+      "in": ".menu-dialog",
+      "value": "2438"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "New Platform…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Riser"
+    },
+    {
+      "do": "fill",
+      "label": "Width",
+      "in": ".menu-dialog",
+      "value": "2438"
+    },
+    {
+      "do": "fill",
+      "label": "Depth",
+      "in": ".menu-dialog",
+      "value": "1219"
+    },
+    {
+      "do": "fill",
+      "label": "Height of Top",
+      "in": ".menu-dialog",
+      "value": "600"
+    },
+    {
+      "do": "fill",
+      "label": "Number Built",
+      "in": ".menu-dialog",
+      "value": "2"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        -7000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Scene Shop",
+        "Cut List…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Cut List",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Cost",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fill",
+      "sel": "input.th-cell",
+      "nth": 1,
+      "in": ".th-panel",
+      "value": "4.50"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "text": "Price Each",
+          "in": ".th-panel",
+          "label": "4"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "const id = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.select([id]); L.fit(); return id;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "zoom", "box": [-1500, -1500, 7500, 5500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Stage", "Event", "Create Room…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Create Room…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Create Room…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Height", "value": "3000" },
+    { "do": "select", "label": "Style", "option": "Plain (the Thickness below)" },
+    { "do": "fill", "label": "Thickness (Plain)", "value": "200" },
+    { "do": "check", "label": "Delete the shape after", "in": ".menu-dialog", "on": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Height", "label": "1" }, { "field": "Thickness (Plain)", "label": "2" }, { "field": "Delete the shape after", "label": "3" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 900 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

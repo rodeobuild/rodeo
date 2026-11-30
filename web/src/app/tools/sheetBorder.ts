@@ -138,6 +138,13 @@ export class TitleBlockBorderTool extends BaseTool {
     this.pointer = null;
   }
 
+  /** Esc clears the border preview until the pointer moves again. */
+  key(e: KeyboardEvent): boolean {
+    if (e.key !== "Escape" || !this.pointer) return false;
+    this.pointer = null;
+    return true;
+  }
+
   overlay(g: Painter): void {
     if (!this.pointer) return;
     const parts = this.parts(this.pointer);

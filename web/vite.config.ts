@@ -99,6 +99,22 @@ function devGuide(): Plugin {
   };
 }
 
+// Dev-only: the tutorials (learn.html) at /learn and /learn/<tutorial>, as the server serves them in production
+// (server/src/learn.ts, which also fills in each page; the dev server has no tutorials to fill).
+function devLearn(): Plugin {
+  return {
+    name: "openvwx-dev-learn",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const m = /^\/learn(?:\/[a-z0-9-]+)?\/?(\?.*)?$/i.exec(req.url ?? "");
+        if (m) req.url = `/learn.html${m[1] ?? ""}`;
+        next();
+      });
+    },
+  };
+}
+
 // The desktop app's version (desktop/package.json), for the landing page's download links. A build
 // made without that file beside it (web/ copied somewhere on its own) gets "", and the links then
 // go to the releases page (src/landing/links.ts).
@@ -115,7 +131,7 @@ const desktopVersion = readDesktopVersion();
 export default defineConfig({
   base: "./",
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion) },
-  plugins: [devSample(), devAdmin(), devGallery(), devConvert(), devGuide()],
+  plugins: [devSample(), devAdmin(), devGallery(), devConvert(), devGuide(), devLearn()],
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
   server: { port: 5173, strictPort: true, proxy: { "/api": { target: "http://localhost:8080", ws: true } } },
   build: {
@@ -124,7 +140,8 @@ export default defineConfig({
     // render-worker.html is the cloud render worker's page (cloudrender/worker.py), beside the
     // editor; admin.html is the admin page, served at /admin; gallery.html is the public gallery,
     // served at /gallery; convert.html is the converter, served at /convert; guide.html is the user guide, served at /guide;
-    // landing.html is the site's front page, served at / on the site's own address once the editor has its own (APP_URL)
+    // landing.html is the site's front page, served at / on the site's own address once the editor has its own (APP_URL);
+    // learn.html is the tutorials, served at /learn
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, "index.html"),
@@ -133,6 +150,7 @@ export default defineConfig({
         gallery: resolve(import.meta.dirname, "gallery.html"),
         convert: resolve(import.meta.dirname, "convert.html"),
         guide: resolve(import.meta.dirname, "guide.html"),
+        learn: resolve(import.meta.dirname, "learn.html"),
         landing: resolve(import.meta.dirname, "landing.html"),
       },
     },

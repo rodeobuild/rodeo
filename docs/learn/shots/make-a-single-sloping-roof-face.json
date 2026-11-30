@@ -1,0 +1,29 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 7000, 5000] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Rectangle" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["AEC", "Roof Face…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Angle", "label": "1" }, { "field": "Axis Z", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "world": [0, 2000] },
+    { "do": "click", "world": [6000, 2000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [3000, 3500] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "world": [0, 3000] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right", "pad": 0 }, "marks": [{ "field": "Angle", "label": "1" }] },
+    { "do": "eval", "code": "L.select([]); L.fit();" },
+    { "do": "view", "mode": "3d" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

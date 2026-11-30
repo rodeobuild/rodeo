@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "do": "click", "sel": "#btn-save-menu" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Save As…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "key", "keys": "Escape" }
+  ]
+}

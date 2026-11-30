@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1500, 7000, 4500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "Import", "Import PLY…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Import PLY…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Import PLY…", "in": ".menu-panel", "choose": "small-shed.ply" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [] },
+    { "do": "click", "text": "Import", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 3000 },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

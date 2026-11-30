@@ -1,0 +1,14 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Tools"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Plug-ins", "in": ".menu-panel", "nth": 2 },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "text": "Run Script…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".py-panel", "pad": 16 }, "marks": [{ "text": "Calls", "in": ".py-panel", "label": "1" }] },
+    { "do": "click", "text": "Calls", "in": ".py-panel" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".py-panel", "pad": 16 } }
+  ]
+}

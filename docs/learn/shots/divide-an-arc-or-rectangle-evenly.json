@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 3000 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 7000, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [3000, 1500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Drafting Aids", "Even Divide…"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "fill", "label": "Divisions in width", "in": ".menu-dialog", "value": "3" },
+    { "do": "fill", "label": "Divisions in height", "in": ".menu-dialog", "value": "2" },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Divisions in width", "in": ".menu-dialog", "label": "1" }, { "field": "Divisions in height", "in": ".menu-dialog", "label": "2" }] },
+    { "do": "click", "text": "Divide", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 700 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

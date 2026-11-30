@@ -1,0 +1,98 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({kind:'rect',x0:0,y0:0,x1:3000,y1:2000},{fill:'#e9c46a',pen:'#264653',weight:0.5}); L.add({kind:'arc',center:{x:6000,y:1000},radius:1000,startAngle:0,sweepAngle:360},{fill:'#e76f51',pen:'#264653',weight:0.5}); L.select(L.ids()); L.zoom([-1000,-1000,8000,4000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Create Symbol…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "value": "Table",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "click",
+   "text": "Create",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Utilities",
+    "List Symbols…"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "List Symbols…",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "List Symbols…",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   }
+  },
+  {
+   "do": "click",
+   "text": "Save",
+   "in": ".menu-dialog",
+   "download": "symbols-list.txt"
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  }
+ ]
+}

@@ -179,7 +179,12 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
   } else if (kind === "spin" && selected) made = spinOf(view, selected, angle, aspect);
   else if (route) {
     const points = route.pts.map((p): V3 => ({ x: p.x, y: p.y, z: 0 }));
-    made = { path: walkPath(points, route.corners, "walk", angle), half: start.half, duration: Math.min(600, Math.max(5, Math.round(route.length / WALKING_PACE))) };
+    // the model is everything drawn in 3D but the route itself
+    const s2 = store.session;
+    const others = new Set(s2 ? s2.doc.layers().flatMap((l) => s2.doc.objects(l.id).map((o) => o.id)) : []);
+    others.delete(route.id);
+    const model = view.boundsOf(others);
+    made = { path: walkPath(points, route.corners, "walk", angle, model && { min: v3(model.min), max: v3(model.max) }), half: start.half, duration: Math.min(600, Math.max(5, Math.round(route.length / WALKING_PACE))) };
   } else return;
   back();
   if (typeof made === "string") {

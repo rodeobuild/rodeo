@@ -1,0 +1,11 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 15000, y0: 8000, x1: 19000, y1: 11000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 21000, y0: 8000, x1: 23000, y1: 9500 }, { fill: '#2a9d8f' }); L.zoom([12000, 5000, 25000, 13000]); return L.ids().length" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Tools", "Origin", "Locate Internal Origin"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Locate Internal Origin", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Locate Internal Origin", "in": ".menu-panel" },
+    { "do": "wait", "ms": 900 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

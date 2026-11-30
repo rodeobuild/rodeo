@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4500, y0: 1000, x1: 7500, y1: 3000 }, { fill: '#e76f51' }); L.zoom([-2000, -2000, 10000, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1000, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [6000, 2000], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Surfaces", "Clip Surface"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Clip Surface", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Clip Surface", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "world": [7000, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Delete" },
+    { "do": "wait", "ms": 500 },
+    { "do": "hover", "sel": "#btn-undo" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

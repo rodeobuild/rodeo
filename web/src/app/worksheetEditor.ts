@@ -7,7 +7,7 @@
 // together on Done, as one undo step. Rows, columns and database rows (double-click a database
 // row's header, or Database Row…) change the drawing at once, each its own undo step.
 
-import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LiveDatabaseRow, LiveFormula, SheetCell, WorksheetContents, WorksheetLive } from "../core/index.ts";
+import type { DatabaseColumnSpec, DatabaseRowSpec, EditSession, LiveDatabaseRow, LiveFormula, PendingEntry, SheetCell, WorksheetContents, WorksheetLive } from "../core/index.ts";
 import { attempt } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -115,6 +115,8 @@ export async function editWorksheet(index?: number): Promise<void> {
   let cells = new Map<string, SheetCell>();
   let formulas = new Map<string, LiveFormula>();
   let dbRows = new Map<number, LiveDatabaseRow>();
+  /** what each pending formula of this worksheet comes to now, "row,col" to its text: shown in its cell at once */
+  let previews = new Map<string, string>();
   let tds: HTMLTableCellElement[][] = [];
   let row = 0;
   let col = 0;
@@ -202,6 +204,32 @@ export async function editWorksheet(index?: number): Promise<void> {
     return false;
   };
 
+  /** Works out the pending formulas, with the other pending entries as they stand. */
+  const workOutPreviews = (): void => {
+    const session = store.session;
+    const pendingHere = new Map<string, PendingEntry>();
+    for (const [key, e] of edits()) pendingHere.set(key, e.kind === "formula" ? { formula: e.text } : { value: e.value });
+    previews = new Map();
+    if (session && [...pendingHere.values()].some((e) => "formula" in e)) {
+      try {
+        previews = session.previewWorksheetEntries(at, pendingHere, keptFor(at));
+      } catch {
+        // a worksheet that can't be worked out shows the formulas as typed
+      }
+    }
+  };
+
+  /** Shows each pending formula's result in its cell. */
+  const refreshPreviews = (): void => {
+    workOutPreviews();
+    for (const [key, e] of edits()) {
+      if (e.kind !== "formula") continue;
+      const [r, c] = cellOf(key);
+      const td = tds[r]?.[c];
+      if (td) td.textContent = previews.get(key) ?? e.text;
+    }
+  };
+
   /** Keeps the entry bar's change in the picked cell; false when it was refused. */
   const keep = (): boolean => {
     if (!sheet || entry.readOnly || entry.value === entryOf(row, col)) return true;
@@ -212,9 +240,9 @@ export async function editWorksheet(index?: number): Promise<void> {
       const check = doc.checkWorksheetFormula(parsed.formula, row, col);
       if ("error" in check) return refuse(check.error);
       edits().set(key, { kind: "formula", text: parsed.formula, why: check.why });
-      td.textContent = parsed.formula;
       td.classList.add("edited", "formula");
       td.classList.remove("num");
+      refreshPreviews();
       hint.textContent = typedFormulaHint(check.why);
       hint.classList.remove("error");
       return true;
@@ -227,6 +255,8 @@ export async function editWorksheet(index?: number): Promise<void> {
     td.classList.toggle("edited", !same);
     td.classList.remove("formula");
     td.classList.toggle("num", same ? old !== undefined && old.kind !== "text" : typeof parsed.value === "number");
+    // a formula pending elsewhere may read this cell
+    refreshPreviews();
     return true;
   };
 
@@ -256,6 +286,7 @@ export async function editWorksheet(index?: number): Promise<void> {
     dbRows = new Map(live.database.map((d) => [d.row, d]));
     const lines = doc.worksheetRows(at) ?? [];
     const mine = edits();
+    workOutPreviews();
     const dbList = s.database.flatMap((is, r) => (is ? [{ row: r, subrows: dbRows.get(r)?.subrows ?? 0 }] : []));
     const head = h(
       "tr",
@@ -301,7 +332,7 @@ export async function editWorksheet(index?: number): Promise<void> {
           const cell = cells.get(key);
           const p = mine.get(key);
           if (p) {
-            td.textContent = p.kind === "formula" ? p.text : String(p.value);
+            td.textContent = p.kind === "formula" ? (previews.get(key) ?? p.text) : String(p.value);
             td.classList.add("edited");
             if (p.kind === "formula") td.classList.add("formula");
             td.classList.toggle("num", p.kind === "value" && typeof p.value === "number");

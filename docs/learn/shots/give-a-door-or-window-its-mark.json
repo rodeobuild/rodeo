@@ -1,0 +1,328 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -500,
+    -1000,
+    7000,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    4000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    4000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Door",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    50
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    3950
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Select",
+   "in": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    1368,
+    348
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "fill",
+   "sel": ".dock-right input[placeholder='Filter by name']",
+   "value": "Mark"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "field": "Mark",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    4664,
+    3659
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "fill",
+   "sel": ".dock-right input[placeholder='Filter by name']",
+   "value": "Mark"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Create Schedule…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "select",
+   "label": "Schedule",
+   "option": "Door Schedule"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Create",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "click",
+   "text": "Done"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "world": [
+    4664,
+    3659
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "fill",
+   "sel": ".dock-right input[placeholder='Filter by name']",
+   "value": "Mark"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Mark",
+   "value": "5"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Edit Worksheet…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 900
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".ws-dialog",
+    "pad": 16
+   }
+  },
+  {
+   "do": "click",
+   "text": "Done"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  }
+ ]
+}

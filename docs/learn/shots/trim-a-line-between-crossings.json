@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'line', a: { x: 0, y: 2000 }, b: { x: 9000, y: 2000 } }, { pen: '#e76f51', weight: 1 }); L.add({ kind: 'line', a: { x: 2500, y: 0 }, b: { x: 2500, y: 4000 } }, { pen: '#2a9d8f', weight: 1 }); L.add({ kind: 'line', a: { x: 6500, y: 0 }, b: { x: 6500, y: 4000 } }, { pen: '#2a9d8f', weight: 1 }); L.zoom([-1500, -1000, 10500, 5000]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "More tools like Fillet" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Trim", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [3800, 2000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "world": [3800, 2000], "label": "1" }] },
+    { "do": "click", "world": [3800, 2000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "world": [5000, 4500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

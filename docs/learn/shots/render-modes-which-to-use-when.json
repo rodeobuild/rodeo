@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "eval", "code": "const a = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 8000, y1: 6000 }, { fill: '#e9c46a' }); L.select([a]); L.fit();" },
+    { "do": "menu", "path": ["Model", "Extrude…"] },
+    { "do": "fill", "label": "Extrusion", "value": "200" },
+    { "do": "click", "text": "Extrude", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "const b = L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 4000, y1: 4000 }, { fill: '#8ecae6' }); const c = L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 7000, y1: 5000 }, { fill: '#e76f51' }); L.select([b, c]);" },
+    { "do": "menu", "path": ["Model", "Extrude…"] },
+    { "do": "fill", "label": "Extrusion", "value": "3000" },
+    { "do": "click", "text": "Extrude", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]); L.fit();" },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 1500 },
+    { "do": "menu", "path": ["View", "Rendering"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Shaded", "in": ".menu-panel", "label": "1" }, { "text": "Realistic", "in": ".menu-panel", "label": "2" }] },
+    { "do": "click", "text": "Shaded", "in": ".menu-panel" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "shot", "name": "2", "clip": "canvas" },
+    { "do": "menu", "path": ["View", "Rendering", "Realistic"] },
+    { "do": "wait", "ms": 6000 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

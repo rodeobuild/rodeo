@@ -1,0 +1,22 @@
+{ "steps": [
+  { "do": "eval", "code": "L.add({kind:'rect',x0:0,y0:0,x1:9000,y1:2500},{fill:'#8ecae6',pen:'#264653',weight:0.5}); L.zoom([-1000,-1000,10000,4000]); return 1;" },
+  { "do": "wait", "ms": 400 },
+  { "do": "tool", "id": "text" },
+  { "do": "wait", "ms": 300 },
+  { "do": "click", "world": [1000, 800] },
+  { "do": "wait", "ms": 300 },
+  { "do": "type", "text": "Rodeo" },
+  { "do": "key", "keys": "Enter" },
+  { "do": "wait", "ms": 400 },
+  { "do": "menu", "path": ["Text", "Size", "36 pt"] },
+  { "do": "wait", "ms": 300 },
+  { "do": "menu", "path": ["View", "Fit to Objects"] },
+  { "do": "wait", "ms": 600 },
+  { "do": "menu", "path": ["Text", "Convert Text to Polylines"], "open": true },
+  { "do": "wait", "ms": 300 },
+  { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Convert Text to Polylines", "in": ".menu-panel", "label": "1" }] },
+  { "do": "click", "text": "Convert Text to Polylines", "in": ".menu-panel" },
+  { "do": "wait", "ms": 800 },
+  { "do": "eval", "code": "return [L.ids().map((id)=>L.doc.objects(L.layer).find((o)=>o.id===id)?.shape?.kind), L.s ? 'session' : ''];" },
+  { "do": "shot", "name": "2", "clip": "window" }
+] }

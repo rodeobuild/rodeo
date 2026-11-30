@@ -1,0 +1,29 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 7000, y1: 5000 }, { fill: '#b7e4c7' }); L.add({ kind: 'text', at: { x: 5600, y: 4500 }, text: 'New door', height: 250 }); L.zoom([-1500, -1800, 9500, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Leader Line", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 500 },
+    { "do": "select", "label": "Marker Style", "value": "Dot" },
+    { "do": "wait", "ms": 200 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 8 }, "marks": [{ "field": "Marker Style", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "at": [0.9, 0.35] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [3000, 1500] },
+    { "do": "click", "world": [5000, 4350] },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "sel": "#btn-save" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

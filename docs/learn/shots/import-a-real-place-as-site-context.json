@@ -1,0 +1,193 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Import",
+    "Import Site Context…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "fill",
+   "label": "Find a place",
+   "value": "Trafalgar Square, London"
+  },
+  {
+   "do": "wait",
+   "ms": 3000
+  },
+  {
+   "do": "click",
+   "sel": ".sc-result"
+  },
+  {
+   "do": "wait",
+   "ms": 2500
+  },
+  {
+   "do": "click",
+   "text": "Draw Area",
+   "in": ".sc-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "at": [
+     0.616,
+     0.2107
+    ]
+   },
+   "to": {
+    "at": [
+     0.9797,
+     0.6882
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 1500
+  },
+  {
+   "do": "select",
+   "sel": "select[aria-label='Contour interval']",
+   "value": "2"
+  },
+  {
+   "do": "check",
+   "label": "Label heights",
+   "on": true
+  },
+  {
+   "do": "click",
+   "text": "A layer for each kind",
+   "in": ".sc-dialog"
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".sc-dialog",
+    "pad": 0
+   }
+  },
+  {
+   "do": "click",
+   "text": "Import",
+   "in": ".sc-dialog"
+  },
+  {
+   "do": "eval",
+   "code": "for (let i = 0; i < 200; i++) { if (!document.querySelector('.sc-dialog')) return 'closed after ' + i + ' s'; await new Promise((r) => setTimeout(r, 1000)); } return 'still open';"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "const t = [...document.querySelectorAll('.dock-right *')].find((e) => e.childElementCount === 0 && e.textContent.trim() === 'Site Context Buildings'); if (t) t.scrollIntoView({ block: 'end' }); return t ? 'found' : 'missing';"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Site Context Buildings",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([6000, -64000, 44000, -24000]); return true;"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  },
+  {
+   "do": "eval",
+   "code": "const lay = L.doc.layers().find((l) => l.name === 'Site Context Buildings'); const b = L.doc.objects(lay.id).filter((o) => o.parentId === null && o.kind === 'other')[0]; L.select([b.id]); L.ctx.requestDraw(); return b.id;"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "const lab = [...document.querySelectorAll('.dock-right *')].find((e) => e.childElementCount === 0 && e.textContent.trim() === 'Height'); let p = lab; while (p && !(p.scrollHeight > p.clientHeight + 4 && getComputedStyle(p).overflowY !== 'visible')) p = p.parentElement; if (p) p.scrollTop = p.scrollHeight; return p ? p.className : 'none';"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Height",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "sel": "#btn-3d"
+  },
+  {
+   "do": "wait",
+   "ms": 2500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return true;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "5",
+   "clip": "canvas"
+  }
+ ]
+}

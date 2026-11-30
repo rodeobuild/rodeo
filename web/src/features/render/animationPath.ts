@@ -257,9 +257,23 @@ export function fitDistance(radius: number, angle: number): number {
 
 /** Create Walkthrough Path from Selection: the camera along `points`, keyframes on the vertices
  *  `corners` (the corners, and each curve's apex), looking ahead. */
-export function walkPath(points: readonly V3[], corners: readonly number[], type: "walk" | "fly", angle: number): CameraPath {
+export function walkPath(points: readonly V3[], corners: readonly number[], type: "walk" | "fly", angle: number, model?: { readonly min: V3; readonly max: V3 } | null): CameraPath {
   const at = [...new Set([0, ...corners, points.length - 1])].filter((i) => i >= 0 && i < points.length).sort((a, b) => a - b);
-  return { type, points: [...points], keys: at.map((i) => ({ at: i, target: null, angle, speed: 0 })) };
+  // a route that runs beside the model, not through it, looks at the model: looking ahead along it would show mostly sky
+  const look = model && !runsThrough(points, model) ? { x: (model.min.x + model.max.x) / 2, y: (model.min.y + model.max.y) / 2, z: type === "walk" ? points[0].z : (model.min.z + model.max.z) / 2 } : null;
+  return { type, points: [...points], keys: at.map((i) => ({ at: i, target: look, angle, speed: 0 })) };
+}
+
+/** Whether the polyline `points` passes through the plan of `box` (its height ignored). */
+function runsThrough(points: readonly V3[], box: { readonly min: V3; readonly max: V3 }): boolean {
+  const inside = (p: V3): boolean => p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y;
+  for (let i = 0; i < points.length; i++) {
+    if (inside(points[i])) return true;
+    if (i === 0) continue;
+    const n = Math.max(1, Math.ceil(len(sub(points[i], points[i - 1])) / 100));
+    for (let k = 1; k < n; k++) if (inside(lerp(points[i - 1], points[i], k / n))) return true;
+  }
+  return false;
 }
 
 /** Create Walkthrough Path from Saved Views: the camera going straight from each view's eye to the next. */

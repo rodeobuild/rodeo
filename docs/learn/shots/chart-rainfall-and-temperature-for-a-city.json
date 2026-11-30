@@ -1,0 +1,112 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Climate",
+    "Climate Chart\u2026"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Climate Chart\u2026",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Climate Chart\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "waitFor",
+   "sel": ".st-card"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "select",
+   "sel": ".th-panel select",
+   "value": "Madrid, hot-summer Mediterranean"
+  },
+  {
+   "do": "check",
+   "label": "Show sunshine hours",
+   "on": false
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "sel": ".th-panel select",
+     "label": "2"
+    },
+    {
+     "text": "Place",
+     "in": ".th-panel-foot",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Place",
+   "in": ".th-panel-foot"
+  },
+  {
+   "do": "click",
+   "at": [
+    0.42,
+    0.5
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "world": [
+     -5800,
+     -3000,
+     16500,
+     9900
+    ],
+    "pad": 30
+   }
+  }
+ ]
+}

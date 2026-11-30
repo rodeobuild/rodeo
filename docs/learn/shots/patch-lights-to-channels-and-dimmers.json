@@ -1,0 +1,452 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -300,
+    -400,
+    6300,
+    1700
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Pipe",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "click",
+   "world": [
+    4000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Convert to Hanging Position…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Position Name",
+   "in": ".menu-dialog",
+   "value": "Electric 1"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    5400,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    5400,
+    3000
+   ]
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting Paperwork",
+    "Patch…"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Patch…",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Patch…",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "text": "Numbering",
+   "in": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "select",
+   "label": "Number",
+   "value": "channels"
+  },
+  {
+   "do": "fill",
+   "label": "Start at",
+   "value": "11"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Number",
+     "in": ".th-panel",
+     "label": "1"
+    },
+    {
+     "field": "Start at",
+     "in": ".th-panel",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Apply Numbers",
+   "in": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Patch Wizard",
+   "in": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   }
+  },
+  {
+   "do": "click",
+   "text": "Apply Patch",
+   "in": ".th-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Close Patch"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Filter by name",
+   "value": "Dimmer"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Dimmer",
+   "value": "11"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Filter by name",
+   "value": "Dimmer"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Dimmer",
+   "value": "12"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    4500,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Filter by name",
+   "value": "Dimmer"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Dimmer",
+   "value": "13"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    5400,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Filter by name",
+   "value": "Dimmer"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Dimmer",
+   "value": "14"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   }
+  }
+ ]
+}

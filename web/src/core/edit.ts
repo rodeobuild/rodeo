@@ -11,6 +11,7 @@
 
 import { ATTR_END, BLACK, BY_CLASS, BY_CLASS_BITS, BY_CLASS_KEYS, CLASS_TEXT_STYLE, CLASS_TEXTURE, WHITE, addTableColors, byClassGroup, readAttrs, writeAttrs, writeClassAttrs, writeLineType } from "./attrs.ts";
 import { concat, encodeUtf16, f64, i16, i32, setF64, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
+import { cameraDrawing, cameraFields, DEFAULT_SUN, heliodonDrawing, heliodonParams } from "./viewObjects.ts";
 import { WallInserts, type HoleSize, type PlanLike, type WallInsertPlace } from "./wallInserts.ts";
 import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, type Template } from "./builtins.ts";
 import {
@@ -149,12 +150,14 @@ import {
   formulaTokens,
   isFormulaCell,
   plainUnsupported,
+  previewPending,
   recalcSheet,
   sheetBlocks,
   withDatabaseRow,
   withFormula,
   withPlain,
   type DatabaseRowSpec,
+  type PendingEntry,
   type RecalcContext,
 } from "./worksheetLive.ts";
 import earcut from "earcut";
@@ -2258,7 +2261,7 @@ export class Session implements EditSession {
 
   addCamera(layerId: string, eye: Vec3, target: Vec3, classIndex?: number): string {
     const tpl = this.cameraTemplate();
-    if (!tpl) throw new Error("this drawing has no Renderworks camera to copy settings from");
+    if (!tpl) return this.addBuiltinCamera(layerId, eye, target, classIndex);
     if (![...eye, ...target].every(Number.isFinite)) throw new Error("a camera's eye and look-to point are finite numbers");
     if (!(Math.hypot(target[0] - eye[0], target[1] - eye[1]) > 1)) throw new Error("a camera can't look straight up or down");
     const layer = this.container(layerId);
@@ -2298,7 +2301,49 @@ export class Session implements EditSession {
   }
 
   canAddCamera(): boolean {
-    return this.cameraTemplate() !== null;
+    return true;
+  }
+
+  /** A first camera, for a drawing with none to copy: its own parameters and plan drawing (viewObjects.ts), pointed as setCameraView points one. */
+  private addBuiltinCamera(layerId: string, eye: Vec3, target: Vec3, classIndex?: number): string {
+    if (![...eye, ...target].every(Number.isFinite)) throw new Error("a camera's eye and look-to point are finite numbers");
+    const along = Math.hypot(target[0] - eye[0], target[1] - eye[1]);
+    if (!(along > 1)) throw new Error("a camera can't look straight up or down");
+    const taken = new Set(this.doc.cameras().map((c) => c.name));
+    let n = this.doc.cameras().length + 1;
+    while (taken.has(`Camera ${n}`)) n++;
+    const name = `Camera ${n}`;
+    const specs = cameraFields();
+    const angle = Number(specs.find((f) => f.name === "ViewAngle")!.value);
+    return this.batch(() => {
+      const id = this.addPluginObject(layerId, CAMERA_PLUGIN, specs, { Name: name, __PrevName: name, LineLength: along }, { x: eye[0], y: eye[1] }, 0, classIndex);
+      const obj = this.doc.object(id)!;
+      const shapes = cameraDrawing(Math.min(along, 3000), angle);
+      const ids = this.addObjects(layerId, shapes, obj.classIndex);
+      this.setPluginDrawing(id, ids);
+      this.setCameraView(id, eye, target);
+      return id;
+    });
+  }
+
+  /**
+   * A Heliodon for a drawing with none to copy, at `at` on the layer: its parameters and compass
+   * drawing (viewObjects.ts), a directional light in it shining away from the sun, set to
+   * DEFAULT_SUN (or `sun`). The id.
+   */
+  makeHeliodon(layerId: string, at: Pt, sun: Pick<HeliodonSun, "latitude" | "month" | "day" | "hour"> = DEFAULT_SUN, classIndex?: number): string {
+    return this.batch(() => {
+      const specs = heliodonParams();
+      const id = this.addPluginObject(layerId, HELIODON, specs, {}, at, 0, classIndex);
+      const obj = this.doc.object(id)!;
+      const base = this.doc.layers().find((l) => l.id === layerId)?.elevation ?? 0;
+      const ids = this.addObjects(layerId, heliodonDrawing(), obj.classIndex);
+      // the sun's own light, directional, lifted by the layer's elevation as the object is
+      ids.push(this.addObject(layerId, { kind: "light", at: { x: 0, y: 0 }, z: -base, light: "directional", direction: [0, 0, -1] }, obj.classIndex));
+      this.setPluginDrawing(id, ids);
+      this.setHeliodonSun(id, sun);
+      return id;
+    });
   }
 
   /** A camera of the drawing's to copy: one on a design layer before one in a sheet viewport. */
@@ -4581,6 +4626,12 @@ export class Session implements EditSession {
       this.recalculateWorksheets(new Map([[index, now]]), [index]);
       return { kept: !held };
     });
+  }
+
+  previewWorksheetEntries(index: number, pending: ReadonlyMap<string, PendingEntry>, kept: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+    const rec = this.sheetRec(index);
+    const shown = previewPending(rec, this.recalcContext(this.plan()), kept, pending);
+    return new Map([...shown].map(([key, v]) => [key, typeof v === "number" ? String(Number(v.toFixed(6))) : v === null ? "" : typeof v === "boolean" ? (v ? "True" : "False") : isError(v) ? v.error : v]));
   }
 
   setDatabaseRow(index: number, row: number, spec: DatabaseRowSpec): void {

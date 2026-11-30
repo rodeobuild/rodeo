@@ -1,0 +1,283 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.zoom([-800, -800, 5800, 4800]); return 1;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Walls"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Furniture"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Classes",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "sel": "input[aria-label='Use Walls for new objects']"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          200
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          3800
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          200,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          4800,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "click",
+      "sel": "input[aria-label='Use Furniture for new objects']"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          800,
+          800
+        ]
+      },
+      "to": {
+        "world": [
+          2400,
+          2600
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          3000,
+          1800
+        ]
+      },
+      "to": {
+        "world": [
+          4200,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "eval",
+      "code": "const ids = L.ids(); const w = ids.slice(0, 4), f = ids.slice(4); const cw = L.s.addColors(['#8d99ae'])[0]; const cf = L.s.addColors(['#e9c46a'])[0]; L.s.setAttributes(w, { fillPattern: 1, fillFore: cw, fillBack: cw }); L.s.setAttributes(f, { fillPattern: 1, fillFore: cf, fillBack: cf }); L.select([]); return [w.length, f.length];"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Class Options",
+        "Gray Others"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Gray Others",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Gray Others",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          400,
+          2900
+        ]
+      },
+      "to": {
+        "world": [
+          1500,
+          3600
+        ]
+      }
+    },
+    {
+      "do": "eval",
+      "code": "const ids = L.ids(); const id = ids[ids.length - 1]; const cf = L.s.addColors(['#8ecae6'])[0]; L.s.setAttributes([id], { fillPattern: 1, fillFore: cf, fillBack: cf }); return ids.length;"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

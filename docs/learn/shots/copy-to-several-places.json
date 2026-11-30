@@ -1,0 +1,24 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 1000, y1: 1000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 0, y0: 2000, x1: 1000, y1: 3000 }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 10500, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [500, 500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "moveby" },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "3" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 8 }, "marks": [{ "text": "Copy Multiple", "in": "#modebar", "label": "1" }] },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [3000, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [6000, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [9000, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

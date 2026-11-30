@@ -1,0 +1,70 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e76f51' }); L.select([]); L.fit(); return 1;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Utilities",
+        "Create Color Chart…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "text": "Create",
+          "in": ".menu-dialog",
+          "label": "1"
+        },
+        {
+          "text": "Show color palette index numbers",
+          "in": ".menu-dialog",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Create",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.zoom([-7800, 9000, 11900, 17600]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "world": [
+          -8200,
+          10800,
+          12200,
+          17800
+        ],
+        "pad": 10
+      }
+    }
+  ]
+}

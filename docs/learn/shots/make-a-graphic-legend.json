@@ -1,0 +1,82 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "const s = L.s; const cw = s.createClass('Walls'); const cf = s.createClass('Furniture'); const cg = s.createClass('Glazing'); const w = s.addColors(['#264653'])[0]; const f = s.addColors(['#e9c46a'])[0]; const g = s.addColors(['#8ecae6'])[0]; s.setClassAttributes(cw, { fillPattern: 1, fillFore: w, fillBack: w }); s.setClassAttributes(cf, { fillPattern: 1, fillFore: f, fillBack: f }); s.setClassAttributes(cg, { fillPattern: 1, fillFore: g, fillBack: g }); const a = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 200 }, { fill: '#264653' }); const b = L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 2600, y1: 2000 }, { fill: '#e9c46a' }); const c = L.add({ kind: 'rect', x0: 4000, y0: 2400, x1: 5200, y1: 2600 }, { fill: '#8ecae6' }); s.setObjectClass([a], cw); s.setObjectClass([b], cf); s.setObjectClass([c], cg); L.zoom([-1000, -1000, 10000, 4500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Graphic Legend",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Graphic Legend",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        6800,
+        2600
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "world": [
+          -300,
+          -300,
+          11200,
+          4000
+        ],
+        "pad": 10
+      }
+    }
+  ]
+}

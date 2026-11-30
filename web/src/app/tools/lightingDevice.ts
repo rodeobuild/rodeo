@@ -113,10 +113,12 @@ export class LightingDeviceTool extends BaseTool {
   cancel(): void {
     this.from = null;
     this.pressScreen = null;
+    this.cursorAt = null;
   }
 
+  /** Esc drops the device being placed, then the preview that follows the pointer until it moves again. */
   key(e: KeyboardEvent): boolean {
-    if (e.key !== "Escape" || !this.from) return false;
+    if (e.key !== "Escape" || (!this.from && !this.cursorAt)) return false;
     this.cancel();
     return true;
   }

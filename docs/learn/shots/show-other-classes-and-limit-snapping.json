@@ -1,0 +1,196 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.zoom([-2000, -2000, 14000, 7000]); L.select([]); return 1;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Walls"
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Doors"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "select",
+      "sel": "#viewbar select",
+      "nth": 2,
+      "option": "Doors"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          7000,
+          1000
+        ]
+      },
+      "to": {
+        "world": [
+          9500,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "select",
+      "sel": "#viewbar select",
+      "nth": 2,
+      "option": "Walls"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          1000,
+          1000
+        ]
+      },
+      "to": {
+        "world": [
+          4500,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Class Options",
+        "Active Only"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.zoom([-2000, -2000, 11000, 6000]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Class Options",
+        "Show/Snap Others"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Show/Snap Others",
+          "in": ".menu-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Show/Snap Others",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.zoom([-2000, -2000, 11000, 6000]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

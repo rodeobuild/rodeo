@@ -1,0 +1,14 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 9000, 6000] },
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 8000, y1: 2000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 1000, y0: 4000, x1: 9000, y1: 5000 }, { fill: '#e76f51' }); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Window", "File X-ray…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "File X-ray…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "File X-ray…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 2500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "text": "Other records", "in": ".menu-dialog", "label": "1" }] },
+    { "do": "click", "text": "Done", "in": ".menu-dialog" }
+  ]
+}

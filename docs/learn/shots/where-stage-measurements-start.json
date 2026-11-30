@@ -1,0 +1,135 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: -6000, y0: -3000, x1: 6000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: -2000, y0: 3000, x1: 2000, y1: 4500 }, { fill: '#8ecae6' }); L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -8000,
+        -2000,
+        8000,
+        9000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Set Stage Origin"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Set Stage Origin",
+          "in": ".menu-panel",
+          "label": "1"
+        },
+        {
+          "text": "Show Stage Coordinates",
+          "in": ".menu-panel",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Set Stage Origin",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        4000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            0,
+            0
+          ],
+          "pad": 30,
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Show Stage Coordinates"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "world": [
+        3000,
+        2000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 8000, y1: 4000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 6500, y: 2000 }, radius: 1000, startAngle: 0, sweepAngle: 360 }, { fill: '#e76f51' }); L.zoom([-1000, -1500, 9500, 5500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1000, 1000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [6500, 2000], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "clip" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "text": "Exclusion", "in": "#modebar", "label": "1" }] },
+    { "do": "drag", "from": { "world": [3000, -800] }, "to": { "world": [5000, 4800] } },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

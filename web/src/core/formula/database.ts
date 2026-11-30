@@ -337,7 +337,7 @@ function matches(v: Value, lit: Lit): boolean {
 }
 
 /**
- * A record field's value in the document's units (areas and volumes in square and cubic units).
+ * A record field's value in the document's units (lengths); areas and volumes in square and cubic feet, or metres.
  * A name-table reference shows its name (`names`). A popup (types 8, 9) holds its text in the file;
  * one whose value is a number, or a whole number written as text, is numbered, and its names are
  * not in the file: that throws NotSettled. Text compares as text.
@@ -345,6 +345,9 @@ function matches(v: Value, lit: Lit): boolean {
 export function fieldValue(f: FieldRead, units: string, names: ReadonlyMap<number, string> = new Map()): Value {
   const v = f.value;
   const perUnit = millimetresPerUnit(units);
+  // areas and volumes are worked out in the unit their cells' number formats name (square feet, else square metres: worksheet.ts
+  // formatNumber), whatever length unit the drawing is in: a Space of 8.41 m² in a millimetre drawing is 8.41, not 8410000
+  const shown = /feet|foot|inch/i.test(units) ? 304.8 : 1000;
   if (POPUP_TYPES.has(f.code) && (typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v)))) {
     throw new NotSettled("this popup's choices are numbered and their names aren't in the file");
   }
@@ -360,9 +363,9 @@ export function fieldValue(f: FieldRead, units: string, names: ReadonlyMap<numbe
     case "dimension":
       return typeof v === "number" ? v / perUnit : null;
     case "area":
-      return typeof v === "number" ? v / (perUnit * perUnit) : null;
+      return typeof v === "number" ? v / (shown * shown) : null;
     case "volume":
-      return typeof v === "number" ? v / (perUnit * perUnit * perUnit) : null;
+      return typeof v === "number" ? v / (shown * shown * shown) : null;
     case "text":
     case "choice":
     case "class":

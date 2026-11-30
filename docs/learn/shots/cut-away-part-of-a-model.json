@@ -1,0 +1,191 @@
+{
+  "steps": [
+    {
+      "do": "click",
+      "sel": "#btn-plan"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 7000, y0: 0, x1: 11000, y1: 4000 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 12000, 6000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Select All"
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Select All"
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Cut 3D Section"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Cut 3D Section",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Cut 3D Section",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        -800
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        4800
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        2000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas",
+      "marks": [
+        {
+          "world": [
+            3000,
+            -800
+          ],
+          "label": "2"
+        },
+        {
+          "world": [
+            4500,
+            2000
+          ],
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "sel": ".dock-right button.vis",
+      "nth": 1
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "sel": ".dock-right button.vis",
+      "nth": 1
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Fit to Window"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 6000, y0: 6000, x1: 9500, y1: 8500 }, { fill: '#2a9d8f' }); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Window", "Workspaces", "Tool Shortcuts…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Rectangle key", "value": "⇧Q" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Rectangle key", "label": "1" }, { "text": "OK", "in": ".tk-dialog", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".tk-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Shift+Q" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": "#modebar", "pad": 20 } },
+    { "do": "menu", "path": ["Window", "Workspaces", "Tool Shortcuts…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "text": "Restore Defaults", "in": ".tk-dialog" },
+    { "do": "click", "text": "OK", "in": ".tk-dialog" },
+    { "do": "wait", "ms": 400 }
+  ]
+}

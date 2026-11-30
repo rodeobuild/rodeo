@@ -1,0 +1,265 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1500,
+        7000,
+        4000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Rigging",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Lighting Device",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        5000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        5000,
+        3000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Lighting Paperwork",
+        "Generate Paperwork…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "check",
+      "label": "Instrument Schedule",
+      "in": ".menu-dialog",
+      "on": true
+    },
+    {
+      "do": "check",
+      "label": "Channel Hookup",
+      "in": ".menu-dialog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "label": "Dimmer Hookup",
+      "in": ".menu-dialog",
+      "on": false
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "text": "Setup…",
+          "in": ".menu-dialog",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Setup…",
+      "in": ".menu-dialog",
+      "nth": 1
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "fill",
+      "label": "Printed Name",
+      "in": ".menu-dialog",
+      "value": "Lights for the Rig"
+    },
+    {
+      "do": "click",
+      "text": "Accessories",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "click",
+      "text": "Move >",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Wattage (Narrow)",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "select",
+      "label": "Width",
+      "option": "Wide"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "text": "Move >",
+          "in": ".menu-dialog",
+          "label": "1"
+        },
+        {
+          "field": "Width",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog",
+      "nth": 2
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Reports",
+        "Edit Worksheet…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Cancel",
+      "in": ".menu-dialog"
+    }
+  ]
+}

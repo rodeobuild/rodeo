@@ -91,7 +91,8 @@ if (camera) {
   step("aim it", () => s.setCameraView(camera.id, [camera.eye[0] + 500, camera.eye[1], camera.eye[2]], camera.target), camera.layerId);
 }
 let added = "";
-step("add a camera", () => (added = s.addCamera(a, [0, -5000, 1600], [0, 0, 1600])), a);
+// a first camera in a drawing with none also makes the camera's parameter format, which changes the resource list
+step("add a camera", () => (added = s.addCamera(a, [0, -5000, 1600], [0, 0, 1600])), doc.cameras().length ? a : undefined);
 if (added) step("delete it", () => s.deleteObjects([added]), a);
 
 const lamp = doc.lights3d().find((l) => l.placedBy === "drawing");

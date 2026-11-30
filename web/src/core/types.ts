@@ -285,8 +285,8 @@ export interface WorksheetContents {
   cells: SheetCell[];
 }
 
-export type { DatabaseColumnSpec, DatabaseRowSpec, LiveColumn, LiveDatabaseRow, LiveFormula, WorksheetLive } from "./worksheetLive.ts";
-import type { DatabaseRowSpec, WorksheetLive } from "./worksheetLive.ts";
+export type { DatabaseColumnSpec, DatabaseRowSpec, LiveColumn, LiveDatabaseRow, LiveFormula, PendingEntry, WorksheetLive } from "./worksheetLive.ts";
+import type { DatabaseRowSpec, PendingEntry, WorksheetLive } from "./worksheetLive.ts";
 
 /** A cell of a worksheet made anew (createWorksheet): its value and how it shows. */
 export interface NewSheetCell {
@@ -790,6 +790,11 @@ export interface Mesh3D {
    * to (not a group itself), so 3D exports can write each as an object of its own
    */
   partId?: string;
+  /**
+   * when objectId is a wall: the plug-in object set in it (a door or window) these faces belong to,
+   * so IFC can write each as an element of its own; the wall's own faces have none
+   */
+  insertId?: string;
   /**
    * when the object these faces belong to (objectId, or partId) is a symbol instance: where it
    * places its definition, so 3D exports can write the definition once and place it each time
@@ -1721,11 +1726,12 @@ export interface EditSession {
   setCameraView(id: string, eye: Vec3, target: Vec3): void;
   /**
    * Places a Renderworks camera on `layerId` (in class `classIndex`, else None) at `eye` looking at
-   * `target`, as setCameraView points one: a copy of one the drawing has (there is no blank one to
-   * start from), named "Camera n" after the cameras placed already. One undo step; its id.
+   * `target`, as setCameraView points one: a copy of one the drawing has, else one made from built-in
+   * parameters and drawing (a 60° lens, perspective), named "Camera n" after the cameras placed
+   * already. One undo step; its id.
    */
   addCamera(layerId: string, eye: Vec3, target: Vec3, classIndex?: number): string;
-  /** True when the drawing has a Renderworks camera a new one can copy. */
+  /** True: a drawing with no camera to copy makes its first from built-in parameters. */
   canAddCamera(): boolean;
   /**
    * The walls a new wall can copy, one per style, thickness and height: straight walls on design
@@ -1883,6 +1889,8 @@ export interface EditSession {
   addSlab(layerId: string, a: Pt, b: Pt, template: string, classIndex?: number): string;
   /** A Heliodon on a design layer a new one copies (the Heliodon tool), else null. */
   heliodonTemplate(): string | null;
+  /** A Heliodon made from built-in parameters and drawing, for a drawing with none to copy, set to `sun` (Greenwich, 21 June, noon). One undo step; its id. */
+  makeHeliodon(layerId: string, at: Pt, sun?: Pick<HeliodonSun, "latitude" | "month" | "day" | "hour">, classIndex?: number): string;
   /**
    * Sets Heliodon `id`'s sun: its latitude (north positive), date and solar time (hours, 12 at
    * noon; its Time parameter shows clock time when it keeps clock time). The sun's altitude,
@@ -2471,6 +2479,12 @@ export interface EditSession {
    * goes on working it out. Throws a FormulaError for text that isn't a formula.
    */
   setWorksheetFormula(index: number, row: number, col: number, text: string, kept?: ReadonlyMap<string, string>): { kept: boolean };
+  /**
+   * What each formula among `pending` ("row,col" to an entry typed into that plain cell and not yet in the drawing) shows,
+   * as text, if all the entries were there: the formula cells that read each other and the pending numbers come out
+   * right. Changes nothing; a formula Rodeo can't read or work out has no entry in the result.
+   */
+  previewWorksheetEntries(index: number, pending: ReadonlyMap<string, PendingEntry>, kept?: ReadonlyMap<string, string>): Map<string, string>;
   /**
    * Makes worksheet row `row` (0-based; a plain row with no cells, or a database row) a database row: one
    * line per object that meets `spec`'s criteria, each column showing its formula for that object. Its

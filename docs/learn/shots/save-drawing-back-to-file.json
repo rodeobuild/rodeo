@@ -1,0 +1,9 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 8000, y1: 3000 }, { fill: '#2a9d8f' }); L.fit(); return true;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#topbar", "pad": 6 }, "marks": [{ "sel": "#dirty-dot" }] },
+    { "do": "menu", "path": ["File", "Save"], "open": true },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Save", "in": ".menu-panel", "label": "1" }] }
+  ]
+}

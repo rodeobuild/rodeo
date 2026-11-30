@@ -1,0 +1,256 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.zoom([-800, -800, 5800, 4800]); return 1;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Design Layers",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".org-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          200
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          3800
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          200,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          4800,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "eval",
+      "code": "const ids = L.ids(); const cw = L.s.addColors(['#8d99ae'])[0]; L.s.setAttributes(ids, { fillPattern: 1, fillFore: cw, fillBack: cw }); L.select([]); return ids.length;"
+    },
+    {
+      "do": "click",
+      "text": "Layers",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Design Layer-2",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          800,
+          800
+        ]
+      },
+      "to": {
+        "world": [
+          2400,
+          2600
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          3000,
+          1800
+        ]
+      },
+      "to": {
+        "world": [
+          4200,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "eval",
+      "code": "const ids = L.ids(); const cf = L.s.addColors(['#e9c46a'])[0]; L.s.setAttributes(ids, { fillPattern: 1, fillFore: cf, fillBack: cf }); L.select([]); return ids.length;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Layer Options",
+        "Gray Others"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Gray Others",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Gray Others",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          400,
+          2900
+        ]
+      },
+      "to": {
+        "world": [
+          1500,
+          3600
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "eval",
+      "code": "const ids = L.ids(); const id = ids[ids.length - 1]; const cf = L.s.addColors(['#8ecae6'])[0]; L.s.setAttributes([id], { fillPattern: 1, fillFore: cf, fillBack: cf }); L.select([]); return ids.length;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

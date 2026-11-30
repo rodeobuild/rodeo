@@ -1,0 +1,134 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e9c46a' }); L.select([]); L.fit(); return 1;"
+    },
+    {
+      "do": "click",
+      "text": "Stories",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "+ Story",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "value": "Ground"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "+ Story",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "value": "First"
+    },
+    {
+      "do": "fill",
+      "label": "Elevation",
+      "value": "3000"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "text": "Design Layers",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "select",
+      "sel": ".menu-dialog select",
+      "option": "First"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "sel": ".menu-dialog select",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "sel": ".story-layer",
+          "label": "1"
+        }
+      ]
+    }
+  ]
+}

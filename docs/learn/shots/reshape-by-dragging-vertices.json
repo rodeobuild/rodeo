@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'polygon', points: [{ x: 1000, y: 1000 }, { x: 6000, y: 500 }, { x: 6500, y: 4000 }, { x: 1500, y: 4500 }], closed: true }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 8000, y0: 1000, x1: 10000, y1: 3000 }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 11000, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "click", "world": [3500, 750] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "More tools like Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Reshape", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [6500, 4000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "world": [6500, 4000], "label": "1" }] },
+    { "do": "drag", "from": { "world": [6500, 4000] }, "to": { "world": [5000, 5000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

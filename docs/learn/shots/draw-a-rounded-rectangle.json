@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 12000, 6000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "key", "keys": "Shift+R" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 6 }, "marks": [{ "text": "Proportional", "in": "#modebar", "label": "1" }, { "text": "Fixed", "in": "#modebar", "label": "2" }] },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "key", "keys": "2" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [7000, 0] }, "to": { "world": [11000, 3000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length" },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

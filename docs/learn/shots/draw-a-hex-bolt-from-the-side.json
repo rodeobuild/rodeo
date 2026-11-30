@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-90, -70, 250, 70] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Detailing", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Bolt", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Diameter", "value": "20" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Diameter", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [200, 0] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

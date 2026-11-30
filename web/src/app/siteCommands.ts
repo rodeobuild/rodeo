@@ -10,7 +10,7 @@ import { downloadBlob } from "./fileio.ts";
 import { pointInPolygon } from "./geom.ts";
 import { showDialog } from "./menubar.ts";
 import { colorSwatch } from "./panels/colorPicker.ts";
-import { balancedPad, limitsAround, pointAtStation, readSlope, sectionProfile, sectionStations, SLOPE_METHODS, slopeText, stationsOf, triangleFigures, type SlopeMethod, type TriangleFigures } from "./siteGrading.ts";
+import { balancedPad, gentlestSlopeFactor, limitsAround, pointAtStation, readSlope, sectionProfile, sectionStations, SLOPE_METHODS, slopeText, stationsOf, triangleFigures, type SlopeMethod, type TriangleFigures } from "./siteGrading.ts";
 import { datumOf, MODIFIER_CLASS, modifierObject, modifierOf, modelsIn, nearColour, pen, selectedTop, terrainOf, uniqueName, type Look, type Model, type Terrain } from "./siteModel.ts";
 import "./siteCommands.css";
 import { boxOf, modifierStep, niceInterval, type HeightAt } from "./siteModelShapes.ts";
@@ -295,7 +295,12 @@ export async function padFromGradeLimitsDialog(): Promise<void> {
         const sides = one ? asked.slopes : limit.ring.map(() => asked.uniform);
         const pad = balancedPad(limit.ring, under.terrain.existingAt, sides, modifierStep(under.terrain.existing));
         if (pad === "outside") throw new Error(`${o.name ?? "A grade limit"} has to be all inside a site model`);
-        if (pad === "too low") throw new Error(`the batter slope is too low for ${o.name ?? "that grade limit"}: it leaves no room for a pad that balances cut and fill, so make it steeper`);
+        if (pad === "too low") {
+          const factor = gentlestSlopeFactor(limit.ring, under.terrain.existingAt, sides, modifierStep(under.terrain.existing));
+          const typed = (v: number): string => slopeText(v, asked.method);
+          const hint = factor === null ? "so make it much steeper, or the grade limits bigger" : `so try ${typed(Math.ceil(Math.max(...sides) * factor * 100) / 100)} or steeper`;
+          throw new Error(`a batter slope of ${typed(Math.max(...sides))} is too gentle for ${o.name ?? "that grade limit"}: its sides would take up all the room inside the limits, leaving none for a pad that balances cut and fill, ${hint}`);
+        }
         keepSlopes(s, o.id, sides);
         made.push(modifierObject(s, o.layerId, pad.ring, { kind: "pad", elevation: pad.elevation, useSurface: false, slope: 0, direction: 0 }));
         figures.push(pad);

@@ -1,6 +1,6 @@
 // Run with: npx tsx src/app/siteGrading.check.ts
 import assert from "node:assert/strict";
-import { balancedPad, hiddenFaces, hiddenOutlines, limitsAround, pointAtStation, readSlope, ringCrosses, sectionProfile, sectionStations, slopeText, stationsOf, triangleFigures, viewField, type ViewField } from "./siteGrading.ts";
+import { balancedPad, gentlestSlopeFactor, hiddenFaces, hiddenOutlines, limitsAround, pointAtStation, readSlope, ringCrosses, sectionProfile, sectionStations, slopeText, stationsOf, triangleFigures, viewField, type ViewField } from "./siteGrading.ts";
 import { heightLookup, modifierStep, proposedPoints, surfaceOf, cutAndFill, type Pt3, type SiteModifier } from "./siteModelShapes.ts";
 
 const near = (a: number, b: number, by: number): void => assert.ok(Math.abs(a - b) <= by, `${a} vs ${b} (within ${by})`);
@@ -102,6 +102,12 @@ near(eastShallow, eastSteep * 2, eastSteep);
 // too low a slope leaves no room; off the surface fails
 assert.equal(balancedPad(limit, riseAt, [0.05, 0.05, 0.05, 0.05], step), "too low");
 assert.equal(balancedPad(limit.map((p) => ({ x: p.x + 50000, y: p.y })), riseAt, [0.5, 0.5, 0.5, 0.5], step), "outside");
+// ... and says how much steeper would do: that slope makes a pad, and the factor is under the steeper one tried
+const gentle = [0.05, 0.05, 0.05, 0.05];
+const factor = gentlestSlopeFactor(limit, riseAt, gentle, step);
+assert.ok(factor !== null && factor > 1, `factor ${factor}`);
+assert.ok(typeof balancedPad(limit, riseAt, gentle.map((v) => v * (factor as number)), step) !== "string");
+assert.equal(gentlestSlopeFactor(limit.map((p) => ({ x: p.x + 50000, y: p.y })), riseAt, gentle, step), null);
 
 // on flat ground the pad fills the limits at the ground's height
 const level = balancedPad(limit, flatAt, [0.5, 0.5, 0.5, 0.5], modifierStep(flat));

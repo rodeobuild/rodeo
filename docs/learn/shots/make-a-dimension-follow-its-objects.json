@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#ffb703' }); L.zoom([-1500, -2500, 9000, 5500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Dimension" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "click", "world": [7000, 0] },
+    { "do": "click", "world": [3500, -900] },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "select" },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "world": [-1000, -2000, 8500, 4500], "pad": 20 } },
+    { "do": "drag", "from": { "world": [6000, 1500] }, "to": { "world": [7000, 1500] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "world": [-1000, -2000, 9500, 4500], "pad": 20 } }
+  ]
+}

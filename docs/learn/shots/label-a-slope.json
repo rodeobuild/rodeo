@@ -1,0 +1,106 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: -500, y0: -1500, x1: 7000, y1: 2500 }, { fill: '#e9ecef' }); L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 6000, y: 1000 } }, { pen: '#e76f51', weight: 2 }); L.zoom([-1500, -2000, 8000, 4000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Slope Dimension",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Ratio",
+      "in": "#modebar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#modebar",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "text": "Ratio",
+          "in": "#modebar",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          1000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "world": [
+          -500,
+          -600,
+          6500,
+          1700
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

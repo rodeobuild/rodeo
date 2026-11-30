@@ -1,0 +1,13 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 3500, y0: 3500, x1: 5500, y1: 5000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 6000, y0: 6000, x1: 9500, y1: 8500 }, { fill: '#2a9d8f' }); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#topbar", "pad": 6 }, "marks": [{ "sel": "input[aria-label=\"Zoom percentage\"]", "label": "1" }] },
+    { "do": "click", "sel": "input[aria-label=\"Zoom percentage\"]" },
+    { "do": "key", "keys": "Meta+a" },
+    { "do": "type", "text": "15" },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 1000 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

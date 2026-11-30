@@ -11,6 +11,7 @@ import { activePalettes, DOCUMENT_PALETTE, type ColorPalette } from "../colorPal
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
 import { store } from "../state.ts";
+import { typedHex } from "./typedHex.ts";
 import "./colorPicker.css";
 
 /** Palette indices of the classic entries, always listed first. */
@@ -193,12 +194,21 @@ function openPopover(anchor: HTMLElement, opts: ColorSwatchOptions): void {
     keys: p.colors.map((c) => `${c.name} ${c.css}`.toLowerCase()),
   });
 
+  const typedCell = (css: string): HTMLButtonElement => {
+    const cell = h("button", { cls: "cp-cell", title: css, attrs: { type: "button", "aria-label": css, "data-css": css } });
+    cell.style.background = css;
+    return cell;
+  };
   let visible: readonly HTMLButtonElement[] = pal.cells;
   const render = (): void => {
     const q = search.value.trim().toLowerCase();
     const shown = custom ? customCells(custom) : pal;
-    visible = q === "" ? shown.cells : shown.cells.filter((_, i) => shown.keys[i].includes(q));
-    for (const cell of shown.cells) cell.tabIndex = -1;
+    const found = q === "" ? shown.cells : shown.cells.filter((_, i) => shown.keys[i].includes(q));
+    // a typed hex that is not in the palette is offered as a colour of its own, added to the document when chosen
+    const hex = typedHex(q);
+    const listed = hex !== null && shown.keys.some((k) => k.split(" ").includes(hex));
+    visible = hex !== null && !listed ? [typedCell(hex), ...found] : found;
+    for (const cell of [...shown.cells, ...visible]) cell.tabIndex = -1;
     grid.replaceChildren(...visible);
     empty.hidden = visible.length > 0;
     // one tab stop in the grid (roving focus): the current colour if it is listed, else the first

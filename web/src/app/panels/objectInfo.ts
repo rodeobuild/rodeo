@@ -533,6 +533,7 @@ function sunSection(id: string, sun: HeliodonSun): HTMLElement {
       "Daylight saving",
     ),
     h("div", { cls: "row-end" }, view),
+    note("The sun lights the 3D view once you press Light the 3D view; its shadows and daylight show in Realistic (View › Rendering)."),
   );
 }
 
@@ -728,6 +729,174 @@ function multiPanel(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement 
     h("div", { cls: "info-head" }, h("strong", { text: `${objs.length} objects` }), h("span", { cls: "muted", text: summary })),
     section("Selection", classField(doc, objs), layerField(doc, objs)),
     moveRow(objs.map((o) => o.id)),
+    ...[sharedLight(doc, objs), sharedParameters(doc, objs)].filter((el): el is HTMLElement => el !== null),
+  );
+}
+
+// ---- several objects ------------------------------------------------------
+
+/** A text box for a value the selection may not share: empty and marked "Mixed" when they differ; an empty box is not a change. */
+function mixedBox(shown: string, mixed: boolean, commit: (text: string) => boolean): HTMLInputElement {
+  const input = h("input", { cls: "info-text", value: mixed ? "" : shown, placeholder: mixed ? "Mixed" : "", attrs: { type: "text" } });
+  input.addEventListener("change", () => {
+    if (input.value.trim() === "" || !commit(input.value)) input.value = mixed ? "" : shown;
+  });
+  return input;
+}
+
+/** A select that reads "Mixed" while the selection differs; choosing sets every object. */
+function mixedSelect(options: readonly Choice[], current: string | null, commit: (v: string) => boolean): HTMLSelectElement {
+  const sel = h(
+    "select",
+    { cls: "select" },
+    ...(current === null ? [h("option", { text: "Mixed", disabled: true, attrs: { value: "" } })] : []),
+    ...options.map((o) => h("option", { text: o.label, attrs: { value: o.value } })),
+  );
+  sel.value = current ?? "";
+  sel.addEventListener("change", () => {
+    if (sel.value !== "" && !commit(sel.value)) sel.value = current ?? "";
+  });
+  return sel;
+}
+
+/** A check box that shows a dash while the selection differs; ticking it sets every object. */
+function mixedCheck(on: boolean | null, commit: (v: boolean) => boolean): HTMLInputElement {
+  const box = h("input", { attrs: { type: "checkbox" }, checked: on === true });
+  box.indeterminate = on === null;
+  box.addEventListener("change", () => {
+    const next = box.checked;
+    if (!commit(next)) {
+      box.checked = on === true;
+      box.indeterminate = on === null;
+    }
+  });
+  return box;
+}
+
+/**
+ * The parameters the selected objects share when they are all one plug-in kind (doors, plants, lights a plug-in
+ * places…): one row for each parameter they all have, in the plug-in's own order and names, showing "Mixed" where
+ * they differ. An edit goes to every object through the plug-in as one undo step. Null for a mixed selection.
+ */
+function sharedParameters(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement | null {
+  const recs: ObjectRecord[] = [];
+  for (const o of objs) {
+    const rec = doc.records(o.id).find((r) => r.parametric);
+    if (!rec) return null;
+    recs.push(rec);
+  }
+  const first = recs[0];
+  if (recs.some((r) => r.name !== first.name)) return null;
+  const driver = pluginDriver(first.name);
+  const lower = (r: ObjectRecord): Map<string, RecordField> => new Map(r.fields.map((f): [string, RecordField] => [f.name.toLowerCase(), f]));
+  const maps = recs.map(lower);
+  // the plug-in's own order and names where it has a layout, else the record's
+  const layout = driver?.layout(() => {}, first);
+  type Item = { field?: string; label: string; divider?: boolean };
+  const order: Item[] = layout
+    ? layout.flatMap((w): Item[] => (w.kind === "param" && w.field ? [{ field: w.field, label: w.label }] : w.kind === "divider" ? [{ label: w.label, divider: true }] : []))
+    : first.fields.map((f): Item => ({ field: f.name, label: "" }));
+  const rows: HTMLElement[] = [];
+  let divider: HTMLElement | null = null;
+  for (const item of order) {
+    if (item.divider) {
+      divider = h("div", { cls: "info-divider", text: item.label });
+      continue;
+    }
+    const key = item.field!.toLowerCase();
+    if (key.startsWith("__") || driver?.readOnly(item.field!)) continue;
+    const fields = maps.map((m) => m.get(key));
+    const f0 = fields[0];
+    if (!f0 || fields.some((f) => !f || f.kind !== f0.kind)) continue;
+    const name = f0.name;
+    const label = item.label || driver?.label(name) || name;
+    const same = new Set(fields.map((f) => String(f!.value))).size === 1;
+    const control = sharedControl(doc, objs, recs, driver, f0, same);
+    if (!control) continue;
+    if (divider) {
+      rows.push(divider);
+      divider = null;
+    }
+    rows.push(infoRow(f0.kind === "angle" ? `${label} °` : label, control));
+  }
+  if (rows.length === 0) return null;
+  return section(`Parameters: ${first.name}`, note("Shared by the selected objects: a change goes to all of them."), ...rows);
+}
+
+/** The control for one shared parameter: its value when the objects agree (`same`), "Mixed" when they do not; null for a kind not edited here. */
+function sharedControl(doc: VwxDocument, objs: readonly ObjectInfo[], recs: readonly ObjectRecord[], driver: PluginDriver | undefined, f: RecordField, same: boolean): HTMLElement | null {
+  const units = doc.info.units;
+  // every object takes the value, through the plug-in that draws it, in one undo step
+  const set = (value: RecordValue): boolean =>
+    tryEdit(`Set ${f.name}`, (s) =>
+      s.batch(() => {
+        objs.forEach((o, i) => {
+          if (driver) driver.edit(o.id, { [f.name]: value });
+          else s.setRecordField(o.id, recs[i].format, f.name, value);
+        });
+      }),
+    );
+  const choices = driver?.choices(f.name);
+  const n = Number(f.value);
+  if (choices?.length) return mixedSelect(choices, same ? String(f.value) : null, set);
+  switch (f.kind) {
+    case "boolean":
+      return mixedCheck(same ? f.value === true : null, set);
+    case "dimension":
+      return mixedBox(formatLength(n, units), !same, (text) => {
+        const mm = parseLength(text, units);
+        return mm !== null && set(mm);
+      });
+    case "number":
+    case "angle":
+      return mixedBox(fmt(n), !same, (text) => Number.isFinite(Number(text)) && set(Number(text)));
+    case "integer":
+    case "color":
+      return mixedBox(fmt(n), !same, (text) => Number.isInteger(Number(text)) && set(Number(text)));
+    case "text":
+    case "choice":
+      return mixedBox(String(f.value), !same, set);
+    case "class":
+      return mixedSelect(doc.classes().map((c) => ({ value: c.name, label: c.name })), same ? String(f.value) : null, set);
+    case "layer":
+      return mixedSelect(doc.layers().filter((l) => l.kind === "design").map((l) => ({ value: l.name, label: l.name })), same ? String(f.value) : null, set);
+    default:
+      return null;
+  }
+}
+
+/** The lights among the selection, when every selected object is one of the document's own (not plug-in or device) lights; else null. */
+function sharedLight(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement | null {
+  const all = doc.lights3d();
+  const lights: Light3D[] = [];
+  for (const o of objs) {
+    const l = all.find((x) => x.id === o.id);
+    if (!l || l.device || l.placedBy === "plugin") return null;
+    lights.push(l);
+  }
+  const ids = lights.map((l) => l.id);
+  const one = <T,>(pick: (l: Light3D) => T): T | null => {
+    const v = pick(lights[0]);
+    return lights.every((l) => pick(l) === v) ? v : null;
+  };
+  const set = (label: string, change: LightChange): boolean => tryEdit(label, (s) => s.batch(() => ids.forEach((id) => s.setLight(id, change))));
+  const on = one((l) => l.on);
+  const kind = one((l) => l.kind);
+  const brightness = one((l) => Math.round(l.brightness * 1000) / 10);
+  const colour = one((l) => l.color);
+  const colourBox = h("input", { cls: "info-colour", value: colour ?? lights[0].color, attrs: { type: "color", "aria-label": "Light colour", title: colour === null ? "The lights differ in colour: choosing one sets them all" : "" } });
+  colourBox.addEventListener("change", () => {
+    if (!set("Light Colour", { color: colourBox.value })) colourBox.value = colour ?? lights[0].color;
+  });
+  const bright = mixedBox(brightness === null ? "" : fmt(brightness), brightness === null, (text) => Number.isFinite(Number(text)) && Number(text) >= 0 && set("Light Brightness", { brightness: Number(text) / 100 }));
+  return section(
+    "Light",
+    h("label", { cls: "class-style-item" }, mixedCheck(on, (v) => set(v ? "Turn Light On" : "Turn Light Off", { on: v })), "On"),
+    grid(
+      field("Kind", mixedSelect(LIGHT_KINDS, kind, (v) => set("Light Kind", { kind: v as Light3D["kind"] }))),
+      field("Brightness %", bright),
+      field(colour === null ? "Colour (mixed)" : "Colour", colourBox),
+    ),
   );
 }
 
@@ -1525,8 +1694,33 @@ function recordPanel(doc: VwxDocument, id: string, rec: ObjectRecord, primary: b
   const key = `${id}/${rec.format}`;
   const title = rec.parametric ? `Parameters: ${rec.name}` : `Record: ${rec.name}`;
   const body = (): Node[] => recordBody(doc, id, rec, keptState(key));
+  const driver = primary && rec.parametric ? pluginDriver(rec.name) : undefined;
+  if (driver?.builtIn) {
+    // Rodeo's own objects lay their parameters out in named groups (Preview, Keyframe): each group folds
+    // by itself, so folding Parameters leaves the groups showing
+    const host = h("div");
+    const paint = (): Node[] =>
+      groupedByDivider(
+        title,
+        recordRows(doc, id, rec, keptState(key), driver, () => {
+          if (host.isConnected) host.replaceChildren(...paint());
+        }),
+      );
+    host.append(...paint());
+    return host;
+  }
   if (primary) return section(title, ...body());
   return h("section", { cls: "info-section" }, fold(key, h("summary", { text: title }), body));
+}
+
+/** `nodes` as sections: those before the first divider under `title`, then each divider's, titled by it. */
+function groupedByDivider(title: string, nodes: readonly Node[]): HTMLElement[] {
+  const groups: { title: string; nodes: Node[] }[] = [{ title, nodes: [] }];
+  for (const n of nodes) {
+    if (n instanceof HTMLElement && n.classList.contains("info-divider") && n.style.getPropertyValue("--indent") === "") groups.push({ title: n.textContent ?? "", nodes: [] });
+    else groups[groups.length - 1].nodes.push(n);
+  }
+  return groups.filter((g, i) => i === 0 || g.nodes.length).map((g) => section(g.title, ...g.nodes));
 }
 
 /** Data > Attach: a choice of the document's data record formats the object has no record of yet; null when there are none. */

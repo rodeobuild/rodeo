@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: -1000, y: 1500 }, radius: 500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'arc', center: { x: 5000, y: 1500 }, radius: 500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'polygon', points: [{ x: 0, y: 6000 }, { x: 4000, y: 6000 }, { x: 4000, y: 7000 }, { x: 1000, y: 7000 }, { x: 1000, y: 9000 }, { x: 0, y: 9000 }], closed: true }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 6000, y0: 6000, x1: 9500, y1: 8500 }, { fill: '#2a9d8f' }); L.zoom([-2500, -1500, 11000, 10000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "tool", "id": "select" },
+    { "do": "drag", "from": { "world": [-2000, -1000] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "worldBox": [-2000, -1000, 6000, 4000], "label": "1" }] },
+    { "do": "menu", "path": ["Modify", "Group"] },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "return [...L.store.selection].length;" },
+    { "do": "drag", "from": { "world": [2000, 1500] }, "to": { "world": [5000, 1500] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "return [...L.store.selection].length;" },
+    { "do": "shot", "name": "2", "clip": "canvas", "marks": [{ "worldBox": [3000, 0, 7000, 3000], "label": "2" }] }
+  ]
+}

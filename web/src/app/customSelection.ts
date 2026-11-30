@@ -9,7 +9,7 @@
 // search criteria on the active layer. Find and Modify and Custom Modification
 // (findModify.ts) find their objects with the same criteria.
 
-import type { ObjectInfo, VwxDocument } from "../core/index.ts";
+import { shownFillColor, type ObjectInfo, type VwxDocument } from "../core/index.ts";
 import { setSelection } from "./commands.ts";
 import { allOf, criterionText, quoted, SCRIPT_MODES, selectionScript, typeCriterion, type ScriptMode, type SelectAction } from "./customScripts.ts";
 import { h } from "./dom.ts";
@@ -78,7 +78,7 @@ function fieldsOf(doc: VwxDocument): readonly Field[] {
         return q && criterionText("S", q, is);
       },
     },
-    { id: "fill", label: "Fill colour", value: (o) => (!o.attrs ? null : o.attrs.fillPattern === 0 ? none : colour(o.attrs.fillFore)) },
+    { id: "fill", label: "Fill colour", value: (o) => (!o.attrs ? null : o.attrs.fillPattern === 0 ? none : colour(shownFillColor(o.attrs))) },
     { id: "pen", label: "Pen colour", value: (o) => (!o.attrs ? null : o.attrs.lineStyle === 0 ? none : colour(o.attrs.penFore)) },
     {
       id: "weight",

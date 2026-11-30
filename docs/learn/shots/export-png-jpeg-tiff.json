@@ -1,0 +1,164 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({kind:'rect',x0:0,y0:0,x1:4000,y1:3000},{fill:'#e9c46a',pen:'#264653',weight:0.5}); L.add({kind:'rect',x0:4500,y0:0,x1:7500,y1:3000},{fill:'#8ecae6',pen:'#264653',weight:0.5}); L.add({kind:'arc',center:{x:2000,y:5500},radius:1500,startAngle:0,sweepAngle:360},{fill:'#e76f51',pen:'#264653',weight:1}); L.zoom([-1000,-1000,8500,7500]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Export",
+    "Export Image File…"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Export Image File…",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Export Image File…",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "File type",
+     "label": "1"
+    },
+    {
+     "field": "Color",
+     "label": "2"
+    },
+    {
+     "text": "Export",
+     "in": ".menu-dialog",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Export",
+   "in": ".menu-dialog",
+   "download": "shapes-export.png"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Export",
+    "Export Image File…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "select",
+   "label": "File type",
+   "value": "JPEG"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "File type",
+     "label": "1"
+    },
+    {
+     "field": "JPEG quality",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Export",
+   "in": ".menu-dialog",
+   "download": "shapes-export.jpg"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Export",
+    "Export Image File…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "select",
+   "label": "File type",
+   "value": "TIFF"
+  },
+  {
+   "do": "fill",
+   "label": "Resolution",
+   "value": "72"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Export",
+   "in": ".menu-dialog",
+   "download": "shapes-export.tif"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  }
+ ]
+}

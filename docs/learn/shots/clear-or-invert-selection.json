@@ -1,0 +1,66 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 2500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 9000, y1: 2500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 0, y0: 3500, x1: 4000, y1: 6000 }, { fill: '#e9c46a' }); L.zoom([-1000, -1000, 10000, 6500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1250
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Invert Selection"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Invert Selection",
+          "in": ".menu-panel",
+          "label": "1"
+        },
+        {
+          "text": "Select None",
+          "in": ".menu-panel",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Invert Selection",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

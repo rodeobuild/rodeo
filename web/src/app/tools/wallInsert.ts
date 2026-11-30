@@ -136,6 +136,13 @@ export class WallInsertTool extends BaseTool {
     this.hover = null;
   }
 
+  /** Esc clears the preview on the wall until the pointer moves again. */
+  key(e: KeyboardEvent): boolean {
+    if (e.key !== "Escape" || !this.hover) return false;
+    this.hover = null;
+    return true;
+  }
+
   overlay(g: Painter): void {
     const hover = this.hover;
     if (!hover) return;

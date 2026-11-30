@@ -1,8 +1,8 @@
 // Camera tool (Visualization): press where the camera stands and drag to the point it looks at, as
 // Vectorworks' Camera tool does; a click without a drag looks north. The camera goes on the active
 // layer in the active class at the eye height the tool's preferences give, looking level. A new camera
-// takes its lens, projection and drawing from one the drawing has (there is no blank one to start
-// from), and is named "Camera n". It is selected, and the tool stays active for more.
+// takes its lens, projection and drawing from one the drawing has (the first one has a 60° perspective
+// lens), and is named "Camera n". It is selected, and the tool stays active for more.
 
 import type { Pt, Vec3 } from "../../core/index.ts";
 import { attempt, setEditGroup } from "../commands.ts";
@@ -42,14 +42,13 @@ export class CameraTool extends BaseTool {
     const v = await toolPrefs(
       "Camera Preferences",
       [{ kind: "length", key: "height", label: "Eye height", value: this.height }],
-      "The eye height is above the layer, and the camera looks level. Its lens and projection come from a camera the drawing already has.",
+      "The eye height is above the layer, and the camera looks level. Its lens and projection come from a camera the drawing already has (the first has a 60° perspective lens).",
     );
     if (!v) return;
     this.height = v.num("height");
   }
 
   hint(): string {
-    if (store.session && !store.session.canAddCamera()) return "This drawing has no Renderworks camera to copy settings from";
     if (this.start) return "Release where the camera looks";
     return "Press where the camera stands and drag to where it looks · click to look north";
   }

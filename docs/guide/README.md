@@ -51,6 +51,14 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 
 This guide is also on the web at [rodeo.build/guide](https://rodeo.build/guide), and in the app: **Help › User Guide** opens it in a new tab.
 
+## Tutorials
+
+The guide says what each command and tool does. The tutorials at [rodeo.build/learn](https://rodeo.build/learn) show how to do one task at a time, step by step with pictures taken in the editor: short ones on a single tool, how-tos on a task, and whole projects from a blank page.
+
+- **Help › Tutorials** opens them in a new tab.
+- **Edit › Search Everything…** lists them under **Tutorials**: type what you want to do.
+- An agent looks them up when you ask it how to do something, and answers with the steps and a link.
+
 Rodeo is young, and files it writes have not yet been opened in Vectorworks. Keep your originals and check edited copies in Vectorworks or the free Vectorworks Viewer before relying on them.
 
 Found something wrong or missing? Use **Help › Report a Bug…** in the app, or open an issue on [GitHub](https://github.com/rodeobuild/rodeo/issues).

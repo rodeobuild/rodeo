@@ -1,0 +1,128 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'arc', center: { x: 0, y: 0 }, radius: 3000, startAngle: 0, sweepAngle: 180 }, { pen: '#2a9d8f', weight: 1 }); L.add({ kind: 'rect', x0: 4000, y0: -1000, x1: 6000, y1: 1000 }, { fill: '#e9c46a' }); L.zoom([-4000, -1500, 8000, 4500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Drafting Aids",
+        "Arc into Segments…"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Arc into Segments…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Arc into Segments…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "sel": ".menu-dialog input:not([type=radio]):not([type=checkbox])",
+      "nth": 1,
+      "value": "6"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "sel": ".menu-dialog input:not([type=radio]):not([type=checkbox])",
+          "nth": 1,
+          "label": "2"
+        },
+        {
+          "text": "Segment",
+          "in": ".menu-dialog",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Segment",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        -3500,
+        3500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -3300,
+          -300,
+          3300,
+          3300
+        ],
+        "pad": 30
+      }
+    }
+  ]
+}

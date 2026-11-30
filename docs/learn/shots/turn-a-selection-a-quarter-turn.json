@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 1500 }, { fill: '#8ecae6' }); L.add({ kind: 'polygon', points: [{ x: 1000, y: 2500 }, { x: 4000, y: 2500 }, { x: 4000, y: 3500 }, { x: 2000, y: 3500 }, { x: 2000, y: 4500 }, { x: 1000, y: 4500 }], closed: true }, { fill: '#e9c46a' }); L.add({ kind: 'arc', center: { x: 7000, y: 2000 }, radius: 1200, startAngle: 0, sweepAngle: 360 }, { fill: '#2a9d8f' }); L.zoom([-2000, -1500, 9500, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "drag", "from": { "world": [-1000, 5000] }, "to": { "world": [9000, -800] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Modify", "Rotate Left 90°"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Rotate Left 90°", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Rotate Left 90°", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

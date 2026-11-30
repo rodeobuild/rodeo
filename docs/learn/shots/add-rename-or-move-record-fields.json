@@ -1,0 +1,153 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Records",
+        "New Record Format…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "fill",
+      "label": "Name",
+      "in": ".menu-dialog",
+      "value": "Asset Data"
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label='Field name']",
+      "nth": 1,
+      "value": "Asset Tag"
+    },
+    {
+      "do": "click",
+      "text": "Add Field",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label='Field name']",
+      "nth": 2,
+      "value": "Install Year"
+    },
+    {
+      "do": "select",
+      "sel": "select[aria-label='Type']",
+      "nth": 2,
+      "value": "integer"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Records",
+        "Edit Record Format",
+        "Asset Data"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Asset Data",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Asset Data",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label='Field name']",
+      "nth": 2,
+      "value": "Year Installed"
+    },
+    {
+      "do": "click",
+      "text": "Add Field",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label='Field name']",
+      "nth": 3,
+      "value": "Supplier"
+    },
+    {
+      "do": "click",
+      "sel": "button[aria-label='Move up']",
+      "nth": 2,
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "field": "Name",
+          "label": "1"
+        },
+        {
+          "sel": "input[aria-label='Field name']",
+          "nth": 1,
+          "label": "2"
+        },
+        {
+          "text": "Add Field",
+          "in": ".menu-dialog",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    }
+  ]
+}

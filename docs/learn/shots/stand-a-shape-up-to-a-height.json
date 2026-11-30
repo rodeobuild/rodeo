@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 6000, 4000] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Rectangle" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["AEC", "Pillar…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "sel": ".menu-dialog input", "nth": 1, "label": "1" }] },
+    { "do": "fill", "label": "Height", "value": "3000", "in": ".menu-dialog" },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "view", "mode": "3d" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

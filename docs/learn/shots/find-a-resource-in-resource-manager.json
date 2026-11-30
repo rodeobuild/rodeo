@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 3000, y1: 2000 }, { fill: '#e76f51' }); L.select(L.ids()); return L.ids().length;" },
+    { "do": "menu", "path": ["Modify", "Create Symbol…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Name", "in": ".menu-dialog", "value": "Table" },
+    { "do": "click", "text": "Create", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "rightclick", "world": [2000, 1500] },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "text": "Locate Symbol in Resource Manager" },
+    { "do": "wait", "ms": 700 },
+    { "do": "shot", "name": "1", "clip": "window" }
+  ]
+}

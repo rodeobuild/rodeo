@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 2500 }, { fill: '#e76f51' }); L.add({ kind: 'arc', center: { x: 8000, y: 1250 }, radius: 2500, startAngle: 0, sweepAngle: 180 }, { pen: '#2a9d8f', weight: 3 }); L.zoom([-1000, -1500, 11000, 4500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [2000, 1250] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Convert", "Convert to Polygons"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Convert to Polygons", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Convert to Polygons", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "drag", "from": { "world": [5000, 4200] }, "to": { "world": [11000, 800] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Convert", "Convert to Polygons"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right :text(\"Vertex 1 of\")", "pad": 130 } }
+  ]
+}

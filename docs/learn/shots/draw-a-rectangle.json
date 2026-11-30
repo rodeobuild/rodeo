@@ -1,0 +1,142 @@
+{
+  "steps": [
+    {
+      "do": "click",
+      "button": "Rectangle"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#topbar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "button": "Rectangle",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -1500,
+        -1500,
+        7500,
+        5500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          6000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "fit"
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        5500,
+        -1000,
+        11500,
+        5000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Rectangle"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "click",
+      "world": [
+        7000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "type",
+      "text": "3000"
+    },
+    {
+      "do": "key",
+      "keys": "Tab"
+    },
+    {
+      "do": "type",
+      "text": "3000"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "text": "Geometry"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    }
+  ]
+}

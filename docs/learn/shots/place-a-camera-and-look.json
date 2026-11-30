@@ -1,0 +1,164 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        7500,
+        4500
+      ]
+    },
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 4500, y0: 0, x1: 6500, y1: 3000 }, { fill: '#2a9d8f' }); L.fit(); return L.ids();"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Edit",
+        "Select All"
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Model",
+        "Extrude…"
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Extrusion",
+      "value": "2700"
+    },
+    {
+      "do": "click",
+      "text": "Extrude",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit();"
+    },
+    {
+      "do": "view",
+      "mode": "2d"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -4000,
+        -3000,
+        8000,
+        7500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Visualization",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Camera",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          -2500,
+          6000
+        ]
+      },
+      "to": {
+        "world": [
+          3000,
+          1200
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Window",
+        "Palettes",
+        "Cameras"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "Camera 1",
+          "in": ".dock-right",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Camera 1",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

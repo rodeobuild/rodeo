@@ -58,6 +58,12 @@ function synthetic(): void {
   ok("the row reads back as text", live.database.length === 1 && live.database[0].criteria === spec.criteria && live.database[0].columns[1]?.text === "=('Door'.'Width')", JSON.stringify(live.database[0]));
   ok("every column is worked out", live.database[0].note === null && live.database[0].columns.every((c) => c?.note === null), JSON.stringify(live.database[0].columns.map((c) => c?.note)));
 
+  // formulas typed and not yet in the drawing show what they come to at once, reading each other and the pending numbers
+  const shown = s.previewWorksheetEntries(index, new Map([["2,1", { value: 5 }], ["2,2", { formula: "=B3*2+1" }], ["3,0", { formula: "=C3+C3" }], ["3,1", { formula: "=COUNT((R IN ['Door']))" }], ["3,2", { formula: "=1/(" }]]));
+  ok("a pending formula is worked out from the pending numbers", shown.get("2,2") === "11" && shown.get("3,0") === "22", JSON.stringify([...shown]));
+  ok("a pending =COUNT(criteria) counts the drawing's objects", shown.get("3,1") === "3", JSON.stringify([...shown]));
+  ok("a formula that can't be read has no preview, and nothing changed in the drawing", !shown.has("3,2") && rowsOf(s, index).length === 4 && rowsOf(s, index)[3][0] === "Doors", JSON.stringify(rowsOf(s, index)));
+
   // a plain cell counts them: saved as a Vectorworks formula
   const counted = s.setWorksheetFormula(index, 2, 1, "=COUNT((R IN ['Door']))");
   ok("=COUNT(criteria) is saved as a formula", counted.kept === false && rowsOf(s, index)[3][1] === "3", JSON.stringify(rowsOf(s, index)[3]));

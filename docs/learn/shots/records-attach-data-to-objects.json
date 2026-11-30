@@ -1,0 +1,145 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 5000, 4000]); L.select([]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    2000,
+    1500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "Data",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Records",
+    "New Record Format\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "fill",
+   "sel": ".menu-dialog input",
+   "nth": 1,
+   "value": "Finish"
+  },
+  {
+   "do": "fill",
+   "sel": ".menu-dialog input",
+   "nth": 2,
+   "value": "Floor"
+  },
+  {
+   "do": "fill",
+   "sel": ".menu-dialog input",
+   "nth": 3,
+   "value": "Oak"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "sel": ".menu-dialog input",
+     "nth": 1,
+     "label": "1"
+    },
+    {
+     "sel": ".menu-dialog input",
+     "nth": 3,
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "select",
+   "sel": ".dock-right select",
+   "option": "Finish"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "text": "Record: Finish",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Record: Finish",
+     "in": ".dock-right",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Floor",
+   "value": "Tile"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   }
+  }
+ ]
+}

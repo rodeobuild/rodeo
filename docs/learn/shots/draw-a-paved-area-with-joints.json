@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-3000, -3000, 16000, 12000] },
+    { "do": "click", "sel": "#btn-toolsets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Site Planning", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Hardscape", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 6 } },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [12000, 8000] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

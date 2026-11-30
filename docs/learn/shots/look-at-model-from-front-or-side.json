@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "tool", "id": "extrect" },
+    { "do": "zoom", "box": [-2000, -1500, 9000, 6000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [5000, 0] }, "to": { "world": [7000, 2000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [2000, 1500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 1500 },
+    { "do": "eval", "code": "L.select([]); return 1;" },
+    { "do": "menu", "path": ["View", "Standard Views", "Front"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Standard Views", "in": ".menu-panel", "label": "1" }, { "text": "Front", "in": ".menu-panel", "label": "2" }] },
+    { "do": "click", "text": "Front", "in": ".menu-panel" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

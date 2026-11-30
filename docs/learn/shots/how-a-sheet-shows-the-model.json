@@ -1,0 +1,13 @@
+{
+  "steps": [
+    { "do": "eval", "code": "const a = L.add({ kind: 'rect', x0: 0, y0: 0, x1: 9000, y1: 3000 }, { fill: '#8ecae6' }); const b = L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 4000, y1: 6000 }, { fill: '#e9c46a' }); const c = L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 9000, y1: 6000 }, { fill: '#e76f51' }); L.select([]); L.fit();" },
+    { "do": "menu", "path": ["View", "Create Viewport…"] },
+    { "do": "fill", "label": "Scale 1:", "value": "50" },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "zoom", "box": [-300, -190, 300, 190] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "world": [-91, -31, 91, 31], "label": "1" }] },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right label:has-text(\"Bottom\")", "pad": 150 } }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 6000, y0: 6000, x1: 9500, y1: 8500 }, { fill: '#2a9d8f' }); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "window", "marks": [{ "sel": "#viewbar", "label": "1" }, { "sel": "#modebar", "label": "2" }, { "sel": "#snapbar", "label": "3" }] },
+    { "do": "tool", "id": "line" },
+    { "do": "eval", "code": "L.zoom([-1000, -1000, 11000, 9500]); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [0, -500] },
+    { "do": "wait", "ms": 200 },
+    { "do": "key", "keys": "Tab" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

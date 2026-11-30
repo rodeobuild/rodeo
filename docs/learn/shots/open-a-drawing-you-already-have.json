@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Window", "Home Screen"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#welcome", "pad": 16 }, "marks": [{ "text": "Open file…", "in": "#welcome", "label": "1" }] },
+    { "do": "click", "text": "Open file…", "in": "#welcome", "choose": "small-house-plan.vwx" },
+    { "do": "wait", "ms": 7000 },
+    { "do": "eval", "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); return \"ok\"; L.zoom([-1000, -1000, 7000, 4800]);" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

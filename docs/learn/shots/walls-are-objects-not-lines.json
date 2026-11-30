@@ -1,0 +1,30 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 5000, 2500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "line" },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 0] } },
+    { "do": "wait", "ms": 200 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Building Shell", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Wall", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 1000] },
+    { "do": "click", "world": [4000, 1000] },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]); return 1;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "tool", "id": "select" },
+    { "do": "click", "world": [2000, 1000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "window" },
+    { "do": "fill", "label": "Length", "value": "5500" },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

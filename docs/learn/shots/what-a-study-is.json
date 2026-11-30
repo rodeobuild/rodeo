@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Studies", "Study Gallery…"], "open": true },
+    { "do": "click", "text": "Study Gallery…", "in": ".menu-panel" },
+    { "do": "waitFor", "sel": ".st-card" },
+    { "do": "click", "text": "Sun Path", "in": ".st-list" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".th-panel", "pad": 16 }, "marks": [{ "text": "Place", "in": ".th-panel-foot", "label": "1" }, { "sel": ".st-looks", "label": "2" }] },
+    { "do": "click", "text": "Place", "in": ".th-panel-foot" },
+    { "do": "zoom", "box": [-6000, -4000, 14000, 10000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "at": [0.42, 0.5] },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select(L.ids()); L.fit();" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Object Info" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right", "pad": 0 }, "marks": [{ "text": "Edit Study…", "in": ".dock-right", "label": "3" }] }
+  ]
+}

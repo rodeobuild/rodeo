@@ -1,0 +1,234 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1000,
+    6000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    -300,
+    -50
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    4800,
+    -50
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Cabinet",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": "#modebar",
+    "pad": 6
+   },
+   "marks": [
+    {
+     "text": "Base Cabinet",
+     "in": "#modebar",
+     "label": "1"
+    },
+    {
+     "text": "Wall Cabinet",
+     "in": "#modebar",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "1"
+  },
+  {
+   "do": "click",
+   "world": [
+    600,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "key",
+   "keys": "3"
+  },
+  {
+   "do": "click",
+   "world": [
+    3600,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Custom Cabinet",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    2100,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-500, -1000, 5000, 1000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "world": [
+     -300,
+     -900,
+     4900,
+     700
+    ],
+    "pad": 10
+   },
+   "marks": [
+    {
+     "world": [
+      600,
+      -300
+     ],
+     "label": "1"
+    },
+    {
+     "world": [
+      2100,
+      -300
+     ],
+     "label": "2"
+    },
+    {
+     "world": [
+      3600,
+      -300
+     ],
+     "label": "3"
+    }
+   ]
+  }
+ ]
+}

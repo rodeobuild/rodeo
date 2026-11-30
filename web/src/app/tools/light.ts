@@ -3,13 +3,14 @@
 // light, at the elevation the tool's preferences give, a spot or directional light shining straight
 // down. Dragging from where it goes aims it: a spot at the point the drag ends, on the layer's floor,
 // a directional light that way in plan, 45° down. A new light takes its colour, brightness and spot
-// cone from one the drawing has (there is no blank one to start from). It is selected, and the tool
+// cone from one the drawing has (a drawing with none starts from a warm white, 85° spot). It is selected, and the tool
 // stays active for more.
 
 import type { ObjectInfo, Pt, Vec3 } from "../../core/index.ts";
 import { attempt, setEditGroup } from "../commands.ts";
 import { ACCENT, LIGHT_RING_PX } from "../renderer.ts";
 import { store } from "../state.ts";
+import { CEILING, MEASURE_LIMIT, defaultLightElevation, layerTop } from "../lightHeight.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";
 
@@ -23,14 +24,13 @@ const KINDS: readonly { id: LightKind; label: string }[] = [
 
 /** a press that moves less than this many CSS px is a click, not a drag that aims */
 const DRAG_PX = 4;
-/** a ceiling's height, where a new light goes until the preferences say otherwise (mm) */
-const DEFAULT_ELEVATION = 2400;
 
 export class LightTool extends BaseTool {
   readonly id = "light";
   readonly cursor = "crosshair";
   private kind: LightKind = "spot";
-  private elevation = DEFAULT_ELEVATION;
+  /** the elevation the preferences give; null until they do, when a light goes at a ceiling's height or above the layer's solids */
+  private chosen: number | null = null;
   /** snapped pointer position in document units; null once the pointer leaves the canvas */
   private at: Pt | null = null;
   /** where the press went down: the light's place while a drag aims it */
@@ -66,17 +66,16 @@ export class LightTool extends BaseTool {
       "Light Preferences",
       [
         { kind: "choice", key: "kind", label: "Kind", value: this.kind, options: KINDS.map((k) => ({ value: k.id, label: k.label })) },
-        { kind: "length", key: "elevation", label: "Elevation", value: this.elevation },
+        { kind: "length", key: "elevation", label: "Elevation", value: this.elevation() },
       ],
-      "The elevation is above the layer. Brightness, colour and a spot's cone come from a light the drawing already has.",
+      "The elevation is above the layer, by default above the tallest solid on it. Brightness, colour and a spot's cone come from a light the drawing already has (the first is warm white at 100 %).",
     );
     if (!v) return;
     this.setMode(v.choice("kind"));
-    this.elevation = v.num("elevation");
+    this.chosen = v.num("elevation");
   }
 
   hint(): string {
-    if (store.session && !store.session.canAdd("light")) return "This drawing has no light object to copy settings from";
     if (this.start) return this.kind === "spot" ? "Release where the spot shines" : "Release the way the light shines";
     return this.kind === "point" ? "Click to place a point light · 1–3 kind" : "Click to place, or drag to aim · 1–3 kind";
   }
@@ -95,9 +94,10 @@ export class LightTool extends BaseTool {
     this.start = null;
     const layerId = store.activeLayerId;
     if (!start || !layerId) return;
+    const elevation = this.elevation();
     const dragged = Math.hypot(p.screen.x - start.screen.x, p.screen.y - start.screen.y) >= DRAG_PX;
-    const direction = dragged && this.kind !== "point" ? this.aim(start.pos, p.pos) : undefined;
-    const shape = { kind: "light" as const, at: start.pos, z: this.elevation, light: this.kind, ...(direction ? { direction } : {}) };
+    const direction = dragged && this.kind !== "point" ? this.aim(start.pos, p.pos, elevation) : undefined;
+    const shape = { kind: "light" as const, at: start.pos, z: elevation, light: this.kind, ...(direction ? { direction } : {}) };
     // light objects take no attributes, so the drawing attributes and effects other tools apply are left off
     const r = attempt("Add Light", (s) => s.addObject(layerId, shape, store.activeClassIndex));
     // the new light goes on the layer, not into the group being edited, and is selected
@@ -108,11 +108,25 @@ export class LightTool extends BaseTool {
     this.start = null;
   }
 
+  /** A new light's height above the active layer: the preferences', else above what the layer's solids rise to (a ceiling's height when none is taller). */
+  private elevation(): number {
+    if (this.chosen !== null) return this.chosen;
+    const s = store.session;
+    const layer = s?.doc.layers().find((l) => l.id === store.activeLayerId);
+    if (!s || !layer || layer.objectCount > MEASURE_LIMIT) return CEILING;
+    try {
+      const top = layerTop(s.doc.model3d(), layer.id);
+      return defaultLightElevation(top === null ? null : top - (layer.elevation ?? 0));
+    } catch {
+      return CEILING;
+    }
+  }
+
   /** Where a light placed at `from` shines when the drag ends at `to`. */
-  private aim(from: Pt, to: Pt): Vec3 {
+  private aim(from: Pt, to: Pt, elevation: number): Vec3 {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
-    if (this.kind === "spot") return [dx, dy, -this.elevation];
+    if (this.kind === "spot") return [dx, dy, -elevation];
     const flat = Math.hypot(dx, dy) || 1;
     return [dx / flat, dy / flat, -1];
   }

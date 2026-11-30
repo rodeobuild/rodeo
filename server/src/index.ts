@@ -20,6 +20,7 @@ import { config } from "./config.ts";
 import { registerCredit } from "./credit.ts";
 import { registerConvert } from "./convert.ts";
 import { registerGuide } from "./guide.ts";
+import { registerLearn } from "./learn.ts";
 import { database, get, openDatabase } from "./db.ts";
 import { registerEmbed } from "./embed.ts";
 import { registerFeedback } from "./feedback.ts";
@@ -92,6 +93,7 @@ registerMcp(app);
 registerOAuth(app);
 registerConvert(app);
 registerGuide(app);
+registerLearn(app);
 app.all("/api/*", apiNotFound);
 registerStatic(app);
 

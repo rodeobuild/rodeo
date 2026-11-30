@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 2000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 2500, y0: 1000, x1: 6500, y1: 3500 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 7500, 4500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1000, 1000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [5500, 3000], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Surfaces", "Add Surface"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Add Surface", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Add Surface", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

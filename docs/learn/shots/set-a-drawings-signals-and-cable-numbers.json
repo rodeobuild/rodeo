@@ -1,0 +1,81 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.fit(); return 1;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "ConnectCAD",
+    "ConnectCAD Settings\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "Numbering"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "sel": "input[type='radio']",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog, .ccad-dialog, [role=dialog]",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "text": "Source Device and Sequence",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Signals"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog, .ccad-dialog, [role=dialog]",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "text": "Add",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  }
+ ]
+}

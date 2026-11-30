@@ -1,0 +1,171 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1500,
+    13000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 2000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 2000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 8000, y0: 0, x1: 11000, y1: 2000 }, { fill: '#e9c46a' }); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 150
+  },
+  {
+   "do": "click",
+   "world": [
+    1500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".dock-right",
+   "value": "Panel A"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 150
+  },
+  {
+   "do": "click",
+   "world": [
+    5500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".dock-right",
+   "value": "Panel B"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "wait",
+   "ms": 150
+  },
+  {
+   "do": "click",
+   "world": [
+    9500,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "in": ".dock-right",
+   "value": "Panel C"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Reports",
+    "Create Report…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "Name",
+   "in": ".menu-dialog label"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   }
+  },
+  {
+   "do": "click",
+   "text": "Create",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   }
+  },
+  {
+   "do": "click",
+   "text": "Done",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  }
+ ]
+}

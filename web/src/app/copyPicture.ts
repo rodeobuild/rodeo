@@ -3,7 +3,7 @@
 // pasted, so Copy stays quick; an edit made before then leaves it unknown. A cut is drawn as it's
 // made, before its objects go.
 
-import type { BBox, EditSession, ObjectInfo, VwxDocument } from "../core/index.ts";
+import type { BBox, EditSession, ObjectInfo, Pt, VwxDocument } from "../core/index.ts";
 import { exportSvg } from "../export/svg.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 
@@ -42,6 +42,12 @@ export function copiedBounds(picture: CopyPicture): BBox {
   const pad = Math.max(vw, vh, 1.04) * (0.02 / 1.04);
   const m = MARGIN_MM * picture.scale;
   return { x0: vx + pad - m, x1: vx + vw - pad + m, y0: -(vy + vh) + pad - m, y1: -vy - pad + m };
+}
+
+/** Where the picture of the copied objects belongs: the centre of the box they lie in, so it covers them. */
+export function copiedCentre(picture: CopyPicture): Pt {
+  const b = copiedBounds(picture);
+  return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
 }
 
 /** The objects `ids`, with all they hold, on `layerId` drawn alone (hidden ones left out). */

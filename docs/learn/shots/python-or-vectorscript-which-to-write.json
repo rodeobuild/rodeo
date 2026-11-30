@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Tools"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Plug-ins", "in": ".menu-panel", "nth": 2 },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "text": "Run Script…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "click", "sel": ".py-code" },
+    { "do": "key", "keys": "Meta+a" },
+    { "do": "type", "text": "PROCEDURE Posts;\nVAR\n    i : LONGINT;\nBEGIN\n    FillPat(1);\n    FillFore(59367, 28527, 20817);\n    FillBack(59367, 28527, 20817);\n    FOR i := 0 TO 3 DO\n        Rect(i * 3000, 0, i * 3000 + 300, 300);\n    Message('Drew 4 posts');\nEND;\n\nRUN(Posts);\n" },
+    { "do": "click", "text": "Run", "in": ".py-panel" },
+    { "do": "wait", "ms": 6000 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".py-panel", "pad": 16 } }
+  ]
+}

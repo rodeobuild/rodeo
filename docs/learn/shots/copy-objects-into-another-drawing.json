@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 4500, y0: 0, x1: 7500, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 2000, y: 5500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#e76f51' }); L.zoom([-1000, -1000, 8500, 7500]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 200 },
+    { "do": "drag", "from": { "world": [-800, -800] }, "to": { "world": [8000, 7000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Edit", "Copy"] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "New"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["Edit", "Paste in Place"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Paste in Place", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Paste in Place", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.fit(); return JSON.stringify(L.doc.objects(L.layer).filter((o) => o.parentId === null).map((o) => o.shape.bbox));" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

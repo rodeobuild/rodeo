@@ -1,10 +1,11 @@
 // Heliodon tool (Visualization): each click places a Heliodon, the sun for a place, a date and a
 // time, by copying one the drawing has (its class, parameters, drawing and lights), as the
-// Plug-in Insertion tool does. Preferences set the latitude, date and solar time a new one has;
-// until they do it keeps the copied one's. Setting them works out the sun again and turns the
+// Plug-in Insertion tool does; a drawing with none gets a built-in one (Greenwich at noon on 21 June). Preferences set the latitude, date and solar time a new one has;
+// until they do it keeps the copied one's (or the built-in one's). Setting them works out the sun again and turns the
 // Heliodon's lights to shine from it; Object Info sets them afterwards. It is selected, and the
 // tool stays active for more.
 
+import { DEFAULT_SUN } from "../../core/viewObjects.ts";
 import type { Pt } from "../../core/index.ts";
 import { attempt, setEditGroup } from "../commands.ts";
 import { MONTHS } from "../heliodon.ts";
@@ -38,7 +39,7 @@ export class HeliodonTool extends BaseTool {
   async preferences(): Promise<void> {
     const s = store.session;
     const template = s?.heliodonTemplate();
-    const was = this.sun ?? (template ? s?.doc.heliodon(template) : null);
+    const was = this.sun ?? (template ? s?.doc.heliodon(template) : DEFAULT_SUN);
     if (!was) return;
     const minutes = Math.round(was.hour * 60) % 1440;
     const v = await toolPrefs(
@@ -56,7 +57,6 @@ export class HeliodonTool extends BaseTool {
   }
 
   hint(): string {
-    if (!store.session?.heliodonTemplate()) return "This drawing has no Heliodon to copy";
     return "Click to place a Heliodon · Preferences set its latitude, date and time";
   }
 
@@ -71,8 +71,9 @@ export class HeliodonTool extends BaseTool {
     if (!layerId) return;
     const r = attempt("Insert Heliodon", (s) => {
       const template = s.heliodonTemplate();
-      if (!template) throw new Error("this drawing has no Heliodon to copy");
       return s.batch(() => {
+        // a drawing with none to copy gets a built-in one
+        if (!template) return s.makeHeliodon(layerId, p.pos, sun ?? undefined, store.activeClassIndex);
         const id = s.insertPlugin(template, layerId, p.pos);
         if (sun) s.setHeliodonSun(id, sun);
         return id;

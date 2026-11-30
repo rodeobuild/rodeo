@@ -1,0 +1,106 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1900,
+    -1300,
+    1900,
+    1300
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Event Design",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Stage Deck",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "select",
+   "label": "Front / Start Radius Railing",
+   "in": ".menu-dialog",
+   "value": "Straight"
+  },
+  {
+   "do": "select",
+   "label": "Right / Arc Railing",
+   "in": ".menu-dialog",
+   "value": "Straight"
+  },
+  {
+   "do": "select",
+   "label": "Left Railing",
+   "in": ".menu-dialog",
+   "value": "Straight"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  }
+ ]
+}

@@ -1,0 +1,166 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 7000, y1: 5000 }, { fill: '#b7e4c7' }); L.zoom([-1000, -1000, 9000, 6000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Callout",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Box",
+      "in": "#modebar"
+    },
+    {
+      "do": "click",
+      "text": "Dot",
+      "in": "#modebar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.92,
+        0.3
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": "#topbar",
+        "pad": 6
+      },
+      "marks": [
+        {
+          "button": "Callout",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": "#modebar",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "text": "Box",
+          "in": "#modebar",
+          "label": "2"
+        },
+        {
+          "text": "Dot",
+          "in": "#modebar",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        1500
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        5500,
+        3900
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "type",
+      "text": "Check the sink position"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.92,
+        0.3
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "hover",
+      "at": [
+        0.92,
+        0.3
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          -600,
+          -700,
+          9600,
+          5600
+        ],
+        "pad": 10
+      }
+    }
+  ]
+}

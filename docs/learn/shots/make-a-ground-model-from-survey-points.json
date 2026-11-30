@@ -1,0 +1,217 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -3000,
+    -18000,
+    22000,
+    4000
+   ]
+  },
+  {
+   "do": "menu",
+   "path": [
+    "AEC",
+    "Survey Input",
+    "Grid Method Entry…"
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Rows",
+   "value": "4"
+  },
+  {
+   "do": "fill",
+   "label": "Columns",
+   "value": "4"
+  },
+  {
+   "do": "fill",
+   "label": "Grid Spacing",
+   "value": "5 m"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Row 1, column 1",
+   "value": "0 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 1, column 2",
+   "value": "0.4 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 1, column 3",
+   "value": "0.8 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 1, column 4",
+   "value": "1.2 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 2, column 1",
+   "value": "0.4 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 2, column 2",
+   "value": "1.8 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 2, column 3",
+   "value": "2.4 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 2, column 4",
+   "value": "1.6 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 3, column 1",
+   "value": "0.8 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 3, column 2",
+   "value": "2.6 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 3, column 3",
+   "value": "3.2 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 3, column 4",
+   "value": "2.0 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 4, column 1",
+   "value": "1.2 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 4, column 2",
+   "value": "1.8 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 4, column 3",
+   "value": "2.2 m"
+  },
+  {
+   "do": "fill",
+   "label": "Row 4, column 4",
+   "value": "2.4 m"
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   }
+  },
+  {
+   "do": "click",
+   "text": "Done",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "menu",
+   "path": [
+    "AEC",
+    "Terrain",
+    "Site Model from Source Data…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Minor Contour Interval",
+   "value": "0.5 m"
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   }
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  },
+  {
+   "do": "click",
+   "sel": "#btn-3d"
+  },
+  {
+   "do": "wait",
+   "ms": 1500
+  },
+  {
+   "do": "wait",
+   "ms": 2000
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

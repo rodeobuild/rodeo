@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 1500, y1: 1500 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 2500, y0: 0, x1: 4000, y1: 1500 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 4500, y0: 0, x1: 7000, y1: 1500 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 10000, y0: 0, x1: 11500, y1: 1500 }, { fill: '#8ecae6' }); L.zoom([-2000, -2000, 14000, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "drag", "from": { "world": [13000, 3000] }, "to": { "world": [-1000, -1000] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Modify", "Distribute", "Horizontally"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Horizontally", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Horizontally", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "hover", "sel": "#btn-undo" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

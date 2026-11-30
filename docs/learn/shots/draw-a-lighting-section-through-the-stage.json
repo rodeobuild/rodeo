@@ -1,0 +1,292 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "New Venue…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Stage Width",
+      "value": "10000",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "fill",
+      "label": "Stage Depth",
+      "value": "8000",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "fill",
+      "label": "Proscenium Width",
+      "value": "8000",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "fill",
+      "label": "House Depth",
+      "value": "12000",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "fill",
+      "label": "Rows of Seats",
+      "value": "8",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "fill",
+      "label": "Seats per Row",
+      "value": "12",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -6500,
+        -12500,
+        6500,
+        8500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Rigging",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Lighting Pipe",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        -4000,
+        2000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4000,
+        2000
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Rigging",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Lighting Device",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        -3000,
+        2000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -3000,
+        6000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -1000,
+        2000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        -1000,
+        6000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        2000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        6000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        2000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        6000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Lighting Section…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Place on Drawing"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -12000,
+        -40000,
+        16000,
+        6000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -8000,
+        -30000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -16000,
+        -34000,
+        8000,
+        -9000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ export { savedYear } from "./legacy.ts";
 export { clipboardHolds, expandClipboard } from "./edit.ts";
 export { OVERALL, TEXTURE_BY_CLASS, TEXTURE_NONE } from "./texmap.ts";
 export { arcBounds, type FilletArc, filletArcs, imageBytes, polylineOutline, roundedRectPoints, TEXT_ASCENT, TEXT_LINE_HEIGHT, TEXT_STYLE_BY_CLASS, textTop } from "./geometry.ts";
-export { BY_CLASS_KEYS, drawsPen, fillPatternBits } from "./attrs.ts";
+export { BY_CLASS_KEYS, drawsPen, fillPatternBits, shownFillColor, solidFillPatch } from "./attrs.ts";
 export { withContainers } from "./model.ts";
 export { isNarrowFont } from "./fonts.ts";
 export { PLAN_VIEW } from "./layerView.ts";

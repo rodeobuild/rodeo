@@ -1,0 +1,28 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-30, -30, 60, 30] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Fasteners", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Thumb Screw (Inch)", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 600 },
+    { "do": "select", "label": "Point Type", "value": "Cup/Flat" },
+    { "do": "fill", "label": "Length", "value": "25" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Size", "label": "1" }, { "field": "Point Type", "label": "2" }, { "field": "Length", "label": "3" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "text": "Front", "in": "#modebar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 600 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "world": [-30, -30, 60, 30], "pad": 10 } }
+  ]
+}

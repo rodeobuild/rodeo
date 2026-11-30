@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 2000, y1: 1000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 500, y0: 1500, x1: 1500, y1: 2500 }, { fill: '#2a9d8f' }); L.zoom([-2000, -2000, 8000, 5000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "drag", "from": { "world": [-500, 3000] }, "to": { "world": [3000, -500] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Modify", "Create Symbol…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Name", "in": ".menu-dialog", "value": "Pair" },
+    { "do": "click", "text": "Create", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-2000, -2000, 8000, 5000]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [1000, 500] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".dock-right", "pad": 0 } },
+    { "do": "menu", "path": ["Modify", "Convert", "Convert to Group"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-2000, -2000, 8000, 5000]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [1000, 500] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right", "pad": 0 } }
+  ]
+}

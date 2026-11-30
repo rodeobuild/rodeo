@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 6000, 4000] },
+    { "do": "tool", "id": "rect" },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "Print…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".export-dialog", "pad": 16 }, "marks": [{ "text": "Active layer", "in": ".export-dialog", "label": "1" }, { "field": "Fit to page", "label": "2" }] },
+    { "do": "select", "label": "Fit to page", "value": "A4" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".export-dialog", "pad": 16 }, "marks": [{ "field": "Fit to page", "label": "1" }] },
+    { "do": "click", "text": "Cancel", "in": ".export-dialog" },
+    { "do": "wait", "ms": 300 }
+  ]
+}

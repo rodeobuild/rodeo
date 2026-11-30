@@ -1,0 +1,88 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'line', a: { x: -800, y: 0 }, b: { x: 6000, y: 0 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'line', a: { x: 6000, y: -600 }, b: { x: 6000, y: 4000 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'line', a: { x: 6000, y: 4000 }, b: { x: 0, y: 4000 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'line', a: { x: 0, y: 4600 }, b: { x: 0, y: 0 } }, { pen: '#e76f51', weight: 1.5 }); L.zoom([-1500, -1500, 8000, 6000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     7200,
+     5200
+    ]
+   },
+   "to": {
+    "world": [
+     -1000,
+     -1000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Combine into Surface"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Combine into Surface",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Combine into Surface",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "eval",
+   "code": "const p = L.ids().map((id) => L.doc.objects(L.layer).find((x) => x.id === id)).find((o) => o && o.kind === 'polygon'); L.select([p.id]); return p.kind;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   },
+   "marks": [
+    {
+     "text": "Closed",
+     "in": ".dock-right",
+     "label": "2"
+    }
+   ]
+  }
+ ]
+}

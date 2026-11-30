@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "click", "button": "Tool sets" },
+    { "do": "click", "text": "3D Modeling", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "3D Modeling", "in": ".menu-panel", "label": "1" }, { "text": "Sphere", "in": ".menu-panel", "label": "2" }] },
+    { "do": "click", "text": "Sphere", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "zoom", "box": [-3000, -2500, 7000, 4000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [2500, 0] } },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

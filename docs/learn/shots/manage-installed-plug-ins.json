@@ -1,0 +1,29 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 2000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 4000, y0: 0, x1: 6000, y1: 2000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 2000, y1: 5000 }, { fill: '#e9c46a' }); L.select([]); L.fit(); return 'ok';" },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Tools"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Plug-ins", "in": ".menu-panel", "nth": 2 },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Plug-in Manager…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Plug-in Manager…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 800 },
+    { "do": "check", "label": "Enable Count by Class", "on": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".pi-manager", "pad": 16 }, "marks": [{ "sel": ".pi-row:has(.pi-row-name:text-is('Count by Class')) .pi-switch", "label": "2" }, { "sel": ".pi-row:has(.pi-row-name:text-is('Count by Class')) button:has-text('Run')", "label": "3" }] },
+    { "do": "click", "sel": ".pi-row:has(.pi-row-name:text-is('Count by Class')) button:has-text('Run')" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "click", "text": "OK" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "text": "Close", "in": ".pi-editor" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "sel": ".pi-manager-actions .btn.primary" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Plug-ins"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Count by Class", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Escape" }
+  ]
+}

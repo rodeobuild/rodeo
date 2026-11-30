@@ -28,6 +28,8 @@ import {
   labelPlace,
   labelStations,
   lineLength,
+  contourStep,
+  onlyGradeLimits,
   niceInterval,
   packPoints,
   padHeight,
@@ -166,6 +168,14 @@ const grid = (n: number, height: (x: number, y: number) => number): Pt3[] => {
   near(niceInterval(23000, 1000), 5000);
   near(niceInterval(5000, 304.8), 304.8 * 2);
   near(niceInterval(0, 1000), 1000);
+  // a flat site in a millimetre drawing starts at 1 m contours, not 1 mm ones; a foot in feet and inches
+  near(niceInterval(0, contourStep("Millimeters", 1)), 1000);
+  near(niceInterval(0, contourStep("Inches", 25.4)), 304.8);
+  near(contourStep("Meters", 1000), 1000);
+  assert.equal(onlyGradeLimits([{ kind: "limits" }]), true);
+  assert.equal(onlyGradeLimits([{ kind: "limits" }, { kind: "pad" }]), false);
+  assert.equal(onlyGradeLimits([]), false);
+  near(niceInterval(3000, contourStep("Millimeters", 1)), 500);
 }
 
 // a label sits half way along with its top uphill

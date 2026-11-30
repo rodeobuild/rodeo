@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 9000, y: 1500 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 6000, y0: 6000, x1: 9500, y1: 8500 }, { fill: '#2a9d8f' }); L.fit(); return L.ids().length;" },
+    { "do": "wait", "ms": 600 },
+    { "do": "menu", "path": ["Help", "Keyboard Shortcuts…"] },
+    { "do": "wait", "ms": 900 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".shortcuts-dialog", "pad": 12 }, "marks": [{ "text": "Tools", "in": ".shortcuts-dialog", "label": "1" }, { "text": "Zoom", "in": ".shortcuts-dialog", "label": "2" }] },
+    { "do": "click", "text": "Close", "in": ".shortcuts-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "L.zoom([-1000, -800, 14000, 9000]); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "r" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": "#topbar", "pad": 6 }, "marks": [{ "button": "Rectangle", "label": "1" }] },
+    { "do": "drag", "from": { "world": [10500, 2000] }, "to": { "world": [13000, 4500] } },
+    { "do": "wait", "ms": 1200 },
+    { "do": "shot", "name": "3", "clip": "canvas" },
+    { "do": "key", "keys": "Meta+z" },
+    { "do": "wait", "ms": 1000 },
+    { "do": "shot", "name": "4", "clip": "canvas" }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1500, 7000, 4500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["File", "Import", "Import STEP…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Import STEP…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Import STEP…", "in": ".menu-panel", "choose": "small-shed.step" },
+    { "do": "wait", "ms": 7000 },
+    { "do": "eval", "code": "[...document.querySelectorAll(\"button\")].find((b) => b.textContent.trim() === \"Not now\")?.click(); return \"ok\";" },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

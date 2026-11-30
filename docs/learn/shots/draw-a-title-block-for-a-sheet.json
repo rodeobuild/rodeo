@@ -1,0 +1,225 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 6000, y0: 0, x1: 10000, y1: 4000 }, { fill: '#ffb703' }); L.add({ kind: 'rect', x0: 0, y0: 4000, x1: 10000, y1: 6500 }, { fill: '#b7e4c7' }); L.zoom([-3000, -3000, 13000, 9500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Title Block Border",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Title Block Border",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "select",
+      "label": "Sheet Size",
+      "value": "a3"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "sel": ".menu-dialog select",
+          "nth": 1,
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "fill",
+      "label": "Project Name",
+      "value": "Riverside"
+    },
+    {
+      "do": "fill",
+      "label": "Sheet Title",
+      "value": "Ground Floor"
+    },
+    {
+      "do": "fill",
+      "label": "Sheet Number",
+      "value": "A-101"
+    },
+    {
+      "do": "fill",
+      "label": "Drawn By",
+      "value": "CB"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "sel": ".menu-dialog input[aria-label='Project Name']",
+          "label": "3"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -16500,
+        -12500,
+        26500,
+        18500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "world": [
+        5000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "5",
+      "clip": "canvas"
+    },
+    {
+      "do": "click",
+      "world": [
+        5000,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Select",
+      "in": "#topbar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 200
+    },
+    {
+      "do": "hover",
+      "sel": "#btn-save"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "6",
+      "clip": "canvas"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        7000,
+        -11500,
+        26500,
+        -4500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    }
+  ]
+}

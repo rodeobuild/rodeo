@@ -1,0 +1,103 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "New Venue\u2026"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "New Venue\u2026",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "New Venue\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Stage Width",
+   "in": ".menu-dialog",
+   "value": "10000"
+  },
+  {
+   "do": "fill",
+   "label": "Stage Depth",
+   "in": ".menu-dialog",
+   "value": "8000"
+  },
+  {
+   "do": "fill",
+   "label": "Proscenium Width",
+   "in": ".menu-dialog",
+   "value": "8000"
+  },
+  {
+   "do": "fill",
+   "label": "House Depth",
+   "in": ".menu-dialog",
+   "value": "12000"
+  },
+  {
+   "do": "fill",
+   "label": "Rows of Seats",
+   "in": ".menu-dialog",
+   "value": "8"
+  },
+  {
+   "do": "fill",
+   "label": "Seats per Row",
+   "in": ".menu-dialog",
+   "value": "12"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 8
+   }
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit(); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  }
+ ]
+}

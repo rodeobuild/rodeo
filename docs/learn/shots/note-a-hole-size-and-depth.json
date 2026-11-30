@@ -1,0 +1,151 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 3000, y: 2000 }, radius: 500, startAngle: 0, sweepAngle: 360 }, { fill: '#e76f51' }); L.zoom([-1500, -1500, 7500, 5500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Geom Dim and Tol Note",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "0",
+      "clip": {
+        "sel": "#modebar",
+        "pad": 8
+      },
+      "marks": [
+        {
+          "button": "Tool preferences",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Hole Size/Taper",
+      "in": ".menu-dialog",
+      "value": "16"
+    },
+    {
+      "do": "fill",
+      "label": "Depth/Angle",
+      "in": ".menu-dialog",
+      "value": "10"
+    },
+    {
+      "do": "select",
+      "label": "Precision",
+      "in": ".menu-dialog",
+      "value": "0"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          3354,
+          1646
+        ]
+      },
+      "to": {
+        "world": [
+          5200,
+          700
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "world": [
+          -1000,
+          -1000,
+          7000,
+          4500
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

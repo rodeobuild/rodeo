@@ -1,0 +1,24 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 7000, 5000] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Rectangle" },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["AEC", "Create Roof…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 1200 },
+    { "do": "menu", "path": ["AEC", "Framing", "Roof Framer…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Minimum Spacing", "label": "1" }, { "field": "Create Ridges", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "view", "mode": "3d" },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

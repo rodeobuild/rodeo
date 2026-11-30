@@ -1,0 +1,223 @@
+/* The tutorials (rodeo.build/learn), on the user guide's sheet (guide.css): the pictures and their figures,
+   the facts line under a title, the kind tags, the index's cards, and the related list. Colours are the
+   design system's tokens only, so the page follows the light and dark themes. */
+
+/* the title block: the headline, the one-sentence summary, and the facts line */
+.g-article .l-head {
+  margin: 0 0 var(--sp-5);
+}
+
+.g-article .l-lead {
+  color: var(--text-2);
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  margin: 0 0 var(--sp-3);
+}
+
+.l-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-3);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.l-path {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+/* a kind or a level as a small tag */
+.l-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  background: var(--fill);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xs);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+/* a picture: a figure of its own, its picture with a hairline and round corners, no wider than the column */
+.g-article figure.md-figure {
+  margin: var(--sp-5) 0;
+}
+
+.g-article img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.g-article li > figure.md-figure {
+  margin: var(--sp-3) 0 var(--sp-4);
+}
+
+/* the related tutorials: a plain list under a heading */
+.l-related ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.l-related li {
+  margin: 4px 0;
+}
+
+/* the index: one section per area, its tutorials as cards, two to a row on a wide screen */
+.l-area {
+  margin-top: var(--sp-5);
+}
+
+/* an area folds to its title and the number of tutorials in it */
+.l-fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  cursor: pointer;
+  list-style: none;
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--divider);
+  margin-bottom: var(--sp-3);
+}
+
+.l-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.l-fold > summary::before {
+  content: "▸";
+  color: var(--text-2);
+}
+
+.l-fold[open] > summary::before {
+  content: "▾";
+}
+
+.g-article .l-fold > summary h2 {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.l-count {
+  color: var(--text-2);
+  font-size: 0.875em;
+}
+
+.l-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.l-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  padding: var(--sp-4);
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-lg);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color var(--dur-1) ease;
+}
+
+.l-card:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* a card's picture: the tutorial's result, cut to one shape so the rows line up */
+.l-card-pic {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: left top;
+  margin-bottom: var(--sp-2);
+  background: var(--fill);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-md);
+}
+
+/* the index's filter box */
+.l-filter {
+  margin: var(--sp-4) 0 0;
+}
+
+.l-filter input {
+  width: 100%;
+  max-width: 420px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+}
+
+.l-filter input:focus-visible {
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.l-filter-none {
+  display: block;
+  margin-top: var(--sp-3);
+  color: var(--text-2);
+}
+
+.l-filter-none[hidden],
+.l-cards li[hidden],
+.l-area[hidden] {
+  display: none;
+}
+
+.l-card-title {
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
+}
+
+.l-card-summary {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.l-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-2);
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* the sidebar's area of the page open is marked as the current page is */
+.g-side a.l-current,
+.g-menu a.l-current {
+  background: var(--fill-strong);
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
+
+@media (min-width: 600px) {
+  .l-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

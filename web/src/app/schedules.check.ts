@@ -154,6 +154,12 @@ const doorFields = ["IDLabel", "Width", "Height", "OnSched", "Manuf", "Notes"];
   assert.deepEqual(placementOn([page, design] as never, "b"), { at: { x: 1000, y: 13850 }, scale: 50 });
   assert.deepEqual(placementOn([page, design] as never, "b", { x0: -5000, y0: -3000, x1: 9000, y1: 6000 }), { at: { x: -4000, y: 5000 }, scale: 50 });
   assert.deepEqual(placementOn([page, design] as never, null), { at: { x: 20, y: 277 }, scale: 1 });
+  // a design layer with drawing on it: beside the drawing (20 mm of paper right of its right edge, level with its top), whatever the window shows
+  const drawn = { x0: -2000, y0: -1000, x1: 8000, y1: 5000 };
+  assert.deepEqual(placementOn([page, design] as never, "b", { x0: -5000, y0: -3000, x1: 9000, y1: 6000 }, drawn), { at: { x: 9000, y: 5000 }, scale: 50 });
+  assert.deepEqual(placementOn([page, design] as never, "b", null, null), { at: { x: 1000, y: 13850 }, scale: 50 });
+  // a sheet layer is not moved by it
+  assert.deepEqual(placementOn([page, design] as never, "a", null, drawn), { at: { x: -190, y: 128.5 }, scale: 1 });
 }
 
 // names: the title, then -2, -3 for the ones taken

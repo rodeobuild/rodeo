@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 6000, y0: 4000, x1: 10000, y1: 7000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 10500, y0: 4000, x1: 12500, y1: 5500 }, { fill: '#2a9d8f' }); L.select([]); L.zoom([-2000, -2000, 14000, 9000]); return L.toScreen(0, 0);" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Tools", "Origin", "Center Drawing on Internal Origin…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Center Drawing on Internal Origin…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Center Drawing on Internal Origin…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "text": "Center", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.toScreen(0, 0);" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

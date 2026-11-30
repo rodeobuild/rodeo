@@ -1,0 +1,28 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 7000, 5000] },
+    { "do": "wait", "ms": 800 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Building Shell", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Column", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "1" },
+    { "do": "wait", "ms": 200 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "click", "world": [3000, 0] },
+    { "do": "click", "world": [6000, 0] },
+    { "do": "key", "keys": "2" },
+    { "do": "wait", "ms": 200 },
+    { "do": "click", "world": [0, 4000] },
+    { "do": "click", "world": [6000, 4000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 6 }, "marks": [{ "text": "Rectangular", "in": "#modebar", "label": "1" }, { "text": "Round", "in": "#modebar", "label": "2" }] },
+    { "do": "click", "button": "Select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-1000, -1000, 7000, 5000]);" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": { "world": [-700, -700, 6700, 4700], "pad": 10 } }
+  ]
+}

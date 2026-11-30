@@ -1448,16 +1448,42 @@ function encodeImage(d: Uint8Array, s: Extract<NewShape, { kind: "image" }>): Ui
 
 const TEXT_COUNT = 0xf6;
 
+/**
+ * Advance widths of Arial's letters as a fraction of the text size. A frame is sized from these, so one that is
+ * narrower than the drawn writing cuts off its last letters in selection (a tag's "1" in "Cable Count: 1").
+ */
+const ARIAL: Readonly<Record<string, number>> = (() => {
+  const t: Record<string, number> = {};
+  const set = (chars: string, w: number): void => {
+    for (const c of chars) t[c] = w;
+  };
+  set("abdeghnopqu", 0.56);
+  set("cksvxyzJ", 0.5);
+  set("fjt", 0.28);
+  set("il", 0.22);
+  set("r", 0.33);
+  set("m", 0.83);
+  set("w", 0.72);
+  set("ABEKPSVXY", 0.67);
+  set("CDHNRU", 0.72);
+  set("GOQ", 0.78);
+  set("FTZ", 0.61);
+  set("L", 0.56);
+  set("I", 0.28);
+  set("M", 0.83);
+  set("W", 0.94);
+  set("0123456789", 0.56);
+  set(" .,:;!/", 0.28);
+  set("|'`", 0.26);
+  set("()[]-", 0.33);
+  set("@", 1.02);
+  return t;
+})();
+
 /** Rough advance of one character as a fraction of the text size (Arial-like). */
 function charWidth(ch: string): number {
   if (ch === "\r") return 0;
-  if (ch === " ") return 0.28;
-  if ("il.,:;|!'`".includes(ch)) return 0.23;
-  if ("fjtrI()[]".includes(ch)) return 0.33;
-  if ("mwMW@".includes(ch)) return 0.85;
-  if (ch >= "A" && ch <= "Z") return 0.67;
-  if (ch >= "0" && ch <= "9") return 0.56;
-  return 0.53;
+  return ARIAL[ch] ?? 0.56;
 }
 
 export function readText(d: Uint8Array): string {

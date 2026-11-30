@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 600 }, { fill: '#8ecae6' }); L.fit(); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "zoom", "box": [-800, -800, 6800, 1400] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Detailing", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Break Line", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Break Line", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [0, 300] }, "to": { "world": [6000, 300] } },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

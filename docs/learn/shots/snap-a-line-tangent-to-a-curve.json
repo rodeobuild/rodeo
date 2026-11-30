@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'arc', center: { x: 0, y: 0 }, radius: 3000, startAngle: 0, sweepAngle: 360 }, { fill: '#8ecae6' }); L.zoom([-4000, -4000, 8000, 4000]); return L.ids().length" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Line" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [6000, 0] },
+    { "do": "wait", "ms": 200 },
+    { "do": "hover", "world": [1500, 2598] },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "click", "world": [1500, 2598] },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-4000, -4000, 8000, 4000]); return L.ids().length" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

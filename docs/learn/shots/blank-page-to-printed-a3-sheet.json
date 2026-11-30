@@ -1,0 +1,439 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1500,
+    -1500,
+    10500,
+    7000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    9000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    9000,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    3000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    3000
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    3000
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "Create Viewport\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "fill",
+   "label": "Scale 1:",
+   "value": "50"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "text": "New Sheet Layer",
+     "in": ".menu-dialog",
+     "label": "1"
+    },
+    {
+     "field": "Scale 1:",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Page Setup\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "select",
+   "label": "Size",
+   "option": "ISO A3 (420 \u00d7 297 mm)"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Size",
+     "label": "1"
+    },
+    {
+     "field": "Orientation",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Dims/Notes",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Title Block Border",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "select",
+   "label": "Sheet Size",
+   "value": "a3"
+  },
+  {
+   "do": "eval",
+   "code": "for (const e of document.querySelectorAll('.menu-dialog, .menu-dialog *')) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = 0; return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Sheet Size",
+     "label": "1"
+    },
+    {
+     "field": "Orientation",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "fill",
+   "label": "Project Name",
+   "value": "Riverside"
+  },
+  {
+   "do": "fill",
+   "label": "Sheet Title",
+   "value": "Ground Floor"
+  },
+  {
+   "do": "fill",
+   "label": "Sheet Number",
+   "value": "A-101"
+  },
+  {
+   "do": "fill",
+   "label": "Drawn By",
+   "value": "Draft"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "eval",
+   "code": "document.querySelector(\"input[aria-label='Project Name']\").scrollIntoView({block:'center'}); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "5",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Project Name",
+     "label": "1"
+    },
+    {
+     "field": "Drawn By",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -240,
+    -170,
+    240,
+    170
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Select",
+   "in": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "File",
+    "Print\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 700
+  },
+  {
+   "do": "click",
+   "text": "Active layer",
+   "in": ".export-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "6",
+   "clip": {
+    "sel": ".export-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "text": "Active layer",
+     "in": ".export-dialog",
+     "label": "1"
+    },
+    {
+     "field": "Fit to page",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Cancel",
+   "in": ".export-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  }
+ ]
+}

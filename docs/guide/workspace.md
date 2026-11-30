@@ -217,7 +217,7 @@ The zoom field at the top bar's right end sets the 2D plan's zoom as a percentag
 
 ### Undo/redo
 
-Undo/redo works for every edit, pan/zoom, fit and zoom to selection. Its buttons are at the right of the top bar's tools (on a touch screen, on the quick keys). **View › Previous View** and **Next View** step back and forth through the views shown (a zoom or pan counts once it has settled).
+Undo/redo works for every edit to the drawing; it does not step a pan, a zoom or a fit (the button's tooltip says so). Its buttons are at the right of the top bar's tools (on a touch screen, on the quick keys). To go back to an earlier view, use **View › Previous View** and **Next View**, which step back and forth through the views shown (a zoom or pan counts once it has settled).
 
 ### Fitting the view
 
@@ -655,7 +655,7 @@ The issues ticked are located, deleted or resolved (Simplify Polys on the polygo
 
 ### Compress Images
 
-**Tools › Compress Images…** saves the selected bitmap images, or all of them, again as JPEGs to make the file smaller, leaving those that are JPEGs already, have clear parts or wouldn't get smaller.
+**Tools › Compress Images…** saves the selected bitmap images, or all of them, again as JPEGs to make the file smaller, leaving those that are JPEGs already or wouldn't get smaller. A picture with clear parts can't be a JPEG, so it is saved as a smaller PNG instead, scaled down to its drawn size (150 dpi on paper) or with its colours cut to 256, and the message says which.
 
 ### Text menu
 

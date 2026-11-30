@@ -2107,6 +2107,8 @@ interface Ctx {
   raw?: { owner: Rec; triangles: Float64Array }[];
   /** inside a top-level plain group: the object in it, or in a group in it, being walked (Mesh3D.partId) */
   part?: string;
+  /** inside a wall: the plug-in object (a door or window) set in it that is being walked (Mesh3D.insertId) */
+  insert?: string;
   /** the plain group being walked whose members are parts: a top-level one, or one in it */
   chain?: Rec;
   /** how many times each symbol definition is placed (placementsOf), when the model is built */
@@ -2305,6 +2307,7 @@ function emit(ctx: Ctx, given: BodyGeometry, m: Xf, owner: Rec, topId: string): 
     texture,
     ...(g.texturePart !== undefined ? { texturePart: g.texturePart } : {}),
     ...(ctx.part ? { partId: ctx.part } : {}),
+    ...(ctx.insert ? { insertId: ctx.insert } : {}),
     ...(ctx.instance ? { instance: ctx.instance } : {}),
     ...(uvs ? { uvs } : {}),
     ...(g.textureClamp ? { textureClamp: g.textureClamp } : {}),
@@ -2420,6 +2423,7 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void 
   // in a top-level group, and the groups in it, each object that isn't a group is the part its faces come from
   const outerPart = ctx.part;
   const outerChain = ctx.chain;
+  const outerInsert = ctx.insert;
   const members = parent.type === GROUP && ctx.chain === parent;
   for (const c of parent.children) {
     if (NOT_GEOMETRY.has(c.type) || PLAN_ONLY.has(c.type)) continue;
@@ -2430,6 +2434,8 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void 
     }
     // the doors and windows in a wall are its children too; only its own faces sit back
     if (wall) ctx.recessed = c.type === GROUP || c.type === SOLID_ADDITION;
+    // the plug-in objects in a wall (its doors and windows) are told apart, though their faces are filed under the wall
+    if (wall) ctx.insert = c.type === PLUGIN ? guidOf(c) : outerInsert;
     if (c.type === BODY) continue; // read by its owner
     if (isWallHoleGroup(c)) continue;
     if (parent.type === PLUGIN && (isSourceGroup(c) || (isSelectionGroup(c) && selectionHidden3d(parent)))) continue;
@@ -2576,6 +2582,7 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void 
   }
   ctx.part = outerPart;
   ctx.chain = outerChain;
+  ctx.insert = outerInsert;
 }
 
 /**

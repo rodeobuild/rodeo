@@ -1,0 +1,127 @@
+{
+ "steps": [
+  {
+   "do": "menu",
+   "path": [
+    "Studies",
+    "Study Gallery\u2026"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Study Gallery\u2026",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Study Gallery\u2026",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "waitFor",
+   "sel": ".st-card"
+  },
+  {
+   "do": "click",
+   "text": "Sun Path",
+   "in": ".st-list"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Place name",
+   "value": "Paris"
+  },
+  {
+   "do": "fill",
+   "label": "Latitude (\u00b0, north +)",
+   "value": "48.86"
+  },
+  {
+   "do": "fill",
+   "label": "Longitude (\u00b0, east +)",
+   "value": "2.35"
+  },
+  {
+   "do": "fill",
+   "label": "Clock ahead of UTC (h)",
+   "value": "1"
+  },
+  {
+   "do": "fill",
+   "label": "Clock time",
+   "value": "14:00"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Latitude (\u00b0, north +)",
+     "label": "2"
+    },
+    {
+     "field": "Clock ahead of UTC (h)",
+     "label": "3"
+    },
+    {
+     "field": "Clock time",
+     "label": "4"
+    },
+    {
+     "text": "Place",
+     "in": ".th-panel-foot",
+     "label": "5"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Place",
+   "in": ".th-panel-foot"
+  },
+  {
+   "do": "click",
+   "at": [
+    0.42,
+    0.5
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas"
+  }
+ ]
+}

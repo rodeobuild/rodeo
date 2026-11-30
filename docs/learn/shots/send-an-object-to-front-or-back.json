@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 2000, y0: 1000, x1: 6000, y1: 4000 }, { fill: '#2a9d8f' }); L.add({ kind: 'arc', center: { x: 9000, y: 6000 }, radius: 1500, startAngle: 0, sweepAngle: 360 }, { fill: '#ffb703' }); L.zoom([-1000, -800, 11000, 8000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [500, 1500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas", "marks": [{ "worldBox": [2000, 1000, 4000, 3000], "label": "1" }] },
+    { "do": "menu", "path": ["Modify", "Send to Front"] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

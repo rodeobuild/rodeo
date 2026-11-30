@@ -1,0 +1,9 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#8ecae6' }); L.fit(); return 1;" },
+    { "do": "menu", "path": ["Window", "Workspaces"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus" },
+    { "do": "key", "keys": "Escape" },
+    { "do": "wait", "ms": 300 }
+  ]
+}

@@ -20,10 +20,13 @@
 // clicked next: a fillet or V-groove on the arrow side, the other side or both, a circle at the
 // elbow for all around.
 // Plant (the Site Planning set): a plant in plan, scalloped or round, its canopy the spread set in
-// Preferences; a click places one, or in Row a line places them along it at the spacing set.
+// Preferences; a click places one, or in Row a line places them along it at the spacing set. Each is
+// a Rodeo Plant object (features/landmark/rodeoPlant.ts), which a plant schedule counts.
 
 import type { EditSession, Attributes, ByClassGroup, NewShape, Pt } from "../../core/index.ts";
-import { addAndSelect, attempt, setEditGroup } from "../commands.ts";
+import { addAndSelect, attempt, setEditGroup, setSelection } from "../commands.ts";
+import { nearColour } from "../siteModel.ts";
+import { addRodeoPlant, PLANT_CANOPY, type PlantInfo } from "../../features/landmark/rodeoPlant.ts";
 import {
   anchorSide,
   battLoops,
@@ -187,6 +190,11 @@ export abstract class TwoPointTool extends BaseTool {
     return undefined;
   }
 
+  /** Adds what a click alone drew at `at`. */
+  protected addOne(shapes: Part[], _at: Pt): void {
+    addShapes(this.label, shapes);
+  }
+
   /** What the tool adds from `a` to `b`, each piece an object or a group: its shapes, as one piece. */
   protected pieces(a: Pt, b: Pt): Part[][] | null {
     const shapes = this.shapes(a, b);
@@ -205,7 +213,7 @@ export abstract class TwoPointTool extends BaseTool {
     if (!this.from) {
       const one = this.oneClick(p.pos);
       if (one === undefined) this.from = p.pos;
-      else if (one) addShapes(this.label, one);
+      else if (one) this.addOne(one, p.pos);
       else toast(this.refusal(), "info");
       this.pressScreen = one === undefined ? p.screen : null;
       return;
@@ -509,6 +517,7 @@ export abstract class PlaceTool extends BaseTool {
 
   cancel(): void {
     this.press = null;
+    this.pointer = null;
   }
 
   key(e: KeyboardEvent): boolean {
@@ -517,8 +526,10 @@ export abstract class PlaceTool extends BaseTool {
       this.setMode?.(mode);
       return true;
     }
-    if (e.key !== "Escape" || !this.press) return false;
+    // Esc drops a press in progress, and the preview that follows the pointer until it moves again
+    if (e.key !== "Escape" || (!this.press && !this.pointer)) return false;
     this.press = null;
+    this.pointer = null;
     return true;
   }
 
@@ -881,6 +892,8 @@ export class PlantTool extends TwoPointTool {
   private style: PlantStyle = "scalloped";
   private spread = SPREAD_MM;
   private spacing = SPACING_MM;
+  /** what each new plant is called and how tall it is, as a plant schedule lists them; the size left empty shows the spread */
+  private info: PlantInfo = { latin: "", common: "", size: "", height: 0 };
 
   modes(): readonly ToolModes[] {
     return [
@@ -901,8 +914,13 @@ export class PlantTool extends TwoPointTool {
       { kind: "length", key: "spread", label: "Spread", value: this.spread },
       { kind: "length", key: "spacing", label: "Row spacing", value: this.spacing },
       { kind: "choice", key: "style", label: "Style", value: this.style, options: PLANT_STYLES.map((m) => ({ value: m.id, label: m.label })) },
+      { kind: "text", key: "common", label: "Common name", value: this.info.common ?? "" },
+      { kind: "text", key: "latin", label: "Botanical name", value: this.info.latin ?? "" },
+      { kind: "text", key: "size", label: "Size (empty: the spread)", value: this.info.size ?? "" },
+      { kind: "length", key: "height", label: "Height (0: not set)", value: this.info.height ?? 0 },
     ]);
     if (!v) return;
+    this.info = { common: v.choice("common"), latin: v.choice("latin"), size: v.choice("size"), height: Math.max(0, v.num("height")) };
     this.spread = v.num("spread");
     this.spacing = v.num("spacing");
     this.setMode(v.choice("style"));
@@ -934,6 +952,22 @@ export class PlantTool extends TwoPointTool {
       plants.push(drawn(plant));
     }
     return plants;
+  }
+
+  /** Each plant is a Rodeo Plant object, so a plant schedule counts them. */
+  protected addOne(_shapes: Part[], at: Pt): void {
+    this.placePlants([at]);
+  }
+
+  protected add(_pieces: readonly (readonly Part[])[], a: Pt, b: Pt): void {
+    this.placePlants(plantRow(a, b, this.spacing) ?? []);
+  }
+
+  private placePlants(spots: readonly Pt[]): void {
+    const layerId = store.activeLayerId;
+    if (!layerId || !spots.length) return;
+    const r = attempt("Plant", (s) => s.batch(() => spots.map((at) => addRodeoPlant(s, layerId, at, this.spread, this.style, store.activeClassIndex, this.info, nearColour(s.doc)(PLANT_CANOPY)))));
+    if (r) setSelection(r.value);
   }
 
   protected refusal(): string {

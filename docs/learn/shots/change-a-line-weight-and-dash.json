@@ -1,0 +1,76 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "const a = L.add({ kind: 'polyline', points: [{ x: 0, y: 0 }, { x: 6000, y: 0 }], closed: false }); const b = L.add({ kind: 'polyline', points: [{ x: 0, y: 1500 }, { x: 6000, y: 1500 }], closed: false }); const c = L.add({ kind: 'polyline', points: [{ x: 0, y: 3000 }, { x: 6000, y: 3000 }], closed: false }); L.select([]); L.zoom([-1000, -1000, 7000, 4000]); return [a, b, c]"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "v"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Attributes"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "select",
+      "sel": ".dock-right select:visible",
+      "value": "28"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "label": "1",
+          "field": "Line weight",
+          "in": ".dock-right"
+        }
+      ]
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

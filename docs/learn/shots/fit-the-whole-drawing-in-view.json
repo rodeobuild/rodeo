@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 9000, y1: 3000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 0, y0: 4000, x1: 4000, y1: 7000 }, { fill: '#e76f51' }); return 'ok'" },
+    { "do": "zoom", "box": [-500, -500, 1500, 1000] },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": "window" },
+    { "do": "click", "world": [2000, 1500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["View", "Fit to Objects"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

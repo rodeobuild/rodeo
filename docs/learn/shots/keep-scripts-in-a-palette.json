@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Window", "Script Palettes", "New Script Palette…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Name", "value": "Drawing Helpers" },
+    { "do": "click", "text": "Create", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "rightclick", "sel": "[data-palette='Drawing Helpers']" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "window", "marks": [{ "text": "New Script…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "New Script…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Name", "value": "Four Rectangles" },
+    { "do": "click", "sel": ".sp-editor textarea" },
+    { "do": "key", "keys": "Meta+a" },
+    { "do": "type", "text": "import vs\nfor i in range(4):\n    x = i * 2000\n    vs.Rect(x, 0, x + 1500, 1000)\n" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".sp-editor", "pad": 16 }, "marks": [{ "field": "Name", "label": "2" }] },
+    { "do": "click", "text": "Save", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "3", "clip": { "sel": ".dock-right", "pad": 0 } }
+  ]
+}

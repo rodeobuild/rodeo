@@ -1,0 +1,226 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        140000,
+        140000,
+        175000,
+        175000
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "AEC",
+        "Survey Input",
+        "Grid Method Entry…"
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        150000,
+        150000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Rows",
+      "value": "4"
+    },
+    {
+      "do": "fill",
+      "label": "Columns",
+      "value": "4"
+    },
+    {
+      "do": "fill",
+      "label": "Grid Spacing",
+      "value": "5 m"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Row 1, column 1",
+      "value": "0 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 1, column 2",
+      "value": "0.4 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 1, column 3",
+      "value": "0.8 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 1, column 4",
+      "value": "1.2 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 2, column 1",
+      "value": "0.4 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 2, column 2",
+      "value": "1.8 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 2, column 3",
+      "value": "2.4 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 2, column 4",
+      "value": "1.6 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 3, column 1",
+      "value": "0.8 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 3, column 2",
+      "value": "2.6 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 3, column 3",
+      "value": "3.2 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 3, column 4",
+      "value": "2.0 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 4, column 1",
+      "value": "1.2 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 4, column 2",
+      "value": "1.8 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 4, column 3",
+      "value": "2.2 m"
+    },
+    {
+      "do": "fill",
+      "label": "Row 4, column 4",
+      "value": "2.4 m"
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "Done",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "AEC",
+        "Terrain",
+        "Site Model from Source Data…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "fill",
+      "label": "Minor Contour Interval",
+      "value": "0.5 m"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "sel": "#btn-3d"
+    },
+    {
+      "do": "wait",
+      "ms": 2500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Export",
+        "Export Rhino 3DM"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Export Rhino 3DM",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Export Rhino 3DM",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 2500
+    }
+  ]
+}

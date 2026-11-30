@@ -1,0 +1,283 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({kind:'rect',x0:0,y0:0,x1:6000,y1:4000},{fill:'#e9c46a'}); L.zoom([-1000,-1000,8500,7500]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Utilities",
+    "Color Palette Manager…"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Color Palette Manager…",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Color Palette Manager…",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "New…",
+   "in": ".cpm-dialog",
+   "nth": 1
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "fill",
+   "label": "Name",
+   "value": "Site colours"
+  },
+  {
+   "do": "click",
+   "text": "New…",
+   "in": ".cpm-dialog",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Color",
+   "value": "#2a9d8f"
+  },
+  {
+   "do": "fill",
+   "sel": "form.menu-dialog input[aria-label=Name]",
+   "nth": 2,
+   "value": "Teal"
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog button.primary",
+   "nth": 3
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "New…",
+   "in": ".cpm-dialog",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Color",
+   "value": "#e76f51"
+  },
+  {
+   "do": "fill",
+   "sel": "form.menu-dialog input[aria-label=Name]",
+   "nth": 2,
+   "value": "Coral"
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog button.primary",
+   "nth": 3
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "New…",
+   "in": ".cpm-dialog",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Color",
+   "value": "#e9c46a"
+  },
+  {
+   "do": "fill",
+   "sel": "form.menu-dialog input[aria-label=Name]",
+   "nth": 2,
+   "value": "Sand"
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog button.primary",
+   "nth": 3
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "New…",
+   "in": ".cpm-dialog",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "label": "Color",
+   "value": "#8ecae6"
+  },
+  {
+   "do": "fill",
+   "sel": "form.menu-dialog input[aria-label=Name]",
+   "nth": 2,
+   "value": "Sky"
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog button.primary",
+   "nth": 3
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog button.primary",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".cpm-dialog",
+    "pad": 8
+   }
+  },
+  {
+   "do": "click",
+   "sel": ".menu-dialog button.primary",
+   "nth": 1
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select(L.ids()); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Attributes"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Fill colour"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "select",
+   "label": "Color palette",
+   "value": "Site colours"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".cp-pop",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "sel": "select.cp-palette",
+     "label": "1"
+    },
+    {
+     "button": "Teal",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "button": "Teal"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.fit();"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

@@ -1,0 +1,183 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1500,
+        7000,
+        4500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "click",
+      "text": "3D Modeling",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Extruded Rectangle",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          3000,
+          2000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          3500,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          5000,
+          1500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          2500
+        ]
+      },
+      "to": {
+        "world": [
+          2000,
+          3500
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "eval",
+      "code": "const cols = [\"#e76f51\", \"#2a9d8f\", \"#e9c46a\"]; L.ids().forEach((id, i) => { const c = L.s.addColors([cols[i % 3]])[0]; L.s.setAttributes([id], { fillPattern: 1, fillFore: c, fillBack: c }); }); L.select([]); L.ctx.requestDraw(); return L.ids().length;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "3D View"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "canvas"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Export",
+        "Export FBX"
+      ],
+      "open": true
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Export",
+        "Export STEP (3D only)…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Export STEP (3D only)…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Export STEP (3D only)…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 1200
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "text": "Export Solid as Trimmed Surfaces",
+          "in": ".menu-dialog",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 1500
+    }
+  ]
+}

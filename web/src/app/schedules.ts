@@ -87,10 +87,13 @@ export const PRESETS: readonly SchedulePreset[] = [
     onSchedule: "OnSched",
     columns: [
       { heading: "Mark", field: "IDLabel", sort: true },
-      dimension("Width", "Width"),
-      dimension("Height", "Height"),
+      // a door's own size and type are DoorWidth, DoorHeight and Config (what Object Info shows as Width, Height and
+      // Configuration); the Width, Height and Configuration fields beside them are the format's barn-door settings, which
+      // stay at their defaults (762 x 2032, Barn) on every door, so they are only read where the others are missing
+      dimension("Width", ["DoorWidth", "Width"]),
+      dimension("Height", ["DoorHeight", "Height"]),
       dimension("Thickness", "DoorThickness"),
-      text("Type", "Configuration"),
+      text("Type", ["Config", "Configuration"]),
       text("Leaf", "LeafType"),
       text("Material", "DoorMaterial"),
       text("Head Detail", "HeadDetail"),
@@ -290,12 +293,20 @@ export interface Placement {
  * Where a worksheet goes on a layer. On a sheet layer: the top left corner of its page, 20 mm in. On a
  * design layer it is drawn at the layer's scale (a 1:100 layer shows it 100 times its paper size, as it
  * shows text), 20 mm of paper in from the top left of `visible` (what the window shows of that layer,
- * when it is the one in view), else from the drawing's origin.
+ * when it is the one in view), else from the drawing's origin. When the layer has drawing on it (`drawn`, its
+ * bounds) the worksheet goes beside it instead, 20 mm of paper right of its right edge and level with its top, so
+ * it never lands on the plan, and a second one lands beside the first.
  */
-export function placementOn(layers: readonly LayerInfo[], layerId: string | null, visible?: { x0: number; y0: number; x1: number; y1: number } | null): Placement {
+export function placementOn(
+  layers: readonly LayerInfo[],
+  layerId: string | null,
+  visible?: { x0: number; y0: number; x1: number; y1: number } | null,
+  drawn?: { x0: number; y0: number; x1: number; y1: number } | null,
+): Placement {
   const layer = layers.find((l) => l.id === layerId);
   if (layer?.kind === "sheet") return { at: layer.page ? { x: -layer.page.width / 2 + 20, y: layer.page.height / 2 - 20 } : { x: 20, y: 277 }, scale: 1 };
   const scale = layer && layer.scale > 0 ? layer.scale : 1;
+  if (drawn) return { at: { x: drawn.x1 + 20 * scale, y: drawn.y1 }, scale };
   if (visible) return { at: { x: visible.x0 + 20 * scale, y: visible.y1 - 20 * scale }, scale };
   return { at: { x: 20 * scale, y: 277 * scale }, scale };
 }

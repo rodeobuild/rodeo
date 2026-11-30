@@ -1,0 +1,387 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Study Gallery…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Study Gallery…",
+          "in": ".menu-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Study Gallery…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "waitFor",
+      "sel": ".st-card"
+    },
+    {
+      "do": "click",
+      "text": "Sun Path",
+      "in": ".st-list"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Clean",
+      "in": ".st-looks"
+    },
+    {
+      "do": "click",
+      "sel": "button[aria-label=\"Ocean palette\"]"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "text": "Clean",
+          "in": ".st-looks",
+          "label": "2"
+        },
+        {
+          "sel": "button[aria-label=\"Ocean palette\"]",
+          "label": "3"
+        },
+        {
+          "text": "Place",
+          "in": ".th-panel-foot",
+          "label": "4"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Place",
+      "in": ".th-panel-foot"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -10000,
+        -9000,
+        10000,
+        9000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -2129,
+        -610
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Study Gallery…"
+      ]
+    },
+    {
+      "do": "waitFor",
+      "sel": ".st-card"
+    },
+    {
+      "do": "click",
+      "text": "Wind Rose",
+      "in": ".st-list"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "4",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "text": "Clean",
+          "in": ".st-looks",
+          "label": "1"
+        },
+        {
+          "sel": "button[aria-label=\"Ocean palette\"]",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Place",
+      "in": ".th-panel-foot"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        12000,
+        -9000,
+        32000,
+        9000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        21894,
+        -610
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Study Gallery…"
+      ]
+    },
+    {
+      "do": "waitFor",
+      "sel": ".st-card"
+    },
+    {
+      "do": "click",
+      "text": "Daylight",
+      "in": ".st-list"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "Place",
+      "in": ".th-panel-foot"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -14000,
+        -26000,
+        8000,
+        -12000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -9534,
+        -21246
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Studies",
+        "Study Gallery…"
+      ]
+    },
+    {
+      "do": "waitFor",
+      "sel": ".st-card"
+    },
+    {
+      "do": "click",
+      "text": "Climate Chart",
+      "in": ".st-list"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "5",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 16
+      },
+      "marks": [
+        {
+          "text": "Place",
+          "in": ".th-panel-foot",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Place",
+      "in": ".th-panel-foot"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        12000,
+        -26000,
+        38000,
+        -10000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        14739,
+        -18940
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "tool",
+      "id": "text"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -12000,
+        -24000,
+        38000,
+        12000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -10000,
+        9500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "type",
+      "text": "Site analysis: London"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([L.ids().at(-1)]);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Text",
+        "Format Text…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "sel": ".menu-dialog input[aria-label='Size in points']",
+      "value": "40"
+    },
+    {
+      "do": "click",
+      "text": "Format",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.zoom([-16000, -36000, 44000, 20000]);"
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "world": [
+          -11000,
+          -23000,
+          37000,
+          11000
+        ],
+        "pad": 30
+      }
+    }
+  ]
+}

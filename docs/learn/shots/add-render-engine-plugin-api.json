@@ -1,0 +1,137 @@
+{
+  "steps": [
+    {
+      "do": "menu",
+      "path": [
+        "Tools"
+      ],
+      "open": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "hover",
+      "text": "Plug-ins",
+      "in": ".menu-panel",
+      "nth": 2
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "text": "Plug-in Manager…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "New Plug-in…",
+      "in": ".pi-manager"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "sel": ".pi-text"
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "// @name Local Render Server\n// @description Adds a render engine to Render that sends the picture to a server on this computer.\n// @version 1.0\nopenvwx.render.engine({ name: \"Local Server\", takes: \"picture\", options: [\n  { key: \"samples\", label: \"Samples\", kind: \"number\", initial: 128, min: 1, max: 4096 },\n] }, async (job) => {\n  const res = await openvwx.fetch(\"http://127.0.0.1:7416/render\", { method: \"POST\", body: job.picture });\n  return { bytes: res.bytes, type: \"image/png\" };\n});\n"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".pi-editor",
+        "pad": 16
+      }
+    },
+    {
+      "do": "click",
+      "text": "Save",
+      "in": ".pi-editor"
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "click",
+      "text": "Close",
+      "in": ".pi-editor"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "check",
+      "label": "Enable Local Render Server",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".pi-manager",
+        "pad": 16
+      }
+    },
+    {
+      "do": "click",
+      "text": "Done",
+      "in": ".pi-manager"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Export",
+        "Render Image…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 2000
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "text": "Local Server",
+          "label": "1"
+        }
+      ]
+    }
+  ]
+}

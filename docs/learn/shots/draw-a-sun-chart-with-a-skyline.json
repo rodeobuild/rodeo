@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "menu", "path": ["Studies", "Sun", "Sun Chart…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Sun Chart…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Sun Chart…", "in": ".menu-panel" },
+    { "do": "waitFor", "sel": ".st-card" },
+    { "do": "click", "text": "Clean", "in": ".st-looks" },
+    { "do": "fill", "sel": ".th-panel label:has-text(\"Skyline\") input", "value": "90:8, 120:15, 180:12" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".th-panel", "pad": 16 }, "marks": [{ "sel": ".th-panel label:has-text(\"Skyline\") input", "label": "2" }] },
+    { "do": "click", "text": "Place", "in": ".th-panel-foot" },
+    { "do": "zoom", "box": [-4000, -4000, 8000, 6000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "at": [0.42, 0.5] },
+    { "do": "wait", "ms": 800 },
+    { "do": "eval", "code": "L.select([]); L.fit(); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

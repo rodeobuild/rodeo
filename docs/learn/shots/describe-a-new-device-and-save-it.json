@@ -1,0 +1,172 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.fit(); return 1;"
+  },
+  {
+   "do": "tool",
+   "id": "ccdevicebuilder"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -4000,
+    9000,
+    1000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "fill",
+   "label": "Make",
+   "value": "Yamaha"
+  },
+  {
+   "do": "fill",
+   "label": "Model",
+   "value": "MTX3"
+  },
+  {
+   "do": "fill",
+   "label": "Device Name",
+   "value": "MIX1"
+  },
+  {
+   "do": "fill",
+   "label": "Display Description",
+   "value": "Digital mixer"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "field": "Make",
+     "label": "1"
+    },
+    {
+     "field": "Device Name",
+     "label": "2"
+    },
+    {
+     "text": "Add",
+     "in": ".menu-dialog",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -2000, 6000, 1000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "tool",
+   "id": "ccdevicebuilder"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "select",
+   "sel": ".menu-dialog select",
+   "option": "Yamaha MTX3"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 16
+   },
+   "marks": [
+    {
+     "sel": ".menu-dialog select",
+     "nth": 1,
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -2000, 10000, 1000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

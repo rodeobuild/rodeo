@@ -1,0 +1,26 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 8000, 5500] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Rectangle" },
+    { "do": "wait", "ms": 200 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "fit" },
+    { "do": "click", "button": "Line" },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [6000, 4000] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": { "world": [4600, 2900, 7400, 4800], "pad": 20 } },
+    { "do": "click", "world": [6000, 4000] },
+    { "do": "wait", "ms": 200 },
+    { "do": "hover", "world": [3000, 0] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "world": [2000, -600, 6500, 4600], "pad": 20 } },
+    { "do": "click", "world": [3000, 0] },
+    { "do": "wait", "ms": 400 },
+    { "do": "hover", "text": "Geometry" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "window" }
+  ]
+}

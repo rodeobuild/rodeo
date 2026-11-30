@@ -18,6 +18,7 @@ import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/view
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "../core/index.ts";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
+import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 import { ACCENT } from "./renderer.ts";
@@ -1891,7 +1892,7 @@ export class View3D {
   private placeSun(): void {
     const box = this.visibleBox();
     const centre = box.getCenter(new THREE.Vector3());
-    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 500);
+    const radius = sceneRadius(box.getSize(new THREE.Vector3()).length());
     if (this.ground.visible) {
       // well past where the shadows reach, a hair under the model's lowest point
       this.ground.position.set(centre.x, centre.y, box.min.z - radius * 1e-4);
@@ -1919,7 +1920,7 @@ export class View3D {
     cam.right = reach;
     cam.top = reach;
     cam.bottom = -reach;
-    cam.near = Math.max(1, d - reach);
+    cam.near = Math.max(reach * 1e-3, d - reach);
     cam.far = d + reach;
     cam.updateProjectionMatrix();
     // about a texel and a half along the normal, against shadow acne
@@ -2381,7 +2382,7 @@ export class View3D {
     this.updateClipping();
     const box = fitted ?? this.visibleBox();
     const center = box.getCenter(new THREE.Vector3());
-    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 500);
+    const radius = sceneRadius(box.getSize(new THREE.Vector3()).length());
     const halfV = THREE.MathUtils.degToRad(this.viz.lens / 2);
     // fit the width the palettes leave clear
     const w = this.host.clientWidth;
@@ -2426,15 +2427,16 @@ export class View3D {
   private modelRadius(): number {
     const box = this.wholeBox();
     if (box.isEmpty()) return 2500;
-    return Math.max(box.getSize(new THREE.Vector3()).length() / 2, 500);
+    return sceneRadius(box.getSize(new THREE.Vector3()).length());
   }
 
   /** Clip planes and dolly limits from the whole model's size, so the depth buffer stays precise. */
   private updateClipping(): void {
     const radius = this.modelRadius();
     for (const cam of [this.persp, this.ortho]) {
-      cam.near = Math.max(radius / 300, 1);
-      cam.far = radius * 100;
+      const clip = clipPlanes(radius);
+      cam.near = clip.near;
+      cam.far = clip.far;
       cam.updateProjectionMatrix();
     }
     this.controls.minDistance = this.persp.near;
@@ -3191,7 +3193,7 @@ function lampShadow(light: THREE.SpotLight | THREE.PointLight | THREE.Directiona
   shadow.bias = -0.0003;
   if (light instanceof THREE.DirectionalLight) {
     const centre = box.getCenter(new THREE.Vector3());
-    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 500);
+    const radius = sceneRadius(box.getSize(new THREE.Vector3()).length());
     const aim = light.target.position.clone().sub(light.position).normalize();
     light.position.copy(centre).addScaledVector(aim, -2 * radius);
     light.target.position.copy(centre);
@@ -3224,7 +3226,7 @@ function lampShadow(light: THREE.SpotLight | THREE.PointLight | THREE.Directiona
     half = light.angle * light.shadow.focus;
   }
   shadow.camera.far = far * 1.05 + 1;
-  shadow.camera.near = Math.max(10, shadow.camera.far / 2000);
+  shadow.camera.near = Math.max(0.01, shadow.camera.far / 2000);
   // about a texel and a half along the normal where the view looks (a metre off at least), against shadow acne
   shadow.normalBias = (1.5 * 2 * Math.max(1000, at.distanceTo(look)) * Math.tan(half)) / map;
 }

@@ -207,7 +207,7 @@ import { changeSymbolAttrsDialog } from "./changeSymbolAttrs.ts";
 import { colorChartDialog } from "./colorChart.ts";
 import { listSymbolsDialog } from "./listSymbols.ts";
 import { canDuplicateAlongPath, duplicateAlongPathDialog } from "./duplicateAlongPath.ts";
-import { hasNextView, hasPreviousView, nextView, previousView } from "./viewHistory.ts";
+import { hasNextView, hasPreviousView, nextView, PREVIOUS_VIEW_TIP, previousView } from "./viewHistory.ts";
 import { importResources } from "./resourceImport.ts";
 import { canTraceBitmap, traceBitmapDialog } from "./traceBitmap.ts";
 import { canEditCrop, editCropDialog, isCroppableImage } from "./imageCrop.ts";
@@ -714,7 +714,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
           },
         },
         { label: "Zoom to Selection", why: need.selection, enabled: hasSelection, run: () => zoomToSelection(scene, view) },
-        { label: "Previous View", why: whyNot([() => !store.view3d, STEP.plan], [hasPreviousView, "There's no earlier view"]), enabled: hasPreviousView, run: () => previousView(view) },
+        { label: "Previous View", tip: PREVIOUS_VIEW_TIP, why: whyNot([() => !store.view3d, STEP.plan], [hasPreviousView, "There's no earlier view"]), enabled: hasPreviousView, run: () => previousView(view) },
         { label: "Next View", why: whyNot([() => !store.view3d, STEP.plan], [hasNextView, "There's no later view"]), enabled: hasNextView, run: () => nextView(view) },
         { label: "Save View…", enabled: hasDoc, run: () => actions.saveView() },
         { label: "Zoom Line Thickness", checked: () => store.zoomLineThickness, run: () => setZoomLineThickness(!store.zoomLineThickness) },
@@ -1278,6 +1278,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
       title: "Help",
       rows: [
         { label: "User Guide", run: () => void window.open(GUIDE_URL, "_blank", "noopener") },
+        { label: "Tutorials", run: () => void window.open(LEARN_URL, "_blank", "noopener") },
         { label: "Keyboard Shortcuts…", run: () => void shortcutsDialog() },
         { label: "About Rodeo…", run: () => void aboutDialog() },
       ],
@@ -1328,6 +1329,8 @@ const SOURCE_URL = "https://github.com/rodeobuild/rodeo";
 
 /** The user guide, published with the source: Help > User Guide. */
 const GUIDE_URL = "https://rodeo.build/guide";
+/** The tutorials, published with the source (docs/learn): Help > Tutorials. */
+const LEARN_URL = "https://rodeo.build/learn";
 
 /** The desktop app's version line for About ("Desktop app 0.1.0 (macOS)"), or null outside the app or when its shell can't say. */
 async function desktopLine(): Promise<string | null> {
@@ -1436,8 +1439,8 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
     };
     // a key while focus is outside the box (on the page itself) comes here first, so the window shortcuts never see it
     const onKeyOutside = (e: KeyboardEvent): void => {
-      // a menu opened from the box has its own keys (menu.ts), and so does a menu on the page
-      if (backdrop.contains(e.target as Node) || (e.target instanceof Element && e.target.closest(".menu-panel"))) return;
+      // a menu opened from the box has its own keys (menu.ts), and so does a menu on the page, and a colour popover (Enter picks a typed colour)
+      if (backdrop.contains(e.target as Node) || (e.target instanceof Element && e.target.closest(".menu-panel, .cp-pop"))) return;
       e.stopPropagation();
       dialogKey(e);
     };

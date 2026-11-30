@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Space Planning", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Space", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "zoom", "box": [-1000, -1000, 5000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "1", "clip": "window", "marks": [{ "text": "Rectangle", "in": "#modebar", "label": "1" }] }
+  ]
+}

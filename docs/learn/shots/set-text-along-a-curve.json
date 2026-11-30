@@ -1,0 +1,189 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.zoom([-3800, -3800, 7800, 4800]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "circle"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        6000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "tool",
+      "id": "text"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        1500,
+        -700
+      ]
+    },
+    {
+      "do": "type",
+      "text": "ROOM ENTRANCE"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          -3500,
+          4000
+        ]
+      },
+      "to": {
+        "world": [
+          7300,
+          -3300
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Text",
+        "Text Along Path…"
+      ],
+      "open": true
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "menus",
+      "marks": [
+        {
+          "text": "Text Along Path…",
+          "in": ".menu-panel"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Text Along Path…",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "wait",
+      "ms": 10
+    },
+    {
+      "do": "check",
+      "label": "Above Path",
+      "in": ".menu-dialog",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().map((id) => L.doc.object(id)?.kind);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "zoom",
+      "box": [
+        3000,
+        -1200,
+        7600,
+        3000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "world": [
+          3500,
+          -900,
+          7300,
+          2700
+        ],
+        "pad": 20
+      }
+    }
+  ]
+}

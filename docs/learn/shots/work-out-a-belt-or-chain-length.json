@@ -1,0 +1,133 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'arc', center: { x: 0, y: 0 }, radius: 50, startAngle: 0, sweepAngle: 360 }, { fill: '#8ecae6' }); L.add({ kind: 'arc', center: { x: 300, y: 0 }, radius: 100, startAngle: 0, sweepAngle: 360 }, { fill: '#e9c46a' }); L.select([]); L.fit(); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Machine Design",
+        "Belt Length Calculator\u2026"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "select",
+      "label": "Find",
+      "value": "length"
+    },
+    {
+      "do": "fill",
+      "label": "(1) Diameter",
+      "value": "100"
+    },
+    {
+      "do": "fill",
+      "label": "(2) Diameter",
+      "value": "200"
+    },
+    {
+      "do": "fill",
+      "label": "(3) Center Distance",
+      "value": "300"
+    },
+    {
+      "do": "check",
+      "label": "Place data on drawing",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "(1) Diameter",
+          "label": "1"
+        },
+        {
+          "field": "(2) Diameter",
+          "label": "2"
+        },
+        {
+          "field": "(3) Center Distance",
+          "label": "3"
+        },
+        {
+          "field": "Place data on drawing",
+          "label": "4"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -120,
+        -260,
+        460,
+        260
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        150,
+        -170
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 800
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}

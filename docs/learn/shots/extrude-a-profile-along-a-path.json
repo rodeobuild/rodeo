@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "click", "sel": "#btn-plan" },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "eval", "code": "L.add({ kind: 'polyline', points: [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 4000 }], closed: false }, { pen: '#2a9d8f', weight: 2 }); L.add({ kind: 'rect', x0: -200, y0: -100, x1: 200, y1: 100 }, { fill: '#e76f51' }); L.zoom([-1000, -1000, 8000, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Edit", "Select All"] },
+    { "do": "menu", "path": ["Model", "Extrude Along Path…"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Path object", "label": "1" }, { "text": "Lock Profile Plane", "in": ".menu-dialog", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "L.select([]); return 1;" },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 1500 },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

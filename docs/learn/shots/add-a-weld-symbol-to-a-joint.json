@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 1500 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 3000, y0: 0, x1: 6000, y1: 1500 }, { fill: '#8ecae6' }); L.fit(); return 1;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "zoom", "box": [1800, -500, 5200, 2000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Detailing", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Weld", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Weld", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [3000, 750] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [3800, 1300] },
+    { "do": "wait", "ms": 400 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

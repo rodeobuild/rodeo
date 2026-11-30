@@ -1,0 +1,162 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -90,
+    -110,
+    110,
+    110
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Machine Components",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Spur Gear",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "Front View",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Edit",
+    "Select All"
+   ]
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Machine Design",
+    "Create 3D Object From 2D"
+   ],
+   "open": true
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Create 3D Object From 2D",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Create 3D Object From 2D",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "eval",
+   "code": "await new Promise(r=>setTimeout(r,300)); return [...document.querySelectorAll('body *')].filter(e=>e.children.length===0 && /3D|Machine|gear|Gear|object|Object|machine part|record/i.test(e.textContent||'')).map(e=>e.textContent.trim()).filter(t=>t.length<200).slice(0,25)"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "3D View"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1500
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "Fit to Objects"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "menu",
+   "path": [
+    "View",
+    "Fit to Objects"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 1000
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

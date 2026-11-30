@@ -1,0 +1,187 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1500,
+    7000,
+    6500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Rigging",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Lighting Device",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    3000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3000,
+    3000
+   ]
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 4500, x1: 2000, y1: 6000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 2500, y0: 4500, x1: 4500, y1: 6000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 5000, y0: 4500, x1: 7000, y1: 6000 }, { fill: '#e9c46a' }); L.select([]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    1000,
+    5250
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    3500,
+    5250
+   ],
+   "with": "Shift"
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    5250
+   ],
+   "with": "Shift"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Stage",
+    "Lighting",
+    "Gel and Paint Matrix\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 12
+   }
+  },
+  {
+   "do": "select",
+   "sel": ".th-panel select",
+   "value": "L106 Primary Red"
+  },
+  {
+   "do": "click",
+   "text": "Add",
+   "in": ".th-panel",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "select",
+   "sel": ".th-panel select",
+   "value": "L132 Medium Blue"
+  },
+  {
+   "do": "click",
+   "text": "Add",
+   "in": ".th-panel",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "select",
+   "sel": ".th-panel select",
+   "value": "L147 Apricot"
+  },
+  {
+   "do": "click",
+   "text": "Add",
+   "in": ".th-panel",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".th-panel",
+    "pad": 12
+   }
+  }
+ ]
+}

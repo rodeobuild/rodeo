@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#b7e4c7' }); L.add({ kind: 'rect', x0: 1500, y0: 1200, x1: 4500, y1: 2800 }, { fill: '#e9c46a' }); L.zoom([-1500, -1500, 7500, 5000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Dims/Notes", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Elevation Benchmark", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [1500, 2000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "eval", "code": "L.select([]); return L.ids().map((id) => L.doc.object(id)?.kind);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "world": [-1000, -800, 6500, 4500], "pad": 20 } }
+  ]
+}

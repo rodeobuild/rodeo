@@ -155,7 +155,7 @@ export class TextTool extends BaseTool {
   }
 
   hint(): string {
-    return "Click to place text · Enter commits · Shift+Enter new line · 1–3 justification";
+    return "Click to place text · Enter commits · Esc discards what is typed · Shift+Enter new line · 1–3 justification";
   }
 
   down(p: PointerInfo): void {

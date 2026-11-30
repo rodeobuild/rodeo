@@ -1,0 +1,17 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } }); L.add({ kind: 'line', a: { x: 0, y: 300 }, b: { x: 3700, y: 300 } }); L.add({ kind: 'line', a: { x: 4000, y: 0 }, b: { x: 4000, y: 3000 } }); L.add({ kind: 'line', a: { x: 3700, y: 300 }, b: { x: 3700, y: 3000 } }); L.zoom([-1000, -1000, 5500, 4500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Edit", "Select All"] },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Join", "Join and Fillet"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "fill", "label": "Fillet Radius", "in": ".menu-dialog", "value": "150" },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Fillet Radius", "in": ".menu-dialog", "label": "1" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); return L.ids().length;" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

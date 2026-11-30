@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 6000, y: 0 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'line', a: { x: 6000, y: 0 }, b: { x: 6000, y: 4000 } }, { pen: '#2a9d8f', weight: 1.5 }); L.add({ kind: 'line', a: { x: 6000, y: 4000 }, b: { x: 0, y: 4000 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'line', a: { x: 0, y: 4000 }, b: { x: 0, y: 0 } }, { pen: '#2a9d8f', weight: 1.5 }); L.zoom([-1500, -1500, 7500, 5500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "tool", "id": "select" },
+    { "do": "drag", "from": { "world": [-900, 4900] }, "to": { "world": [6900, -900] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Convert", "Convert Object to Dimension"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Convert Object to Dimension", "in": ".menu-panel" }] },
+    { "do": "click", "text": "Convert Object to Dimension", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": { "world": [-1000, -1000, 7000, 5000], "pad": 20 } }
+  ]
+}

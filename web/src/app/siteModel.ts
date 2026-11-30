@@ -47,7 +47,9 @@ import {
   labelPlace,
   labelStations,
   lineLength,
+  contourStep,
   niceInterval,
+  onlyGradeLimits,
   packPoints,
   proposedPoints,
   skirtFaces,
@@ -717,7 +719,7 @@ followEdits(keepFlags);
 function defaults(s: EditSession, surface: Surface): Record<string, RecordValue> {
   const range = heightRange(surface);
   const units = s.doc.info.units;
-  const interval = niceInterval(range.max - range.min, parseLength("1", units) || 1000);
+  const interval = niceInterval(range.max - range.min, contourStep(units, parseLength("1", units) || 1000));
   const box = boxOf(surface);
   const reach = Math.max(box.x1 - box.x0, box.y1 - box.y0);
   const min = Math.floor(range.min / interval) * interval - interval;
@@ -996,8 +998,8 @@ export async function siteModelFromBoundaryDialog(): Promise<void> {
     return;
   }
   const start = defaults(session, surface);
-  // flat, so there's nothing to take an interval from but the unit
-  start[FIELD.interval] = parseLength("1", units) || 1000;
+  // flat, so there's nothing to take an interval from but the units: a metre or a foot, not 1 mm
+  start[FIELD.interval] = contourStep(units, parseLength("1", units) || 1000);
   start[FIELD.min] = v.num("elevation") - Number(start[FIELD.interval]);
   start[FIELD.max] = v.num("elevation") + Number(start[FIELD.interval]);
   start[FIELD.datum] = Math.min(0, Number(start[FIELD.min]));
@@ -1027,6 +1029,8 @@ function bringUp(s: EditSession, m: Model): boolean {
 
 const OUTSIDE = "Some of the surface is outside the Minimum and Maximum Elevation, so its contours aren't drawn: widen them, or turn on Extend Min/Max when Needed.";
 
+const LIMITS_ALONE = "Site model updated, but grade limits alone leave the ground as it is: they only mark how far a pad's batter slopes may run. Make a planar pad inside them (AEC > Terrain > Create Planar Pad from Grade Limits), then update again.";
+
 function updateModels(ids: readonly string[]): void {
   const r = attempt("Update Site Model", (s) =>
     s.batch(() => {
@@ -1041,7 +1045,10 @@ function updateModels(ids: readonly string[]): void {
   );
   if (!r) return;
   appContext()?.requestDraw();
-  if (r.value) toast(OUTSIDE, "info");
+  const doc = store.session?.doc;
+  const bare = doc ? ids.some((id) => { const m = modelById(doc, id); return m !== null && onlyGradeLimits(JSON.parse(String(m.value(FIELD.applied) || "[]")) as SiteModifier[]); }) : false;
+  if (bare) toast(LIMITS_ALONE, "info");
+  else if (r.value) toast(OUTSIDE, "info");
   else toast(ids.length === 1 ? "Site model updated." : `${ids.length} site models updated.`, "info");
 }
 

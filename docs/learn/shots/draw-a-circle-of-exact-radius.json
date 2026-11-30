@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 8000, 6000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Circle" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [3000, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Tab" },
+    { "do": "wait", "ms": 300 },
+    { "do": "type", "text": "2500" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".databar", "pad": 170 }, "marks": [{ "text": "Radius", "in": ".databar", "label": "1" }] },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 400 },
+    { "do": "fit" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right label:has-text(\"Radius\")", "pad": 130 }, "marks": [{ "text": "Radius", "in": ".dock-right", "label": "1" }] }
+  ]
+}

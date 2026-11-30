@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 1000, y0: 1000, x1: 3000, y1: 3000 }, { fill: '#2a9d8f' }); L.fit(); return 'ok'" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "1", "clip": "window", "marks": [
+      { "sel": "#btn-menu", "label": "1" },
+      { "sel": "#btn-plan", "label": "2" },
+      { "sel": "#tb-tools", "label": "3" },
+      { "sel": "#btn-undo", "label": "4" },
+      { "sel": "#btn-redo", "label": "4" },
+      { "sel": "#btn-save", "label": "5" },
+      { "sel": "#viewbar", "label": "6" },
+      { "sel": "#canvas", "label": "7" },
+      { "sel": "#modebar", "label": "8" },
+      { "text": "Object Info", "in": ".dock-right", "label": "9" },
+      { "text": "Navigation", "in": ".dock-right", "label": "10" }
+    ] }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.select([]); L.zoom([-1500, -1500, 9000, 6000]); return 'ok';" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["File", "File Info…"] },
+    { "do": "wait", "ms": 1000 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "text": "Units", "in": ".menu-dialog", "label": "1" }, { "text": "Objects", "in": ".menu-dialog", "label": "2" }] }
+  ]
+}

@@ -217,7 +217,6 @@ export async function setSunPosition(): Promise<void> {
       if ("error" in r) return r;
       const alt = sunFor(r).altitude;
       if (alt <= 0) return { error: `The sun is below the horizon then (${degreeText(alt)}).`, focus: time };
-      if (!suns.length && !store.session?.canAdd("light")) return { error: "This drawing has no light object to copy settings from.", focus: time };
       if (!suns.length && !store.activeLayerId) return { error: "There is no active layer to add the light to.", focus: time };
       return { value: r };
     },

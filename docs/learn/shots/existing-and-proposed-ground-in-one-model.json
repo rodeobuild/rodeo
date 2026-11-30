@@ -1,0 +1,218 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "const pts = []; const Z = [[0,0.4,0.8,1.2],[0.4,1.8,2.4,1.6],[0.8,2.6,3.2,2.0],[1.2,1.8,2.2,2.4]]; for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) pts.push([1000 + c * 5000, 1000 - r * 5000, Z[r][c] * 1000]); const ids = L.s.add3DLoci(L.layer, pts, L.store.activeClassIndex); L.select(ids); L.ctx.requestDraw(); return ids.length;"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "AEC",
+    "Terrain",
+    "Site Model from Source Data…"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-3000, -18000, 22000, 4000]);"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-2000,-16000,18000,3000]);"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Site Planning",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Site Modifiers",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Planar Pad",
+   "in": "#modebar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool preferences"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Elevation",
+   "value": "1.5 m"
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     4000,
+     -9000
+    ]
+   },
+   "to": {
+    "world": [
+     12000,
+     -3000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]);"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "hover",
+   "sel": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "menu",
+   "path": [
+    "AEC",
+    "Terrain",
+    "Update Site Model"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.ctx.requestDraw();"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    16000,
+    -7000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "fill",
+   "label": "Filter by name",
+   "value": "Volume"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".dock-right input[placeholder='Filter by name']", "pad": 140
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  }
+ ]
+}

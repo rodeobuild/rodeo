@@ -7,6 +7,8 @@ import { signedArea } from "./shapes.ts";
 /** Landmark's plug-ins, as their parameters' records are named */
 export const EXISTING_TREE = "Existing Tree";
 export const PLANT = "Plant";
+/** a plant Rodeo's own Plant tool places: it keeps Landmark's plant parameter names so a plant schedule reads it as it reads a Landmark plant */
+export const RODEO_PLANT = "Rodeo Plant";
 export const LAUBWERK = "Laubwerk Plant";
 export const HARDSCAPE = "Hardscape";
 export const LANDSCAPE_AREA = "Landscape Area";

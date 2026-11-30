@@ -1,0 +1,120 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1000,
+        -1000,
+        6000,
+        4000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          0
+        ]
+      },
+      "to": {
+        "world": [
+          4000,
+          3000
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "window",
+      "marks": [
+        {
+          "field": "Width",
+          "label": "1"
+        },
+        {
+          "text": "1:100",
+          "in": "#viewbar",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "menu",
+      "path": [
+        "File",
+        "Document Settings",
+        "Units…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "select",
+      "label": "Length unit",
+      "value": "Feet & Inches"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window"
+    },
+    {
+      "do": "fill",
+      "sel": "input[aria-label='Scale of the active design layer']",
+      "value": "50"
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "View",
+        "Normal Scale"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "window"
+    }
+  ]
+}

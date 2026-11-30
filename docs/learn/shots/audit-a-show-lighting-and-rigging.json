@@ -1,0 +1,252 @@
+{
+  "steps": [
+    {
+      "do": "zoom",
+      "box": [
+        -1500,
+        -2000,
+        6500,
+        2000
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Rigging",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Lighting Device",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        1000,
+        -3000
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        3000,
+        -3000
+      ]
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Show Audit…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "text": "Unit 1 has no hanging position, so its load is not checked.",
+          "in": ".th-panel",
+          "label": "1"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Unit 1 has no hanging position, so its load is not checked.",
+      "in": ".th-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "sel": ".th-panel .th-close"
+    },
+    {
+      "do": "wait",
+      "ms": 700
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Rigging",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Lighting Pipe",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.zoom([-1500,-2000,6500,2000]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "world": [
+        -500,
+        0
+      ]
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        0
+      ]
+    },
+    {
+      "do": "key",
+      "keys": "Enter"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Lighting",
+        "Convert to Hanging Position…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "fill",
+      "label": "Position Name",
+      "in": ".menu-dialog",
+      "value": "Electric 1"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); L.fit(); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Stage",
+        "Show Audit…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 900
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": {
+        "sel": ".th-panel",
+        "pad": 12
+      }
+    }
+  ]
+}

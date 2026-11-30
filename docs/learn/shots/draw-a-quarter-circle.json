@@ -1,0 +1,20 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1500, -1500, 7500, 6000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "quarterarc" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 200 },
+    { "do": "hover", "world": [4000, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "hover", "world": [4000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "click", "world": [4000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-1500, -1500, 7500, 6000]); return L.ids().length" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

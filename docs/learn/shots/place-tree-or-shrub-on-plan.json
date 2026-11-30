@@ -1,0 +1,23 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 12000, y1: 8000 }, { fill: '#b5d99c' }); L.select([]); L.fit();" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "sel": "#btn-toolsets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Site Planning", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Plant", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": "#modebar", "pad": 6 } },
+    { "do": "zoom", "box": [-2000, -2000, 14000, 10000] },
+    { "do": "click", "world": [3000, 3000] },
+    { "do": "click", "world": [9000, 3000] },
+    { "do": "key", "keys": "4" },
+    { "do": "key", "keys": "2" },
+    { "do": "drag", "from": { "world": [1500, 6500] }, "to": { "world": [10500, 6500] } },
+    { "do": "eval", "code": "L.select([]);" },
+    { "do": "hover", "sel": "#topbar" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

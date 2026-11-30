@@ -46,11 +46,12 @@
   top: calc(28px + var(--pane-top, 0px));
 }
 
+/* the box round the cube is empty space that clicks pass through to the drawing: only the faces take them */
 .ovc-cube {
   width: 128px;
   height: 128px;
   overflow: visible;
-  pointer-events: auto;
+  pointer-events: none;
   cursor: default;
   touch-action: none;
 }
@@ -62,6 +63,12 @@
 /* turned off: only the menu button, as the pointer nears the corner */
 .ovc.off .ovc-cube {
   display: none;
+}
+
+.ovc-face-fill,
+.ovc-cell,
+.ovc-toggle-fill {
+  pointer-events: auto;
 }
 
 .ovc-face-fill {
@@ -180,7 +187,9 @@
   pointer-events: auto;
   cursor: default;
   opacity: 0;
-  transition: opacity var(--dur-2) ease, color var(--dur-1) ease, border-color var(--dur-1) ease;
+  /* out of sight it takes no click either; it stays a moment after the pointer leaves, long enough to reach it */
+  visibility: hidden;
+  transition: opacity var(--dur-2) ease 0.5s, visibility 0s linear 0.7s, color var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 
 .ovc-menu:hover {
@@ -200,19 +209,29 @@
 
 .ovc:hover .ovc-menu,
 .ovc.off .ovc-menu:hover,
+.ovc-menu:hover,
 .ovc-menu:focus-visible,
 .ovc-menu[aria-expanded="true"] {
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
 }
 
 /* turned off, the menu button waits where the cube's corner was */
 .ovc.off {
-  width: 40px;
-  height: 40px;
-  pointer-events: auto;
+  width: 22px;
+  height: 22px;
 }
 
-.ovc.off:hover .ovc-menu {
+/* turned off, the button shows faintly where it waits, and is all there is to click */
+.ovc.off .ovc-menu {
+  left: 0;
+  right: auto;
+  opacity: 0.5;
+  visibility: visible;
+}
+
+.ovc.off .ovc-menu:hover {
   opacity: 1;
 }
 

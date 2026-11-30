@@ -1,0 +1,32 @@
+{
+  "steps": [
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Building Shell", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Wall", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "zoom", "box": [-1000, -1000, 5000, 4000] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "click", "world": [4000, 0] },
+    { "do": "click", "world": [4000, 3000] },
+    { "do": "click", "world": [0, 3000] },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]); return 1;" },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Building Shell", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Building Shell", "in": ".menu-panel", "label": "1" }, { "text": "Door", "in": ".menu-panel", "label": "2" }] },
+    { "do": "click", "text": "Door", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "world": [2000, 50] },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" },
+    { "do": "fill", "sel": "input[placeholder='Filter by name']", "value": "Width" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "3", "clip": "window" }
+  ]
+}

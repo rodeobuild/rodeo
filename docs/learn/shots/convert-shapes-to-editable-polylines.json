@@ -1,0 +1,18 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 2500 }, { fill: '#e76f51' }); L.add({ kind: 'arc', center: { x: 8000, y: 1250 }, radius: 2000, startAngle: 0, sweepAngle: 360 }, { fill: '#2a9d8f' }); L.zoom([-1000, -1000, 10500, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [2000, 1250] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [8000, 1250], "with": "Shift" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Modify", "Convert", "Convert to Polylines"], "open": true },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Convert to Polylines", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Convert to Polylines", "in": ".menu-panel" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [8000, 1250] },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".dock-right :text(\"Vertex 1 of\")", "pad": 130 } }
+  ]
+}

@@ -5,7 +5,7 @@
 
 import type { VwxDocument } from "../../core/index.ts";
 import { formatArea, formatLength } from "../../app/units.ts";
-import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, pathOf, paramsOf, plantSpots, type Params } from "./read.ts";
+import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, RODEO_PLANT, pathOf, paramsOf, plantSpots, type Params } from "./read.ts";
 import { signedArea } from "./shapes.ts";
 
 const PLUGIN = 86;
@@ -46,6 +46,18 @@ export function plantSchedule(doc: VwxDocument): Schedule {
     const row = rows.get(key);
     if (row) row.quantity += quantity;
     else rows.set(key, { id, latin, common: p.text("common name"), spread: p.num("spread"), height: p.num("height"), size: String(field("Scheduled Size") ?? p.text("__ScheduledSize")), quantity });
+  }
+  // plants Rodeo's Plant tool placed: one each, by their ID and names, and where they have none, by their size
+  for (const p of objectsOf(doc, RODEO_PLANT)) {
+    const id = p.text("plant ID");
+    const latin = p.text("latin name");
+    const common = p.text("common name");
+    // its Size is what it says, else its spread as drawn
+    const size = p.text("size") || (p.num("spread") > 0 ? formatLength(p.num("spread"), units) : "");
+    const key = id || latin ? `${id}\u0000${latin}` : `\u0000\u0000${common}\u0000${p.num("spread")}\u0000${p.num("height")}\u0000${size}`;
+    const row = rows.get(key);
+    if (row) row.quantity++;
+    else rows.set(key, { id, latin, common, spread: p.num("spread"), height: p.num("height"), size, quantity: 1 });
   }
   for (const p of objectsOf(doc, LAUBWERK)) {
     const latin = p.text("botanical name");

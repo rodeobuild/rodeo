@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 1000 }, { fill: '#e76f51' }); L.add({ kind: 'rect', x0: 6000, y0: 0, x1: 7000, y1: 3000 }, { fill: '#2a9d8f' }); L.add({ kind: 'rect', x0: 10000, y0: 0, x1: 12500, y1: 1000 }, { fill: '#e9c46a' }); L.zoom([-1500, -2500, 14000, 3500]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["Edit", "Select All"] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "canvas" },
+    { "do": "menu", "path": ["Modify", "Rotate Each Right 90°"], "open": true },
+    { "do": "shot", "name": "2", "clip": "menus", "marks": [{ "text": "Rotate Each Right 90°", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Rotate Each Right 90°", "in": ".menu-panel" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); L.fit();" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "do": "tool", "id": "rect" },
+    { "do": "zoom", "box": [-1000, -800, 11000, 10000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "menu", "path": ["Model", "Extrude…"] },
+    { "do": "fill", "label": "Extrusion", "value": "3000" },
+    { "do": "click", "text": "Extrude", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "tool", "id": "select" },
+    { "do": "menu", "path": ["View", "Fit to Window"] },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["View", "Multiple View Panes", "Two Panes Side by Side"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus" },
+    { "do": "click", "text": "Two Panes Side by Side", "in": ".menu-panel" },
+    { "do": "wait", "ms": 2000 },
+    { "do": "fit" },
+    { "do": "wait", "ms": 800 },
+    { "do": "shot", "name": "2", "clip": { "sel": "#stage", "pad": 0 } }
+  ]
+}

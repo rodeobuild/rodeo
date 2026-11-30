@@ -1,0 +1,149 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1000,
+    9000,
+    6000
+   ]
+  },
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 4000, y1: 3000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 0, x1: 8000, y1: 2000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 12000000, y0: 0, x1: 12001000, y1: 1000 }, { fill: '#e76f51' }); L.fit(); return 'ok';"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Tools",
+    "Check File Health…"
+   ],
+   "open": true
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Check File Health…",
+     "in": ".menu-panel",
+     "label": "1"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Check File Health…",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 1200
+  },
+  {
+   "do": "click",
+   "text": "Run All",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 2000
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "text": "Run All",
+     "in": ".menu-dialog",
+     "label": "1"
+    },
+    {
+     "text": "Bounding Box Far from Origin",
+     "in": ".menu-dialog",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Rectangle on Design Layer-1",
+   "in": ".menu-dialog",
+   "nth": 1
+  },
+  {
+   "do": "click",
+   "text": "Rectangle on Design Layer-1",
+   "in": ".menu-dialog",
+   "nth": 2
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".menu-dialog",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "text": "Delete Objects",
+     "in": ".menu-dialog",
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Delete Objects",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 800
+  },
+  {
+   "do": "click",
+   "text": "OK",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-1000, -1000, 9000, 6000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas"
+  }
+ ]
+}

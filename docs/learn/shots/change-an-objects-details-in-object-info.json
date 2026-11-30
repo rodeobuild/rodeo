@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-2500, -2000, 5500, 4000] },
+    { "do": "tool", "id": "rect" },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [3000, 2000] } },
+    { "do": "tool", "id": "select" },
+    { "do": "menu", "path": ["View", "Fit to Objects"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "world": [0, 1000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "window", "marks": [
+      { "sel": "input[aria-label='Name']", "label": "1" },
+      { "sel": "label:has-text('Width') input", "label": "2" }
+    ] },
+    { "do": "fill", "label": "Name", "value": "Bench" },
+    { "do": "fill", "label": "Width", "value": "2400" },
+    { "do": "key", "keys": "Enter" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

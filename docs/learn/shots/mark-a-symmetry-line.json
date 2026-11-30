@@ -1,0 +1,82 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 1200, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 4800, y0: 0, x1: 6000, y1: 3000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 1800, y0: 1000, x1: 4200, y1: 2000 }, { fill: '#e9c46a' }); L.zoom([-1000, -1500, 7000, 4500]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Dims/Notes",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Symmetry Label",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          3000,
+          -700
+        ]
+      },
+      "to": {
+        "world": [
+          3000,
+          4200
+        ]
+      }
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().map((id) => L.doc.object(id)?.kind);"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "world": [
+          -400,
+          -900,
+          6400,
+          4500
+        ],
+        "pad": 10
+      }
+    }
+  ]
+}

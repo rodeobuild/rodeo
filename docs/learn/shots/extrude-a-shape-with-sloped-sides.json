@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "tool", "id": "rect" },
+    { "do": "zoom", "box": [-1500, -1500, 7500, 5500] },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["Model", "Tapered Extrude…"], "open": true },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Tapered Extrude…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Tapered Extrude…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "fill", "label": "Height (Z)", "value": "3000" },
+    { "do": "fill", "label": "Taper Angle", "value": "15" },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Taper Angle", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["View", "3D View"] },
+    { "do": "wait", "ms": 2000 },
+    { "do": "shot", "name": "3", "clip": "canvas" }
+  ]
+}

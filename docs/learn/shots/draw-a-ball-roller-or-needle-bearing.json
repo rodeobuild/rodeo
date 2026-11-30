@@ -1,0 +1,33 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-80, -90, 220, 90] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool sets" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Machine Components", "in": ".menu-panel" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Ball Bearing", "in": ".menu-panel" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Tool preferences" },
+    { "do": "wait", "ms": 800 },
+    { "do": "fill", "label": "Inside Diameter", "value": "20" },
+    { "do": "fill", "label": "Outside Diameter", "value": "47" },
+    { "do": "fill", "label": "Width", "value": "14" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 12 }, "marks": [{ "field": "Inside Diameter", "label": "1" }, { "field": "Outside Diameter", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "text": "Front View", "in": "#modebar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "text": "Side View", "in": "#modebar" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "world": [100, 0] },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

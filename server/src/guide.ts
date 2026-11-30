@@ -115,7 +115,7 @@ export function describe(text: string): string {
 }
 
 /** Fills what lies between a template's `<!-- name -->` and `<!-- /name -->` markers, keeping the markers. */
-function fillBlock(html: string, name: string, inner: string): string {
+export function fillBlock(html: string, name: string, inner: string): string {
   const open = `<!-- ${name} -->`;
   const close = `<!-- /${name} -->`;
   const start = html.indexOf(open);
@@ -125,7 +125,7 @@ function fillBlock(html: string, name: string, inner: string): string {
 }
 
 /** JSON for a script block: < > and & become escapes, so the text can't end the script early. */
-function scriptJson(data: unknown): string {
+export function scriptJson(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 }
 

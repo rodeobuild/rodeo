@@ -1,0 +1,29 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 8000, 5500] },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "button": "Rectangle" },
+    { "do": "wait", "ms": 200 },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [6000, 4000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Attributes" },
+    { "do": "wait", "ms": 500 },
+    { "do": "select", "sel": "label:has-text(\"Fill style\") select", "value": "Solid" },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "button": "Fill colour" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "button": "#ffcc99" },
+    { "do": "wait", "ms": 400 },
+    { "do": "eval", "code": "const s=[...document.querySelectorAll('.dock-right section')].find((x)=>/Shadow/.test(x.textContent)); if (s) s.scrollIntoView({ block: 'start' }); await new Promise((r) => setTimeout(r, 300)); return !!s" },
+    { "do": "click", "text": "Casts a shadow", "in": ".dock-right" },
+    { "do": "wait", "ms": 300 },
+    { "do": "fill", "label": "Offset (mm)", "value": "3" },
+    { "do": "wait", "ms": 200 },
+    { "do": "fill", "label": "Blur (mm)", "value": "2" },
+    { "do": "wait", "ms": 400 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".dock-right label:has-text(\"Casts a shadow\")", "pad": 130 }, "marks": [{ "text": "Casts a shadow", "in": ".dock-right", "label": "1" }, { "field": "Offset (mm)", "label": "2" }] },
+    { "do": "eval", "code": "L.select([]); L.fit(); return L.ids().length" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

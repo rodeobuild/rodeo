@@ -54,6 +54,16 @@ export function fillPatternBits(pattern: number): readonly number[] | null {
   return FILL_PATTERN_BITS.get(pattern) ?? null;
 }
 
+/** The colour a bitmap pattern averages to: `fore` where its bits are set, `back` elsewhere. */
+export function mixByBits(fore: string, back: string, bits: readonly number[]): string {
+  if (!/^#[0-9a-f]{6}$/i.test(fore) || !/^#[0-9a-f]{6}$/i.test(back)) return back;
+  const share = bits.reduce((n, row) => n + row.toString(2).replace(/0/g, "").length, 0) / 64;
+  const f = parseInt(fore.slice(1), 16);
+  const b = parseInt(back.slice(1), 16);
+  const channel = (shift: number) => Math.round(((f >> shift) & 255) * share + ((b >> shift) & 255) * (1 - share));
+  return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, "0")}`;
+}
+
 export function readAttrs(d: Uint8Array): Attributes | null {
   if (d.length < ATTR_END) return null;
   return {
@@ -106,6 +116,19 @@ export const BY_CLASS_KEYS: Readonly<Record<ByClassGroup, readonly (keyof Attrib
   opacity: ["fillOpacity", "penOpacity"],
 };
 const GROUPS = Object.keys(BY_CLASS_BITS) as ByClassGroup[];
+
+/**
+ * The colour index a fill is seen in: pattern 2 (Solid Foreground) draws the fill foreground; a solid
+ * (pattern 1, Solid Background) draws the fill background, as Vectorworks does, and so do the patterns' ground.
+ */
+export function shownFillColor(a: Pick<Attributes, "fillPattern" | "fillFore" | "fillBack">): number {
+  return a.fillPattern === 2 ? a.fillFore : a.fillBack;
+}
+
+/** The attributes that give an object a solid fill of one colour: what the Attributes palette sets for Fill colour, and a solid fill's pattern. */
+export function solidFillPatch(color: number): Pick<Attributes, "fillPattern" | "fillBack"> {
+  return { fillPattern: 1, fillBack: color };
+}
 
 /** The groups the flags take whole from the class. */
 export function byClassGroups(flags: number): ByClassGroup[] {

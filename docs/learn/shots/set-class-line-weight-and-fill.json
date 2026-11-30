@@ -1,0 +1,247 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.zoom([-2000, -2000, 10000, 7000]); L.select([]); return 1;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "text": "New",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "key",
+      "keys": "Meta+a"
+    },
+    {
+      "do": "type",
+      "text": "Walls"
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "select",
+      "sel": "#viewbar select",
+      "nth": 2,
+      "option": "Walls"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "tool",
+      "id": "rect"
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          1000,
+          1000
+        ]
+      },
+      "to": {
+        "world": [
+          4500,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          5500,
+          1000
+        ]
+      },
+      "to": {
+        "world": [
+          9000,
+          4000
+        ]
+      }
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return L.ids().length;"
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Tools",
+        "Organization…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "sel": ".menu-dialog input",
+      "nth": 2
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Edit…",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "select",
+      "sel": ".menu-dialog label:has-text(\"Line weight\") select",
+      "option": "0.70 mm"
+    },
+    {
+      "do": "select",
+      "sel": ".menu-dialog label:has-text(\"Fill style\") select",
+      "option": "Solid"
+    },
+    {
+      "do": "click",
+      "sel": ".menu-dialog button[aria-label^=\"Fill colour\"]"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "sel": ".cp-cell[title=\"#ffaa33\"]"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 16
+      }
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "drag",
+      "from": {
+        "world": [
+          0,
+          5000
+        ]
+      },
+      "to": {
+        "world": [
+          10000,
+          500
+        ]
+      }
+    },
+    {
+      "do": "click",
+      "text": "Attributes",
+      "in": ".dock-right"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "check",
+      "sel": ".dock-right label.class-style-item:has-text(\"Weight\") input",
+      "on": true
+    },
+    {
+      "do": "check",
+      "sel": ".dock-right label.class-style-item:has-text(\"Fill\") input",
+      "on": true
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".dock-right",
+        "pad": 0
+      },
+      "marks": [
+        {
+          "sel": ".dock-right label.class-style-item:has-text(\"Weight\") input",
+          "label": "1"
+        },
+        {
+          "sel": ".dock-right label.class-style-item:has-text(\"Fill\") input",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "eval",
+      "code": "L.select([]); return 1;"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "3",
+      "clip": "canvas"
+    }
+  ]
+}

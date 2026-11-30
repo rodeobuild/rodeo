@@ -3,7 +3,7 @@
 //   npx tsx src/app/machineSolids.check.ts
 
 import { circularPins, CHAINS, linearPins, offsetLinkTop } from "./chainShapes.ts";
-import { bevelSolid, chainSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "./machineSolids.ts";
+import { bevelSolid, chainSolid, coilSolid, extensionSolid, offsetLinkSolid, shaftSolid, toothedSolid, torsionSolid, wormSolid } from "./machineSolids.ts";
 import { circleOutline, type Solid } from "./solids3d.ts";
 
 let failures = 0;
@@ -50,6 +50,18 @@ const left = coilSolid({ wire: { kind: "round", width: wire }, total: 6, along: 
 near(volume(left), volume(coil), 0.05, "a left-hand coil is outward too");
 const die = coilSolid({ wire: { kind: "rect", width: 2, height: 3 }, total: 6, along: [{ u: 0, s: 1 }, { u: 6, s: 37 }], r0: r, r1: r, length: 38, ground: false, leftHand: false });
 near(volume(die), 2 * 3 * 6 * Math.hypot(2 * Math.PI * r, 6), 0.05, "a rectangular wire's coil");
+
+// a shaft 25 mm across and 60 long drawn along x: a round bar standing on the layer through the origin
+const bar = shaftSolid([{ x: 0, y: 12.5 }, { x: 60, y: 12.5 }, { x: 60, y: -12.5 }, { x: 0, y: -12.5 }]);
+near(volume(bar), Math.PI * 12.5 ** 2 * 60, 0.02, "a shaft's volume, outward");
+onLayer(bar, "a shaft");
+{
+  const pts = bar.flatMap((f) => Array.from({ length: f.length / 3 }, (_, i) => [f[3 * i], f[3 * i + 1], f[3 * i + 2]]));
+  const span = (k: number): [number, number] => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))];
+  const ok = span(0)[1] > 12.4 && span(0)[0] < -12.4 && span(1)[1] > 12.4 && span(2)[1] > 59.99;
+  if (!ok) failures++;
+  console.log(ok ? "ok  " : "FAIL", "a shaft is round across and stands 60 up", span(0), span(1), span(2));
+}
 
 // a worm: outward, and more than its root with less than its outside
 const worm = wormSolid({ pitchDiameter: 40, axialPitch: 10, pressureAngle: 20, starts: 1, faceWidth: 60, profile: "detailed", hub: null, bore: null });

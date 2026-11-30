@@ -4,9 +4,11 @@
 // (doorWindowShapes.ts). Faces are given z above the layer, so their z is lifted by the layer's elevation: addMeshes adds
 // that elevation back as it makes them, as massingModel does.
 
-import type { NewShape, Pt as PlanPt } from "../core/index.ts";
+import type { NewShape, Pt as PlanPt, RecordValue, VwxDocument } from "../core/index.ts";
 import { DOOR_CONFIGS, WINDOW_CONFIGS, checkedDoor, checkedWindow, drawDoor, drawWindow, type Drawn, type PartRole, type Solid } from "./doorWindowShapes.ts";
 import { DOOR_FIELDS, WINDOW_FIELDS, doorParams, windowParams, type FieldDefault } from "./doorWindowFields.ts";
+
+const PLUGIN = 86;
 
 export const DOOR = "Door";
 export const WINDOW = "Window";
@@ -49,6 +51,9 @@ export function buildFrom(kind: Kind, get: Get, wallThickness: number): Built {
 
 /** the Object Info rows of each kind, by field name; the friendly names are in LABELS */
 export const DOOR_LAYOUT_FIELDS: readonly string[] = [
+  "IDLabel",
+  "IDPrefix",
+  "OnSched",
   "Config",
   "DoorWidth",
   "DoorHeight",
@@ -68,6 +73,9 @@ export const DOOR_LAYOUT_FIELDS: readonly string[] = [
   "ExtTrimWidth",
 ];
 export const WINDOW_LAYOUT_FIELDS: readonly string[] = [
+  "IDLabel",
+  "IDPrefix",
+  "OnSchedule",
   "SashOperation",
   "Width",
   "Height",
@@ -89,6 +97,10 @@ export const WINDOW_LAYOUT_FIELDS: readonly string[] = [
 
 /** the friendly names Object Info shows for the fields above */
 export const LABELS: Readonly<Record<string, string>> = {
+  IDLabel: "Mark",
+  IDPrefix: "Mark Prefix",
+  OnSched: "On Schedule",
+  OnSchedule: "On Schedule",
   Config: "Configuration",
   DoorWidth: "Width",
   DoorHeight: "Height",
@@ -118,6 +130,39 @@ export const LABELS: Readonly<Record<string, string>> = {
   IncludeSill: "Sill",
   SillDepth: "Sill Depth",
 };
+
+/**
+ * The mark a new door or window takes (its IDLabel, which a schedule's Mark column lists): the number after the
+ * highest number any of `marks` ends in, "1" when none does. A mark someone typed that has no number is left alone.
+ */
+export function nextMark(marks: readonly string[]): string {
+  let top = 0;
+  for (const m of marks) {
+    const n = /(\d+)\s*$/.exec(m)?.[1];
+    if (n !== undefined) top = Math.max(top, Number(n));
+  }
+  return String(top + 1);
+}
+
+/** the marks (IDLabel) of the doors or windows already in the drawing */
+function marksOf(doc: VwxDocument, kind: Kind): string[] {
+  const out: string[] = [];
+  for (const l of doc.layers()) {
+    if (l.kind !== "design") continue;
+    for (const o of doc.objects(l.id)) {
+      if (o.type !== PLUGIN) continue;
+      const rec = doc.records(o.id).find((r) => r.parametric && r.name === kind);
+      const mark = rec?.fields.find((f) => f.name === "IDLabel")?.value;
+      if (typeof mark === "string" && mark) out.push(mark);
+    }
+  }
+  return out;
+}
+
+/** `values` with the next mark for a new door or window, unless they give one. */
+export function withMark<V extends RecordValue>(doc: VwxDocument, kind: Kind, values: Readonly<Record<string, V>>): Record<string, V | string> {
+  return values.IDLabel === undefined ? { ...values, IDLabel: nextMark(marksOf(doc, kind)) } : { ...values };
+}
 
 /** the choices of popup fields, by kind and field */
 export function choicesOf(kind: Kind, field: string): readonly string[] | undefined {

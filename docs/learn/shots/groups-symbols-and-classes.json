@@ -1,0 +1,173 @@
+{
+ "steps": [
+  {
+   "do": "eval",
+   "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 3000, y1: 1500 }, { fill: '#e9c46a' }); L.add({ kind: 'arc', center: { x: 1500, y: -800 }, radius: 600, startAngle: 0, sweepAngle: 360 }, { fill: '#2a9d8f' }); L.add({ kind: 'arc', center: { x: 4500, y: 750 }, radius: 600, startAngle: 0, sweepAngle: 360 }, { fill: '#e76f51' }); L.zoom([-1500, -2000, 6000, 3000]); return L.ids().length;"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "tool",
+   "id": "select"
+  },
+  {
+   "do": "click",
+   "world": [
+    2100,
+    -800
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "world": [
+    5100,
+    750
+   ],
+   "with": "Shift"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Group"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "canvas"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     -1000,
+     2500
+    ]
+   },
+   "to": {
+    "world": [
+     6000,
+     -2000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "menu",
+   "path": [
+    "Modify",
+    "Create Symbol\u2026"
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "fill",
+   "sel": ".menu-dialog input",
+   "value": "Table"
+  },
+  {
+   "do": "wait",
+   "ms": 200
+  },
+  {
+   "do": "click",
+   "text": "Create",
+   "in": ".menu-dialog"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "click",
+   "button": "Navigation"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Resources",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   }
+  },
+  {
+   "do": "click",
+   "button": "Navigation"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Classes",
+   "in": ".dock-right"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "New class"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "type",
+   "text": "Furniture"
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": {
+    "sel": ".dock-right",
+    "pad": 0
+   }
+  }
+ ]
+}

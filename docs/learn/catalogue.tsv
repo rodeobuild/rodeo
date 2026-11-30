@@ -1,0 +1,1071 @@
+slug	title	kind	area	tier	covers	needs	status
+find-your-way-round-the-rodeo-window	Find your way round the Rodeo window	concept	getting-started	1	window layout, top bar, View bar, Mode bar, palettes + Window › Palettes › Object Info + Window › Palettes › Attributes + Window › Palettes › Navigation + Window › Palettes › Basic + Window › Palettes › Shape + Window › Palettes › Data + Window › Palettes › Resource Manager		written
+scale-and-units-what-the-numbers-mean	Scale and units: what the numbers mean	concept	getting-started	1	File › Document Settings › Units… + View › Normal Scale		written
+make-a-free-account-and-sign-in	Make a free account and sign in	how-to	getting-started	1	plain: free account, sign in	account	planned
+open-a-drawing-you-already-have	Open a drawing you already have	how-to	getting-started	1	File › Open…	file	written
+pan-and-zoom-around-a-drawing	Pan and zoom around a drawing	how-to	getting-started	1	tool:pan + tool:zoom + View › Zoom In + View › Zoom Out		written
+print-your-first-drawing	Print your first drawing	how-to	getting-started	1	File › Print… + File › Page Setup…		written
+report-a-bug-or-broken-file	Report a bug or a file that will not open	how-to	getting-started	1	plain: report a bug, file that will not open		planned
+save-a-drawing-and-find-it-again	Save a drawing and find it again	how-to	getting-started	1	File › Save + File › Save As… + File › Save a Copy As…		written
+set-the-units-of-a-drawing	Set the units of a drawing	how-to	getting-started	1	File › Document Settings › Units…		written
+start-a-drawing-from-the-start-screen	Start a drawing from the start screen	how-to	getting-started	1	Window › Home Screen		written
+change-an-objects-details-in-object-info	Change an object's details in Object Info	mini	getting-started	1	Window › Palettes › Object Info		written
+find-any-command-or-tool-by-name	Find any command or tool by name	mini	getting-started	1	Edit › Search Everything… + Tools › Quick Search…		written
+find-help-in-the-user-guide	Find help in the user guide	mini	getting-started	1	Help › User Guide		written
+fit-the-whole-drawing-in-view	Fit the whole drawing or a selection in view	mini	getting-started	1	View › Fit to Window + View › Fit to Objects + View › Zoom to Selection		written
+pick-a-tool-from-the-top-bar	Pick a tool from the top bar	mini	getting-started	1	tool:line + tool:rect + tool:circle + tool:text + tool:dimension		written
+undo-a-mistake-and-redo-it	Undo a mistake and redo it	mini	getting-started	1	Edit › Undo + Edit › Redo		written
+first-room-plan-in-ten-minutes	Your first drawing: a room plan in ten minutes	tutorial	getting-started	1	File › New + tool:rect + tool:dimension + tool:text + File › Print…		written
+change-the-interface-language	Change the interface language	how-to	getting-started	2	Edit › Preferences… + Language list in the Preferences dialog, General pane		written
+learn-the-keyboard-shortcuts-first	Learn the keyboard shortcuts most people use first	how-to	getting-started	2	Help › Keyboard Shortcuts…		written
+use-rodeo-on-a-phone-or-tablet	Use Rodeo on a phone or tablet	how-to	getting-started	2	plain: touch screens and phones		written
+find-keyboard-shortcut	Find a keyboard shortcut	how-to	getting-started	3	Help › Keyboard Shortcuts…		planned
+back-to-start-screen	Go back to the start screen	mini	getting-started	3	start screen, Home Screen		written
+check-rodeo-version	Check which version of Rodeo you're running	mini	getting-started	3	Help › About Rodeo…		planned
+see-what-changed-in-releases	See what changed in each Rodeo release	mini	getting-started	3	Help › What's New…		planned
+see-whats-new-in-rodeo	See what is new in Rodeo	mini	getting-started	3	Help › What's New…		planned
+concept-round-trip-vectorworks	What survives a round trip to Vectorworks	concept	files	1	Open, Save and Export to Vectorworks	file	written
+how-rodeo-keeps-vectorworks-files-intact	How Rodeo keeps your Vectorworks files intact	concept	files	1	File › Save + File › Save a Copy As…		written
+what-runs-in-browser-or-online	What runs in your browser and what needs the internet	concept	files	1	plain: desktop app, converter, offline use		written
+open-vwx-file-in-browser	Open a Vectorworks file in your browser	how-to	files	1	File › Open…	file	written
+save-drawing-back-to-file	Save a drawing back to its file	mini	files	1	File › Save		written
+start-blank-drawing	Start a new blank drawing	mini	files	1	File › New		written
+edit-vectorworks-file-and-save-back	Take a Vectorworks file out, edit it and save it back	tutorial	files	1	File › Open… + File › Save	file	written
+autosave-recovery-and-where-work-is-kept	Autosave, recovery and where work is kept	concept	files	2	Edit › Preferences… + plain: autosave copies		written
+check-a-drawing-for-problems	Check a drawing for problems	how-to	files	2	Tools › Check File Health…		written
+make-the-images-in-a-drawing-smaller	Make the images in a drawing smaller	how-to	files	2	Tools › Compress Images…		planned
+open-vwx-2018-2019-file	Open a Vectorworks 2018 or 2019 file	how-to	files	2	File › Open…	file	planned
+recover-drawing-after-crash	Recover a drawing after a crash or closed tab	how-to	files	2	Edit › Preferences… + autosave copies		planned
+send-file-that-wont-open	Send a file that won't open to the Rodeo team	how-to	files	2	File › Open…	file	planned
+find-what-makes-a-file-large	Find what makes a drawing's file large	how-to	files	3	Window › File X-ray…		written
+install-desktop-app	Install the Rodeo desktop app	how-to	files	3	desktop app downloads, first launch on a Mac		planned
+new-drawing-from-template	Start a drawing from a Vectorworks template	how-to	files	3	File › New from Template…	file	written
+open-drawing-from-web-address	Open a drawing from a web address	how-to	files	3	web address with ?url=		planned
+open-vwx-2013-to-2017-file	Open a Vectorworks 2013, 2016 or 2017 file	how-to	files	3	File › Open…	file	planned
+open-vwx-before-2013-file	Open a Vectorworks file from before 2013	how-to	files	3	File › Open…	file	planned
+close-one-or-all-drawings	Close one drawing or all of them	mini	files	3	File › Close + File › Close All		written
+drop-file-on-window-to-open	Open a file by dropping it on the window	mini	files	3	File › Open…	file	planned
+reopen-recent-drawing	Reopen a drawing you opened recently	mini	files	3	File › Open Recent › No recent drawings		planned
+revert-to-saved-version	Revert a drawing to its last saved version	mini	files	3	File › Revert		planned
+save-all-open-drawings	Save all open drawings at once	mini	files	3	File › Save All		planned
+save-copy-keep-working	Save a copy and keep working on the original	mini	files	3	File › Save a Copy As…		planned
+save-drawing-as-template	Save a drawing as a template	mini	files	3	File › Save as Template…		written
+save-drawing-under-new-name	Save a drawing under a new name	mini	files	3	File › Save As…		planned
+see-file-info	See a file's version, size and units	mini	files	3	File › File Info…		written
+work-like-an-app-you-know	Work in the layout of the app you know	concept	workspace	1	View › Work Like › Archicad + View › Work Like › AutoCAD + View › Work Like › Illustrator + View › Work Like › Revit + View › Work Like › Rhino + View › Work Like › SketchUp + View › Work Like › Vectorworks		written
+show-plan-and-3d-side-by-side	Show the plan and 3D view side by side	how-to	workspace	1	View › Multiple View Panes › Enable Multiple View Panes + View › Multiple View Panes › Two Panes Side by Side + View › Multiple View Panes › Two Panes Stacked + View › Multiple View Panes › Single Pane	3d	written
+draw-lines-at-right-angles-with-ortho	Draw lines at right angles with Ortho	mini	workspace	1	View › Ortho		written
+show-or-hide-object-info	Show or hide the Object Info palette	mini	workspace	1	Window › Palettes › Object Info + Window › Palettes › Activate Object Info Palette		written
+snap-to-points-on-objects	Snap to points on objects	mini	workspace	1	View › Snap to Objects		written
+type-exact-sizes-with-data-bar	Type exact sizes with the data bar	mini	workspace	1	Window › Data Bar Options › Use Floating Data Bar Only When Tab Key Is Pressed + Window › Data Bar Options › Show Floating Data Bar Above SmartCursor Cues + Window › Data Bar Options › Show Floating Data Bar After Datum Creation + Window › Data Bar Options › Auto Cycle to Non-Displayed Fields When Tabbing Past Last Field		written
+zoom-into-one-part-of-drawing	Zoom into one part of the drawing	mini	workspace	1	tool:zoom		written
+set-up-a-workspace-for-2d-drafting	Set up a workspace for 2D drafting	tutorial	workspace	1	Window › Workspaces › Save Workspace As… + View › Snap to Grid + View › Ortho + View › Rulers + Window › Palettes › Object Info + Window › Palettes › Attributes		written
+palette-tabs-and-dock-rails	Palette tabs and the dock rails	concept	workspace	2	Dock rails and palette tabs		written
+palettes-bars-and-the-data-bar	Palettes, bars and the data bar: where controls sit	concept	workspace	2	Window › Palettes › Snapping + Window › Data Bar Options › Show Only Primary Fields on Data Bar		written
+workspaces-what-each-keeps	Workspaces: what each one keeps	concept	workspace	2	Window › Workspaces › No saved workspaces + Window › Workspaces › Standard + View › Work Like › Rodeo + View › Work Like › Reset Rodeo Layout		written
+change-a-menu-command-shortcut	Change a menu command's keyboard shortcut	how-to	workspace	2	Window › Workspaces › Menu Shortcuts…		written
+change-rodeo-preferences	Change Rodeo's preferences	how-to	workspace	2	Edit › Preferences…		written
+change-the-key-for-a-tool	Change the key for a tool	how-to	workspace	2	Window › Workspaces › Tool Shortcuts…		written
+fit-a-selection-to-window	Fit a selection to the window	how-to	workspace	2	View › Fit to Objects + View › Zoom to Selection + View › Fit to Page Area		written
+hide-roll-up-or-reset-all-palettes	Hide, roll up or reset all the palettes	how-to	workspace	2	Window › Palettes › Hide Enabled Palettes + Window › Roll Up All Palettes + Window › Unroll All Palettes + Window › Reset Palette Layout		written
+open-tool-sets-palette	Find a tool in the Tool Sets palette	how-to	workspace	2	Window › Palettes › Tool Sets + Window › Workspaces › Tool Sets…		written
+save-palette-layout-as-workspace	Save your palette layout as a workspace	how-to	workspace	2	Window › Workspaces › Save Workspace As…		written
+set-which-points-snap-and-how-far	Set which points snap and how far	how-to	workspace	2	Window › Palettes › Snapping		written
+show-or-hide-the-bars-over-drawing	Show or hide the bars over the drawing	how-to	workspace	2	Window › View Bar + Window › Mode Bar + Window › Snapping Bar		written
+switch-between-drawings-in-tabs	Switch between drawings open in tabs	how-to	workspace	2	Window › Show Document Tabs + Window › Drawings › Untitled 1 + Window › Drawings › Next Drawing + Window › Drawings › Previous Drawing		written
+work-like-autocad	Work in AutoCAD's layout and command line	how-to	workspace	2	View › Work Like › AutoCAD		written
+work-like-revit	Work in Revit's layout and keys	how-to	workspace	2	View › Work Like › Revit		written
+work-like-sketchup	Draw in 3D the way SketchUp does	how-to	workspace	2	View › Work Like › SketchUp	3d	planned
+work-like-vectorworks	Work in Vectorworks' layout	how-to	workspace	2	View › Work Like › Vectorworks		written
+fold-sidebars-to-their-icons	Fold a sidebar to its icons	mini	workspace	2	Window › Fold Left Dock + Window › Fold Right Dock		written
+go-back-to-previous-view	Go back to the previous view	mini	workspace	2	View › Previous View + View › Next View		written
+pick-tools-and-palettes-at-cursor	Pick tools and palettes at the cursor	mini	workspace	2	Window › Smart Options		written
+put-navigation-left-with-two-sidebars	Put Navigation on the left with two sidebars	mini	workspace	2	Window › Workspaces › Two Sidebars		written
+save-palette-positions	Keep the palette layout in a saved workspace	mini	workspace	2	Window › Palettes › Save Palette Positions		planned
+see-drawing-at-printed-size	See the drawing at its printed size	mini	workspace	2	View › Normal Scale		written
+show-or-hide-the-grid	Show or hide the grid	mini	workspace	2	View › Show Grid		written
+snap-to-the-grid	Snap to the grid	mini	workspace	2	View › Snap to Grid		written
+type-a-zoom-percentage	Type a zoom percentage for the plan	mini	workspace	2	Zoom field in the top bar		written
+zoom-in-and-out-with-keys	Zoom in and out with the keyboard	mini	workspace	2	View › Zoom In + View › Zoom Out		written
+why-panes-show-same-layers	Why every view pane shows the same layers	concept	workspace	3	View › Multiple View Panes › Use Same Visibilities in All Panes	3d	planned
+auto-hide-palettes-until-needed	Hide palettes until the pointer needs them	how-to	workspace	3	Window › Palette Options › Auto-Hide Docked Palettes + Window › Palette Options › Auto-Hide Floating Palettes + Window › Auto-Hide Left Dock + Window › Auto-Hide Right Dock		written
+choose-what-the-top-bar-shows	Choose what the top bar shows	how-to	workspace	3	Window › Top Bar › Menu Bar + Window › Top Bar › 2D, 3D and Views + Window › Top Bar › Tools + Window › Top Bar › Undo and Redo + Window › Top Bar › Zoom + Window › Top Bar › Show All		written
+choose-which-tools-each-tool-set-holds	Choose which tools each tool set holds	how-to	workspace	3	Window › Workspaces › Tool Sets…		planned
+close-a-view-pane-or-reset-all	Close a view pane or reset all the panes	how-to	workspace	3	View › Multiple View Panes › Close Active View Pane + View › Multiple View Panes › Reset Multiple View Panes	3d	planned
+combine-palettes-into-tabs	Combine palettes into tabs	how-to	workspace	3	Dragging a palette's title onto another palette		written
+dock-floating-palettes-together	Dock floating palettes to each other	how-to	workspace	3	Window › Palette Options › Floating Palettes Can Dock to Each Other		planned
+fit-interface-on-small-screen	Fit the interface on a small screen	how-to	workspace	3	Window › Workspaces › Dense		written
+move-commands-between-menus	Move commands between menus	how-to	workspace	3	Window › Workspaces › Menus…		planned
+set-up-three-panes-plan-large	Set up three panes with a large plan	how-to	workspace	3	View › Multiple View Panes › Three Panes, Plan on the Left + View › Multiple View Panes › Three Panes, Plan on the Right + View › Multiple View Panes › Three Panes, Plan on Top + View › Multiple View Panes › Three Panes, Plan Below	3d	planned
+share-a-workspace-with-another-computer	Share a workspace with another computer	how-to	workspace	3	Window › Workspaces › Export Workspace… + Window › Workspaces › Import Workspace…		planned
+shrink-view-bar-or-auto-hide-it	Shrink the View bar or hide it until needed	how-to	workspace	3	Window › View Bar Options › Display View Bar in Regular Mode + Window › View Bar Options › Display View Bar in Compact Mode + Window › View Bar Options › Display View Bar in Auto-Hide Mode + Window › View Bar Options › Show View Bar Group Labels		written
+split-one-view-pane-in-two	Split one view pane in two	how-to	workspace	3	View › Multiple View Panes › Split Horizontally + View › Multiple View Panes › Split Vertically	3d	planned
+use-classic-layout-tools-on-left	Use the classic layout with tools on the left	how-to	workspace	3	Window › Workspaces › Classic		planned
+work-like-archicad	Work in Archicad's layout and Toolbox	how-to	workspace	3	View › Work Like › Archicad		planned
+work-like-illustrator	Work in Illustrator's layout and keys	how-to	workspace	3	View › Work Like › Illustrator		planned
+work-like-rhino	Work in Rhino's layout with its command line	how-to	workspace	3	View › Work Like › Rhino		planned
+choose-fields-the-data-bar-shows	Choose which fields the data bar shows	mini	workspace	3	Window › Data Bar Options › Show Only Primary Fields on Data Bar + Window › Data Bar Options › Show Primary and Secondary Fields on Data Bar + Window › Data Bar Options › Show Primary, Secondary, and Cursor Location Fields on Data Bar		planned
+choose-whether-esc-leaves-a-group	Choose whether Esc leaves a group	mini	workspace	3	Window › Edit Group and Object Visibility Options › <Esc><Esc> Exits Group + Window › Edit Group and Object Visibility Options › <Esc><Esc> Does Not Exit Group + Window › Edit Group and Object Visibility Options › Use Large Buttons + Window › Edit Group and Object Visibility Options › Use Small Buttons		planned
+draw-with-pencil-not-finger	Draw with an Apple Pencil, not your finger	mini	workspace	3	View › Pencil Draws Only		planned
+make-the-interface-more-compact	Make the interface more compact	mini	workspace	3	Window › Compact Interface		planned
+open-a-floating-view-pane	Open a floating view pane over the drawing	mini	workspace	3	View › Multiple View Panes › Create Floating View Pane	3d	planned
+put-the-bars-back-where-they-started	Put the bars back where they started	mini	workspace	3	Window › Reset Bars		planned
+read-screen-tips-for-tools	Read tips on tools and modes	mini	workspace	3	Screen tips (Mode bar help)		planned
+rotate-the-plan-on-screen	Rotate the plan on screen	mini	workspace	3	View › Rotate Plan + View › Rotated Top/Plan		written
+see-alerts-from-this-session	See the alerts from this session	mini	workspace	3	Window › Notification Center		planned
+set-smartcursor-datum	Measure from a point with a SmartCursor datum	mini	workspace	3	SmartCursor datum (G key)		planned
+show-drawing-on-dark-canvas	Show the drawing on a dark canvas	mini	workspace	3	View › Appearance › Dark Canvas		planned
+show-rulers-along-drawing	Show rulers along the drawing	mini	workspace	3	View › Rulers		written
+switch-window-to-light-or-dark	Switch the window to light or dark	mini	workspace	3	View › Appearance › Dark + View › Appearance › Light + View › Appearance › System		written
+thicken-lines-as-you-zoom	Make line weights grow as you zoom in	mini	workspace	3	View › Zoom Line Thickness		written
+type-into-data-bar-from-keypad	Type into the data bar from the keypad	mini	workspace	3	Window › Data Bar Options › Allow Numeric Keypad Entry for Instant Data Bar Activation + Window › Data Bar Options › Do Not Allow Numeric Keypad Entry for Instant Data Bar Activation + Window › Data Bar Options › Do Not Allow Instant Data Bar Activation		planned
+use-rodeo-in-full-screen	Use Rodeo in full screen	mini	workspace	3	Window › Use Full Screen		planned
+use-snap-loupe-for-close-points	Pick points that are too close with the Snap Loupe	mini	workspace	3	Snap Loupe (Z key)		planned
+how-snapping-works	How snapping works while you draw	concept	drawing	1	Snapping palette + Ortho + data bar		written
+add-an-arrowhead-to-a-line	Add an arrowhead, dot or slash to a line	how-to	drawing	1	Window › Palettes › Attributes + Tools › Options › Edit Marker List…		written
+draw-a-line-to-exact-length	Draw a line to an exact length and angle	how-to	drawing	1	tool:line		written
+snap-a-line-to-a-corner	Snap a new line to a corner or midpoint	how-to	drawing	1	tool:line + object snapping		written
+copy-attributes-with-eyedropper	Copy attributes from one object to another	mini	drawing	1	tool:eyedropper		written
+draw-a-circle-from-its-centre	Draw a circle from its centre	mini	drawing	1	tool:circle		written
+draw-a-polyline-through-points	Draw a polyline through several points	mini	drawing	1	tool:polyline		written
+draw-a-rectangle	Draw a rectangle	mini	drawing	1	tool:rect		written
+draw-a-straight-line	Draw a straight line	mini	drawing	1	tool:line		written
+fill-a-shape-with-a-colour	Fill a shape with a solid colour	mini	drawing	1	Window › Palettes › Attributes		written
+draw-a-dimensioned-bracket	Draw a dimensioned bracket	tutorial	drawing	1	tool:rect + tool:fillet + tool:offset + tool:dimension		written
+how-hatches-and-fills-are-drawn	How hatches, tiles and gradients are drawn	concept	drawing	2	Modify › Hatch… + tool:attrmap		planned
+change-a-line-weight-and-dash	Change a line's weight	how-to	drawing	2	Window › Palettes › Attributes + Tools › Options › Line Thickness…		written
+crop-a-picture-to-a-shape	Crop a picture to a shape	how-to	drawing	2	Modify › Edit Crop…	file	planned
+draw-a-circle-of-exact-radius	Draw a circle of an exact radius	how-to	drawing	2	tool:circle		written
+draw-a-curved-polyline	Draw a curved polyline by its vertex types	how-to	drawing	2	tool:polyline		written
+draw-an-arc-through-three-points	Draw an arc through three points	how-to	drawing	2	tool:arc		written
+fill-a-shape-with-a-hatch	Fill a shape with a hatch pattern	how-to	drawing	2	Modify › Hatch…		planned
+keep-lines-level-with-ortho	Keep new lines level or upright with Ortho	how-to	drawing	2	Ortho + tool:line		written
+move-a-hatch-or-gradient	Move, turn and scale a hatch or gradient	how-to	drawing	2	tool:attrmap		planned
+set-up-colour-palette-for-drawing	Set up a colour palette for the drawing	how-to	drawing	2	Tools › Utilities › Color Palette Manager…		written
+set-up-snapping-to-points-and-lines	Set up snapping to points and lines	how-to	drawing	2	Tools › Snap Settings…		written
+snap-a-line-tangent-to-a-curve	Snap a line tangent to a curve	how-to	drawing	2	tool:line + tool:polyline		written
+trace-a-polygon-round-an-area	Trace a polygon round an enclosed area	how-to	drawing	2	tool:polygon		written
+trace-a-scanned-drawing	Trace a scanned drawing into lines	how-to	drawing	2	Modify › Trace Bitmap…	file	planned
+draw-a-double-line	Draw a double line with mitred corners	mini	drawing	2	tool:doubleline + tool:dlpolygon		written
+draw-a-polygon-by-its-corners	Draw a polygon by clicking its corners	mini	drawing	2	tool:polygon		written
+draw-a-rounded-rectangle	Draw a rectangle with rounded corners	mini	drawing	2	tool:roundrect		written
+draw-an-arc-by-its-radius	Draw an arc by its radius	mini	drawing	2	tool:arc		written
+draw-an-oval	Draw an oval or an ellipse	mini	drawing	2	tool:oval		written
+find-the-drawings-internal-origin	Find the drawing's internal origin	mini	drawing	2	Tools › Origin › Locate Internal Origin		written
+set-smart-points-for-drawing	Set smart points for drawing	mini	drawing	2	Tools › Smart Point Settings…		written
+add-a-drop-shadow	Add a drop shadow to an object	how-to	drawing	3	Window › Palettes › Attributes		written
+draw-a-triangle-from-its-sides	Draw a triangle from its sides or angles	how-to	drawing	3	tool:triangle		written
+centre-a-drawing-on-its-origin	Centre a drawing on its internal origin	mini	drawing	3	Tools › Origin › Center Drawing on Internal Origin…		written
+change-line-thickness-and-end-markers	Add a line-end marker to the Start and End menus	mini	drawing	3	Tools › Options › Line Thickness… + Tools › Options › Edit Marker List…		written
+draw-a-freehand-line	Draw a freehand line and smooth it	mini	drawing	3	tool:freehand		planned
+draw-a-quarter-circle	Draw a quarter circle or ellipse	mini	drawing	3	tool:quarterarc		written
+draw-a-regular-polygon	Draw a regular polygon with equal sides	mini	drawing	3	tool:regpoly		written
+draw-a-spiral	Draw a spiral	mini	drawing	3	tool:spiral		written
+make-a-colour-chart-to-print	Make a colour chart of the palette	mini	drawing	3	Tools › Utilities › Create Color Chart…		written
+place-a-reference-point	Place a reference point that does not print	mini	drawing	3	tool:locus		written
+groups-symbols-and-classes	Groups, symbols and classes: which to use	concept	editing	1	Modify › Group + Modify › Create Symbol… + Modify › Attributes › Make All Attributes by Class		written
+copy-objects-into-another-drawing	Copy objects from one drawing into another	how-to	editing	1	Edit › Copy + Edit › Paste		written
+find-and-change-many-objects-at-once	Find and change many objects at once	how-to	editing	1	Tools › Find and Modify…		written
+join-two-walls-at-a-corner	Join two walls at a corner	how-to	editing	1	Modify › Join › Join	model	written
+line-up-objects-along-an-edge	Line up objects by their edges or centres	how-to	editing	1	Modify › Align › Left + Modify › Align › Right + Modify › Align › Top + Modify › Align › Bottom + Modify › Align › Centre + Modify › Align › Middle		written
+select-every-object-that-matches	Select every object that matches a test	how-to	editing	1	Tools › Custom Selection…		written
+flip-a-selection	Flip a selection horizontally or vertically	mini	editing	1	Modify › Flip Horizontal + Modify › Flip Vertical		written
+group-objects-together	Group objects so they move together	mini	editing	1	Modify › Group + Modify › Ungroup		written
+make-a-parallel-copy-at-a-distance	Make a parallel copy at a set distance	mini	editing	1	tool:offset		written
+mirror-a-shape-across-a-line	Mirror a shape across a line	mini	editing	1	tool:mirror		written
+move-by-points	Move an object from one point to another	mini	editing	1	tool:moveby		written
+reshape-by-dragging-vertices	Reshape a line or shape by its vertices	mini	editing	1	tool:reshape		written
+rotate-about-a-point	Rotate objects about a point	mini	editing	1	tool:rotate		written
+round-the-corner-of-two-lines	Round the corner of two lines	mini	editing	1	tool:fillet		written
+select-objects-by-click-or-box	Select objects by clicking or dragging a box	mini	editing	1	tool:select		written
+send-an-object-to-front-or-back	Send an object to the front or the back	mini	editing	1	Modify › Send to Front + Modify › Send to Back + Modify › Send Forward + Modify › Send Backward		written
+trim-a-line-between-crossings	Trim a line between two crossings	mini	editing	1	tool:trim		written
+turn-a-selection-a-quarter-turn	Turn a selection a quarter turn	mini	editing	1	Modify › Rotate Left 90° + Modify › Rotate Right 90°		written
+what-by-class-attributes-mean	What 'by class' attributes mean	concept	editing	2	Modify › Attributes › Make All Attributes by Class + Modify › Attributes › Remove by Class Settings		written
+align-and-distribute-in-one-dialog	Align and distribute objects in one dialog	how-to	editing	2	Modify › Align › Align/Distribute…		written
+align-objects-to-the-grid	Align objects to the nearest grid point	how-to	editing	2	Modify › Align › Align to Grid		written
+combine-two-closed-shapes-into-one	Combine two closed shapes into one	how-to	editing	2	Modify › Surfaces › Add Surface		written
+convert-rectangles-to-polygons	Turn a rectangle or arc into a polygon	how-to	editing	2	Modify › Convert › Convert to Polygons + Modify › Convert › Convert Copy to Polygons		written
+convert-shapes-to-editable-polylines	Turn shapes into editable polylines	how-to	editing	2	Modify › Convert › Convert to Polylines		written
+copy-to-several-places	Copy an object to several places	how-to	editing	2	tool:moveby		written
+cut-shapes-with-a-dragged-rectangle	Cut shapes with a dragged rectangle	how-to	editing	2	tool:clip		written
+divide-a-line-into-equal-parts	Divide a line into equal segments	how-to	editing	2	Modify › Drafting Aids › Line into Segments…		written
+edit-an-object-inside-a-group	Edit an object inside a group	how-to	editing	2	Modify › Edit Group + Modify › Exit Group + Modify › Top Level		written
+find-where-symbol-used	Find where a symbol is used	how-to	editing	2	Edit › Find Usages…		written
+join-lines-that-meet-end-to-end	Join lines that meet end to end	how-to	editing	2	Modify › Compose		written
+make-a-guide-line	Make a guide line from selected objects	how-to	editing	2	Modify › Guides › Make Guide + Modify › Guides › Show Guides + Modify › Guides › Select Guides + Modify › Guides › Delete All Guides		written
+make-a-shape-from-enclosing-lines	Make a shape from lines that enclose an area	how-to	editing	2	Modify › Combine into Surface		written
+make-grid-or-ring-of-copies	Make a grid or ring of copies	how-to	editing	2	Edit › Duplicate Array…		written
+move-by-a-typed-distance	Move a selection by an exact distance	how-to	editing	2	Modify › Move…		written
+rotate-by-an-exact-angle	Rotate objects by an exact angle	how-to	editing	2	Modify › Rotate…		written
+save-default-attributes-for-new-objects	Save attributes as the default for new objects	how-to	editing	2	Modify › Attributes › Set Default Attributes + Modify › Attributes › Use Default Attributes		written
+scale-objects-to-a-typed-size	Scale objects by a percentage	how-to	editing	2	Modify › Scale Objects…		written
+select-objects-by-query	Select objects by a written query	how-to	editing	2	Edit › Select by Query…		written
+select-objects-with-a-lasso	Select objects inside a polygon you click	how-to	editing	2	tool:select		written
+select-similar-objects	Select every object like the one you picked	how-to	editing	2	Edit › Select Similar + tool:selectsimilar		written
+space-objects-evenly	Space objects with equal gaps between them	how-to	editing	2	Modify › Distribute › Horizontally + Modify › Distribute › Vertically		written
+spread-copies-along-path	Spread copies along a line or curve	how-to	editing	2	Edit › Duplicate Along Path…		written
+subtract-one-shape-from-another	Subtract one closed shape from another	how-to	editing	2	Modify › Surfaces › Clip Surface		written
+turn-a-symbol-into-a-group	Turn a symbol into a group of its contents	how-to	editing	2	Modify › Convert › Convert to Group		written
+turn-each-object-in-place	Turn each object a quarter turn in place	how-to	editing	2	Modify › Rotate Each Left 90° + Modify › Rotate Each Right 90°		written
+type-exact-vertex-coordinates	Type exact coordinates for each corner	how-to	editing	2	Object Info vertex coordinates		written
+cut-a-corner-off-at-an-angle	Cut a corner off at an angle	mini	editing	2	tool:chamfer		written
+duplicate-object-in-place	Duplicate an object in place	mini	editing	2	Edit › Duplicate		written
+extend-a-line-to-meet-another	Extend a line to meet another	mini	editing	2	tool:connect		written
+join-two-lines-without-trimming	Join two lines without trimming them	mini	editing	2	Modify › Join › Join (No Trim)		written
+lock-objects-in-place	Lock objects so they cannot be moved	mini	editing	2	Modify › Lock + Modify › Unlock		written
+split-an-object-in-two	Split a line or shape in two	mini	editing	2	tool:split		written
+cut-and-paste-in-place	Cut objects and paste them in the same place	how-to	editing	3	Edit › Cut + Edit › Paste in Place		written
+divide-an-arc-or-rectangle-evenly	Divide an arc, circle or rectangle evenly	how-to	editing	3	Modify › Drafting Aids › Even Divide…		written
+draw-evenly-spaced-lines-between-two	Draw evenly spaced lines between two lines	how-to	editing	3	Modify › Drafting Aids › Create Dividing Lines…		written
+join-double-lines-with-a-fillet	Join double lines into a rounded corner	how-to	editing	3	Modify › Join › Join and Fillet		written
+keep-only-where-shapes-overlap	Keep only where two closed shapes overlap	how-to	editing	3	Modify › Surfaces › Intersect Surface		written
+remove-extra-vertices-from-a-polygon	Remove extra vertices from a polygon	how-to	editing	3	Modify › Drafting Aids › Simplify Polys…		written
+round-positions-to-set-increments	Round object positions to set increments	how-to	editing	3	Modify › Align › Align by Increment…		written
+smooth-a-polygon-into-curves	Smooth a polygon into curves	how-to	editing	3	Modify › Poly Smoothing › No Smoothing + Modify › Poly Smoothing › Bezier Spline Smoothing + Modify › Poly Smoothing › Cubic Spline Smoothing + Modify › Poly Smoothing › Arc Smoothing + Modify › Poly Smoothing › Radius Smoothing		written
+turn-a-shape-into-its-outline-lines	Turn a shape into the lines of its outline	how-to	editing	3	Modify › Convert › Convert to Lines + Modify › Convert › Convert Copy to Lines + Modify › Decompose		written
+turn-an-arc-into-straight-segments	Turn an arc into straight segments	how-to	editing	3	Modify › Drafting Aids › Arc into Segments…		written
+bring-back-previous-selection	Bring back the previous selection	mini	editing	3	Edit › Previous Selection		written
+clear-or-invert-selection	Clear the selection or select the rest	mini	editing	3	Edit › Select None + Edit › Invert Selection		written
+create-similar-object	Draw more objects like one you have	mini	editing	3	Edit › Create Similar Object		written
+delete-objects-from-drawing	Delete objects from a drawing	mini	editing	3	Edit › Delete		written
+repeat-last-command	Repeat the last command	mini	editing	3	Edit › Repeat Last Command + Edit › Recent Commands › No Recent Commands		written
+select-connected-lines	Select lines that join end to end	mini	editing	3	Edit › Select Connected Objects		written
+select-everything-in-drawing	Select everything in a drawing	mini	editing	3	Edit › Select All		written
+skew-or-stretch-about-a-point	Skew or stretch a shape about a fixed point	mini	editing	3	tool:shear + tool:fpresize		written
+add-a-callout-with-a-note	Add a callout with a leader and a note	how-to	text-dimensions	1	tool:callout		written
+dimension-a-run-in-a-chain	Dimension a run of distances in a chain	how-to	text-dimensions	1	tool:dimension		written
+format-selected-text	Change the font, size and style of text	how-to	text-dimensions	1	Text › Format Text…		written
+dimension-a-line	Dimension a line	mini	text-dimensions	1	tool:dimension		written
+measure-a-distance	Measure the distance between two points	mini	text-dimensions	1	tool:measure		written
+place-a-line-of-text	Place a line of text	mini	text-dimensions	1	tool:text		written
+draw-a-title-block-for-a-sheet	Draw a title block for a drawing sheet	tutorial	text-dimensions	1	tool:tbborder + tool:rect + tool:text + tool:line		written
+how-dimensions-are-built	How dimensions are built and what they follow	concept	text-dimensions	2	tool:dimension + tool:arclength		written
+apply-a-text-style	Apply a text style to text	how-to	text-dimensions	2	Text › Text Style › Unstyled + Text › Text Style › Class Text Style		written
+check-spelling-in-a-drawing	Check spelling in a drawing	how-to	text-dimensions	2	Text › Check Spelling…		written
+circle-a-detail-with-a-callout	Circle a detail and link it to its bubble	how-to	text-dimensions	2	tool:detailcallout		written
+dimension-from-a-baseline	Dimension every distance from one baseline	how-to	text-dimensions	2	tool:dimension		written
+draw-structural-grid-lines	Draw structural grid lines with labels	how-to	text-dimensions	2	tool:gridline		written
+find-and-replace-words	Find and replace words in a drawing	how-to	text-dimensions	2	Text › Find-Replace Text…		written
+label-a-slope	Label the slope of a ramp or roof	how-to	text-dimensions	2	tool:slopedim		written
+make-a-dimension-follow-its-objects	Make a dimension follow the objects it measures	how-to	text-dimensions	2	tool:dimension		written
+measure-a-path-segment-by-segment	Measure the length of a path	how-to	text-dimensions	2	tool:measure		written
+measure-an-angle-with-a-protractor	Measure an angle with a protractor	how-to	text-dimensions	2	tool:protractor		written
+place-a-section-marker	Place a section marker on a plan	how-to	text-dimensions	2	tool:secmarker		written
+ring-a-change-with-a-redline	Ring a change in red with a redline	how-to	text-dimensions	2	tool:redline		written
+tag-an-object-with-its-data	Tag an object with its name, class or area	how-to	text-dimensions	2	tool:datatag		written
+add-a-drawing-label-with-its-title	Add a drawing label with its title and scale	mini	text-dimensions	2	tool:drawlabel		written
+add-a-list-of-general-notes	Add a numbered list of general notes	mini	text-dimensions	2	tool:generalnotes		written
+align-text-left-centre-or-right	Align text left, centre or right	mini	text-dimensions	2	Text › Justification › Left + Text › Justification › Centre + Text › Justification › Right		planned
+change-the-size-of-text	Change the size of selected text	mini	text-dimensions	2	Text › Size › 6 pt + Text › Size › 8 pt + Text › Size › 9 pt + Text › Size › 10 pt + Text › Size › 12 pt + Text › Size › 14 pt + Text › Size › 18 pt + Text › Size › 24 pt + Text › Size › 36 pt + Text › Size › 48 pt + Text › Size › 72 pt + Text › Size › Set Size…		written
+dimension-a-circle	Dimension a circle's radius or diameter	mini	text-dimensions	2	tool:dimension		written
+draw-a-border-round-a-sheet	Draw a border round a sheet	mini	text-dimensions	2	tool:tbborder		written
+draw-a-leader-line-to-a-note	Draw a leader line to a note	mini	text-dimensions	2	tool:leadersimple		written
+draw-a-leader-with-a-marker	Draw a leader with an arrow or dot at its target	mini	text-dimensions	2	tool:leaderline		written
+draw-a-section-line	Draw a section line through a plan	mini	text-dimensions	2	tool:secline		written
+make-a-graphic-legend	Make a legend of the classes on a layer	mini	text-dimensions	2	tool:legend		written
+make-text-bold-or-italic	Make text bold, italic or underlined	mini	text-dimensions	2	Text › Style › Plain + Text › Style › Bold + Text › Style › Italic + Text › Style › Underline		written
+pick-a-font-for-text	Pick a font for selected text	mini	text-dimensions	2	Text › Font › Arial + Text › Font › Arial Narrow + Text › Font › Helvetica + Text › Font › Times New Roman + Text › Font › Courier New + Text › Font › Georgia + Text › Font › Verdana		written
+place-a-north-arrow	Place a north arrow on a plan	mini	text-dimensions	2	tool:northarrow		written
+place-a-scale-bar	Place a scale bar for the layer's scale	mini	text-dimensions	2	tool:scalebar		written
+ring-a-revised-area-with-a-cloud	Ring a revised area with a cloud	mini	text-dimensions	2	tool:cloud		written
+draw-a-dimensioned-furniture-detail	Draw a dimensioned furniture detail	tutorial	text-dimensions	2	tool:dimension + tool:callout + tool:leaderline + Text › Format Text…		written
+add-a-clickable-link-to-a-sheet	Add a clickable link to a web page or sheet	how-to	text-dimensions	3	tool:hyperlink		written
+add-a-feature-control-frame	Add a GD&T feature control frame	how-to	text-dimensions	3	tool:fcf		written
+add-a-fillet-weld-symbol	Add a fillet weld symbol to a joint	how-to	text-dimensions	3	tool:weldfilletaws + tool:weldfilletiso		written
+add-a-groove-or-flange-weld-symbol	Add a groove weld symbol to a joint	how-to	text-dimensions	3	tool:weldgrooveaws + tool:weldgrooveiso + tool:weldflangeaws + tool:weldflangeiso		written
+add-a-plug-or-misc-weld-symbol	Add a plug or slot weld symbol to a joint	how-to	text-dimensions	3	tool:weldslotplugaws + tool:weldslotplugiso + tool:weldmiscaws + tool:weldmisciso		written
+convert-lines-to-dimensions	Turn lines into dimensions	how-to	text-dimensions	3	Modify › Convert › Convert Object to Dimension		written
+line-up-callout-and-leader-lines	Line up callout and leader lines	how-to	text-dimensions	3	Modify › Align › Align/Distribute Leader Lines…		written
+note-a-hole-size-and-depth	Note a hole's size, depth or taper	how-to	text-dimensions	3	tool:gdtnote		written
+pick-up-and-restore-redlines	Pick up, restore and hide redlines	how-to	text-dimensions	3	Text › Redlines › Pick up Redline + Text › Redlines › Restore Redline + Text › Redlines › Show or Hide Redlines + Text › Redlines › Create Redline Status WS		written
+point-a-bubble-at-another-drawing	Point a reference marker at another drawing	how-to	text-dimensions	3	tool:refmarker		written
+set-text-along-a-curve	Set text along a curve	how-to	text-dimensions	3	Text › Text Along Path…		written
+change-text-to-upper-or-lower-case	Change text to upper or lower case	mini	text-dimensions	3	Text › Capitalization › UPPER CASE + Text › Capitalization › lower case + Text › Capitalization › Title Caps		written
+dimension-an-arc-length	Dimension the length of an arc	mini	text-dimensions	3	tool:arclength		written
+mark-a-symmetry-line	Mark a symmetry line	mini	text-dimensions	3	tool:symmetry		written
+mark-an-elevation-benchmark	Mark a height above the drawing origin	mini	text-dimensions	3	tool:benchmark		written
+mark-off-a-tape-with-subdivisions	Mark off a dimension tape with subdivisions	mini	text-dimensions	3	tool:dimtape		written
+mark-the-centre-of-a-circle	Mark the centre of a circle or rectangle	mini	text-dimensions	3	tool:centermark		written
+place-an-interior-elevation-marker	Place an interior elevation marker	mini	text-dimensions	3	tool:intelev		planned
+set-how-text-sits-on-its-point	Set how text sits on its point	mini	text-dimensions	3	Text › Vertical Alignment › Top + Text › Vertical Alignment › Top baseline + Text › Vertical Alignment › Centre + Text › Vertical Alignment › Bottom baseline + Text › Vertical Alignment › Bottom		planned
+turn-text-into-outlines	Turn text into outlines	mini	text-dimensions	3	Text › Convert Text to Polylines		written
+layers-and-classes-what-goes-where	Layers and classes: what goes where	concept	layers-classes	1	View › Layer Options › Active Only + View › Class Options › Active Only		written
+add-rename-or-hide-class-or-layer	Add, rename or hide a class or layer	mini	layers-classes	1	Tools › Organization…		written
+set-up-classes-and-layers-project	Set up classes and layers for a project	tutorial	layers-classes	1	Tools › Organization… + Tools › Class and Layer Mapping…		written
+stories-and-layer-elevations	Stories and layer elevations	concept	layers-classes	2	Stories tab; Levels; layer elevation; story elevation; Organization dialog		written
+gray-other-classes-while-drawing	Grey out other classes while you draw	how-to	layers-classes	2	View › Class Options › Gray Others + View › Class Options › Gray/Snap Others		written
+gray-other-layers-while-drawing	Grey out other layers while you draw	how-to	layers-classes	2	View › Layer Options › Gray Others + View › Layer Options › Gray/Snap Others		written
+hide-and-show-from-view-bar	Hide and show layers and classes from the View bar	how-to	layers-classes	2	View bar visibility lists		written
+hide-and-show-selected-objects	Hide selected objects and bring them back	how-to	layers-classes	2	View › Hide Selected Objects + View › Show Selected Objects Only + View › Unhide Objects + tool:visibility		written
+navigation-layers-classes-stories	Find and switch layers, classes and stories	how-to	layers-classes	2	Window › Palettes › Design Layers + Window › Palettes › Sheet Layers + Window › Palettes › Classes + Window › Palettes › Stories		written
+rename-many-classes-or-layers-at-once	Rename many classes or layers at once	how-to	layers-classes	2	Tools › Utilities › Batch Rename…		written
+save-a-view-to-return-to	Save a view and return to it	how-to	layers-classes	2	View › Save View… + Window › Palettes › Saved Views		written
+make-a-class-from-an-objects-look	Make a class from an object's look	mini	layers-classes	2	Create Class Using Object Attributes… (right-click an object)		written
+show-gray-or-hide-with-one-click	Show, grey or hide a class or layer with one click	mini	layers-classes	2	tool:visibility		written
+show-only-the-active-class	Show only the active class	mini	layers-classes	2	View › Class Options › Active Only		written
+show-only-the-active-layer	Show only the active layer	mini	layers-classes	2	View › Layer Options › Active Only		written
+merge-duplicate-classes-and-layers	Merge two classes into one	how-to	layers-classes	3	Tools › Class and Layer Mapping…		written
+set-class-line-weight-and-fill	Set a class's line weight and fill colour	how-to	layers-classes	3	Organization dialog: Edit… on a class (attributes)		written
+show-other-classes-and-limit-snapping	Show other classes, choosing what they snap to	how-to	layers-classes	3	View › Class Options › Show Others + View › Class Options › Show/Snap Others + View › Class Options › Show/Snap/Modify Others		written
+show-other-layers-and-limit-snapping	Show other layers, choosing what they snap to	how-to	layers-classes	3	View › Layer Options › Show Others + View › Layer Options › Show/Snap Others + View › Layer Options › Show/Snap/Modify Others		written
+hide-objects-that-meet-criteria	Hide objects that meet a set of criteria	mini	layers-classes	3	View › Object Visibility…		written
+symbols-and-plug-in-objects	Symbols and plug-in objects: how they differ	concept	symbols-resources	1	symbols; Resources panel; plug-in objects; Plug-in Insertion; Object Info parameters		written
+edit-symbol-and-every-copy	Edit a symbol and every copy of it	how-to	symbols-resources	1	Modify › Edit Symbol + Modify › Exit Symbol + Modify › Edit Auto Hybrid		written
+make-a-symbol-from-drawn-objects	Make a symbol from drawn objects	how-to	symbols-resources	1	Modify › Create Symbol…		written
+place-a-symbol-from-resources	Place a symbol from the Resources panel	mini	symbols-resources	1	tool:symbol		written
+change-a-symbols-attributes-everywhere	Change a symbol's attributes in every copy	how-to	symbols-resources	2	Tools › Utilities › Change Symbol Attrs…		planned
+import-symbols-from-another-drawing	Import symbols from another drawing	how-to	symbols-resources	2	Import Resources…; Import from Another File…		written
+purge-unused-symbols-and-resources	Purge unused symbols and resources	how-to	symbols-resources	2	Tools › Utilities › Purge…		written
+replace-objects-with-a-symbol	Replace objects with a symbol	how-to	symbols-resources	2	Modify › Convert › Replace with Symbol…		written
+swap-one-symbol-for-another	Swap one symbol for another	how-to	symbols-resources	2	Object Info symbol definition (replace with another)		written
+list-every-symbol-in-the-drawing	List every symbol in the drawing	mini	symbols-resources	2	Tools › Utilities › List Symbols…		written
+place-plug-in-object-from-drawing	Place a plug-in object from the drawing	mini	symbols-resources	2	tool:plugin		planned
+replace-a-font-across-the-drawing	Replace a font across the whole drawing	mini	symbols-resources	2	Tools › Utilities › Replace Font…		written
+build-a-symbol-library-for-a-project	Build a symbol library for a project	tutorial	symbols-resources	2	tool:symbol + tool:plugin + Modify › Create Symbol… + Modify › Edit Symbol + Tools › Utilities › Purge…		planned
+import-resources-from-drawing	Copy symbols and styles from another drawing	how-to	symbols-resources	3	File › Import › Import Resources…	file	planned
+find-a-resource-in-resource-manager	Find a resource in the Resource Manager	mini	symbols-resources	3	Window › Palettes › Resource Manager		written
+top-plan-against-3d-views	Top/Plan and 3D views: when to use which	concept	3d-modelling	1	View › Standard Views › Top/Plan + View › 3D View		written
+two-d-shapes-and-3d-solids	2D shapes and 3D solids: how they relate	concept	3d-modelling	1	Model › Extrude… + Model › Add Solids + tool:extrect		written
+cut-a-hole-in-a-solid	Cut a hole in a solid with another solid	how-to	3d-modelling	1	Model › Subtract Solids	3d	written
+draw-a-2d-section-through-a-model	Draw a 2D section through a 3D model	how-to	3d-modelling	1	Model › Cut 2D Section	3d	written
+extrude-a-shape-to-a-height	Extrude a shape to a height	how-to	3d-modelling	1	Model › Extrude…	3d	written
+join-two-solids-into-one	Join two solids into one	how-to	3d-modelling	1	Model › Add Solids	3d	written
+make-a-2d-drawing-from-3d	Make a 2D drawing from a 3D model	how-to	3d-modelling	1	Modify › Convert › Make 2D Drawing	3d	written
+push-or-pull-a-face	Push or pull a face to add or cut a slab	how-to	3d-modelling	1	tool:pushpull	3d	written
+draw-a-box-as-an-extruded-rectangle	Draw a box as an extruded rectangle	mini	3d-modelling	1	tool:extrect	3d	written
+go-back-to-plan-from-3d	Go back to the plan from the 3D view	mini	3d-modelling	1	View › Standard Views › Top/Plan + View › Projection › 2D Plan		written
+open-the-3d-view	Open the 3D view of a drawing	mini	3d-modelling	1	View › 3D View	model	written
+meshes-and-solids-in-rodeo	Meshes and solids in Rodeo: what you can edit	concept	3d-modelling	2	Model › Add Solids + tool:pushpull + tool:deform	3d	written
+bevel-the-edges-of-a-solid	Bevel the edges of a solid	how-to	3d-modelling	2	tool:chamferedge	3d	written
+clip-cube-cut-away-part	Cut away part of a model with a clip cube	how-to	3d-modelling	2	View › Clip Cube	3d	planned
+cut-a-solid-with-a-flat-plane	Cut a solid with a flat plane	how-to	3d-modelling	2	Model › Section Solids…	3d	planned
+cut-away-part-of-a-model	Cut away part of a 3D model along a line	how-to	3d-modelling	2	Model › Cut 3D Section	3d	written
+extrude-a-profile-along-a-path	Extrude a profile along a path	how-to	3d-modelling	2	Model › Extrude Along Path…	3d	written
+extrude-a-shape-with-sloped-sides	Extrude a shape with sloped sides	how-to	3d-modelling	2	Model › Tapered Extrude…	3d	written
+extrude-stacked-shapes-as-one	Extrude several stacked shapes as one	how-to	3d-modelling	2	Model › Multiple Extrude…	3d	planned
+find-the-volume-of-a-solid	Find the volume and centre of mass of a solid	how-to	3d-modelling	2	Model › Volumetric Properties…	3d	written
+hollow-out-a-solid	Hollow out a solid to a wall thickness	how-to	3d-modelling	2	tool:shellsolid	3d	written
+lay-a-solid-on-a-face	Lay a 3D object flat on one of its faces	how-to	3d-modelling	2	tool:alignplane	3d	written
+loft-a-surface-through-sections	Loft a surface through cross sections	how-to	3d-modelling	2	tool:loftsurface	3d	written
+look-at-model-from-front-or-side	Look at a model from the front, back or side	how-to	3d-modelling	2	View › Standard Views › Top + View › Standard Views › Bottom + View › Standard Views › Front + View › Standard Views › Back + View › Standard Views › Left + View › Standard Views › Right	3d	written
+raise-3d-objects-by-a-typed-amount	Raise or lower 3D objects by a typed amount	how-to	3d-modelling	2	Modify › Move 3D…	3d	planned
+rotate-3d-objects-about-an-axis	Rotate 3D objects about an axis	how-to	3d-modelling	2	Modify › Rotate 3D…	3d	written
+round-the-edges-of-a-solid	Round the edges of a solid	how-to	3d-modelling	2	tool:filletedge	3d	written
+set-a-working-plane-on-a-face	Set the working plane on a face or plane	how-to	3d-modelling	2	Modify › Working Plane › Set Working Plane + Modify › Working Plane › Look at Working Plane + Modify › Working Plane › Align Working Plane with Current View + Modify › Working Plane › Align Working Plane with Layer Plane + Modify › Working Plane › Align Working Plane X Axis with Layer Plane + Window › Palettes › Working Planes	3d	written
+show-four-views-of-a-model	Show four views of a model at once	how-to	3d-modelling	2	View › Multiple View Panes › Four Panes + View › Multiple View Panes › Four Panes, Plan on the Left + View › Multiple View Panes › Four Panes, Plan on the Right + View › Multiple View Panes › Four Panes, Plan on Top + View › Multiple View Panes › Four Panes, Plan Below	3d	written
+sweep-a-profile-round-an-axis	Sweep a profile round an upright axis	how-to	3d-modelling	2	Model › Sweep…	3d	written
+draw-a-cylinder	Draw a cylinder	mini	3d-modelling	2	tool:cylinder	3d	written
+draw-a-polygon-in-3d-space	Draw a polygon in 3D space	mini	3d-modelling	2	tool:poly3d	3d	planned
+draw-a-sphere	Draw a sphere	mini	3d-modelling	2	tool:sphere	3d	written
+draw-an-extruded-polygon	Draw an extruded polygon	mini	3d-modelling	2	tool:extpoly	3d	written
+look-at-model-from-isometric-angle	Look at a model from an isometric angle	mini	3d-modelling	2	View › Standard Views › Right Isometric + View › Standard Views › Left Isometric + View › Standard Views › Right Rear Isometric + View › Standard Views › Left Rear Isometric + View › Standard Views › Lower Right Isometric + View › Standard Views › Lower Left Isometric + View › Standard Views › Lower Right Rear Isometric + View › Standard Views › Lower Left Rear Isometric	3d	written
+show-or-hide-the-view-cube	Show or hide the view cube	mini	3d-modelling	2	View › Onscreen View Control › Show Onscreen View Control + View › Onscreen View Control › Show Axes + View › Onscreen View Control › Show Cube + View › Onscreen View Control › Show Compass Ring	3d	written
+make-a-plan-from-a-model	Draw a plan and section from a 3D model	tutorial	3d-modelling	2	Modify › Convert › Make 2D Drawing + Model › Cut 2D Section	3d	planned
+model-a-mug-with-a-sweep	Model a cup by cutting a hollow from a solid	tutorial	3d-modelling	2	Model › Sweep… + Model › Subtract Solids + tool:cylinder	3d	written
+model-a-room-in-3d	Model a room in 3D from its plan	tutorial	3d-modelling	2	Model › Extrude… + tool:rect + View › 3D View	3d	written
+model-a-simple-table-in-3d	Model a simple table in 3D	tutorial	3d-modelling	2	Model › Extrude… + Model › Add Solids + tool:extrect + tool:pushpull	3d	written
+working-planes-and-layer-plane	Working planes and the layer plane	concept	3d-modelling	3	Window › Palettes › Working Planes	3d	planned
+align-and-distribute-in-3d	Align and distribute 3D objects along X, Y and Z	how-to	3d-modelling	3	Modify › Align › Align/Distribute 3D…	3d	written
+angle-one-face-of-a-solid	Angle one face of a solid	how-to	3d-modelling	3	tool:taperface	3d	written
+check-how-a-curve-bends	Check how a curve or surface bends	how-to	3d-modelling	3	tool:analysis	3d	planned
+close-a-volume-or-round-a-join	Close a volume, or round a join between surfaces	how-to	3d-modelling	3	Model › 3D Power Pack › Stitch and Trim Surfaces + Model › 3D Power Pack › Create Fillet Surface…	3d	planned
+close-the-open-ends-of-a-solid	Close the open ends of a solid	how-to	3d-modelling	3	Model › 3D Power Pack › Create Planar Caps	3d	planned
+convert-3d-objects-to-3d-polygons	Turn a 3D object into 3D polygons	how-to	3d-modelling	3	Modify › Convert › Convert to 3D Polygons	3d	written
+convert-3d-objects-to-one-mesh	Turn a 3D object into a single mesh	how-to	3d-modelling	3	Modify › Convert › Convert to Mesh	3d	planned
+extend-or-simplify-a-curve	Extend or simplify a curve or mesh	how-to	3d-modelling	3	Model › 3D Power Pack › Extend NURBS… + Model › 3D Power Pack › Rebuild NURBS…	3d	planned
+find-a-shape-area-and-centroid	Find the area and centroid of a shape	how-to	3d-modelling	3	Model › Engineering Properties…		planned
+flatten-a-curved-surface-into-pieces	Flatten a curved surface into pieces	how-to	3d-modelling	3	Model › 3D Power Pack › Unfold Surfaces	3d	planned
+keep-only-where-solids-overlap	Keep only where two solids overlap	how-to	3d-modelling	3	Model › Intersect Solids	3d	planned
+keep-walls-upright-in-perspective	Keep walls upright in a perspective	how-to	3d-modelling	3	View › Projection › Two-Point Perspective	3d	planned
+make-a-surface-from-curves-or-drape	Make a surface from curves, or drape one	how-to	3d-modelling	3	Model › 3D Power Pack › Create Drape Surface… + Model › 3D Power Pack › Create Surface from Curves	3d	planned
+make-contour-lines-from-a-model	Make contour lines from a 3D model	how-to	3d-modelling	3	Model › Create Contours…	3d	planned
+offset-an-edge-across-a-face	Offset an edge across a flat face	how-to	3d-modelling	3	tool:offsetedge	3d	planned
+orbit-and-pan-3d-view-with-mouse	Orbit and pan the 3D view with the mouse	how-to	3d-modelling	3	Orbit, pan and zoom in the 3D view	3d	planned
+project-a-shape-onto-a-solid	Project a shape onto a solid	how-to	3d-modelling	3	tool:project	3d	planned
+reduce-the-faces-of-a-mesh	Reduce the faces of a mesh	how-to	3d-modelling	3	Modify › Simplify Mesh…	3d	planned
+repeat-items-on-a-surface-grid	Repeat items in a grid across a surface	how-to	3d-modelling	3	Model › Create Surface Array…	3d	planned
+revolve-a-profile-on-a-rail	Revolve a profile round an axis on a rail	how-to	3d-modelling	3	Model › 3D Power Pack › Revolve with Rail	3d	planned
+save-and-step-between-working-planes	Save a working plane and step back to it	how-to	3d-modelling	3	Modify › Working Plane › Save Working Plane… + Modify › Working Plane › Previous Working Plane + Modify › Working Plane › Next Working Plane	3d	planned
+set-3d-camera-by-typing	Set the 3D camera by typing its position	how-to	3d-modelling	3	View › Set 3D View…	3d	planned
+set-rotated-3d-objects-back-to-axes	Set rotated 3D objects back to the axes	how-to	3d-modelling	3	Modify › Unrotate 3D Objects	3d	planned
+show-model-in-perspective	Show the model in perspective	how-to	3d-modelling	3	View › Projection › Narrow Perspective + View › Projection › Normal Perspective + View › Projection › Wide Perspective	3d	planned
+take-edges-or-curves-off-a-solid	Take edges or curves off a solid	how-to	3d-modelling	3	tool:extract	3d	planned
+turn-or-flip-the-working-plane	Turn or flip the working plane by 90 degrees	how-to	3d-modelling	3	Modify › Working Plane › Rotate About X' Left 90° + Modify › Working Plane › Rotate About X' Right 90° + Modify › Working Plane › Rotate About Y' Left 90° + Modify › Working Plane › Rotate About Y' Right 90° + Modify › Working Plane › Rotate About Z' Left 90° + Modify › Working Plane › Rotate About Z' Right 90° + Modify › Working Plane › Flip X' + Modify › Working Plane › Flip Y' + Modify › Working Plane › Flip Z'	3d	planned
+twist-taper-or-bend-a-solid	Twist, taper or bend a solid	how-to	3d-modelling	3	tool:deform	3d	planned
+draw-a-dome-or-a-cone	Draw a dome or a cone	mini	3d-modelling	3	tool:hemisphere + tool:cone	3d	planned
+draw-a-torus-or-ring	Draw a torus or ring	mini	3d-modelling	3	tool:torus	3d	planned
+fly-round-the-3d-view	Turn the 3D view around its centre	mini	3d-modelling	3	tool:flyover	3d	planned
+move-view-cube-to-a-corner	Move the view cube to another corner	mini	3d-modelling	3	View › Onscreen View Control › Position › Top Left + View › Onscreen View Control › Position › Top Right + View › Onscreen View Control › Position › Bottom Left + View › Onscreen View Control › Position › Bottom Right	3d	planned
+place-a-3d-reference-point	Place a 3D reference point	mini	3d-modelling	3	tool:locus3d	3d	planned
+set-a-custom-perspective-angle	Set a custom perspective angle	mini	3d-modelling	3	View › Projection › Set Custom Perspective…	3d	planned
+show-model-in-oblique-projection	Show a model in oblique projection	mini	3d-modelling	3	View › Projection › Oblique Cavalier 45 + View › Projection › Oblique Cavalier 30 + View › Projection › Oblique Cabinet 45 + View › Projection › Oblique Cabinet 30	3d	planned
+show-model-with-parallel-lines	Show the model with parallel lines	mini	3d-modelling	3	View › Projection › Orthogonal	3d	planned
+slide-the-3d-view-with-a-drag	Slide or zoom the 3D view with a drag	mini	3d-modelling	3	tool:translateview	3d	planned
+turn-3d-view-by-typed-angles	Turn the 3D view by typed angles	mini	3d-modelling	3	View › Rotate 3D View…	3d	planned
+model-a-coil-spring-along-a-helix	Model a coil spring along a helix	tutorial	3d-modelling	3	Model › 3D Power Pack › Create Helix-Spiral… + Model › Extrude Along Path…	3d	planned
+render-modes-which-to-use-when	Render modes: which to use and when	concept	rendering	1	View › Rendering › Wireframe + View › Rendering › Hidden Line + View › Rendering › Dashed Hidden Line + View › Rendering › Sketch + View › Rendering › Shaded + View › Rendering › Textured + View › Rendering › Realistic + View › Rendering › Path Traced + View › Rendering › AI Render	3d	written
+render-a-picture-of-the-model	Render a picture of the model	how-to	rendering	1	View › Render Studio	3d	written
+show-model-in-realistic-materials	Show a model in realistic materials and light	mini	rendering	1	View › Rendering › Realistic	3d	written
+light-and-render-a-small-room	Light and render a small room	tutorial	rendering	1	View › Render Settings + View › Rendering › Realistic + View › Set Lighting Options… + tool:light + tool:heliodon	3d+model	written
+render-palette-and-render-studio	The Render palette and Render Studio: what each does	concept	rendering	2	View › Render Studio + View › Render Settings	3d	written
+apply-a-renderworks-style	Apply a Renderworks style	how-to	rendering	2	View › Renderworks Style › Preview Exterior + View › Renderworks Style › Preview Interior + View › Renderworks Style › Realistic Exterior Fast + View › Renderworks Style › Realistic Exterior Final + View › Renderworks Style › Realistic Exterior Night Fast + View › Renderworks Style › Realistic Exterior Night Final + View › Renderworks Style › Realistic Interior Fast + View › Renderworks Style › Realistic Interior Final + View › Renderworks Style › Render Style White Model	3d	written
+change-how-the-model-is-drawn	Change how the model is drawn	how-to	rendering	2	View › Rendering › Wireframe + View › Rendering › Hidden Line + View › Rendering › Dashed Hidden Line + View › Rendering › Sketch + View › Rendering › Shaded + View › Rendering › Textured	3d	written
+set-bounces-ambient-light-and-occlusion	Set bounces, ambient light and occlusion	how-to	rendering	2	View › Set Lighting Options…	3d	written
+set-sky-sun-and-fog-for-render	Set the sky, sun and fog for a render	how-to	rendering	2	View › Render Settings	3d	written
+set-sun-for-a-place-and-date	Set the sun for a place and date	how-to	rendering	2	View › Set Sun Position…	3d	written
+turn-on-sun-shadows-and-ambient	Turn on sun shadows in the 3D view	how-to	rendering	2	Window › Palettes › Visualization	3d	written
+choose-textures-edges-and-shadows	Choose textures, edges and shadows for Shaded	mini	rendering	2	View › Rendering › Shaded Options…	3d	written
+paint-the-3d-view-with-ai	Paint the 3D view with AI	mini	rendering	2	View › Rendering › AI Render	3d+account	planned
+place-a-camera-and-look	Place a camera and look through it	mini	rendering	2	tool:camera	3d	written
+place-a-heliodon-sun	Place a Heliodon sun for a place and time	mini	rendering	2	tool:heliodon	3d	written
+place-a-light-in-model	Place a light in the model	mini	rendering	2	tool:light	3d	written
+walk-at-eye-height-in-model	Walk through a model at eye height	mini	rendering	2	tool:walkthrough	3d	written
+make-a-walkthrough-movie	Make a walkthrough movie of a building	tutorial	rendering	2	tool:walkthrough + Model › Create Animation › Create Walkthrough Path from Selection + Model › Create Animation › Create Walkthrough Path from Saved Views…	3d+model	written
+model-light-and-render-a-pavilion	Model, light and render a small pavilion	tutorial	rendering	2	Model › Extrude… + View › Rendering › Realistic + View › Render Studio	3d	written
+render-layers-of-a-picture	Render layers: the picture in parts	concept	rendering	3	Separate layers in Render Studio's Output tab	3d	written
+export-panorama-or-hdri	Export a 360 panorama of the model	how-to	rendering	3	File › Export › Export Panorama… + File › Export › Export HDRI…	model+3d	written
+find-and-change-a-light	Find and change a light in the drawing	how-to	rendering	3	Window › Palettes › Lights	3d	written
+make-a-walkthrough-path-through-objects	Make a walkthrough path along a line	how-to	rendering	3	Model › Create Animation › Create Walkthrough Path from Selection + Model › Create Animation › Create Walkthrough Path from Saved Views…	3d	written
+make-an-orbit-or-spin-path	Make an orbit or spin path for a camera	how-to	rendering	3	Model › Create Animation › Create Orbit Path… + Model › Create Animation › Create Spin Path	3d	planned
+open-3d-view-through-a-camera	Open the 3D view through a saved camera	how-to	rendering	3	Window › Palettes › Cameras	3d	planned
+open-render-palette-for-object	Open the Render palette for an object	how-to	rendering	3	Window › Palettes › Render + Window › Palettes › Render (Object Info)	3d	planned
+queue-renders-as-a-batch	Queue several renders to run as a batch	how-to	rendering	3	View › Rendering › Create Batch Render Job… + View › Rendering › Start Batch Render…	3d	planned
+render-queue-finish-or-cancel	Finish or cancel a render in the queue	how-to	rendering	3	Renders tray in Render Studio	3d	planned
+render-with-blender-engine	Render the model with Blender	how-to	rendering	3	Render engines from plug-ins (openvwx.render.engine)	3d+account	planned
+save-render-as-layers-for-photo-editor	Save a render as layers for an image editor	how-to	rendering	3	Separate layers in Render Studio's Output tab	3d	planned
+walk-through-model-with-keys	Walk through a model with the keyboard	how-to	rendering	3	W, A, S, D and arrow keys in the 3D view	3d	planned
+match-a-camera-to-the-view	Match a camera to the way the view looks	mini	rendering	3	Match View button in the Cameras list	3d	planned
+place-a-video-camera	Place a video camera in the model	mini	rendering	3	tool:videocamera	3d	planned
+set-line-style-for-hidden-line-views	Set the line style for hidden-line views	mini	rendering	3	View › Rendering › Line Render Options…	3d	planned
+trace-light-through-a-model	Trace light through a model	mini	rendering	3	View › Rendering › Path Traced	3d	planned
+turn-part-of-view-into-picture	Turn part of the view into a picture	mini	rendering	3	tool:renderbitmap	3d	planned
+walls-are-objects-not-lines	Walls are objects, not lines	concept	architecture	1	Wall tool; Object Info on a wall; Wall Join; plain walls in a blank drawing		written
+draw-connected-walls-round-a-room	Draw connected walls round a room	how-to	architecture	1	tool:wall		written
+find-a-rooms-area-and-perimeter	Find a room's area and perimeter	how-to	architecture	1	Object Info on a Space (Size group)		written
+make-a-hipped-roof-over-walls	Make a hipped roof over walls	how-to	architecture	1	AEC › Create Roof…		written
+make-room-from-walls-round-it	Make a room from the walls round it	how-to	architecture	1	tool:space + AEC › Space Planning › Create Spaces from Walls…		written
+put-a-door-in-a-wall	Put a door in a wall	how-to	architecture	1	tool:door		written
+put-a-window-in-a-wall	Put a window in a wall	how-to	architecture	1	tool:window		written
+draw-a-room-by-its-corners	Draw a room by its corners	mini	architecture	1	tool:space		written
+draw-a-wall-in-a-plan	Draw a wall in a plan	mini	architecture	1	tool:wall		written
+draw-a-one-bedroom-flat-plan	Draw a one-bedroom flat plan	tutorial	architecture	1	tool:wall + tool:door + tool:window + tool:space + AEC › Space Planning › Create Spaces from Walls…		written
+model-a-small-house-to-its-roof	Model a small house from walls to roof	tutorial	architecture	1	tool:wall + tool:slab + tool:stair + AEC › Create Roof…	3d	written
+how-doors-and-windows-cut-walls	How doors and windows cut their walls	concept	architecture	2	doors and windows in walls; Object Info parameters; wall openings; limits		written
+how-rooms-follow-their-walls	How rooms follow their walls	concept	architecture	2	Space objects; Follow Walls; Create Spaces from Walls; room areas; limits		written
+change-a-walls-length-and-height	Change a wall's length, height or position	how-to	architecture	2	Object Info on a wall (start, end, length, bottom, top, height)		written
+dimension-the-outside-of-a-building	Dimension the outside of a building	how-to	architecture	2	AEC › Dimension Exterior Walls…		written
+draw-a-straight-stair	Draw a straight stair with its treads	how-to	architecture	2	tool:stair		written
+join-a-wall-to-another-wall-side	Join a wall to the side of another wall	how-to	architecture	2	tool:walljoin		written
+label-room-with-name-and-area	Label a room with its name and area	how-to	architecture	2	Object Info on a Space (Label, Show Label, Label Fields)		written
+draw-a-column-in-a-plan	Draw a column in a plan	mini	architecture	2	tool:column		written
+draw-a-floor-slab-from-two-corners	Draw a floor slab from two corners	mini	architecture	2	tool:slab		planned
+make-rooms-from-closed-shapes	Make rooms from closed shapes	mini	architecture	2	AEC › Space Planning › Create Spaces from Polys		written
+set-a-doors-swing-width-and-height	Set a door's swing, width and height	mini	architecture	2	tool:door		written
+stand-a-shape-up-to-a-height	Stand a shape up to a height	mini	architecture	2	AEC › Pillar…		written
+update-rooms-after-moving-their-walls	Update rooms after moving their walls	mini	architecture	2	AEC › Space Planning › Update Spaces…		planned
+model-small-building-export-ifc	Model a small building and export it as IFC	how-to	architecture	2	File › Export › Export IFC	model+3d	written
+cut-a-hole-in-a-sloping-roof	Cut a hole in a sloping roof	how-to	architecture	3	Modify › Surfaces › Clip Surface		written
+draw-area-room-or-wall-covers	Draw the area a room or wall covers	how-to	architecture	3	AEC › Create Polys from Walls…		written
+flip-a-door-in-its-wall	Flip a door or window to the other side of its wall	how-to	architecture	3	Modify › Flip in Wall › Side + Modify › Flip in Wall › Hinge + Modify › Take Out of Wall	model	written
+frame-a-floor-with-joists	Frame a floor with joists	how-to	architecture	3	AEC › Framing › Create Joists…		written
+frame-a-roof-with-rafters	Frame a roof with rafters and ridges	how-to	architecture	3	AEC › Framing › Roof Framer…		written
+frame-a-wall-with-studs-and-headers	Frame a wall with studs and headers	how-to	architecture	3	AEC › Framing › Wall Framer…		written
+import-an-adjacency-spreadsheet	Import an adjacency spreadsheet to build rooms	how-to	architecture	3	AEC › Space Planning › Import Adjacency Matrix…		planned
+make-a-2d-plan-from-3d-objects	Make a 2D plan from 3D objects	how-to	architecture	3	AEC › Create Auto Hybrid		written
+make-a-single-sloping-roof-face	Make a single sloping roof face	how-to	architecture	3	AEC › Roof Face…		written
+make-one-wall-cross-another	Make one wall cross another	how-to	architecture	3	tool:walljoin		written
+move-a-door-to-another-wall	Move a door to another wall	how-to	architecture	3	Modify › Take Out of Wall + Object Info on a door or window		written
+move-a-wall-and-keep-its-joins	Move a wall and keep its joins	how-to	architecture	3	Object Info on a wall, with the walls joined to it following		written
+set-a-rooms-floor-and-wall-finishes	Set a room's floor and wall finishes	how-to	architecture	3	Object Info on a Space (Finishes group)		written
+turn-outlines-into-walls-and-slabs	Turn outlines into walls	how-to	architecture	3	AEC › Create Objects from Shapes…		written
+colour-rooms-by-department-or-occupancy	Colour rooms by department or occupancy	mini	architecture	3	AEC › Space Planning › Colour Spaces…		written
+convert-old-grouped-rooms-to-spaces	Convert old grouped rooms to space objects	mini	architecture	3	AEC › Space Planning › Convert to Space Objects		planned
+draw-a-lift-or-escalator	Draw a lift or an escalator	mini	architecture	3	tool:elevator + tool:escalator		written
+draw-a-simple-stair-or-ramp	Draw a simple stair or a ramp	mini	architecture	3	tool:simplestair + tool:ramp		written
+draw-a-steel-or-timber-member	Draw a steel or timber structural member	mini	architecture	3	tool:structmember		written
+draw-walls-round-a-set-of-rooms	Draw walls round a set of rooms	mini	architecture	3	AEC › Space Planning › Create Walls from Spaces…		written
+extrude-chain-of-shapes-along-path	Extrude a chain of shapes along a path	mini	architecture	3	tool:chainextrude		written
+link-rooms-by-how-strongly-they-connect	Link rooms by how strongly they connect	mini	architecture	3	tool:spacelink		written
+place-a-pilaster-against-a-wall	Place a pilaster against a wall	mini	architecture	3	tool:pilaster		written
+score-a-plan-by-room-adjacency	Score a plan by how well rooms adjoin	mini	architecture	3	tool:adjacencyscore		written
+show-room-links-as-matrix-or-stack	Show room links as a matrix or a stack diagram	mini	architecture	3	tool:adjacencymatrix + tool:stackingdiagram		written
+work-out-a-beam-load-and-deflection	Work out a beam's load and deflection	mini	architecture	3	AEC › Framing › Simple Beam Calculator…		written
+existing-and-proposed-ground-in-one-model	Existing and proposed ground in one site model	concept	site	1	site model; existing and proposed surfaces and contours; site modifiers; Update		written
+import-site-context-openstreetmap	Bring a real site in from OpenStreetMap	how-to	site	1	File › Import › Import Site Context…		written
+make-a-ground-model-from-survey-points	Make a ground model from survey points	how-to	site	1	AEC › Terrain › Site Model from Source Data… + AEC › Survey Input › Import Survey File… + AEC › Terrain › Edit Proposed Surface	3d	written
+place-tree-or-shrub-on-plan	Place a tree or shrub on a plan	mini	site	1	tool:plant		written
+import-a-real-place-as-site-context	Import a real place as site context	tutorial	site	1	File › Import › Import Site Context…		written
+plan-a-garden-with-a-plant-schedule	Plan a garden with a plant schedule	tutorial	site	1	tool:plant + tool:hedgerow + Tools › Reports › Plant Schedule		written
+what-site-context-brings-in	What site context brings in	concept	site	2	Site Context layer; classes per kind; terrain; roads; water; trees; limits		planned
+bring-map-buildings-in-as-3d-masses	Bring map buildings in as 3D masses	how-to	site	2	File › Import › Import Site Context… + Buildings	3d	planned
+draw-a-hedge-along-a-path	Draw a hedge along a path	how-to	site	2	tool:hedgerow		written
+draw-a-paved-area-with-joints	Draw a paved area with joints	how-to	site	2	tool:hardscape		written
+enter-spot-elevations-on-a-grid	Enter spot elevations on a grid	how-to	site	2	AEC › Survey Input › Grid Method Entry…		written
+import-a-survey-file-of-points	Import a survey file of points	how-to	site	2	AEC › Survey Input › Import Survey File…		planned
+import-gis-shapefile-for-site	Import a GIS shapefile for a site	how-to	site	2	File › Import › Import Shapefile…	file	planned
+lay-out-a-car-park-area	Lay out a car park area	how-to	site	2	tool:parkingarea		written
+level-pad-and-balance-cut-fill	Level a pad and balance cut and fill	how-to	site	2	tool:sitemodifier + AEC › Terrain › Create Planar Pad from Grade Limits…		written
+make-a-plant-schedule	Make a plant schedule	how-to	site	2	Tools › Reports › Plant Schedule		written
+make-flat-site-model-inside-boundary	Make a flat site model inside a boundary	how-to	site	2	AEC › Terrain › Site Model from Boundary…		planned
+sculpt-the-ground-surface-on-the-plan	Sculpt the ground surface on the plan	how-to	site	2	AEC › Terrain › Edit Existing Surface + AEC › Terrain › Edit Proposed Surface		written
+draw-a-road-tee-or-ring-road	Draw a road tee junction or ring road	mini	site	2	tool:roadtee + tool:roadpoly		written
+draw-a-row-of-parking-spaces	Draw a row of parking spaces	mini	site	2	tool:parking		written
+draw-a-straight-or-curved-road	Draw a straight or curved road	mini	site	2	tool:roadstraight + tool:roadcurved		written
+set-a-slope-between-two-points	Set a slope between two points	mini	site	2	tool:grade		written
+update-the-ground-after-you-change-it	Update the ground after you change it	mini	site	2	AEC › Terrain › Update Site Model		written
+survey-to-site-plan	From a survey to a site plan	tutorial	site	2	AEC › Survey Input › Grid Method Entry… + File › Document Settings › Georeferencing…		written
+add-spoil-pile-or-open-edge	Add a spoil pile or an open edge to the ground	how-to	site	3	More Site Modifiers (Spoil Pile, Open Edge Line, Aligned, Texture Bed)		written
+build-a-retaining-wall-into-the-ground	Build a retaining wall into the ground	how-to	site	3	AEC › Terrain › Create Retaining Wall Site Modifier…		planned
+draw-a-building-mass-with-a-roof	Draw a building mass with a roof	how-to	site	3	tool:massingmodel		written
+draw-a-cross-section-through-the-ground	Draw a cross-section through the ground	how-to	site	3	AEC › Terrain › Site Model Section…		written
+draw-a-path-with-set-heights	Draw a path with set heights along it	how-to	site	3	tool:sitemodifier + Pathway and Boundary Paths		written
+draw-a-property-boundary-with-bearings	Draw a property boundary with bearings	how-to	site	3	tool:propline		written
+draw-an-outline-round-a-massed-planting	Draw an outline round a massed planting	how-to	site	3	AEC › Plants › Vegetation Line…		written
+draw-parking-bays-with-accessible-spaces	Draw parking bays with accessible spaces	how-to	site	3	tool:parkingspaces		written
+edit-the-contour-lines-of-the-ground	Edit the contour lines of the ground	how-to	site	3	AEC › Terrain › Edit Existing Contours + AEC › Terrain › Edit Proposed Contours		written
+export-site-to-google-earth-gis	Export a site plan to Google Earth or as a shapefile	how-to	site	3	File › Export › Export KML… + File › Export › Export Shapefile…	model	written
+georeference-a-drawing	Place a drawing on the Earth	how-to	site	3	File › Document Settings › Georeferencing…		written
+get-cut-and-fill-volumes	Get cut and fill volumes for a site	how-to	site	3	AEC › Terrain › Create Site Model Volume List…		planned
+import-a-tree-survey-spreadsheet	Import a tree survey spreadsheet	how-to	site	3	AEC › Existing Trees › Import Tree Survey File…		planned
+label-contour-lines-of-site-model	Label the contour lines of a site model	how-to	site	3	AEC › Terrain › Add Contour Labels + AEC › Terrain › Edit Contour Labels		planned
+list-existing-trees-in-a-schedule	List existing trees in a schedule	how-to	site	3	Tools › Reports › Existing Tree Schedule		planned
+list-landscape-areas-and-quantities	List landscape areas and their quantities	how-to	site	3	Tools › Reports › Landscape Quantities		planned
+move-to-a-geographic-position	Move an object to a geographic position	how-to	site	3	Modify › Move Geographic…		written
+place-a-surveyed-tree-with-its-zones	Place a surveyed tree with its protection zone	how-to	site	3	tool:existingtree		written
+show-what-a-viewpoint-cannot-see	Show what a viewpoint cannot see	how-to	site	3	AEC › Terrain › Zone of Visual Influence…		planned
+stake-a-road-centre-line-by-station	Stake a road centre line by station	how-to	site	3	AEC › Roads › Station on Polyline…		planned
+stake-an-object-at-a-3d-point	Stake an object at a 3D point	how-to	site	3	Modify › Convert › Stake Object from 3D Locus…	3d	planned
+turn-survey-points-into-existing-trees	Turn survey points into existing trees	how-to	site	3	AEC › Existing Trees › Create Existing Trees from Loci…		planned
+check-and-simplify-3d-survey-data	Check and simplify 3D survey data	mini	site	3	AEC › Terrain › Validate 3D Data + AEC › Terrain › Simplify 3D Polygons…		planned
+crop-a-site-model-to-its-boundary	Crop a site model to its boundary	mini	site	3	AEC › Terrain › Edit Site Model Crop		planned
+draw-a-fence-along-a-boundary	Draw a fence along a boundary	mini	site	3	tool:fence		written
+draw-a-kerb-along-a-road-edge	Draw a kerb along a road edge	mini	site	3	tool:curb		written
+draw-latitude-lines-or-great-circle	Draw lines of latitude and longitude on the plan	mini	site	3	tool:graticule + tool:greatcircle		written
+draw-planting-bed-with-cloud-edge	Draw a planting bed with a cloud edge	mini	site	3	tool:landscape		planned
+drop-3d-points-at-grade-points	Drop 3D points at grade points	mini	site	3	AEC › Terrain › Create 3D Loci at Grade Points		planned
+find-where-a-batter-meets-the-ground	Find where a batter slope meets the ground	mini	site	3	AEC › Terrain › Create Grade Limits from Planar Pad…		planned
+hide-or-show-site-modifiers	Hide or show site modifiers	mini	site	3	View › Show or Hide Site Modifiers		planned
+move-a-drawing-to-its-real-position	Move a drawing to its real position	mini	site	3	Modify › Move Geographic…		planned
+place-a-survey-point-or-gis-stake	Place a survey point or GIS stake on the map	mini	site	3	tool:surveypoint + tool:gisstake		planned
+place-survey-stakes-with-labels	Place survey stakes with labels	mini	site	3	tool:stake		planned
+plant-row-of-shrubs-along-line	Plant a row of shrubs along a line	mini	site	3	tool:plant		planned
+put-survey-points-on-the-ground	Put survey points on the ground	mini	site	3	AEC › Terrain › Send to Surface		planned
+stand-parking-stalls-along-a-path	Stand parking stalls along a path	mini	site	3	tool:parkingpath		planned
+turn-survey-lines-into-3d-source-data	Turn survey lines into 3D source data	mini	site	3	AEC › Survey Input › 2D Polys to 3D Source Data… + AEC › Survey Input › 3D Polygons to 3D Loci…		planned
+what-a-study-is	What a study is: a drawing made from settings	concept	studies	1	Studies › Study Gallery…		written
+cast-shadows-on-a-plan	Cast a building's shadows on a plan	how-to	studies	1	Studies › Sun › Shadow Plan…	3d+model	written
+draw-a-soil-profile	Draw a soil profile	how-to	studies	1	Studies › Ground › Soil Profile…		written
+draw-a-wind-rose-for-a-site	Draw a wind rose for a site	how-to	studies	1	Studies › Climate › Wind Rose…		written
+make-a-sun-path-diagram	Make a sun path diagram	how-to	studies	1	Studies › Study Gallery… + Studies › Sun › Sun Path…		written
+map-hours-of-sun-on-the-ground	Map hours of sun on the ground	how-to	studies	1	Studies › Sun › Shadow Plan…	3d+model	written
+place-a-study-from-the-gallery	Find and place a study from the gallery	how-to	studies	1	Studies › Study Gallery…		written
+make-a-site-analysis-board	Make a site analysis board	tutorial	studies	1	Studies › Place a Set › Site Analysis + Studies › Sun › Sun Path… + Studies › Climate › Wind Rose…		written
+animate-a-study	Animate a study through a day or a year	how-to	studies	2	Studies › Animate Study…		written
+ask-an-agent-to-draw-a-study	Ask an agent to draw a study	how-to	studies	2	Agents panel + study tool for agents (list, place and change studies)	account	planned
+change-a-placed-study-settings	Change a placed study's settings	how-to	studies	2	Studies › Edit Study…		written
+chart-rainfall-and-temperature-for-a-city	Chart rainfall and temperature for a city	how-to	studies	2	Studies › Climate › Climate Chart…		written
+draw-a-block-of-ground-in-layers	Draw a block of ground in layers	how-to	studies	2	Studies › Ground › Ground Block…	3d	written
+draw-a-ground-section-across-a-site	Draw a ground section across a site	how-to	studies	2	Studies › Ground › Ground Section…		written
+draw-a-sun-chart-with-a-skyline	Draw a sun chart with a skyline	how-to	studies	2	Studies › Sun › Sun Chart…		written
+draw-a-sun-section-through-a-room	Draw a sun section through a room	how-to	studies	2	Studies › Sun › Sun Section…		written
+draw-a-tide-chart-for-a-shore	Draw a tide chart for a shore	how-to	studies	2	Studies › Moon and Tide › Tide Chart…		written
+draw-the-moons-path-across-sky	Draw the moon's path across the night sky	how-to	studies	2	Studies › Moon and Tide › Moon Path…		written
+export-a-study-as-gif-or-video	Export a study as a GIF or video	how-to	studies	2	File › Export › Export Study Animation…		planned
+make-a-moon-phase-calendar	Make a moon phase calendar	how-to	studies	2	Studies › Moon and Tide › Moon Phases…		written
+pick-a-look-and-palette	Pick a look and palette for a study	how-to	studies	2	Studies › Study Gallery… + looks and palettes (Scientific, Clean, Abstract; Ink to Pastel)		written
+place-a-set-of-studies	Place a set of studies in one click	how-to	studies	2	Studies › Place a Set › Site Analysis + Studies › Place a Set › Moon and Tide + Studies › Place a Set › Ground		written
+set-a-study-place-and-clock-time	Set a study's place and clock time	how-to	studies	2	Find a place, Latitude, Longitude, Clock ahead of UTC (in the study's settings)		written
+show-day-and-night-hours-by-year	Show day and night hours through the year	how-to	studies	2	Studies › Sun › Daylight…		written
+show-shadow-at-each-time-of-day	Show the shadow at each time of day	how-to	studies	2	Studies › Sun › Shadow Plan…	3d+model	planned
+show-tide-levels-on-a-shore-section	Show tide levels on a shore section	how-to	studies	2	Studies › Moon and Tide › Tide Levels…		written
+show-why-the-moon-has-phases	Show why the moon has phases	how-to	studies	2	Studies › Moon and Tide › Moon Cycle…		written
+convert-a-study-to-shapes	Turn a study into plain shapes	mini	studies	2	Studies › Convert Study to Shapes		written
+redraw-studies-after-the-model-changes	Redraw studies after the model changes	mini	studies	2	Studies › Update Studies	3d	written
+make-a-coastal-moon-and-tide-board	Make a coastal moon and tide board	tutorial	studies	2	Studies › Place a Set › Moon and Tide + Studies › Moon and Tide › Tide Levels…		written
+make-a-ground-investigation-sheet	Make a ground investigation sheet	mini	studies	2	Studies › Place a Set › Ground + Studies › Ground › Ground Section…		written
+make-a-sun-study-movie	Make a sun study movie	tutorial	studies	2	View › Sun Study + View › Set Sun Position… + tool:heliodon	3d+model	planned
+sun-study-for-a-house-site	Make a sun study for a house site	tutorial	studies	2	Studies › Study Gallery… + Studies › Sun › Shadow Plan…	model	planned
+heliodon-and-sun-study-compared	Heliodon and sun study: what each shows	concept	studies	3	View › Sun Study + tool:heliodon	3d+model	planned
+classify-a-soil-sample-by-texture	Classify a soil sample by its texture	how-to	studies	3	Studies › Ground › Soil Texture…		planned
+compare-full-moons-with-the-seasons	Compare full moons with the seasons	how-to	studies	3	Studies › Moon and Tide › Moon Year…		planned
+export-sun-study-or-animation	Export a sun study or study animation as a movie or GIF	how-to	studies	3	File › Export › Export Sun Study… + File › Export › Export Study Animation…	model	planned
+show-how-moon-and-sun-make-tides	Show how the moon and sun make tides	how-to	studies	3	Studies › Moon and Tide › Tide Forces…		planned
+switch-a-study-between-its-looks	Switch a study between its looks	how-to	studies	3	Window › Palettes › Looks		planned
+give-a-study-hand-drawn-lines	Give a study hand-drawn lines	mini	studies	3	Studies › Study Gallery… + Hand-drawn option		planned
+place-a-table-with-its-chairs	Place a table with its chairs	how-to	interiors	1	tool:tablechairs		written
+draw-a-ceiling-grid-of-tiles	Draw a ceiling grid of tiles	how-to	interiors	2	tool:ceilinggrid		written
+draw-a-kitchen-countertop-or-sink	Draw a kitchen countertop or compartment sink	how-to	interiors	2	tool:countertop + tool:compsink		written
+place-a-base-wall-or-custom-cabinet	Place a base, wall or custom cabinet	how-to	interiors	2	tool:cabinet + tool:customcab		written
+place-desk-or-shelving-against-wall	Place a desk or shelving against a wall	mini	interiors	2	tool:desk + tool:shelving		written
+furnish-a-kitchen-and-bathroom	Furnish a kitchen and bathroom	tutorial	interiors	2	tool:cabinet + tool:countertop + tool:bathshower + tool:compsink + tool:grabbars	model	written
+lay-out-a-kitchen-with-cabinets	Lay out a kitchen with cabinets and a sink	tutorial	interiors	2	Compartment Sink + Custom Cabinet + Countertop		written
+draw-a-railing-along-a-balcony-edge	Draw a railing along a balcony edge	how-to	interiors	3	tool:railing		written
+fill-an-area-with-rows-of-seats	Fill an area with rows of seats	how-to	interiors	3	tool:seating		written
+draw-a-bath-or-shower-tray	Draw a bath or shower tray	mini	interiors	3	tool:bathshower		written
+draw-a-row-of-toilet-stalls	Draw a row of toilet stalls	mini	interiors	3	tool:toiletstall		written
+hang-clothes-rod-or-fit-grab-bars	Hang a clothes rod or fit grab bars	mini	interiors	3	tool:clothesrod + tool:grabbars		written
+place-a-fireplace-on-a-wall	Place a fireplace on a wall	mini	interiors	3	tool:fireplace		written
+fill-a-lawn-with-sprinkler-heads	Fill a lawn with sprinkler heads in rows	how-to	mep	2	tool:outlet		written
+turn-outlines-into-pipe-runs	Turn outlines into pipe runs	how-to	mep	2	AEC › MEP › Create Piping Runs…		written
+draw-a-pipe-run-with-its-fittings	Draw a pipe run with its fittings	how-to	mep	2	tool:pipingrun		written
+draw-a-straight-duct-run	Draw a straight duct run	mini	mep	2	tool:hvacduct		written
+draw-an-irrigation-main-or-lateral	Draw an irrigation main or lateral pipe	mini	mep	2	tool:irrpipe		written
+place-a-ceiling-light-or-data-point	Place a ceiling light, data or phone point	mini	mep	2	tool:incandescent + tool:commdevice		written
+place-a-light-switch-by-a-door	Place a light switch by a door	mini	mep	2	tool:switch		written
+place-a-power-outlet-on-a-wall	Place a power outlet on a wall	mini	mep	2	tool:receptacle		written
+place-a-sprinkler-head-with-its-coverage	Place a sprinkler head with its coverage	mini	mep	2	tool:outlet		written
+design-an-irrigation-system-for-a-garden	Design an irrigation system for a garden	tutorial	mep	2	tool:outlet + tool:dripoutlet + tool:irrpipe + tool:valve + tool:poc + tool:controller + tool:designzone + tool:hydrozone + tool:syscomponent		written
+lay-out-a-ventilation-run-to-diffusers	Lay out a ventilation run to diffusers	tutorial	mep	2	tool:hvacduct + tool:hvacelbow + tool:hvactransition + tool:hvacsplitter + tool:hvacdamper + tool:hvacdiffuser + tool:hvacoutlet + tool:hvacflex + tool:hvacvertical	3d+model	written
+draw-drip-line-to-planting-bed	Fill a planting bed with rows of drip line	how-to	mep	3	tool:dripoutlet		written
+place-an-irrigation-valve-and-controller	Place an irrigation valve and controller	how-to	mep	3	tool:valve + tool:controller		written
+size-a-conduit-for-its-wires	Size a conduit for its wires	how-to	mep	3	AEC › MEP › Conduit Sizing Calc…		written
+size-a-wire-for-a-circuit	Size a wire for a circuit	how-to	mep	3	AEC › MEP › Conductor Sizing Calc…		written
+add-elbow-transition-or-splitter-to-duct	Add an elbow, transition or splitter to a duct	mini	mep	3	tool:hvacelbow + tool:hvactransition + tool:hvacsplitter		written
+draw-a-flexible-or-vertical-duct	Draw a flexible or vertical duct	mini	mep	3	tool:hvacflex + tool:hvacvertical		written
+mark-a-hydrozone-with-its-water-use	Mark a hydrozone with its water use	mini	mep	3	tool:hydrozone		written
+mark-where-the-system-connects-to-water	Mark where the system connects to water	mini	mep	3	tool:poc		written
+outline-an-irrigation-design-zone	Outline an irrigation design zone	mini	mep	3	tool:designzone		written
+place-a-ceiling-air-diffuser	Place a ceiling air diffuser	mini	mep	3	tool:hvacdiffuser		written
+place-an-irrigation-system-component	Place a filter or other system component	mini	mep	3	tool:syscomponent		written
+place-damper-or-air-outlet-in-duct	Place a damper or air outlet in a duct	mini	mep	3	tool:hvacdamper + tool:hvacoutlet		written
+choose-2d-or-3d-for-machine-parts	2D symbols or 3D solids for machine parts	concept	detailing-machine	2	the - 3D tools of machine components and fasteners		written
+holes-in-drawings-and-in-solids	Holes in drawings and in solids: what each tool does	concept	detailing-machine	2	tool:drilledhole + tool:drilledhole3d + Model › Subtract Solids	3d	written
+why-detailing-parts-are-plain-groups	How detailing and machine parts are drawn in Rodeo	concept	detailing-machine	2	detailing parts as plain grouped objects		written
+add-a-geometric-tolerance-frame	Add a geometric tolerance frame to a drawing	how-to	detailing-machine	2	tool:fcf		written
+add-a-weld-symbol-to-a-joint	Add a weld symbol to a joint	how-to	detailing-machine	2	tool:weld		written
+bolt-two-plates-together-in-a-detail	Bolt two plates together in a detail	how-to	detailing-machine	2	tool:boltnutinch + tool:boltnutmm + tool:bolt		written
+cut-a-bolt-hole-through-a-solid	Cut a bolt hole through a solid	how-to	detailing-machine	2	tool:drilledhole3d + tool:tappedmm3d + tool:tappedin3d + Model › Subtract Solids		written
+draw-a-stepped-shaft	Draw a stepped shaft with threads and a keyway	how-to	detailing-machine	2	tool:shaft + tool:shaft3d		written
+fasten-a-plate-with-a-screw	Fasten a plate with a screw, washer and nut	how-to	detailing-machine	2	tool:fastener		written
+fit-pulley-on-shaft-with-key	Fit a pulley on a shaft with a key	how-to	detailing-machine	2	tool:pulley + tool:pulley3d + tool:shaft + tool:key		written
+mesh-a-pair-of-spur-gears	Mesh a pair of spur gears in a drawing	how-to	detailing-machine	2	tool:spurgear + tool:spurgear3d		written
+turn-2d-shape-into-3d-solid	Turn a 2D shape into a 3D solid	how-to	detailing-machine	2	Tools › Machine Design › Create 3D Object From 2D		written
+draw-a-ball-roller-or-needle-bearing	Draw a ball, roller or needle bearing	mini	detailing-machine	2	tool:ballbearing + tool:ballbearing3d + tool:rollerbearing + tool:rollerbearing3d + tool:needlebearing + tool:needlebearing3d		written
+draw-a-break-line-with-its-zigzag	Draw a break line with its zigzag	mini	detailing-machine	2	tool:breakline		written
+draw-a-compression-or-die-spring	Draw a compression, conical or die spring	mini	detailing-machine	2	tool:compspring1 + tool:compspring13d + tool:compspring2 + tool:compspring23d + tool:conicalspring + tool:conicalspring3d + tool:diespring + tool:diespring3d		written
+draw-a-drilled-hole-plain-or-countersunk	Draw a drilled hole, plain or countersunk	mini	detailing-machine	2	tool:drilledhole + tool:drilledhole3d		written
+draw-a-framing-member-in-plan	Draw a rafter or joist in plan	mini	detailing-machine	2	tool:framing		written
+draw-a-grooved-pulley	Draw a pulley with grooves for a belt	mini	detailing-machine	2	tool:pulley + tool:pulley3d		written
+draw-a-hex-bolt-from-the-side	Draw a hex-head bolt from the side	mini	detailing-machine	2	tool:bolt		written
+draw-a-spur-gear	Draw a spur gear in front, section or 3D	mini	detailing-machine	2	tool:spurgear + tool:spurgear3d		written
+draw-a-tapped-hole-metric-or-inch	Draw a metric tapped hole	mini	detailing-machine	2	tool:tappedmm + tool:tappedmm3d + tool:tappedin + tool:tappedin3d		written
+draw-insulation-band-along-a-line	Draw insulation as a band along a line	mini	detailing-machine	2	tool:insulation		written
+find-the-centroid-of-a-shape	Find the centroid of a shape	mini	detailing-machine	2	Tools › Machine Design › Centroid…		written
+fit-a-retaining-ring-in-a-groove	Fit a retaining ring in a groove	mini	detailing-machine	2	tool:ringasme + tool:ringasme3d + tool:ringdin + tool:ringdin3d		written
+lay-out-bricks-or-blocks-in-courses	Lay out bricks in courses	mini	detailing-machine	2	tool:repunit		written
+lay-out-holes-in-rows-or-circle	Lay out holes in rows or on a bolt circle	mini	detailing-machine	2	tool:holepattern		written
+mount-a-bearing-in-a-pillow-block	Mount a bearing in a pillow block	mini	detailing-machine	2	tool:pillowblock + tool:pillowblock3d + tool:flanged2 + tool:flanged23d + tool:flanged4 + tool:flanged43d		written
+place-a-carriage-bolt-or-lag-screw	Place a carriage bolt	mini	detailing-machine	2	tool:carriagebolt + tool:carriagebolt3d + tool:lagscrew + tool:lagscrew3d		written
+place-a-key-or-woodruff-key	Place a key in a shaft	mini	detailing-machine	2	tool:key + tool:key3d + tool:woodruffkey + tool:woodruffkey3d		written
+place-a-piece-of-lumber	Place a piece of lumber at its nominal size	mini	detailing-machine	2	tool:lumber		written
+place-a-standard-fastener	Place a screw, bolt or nut to a standard size	mini	detailing-machine	2	tool:fastener		written
+place-a-wood-or-sheet-metal-screw	Place a wood screw	mini	detailing-machine	2	tool:woodscrew + tool:woodscrew3d + tool:sheetmetalscrew + tool:sheetmetalscrew3d		written
+place-bolt-and-nut-inch-or-metric	Place a metric bolt and nut	mini	detailing-machine	2	tool:boltnutinch + tool:boltnutmm		written
+place-steel-section-in-2d-or-3d	Place a steel section in plan or as a solid	mini	detailing-machine	2	tool:steel + tool:steel3d		written
+detail-a-bolted-steel-connection	Detail a bolted steel connection	tutorial	detailing-machine	2	tool:steel + tool:boltnutinch + tool:weld + tool:detailcallout		written
+detail-a-wall-section-with-insulation	Detail a wall section with insulation	how-to	detailing-machine	2	tool:insulation + tool:lumber + tool:breakline + tool:repunit + tool:steel		written
+model-a-gear-pair-in-3d	Model a gear pair and shaft in 3D	tutorial	detailing-machine	2	tool:spurgear3d + tool:shaft3d + tool:key3d + tool:ballbearing3d	3d	written
+convert-units-with-conversion-factors	Convert between units with conversion factors	mini	detailing-machine	3	Tools › Machine Design › Conversion Factors…		written
+cut-keyway-in-shaft-or-bore	Cut a keyway in a shaft	mini	detailing-machine	3	tool:keyway		written
+design-a-spring-with-the-calculator	Design a spring with the spring calculator	mini	detailing-machine	3	Tools › Machine Design › Spring Calculator…		written
+draw-a-board-or-plywood-layer	Draw a board, plywood or roof layer along a line	mini	detailing-machine	3	tool:linearmaterial		written
+draw-a-break-in-a-round-shaft	Draw a break in a round shaft	mini	detailing-machine	3	tool:shaftbreak + tool:shaftbreak2		written
+draw-a-dowel-or-parallel-pin	Draw a dowel or parallel pin	mini	detailing-machine	3	tool:dowelpin + tool:dowelpin3d + tool:parallelpin + tool:parallelpin3d		written
+draw-a-j-bolt-or-u-bolt	Draw a J-bolt or U-bolt	mini	detailing-machine	3	tool:jbolt + tool:jbolt3d + tool:ubolt + tool:ubolt3d		written
+draw-a-rivet-with-its-heads	Draw a rivet with its heads, inch or DIN	mini	detailing-machine	3	tool:rivetlarge + tool:rivetlarge3d + tool:rivetsmall + tool:rivetsmall3d + tool:rivetdin + tool:rivetdin3d + tool:rivettubular + tool:rivettubular3d		written
+draw-a-roller-chain-round-sprockets	Draw a roller chain round sprockets	mini	detailing-machine	3	tool:chainlinear + tool:chainlinear3d + tool:chaincircular + tool:chaincircular3d		written
+draw-a-roller-chain-sprocket	Draw a roller chain sprocket	mini	detailing-machine	3	tool:sprocket + tool:sprocket3d		written
+draw-a-screw-nail-or-anchor	Draw a screw, nail or anchor from the side	mini	detailing-machine	3	tool:screw + tool:nail + tool:anchor		written
+draw-a-slot-between-two-ends	Draw a slot between two ends	mini	detailing-machine	3	tool:slot		written
+draw-a-spur-gear-rack	Draw a spur gear rack	mini	detailing-machine	3	tool:gearrack + tool:gearrack3d		written
+draw-a-stack-of-belleville-springs	Draw a stack of Belleville disc springs	mini	detailing-machine	3	tool:belleville + tool:belleville3d		written
+draw-a-t-bolt-or-swing-bolt	Draw a T-bolt or swing bolt	mini	detailing-machine	3	tool:tbolt + tool:tbolt3d + tool:swingbolt + tool:swingbolt3d + tool:swingeyebolt + tool:swingeyebolt3d		written
+draw-a-tapered-roller-or-thrust-bearing	Draw a tapered roller or thrust bearing	mini	detailing-machine	3	tool:taperedbearing + tool:taperedbearing3d + tool:thrustbearing + tool:thrustbearing3d		written
+draw-a-torsion-spring-with-legs	Draw a torsion spring with its legs	mini	detailing-machine	3	tool:torsionfront + tool:torsion3d + tool:torsionend		written
+draw-a-worm-and-worm-gear	Draw a worm and worm gear	mini	detailing-machine	3	tool:worm + tool:worm3d + tool:wormgear + tool:wormgear3d		written
+draw-an-extension-spring-with-hooks	Draw an extension spring with its hooks	mini	detailing-machine	3	tool:extspringfront + tool:extspring3d + tool:extspringend		written
+draw-an-external-screw-thread	Draw an external screw thread	mini	detailing-machine	3	tool:screwthread		written
+draw-an-eye-bolt-for-lifting	Draw an eye bolt for lifting	mini	detailing-machine	3	tool:eyebolt + tool:eyebolt3d		written
+draw-an-inch-or-din-taper-pin	Draw an inch taper pin	mini	detailing-machine	3	tool:taperpininch + tool:taperpininch3d + tool:taperpindin + tool:taperpindin3d		written
+draw-bevel-gears-on-crossed-axes	Draw bevel gears on crossed axes	mini	detailing-machine	3	tool:bevelgear + tool:bevelgear3d		planned
+draw-clevis-and-cotter-pins	Draw a clevis pin with its cotter pin	mini	detailing-machine	3	tool:clevisinch + tool:clevisinch3d + tool:clevismetric + tool:clevismetric3d + tool:clevisdin + tool:clevisdin3d + tool:cotterpin + tool:cotterpin3d		planned
+draw-offset-link-to-close-chain	Draw an offset link to close a chain	mini	detailing-machine	3	tool:offsetlink + tool:offsetlink3d		written
+fill-an-area-with-stipple-dots	Fill an area with stipple dots	mini	detailing-machine	3	tool:stipple		planned
+fit-a-retaining-washer	Place a retaining washer	mini	detailing-machine	3	tool:washerdin + tool:washerdin3d		written
+place-a-bearing-lock-nut	Place a bearing lock nut on a shaft	mini	detailing-machine	3	tool:locknut + tool:locknut3d		planned
+place-a-bulb-flat-section	Place a hot-rolled bulb flat section	mini	detailing-machine	3	tool:bulbflat		written
+place-a-thumb-screw	Place a hand-tightened thumb screw	mini	detailing-machine	3	tool:thumbscrew + tool:thumbscrew3d		written
+place-a-wing-nut	Place a metric wing nut	mini	detailing-machine	3	tool:wingdin + tool:wingdin3d + tool:winga + tool:winga3d + tool:wingb + tool:wingb3d + tool:wingc + tool:wingc3d + tool:wingd + tool:wingd3d		written
+place-an-acorn-nut	Place an acorn nut	mini	detailing-machine	3	tool:acornnut + tool:acornnut3d		written
+place-hex-cap-or-knurled-thumb-nut	Place a hex cap nut	mini	detailing-machine	3	tool:hexcapnut + tool:hexcapnut3d + tool:knurleddin + tool:knurleddin3d + tool:knurledinch + tool:knurledinch3d		written
+set-a-3d-objects-properties	Set a 3D object's properties	mini	detailing-machine	3	Tools › Machine Design › 3D Properties…		written
+solve-a-triangle-from-its-parts	Solve a triangle from some of its sides and angles	mini	detailing-machine	3	Tools › Machine Design › Solution of Triangles…		written
+work-out-a-belt-or-chain-length	Work out a belt length from two pulleys	mini	detailing-machine	3	Tools › Machine Design › Belt Length Calculator… + Tools › Machine Design › Chain Length Calculator…		written
+model-a-spring-loaded-plunger-in-3d	Model a spring-loaded plunger in 3D	tutorial	detailing-machine	3	tool:compspring23d + tool:shaft3d + tool:locknut3d	3d	planned
+how-lighting-devices-hang-and-get-patched	How lighting devices hang and get patched	concept	stage	1	tool:lightdevice + Stage › Lighting › Hanging Position		written
+make-a-shift-plot-for-a-show	Make a shift plot for a show	how-to	stage	1	Stage › Shift Plot…		written
+make-an-instrument-schedule-from-your-lights	Make an instrument schedule from your lights	how-to	stage	1	Stage › Lighting Paperwork › Generate Paperwork…	model	written
+patch-lights-to-channels-and-dimmers	Patch lights to channels and dimmers	how-to	stage	1	Stage › Lighting Paperwork › Patch…	model	written
+place-rigging-points-and-hoists-with-ids	Place rigging points and hoists with IDs	how-to	stage	1	tool:rigpoint + tool:hoist		written
+set-up-a-hanging-position-for-lights	Set up a hanging position for lights	how-to	stage	1	Stage › Lighting › Hanging Position + Stage › Lighting › Convert to Hanging Position… + tool:hangingposition	model	written
+set-up-a-new-theatre-venue	Set up a new theatre venue	how-to	stage	1	Stage › New Venue…		written
+draw-a-truss-that-hangs-in-3d	Draw a truss that hangs in 3D	mini	stage	1	tool:trussstraight	3d	written
+number-lights-with-spotlight-numbering	Number lights automatically	mini	stage	1	Stage › Lighting › Spotlight Numbering…		written
+place-a-lighting-instrument-and-aim-it	Place a lighting instrument and aim it	mini	stage	1	tool:lightdevice		written
+plan-a-small-theatre-lighting-plot	Plan a small theatre lighting plot with paperwork	tutorial	stage	1	Stage › New Venue… + tool:lightdevice + Stage › Lighting Paperwork › Generate Paperwork…		written
+where-stage-measurements-start	Where stage measurements start: the stage origin	concept	stage	2	Stage › Set Stage Origin + Stage › Show Stage Coordinates + tool:stageorigin		written
+check-the-load-on-a-rig	Check the load on a rig	how-to	stage	2	Stage › Loads and Power › Load Check…		written
+export-lighting-devices-to-a-spreadsheet	Export lighting devices to a spreadsheet	how-to	stage	2	File › Export › Export Lighting Device Data…	model	written
+export-the-patch-for-a-lighting-console	Export the patch for a lighting console	how-to	stage	2	Stage › Lighting Paperwork › Export to Console › USITT ASCII Patch (.asc)… + Stage › Lighting Paperwork › Export to Console › Patch CSV… + File › Export › Export ASCII Patch…	model	written
+focus-lights-along-a-path	Focus a row of lights along a path	how-to	stage	2	tool:focusalongpath		written
+import-lighting-data-from-a-spreadsheet	Import lighting data from a spreadsheet	how-to	stage	2	File › Import › Import Lighting Device Data…	file	planned
+line-up-and-space-lights-on-truss	Line up and space lights along a truss	how-to	stage	2	tool:aligndistribute		written
+make-a-channel-and-dimmer-hookup-list	Make a channel and dimmer hookup list	how-to	stage	2	Stage › Lighting Paperwork › Generate Paperwork…	model	written
+make-a-cut-list-of-flats-platforms	Make a cut list of flats and platforms	how-to	stage	2	Stage › Scene Shop › Cut List…		written
+make-a-gel-and-paint-matrix	Make a gel and paint matrix	how-to	stage	2	Stage › Lighting › Gel and Paint Matrix…		written
+make-a-gel-cut-list-per-position	Make a gel cut list for each position	how-to	stage	2	Stage › Lighting Paperwork › Generate Paperwork…	model	written
+make-a-magic-sheet-for-lighting-plot	Make a magic sheet for the lighting plot	how-to	stage	2	Stage › Lighting Paperwork › Magic Sheet…	model	written
+make-a-shop-order-and-gobo-pull	Make a shop order and gobo pull list	how-to	stage	2	Stage › Lighting Paperwork › Generate Paperwork…	model	written
+make-plan-and-render-set-sheets	Make plan and render sheets of a set	how-to	stage	2	Stage › Event › Create Views	model	planned
+place-a-tv-video-or-led-screen	Place a TV, video screen or LED wall	how-to	stage	2	tool:television + tool:videoscreen + tool:ledscreen		planned
+render-a-dark-stage-with-lights	Render a dark stage with the lights on	how-to	stage	2	Stage › Lighting › Dark Stage	3d	written
+scrub-through-scenes-and-check-collisions	Scrub through scenes and check collisions	how-to	stage	2	Stage › Scenes		written
+set-dmx-addresses-for-a-rig	Set DMX addresses for a rig	how-to	stage	2	Stage › Lighting › DMX Patch…		written
+show-point-or-spread-load-on-truss	Show a point or spread load on a truss	how-to	stage	2	tool:riggingload		written
+show-the-audience-view-from-each-seat	Show which seats can see the stage	how-to	stage	2	Stage › Sightlines › Audience… + Stage › Sightlines › Show Seats + Stage › Sightlines › Seat Coverage Map		written
+stand-a-truss-tower-on-plate	Stand a truss tower on a base plate	how-to	stage	2	tool:baseplate + tool:trusstower	3d	written
+draw-a-lighting-pipe-at-its-height	Draw a lighting pipe at its height	mini	stage	2	tool:lightingpipe	3d	written
+join-trusses-at-a-corner-or-cross	Join trusses at a corner or cross	mini	stage	2	tool:trussjunction		written
+lay-out-a-stage-deck-with-railings	Lay out a stage deck with railings	mini	stage	2	tool:stagedeck + tool:stageplug		written
+number-every-hanging-position-at-once	Number every hanging position at once	mini	stage	2	Stage › Lighting › Auto Number Positions		written
+show-where-each-lights-beam-lands	Show where each light's beam lands	mini	stage	2	Stage › Lighting › Show Beam Pools › Off + Stage › Lighting › Show Beam Pools › Selected + Stage › Lighting › Show Beam Pools › All		written
+swap-two-lights-and-their-circuits	Swap two lights and their circuits	mini	stage	2	Lighting device right-click menu: swap two devices		written
+plan-a-set-from-flats-and-platforms	Plan a stage set from flats and platforms	tutorial	stage	2	Stage › Scene Shop › New Flat… + Stage › Scene Shop › New Platform… + Stage › Scene Shop › Cut List…		written
+plan-a-stage-for-a-small-event	Plan a stage and its lights for a small event	tutorial	stage	2	Stage menu + Stage › Lighting Section…		written
+rig-a-stage-with-trusses-in-3d	Rig a truss on two towers with lights, in 3D	tutorial	stage	2	tool:trussstraight + tool:baseplate + tool:trusstower + tool:lightdevice	3d	written
+animate-the-fade-between-two-scenes	Animate the fade between two lighting scenes	how-to	stage	3	Stage › Visualization › Animate Scenes…	3d	written
+audit-a-show-lighting-and-rigging	Audit a show's lighting and rigging	how-to	stage	3	Stage › Show Audit…		written
+balance-power-across-circuits	Balance lighting power across the three phases	how-to	stage	3	Stage › Loads and Power › Power Balance…		written
+build-a-stage-from-a-shape	Build a stage from a shape	how-to	stage	3	Stage › Event › Create Stage…	model	written
+check-your-lights-against-a-vendor-inventory	Check your lights against a vendor inventory	how-to	stage	3	Stage › Lighting Paperwork › Inventory and Equipment List…	model	written
+choose-the-lighting-paperwork-a-show-needs	Choose the lighting paperwork a show needs	how-to	stage	3	Stage › Lighting Paperwork › Paperwork…	model	written
+choose-what-a-lights-label-shows	Choose what a light's label shows	how-to	stage	3	Stage › Lighting › Label Legend Manager…		written
+draw-a-bridle-or-mother-grid	Draw a bridle or a mother grid	how-to	stage	3	tool:bridle + tool:mothergrid		written
+draw-a-flat-for-the-scene-shop	Draw a flat for the scene shop	how-to	stage	3	Stage › Scene Shop › New Flat…		written
+draw-a-lighting-section-through-the-stage	Draw a lighting section through the stage	how-to	stage	3	Stage › Lighting Section…		written
+draw-a-platform-for-the-scene-shop	Draw a platform for the scene shop	how-to	stage	3	Stage › Scene Shop › New Platform…		written
+draw-a-pleated-curtain-or-border	Draw a pleated curtain or border	how-to	stage	3	tool:softgoods		written
+draw-room-walls-round-a-shape	Draw room walls round a shape	how-to	stage	3	Stage › Event › Create Room…	model	written
+export-a-rig-as-an-mvr-file	Export a rig as an MVR file	how-to	stage	3	Stage › Lighting Paperwork › Export MVR…	model	written
+format-a-lighting-schedule	Format the columns of a lighting schedule	how-to	stage	3	Stage › Lighting Paperwork › Generate Paperwork…	model	written
+import-an-mvr-rig-file	Import an MVR rig file	how-to	stage	3	Stage › Lighting Paperwork › Import MVR…	file	planned
+map-how-much-light-reaches-the-stage	Map how much light reaches the stage	how-to	stage	3	Stage › Lighting › Light Coverage Map…		written
+move-lighting-data-spreadsheets	Move lighting instrument data to and from spreadsheets	how-to	stage	3	File › Export › Export Lighting Device Data… + File › Import › Import Lighting Device Data…	model	written
+place-a-line-array-with-its-coverage	Place a line array with its coverage	how-to	stage	3	tool:speakerarray + tool:speaker		written
+place-a-table-counting-lights-and-gels	Place a table counting lights and gels	how-to	stage	3	tool:equipmentkey	model	written
+plan-even-washes-across-a-set	Plan even washes of light across a set	how-to	stage	3	Stage › Lighting › Wash Planner…		written
+print-focus-cards-for-each-light	Print focus cards for each light	how-to	stage	3	Stage › Lighting Paperwork › Focus Cards…	model	written
+print-lighting-labels-on-avery-sheets	Print lighting labels on Avery sheets	how-to	stage	3	Stage › Lighting Paperwork › Create Labels…	model	planned
+route-a-power-cable-along-rigging	Route a power cable along a rigging path	how-to	stage	3	tool:cablepath + tool:cable		written
+save-and-recall-lighting-scenes	Save and recall lighting scenes	how-to	stage	3	Stage › Visualization › Manage Scenes…		written
+swap-one-light-type-for-another	Swap one light type for another	how-to	stage	3	Stage › Lighting › Replace Lighting Devices…		written
+turn-symbols-into-lighting-devices	Turn symbols into lighting devices	how-to	stage	3	Stage › Lighting › Convert To Lighting Device	model	written
+work-out-masking-for-sightlines	Work out masking for a sightline	how-to	stage	3	Stage › Sightlines › Masking Solver…		written
+work-out-seating-rake-for-clear-sightlines	Work out seating rake for clear sightlines	how-to	stage	3	Stage › Sightlines › Seating Rake Solver…		written
+add-barn-doors-or-a-colour-scroller	Add barn doors or a colour scroller to a light	mini	stage	3	tool:lightaccessory		written
+add-stage-stairs-fitted-to-the-stage	Add stage stairs fitted to the stage	mini	stage	3	Stage › Event › Create Stair…		written
+assign-a-label-legend-to-lights	Assign a label legend to lights	mini	stage	3	Stage › Lighting › Assign Legend to Lighting Devices…	model	planned
+draw-a-curved-truss-round-a-point	Draw a curved truss round a point	mini	stage	3	tool:trusscurved	3d	written
+draw-a-power-distributor-and-its-outputs	Draw a power distributor with its outputs	mini	stage	3	tool:distributor + tool:eleccomponent		written
+draw-a-truss-ladder-flat-or-standing	Draw a truss ladder, flat or standing	mini	stage	3	tool:pipeladder		written
+draw-stage-steps-and-a-ramp	Draw stage steps and a ramp	mini	stage	3	tool:stagesteps + tool:stageramp		written
+draw-the-linesets-of-a-stage	Draw the linesets of a stage	mini	stage	3	Stage › Linesets…		written
+go-to-a-lighting-scene	Go to a lighting scene from the Scenes palette	mini	stage	3	Window › Palettes › Scenes		planned
+make-a-label-legend-from-one-light	Make a label legend from one light	mini	stage	3	Stage › Lighting › Create Label Legend from Lighting Device…	model	planned
+make-a-model-box-cut-sheet	Make a cut sheet for a model box	mini	stage	3	Stage › Scene Shop › Model Box Cut Sheet…		planned
+make-a-spike-sheet	Make a spike sheet	mini	stage	3	Stage › Spike Sheet…		planned
+mark-a-lights-focus-on-plan	Mark a light's focus on the stage plan	mini	stage	3	tool:focusinstrument		planned
+mark-a-spike-position-on-floor	Mark a spike position on the floor	mini	stage	3	tool:spikemark		planned
+measure-hoist-positions-from-an-origin	Measure hoist positions from an origin	mini	stage	3	tool:hoistorigin		planned
+place-a-lectern-from-five-designs	Place a lectern from five designs	mini	stage	3	Stage › Event › Create Lectern…		planned
+place-a-named-focus-point	Place a named focus point	mini	stage	3	tool:focuspoint		planned
+place-a-projection-screen-in-one-click	Place a projection screen in one click	mini	stage	3	Stage › Event › Create Screen…		planned
+place-a-wide-screen-with-its-projectors	Place a wide screen with its projectors	mini	stage	3	tool:blendedscreen		planned
+read-a-grid-of-light-levels	Read a grid of light levels across the stage	mini	stage	3	tool:photogrid		planned
+read-light-levels-at-a-point	Read light levels at a point on stage	mini	stage	3	tool:photometer		planned
+refresh-lighting-devices-after-a-change	Refresh lighting devices after a change	mini	stage	3	Stage › Lighting › Refresh Lighting Devices		planned
+set-out-stanchions-and-rope-barrier	Set out a barrier of stanchions and rope	mini	stage	3	tool:ropestanchion		planned
+set-up-a-lit-stage-for-rendering	Set up a lit stage for rendering	mini	stage	3	Stage › Visualization › Set Spotlight Rendering Options…	3d	planned
+show-ganged-lights-with-a-two-fer	Show ganged lights with a two-fer line	mini	stage	3	tool:ganging		planned
+show-light-beams-in-the-3d-view	Show light beams in the 3D view	mini	stage	3	Stage › Lighting › Show Beams in 3D	3d	planned
+store-and-recall-lighting-looks	Store and recall lighting looks	mini	stage	3	Stage › Lighting › Looks		planned
+signal-flow-devices-sockets-and-circuits	Devices, sockets and circuits: how signal flow is drawn	concept	connectcad	1	tool:ccdevice + tool:ccsocket + tool:ccconnect		written
+check-a-schematic-for-errors	Check a schematic for errors	how-to	connectcad	1	Stage › ConnectCAD › Check Drawing… + Stage › ConnectCAD › Clear Markup		written
+draw-an-equipment-rack-in-3d	Draw an equipment rack in plan and 3D	how-to	connectcad	1	tool:ccrack		written
+number-the-cables-by-signal-or-sequence	Number the cables by signal or sequence	how-to	connectcad	1	Stage › ConnectCAD › Number Cables… + Stage › ConnectCAD › Clear Cable Numbers		written
+place-equipment-in-a-rack	Place equipment in a rack	how-to	connectcad	1	tool:ccequip		written
+add-input-and-output-sockets	Add input and output sockets to a device	mini	connectcad	1	tool:ccsocket + tool:ccterminator		written
+connect-two-devices-with-a-circuit	Connect two devices with a circuit	mini	connectcad	1	tool:ccconnect		written
+draw-a-device-on-the-schematic	Draw a device on the schematic	mini	connectcad	1	tool:ccdevice		written
+build-an-av-signal-flow-with-rack	Build a simple AV signal flow	how-to	connectcad	1	tool:ccdevice + tool:ccsocket + tool:ccconnect + Stage › ConnectCAD › Check Drawing…		written
+lay-out-conference-room-with-rack	Lay out a conference room with its rack	tutorial	connectcad	1	tool:cclayoutroom + tool:ccrack + tool:ccequip + Stage › ConnectCAD Layout › Create Equipment…		planned
+schematic-and-layout-two-views	Schematic and layout: two views of one system	concept	connectcad	2	tool:ccdevice + tool:ccequip + tool:cccableroute		written
+check-every-circuit-has-cable-route	Check that every circuit has a cable route	how-to	connectcad	2	Stage › ConnectCAD › Analyze Cable Routes		written
+compare-a-cable-list-with-the-drawing	Compare a cable list with the drawing	how-to	connectcad	2	Stage › ConnectCAD › Compare Cable List and Drawing…	file	planned
+draw-cable-paths-at-set-heights	Draw cable paths at set heights	how-to	connectcad	2	tool:cccableroute		written
+draw-front-and-rear-rack-elevations	Draw front and rear rack elevations	how-to	connectcad	2	Stage › ConnectCAD Layout › Create Rack Elevation…	model	written
+make-a-cable-pull-list	Make a cable pull list for each route	how-to	connectcad	2	Stage › ConnectCAD › Cable Pull Report		written
+make-a-circuit-report-for-a-layer	Make a circuit report for a layer	how-to	connectcad	2	Stage › ConnectCAD › Current Layer Circuit Report + Stage › ConnectCAD › All Layers Circuit Report		written
+make-a-device-report-with-totals	Make a device report with totals	how-to	connectcad	2	Stage › ConnectCAD › Current Layer Device Report		written
+make-a-list-of-rack-contents	Make a list of what is in a rack	how-to	connectcad	2	tool:ccrackws		written
+make-cable-labels-from-a-report	Make cable labels from a report	how-to	connectcad	2	Stage › ConnectCAD › Create Labels…		written
+make-equipment-from-device-names	Make equipment from device names	how-to	connectcad	2	Stage › ConnectCAD Layout › Create Equipment…	model	planned
+split-a-signal-with-a-distribution-amplifier	Split a signal with a distribution amplifier	how-to	connectcad	2	tool:ccda		written
+turn-a-report-into-a-cable-list	Turn a report into a cable list	how-to	connectcad	2	Stage › ConnectCAD › Convert Report to List…		written
+work-out-cable-lengths-from-rack-positions	Work out cable lengths from rack positions	how-to	connectcad	2	Stage › ConnectCAD › Calculate Cable Lengths…	model	planned
+connect-several-devices-in-one-go	Connect several devices in one go	mini	connectcad	2	Stage › ConnectCAD › Connect Selected	model	written
+draw-a-signal-legend-on-schematic	Draw a legend of signals on a schematic	mini	connectcad	2	tool:cclegend		written
+watch-connection-problems-as-you-draw	Watch connection problems as you draw	mini	connectcad	2	Stage › ConnectCAD › ConnectCAD Status		planned
+make-a-rack-elevation-and-cable-list	Make a rack elevation and cable list for a show	tutorial	connectcad	2	Stage › ConnectCAD Layout › Create Rack Elevation… + Stage › ConnectCAD › Convert Report to List… + Stage › ConnectCAD › Create Labels…	model	planned
+add-plug-in-adapter-slots-to-equipment	Add plug-in adapter slots to equipment	how-to	connectcad	3	tool:ccadapterslot		written
+add-spare-cables-between-drop-points	Add spare cables between two drop points	how-to	connectcad	3	tool:cceditcabling		written
+combine-and-split-panel-ports	Combine ports into one panel and split it back	how-to	connectcad	3	Stage › ConnectCAD › Combine Panels + Stage › ConnectCAD › Split Panels	model	written
+copy-a-device-with-the-eyedropper	Copy a device's sockets to others	how-to	connectcad	3	tool:ccdevice + Device eyedropper (Pick Up and Apply)		written
+describe-a-new-device-and-save-it	Describe a new device and save it	how-to	connectcad	3	tool:ccdevicebuilder		written
+draw-a-cabling-sheet-arcs-home-runs	Draw a cabling sheet with arcs or home runs	how-to	connectcad	3	Stage › ConnectCAD › Create Cabling Sheet…		written
+draw-a-rack-mount-panel-layout	Draw a rack-mount panel layout from a schematic	how-to	connectcad	3	Stage › ConnectCAD › Create Panel View…		written
+draw-a-riser-sheet-of-cable-network	Draw a riser sheet of the cable network	how-to	connectcad	3	Stage › ConnectCAD › Create Riser Sheet…		written
+draw-a-room-for-the-equipment-layout	Draw a room for the equipment layout	how-to	connectcad	3	tool:cclayoutroom		written
+draw-circuits-from-a-cable-list	Draw circuits from a cable list	how-to	connectcad	3	Stage › ConnectCAD › Make Connections from List…	file	planned
+list-what-each-device-connects-to	List what each device connects to	how-to	connectcad	3	Stage › ConnectCAD › Device Connections Report		written
+make-devices-from-a-device-list	Make devices from a device list	how-to	connectcad	3	Stage › ConnectCAD › Create Devices from Worksheet…	file	planned
+place-connectors-on-facilities-boxes	Place connectors on facilities boxes	how-to	connectcad	3	tool:ccconnectorpanel		written
+place-panel-ports-on-a-jackfield	Place panel ports on a jackfield	how-to	connectcad	3	tool:cctermpanel + tool:ccjack + tool:cclinkedjack		written
+put-an-adapter-on-a-device-socket	Put an adapter on a device socket	how-to	connectcad	3	tool:ccadapter		written
+set-a-drawings-signals-and-cable-numbers	Choose how a drawing numbers its cables	how-to	connectcad	3	Stage › ConnectCAD › ConnectCAD Settings…		written
+add-a-rack-frame-with-slots	Add a rack frame with slots	how-to	connectcad	3	tool:ccrackframe		written
+add-qr-or-coloured-label-number	Add a QR code or coloured number to a label	mini	connectcad	3	tool:cclabelcolor + tool:cclabelqr		planned
+draw-a-close-up-of-equipment	Draw a close-up view of one piece of equipment	mini	connectcad	3	Stage › ConnectCAD Layout › Create Equipment Detail View…	model	planned
+loop-two-inputs-through-a-device	Loop two inputs through a device	mini	connectcad	3	tool:ccsocketloop		planned
+make-a-circuit-hop-over-another	Make a circuit hop over another	mini	connectcad	3	tool:hopover		planned
+make-a-parts-list-from-the-schematic	Make a parts list from the schematic	mini	connectcad	3	Stage › ConnectCAD › ConnectCAD Parts Report		planned
+measure-rack-units-beside-a-rack	Measure rack units beside a rack	mini	connectcad	3	tool:rackruler		planned
+place-a-drop-point-for-equipment-cables	Place a drop point where cables reach equipment	mini	connectcad	3	tool:ccdroppoint		planned
+place-panel-connectors-in-rows-and-grids	Place panel connectors in rows and grids	mini	connectcad	3	tool:ccpanelconnector		planned
+renumber-devices-in-order	Renumber devices in order	mini	connectcad	3	Stage › ConnectCAD › Renumber ConnectCAD Objects…	model	planned
+reroute-several-circuits-as-one-bus	Reroute several circuits as one bus	mini	connectcad	3	tool:ccreroute		planned
+show-links-to-equipment-outside-the-system	Show links to equipment outside the system	mini	connectcad	3	tool:ccexternal		planned
+design-layers-and-sheet-layers	Design layers and sheet layers: model and paper	concept	sheets-publishing	1	Window › Palettes › Design Layers + Window › Palettes › Sheet Layers		written
+put-plan-viewport-on-sheet	Put a plan of the drawing on a sheet	how-to	sheets-publishing	1	View › Create Viewport…		written
+blank-page-to-printed-a3-sheet	From a blank page to a printed A3 sheet	tutorial	sheets-publishing	1	File › Page Setup… + View › Create Viewport… + File › Print…		written
+how-a-sheet-shows-the-model	How a sheet shows the model	concept	sheets-publishing	2	View › Create Viewport… + View › Update All Viewports		written
+cut-section-through-3d-model	Cut a section through a 3D model onto a sheet	how-to	sheets-publishing	2	View › Create Section Viewport…	3d+model	written
+draw-detail-from-a-shape	Draw a detail on a sheet from a shape	how-to	sheets-publishing	2	View › Create Detail Viewport…		written
+draw-floor-plan-cut-through-model	Draw a floor plan cut through a model	how-to	sheets-publishing	2	View › Create Horizontal Section Viewport…	3d+model	written
+draw-front-top-side-views-on-sheet	Draw front, top, side and isometric views on a sheet	how-to	sheets-publishing	2	View › Create Multiple Viewports…	3d+model	written
+draw-walls-of-room-as-elevations	Draw the walls of a room as elevations	how-to	sheets-publishing	2	View › Create Interior Elevation Viewport…	3d+model	written
+export-sheet-pdf-true-scale	Export one sheet as a PDF at true scale	how-to	sheets-publishing	2	File › Export › Export PDF…	model	written
+fill-title-block-data	Fill in title block data on every sheet	how-to	sheets-publishing	2	File › Title Block Manager…	model	planned
+make-an-index-of-your-sheets	Make an index of your sheets	how-to	sheets-publishing	2	Tools › Reports › Create Sheet List…		planned
+redraw-sections-after-model-changes	Redraw sections after the model changes	how-to	sheets-publishing	2	View › Update Selected Viewports + View › Update All Viewports	3d+model	written
+lay-out-a-sheet-with-viewports	Lay out a sheet with plan and 3D views	tutorial	sheets-publishing	2	View › Create Viewport… + View › Create Multiple Viewports… + View › Create Section Viewport…	3d+model	planned
+presentation-board-plans-section-and-render	A presentation board with plans, a section and a render	tutorial	sheets-publishing	2	View › Create Section Viewport… + View › Render Studio + File › Publish…	3d	planned
+publish-sheets-to-pdf	Publish a set of sheets to PDF	tutorial	sheets-publishing	2	File › Publish…	model	written
+publish-saved-views-to-pdf	Publish saved views as PDF pages	how-to	sheets-publishing	3	File › Publish…	model	written
+set-layers-each-viewport-shows	Set which layers each viewport shows in one grid	how-to	sheets-publishing	3	Window › Visibility Grid…		written
+find-sheet-viewports-in-navigation	Find sheet viewports in the Navigation palette	mini	sheets-publishing	3	Window › Palettes › Viewports		written
+set-sheet-paper-size	Choose the paper size for a sheet	mini	sheets-publishing	3	File › Page Setup…		written
+concept-formats-read-and-write	Which formats Rodeo reads and which it writes	concept	import-export	1	Import and Export menus + File › Import › Import DXF… + File › Export › Export DXF + File › Convert Files…		written
+convert-file-in-browser	Convert a CAD file to another format online	how-to	import-export	1	File › Convert Files…	file	planned
+export-dxf-for-autocad	Export a DXF file that AutoCAD opens	how-to	import-export	1	File › Export › Export DXF	model	written
+export-ifc-for-bim	Export a building model as IFC for BIM	how-to	import-export	1	File › Export › Export IFC	model+3d	written
+export-stl-for-3d-printing	Export a 3D model as STL for 3D printing	how-to	import-export	1	File › Export › Export STL…	model+3d	written
+import-dwg-into-open-drawing	Import a DWG file into the open drawing	how-to	import-export	1	File › Import › Import DWG…	file	planned
+import-ifc-building	Import an IFC building model	how-to	import-export	1	File › Import › Import IFC…	file+3d	written
+import-picture-file	Place a photo or picture in a drawing	how-to	import-export	1	File › Import › Import Image File(s)…	file	written
+open-dwg-file-in-browser	Open a DWG file in your browser	how-to	import-export	1	File › Open…	file	planned
+open-revit-project	Open a Revit project (.rvt) in your browser	how-to	import-export	1	File › Open…	file+3d	planned
+open-sketchup-skp-file	Open a SketchUp file (.skp) in your browser	how-to	import-export	1	File › Import › Import SketchUp…	file+3d	written
+clean-up-consultant-dwg	Bring a consultant's DWG in and clean it up	tutorial	import-export	1	File › Import › Import DWG… + Edit › Select Similar + Edit › Delete	file	planned
+concept-units-on-import	How units and scale come in with a file	concept	import-export	2	import units, Units	file	planned
+check-dwg-import-left-out	Check what a DWG import left out	how-to	import-export	2	File › Import › Import DWG…	file	planned
+convert-dwg-to-pdf	Convert a DWG file to PDF	how-to	import-export	2	File › Convert Files… + File › Export › Export PDF…	file	planned
+convert-revit-to-ifc	Convert a Revit file to IFC	how-to	import-export	2	File › Convert Files… + File › Export › Export IFC	file	planned
+convert-sketchup-to-ifc	Convert a SketchUp model to IFC	how-to	import-export	2	File › Convert Files… + File › Export › Export IFC	file	planned
+export-fbx-for-game-engines	Export a model as FBX	how-to	import-export	2	File › Export › Export FBX	model+3d	written
+export-gltf-for-web	Export a model as glTF for the web	how-to	import-export	2	File › Export › Export glTF	model+3d	written
+export-obj-model	Export a 3D model as OBJ	how-to	import-export	2	File › Export › Export OBJ	model+3d	written
+export-pdf-one-page-per-layer	Export a PDF with one page per layer	how-to	import-export	2	File › Export › Export PDF…	model	written
+export-png-jpeg-tiff	Export a drawing as a PNG, JPEG or TIFF	how-to	import-export	2	File › Export › Export Image File…	model	written
+export-rhino-3dm	Export a model to Rhino 3DM	how-to	import-export	2	File › Export › Export Rhino 3DM	model+3d	written
+export-site-to-rhino-metres	Export a site model to Rhino so it stays editable	how-to	import-export	2	File › Export › Export Rhino 3DM	model+3d	written
+export-sketchup-skp	Export a model to SketchUp (.skp)	how-to	import-export	2	File › Export › Export SketchUp	model+3d	written
+export-step-for-cad	Export a STEP file for other CAD programs	how-to	import-export	2	File › Export › Export STEP (3D only)…	model+3d	written
+import-blender-file	Import a Blender .blend file	how-to	import-export	2	File › Import › Import Blender…	file+3d	planned
+import-fbx-model	Import an FBX model	how-to	import-export	2	File › Import › Import FBX…	file+3d	written
+import-gltf-model	Import a glTF or GLB model	how-to	import-export	2	File › Import › Import glTF…	file+3d	written
+import-obj-model	Import an OBJ model into a drawing	how-to	import-export	2	File › Import › Import OBJ…	file+3d	written
+import-pdf-page-as-vectors	Import a PDF page as lines and text	how-to	import-export	2	File › Import › Import PDF…	file	written
+import-rhino-3dm	Import a Rhino 3DM file	how-to	import-export	2	File › Import › Import Rhino 3DM…	file+3d	written
+import-sketchup-components-as-symbols	Bring SketchUp components in as symbols	how-to	import-export	2	File › Import › Import SketchUp…	file+3d	written
+import-step-from-cad	Import a STEP file from another CAD program	how-to	import-export	2	File › Import › Import STEP…	file+3d	written
+import-stl-file	Import an STL file to edit	how-to	import-export	2	File › Import › Import STL…	file+3d	written
+make-timelapse-of-drawing	Make a timelapse of how a drawing was made	how-to	import-export	2	File › Export › Export Timelapse…	model	written
+open-fusion-360-part	Open a Fusion 360 part (.f3d)	how-to	import-export	2	File › Import › Import CAD Parts…	file+3d	planned
+open-inventor-part	Open an Autodesk Inventor part (.ipt)	how-to	import-export	2	File › Import › Import CAD Parts…	file+3d	planned
+open-solidworks-part	Open a SolidWorks part file (.sldprt)	how-to	import-export	2	File › Import › Import CAD Parts…	file+3d	planned
+import-dwg-clean-up-and-export-pdf	Import a DWG, clean it up and export a PDF	tutorial	import-export	2	File › Import › Import DWG… + Tools › Utilities › Purge… + File › Export › Export PDF…	file	planned
+concept-layers-classes-from-imports	Where layers, classes and groups go on import	concept	import-export	3	DWG layers, Revit categories, SketchUp tags	file	planned
+concept-what-each-format-keeps	What each format keeps: colours, layers, records	concept	import-export	3	import and export formats	file	planned
+check-converted-file-looks-right	Check a converted file and report a problem	how-to	import-export	3	File › Convert Files…	file	planned
+check-revit-import-left-out	Check what a Revit import leaves out	how-to	import-export	3	File › Open…	file+3d	planned
+check-sketchup-import-left-out	Check what a SketchUp import left out	how-to	import-export	3	File › Import › Import SketchUp…	file+3d	planned
+convert-files-command-line	Convert many CAD files from the command line	how-to	import-export	3	File › Convert Files…	file	planned
+export-collada-sketchup	Export a model as Collada for SketchUp	how-to	import-export	3	File › Export › Export Collada (SketchUp)	model+3d	written
+export-model-for-ar	Export a model for AR on a phone	how-to	import-export	3	File › Export › Export glTF (AR)… + File › Export › Export USDZ (AR)…	model+3d	written
+export-svg-eps-emf	Export a drawing as SVG, EPS or EMF	how-to	import-export	3	File › Export › Export SVG + File › Export › Export EPSF + File › Export › Export Metafile	model	written
+export-usd-scene	Export a model as USD	how-to	import-export	3	File › Export › Export USD…	model+3d	written
+import-3mf-for-printing	Import a 3MF file from a slicer	how-to	import-export	3	File › Import › Import 3MF…	file+3d	planned
+import-collada-sketchup	Import a SketchUp Collada file (.dae or .kmz)	how-to	import-export	3	File › Import › Import Collada (SketchUp)…	file+3d	written
+import-dwg-with-xrefs	Bring a DWG in with its external references	how-to	import-export	3	File › Import › Import DWG…	file	planned
+import-dxf-file	Import a DXF file into a drawing	how-to	import-export	3	File › Import › Import DXF…	file	written
+import-emf-metafile	Import a Windows metafile (EMF)	how-to	import-export	3	File › Import › Import Metafile…	file	planned
+import-usd-scene	Import a USD or USDZ scene	how-to	import-export	3	File › Import › Import USD…	file+3d	planned
+move-3ds-models	Move a 3DS model in or out of Rodeo	how-to	import-export	3	File › Import › Import 3DS… + File › Export › Export 3DS	file+3d	planned
+move-iges-files	Move IGES files in and out of Rodeo	how-to	import-export	3	File › Import › Import IGES… + File › Export › Export IGES (3D only)…	file+3d	planned
+move-ply-meshes	Import a PLY mesh into a drawing	how-to	import-export	3	File › Import › Import PLY… + File › Export › Export PLY	file+3d	written
+open-archicad-project	Open an Archicad project, archive or template	how-to	import-export	3	File › Open…	file+3d	planned
+open-freecad-creo-nx-part	Open a FreeCAD, Creo or NX part	how-to	import-export	3	File › Import › Import CAD Parts…	file+3d	planned
+read-revit-family-file	Read a Revit family or template (.rfa)	how-to	import-export	3	File › Open…	file	planned
+why-solidworks-assembly-wont-open	Why a SolidWorks assembly won't come in	how-to	import-export	3	File › Import › Import CAD Parts…	file+3d	planned
+keep-png-transparent-background	Keep a PNG's transparent background	mini	import-export	3	File › Import › Import Image File(s)…	file	planned
+open-converted-file-in-rodeo	Open a converted file in the editor	mini	import-export	3	File › Convert Files…	file	planned
+paste-objects-as-bitmap	Turn objects into one picture	mini	import-export	3	Edit › Paste as Bitmap		written
+records-attach-data-to-objects	Records: data attached to objects	concept	data-reports	1	data record formats; Object Info Data tab; records on symbols		written
+worksheets-and-schedules-that-update	Worksheets and schedules that update themselves	concept	data-reports	1	worksheets; formulas; database rows; schedules follow the drawing		written
+make-a-door-schedule	Make a door schedule	how-to	data-reports	1	Tools › Reports › Create Schedule…		written
+room-schedule-that-updates-itself	Make a room schedule that updates itself	tutorial	data-reports	1	Tools › Reports › Create Schedule… + Tools › Reports › Recalculate Worksheets	model	written
+colour-objects-by-a-record-value	Colour objects by a record value	how-to	data-reports	2	Tools › Records › Modify by Record…		written
+create-a-data-record-format	Make a data record format with fields	how-to	data-reports	2	Tools › Records › New Record Format…		written
+edit-worksheet-cells-and-formulas	Edit a worksheet's cells and formulas	how-to	data-reports	2	Tools › Reports › Edit Worksheet…		written
+export-worksheet-or-records	Export a worksheet to a text file for a spreadsheet	how-to	data-reports	2	File › Export › Export Worksheet… + File › Export › Export Database…	model	written
+import-worksheet-from-excel	Import an Excel or CSV file as a worksheet	how-to	data-reports	2	File › Import › Import Worksheet…	file	planned
+list-every-object-in-a-worksheet	List every object in a worksheet	how-to	data-reports	2	Tools › Reports › Create Report…		written
+make-a-room-finish-schedule	Make a room finish schedule	how-to	data-reports	2	Tools › Reports › Create Schedule…		written
+summarise-a-schedule-by-type	Summarise a schedule into one line per type	how-to	data-reports	2	database row in a worksheet: Summarize, Sum, Sort (Edit Worksheet…)		written
+put-a-worksheet-on-the-drawing	Put a worksheet on the drawing	mini	data-reports	2	Tools › Reports › Worksheet on Drawing…		written
+recalculate-every-worksheet-now	Recalculate every worksheet now	mini	data-reports	2	Tools › Reports › Recalculate Worksheets		planned
+total-a-worksheet-column-with-sum	Total a worksheet column with SUM	mini	data-reports	2	Tools › Reports › Edit Worksheet…		written
+attach-a-data-record-to-many-objects	Attach a data record to many objects	how-to	data-reports	3	Tools › Records › Attach Record… + Tools › Records › Detach Record…		written
+add-rename-or-move-record-fields	Add, rename or move a record format's fields	mini	data-reports	3	Tools › Records › Edit Record Format › No record formats		written
+change-record-fields-on-symbols-in-bulk	Change record fields on symbols in a folder	mini	data-reports	3	Tools › Records › Change One Field… + Tools › Records › Change All Fields…		planned
+make-a-window-schedule	Make a window schedule	mini	data-reports	3	Tools › Reports › Create Schedule…		written
+merge-two-record-formats-into-one	Merge two record formats into one	mini	data-reports	3	Tools › Records › Merge Record Formats…		written
+split-fields-into-a-new-record-format	Split fields into a new record format	mini	data-reports	3	Tools › Records › Split Record Format…		written
+concept-plugins-what-runs	What Vectorworks plug-ins and scripts can and can't do	concept	scripting-plugins	2	Vectorworks Plug-ins, Import Script		written
+python-or-vectorscript-which-to-write	Python or Vectorscript: which to write	concept	scripting-plugins	2	Run Script window; Python; Vectorscript; script palettes		written
+what-scripts-can-and-cannot-do-yet	What scripts can and cannot do yet	concept	scripting-plugins	2	script calls; files; preferences; limits of the Run Script window		written
+export-a-drawing-as-a-script	Export a drawing as a script	how-to	scripting-plugins	2	File › Export › Export Script		written
+install-a-vectorworks-plug-in	Install a Vectorworks plug-in	how-to	scripting-plugins	2	Plug-ins › Vectorworks Plug-ins › Install…		planned
+install-or-remove-plugin	Install or remove a Vectorworks plug-in	how-to	scripting-plugins	2	Plug-ins › Vectorworks Plug-ins › Install… + Plug-ins › Vectorworks Plug-ins › Manage…	file	planned
+run-a-python-script-on-the-drawing	Run a Python script on the drawing	how-to	scripting-plugins	2	Tools › Plug-ins › Run Script…		written
+run-plugin-command-or-tool	Run a plug-in's menu command or tool	how-to	scripting-plugins	2	plug-in menu commands and tools	model	planned
+add-render-engine-plugin-api	Add a render engine with the plug-in API	how-to	scripting-plugins	3	Help › Plug-in API…		written
+export-script-drawing	Export 3D objects as a Vectorscript	how-to	scripting-plugins	3	File › Export › Export Script + File › Export › Export Simple VectorScript (3D only)…	model	written
+import-script-file	Import a Vectorscript or Python file to run	how-to	scripting-plugins	3	File › Import › Import Script…	file	planned
+keep-scripts-in-a-palette	Keep scripts in a palette for one-click use	how-to	scripting-plugins	3	Window › Script Palettes › New Script Palette…		written
+make-a-custom-tool-from-your-attributes	Make a custom tool from your attributes	how-to	scripting-plugins	3	Tools › Custom Tool/Attribute…		written
+place-plugin-object	Copy a plug-in object with the Plug-in Insertion tool	how-to	scripting-plugins	3	tool:plugin	model	written
+run-a-script-from-a-script-palette	Run a script from a script palette	how-to	scripting-plugins	3	Window › Script Palettes › New Script Palette… + Window › Palettes › Script Palettes		written
+manage-installed-plug-ins	Manage installed plug-ins	mini	scripting-plugins	3	Tools › Plug-ins › Plug-in Manager… + Plug-ins › Vectorworks Plug-ins › Manage…		written
+read-a-marionette-network	Read a Marionette network in a drawing	mini	scripting-plugins	3	Tools › Marionette Nodes…		planned
+reset-all-plug-ins-after-an-update	Reset all plug-ins to redraw their objects	mini	scripting-plugins	3	Tools › Utilities › Reset All Plug-Ins		planned
+see-what-a-script-prints	See what a script prints in the console	mini	scripting-plugins	3	Tools › Plug-ins › Script Console…		written
+write-script-that-draws-grid-of-posts	Write a script that draws a grid of posts	tutorial	scripting-plugins	3	Tools › Plug-ins › Run Script… + Tools › Plug-ins › Script Console…		written
+who-sees-your-drawings	What happens to your drawings and who sees them	concept	collaboration-cloud	1	plain: cloud drawings, share links, error reports, voice		written
+sign-in-to-keep-drawings-in-cloud	Sign in to keep drawings in the cloud	how-to	collaboration-cloud	1	Sign in, Continue with Google, Email me a sign-in link	account	planned
+cloud-drawings-or-files-on-your-computer	Cloud drawings or files on your computer	concept	collaboration-cloud	2	plain: cloud drawings, version history		planned
+ask-for-branch-merge-request	Ask for a branch to be merged into Main	how-to	collaboration-cloud	2	New Merge Request…, Review Changes, Approve	account	planned
+compare-branch-with-main	Compare a branch with Main	how-to	collaboration-cloud	2	Compare…, Refresh, Stop Comparing	account	planned
+edit-cloud-drawing-together	Edit a cloud drawing live with someone	how-to	collaboration-cloud	2	editing together, share editors	account	planned
+embed-drawing-on-web-page	Embed a drawing on a web page	how-to	collaboration-cloud	2	Embed and preview, Web component, Markdown	account	planned
+go-back-to-earlier-version-of-drawing	Go back to an earlier version of a drawing	how-to	collaboration-cloud	2	Window › Palettes › Version History	account	planned
+merge-branch-into-main	Merge a branch into Main	how-to	collaboration-cloud	2	Merge…	account	planned
+new-branch-to-try-changes	Try changes on a branch without touching the drawing	how-to	collaboration-cloud	2	New Branch…, Switch Branch	account	planned
+publish-drawing-to-gallery	Publish a drawing to the public gallery	how-to	collaboration-cloud	2	Publish to Gallery…, Publish This Version, Unpublish	account	planned
+restore-earlier-cloud-version	Restore an earlier version of a drawing	how-to	collaboration-cloud	2	Version History, Restore	account	planned
+save-and-open-cloud-drawing	Save a drawing to the cloud and open it elsewhere	how-to	collaboration-cloud	2	Save to Cloud…, Open from Cloud…	account	planned
+share-drawing-with-link	Share a drawing with a public link	how-to	collaboration-cloud	2	People and Links, Allow download, Revoke, Make Preview	account	planned
+branch-work-and-merge-drawing	Work on a cloud drawing on a branch and merge it	tutorial	collaboration-cloud	2	New Branch…, Compare…, Merge…	account+model	planned
+share-a-drawing-and-embed-it	Share a drawing and embed it on a web page	tutorial	collaboration-cloud	2	plain: share links, embed code	account	planned
+concept-branches-merge-blame	How branches, merge requests and blame fit together	concept	collaboration-cloud	3	branches, Compare, Blame	account	planned
+compare-drawing-with-earlier-version	Compare a drawing with an earlier version	how-to	collaboration-cloud	3	Window › Palettes › Compare	account	planned
+fork-gallery-drawing	Copy a gallery drawing into your own cloud	how-to	collaboration-cloud	3	Fork	account	planned
+review-and-approve-a-merge-request	Review and approve a merge request	how-to	collaboration-cloud	3	Window › Palettes › Merge Requests	account	planned
+review-drawing-in-crit-mode	Review a drawing in crit mode	how-to	collaboration-cloud	3	View › Crit Mode + Window › Palettes › Crit	account	planned
+see-who-changed-each-object	See who last changed each object	how-to	collaboration-cloud	3	Window › Palettes › Blame	account	planned
+rename-or-delete-branch	Rename or delete a branch	mini	collaboration-cloud	3	Rename Branch…, Delete Branch…	account	planned
+see-who-else-is-editing	See who else is editing the drawing	mini	collaboration-cloud	3	Window › Collaborators + Window › Palettes › Collaborators	account	planned
+update-branch-from-main	Bring Main's changes into a branch	mini	collaboration-cloud	3	Update from Main…	account	planned
+how-ai-credit-works	How AI credit works and what it costs	concept	ai-agents	1	plain: AI credit, top-up	account	planned
+what-the-agents-panel-can-do	What the Agents panel can do for you	concept	ai-agents	1	Window › Agents	account	planned
+ask-an-agent-to-draw-a-plan	Ask an agent to draw a room plan	how-to	ai-agents	1	Window › Agents	account	planned
+open-the-agents-panel-and-ask	Open the Agents panel and ask for a change	how-to	ai-agents	1	Window › Agents	account	planned
+show-the-agents-panel	Ask an agent to change the drawing	how-to	ai-agents	1	Window › Agents + Window › Palettes › Agents	account	planned
+ask-an-agent-for-a-sun-study	Ask an agent to make a sun or moon study	how-to	ai-agents	2	Studies › Study Gallery…	account	planned
+ask-an-agent-to-change-many-objects	Ask an agent to change many objects at once	how-to	ai-agents	2	Window › Agents	account+model	planned
+ask-an-agent-to-render-a-view	Ask an agent to render a view	how-to	ai-agents	2	View › Render Studio	account+3d	planned
+ask-an-agent-what-is-on-layer	Ask an agent what is on a layer	how-to	ai-agents	2	Window › Agents	account	planned
+build-a-3d-model-from-a-sketch	Build a 3D model from a sketch with an agent	how-to	ai-agents	2	Window › Agents + Model › Extrude…	account+3d	planned
+connect-claude-or-chatgpt-to-your-drawing	Connect Claude or ChatGPT to your drawing	how-to	ai-agents	2	Window › Connect an Agent…	account	planned
+connect-claude-or-cursor-to-drawing	Connect Claude or Cursor to a drawing	how-to	ai-agents	2	Window › Connect an Agent…	account	planned
+give-rodeo-voice-commands	Give Rodeo voice commands	how-to	ai-agents	2	Tools › Voice Commands…	account	planned
+stop-an-agent-that-is-working	Stop an agent that is working	mini	ai-agents	2	Window › Agents	account	planned
+build-a-small-office-with-an-agent	Build a small office with an agent and check it	tutorial	ai-agents	2	Window › Agents	account+model	planned
+change-the-voice-key-and-language	Change the voice key and language	how-to	ai-agents	3	Tools › Voice Commands…		planned
+compare-an-ai-picture-with-realistic	Compare an AI picture with the Realistic one	how-to	ai-agents	3	View › Rendering › AI Render + View › Rendering › Realistic	account+3d	planned
+connect-claude-code-to-rodeo	Connect Claude Code to Rodeo	how-to	ai-agents	3	Window › Connect an Agent…	account	planned
+let-an-agent-edit-local-vwx-files	Let an agent edit .vwx files on your computer	how-to	ai-agents	3	plain: rodeo mcp command, local files		planned
+let-an-agent-work-in-shared-drawing	Let an agent work in a shared cloud drawing	how-to	ai-agents	3	plain: editing together, cloud drawings	account	planned
+make-a-token-for-an-agent	Make a token for an agent that takes a header	how-to	ai-agents	3	Window › Connect an Agent…	account	planned
+point-at-objects-while-you-speak	Point at objects while you speak a command	how-to	ai-agents	3	Tools › Voice Commands…	account	planned
+run-agents-in-several-drawings-at-once	Run agents in several drawings at once	how-to	ai-agents	3	Window › Show Document Tabs + Window › Agents	account	planned
+use-voice-commands-to-draw	Use voice commands to draw	mini	ai-agents	3	Tools › Voice Commands…		planned
+rodeo-for-archicad-users-where-things-are	Rodeo for Archicad users: where everything is	concept	coming-from	1	View › Work Like › Archicad		written
+rodeo-for-autocad-users-where-things-are	Rodeo for AutoCAD users: where everything is	concept	coming-from	1	View › Work Like › AutoCAD		written
+rodeo-for-illustrator-users-where-things-are	Rodeo for Illustrator users: where everything is	concept	coming-from	1	View › Work Like › Illustrator		written
+rodeo-for-revit-users-where-things-are	Rodeo for Revit users: where everything is	concept	coming-from	1	View › Work Like › Revit		written
+rodeo-for-rhino-users-where-things-are	Rodeo for Rhino users: where everything is	concept	coming-from	1	View › Work Like › Rhino		written
+rodeo-for-sketchup-users-where-things-are	Rodeo for SketchUp users: where everything is	concept	coming-from	1	View › Work Like › SketchUp		written
+rodeo-for-vectorworks-users-where-things-are	Rodeo for Vectorworks users: where everything is	concept	coming-from	1	View › Work Like › Vectorworks		written
+bring-a-dwg-drawing-into-rodeo	Bring a DWG drawing into Rodeo	how-to	coming-from	1	File › Import › Import DWG…	file	planned
+bring-a-pdf-artwork-into-rodeo	Bring a PDF artwork into Rodeo	how-to	coming-from	1	File › Import › Import PDF…	file	written
+bring-a-rhino-3dm-model-into-rodeo	Bring a Rhino 3DM model into Rodeo	how-to	coming-from	1	File › Import › Import Rhino 3DM…	file+3d	planned
+bring-a-sketchup-model-into-rodeo	Bring a SketchUp model into Rodeo	how-to	coming-from	1	File › Import › Import SketchUp…	file	planned
+bring-a-vectorworks-file-into-rodeo	Bring a Vectorworks file into Rodeo	how-to	coming-from	1	File › Open…	file	planned
+bring-an-archicad-project-into-rodeo	Bring an Archicad project into Rodeo	how-to	coming-from	1	File › Open…	file	planned
+open-a-revit-project-in-rodeo	Open a Revit project in Rodeo	how-to	coming-from	1	File › Open…	file	planned
+take-a-vectorworks-drawing-to-a-pdf	Take a Vectorworks drawing through to a PDF	tutorial	coming-from	1	File › Open… + File › Export › Export PDF…	file	written
+find-archicad-project-map-in-rodeo	Find Archicad's Project Map in Rodeo	how-to	coming-from	2	plain: Project Map, stories, layouts		planned
+find-autocad-properties-palette-in-rodeo	Find AutoCAD's Properties palette in Rodeo	how-to	coming-from	2	Window › Palettes › Object Info		planned
+find-revit-project-browser-in-rodeo	Find Revit's Project Browser in Rodeo	how-to	coming-from	2	plain: Project Browser, Navigation palette, Work Like Revit		planned
+find-vectorworks-design-and-sheet-layers	Find Vectorworks' Design and Sheet Layers in Rodeo	how-to	coming-from	2	Window › Palettes › Design Layers + Window › Palettes › Sheet Layers		planned
+find-vectorworks-resource-manager-in-rodeo	Find Vectorworks' Resource Manager in Rodeo	how-to	coming-from	2	Window › Palettes › Resource Manager		planned
+lock-and-hide-objects-the-rhino-way	Lock and hide objects the Rhino way	how-to	coming-from	2	Modify › Lock + View › Hide Selected Objects		planned
+pin-and-unpin-objects-the-revit-way	Pin and unpin objects the Revit way	how-to	coming-from	2	Modify › Lock + Modify › Unlock		planned
+push-a-shape-into-solid-sketchup-way	Push a shape into a solid the SketchUp way	how-to	coming-from	2	plain: Push/Pull and Offset Edge in 3D Modeling	3d	planned
+switch-rodeo-to-the-archicad-layout	Switch Rodeo to the Archicad layout	how-to	coming-from	2	View › Work Like › Archicad		planned
+switch-rodeo-to-the-autocad-layout	Switch Rodeo to the AutoCAD layout	how-to	coming-from	2	View › Work Like › AutoCAD		planned
+switch-rodeo-to-the-illustrator-layout	Switch Rodeo to the Illustrator layout	how-to	coming-from	2	View › Work Like › Illustrator		planned
+switch-rodeo-to-the-revit-layout	Switch Rodeo to the Revit layout	how-to	coming-from	2	View › Work Like › Revit		planned
+switch-rodeo-to-the-rhino-layout	Switch Rodeo to the Rhino layout	how-to	coming-from	2	View › Work Like › Rhino		planned
+switch-rodeo-to-the-sketchup-layout	Switch Rodeo to the SketchUp layout	how-to	coming-from	2	View › Work Like › SketchUp		planned
+switch-rodeo-to-the-vectorworks-layout	Switch Rodeo to the Vectorworks layout	how-to	coming-from	2	View › Work Like › Vectorworks		planned
+type-autocad-commands-at-the-command-line	Type AutoCAD commands at the command line	how-to	coming-from	2	plain: command line, AutoCAD look		planned
+type-rhino-commands-at-the-command-line	Type Rhino commands at the command line	how-to	coming-from	2	plain: command line, Rhino look		planned
+use-illustrator-keys-for-tools	Use Illustrator's keys for the tools in Rodeo	how-to	coming-from	2	plain: V, A, P, M, L, T keys in the Illustrator look		planned
+work-with-artboards-as-sheet-layers	Work with artboards as sheet layers	how-to	coming-from	2	Window › Palettes › Sheet Layers		planned
+pick-up-attributes-the-archicad-way	Pick up and put down attributes the Archicad way	how-to	coming-from	3	tool:eyedropper		planned
+give-a-door-or-window-its-mark	Give a door or window its mark	mini	architecture	2	Tools › Reports › Create Schedule… + tool:door		written
+change-several-objects-at-once-in-object-info	Change several objects at once in Object Info	mini	editing	2	Object Info with several objects selected + tool:select		written

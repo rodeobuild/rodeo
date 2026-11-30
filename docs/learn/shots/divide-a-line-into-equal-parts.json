@@ -1,0 +1,109 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'line', a: { x: 0, y: 0 }, b: { x: 9000, y: 0 } }, { pen: '#e76f51', weight: 1.5 }); L.add({ kind: 'rect', x0: 0, y0: 1500, x1: 9000, y1: 3000 }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 10000, 4000]); return L.ids().length;"
+    },
+    {
+      "do": "wait",
+      "ms": 500
+    },
+    {
+      "do": "click",
+      "world": [
+        4500,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "menu",
+      "path": [
+        "Modify",
+        "Drafting Aids",
+        "Line into Segments…"
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Segments",
+      "in": ".menu-dialog",
+      "value": "4"
+    },
+    {
+      "do": "check",
+      "label": "Break the line into segments",
+      "in": ".menu-dialog",
+      "on": true
+    },
+    {
+      "do": "check",
+      "label": "Place loci between the segments",
+      "in": ".menu-dialog",
+      "on": false
+    },
+    {
+      "do": "check",
+      "label": "Leave the original intact",
+      "in": ".menu-dialog",
+      "on": false
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      },
+      "marks": [
+        {
+          "field": "Segments",
+          "label": "1"
+        },
+        {
+          "field": "Break the line into segments",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Divide",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "click",
+      "world": [
+        3375,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": {
+        "sel": ".dock-right :text(\"Start X\")",
+        "pad": 130
+      }
+    }
+  ]
+}

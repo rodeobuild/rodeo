@@ -1,0 +1,21 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 9000, y1: 6000 }, { fill: '#8ecae6' }); L.add({ kind: 'rect', x0: 0, y0: 3000, x1: 4000, y1: 6000 }, { fill: '#e9c46a' }); L.add({ kind: 'rect', x0: 5000, y0: 3000, x1: 9000, y1: 6000 }, { fill: '#e76f51' }); L.select([]); L.fit(); return 1;" },
+    { "do": "wait", "ms": 300 },
+    { "do": "menu", "path": ["View", "Create Viewport…"] },
+    { "do": "wait", "ms": 700 },
+    { "do": "fill", "label": "Scale 1:", "value": "50" },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 800 },
+    { "do": "menu", "path": ["File", "Page Setup…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "select", "label": "Size", "option": "ISO A4 (297 × 210 mm)" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "field": "Size", "label": "1" }, { "field": "Orientation", "label": "2" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 600 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-330, -250, 330, 250]); return 1;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas", "marks": [{ "world": [-148, -105, 148, 105], "label": "1" }] }
+  ]
+}

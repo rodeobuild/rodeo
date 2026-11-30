@@ -15,6 +15,7 @@ import {
   fieldsOf,
   getterOf,
   LABELS,
+  withMark,
   planShapesOf,
   solidParts,
   WINDOW,
@@ -101,6 +102,8 @@ export function placeInWall(
   facing: { reversed?: boolean; flipped?: boolean },
 ): string {
   return s.batch(() => {
+    // a new one takes the next mark in order, so a schedule's Mark column is filled; the mark is the person's to change
+    values = withMark(s.doc, kind, values);
     const merged: Record<string, RecordValue> = { ...(defaultsOf(kind) as Record<string, RecordValue>), ...values };
     const thickness = s.wallSpot(wallId, at).thickness;
     const built = buildFrom(kind, getterOf(kind, merged), thickness);

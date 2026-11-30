@@ -24,4 +24,7 @@ export const QUERY_ICON = svg('<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>');
 export const GROUP_ICON = svg('<rect x="4" y="4" width="7" height="7" stroke-dasharray="2 2"/><rect x="13" y="13" width="7" height="7" stroke-dasharray="2 2"/>');
 
 /** Symbol instances: a cross with a centre point. */
+/** An open book: a tutorial. */
+export const LEARN_ICON = svg('<path d="M12 7.5c-1.8-1.4-4.2-2-7-2V17c2.800 0 5.200.6 7 2 1.800-1.400 4.200-2 7-2V5.500c-2.800 0-5.200.6-7 2zM12 7.500V19"/>');
+
 export const SYMBOL_ICON = svg('<path d="M12 4v16M4 12h16"/><circle cx="12" cy="12" r="5"/>');

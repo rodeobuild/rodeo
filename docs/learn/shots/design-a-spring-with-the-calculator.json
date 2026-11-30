@@ -1,0 +1,28 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-150, -150, 350, 250] },
+    { "do": "wait", "ms": 400 },
+    { "do": "menu", "path": ["Tools", "Machine Design", "Spring Calculator…"] },
+    { "do": "wait", "ms": 600 },
+    { "do": "select", "label": "Units", "value": "Millimeters" },
+    { "do": "select", "label": "Method", "value": "2 - Mean Dia., Wire Dia., No. of Active Coils" },
+    { "do": "fill", "label": "Mean Diameter", "value": "40" },
+    { "do": "fill", "label": "Wire Diameter", "value": "4" },
+    { "do": "fill", "label": "No. of Active Coils", "value": "8" },
+    { "do": "select", "label": "Material", "value": "Music Wire - Over 0.063\" (1.6 mm)" },
+    { "do": "wait", "ms": 400 },
+    { "do": "check", "label": "Place 2D spring on drawing", "on": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".spring-dialog", "pad": 12 }, "marks": [{ "field": "Method", "label": "1" }, { "field": "Mean Diameter", "label": "2" }, { "field": "Wire Diameter", "label": "3" }, { "field": "No. of Active Coils", "label": "4" }, { "field": "Material", "label": "5" }] },
+    { "do": "click", "text": "OK", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [0, 0] },
+    { "do": "wait", "ms": 500 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "tool", "id": "select" },
+    { "do": "wait", "ms": 300 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-80, -60, 200, 60]);" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

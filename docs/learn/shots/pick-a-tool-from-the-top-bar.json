@@ -1,0 +1,68 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({kind:'rect',x0:-600,y0:-300,x1:500,y1:300},{fill:'#e9c46a'}); L.add({kind:'rect',x0:700,y0:-300,x1:1500,y1:300},{fill:'#2a9d8f'}); L.fit(); return 1"
+    },
+    {
+      "do": "click",
+      "button": "Line",
+      "in": "#topbar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": "window",
+      "marks": [
+        {
+          "button": "Line",
+          "in": "#topbar",
+          "label": "1"
+        },
+        {
+          "sel": "#modebar",
+          "label": "2"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "button": "More tools like Rectangle",
+      "in": "#topbar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "window",
+      "marks": [
+        {
+          "button": "More tools like Rectangle",
+          "in": "#topbar",
+          "label": "3"
+        },
+        {
+          "text": "Rounded Rectangle",
+          "in": ".menu-panel",
+          "label": "4"
+        }
+      ]
+    },
+    {
+      "do": "click",
+      "text": "Rounded Rectangle",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    }
+  ]
+}

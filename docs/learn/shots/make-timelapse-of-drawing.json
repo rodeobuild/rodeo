@@ -1,0 +1,25 @@
+{
+  "steps": [
+    { "do": "zoom", "box": [-1000, -1000, 9000, 6000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "tool", "id": "rect" },
+    { "do": "drag", "from": { "world": [0, 0] }, "to": { "world": [4000, 3000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [5000, 0] }, "to": { "world": [8000, 2000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "drag", "from": { "world": [0, 4000] }, "to": { "world": [3000, 6000] } },
+    { "do": "wait", "ms": 300 },
+    { "do": "key", "keys": "Escape" },
+    { "do": "menu", "path": ["File", "Export", "Export Timelapse…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Export Timelapse…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Export Timelapse…", "in": ".menu-panel" },
+    { "do": "wait", "ms": 4000 },
+    { "do": "select", "label": "Resolution", "value": "1280 × 720" },
+    { "do": "select", "label": "Length", "value": "10 s" },
+    { "do": "wait", "ms": 1000 },
+    { "do": "shot", "name": "2", "clip": { "sel": ".menu-dialog", "pad": 16 }, "marks": [{ "field": "Length", "label": "1" }, { "field": "Format", "label": "2" }] },
+    { "do": "click", "text": "Export", "in": ".menu-dialog" },
+    { "do": "wait", "ms": 60000 }
+  ]
+}

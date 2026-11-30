@@ -126,7 +126,7 @@ import {
   type UnitView,
 } from "../mountedBearingShapes.ts";
 import { bevelCones, bevelFront, bevelProblem, bevelSide, bevelTurnings, MAX_BEVEL_TEETH, MIN_BEVEL_TEETH, type BevelMember, type BevelPair, type BevelWhich } from "../bevelShapes.ts";
-import { bevelSolid, chainSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "../machineSolids.ts";
+import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "../machineSolids.ts";
 import { bored, circleOutline, lathe, lying, onEdge, onLayer, prism, sectionProfile, turnedSection, mapSolid, type Solid } from "../solids3d.ts";
 import { store, type ToolId } from "../state.ts";
 import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "../torsionShapes.ts";
@@ -3748,7 +3748,7 @@ export class ShaftTool extends PlaceTool {
   solid(): Solid | null {
     const shaft = shaftOf(this.config);
     this.problem = typeof shaft === "string" ? shaft : null;
-    return typeof shaft === "string" ? null : onLayer(lying(lathe(sectionProfile(shaftDrawing(shaft, null).outlines[0]))));
+    return typeof shaft === "string" ? null : shaftSolid(shaftDrawing(shaft, null).outlines[0]);
   }
 
   protected refusal(): string {

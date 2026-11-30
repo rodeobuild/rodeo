@@ -5,7 +5,7 @@
 // Run from web/:
 //   npx tsx src/app/doorWindow.check.ts
 
-import { buildFrom, DOOR, DOOR_LAYOUT_FIELDS, getterOf, LABELS, planShapesOf, prismFaces, solidParts, WINDOW, WINDOW_LAYOUT_FIELDS, type Kind } from "./doorWindowDraw.ts";
+import { buildFrom, DOOR, nextMark, DOOR_LAYOUT_FIELDS, getterOf, LABELS, planShapesOf, prismFaces, solidParts, WINDOW, WINDOW_LAYOUT_FIELDS, type Kind } from "./doorWindowDraw.ts";
 import { DOOR_FIELDS, WINDOW_FIELDS } from "./doorWindowFields.ts";
 import { DOOR_CONFIGS, WINDOW_CONFIGS } from "./doorWindowShapes.ts";
 
@@ -116,6 +116,10 @@ const missingWindow = WINDOW_LAYOUT_FIELDS.filter((f) => !windowNames.has(f));
 check(missingDoor.length === 0, `every door row is in the door table${missingDoor.length ? `: missing ${missingDoor.join(", ")}` : ""}`);
 check(missingWindow.length === 0, `every window row is in the window table${missingWindow.length ? `: missing ${missingWindow.join(", ")}` : ""}`);
 check([...DOOR_LAYOUT_FIELDS, ...WINDOW_LAYOUT_FIELDS].every((f) => LABELS[f] !== undefined), "every row has a friendly name");
+
+// a new door or window's mark follows the highest number in use
+check(nextMark([]) === "1" && nextMark(["1", "2"]) === "3" && nextMark(["D7", "D2", "front"]) === "8" && nextMark(["front"]) === "1", "the next mark follows the highest number in use");
+check(DOOR_LAYOUT_FIELDS.includes("IDLabel") && WINDOW_LAYOUT_FIELDS.includes("IDLabel") && LABELS.IDLabel === "Mark", "doors and windows show their Mark in Object Info");
 
 console.log(`\ndoors: ${DOOR_CONFIGS.length} configurations, ${doorTotals.plan} plan shapes and ${doorTotals.parts} closed parts at defaults`);
 console.log(`windows: ${WINDOW_CONFIGS.length} configurations, ${windowTotals.plan} plan shapes and ${windowTotals.parts} closed parts at defaults`);

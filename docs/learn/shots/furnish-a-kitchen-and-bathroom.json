@@ -1,0 +1,625 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -1000,
+    -1000,
+    7000,
+    5000
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Building Shell",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Wall",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    0
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    6000,
+    4000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    4000
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    0,
+    0
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": "menus",
+   "marks": [
+    {
+     "text": "Custom Cabinet",
+     "in": ".menu-panel",
+     "label": "1"
+    },
+    {
+     "text": "Compartment Sink",
+     "in": ".menu-panel",
+     "label": "2"
+    },
+    {
+     "text": "Countertop",
+     "in": ".menu-panel",
+     "label": "3"
+    },
+    {
+     "text": "Bath-Shower",
+     "in": ".menu-panel",
+     "label": "4"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Custom Cabinet",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "1"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     650,
+     100
+    ]
+   },
+   "to": {
+    "world": [
+     350,
+     100
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     1550,
+     100
+    ]
+   },
+   "to": {
+    "world": [
+     1250,
+     100
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     2450,
+     100
+    ]
+   },
+   "to": {
+    "world": [
+     2150,
+     100
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Compartment Sink",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "1"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     3800,
+     100
+    ]
+   },
+   "to": {
+    "world": [
+     3500,
+     100
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Countertop",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "world": [
+    200,
+    800
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    2900,
+    800
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    2900,
+    100
+   ]
+  },
+  {
+   "do": "click",
+   "world": [
+    200,
+    100
+   ]
+  },
+  {
+   "do": "key",
+   "keys": "Enter"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -200,
+    -300,
+    4900,
+    1100
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas",
+   "marks": [
+    {
+     "world": [
+      200,
+      100,
+      2900,
+      700
+     ],
+     "label": "1"
+    },
+    {
+     "world": [
+      2900,
+      100,
+      4700,
+      700
+     ],
+     "label": "2"
+    },
+    {
+     "world": [
+      180,
+      680,
+      2920,
+      820
+     ],
+     "label": "3"
+    }
+   ]
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -500,
+    -500,
+    6500,
+    4500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Bath-Shower",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "1"
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     4000,
+     3900
+    ]
+   },
+   "to": {
+    "world": [
+     4500,
+     3900
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -500,
+    -500,
+    6500,
+    4500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "3",
+   "clip": "canvas",
+   "marks": [
+    {
+     "world": [
+      3150,
+      3800,
+      4850,
+      4000
+     ],
+     "label": "4"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "button": "Tool sets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Furniture/Fixtures",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Grab Bars",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     5800,
+     2500
+    ]
+   },
+   "to": {
+    "world": [
+     5800,
+     1500
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "button": "Select"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); return 1;"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "zoom",
+   "box": [
+    -500,
+    -500,
+    6500,
+    4500
+   ]
+  },
+  {
+   "do": "wait",
+   "ms": 500
+  },
+  {
+   "do": "shot",
+   "name": "4",
+   "clip": "canvas",
+   "marks": [
+    {
+     "world": [
+      200,
+      100,
+      4700,
+      820
+     ],
+     "label": "1"
+    },
+    {
+     "world": [
+      3150,
+      3800,
+      4850,
+      4000
+     ],
+     "label": "2"
+    },
+    {
+     "world": [
+      5600,
+      1400,
+      5850,
+      2600
+     ],
+     "label": "3"
+    }
+   ]
+  }
+ ]
+}

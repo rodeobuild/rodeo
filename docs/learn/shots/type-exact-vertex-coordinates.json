@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'polygon', points: [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 1000 }, { x: 2000, y: 1000 }, { x: 2000, y: 3000 }, { x: 0, y: 3000 }], closed: true }, { fill: '#8ecae6' }); L.zoom([-1000, -1000, 7500, 4000]); return L.ids().length;" },
+    { "do": "wait", "ms": 500 },
+    { "do": "click", "world": [1000, 2000] },
+    { "do": "wait", "ms": 300 },
+    { "do": "click", "text": "Object Info", "in": ".dock-right" },
+    { "do": "wait", "ms": 600 },
+    { "do": "click", "sel": "button[aria-label='Next vertex']" },
+    { "do": "click", "sel": "button[aria-label='Next vertex']" },
+    { "do": "click", "sel": "button[aria-label='Next vertex']" },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": { "sel": ".dock-right", "pad": 8 }, "marks": [{ "sel": "button[aria-label='Next vertex']", "label": "1" }, { "field": "X", "in": ".dock-right", "label": "2" }] },
+    { "do": "fill", "label": "X", "in": ".dock-right", "value": "2500" },
+    { "do": "key", "keys": "Tab" },
+    { "do": "wait", "ms": 500 },
+    { "do": "shot", "name": "2", "clip": "canvas" }
+  ]
+}

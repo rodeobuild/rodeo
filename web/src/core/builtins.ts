@@ -662,8 +662,32 @@ export function lineTypeTemplate(): Template {
   return t;
 }
 
+/**
+ * A light object (81, FORMAT.md §7) for a drawing with none to copy: 396 bytes, a point light at the
+ * origin, on, warm white (1, 0.98, 0.96) at 100 %, 1000 lumens and 3000 K, a spot's cone of 85° and
+ * 45° (the demos' wide one), and both directions straight down; addObjects writes its place, kind and
+ * direction. Its plan box is empty at the origin and goes with it as a move would take it. The bytes
+ * not named in §7 stay 0, and Vectorworks has not opened a light made from it yet.
+ */
+export function lightTemplate(): Template {
+  const d = plainAttributes(record(81, 396));
+  d[0x2f] = 0x11;
+  d[0xa4] = 1;
+  [1, 0.98, 0.96].forEach((v, i) => setF64(d, 0xa6 + 8 * i, v));
+  setF64(d, 0xbe, 1);
+  setF64(d, 0xcc, 1000);
+  setF64(d, 0xd4, 3000);
+  setU16(d, 0xe2, 1);
+  setF64(d, 0xe4 + 16, -1);
+  setF64(d, 0xfe + 16, -1);
+  setF64(d, 0x116, (85 * Math.PI) / 180);
+  setF64(d, 0x11e, (45 * Math.PI) / 180);
+  return { recs: [d], parent: [-1] };
+}
+
 export function builtinTemplates(): Map<number, Template> {
   return new Map<number, Template>([
+    [81, lightTemplate()],
     [LINE, shape(LINE, 0x8c)],
     [RECT, shape(RECT, 0xbc)],
     [ROUNDED_RECT, shape(ROUNDED_RECT, 0xcc)],

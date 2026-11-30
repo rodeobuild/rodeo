@@ -1,6 +1,6 @@
 // The Machine Components' solids for their "- 3D" tools, built from what their 2D tools draw or their
-// sizes (the shapes files beside this one). Wheels stand on the layer with their axis up, shafts,
-// worms and springs lie along x as their drawings run, each with its lowest point on the layer. Kept
+// sizes (the shapes files beside this one). Wheels and shafts stand on the layer with their axis up (a shaft
+// passes through a wheel's bore), worms and springs lie along x as their drawings run, each with its lowest point on the layer. Kept
 // apart from the tools so it runs without the page.
 
 import type { Pt } from "../core/index.ts";
@@ -16,6 +16,15 @@ const COIL_STEPS = 24;
 const WIRE_SIDES = 8;
 /** how far a tooth or thread sinks into the body it stands on, as a share of the body's radius */
 const SINK = 0.995;
+
+/**
+ * A shaft turned from its drawing's outline (the whole silhouette, along x, symmetric about it).
+ * It stands on the layer with its axis up through the origin, as the wheels, pulleys and bearings it
+ * passes through do: laid along x it ran under them as a strip, never through a bore.
+ */
+export function shaftSolid(outline: readonly Pt[]): Solid {
+  return onLayer(lathe(sectionProfile(outline)));
+}
 
 /**
  * A toothed wheel from its front view's toothed outline and its section: the section turned, cut

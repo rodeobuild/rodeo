@@ -244,6 +244,24 @@ export function balancedPad(limit: readonly Pt[], heightAt: HeightAt, slopes: re
   return { ring: pad, elevation, cut, fill };
 }
 
+/**
+ * The gentlest slope, as a multiple of the ones asked for, that leaves room for a balanced pad in these limits
+ * (they are all made steeper by the same factor); null when none up to 20 times as steep does. For the message
+ * that tells what slope to try when `balancedPad` says "too low".
+ */
+export function gentlestSlopeFactor(limit: readonly Pt[], heightAt: HeightAt, slopes: readonly number[], step: number): number | null {
+  const works = (f: number): boolean => typeof balancedPad(limit, heightAt, slopes.map((v) => v * f), step) !== "string";
+  if (!works(20)) return null;
+  let [lo, hi] = [1, 20];
+  for (let k = 0; k < 12; k++) {
+    const mid = Math.sqrt(lo * hi);
+    if (works(mid)) hi = mid;
+    else lo = mid;
+  }
+  // a little over, so it works when typed rounded
+  return hi * 1.1;
+}
+
 export interface ProfilePoint {
   readonly station: number;
   readonly z: number | null;

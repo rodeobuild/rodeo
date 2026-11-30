@@ -1,0 +1,16 @@
+{
+  "steps": [
+    { "do": "eval", "code": "L.add({ kind: 'rect', x0: 0, y0: 0, x1: 6000, y1: 4000 }, { fill: '#8ecae6' }); L.select([]); L.zoom([-1500, -1500, 9000, 6000]); return 'ok';" },
+    { "do": "wait", "ms": 500 },
+    { "do": "menu", "path": ["File", "Save as Template…"], "open": true },
+    { "do": "wait", "ms": 300 },
+    { "do": "shot", "name": "1", "clip": "menus", "marks": [{ "text": "Save as Template…", "in": ".menu-panel", "label": "1" }] },
+    { "do": "click", "text": "Save as Template…", "in": ".menu-panel", "download": "room-template.sta" },
+    { "do": "wait", "ms": 1500 },
+    { "do": "menu", "path": ["File", "New from Template…"], "choose": "room-template.sta" },
+    { "do": "wait", "ms": 2000 },
+    { "do": "eval", "code": "L.select([]); L.zoom([-1500, -1500, 9000, 6000]); return L.ids().length;" },
+    { "do": "wait", "ms": 600 },
+    { "do": "shot", "name": "2", "clip": "window" }
+  ]
+}

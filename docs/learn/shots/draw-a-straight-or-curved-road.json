@@ -1,0 +1,156 @@
+{
+ "steps": [
+  {
+   "do": "zoom",
+   "box": [
+    -4000,
+    -4000,
+    26000,
+    12000
+   ]
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Site Planning",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "shot",
+   "name": "1",
+   "clip": {
+    "sel": ".menu-panel",
+    "pad": 12
+   },
+   "marks": [
+    {
+     "text": "Roadway (Straight)",
+     "in": ".menu-panel",
+     "label": "1"
+    },
+    {
+     "text": "Roadway (Curved)",
+     "in": ".menu-panel",
+     "label": "2"
+    }
+   ]
+  },
+  {
+   "do": "click",
+   "text": "Roadway (Straight)",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     0,
+     0
+    ]
+   },
+   "to": {
+    "world": [
+     20000,
+     0
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 400
+  },
+  {
+   "do": "click",
+   "sel": "#btn-toolsets"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Site Planning",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "click",
+   "text": "Roadway (Curved)",
+   "in": ".menu-panel"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "drag",
+   "from": {
+    "world": [
+     5000,
+     8000
+    ]
+   },
+   "to": {
+    "world": [
+     9000,
+     8000
+    ]
+   }
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "key",
+   "keys": "Escape"
+  },
+  {
+   "do": "wait",
+   "ms": 300
+  },
+  {
+   "do": "eval",
+   "code": "return L.ids().length;"
+  },
+  {
+   "do": "eval",
+   "code": "L.select([]); L.zoom([-4000, -4000, 26000, 22000]);"
+  },
+  {
+   "do": "hover",
+   "sel": "#topbar"
+  },
+  {
+   "do": "wait",
+   "ms": 600
+  },
+  {
+   "do": "shot",
+   "name": "2",
+   "clip": "canvas"
+  }
+ ]
+}

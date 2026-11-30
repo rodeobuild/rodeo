@@ -1,0 +1,173 @@
+{
+  "steps": [
+    {
+      "do": "eval",
+      "code": "L.add({ kind: 'rect', x0: -300, y0: -300, x1: 2400, y1: 1400 }, { fill: '#8ecae6' }); return 1;"
+    },
+    {
+      "do": "zoom",
+      "box": [
+        -500,
+        -500,
+        2800,
+        1600
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool sets"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Detailing",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "text": "Hole Pattern",
+      "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "button": "Tool preferences"
+    },
+    {
+      "do": "wait",
+      "ms": 600
+    },
+    {
+      "do": "fill",
+      "label": "Number of rows",
+      "value": "2"
+    },
+    {
+      "do": "fill",
+      "label": "Vertical spacing",
+      "value": "120"
+    },
+    {
+      "do": "fill",
+      "label": "Number of columns",
+      "value": "3"
+    },
+    {
+      "do": "fill",
+      "label": "Horizontal spacing",
+      "value": "150"
+    },
+    {
+      "do": "fill",
+      "label": "Number of holes",
+      "value": "6"
+    },
+    {
+      "do": "fill",
+      "label": "Bolt circle diameter",
+      "value": "300"
+    },
+    {
+      "do": "fill",
+      "label": "Hole size",
+      "value": "60"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "1",
+      "clip": {
+        "sel": ".menu-dialog",
+        "pad": 12
+      }
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Rectangular",
+      "in": "#modebar"
+    },
+    {
+      "do": "click",
+      "text": "Round",
+      "in": "#modebar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        0,
+        0
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "Bolt Circle",
+      "in": "#modebar"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "click",
+      "world": [
+        2000,
+        500
+      ]
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "key",
+      "keys": "Escape"
+    },
+    {
+      "do": "tool",
+      "id": "select"
+    },
+    {
+      "do": "wait",
+      "ms": 300
+    },
+    {
+      "do": "shot",
+      "name": "2",
+      "clip": "canvas"
+    }
+  ]
+}
