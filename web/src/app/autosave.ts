@@ -20,7 +20,11 @@ export interface AutosaveDeps {
   openDocument(data: Uint8Array | Blob, name: string): Promise<EditSession | null>;
 }
 
-export function installAutosave(deps: AutosaveDeps): Recovery {
+/**
+ * Starts the copies, and offers those left by a crash once `after` has settled (drawings a reload
+ * carried across have opened again by then, keeping their copies: carry.ts).
+ */
+export function installAutosave(deps: AutosaveDeps, after: Promise<unknown> = Promise.resolve()): Recovery {
   const recovery = new Recovery(() => ({
     enabled: prefs().autosave,
     minutes: prefs().autosaveMinutes,
@@ -28,7 +32,7 @@ export function installAutosave(deps: AutosaveDeps): Recovery {
   }));
   window.setInterval(() => void recovery.tick(), 15_000);
   if (!new URLSearchParams(location.search).has("embed")) {
-    void offerRecovery(deps, recovery).catch(() => {});
+    void after.catch(() => {}).then(() => offerRecovery(deps, recovery)).catch(() => {});
   }
   return recovery;
 }

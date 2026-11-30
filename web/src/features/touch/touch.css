@@ -1,5 +1,5 @@
-/* Touch and Apple Pencil (features/touch): the touch layout, the quick bar that
-   stands in for the keyboard, and the update notice. Colours are tokens from
+/* Touch and Apple Pencil (features/touch): the touch layout and the quick bar that
+   stands in for the keyboard. Colours are tokens from
    styles.css, so both themes follow.
 
    The overrides below use an `html` prefix (or `html:root`) so they beat the
@@ -252,39 +252,6 @@ html .touch-palettes {
 
   html #viewbar .bar-menu > svg + svg {
     display: none;
-  }
-}
-
-/* ---- the update notice (install.ts) ------------------------------------- */
-
-.touch-update {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  pointer-events: auto;
-}
-
-.touch-update-reload {
-  flex: none;
-  height: var(--ctl-h);
-  padding: 0 12px;
-  border: none;
-  border-radius: var(--r-sm);
-  background: var(--accent);
-  color: var(--accent-text);
-  font-weight: var(--fw-medium);
-  cursor: default;
-  transition: background var(--dur-1) ease;
-}
-
-.touch-update-reload:hover {
-  background: var(--accent-hover);
-}
-
-/* a finger needs 40 px */
-@media (pointer: coarse) {
-  .touch-update-reload {
-    height: 40px;
   }
 }
 

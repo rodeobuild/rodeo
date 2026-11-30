@@ -41,7 +41,9 @@ import { drawOriginMarker } from "./origin.ts";
 import { installAppearance } from "./appearance.ts";
 import { glide, stopGlide } from "./glide.ts";
 import { syncPlanRotation } from "./planRotation.ts";
-import { keep3d, last3d, onPrefs, prefs, TURN_STEPS } from "./prefs.ts";
+import { AUTOSAVE_MAX_BYTES, keep3d, last3d, onPrefs, prefs, TURN_STEPS } from "./prefs.ts";
+import { type CarriedDrawing, keepAsRecoveryCopy, reloadCarrying, reloadingWithDrawings, takeCarried } from "./carry.ts";
+import { deleteBackupIfUnchanged, withRecovery } from "./recovery.ts";
 import { showLoading, slowLoading } from "./loading.ts";
 import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
@@ -106,7 +108,7 @@ import { mountGroupBar } from "./exitGroup.ts";
 import { mountStatusBar } from "./statusbar.ts";
 import { mountViewControl } from "./viewControl.ts";
 import { installTheme } from "./theme.ts";
-import { errorMessage, toast } from "./toast.ts";
+import { errorMessage, notice, toast } from "./toast.ts";
 import { basicPalette, mountTopBar, setToolHelp, toolDisplayRows, toolSetsPalette } from "./toolbar.ts";
 import { toolSetsDialog } from "./toolSetsDialog.ts";
 import { PanTool, ToolController, type ToolEnv, type ToolOverlay } from "./tools.ts";
@@ -302,6 +304,7 @@ import {
   mountExtensionChrome,
   readOnlySession,
   registerOverlay,
+  reopenerOf,
   setTabsRedraw,
   view3dCreated,
   type DocumentSource,
@@ -457,6 +460,8 @@ export class App {
   /** the open drawings, in tab order */
   private readonly drawings: OpenDrawing[] = [];
   private autosave: ReturnType<typeof installAutosave> | null = null;
+  /** settles once the drawings a reload carried across have opened again (recovery copies are offered after) */
+  private carriedBack: Promise<void> = Promise.resolve();
   /** the drawing the window shows, one of `drawings` */
   private shown: OpenDrawing | null = null;
   /** draws the tab strip again */
@@ -1233,7 +1238,12 @@ export class App {
       else void this.openFile(file, handle, all);
     });
     void loadRecent();
-    this.autosave = installAutosave({ openDocument: async (data, name) => (await this.openDocument(data, name, null)) === "open" ? store.session : null });
+    let carriedBack = (): void => {};
+    this.carriedBack = new Promise<void>((resolve) => (carriedBack = resolve));
+    this.autosave = installAutosave(
+      { openDocument: async (data, name) => (await this.openDocument(data, name, null)) === "open" ? store.session : null },
+      this.carriedBack,
+    );
     // the desktop window's title and unsaved mark, and its close (a no-op in a browser)
     installShellWindow({
       title: () => (store.session ? store.fileName : null),
@@ -1243,6 +1253,8 @@ export class App {
       },
     });
     window.addEventListener("beforeunload", (e) => {
+      // a reload for a new version carries the drawings across, changes and all (carry.ts)
+      if (reloadingWithDrawings()) return;
       if (store.session?.dirty || this.drawings.some((d) => d.session.dirty)) {
         e.preventDefault();
         e.returnValue = "";
@@ -1354,7 +1366,12 @@ export class App {
       save: () => this.save(),
       frontDrawing: () => this.shown?.ref ?? null,
       drawings: () => this.drawings.map((d) => d.ref),
+      reload: () => this.reloadKeeping(),
     });
+    // a reload for a new version left its drawings to open again here (carry.ts)
+    void this.reopenCarried()
+      .catch((err: unknown) => toast(`Could not open the drawings again: ${errorMessage(err)}`))
+      .finally(carriedBack);
   }
 
   /** Modify > Edit Symbol: draws definition `index` alone, as the active layer, fitted in the window. */
@@ -1962,6 +1979,169 @@ export class App {
     } catch (err) {
       toast(`Could not revert: ${errorMessage(err)}`);
     }
+  }
+
+  /**
+   * Rodeo was updated: reloads the page, every open drawing coming back in its tab as it was left
+   * (carry.ts). A drawing whose changes can't be carried (too big to copy, or not yet where its
+   * feature keeps them) is named first, and left out only if the user says so.
+   */
+  private async reloadKeeping(): Promise<void> {
+    const why = leaveRefusal();
+    if (why) {
+      toast(why, "info");
+      return;
+    }
+    this.sync();
+    // work going on in a drawing (an agent's run) stops with the page
+    for (const d of this.drawings) {
+      const busy = closeQuestion(d.ref);
+      if (busy && !(await confirmDialog("Reload", `${busy} Reload all the same?`, "Reload"))) return;
+    }
+    let done = showLoading("Getting ready to reload…");
+    try {
+      const carried: CarriedDrawing[] = [];
+      const left: OpenDrawing[] = [];
+      let front = -1;
+      for (const d of this.drawings) {
+        const c = await this.carryOf(d);
+        if (!c) {
+          left.push(d);
+          continue;
+        }
+        if (d === this.shown) front = carried.length;
+        carried.push(c);
+      }
+      if (left.length > 0) {
+        done();
+        const names = left.map((d) => baseName(d.name)).join(", ");
+        const one = left.length === 1;
+        const anyway = await confirmDialog(
+          "Unsaved changes",
+          `${names} ${one ? "has" : "have"} changes a reload can't keep. Save ${one ? "it" : "them"} first, or reload without ${one ? "it" : "them"}.`,
+          "Reload Anyway",
+        );
+        if (!anyway) return;
+        done = showLoading("Reloading…");
+      }
+      const camera3d = store.view3d && this.view3d && front >= 0 ? this.view3d.cameraState() : null;
+      await reloadCarrying({ savedAt: Date.now(), drawings: carried, front, camera3d });
+      // the overlay stays up while the page goes
+    } catch (err) {
+      done();
+      toast(`Could not reload: ${errorMessage(err)}`);
+    }
+  }
+
+  /** How `d` opens again after the reload, or null when it can't come back as it is. */
+  private async carryOf(d: OpenDrawing): Promise<CarriedDrawing | null> {
+    const dirty = d.session.dirty;
+    const base = {
+      name: d.name,
+      dirty,
+      untitled: d.untitled,
+      backupKey: this.autosave?.keyOf(d.session) ?? undefined,
+      layerId: d.layerId,
+      view: d.view,
+    };
+    const src = d.source;
+    const reopener = src?.id !== undefined ? reopenerOf(src.kind) : null;
+    // a feature's drawing (a cloud drawing) opens again by its id, when the feature holds its changes
+    if (src?.id !== undefined && reopener) return reopener.holds(d.ref) ? { ...base, reopen: { kind: src.kind, id: src.id } } : null;
+    // a file with nothing unsaved is read again
+    if (!src && d.handle && !dirty) return { ...base, handle: d.handle };
+    // otherwise only this page has the drawing as it is: it goes along, unless it is too big to copy
+    if (d.session.doc.holdsParts() || d.fileSize > AUTOSAVE_MAX_BYTES) return null;
+    const bytes = await documentBytes(d.session);
+    if (bytes.length > AUTOSAVE_MAX_BYTES) return null;
+    if (src?.readOnly) return { ...base, bytes, viewOnly: { label: src.label } };
+    if (src) return { ...base, bytes, unlinked: src.label ?? src.kind };
+    return { ...base, bytes, handle: d.handle ?? undefined };
+  }
+
+  /** Opens again the drawings the last page of this tab carried across its reload, in their tabs, as they were left. */
+  private async reopenCarried(): Promise<void> {
+    const taken = await takeCarried();
+    if (!taken) return;
+    const { carried, done } = taken;
+    const back: (OpenDrawing | null)[] = [];
+    const asking: CarriedDrawing[] = [];
+    const unlinked: string[] = [];
+    const failed: string[] = [];
+    for (const c of carried.drawings) {
+      let d: OpenDrawing | "ask" | null = null;
+      try {
+        d = await this.reopenOne(c);
+      } catch {
+        d = null;
+      }
+      if (d === "ask") asking.push(c);
+      else if (!d) {
+        failed.push(baseName(c.name));
+        // its unsaved changes are kept as a recovery copy, offered next
+        if (c.dirty) await keepAsRecoveryCopy(c, carried.savedAt).catch(() => undefined);
+      } else if (c.unlinked) unlinked.push(`${baseName(c.name)} (${c.unlinked})`);
+      back.push(d === "ask" ? null : d);
+    }
+    await done();
+    const front = back[carried.front];
+    if (front && front !== this.shown) this.switchDrawing(front);
+    if (front && carried.camera3d) {
+      await this.focus3d();
+      this.view3d?.setCameraState(carried.camera3d);
+    }
+    if (failed.length) toast(`Could not open ${failed.join(", ")} again.`);
+    if (unlinked.length) toast(`${unlinked.join(", ")} came back as a copy: save it to keep it.`, "info");
+    // a file the browser wants asked about again: a click lets it be read
+    for (const c of asking) {
+      const removeNotice = notice(baseName(c.name), [
+        {
+          label: "Open Again",
+          primary: true,
+          run: () => {
+            removeNotice();
+            if (c.handle) void this.openRecent({ name: c.name, handle: c.handle, openedAt: Date.now() });
+          },
+        },
+      ]);
+    }
+  }
+
+  /** Opens one carried drawing again and puts it back as it was: the drawing, "ask" when its file needs the user's OK first, or null. */
+  private async reopenOne(c: CarriedDrawing): Promise<OpenDrawing | "ask" | null> {
+    if (c.reopen) {
+      const reopener = reopenerOf(c.reopen.kind);
+      if (!reopener || !(await reopener.reopen(c.reopen.id))) return null;
+      // the feature holds its changes: a recovery copy of them is not wanted
+      const key = c.backupKey;
+      if (key) await withRecovery(key, (b) => deleteBackupIfUnchanged(key, b)).catch(() => undefined);
+    } else if (c.bytes) {
+      const source: DocumentSource | null = c.viewOnly ? { kind: "carried", label: c.viewOnly.label, readOnly: true } : null;
+      if ((await this.openDocument(c.bytes, c.name, c.handle ?? null, false, source)) !== "open" || !store.session) return null;
+      if (c.dirty) {
+        const session = store.session;
+        session.markUnsaved();
+        // it goes on keeping its copy where it was, brought up to date now
+        if (c.backupKey) this.autosave?.adopt(session, c.backupKey);
+        void this.autosave?.copy(session);
+      }
+    } else if (c.handle) {
+      const h = c.handle as FileSystemFileHandle & { queryPermission?(o: { mode: "read" }): Promise<PermissionState> };
+      if (((await h.queryPermission?.({ mode: "read" })) ?? "granted") !== "granted") return "ask";
+      const file = await c.handle.getFile();
+      if ((await this.openDocument(file, file.name, c.handle)) !== "open") return null;
+    } else return null;
+    const d = this.shown;
+    if (!d) return null;
+    this.untitled = c.untitled;
+    if (c.layerId && c.layerId !== store.activeLayerId && this.scene.layer(c.layerId)) setActiveLayer(c.layerId);
+    if (c.view) {
+      stopGlide();
+      this.view.setCenterAndScale(c.view.cx, c.view.cy, c.view.scale);
+      store.emit("view");
+      this.requestDraw();
+    }
+    return d;
   }
 
   /**

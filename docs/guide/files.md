@@ -58,6 +58,12 @@ Saving or closing a drawing removes its copy, and a copy no one recovers is dele
 
 **Limits:** in the browser, drawings over 150 MB are not copied, since writing one out takes as much memory again. The desktop app copies drawings of any size; see [The desktop app](#the-desktop-app).
 
+### When Rodeo is updated
+
+A page open while a new version of Rodeo comes out shows **Rodeo was updated** with a **Reload** button. Reloading brings back every open drawing in its tab, as you left it: unsaved changes, the layer you were on, the view, and the 3D view if it was showing. Close the notice with **×** to carry on and reload later; it comes back only for a newer version.
+
+**Limits:** a drawing with unsaved changes over 150 MB, or a cloud drawing whose changes haven't reached the server, can't come back with its changes: Rodeo names it so you can save it first. A drawing from Google Drive or OneDrive comes back as a copy. If the browser asks again before Rodeo may read a file, an **Open Again** button reopens it.
+
 ### Restore a cloud version
 
 **File › Version History** lists the saved versions of a cloud drawing. Choose **Restore** on an older version to make a new current version from it. Once the restore succeeds, everyone in the live session reloads that version.

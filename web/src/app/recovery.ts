@@ -163,6 +163,11 @@ export class Recovery {
     });
   }
 
+  /** The key `session`'s copies are kept under, or null when it isn't tracked. */
+  keyOf(session: EditSession): string | null {
+    return this.entries.get(session)?.key ?? null;
+  }
+
   /** Only after a drawing is closed/replaced, including any discard confirmation. */
   async forget(session: EditSession): Promise<void> {
     const e = this.entries.get(session);

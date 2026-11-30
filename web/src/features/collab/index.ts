@@ -6,14 +6,25 @@
 // drawing opens as before, with the failure reported once.
 
 import "./collab.css";
-import { on3d, onDocument, onReady, registerBehindGuard, registerLeaveGuard, registerMenu, registerOverlay, registerPalette, registerTopBar } from "../../app/ext.ts";
+import {
+  on3d,
+  onDocument,
+  onReady,
+  registerBehindGuard,
+  registerLeaveGuard,
+  registerMenu,
+  registerOverlay,
+  registerPalette,
+  registerReopener,
+  registerTopBar,
+} from "../../app/ext.ts";
 import type { EditSession } from "../../core/index.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { cloudOffered } from "../cloud/cloud.ts";
 import { serverConfig } from "../../platform/api.ts";
 import { isCloudSource } from "../../platform/cloudSource.ts";
-import { offerPlan } from "../cloud/cloud.ts";
+import { offerPlan, openCloudFile } from "../cloud/cloud.ts";
 import { collab, onCollab, resumeOf, startCollab, type CollabSession } from "./engine.ts";
 import { emitLive, setFollowed } from "./live.ts";
 import { applyFollow, mountFollow, stopFollow, userMoved } from "./follow.ts";
@@ -75,6 +86,19 @@ registerLeaveGuard(() => (collab()?.settled() === false ? "Your latest changes a
 
 // a live drawing is in its session only while in front: an agent's edits to it wait for its tab
 registerBehindGuard((d) => (joined.has(d.session) ? "its changes go out live from the drawing in front" : null));
+
+// A reload for a new version opens a cloud drawing again from the server, when the server has all of
+// it: nothing unsaved, or every change sent in its live session (the front one's accepted, one behind
+// having left with none unsent). Otherwise its changes are only here, and the reload says so.
+registerReopener("cloud", {
+  holds: (d) => {
+    if (!d.session.dirty) return true;
+    if (!d.isShown()) return resumeOf(d.session) !== undefined;
+    const live = collab();
+    return live !== null && live.status() === "live" && live.settled();
+  },
+  reopen: (id) => openCloudFile(id),
+});
 
 async function joinLive(gen: number, session: EditSession, fileId: string, versionId: string, collabSeq: number): Promise<void> {
   try {

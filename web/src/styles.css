@@ -1839,6 +1839,40 @@ code {
   opacity: 0;
 }
 
+/* a message with buttons that stays until one is pressed or its × closes it (toast.ts notice) */
+.toast.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  pointer-events: auto;
+}
+
+.notice-text {
+  margin-right: 4px;
+}
+
+.notice-btn {
+  flex: none;
+}
+
+.notice-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* a finger needs 40 px */
+@media (pointer: coarse) {
+  .notice-btn,
+  .notice-close {
+    height: 40px;
+  }
+
+  .notice-close {
+    width: 40px;
+  }
+}
+
 /* a dashed frame over the app while files are dragged in: a backdrop, so it fades in */
 .drop-overlay {
   position: fixed;

@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T12:40:00Z",
+    "reload-keeps-drawings",
+    "Updates keep your drawings open",
+    `When a new version of Rodeo comes out, Reload brings you straight back to where you were.
+- Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.
+- The notice shows once, and no longer again after you have reloaded.
+- Close it with × to reload later; it comes back only for a newer version.`,
+    "start",
+  ),
+  release(
     "2026-11-30T12:30:00Z",
     "agents-across-drawings",
     "One agent, all your open drawings",

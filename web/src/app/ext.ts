@@ -123,6 +123,8 @@ export interface AppContext {
   frontDrawing(): DrawingRef | null;
   /** Every open drawing, in the order of their tabs. */
   drawings(): readonly DrawingRef[];
+  /** Reloads the page (a new version of Rodeo), the open drawings coming back in their tabs as they were. */
+  reload(): Promise<void>;
 }
 
 type MenuRows = () => readonly Row[];
@@ -470,6 +472,26 @@ export function behindRefusal(d: DrawingRef): string | null {
     if (why) return why;
   }
   return null;
+}
+
+/** How a feature opens one of its drawings again once the page has reloaded (AppContext.reload). */
+export interface Reopener {
+  /** Whether opening `d` again by its source's id brings it back as it is now: its changes are where the feature keeps them. */
+  holds(d: DrawingRef): boolean;
+  /** Opens it again, in a tab of its own; false when it could not. */
+  reopen(id: string): Promise<boolean>;
+}
+
+const reopeners = new Map<string, Reopener>();
+
+/** Reopens the drawings of a source's kind ("cloud") after a reload, by their source's id. */
+export function registerReopener(kind: string, reopener: Reopener): void {
+  reopeners.set(kind, reopener);
+}
+
+/** What reopens a drawing from a source of `kind`, if a feature does. */
+export function reopenerOf(kind: string): Reopener | null {
+  return reopeners.get(kind) ?? null;
 }
 
 /** Hears of a drawing's tab closing, or of the drawing being opened again in its place (`next`: a revert, a reload). */
