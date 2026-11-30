@@ -20064,5 +20064,9 @@
   "Rhino: Python scripts that use rhinoscriptsyntax, and RhinoScript files (.rvb), in the same Python that runs Vectorworks scripts.": "Rhino: скрипты Python, использующие rhinoscriptsyntax, и файлы RhinoScript (.rvb), на том же Python, на котором работают скрипты Vectorworks.",
   "Grasshopper: a definition (.gh, .ghx) opens as a panel of its sliders and settings. Run draws what it makes, and running again replaces it. The standard components for numbers, lists, points, curves, transforms and meshes run; add-on components don't yet.": "Grasshopper: определение (.gh, .ghx) открывается как панель его ползунков и настроек. «Выполнить» рисует то, что оно создаёт, а повторное нажатие заменяет рисунок. Стандартные компоненты для чисел, списков, точек, кривых, преобразований и сеток работают; компоненты дополнений пока не работают.",
   "Plug-ins > Plug-in Library lists open-source plug-ins to install with one click, and Install from GitHub takes any public repository.": "Плагины > Библиотека плагинов показывает плагины с открытым кодом, которые устанавливаются одним нажатием, а «Установить с GitHub» принимает любой публичный репозиторий.",
-  "Button › Run": "Выполнить"
+  "Button › Run": "Выполнить",
+  "The agent in {0} is waiting for {1} to be in front, to go on with: {2}.": "Агент в «{0}» ждёт, пока «{1}» окажется на переднем плане, чтобы продолжить: {2}.",
+  "The agent in {0} is waiting for this drawing to be in front, to go on with: {1}": "Агент в «{0}» ждёт, пока этот чертёж выйдет на передний план, чтобы продолжить: {1}",
+  "The agent is waiting for {0} to be in front, to go on with: {1}": "Агент ждёт, пока «{0}» выйдет на передний план, чтобы продолжить: {1}",
+  "This chat's agent works in {0}, whichever tab is in front, and can read and change your other open drawings when you ask": "Агент этого чата работает в «{0}» независимо от того, какая вкладка на переднем плане, и по просьбе может читать и менять другие открытые чертежи"
 }

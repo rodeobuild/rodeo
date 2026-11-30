@@ -20212,5 +20212,9 @@
   "Rhino: Python scripts that use rhinoscriptsyntax, and RhinoScript files (.rvb), in the same Python that runs Vectorworks scripts.": "Rhino: Python-Skripte, die rhinoscriptsyntax verwenden, und RhinoScript-Dateien (.rvb), im selben Python, das Vectorworks-Skripte ausführt.",
   "Grasshopper: a definition (.gh, .ghx) opens as a panel of its sliders and settings. Run draws what it makes, and running again replaces it. The standard components for numbers, lists, points, curves, transforms and meshes run; add-on components don't yet.": "Grasshopper: Eine Definition (.gh, .ghx) öffnet sich als Panel mit ihren Schiebereglern und Einstellungen. Mit „Ausführen“ wird gezeichnet, was sie erzeugt, und erneutes Ausführen ersetzt es. Die Standardkomponenten für Zahlen, Listen, Punkte, Kurven, Transformationen und Netze laufen; Zusatzkomponenten noch nicht.",
   "Plug-ins > Plug-in Library lists open-source plug-ins to install with one click, and Install from GitHub takes any public repository.": "Plug-ins > Plug-in-Bibliothek listet Open-Source-Plug-ins auf, die sich mit einem Klick installieren lassen, und Von GitHub installieren nimmt jedes öffentliche Repository.",
-  "Button › Run": "Ausführen"
+  "Button › Run": "Ausführen",
+  "The agent in {0} is waiting for {1} to be in front, to go on with: {2}.": "Der KI-Agent in {0} wartet darauf, dass {1} vorn liegt, um fortzufahren mit: {2}.",
+  "The agent in {0} is waiting for this drawing to be in front, to go on with: {1}": "Der KI-Agent in {0} wartet darauf, dass diese Zeichnung im Vordergrund ist, um fortzufahren: {1}",
+  "The agent is waiting for {0} to be in front, to go on with: {1}": "Der KI-Agent wartet darauf, dass {0} im Vordergrund ist, um fortzufahren: {1}",
+  "This chat's agent works in {0}, whichever tab is in front, and can read and change your other open drawings when you ask": "Der KI-Agent dieses Chats arbeitet in {0}, welche Registerkarte auch vorn liegt, und kann auf Wunsch andere geöffnete Zeichnungen lesen und ändern"
 }

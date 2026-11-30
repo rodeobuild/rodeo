@@ -20268,5 +20268,9 @@
   "Rhino: Python scripts that use rhinoscriptsyntax, and RhinoScript files (.rvb), in the same Python that runs Vectorworks scripts.": "Rhino: scripts de Python que usan rhinoscriptsyntax, y archivos RhinoScript (.rvb), en el mismo Python que ejecuta los scripts de Vectorworks.",
   "Grasshopper: a definition (.gh, .ghx) opens as a panel of its sliders and settings. Run draws what it makes, and running again replaces it. The standard components for numbers, lists, points, curves, transforms and meshes run; add-on components don't yet.": "Grasshopper: una definición (.gh, .ghx) se abre como un panel con sus deslizadores y ajustes. Con “Ejecutar” se dibuja lo que genera, y volver a ejecutarlo lo reemplaza. Los componentes estándar de números, listas, puntos, curvas, transformaciones y mallas se ejecutan; los componentes adicionales todavía no.",
   "Plug-ins > Plug-in Library lists open-source plug-ins to install with one click, and Install from GitHub takes any public repository.": "Plug-ins > Biblioteca de plug-ins muestra los plug-ins de código abierto que se instalan con un clic, e Instalar desde GitHub acepta cualquier repositorio público.",
-  "Button › Run": "Ejecutar"
+  "Button › Run": "Ejecutar",
+  "The agent in {0} is waiting for {1} to be in front, to go on with: {2}.": "El agente de {0} espera a que {1} esté al frente para continuar con: {2}.",
+  "The agent in {0} is waiting for this drawing to be in front, to go on with: {1}": "El agente de {0} espera a que este dibujo esté en primer plano para continuar con: {1}",
+  "The agent is waiting for {0} to be in front, to go on with: {1}": "El agente espera a que {0} esté en primer plano para continuar con: {1}",
+  "This chat's agent works in {0}, whichever tab is in front, and can read and change your other open drawings when you ask": "El agente de este chat trabaja en {0}, sea cual sea la pestaña que esté al frente, y puede leer y cambiar otros dibujos abiertos cuando se le pida"
 }

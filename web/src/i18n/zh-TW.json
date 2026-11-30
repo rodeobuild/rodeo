@@ -20184,5 +20184,9 @@
   "Rhino: Python scripts that use rhinoscriptsyntax, and RhinoScript files (.rvb), in the same Python that runs Vectorworks scripts.": "Rhino：使用 rhinoscriptsyntax 的 Python 指令碼，以及 RhinoScript 檔案（.rvb），在執行 Vectorworks 指令碼所用的同一個 Python 中執行。",
   "Grasshopper: a definition (.gh, .ghx) opens as a panel of its sliders and settings. Run draws what it makes, and running again replaces it. The standard components for numbers, lists, points, curves, transforms and meshes run; add-on components don't yet.": "Grasshopper：定義檔（.gh、.ghx）會開啟成一個面板，列出它的滑桿與設定。「執行」會繪出它產生的內容，再次執行則會取代。數字、清單、點、曲線、變換與網格的標準元件可以執行；附加元件暫時還不行。",
   "Plug-ins > Plug-in Library lists open-source plug-ins to install with one click, and Install from GitHub takes any public repository.": "外掛程式 > 外掛程式資源庫 列出可一鍵安裝的開放原始碼外掛程式，從 GitHub 安裝 可用於任何公開儲存庫。",
-  "Button › Run": "執行"
+  "Button › Run": "執行",
+  "The agent in {0} is waiting for {1} to be in front, to go on with: {2}.": "{0} 中的代理正在等待 {1} 移到前景，才能繼續：{2}。",
+  "The agent in {0} is waiting for this drawing to be in front, to go on with: {1}": "{0} 中的代理正在等待此圖面移到最前面，以便繼續：{1}",
+  "The agent is waiting for {0} to be in front, to go on with: {1}": "代理正在等待 {0} 移到最前面，以便繼續：{1}",
+  "This chat's agent works in {0}, whichever tab is in front, and can read and change your other open drawings when you ask": "此對話的代理在 {0} 中作業，無論哪個分頁在前景，並可在要求時讀取和修改其他已開啟的圖面"
 }

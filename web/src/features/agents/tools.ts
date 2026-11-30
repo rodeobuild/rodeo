@@ -5,7 +5,7 @@
 // run JavaScript against the whole API in the plug-in sandbox, and save plug-ins of their own.
 // The planner can also hand work to subagents (agent.ts runs them).
 
-import type { AppContext, DrawingRef } from "../../app/ext.ts";
+import { behindRefusal, type AppContext, type DrawingRef } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { documentBlob } from "../../app/writeOut.ts";
 import type { Row } from "../../app/menu.ts";
@@ -13,7 +13,7 @@ import { allMenus } from "../../app/menubar.ts";
 import { store, type ToolId } from "../../app/state.ts";
 import { onToast, toast } from "../../app/toast.ts";
 import type { RenderMode, ViewPreset } from "../../app/view3d.ts";
-import type { BBox, EditSession, Vec3, VwxDocument } from "../../core/index.ts";
+import { expandClipboard, type BBox, type ClipboardData, type EditSession, type Vec3, type VwxDocument } from "../../core/index.ts";
 import type { WorkerApi } from "../plugins/bootstrap.ts";
 import { boundsOfAll, dispatch, plain, type CallEnv, type Effects } from "../plugins/dispatch.ts";
 import { installed, newRecord, removePlugin, runPlugin, grantsFor, savePluginRecord, setEnabled, displayName } from "../plugins/host.ts";
@@ -48,8 +48,13 @@ export interface SubTask {
 
 export interface ToolContext {
   readonly app: AppContext;
-  /** the drawing the run works in, whichever is in front (agent.ts RunTarget); throws when there is none */
+  /**
+   * the drawing this call works in: the one its `drawing` argument names, else the run's own,
+   * whichever is in front (agent.ts RunTarget); throws when there is none
+   */
   drawing(): DrawingRef;
+  /** the open drawing a tool argument names (openDrawings), or the run's own when it names none; throws when there is none */
+  find(name: unknown): DrawingRef;
   /** the run goes on in `d` (a drawing it opened) */
   follow(d: DrawingRef): void;
   readonly signal: AbortSignal;
@@ -85,6 +90,45 @@ const SCRIPT_SECONDS = 120;
 
 function session(ctx: ToolContext): EditSession {
   return ctx.drawing().session;
+}
+
+// ---- the open drawings ----------------------------------------------------------------
+
+/**
+ * The open drawings as the agents name them, in the order of their tabs: each by its file name,
+ * with " (2)", " (3)"... after the first where two share a name.
+ */
+export function openDrawings(app: AppContext): { readonly name: string; readonly drawing: DrawingRef }[] {
+  const seen = new Map<string, number>();
+  return app.drawings().map((drawing) => {
+    const base = drawing.name() || "Untitled";
+    const n = (seen.get(base.toLowerCase()) ?? 0) + 1;
+    seen.set(base.toLowerCase(), n);
+    return { name: n === 1 ? base : `${base} (${n})`, drawing };
+  });
+}
+
+/** The name the agents know an open drawing by (openDrawings). */
+export function drawingName(app: AppContext, d: DrawingRef): string {
+  return openDrawings(app).find((x) => x.drawing === d)?.name ?? d.name();
+}
+
+/**
+ * The open drawing `name` names: its name as openDrawings gives it, matched without case, and
+ * without its extension where that is unambiguous. `home` gives the drawing when no name is given.
+ */
+export function findDrawing(app: AppContext, name: unknown, home: () => DrawingRef): DrawingRef {
+  if (name === undefined || name === null || name === "") return home();
+  if (typeof name !== "string") throw new Error("drawing is the name of an open drawing");
+  const all = openDrawings(app);
+  const want = name.trim().toLowerCase();
+  const exact = all.find((x) => x.name.toLowerCase() === want);
+  if (exact) return exact.drawing;
+  const bare = (s: string): string => s.toLowerCase().replace(/\.[a-z0-9]{2,5}( \(\d+\))?$/, "$1");
+  const loose = all.filter((x) => bare(x.name) === bare(want));
+  if (loose.length === 1) return loose[0].drawing;
+  const list = all.map((x) => `"${x.name}"`).join(", ") || "none";
+  throw new Error(`no open drawing is called "${name}"${loose.length > 1 ? " exactly" : ""}; the open drawings are ${list}`);
 }
 
 /** JSON for a model: typed arrays and maps summarised, the whole cut to MAX_TEXT. */
@@ -226,9 +270,12 @@ function editorState(ctx: ToolContext): Record<string, unknown> {
   const sel = [...d.selection()];
   const r = d.visibleRect();
   const front = d.isShown();
+  const others = openDrawings(ctx.app).filter((x) => x.drawing !== d);
   return {
     open: true,
     file: doc.info.fileName,
+    drawing: drawingName(ctx.app, d),
+    ...(others.length ? { otherOpenDrawings: others.map((x) => x.name) } : {}),
     units: doc.info.units,
     activeLayer: layer ? { id: layer.id, name: layer.name, kind: layer.kind } : null,
     selection: { count: sel.length, ids: sel.slice(0, 60) },
@@ -267,21 +314,49 @@ function callEnv(d: DrawingRef): CallEnv {
   return { session: d.session, activeLayerId: d.activeLayerId(), selection: [...d.selection()], effects: effectsOf(d) };
 }
 
-/** What a script's openvwx offers: every read and edit, and long results. */
+/** What a script's openvwx offers: every read and edit, long results, and the other open drawings. */
 function scriptApi(): WorkerApi {
-  return { doc: docMembers(), edit: editMethods(), evalMax: 20_000 };
+  return { doc: docMembers(), edit: editMethods(), evalMax: 20_000, drawings: true };
 }
 
-/** Answers a script's call: reads and edits straight to the run's drawing, the rest as plug-ins get it. */
-async function scriptCall(ctx: ToolContext, method: string, a: unknown[]): Promise<unknown> {
-  if (method.startsWith("doc.")) return plain(callDoc(session(ctx).doc, method.slice(4), a));
+/** A read or an edit of `s` as a script asks for it: doc.<read>, edit.<edit> or edit.batch (one undo step). */
+function callSession(s: EditSession, method: string, a: unknown[]): unknown {
+  if (method.startsWith("doc.")) return plain(callDoc(s.doc, method.slice(4), a));
   if (method === "edit.batch") {
     const steps = a[0];
     if (!Array.isArray(steps)) throw new TypeError("openvwx.edit.batch takes a list of [method, ...args] steps");
-    const s = session(ctx);
     return plain(s.batch(() => (steps as unknown[][]).map((step) => callEdit(s, String(step[0]), step.slice(1)))));
   }
-  if (method.startsWith("edit.")) return plain(callEdit(session(ctx), method.slice(5), a));
+  if (method.startsWith("edit.")) return plain(callEdit(s, method.slice(5), a));
+  throw new Error(`openvwx.${method} isn't a read or an edit`);
+}
+
+/** The open drawings for a script's openvwx.drawings(): each by name, and whether it is the run's own. */
+function listDrawings(ctx: ToolContext): { name: string; here: boolean }[] {
+  let own: DrawingRef | null = null;
+  try {
+    own = ctx.drawing();
+  } catch {
+    own = null;
+  }
+  return openDrawings(ctx.app).map((x) => ({ name: x.name, here: x.drawing === own }));
+}
+
+/** Answers a script's call: reads and edits straight to the run's drawing, another open drawing's by name, the rest as plug-ins get it. */
+async function scriptCall(ctx: ToolContext, method: string, a: unknown[]): Promise<unknown> {
+  if (method.startsWith("doc.") || method.startsWith("edit.")) return callSession(session(ctx), method, a);
+  if (method === "drawings") return listDrawings(ctx);
+  if (method === "drawing.call") {
+    const [name, sub, args] = a;
+    if (typeof sub !== "string" || !Array.isArray(args)) throw new TypeError("openvwx.drawing(name) takes the doc and edit methods");
+    const d = ctx.find(name);
+    // a drawing behind the one in front can always be read; where it can't be changed from behind (a live cloud one), its edits are refused
+    if (sub.startsWith("edit.") && !d.isShown()) {
+      const why = behindRefusal(d);
+      if (why) throw new Error(`${String(name)} can't be changed while it is behind: ${why}`);
+    }
+    return callSession(d.session, sub, args);
+  }
   if (method === "ui.toast") {
     toast(String(a[0] ?? ""), "info");
     return undefined;
@@ -677,6 +752,78 @@ const TOOLS: Tool[] = [
       for (const step of steps as unknown[][]) if (!editMethods().includes(String(step[0]))) throw new Error(`edit.${String(step[0])} isn't an edit`);
       const results = s.batch(() => (steps as unknown[][]).map((step) => callEdit(s, String(step[0]), step.slice(1))));
       return { text: toText(results) };
+    },
+  },
+  {
+    spec: spec(
+      "copy_objects",
+      "Copies objects from one open drawing into another, or within one, as one undo step: copy and paste between tabs, keeping their coordinates (plus offset), classes, looks, record data and textures, matched to the target's own by name. Classes and symbols the target lacks are made there. from names the drawing they come from (default this conversation's), drawing the one they go into (default this conversation's), layerId a layer there (default its active layer). Returns the copies' ids, which belong to the target drawing.",
+      {
+        from: { type: "string", description: "the open drawing to copy from, by name (default this conversation's)" },
+        ids: { type: "array", items: { type: "string" }, description: "objects in the from drawing (a group brings what is in it)" },
+        layerId: { type: "string", description: "the layer in the target drawing that takes the copies (default its active layer)" },
+        offset: { type: "array", items: { type: "number" }, description: "[dx, dy] in mm to move the copies by (default [0, 0])" },
+      },
+      ["ids"],
+    ),
+    label: (a) => `Copying ${Array.isArray(a.ids) ? a.ids.length : 0} object${Array.isArray(a.ids) && a.ids.length === 1 ? "" : "s"}${typeof a.from === "string" && a.from ? ` from ${a.from.replace(/\.[^.]+$/, "")}` : ""}`,
+    needs: "edit",
+    async run(a, ctx) {
+      const src = ctx.find(a.from);
+      const into = ctx.drawing();
+      const list = ids(a.ids);
+      if (!list.length) throw new Error("ids is required");
+      const missing = list.filter((id) => !src.session.doc.object(id));
+      if (missing.length) throw new Error(`${missing.length} of the ids aren't objects in ${drawingName(ctx.app, src)}: ${missing.slice(0, 5).join(", ")}`);
+      const layerId = typeof a.layerId === "string" && a.layerId ? a.layerId : into.activeLayerId();
+      if (!layerId) throw new Error(`${drawingName(ctx.app, into)} has no active layer: give layerId`);
+      const layer = into.session.doc.layers().find((l) => l.id === layerId);
+      if (!layer) throw new Error(`${drawingName(ctx.app, into)} has no layer with the id ${layerId}`);
+      const off = Array.isArray(a.offset) ? a.offset : [];
+      const dx = num(off[0], 0);
+      const dy = num(off[1], 0);
+      const across = src !== into;
+      // parts a big drawing leaves in its file (held.ts) are put back for a copy that leaves it
+      const data = across ? await expandClipboard(src.session.copyObjects(list)) : src.session.copyObjects(list);
+      if (!data.records.length) throw new Error("nothing to copy");
+      // the symbols they place that the target lacks, inner ones first, each brought over before what uses it
+      const symbols: { name: string; data: ClipboardData }[] = [];
+      if (across) {
+        const theirs = new Map(src.session.doc.symbolDefs().map((x) => [x.name, x.index]));
+        const ours = new Set(into.session.doc.symbolDefs().map((x) => x.name));
+        const seen = new Set<string>();
+        const bring = async (d: ClipboardData): Promise<void> => {
+          for (const r of d.records) {
+            const name = r.symbol;
+            if (!name || ours.has(name) || seen.has(name)) continue;
+            seen.add(name);
+            const index = theirs.get(name);
+            if (index === undefined) continue;
+            const def = await expandClipboard(src.session.copySymbol(index));
+            await bring(def);
+            symbols.push({ name, data: def });
+          }
+        };
+        await bring(data);
+      }
+      const s = into.session;
+      // a paste from another drawing makes the classes the target lacks (EditSession.pasteObjects)
+      const had = new Set(s.doc.classes().map((c) => c.name));
+      const made = s.batch(() => {
+        for (const sym of symbols) s.importSymbol(sym.name, sym.data);
+        return s.pasteObjects(layerId, data, dx, dy);
+      });
+      const madeClasses = s.doc.classes().map((c) => c.name).filter((n) => !had.has(n));
+      return {
+        text: toText({
+          copied: made.length,
+          into: drawingName(ctx.app, into),
+          layer: layer.name,
+          ...(madeClasses.length ? { classesMade: madeClasses } : {}),
+          ...(symbols.length ? { symbolsBrought: symbols.map((x) => x.name) } : {}),
+          ids: made.slice(0, 200),
+        }),
+      };
     },
   },
   {
@@ -1257,7 +1404,7 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "run_script",
-      "Runs JavaScript in Rodeo's plug-in sandbox (a worker: no page, no network) with the whole API: `await openvwx.doc.<read>(...)`, `await openvwx.edit.<edit>(...)` (each one undo step), `await openvwx.edit.batch([[method, ...args], ...])` (one step), `openvwx.select(ids)`, `openvwx.zoomTo(ids)`, `openvwx.activeLayer()`. Every call is async and data crosses as plain JSON. The code runs as an async function body: `return` a value (up to 20,000 characters come back) and console.log lines come back too. Use it for loops over many objects, measuring, and edits that need earlier results. Each call starts afresh: nothing (variables, helpers) is kept from earlier calls.",
+      "Runs JavaScript in Rodeo's plug-in sandbox (a worker: no page, no network) with the whole API: `await openvwx.doc.<read>(...)`, `await openvwx.edit.<edit>(...)` (each one undo step), `await openvwx.edit.batch([[method, ...args], ...])` (one step), `openvwx.select(ids)`, `openvwx.zoomTo(ids)`, `openvwx.activeLayer()`. `openvwx.drawing(name)` gives another open drawing's doc and edit, `await openvwx.drawings()` lists them. Every call is async and data crosses as plain JSON. The code runs as an async function body: `return` a value (up to 20,000 characters come back) and console.log lines come back too. Use it for loops over many objects, measuring, and edits that need earlier results. Each call starts afresh: nothing (variables, helpers) is kept from earlier calls.",
       { code: { type: "string" }, seconds: { type: "integer", description: `time limit, default ${SCRIPT_SECONDS}` } },
       ["code"],
     ),
@@ -1373,9 +1520,23 @@ const DELEGATE: Tool = {
   },
 };
 
+/** Tools that don't work in a drawing, so take no `drawing` argument. */
+const NO_DRAWING: ReadonlySet<string> = new Set(["api_docs", "help", "commands", "delegate"]);
+
+/** The argument that points a tool at another open drawing (agent.ts reads it). */
+const DRAWING_ARG = { type: "string", description: "another open drawing to work in, by name (default this conversation's)" };
+
+/** Every tool that works in a drawing, taking `drawing` too. */
+const IN_DRAWINGS: readonly Tool[] = TOOLS.map((t) => {
+  const fn = t.spec.function;
+  if (NO_DRAWING.has(fn.name)) return t;
+  const params = fn.parameters as { properties: Record<string, unknown> };
+  return { ...t, spec: { ...t.spec, function: { ...fn, parameters: { ...params, properties: { ...params.properties, drawing: DRAWING_ARG } } } } };
+});
+
 /** The tools a planner (with delegate) or a subagent gets. */
 export function toolsFor(planner: boolean): readonly Tool[] {
-  return planner ? [...TOOLS, DELEGATE] : TOOLS;
+  return planner ? [...IN_DRAWINGS, DELEGATE] : IN_DRAWINGS;
 }
 
 function safe<T>(fn: () => T): T | null {

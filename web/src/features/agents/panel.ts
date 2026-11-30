@@ -55,8 +55,10 @@ interface Chat {
   /** the drawing it works in; null while none is open */
   drawing(): DrawingRef | null;
   state(): ChatState;
-  /** what its run waits to do once its drawing is in front, while the state is "waiting" */
-  waitingFor(): string;
+  /** the first call its run waits on, while the state is "waiting": what it will do, and the drawing that must be in front */
+  waitingFor(): { label: string; drawing: DrawingRef } | null;
+  /** what a call of its run waits to do once `d` is in front, or null when none does */
+  waitsFor(d: DrawingRef): string | null;
   /** whether it has nothing in it yet */
   empty(): boolean;
   stop(): void;
@@ -225,9 +227,27 @@ const MARK_TITLES: Record<Exclude<ChatState, "idle">, string> = {
 function tabMark(d: DrawingRef): TabMark | null {
   const chat = chats.get(d);
   const state = chat?.state() ?? "idle";
-  if (!chat || state === "idle") return null;
-  const title = state === "waiting" ? `The agent is waiting for this drawing to be in front, to go on with: ${chat.waitingFor()}` : MARK_TITLES[state];
-  return { html: ICONS[state], title, cls: `ag-tab ${state}` };
+  if (chat && state !== "idle") {
+    let title = MARK_TITLES[state];
+    if (state === "waiting") {
+      // its call may wait for another drawing: the tab says which
+      const w = chat.waitingFor();
+      title =
+        w && w.drawing !== d
+          ? `The agent is waiting for ${fileBase(w.drawing.name())} to be in front, to go on with: ${w.label}`
+          : `The agent is waiting for this drawing to be in front, to go on with: ${w?.label ?? ""}`;
+    }
+    return { html: ICONS[state], title, cls: `ag-tab ${state}` };
+  }
+  // a call in another chat waits for this drawing: its tab gets the mark, so the user knows which tab to bring to the front
+  for (const c of chats.values()) {
+    if (c === chat) continue;
+    const label = c.waitsFor(d);
+    const from = c.drawing();
+    if (label === null || !from || from === d) continue;
+    return { html: ICONS.waiting, title: `The agent in ${fileBase(from.name())} is waiting for this drawing to be in front, to go on with: ${label}`, cls: "ag-tab waiting" };
+  }
+  return null;
 }
 
 const fileBase = (name: string): string => name.replace(/\.[^.]+$/, "") || name;
@@ -243,7 +263,7 @@ function chatView(start: DrawingRef | null): Chat {
   let target: RunTarget | null = null;
   let bound: DrawingRef | null = start;
   /** calls waiting for the drawing to come to the front, by call id: what each will do */
-  const waits = new Map<string, string>();
+  const waits = new Map<string, { label: string; drawing: DrawingRef }>();
   /** how the last run ended while its drawing was behind, until the drawing is in front */
   let unseen: "done" | "failed" | null = null;
   let self: Chat;
@@ -712,12 +732,15 @@ function chatView(start: DrawingRef | null): Chat {
           const label = c?.el.querySelector(".ag-tool-label")?.textContent ?? "its next step";
           if (c) {
             c.progress.hidden = false;
-            c.progress.textContent = `Waiting for ${bound ? fileBase(bound.name()) : "the drawing"} to be in front: ${e.why}`;
+            c.progress.textContent = `Waiting for ${fileBase(e.drawing.name())} to be in front: ${e.why}`;
           }
-          waits.set(e.id, label);
+          waits.set(e.id, { label, drawing: e.drawing });
           stateChanged();
-          // behind another tab: the user is told where to go to let it on
-          if (bound && !bound.isShown()) toast(`The agent in ${fileBase(bound.name())} is waiting for its tab to be in front, to go on with: ${label}.`, "info");
+          // behind another tab: the user is told which tab to bring to the front to let it on
+          if (bound && !e.drawing.isShown()) {
+            if (e.drawing === bound) toast(`The agent in ${fileBase(bound.name())} is waiting for its tab to be in front, to go on with: ${label}.`, "info");
+            else toast(`The agent in ${fileBase(bound.name())} is waiting for ${fileBase(e.drawing.name())} to be in front, to go on with: ${label}.`, "info");
+          }
           break;
         }
         case "resume": {
@@ -993,12 +1016,13 @@ function chatView(start: DrawingRef | null): Chat {
   function where(): void {
     const others = [...chats.values()].filter((c) => c !== self && c.drawing()?.isOpen() && c.state() !== "idle");
     const name = bound ? fileBase(bound.name()) : "";
-    const key = JSON.stringify([name, others.map((c) => [c.drawing()!.name(), c.state()])]);
+    const open = appContext()?.drawings().length ?? 0;
+    const key = JSON.stringify([name, open, others.map((c) => [c.drawing()!.name(), c.state()])]);
     if (key === whereKey) return;
     whereKey = key;
     const here = h(
       "span",
-      { cls: "ag-where-here", attrs: { title: bound ? `This chat's agent works in ${bound.name()}, whichever tab is in front` : "Open or start a drawing for the agent to work in" } },
+      { cls: "ag-where-here", attrs: { title: bound ? (open > 1 ? `This chat's agent works in ${bound.name()}, whichever tab is in front, and can read and change your other open drawings when you ask` : `This chat's agent works in ${bound.name()}, whichever tab is in front`) : "Open or start a drawing for the agent to work in" } },
       h("span", { cls: "ag-where-icon", html: ICONS.file }),
       h("span", { cls: "ag-where-name", text: name || "No drawing open", attrs: { translate: "no" } }),
     );
@@ -1024,7 +1048,8 @@ function chatView(start: DrawingRef | null): Chat {
     root,
     drawing: () => bound,
     state: () => (running ? (waits.size ? "waiting" : "working") : (unseen ?? "idle")),
-    waitingFor: () => [...waits.values()][0] ?? "",
+    waitingFor: () => [...waits.values()][0] ?? null,
+    waitsFor: (d) => [...waits.values()].find((w) => w.drawing === d)?.label ?? null,
     empty: () => !thread.messages.length && !running,
     stop: () => running?.abort(),
     rebind: (d) => {

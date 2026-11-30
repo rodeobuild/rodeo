@@ -7073,8 +7073,11 @@ export class Session implements EditSession {
 
   pasteObjects(layerId: string, data: ClipboardData, dx = 0, dy = 0): string[] {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error("offset is not a finite number");
-    const into = this.container(layerId);
+    this.container(layerId);
     return this.batch(() => {
+      this.addClassesFor(data);
+      // found after the classes are made, which moves the records after them
+      const into = this.container(layerId);
       const ids = this.pasteAt(this.slot(into), data, dx, dy, into);
       // each as high above this layer as it was above the one it was copied from (one pasted
       // before Rodeo noted that is left at the height it had)
@@ -7347,6 +7350,30 @@ export class Session implements EditSession {
     return { fills, materials, textStyles, color };
   }
 
+  /**
+   * Before a paste from another drawing (classes go by name): makes the classes its objects, and its
+   * viewports' class lists, name and this drawing lacks, with this drawing's usual look for a new
+   * class, so what is pasted keeps its class rather than going in None. A name this drawing gives
+   * something else (a layer, a symbol) is left, and those objects go in None. Making a class moves
+   * the records after it, so it comes before the paste finds where it goes.
+   */
+  private addClassesFor(data: ClipboardData): void {
+    if (data.drawing === this.drawing) return;
+    const names = new Set<string>();
+    for (const g of readClipboard(data, this.drawing)) {
+      if (g.object && g.className) names.add(g.className);
+      for (const name of g.listedClasses ?? []) names.add(name);
+    }
+    for (const name of names) {
+      if (this.doc.classIndexByName(name) !== null) continue;
+      try {
+        this.createClass(name);
+      } catch {
+        // taken by something else, or no class list to add to: the paste puts them in None
+      }
+    }
+  }
+
   /** Points a pasted object's colours, fill resource, material, font and text style at this drawing's own, matched by value and name. */
   private remapRefs(p: Plan, d: Uint8Array, g: PasteItem, refs: ReturnType<Session["refTables"]>): void {
     if (d.length < ATTR_END) return;
@@ -7381,6 +7408,7 @@ export class Session implements EditSession {
   private importSymbolStep(name: string, data: ClipboardData): number {
     this.checkName(name);
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
+    this.addClassesFor(data);
     // a new definition goes at the top level of the resource library, cloned from one already there
     if (!this.doc.recs.some((r) => r.type === 54)) this.addSymbolLibrary();
     const { tpl, sibling } = this.symbolTemplate();
@@ -7401,20 +7429,24 @@ export class Session implements EditSession {
   }
 
   redefineSymbol(index: number, data: ClipboardData): void {
-    const def = this.doc.symbols.get(index);
-    if (!def) throw new Error("no such symbol");
+    if (!this.doc.symbols.has(index)) throw new Error("no such symbol");
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
-    const k = auxCount(def);
-    // its objects, and the drawing in the groups among its aux records (those groups stay, emptied)
-    const groups = def.children.slice(0, k).filter((c) => c.type === 11 && objectChildren(c).length);
-    const old = [...def.children.slice(k).filter((c) => c.type !== 0), ...groups.flatMap((g) => objectChildren(g))];
-    this.pasteAt(this.slot(def), data, 0, 0, def, (p) => {
-      for (const r of old) p.remove(r.index, subtreeEnd(r));
-      for (const g of groups) {
-        const d = p.mut(g.index);
-        [-1, -1, -1, 1, 1, 1].forEach((sign, i) => setF64(d, 0x9c + 8 * i, sign * Number.MAX_VALUE));
-      }
-      return old;
+    // one step with the classes a paste from another drawing makes (addClassesFor), which come first
+    this.batch(() => {
+      this.addClassesFor(data);
+      const def = this.doc.symbols.get(index)!;
+      const k = auxCount(def);
+      // its objects, and the drawing in the groups among its aux records (those groups stay, emptied)
+      const groups = def.children.slice(0, k).filter((c) => c.type === 11 && objectChildren(c).length);
+      const old = [...def.children.slice(k).filter((c) => c.type !== 0), ...groups.flatMap((g) => objectChildren(g))];
+      this.pasteAt(this.slot(def), data, 0, 0, def, (p) => {
+        for (const r of old) p.remove(r.index, subtreeEnd(r));
+        for (const g of groups) {
+          const d = p.mut(g.index);
+          [-1, -1, -1, 1, 1, 1].forEach((sign, i) => setF64(d, 0x9c + 8 * i, sign * Number.MAX_VALUE));
+        }
+        return old;
+      });
     });
   }
 

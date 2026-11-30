@@ -108,6 +108,8 @@ Each change is one undo step.
 
 You can cut, copy, paste and paste in place, also between files, through the system clipboard. Paste and Paste in Place are greyed out until something has been copied, in this window or another open in this browser.
 
+Pasted into another drawing, objects keep their classes: a class that drawing doesn't have yet is added, with that drawing's usual look for a new class, and one Undo takes away the paste and the classes it added. The same goes for symbols brought in from another file. An object whose class name that drawing already uses for a layer or symbol goes in None.
+
 Walls, slabs, plug-in objects and lights cut, copy and paste within their drawing: onto another design layer as high above it as they were, not onto sheets. Plug-in objects and lights also go into symbols.
 
 **Limits:** another drawing doesn't take walls, slabs, plug-in objects or lights yet, as they name its resources in ways not all known.

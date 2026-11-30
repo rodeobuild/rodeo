@@ -20189,5 +20189,9 @@
   "Rhino: Python scripts that use rhinoscriptsyntax, and RhinoScript files (.rvb), in the same Python that runs Vectorworks scripts.": "Rhino: rhinoscriptsyntax를 사용하는 Python 스크립트와 RhinoScript 파일(.rvb)이며, Vectorworks 스크립트를 실행하는 것과 같은 Python에서 실행됩니다.",
   "Grasshopper: a definition (.gh, .ghx) opens as a panel of its sliders and settings. Run draws what it makes, and running again replaces it. The standard components for numbers, lists, points, curves, transforms and meshes run; add-on components don't yet.": "Grasshopper: 정의 파일(.gh, .ghx)은 슬라이더와 설정이 담긴 패널로 열립니다. 실행하면 만들어진 결과가 그려지고, 다시 실행하면 그 결과가 바뀝니다. 숫자, 목록, 점, 곡선, 변환, 메시를 위한 기본 구성 요소는 실행되며, 추가 구성 요소는 아직 실행되지 않습니다.",
   "Plug-ins > Plug-in Library lists open-source plug-ins to install with one click, and Install from GitHub takes any public repository.": "플러그인 > 플러그인 라이브러리에서는 한 번의 클릭으로 설치할 수 있는 오픈소스 플러그인을 볼 수 있고, GitHub에서 설치에서는 공개 저장소를 아무거나 설치할 수 있습니다.",
-  "Button › Run": "실행"
+  "Button › Run": "실행",
+  "The agent in {0} is waiting for {1} to be in front, to go on with: {2}.": "{0}의 에이전트가 계속하려면 {1}이(가) 앞에 와야 합니다: {2}.",
+  "The agent in {0} is waiting for this drawing to be in front, to go on with: {1}": "{0}의 에이전트가 이 도면이 앞에 표시되기를 기다리고 있습니다. 계속할 작업: {1}",
+  "The agent is waiting for {0} to be in front, to go on with: {1}": "에이전트가 {0}이(가) 앞에 표시되기를 기다리고 있습니다. 계속할 작업: {1}",
+  "This chat's agent works in {0}, whichever tab is in front, and can read and change your other open drawings when you ask": "이 채팅의 에이전트는 어느 탭이 앞에 있든 {0}에서 작업하며, 요청하면 다른 열린 도면도 읽고 변경할 수 있습니다"
 }

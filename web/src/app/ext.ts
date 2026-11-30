@@ -473,8 +473,12 @@ export function behindRefusal(d: DrawingRef): string | null {
 }
 
 /** Hears of a drawing's tab closing, or of the drawing being opened again in its place (`next`: a revert, a reload). */
-export function onDrawingClosed(fn: (d: DrawingRef, next: DrawingRef | null) => void): void {
+export function onDrawingClosed(fn: (d: DrawingRef, next: DrawingRef | null) => void): () => void {
   closeHooks.push(fn);
+  return () => {
+    const i = closeHooks.indexOf(fn);
+    if (i >= 0) closeHooks.splice(i, 1);
+  };
 }
 
 export function drawingClosed(d: DrawingRef, next: DrawingRef | null): void {

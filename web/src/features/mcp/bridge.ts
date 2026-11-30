@@ -6,13 +6,13 @@
 // connect, so a user with no token never fetches it, and nothing here imports the Node-only parts
 // of the feature (rpc, headless, cli).
 
-import { appContext, documentSource, onDocument, type AppContext } from "../../app/ext.ts";
+import { appContext, documentSource, onDocument, type AppContext, type DrawingRef } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { currentUser, onUser, serverConfig, userReady } from "../../platform/api.ts";
 import type { Picture } from "../agents/look.ts";
-import type { OutFile, Tool, ToolContext, ToolOutput } from "../agents/tools.ts";
+import type { findDrawing, OutFile, Tool, ToolContext, ToolOutput } from "../agents/tools.ts";
 import { connectionCount, connectionHeld, onTokensChanged, tokensApi } from "./api.ts";
 import {
   CLOSE_REPLACED,
@@ -58,6 +58,7 @@ type CallMessage = Extract<RelayMessage, { readonly t: "call" }>;
 interface Toolset {
   readonly app: AppContext;
   readonly byName: ReadonlyMap<string, Tool>;
+  readonly findDrawing: typeof findDrawing;
   readonly offer: readonly McpTool[];
   readonly instructions: string;
 }
@@ -79,12 +80,12 @@ const ATTACH_NAME = /^[^\\/:*?"<>|\u0000-\u001f]{1,120}$/;
 
 const PAUSED_TEXT = "The user pressed Stop in Rodeo, so Rodeo isn't taking calls. Stop here and ask the user what they want; they can press Resume in Rodeo's top bar.";
 const STOPPED_TEXT = "Stopped by the user in Rodeo before it ran.";
-const VIEW_ONLY_TEXT = "The drawing in front is open view only, so Rodeo won't change it. Ask the user to open a copy they can edit.";
+const VIEW_ONLY_TEXT = "That drawing is open view only, so Rodeo won't change it. Ask the user to open a copy they can edit.";
 const EXPORT_DONE = "it is in the chat for the user to download";
 
 /** What an agent reads first: how the bridge works, before the agents' shared notes. */
 const LIVE_INTRO =
-  "You are working in the user's open drawing in Rodeo, a browser CAD editor for Vectorworks files, through their Rodeo tab: they watch each change as you make it, and Rodeo's top bar shows what you are doing. Tools act on the drawing in front in the tab list_drawings marks current; use_drawing picks another tab. If a tool says no Rodeo tab is open, ask the user to open Rodeo and sign in. If the user presses Stop in Rodeo, your calls are refused: stop and ask them what they want. Rodeo draws only while its tab is visible, so looks and renders need it on screen. Exported files are downloaded in the user's browser; give Rodeo files to import with attach_file, then import_file. Your own model does the thinking: Rodeo's AI credit isn't used.";
+  "You are working in the user's open drawing in Rodeo, a browser CAD editor for Vectorworks files, through their Rodeo tab: they watch each change as you make it, and Rodeo's top bar shows what you are doing. Tools act on the drawing in front in the tab list_drawings marks current, or on another drawing open there that their drawing argument names (overview lists them); use_drawing picks another tab. If a tool says no Rodeo tab is open, ask the user to open Rodeo and sign in. If the user presses Stop in Rodeo, your calls are refused: stop and ask them what they want. Rodeo draws only while its tab is visible, so looks and renders need it on screen. Exported files are downloaded in the user's browser; give Rodeo files to import with attach_file, then import_file. Your own model does the thinking: Rodeo's AI credit isn't used.";
 
 /** Tool titles the connecting app shows. */
 const TITLES: Record<string, string> = {
@@ -109,6 +110,7 @@ const TITLES: Record<string, string> = {
   build: "Build in 3D",
   run_script: "Run a script",
   plugins: "Plug-ins",
+  copy_objects: "Copy between drawings",
 };
 
 /** Tools that only look: a view-only drawing still lets them run. */
@@ -428,7 +430,7 @@ async function loadTools(): Promise<Toolset> {
     patchCommon(prompt.COMMON),
     `## API\ndoc reads: ${reads.join(", ")}.\nedit methods: ${tools.editMethods().join(", ")}.`,
   ].join("\n");
-  toolset = { app, byName, offer: [...list.map(mcpTool), ATTACH_SPEC], instructions };
+  toolset = { app, byName, findDrawing: tools.findDrawing, offer: [...list.map(mcpTool), ATTACH_SPEC], instructions };
   return toolset;
 }
 
@@ -542,7 +544,7 @@ async function run(call: CallMessage, signal: AbortSignal, progress: (line: stri
   if (!t) return text("Rodeo's tools aren't loaded yet: ask the user to wait a moment and try again.", true);
   const tool = t.byName.get(call.tool);
   if (!tool) return text(`There is no tool called ${call.tool} in this Rodeo.`, true);
-  if (documentSource()?.readOnly && changesDrawing(call.tool, call.args)) return text(VIEW_ONLY_TEXT, true);
+  if (changesDrawing(call.tool, call.args) && viewOnly(t, call.args.drawing)) return text(VIEW_ONLY_TEXT, true);
 
   // the agent's last call worked in another drawing: say so, so it checks before it goes on
   const drawing = store.session?.doc.info.fileName ?? null;
@@ -551,14 +553,16 @@ async function run(call: CallMessage, signal: AbortSignal, progress: (line: stri
       ? `(The drawing in front is now ${drawing ? `"${drawing}"` : "none"}; your last call worked in ${lastFile ? `"${lastFile}"` : "no drawing"}.)\n`
       : "";
 
-  // outside agents work in whichever drawing is in front at each call
+  // outside agents work in whichever drawing is in front at each call, or another open one the call names
+  const front = (): DrawingRef => {
+    const d = t.app.frontDrawing();
+    if (!d) throw new Error("No drawing is open. Ask the user to open one (or attach a file to import).");
+    return d;
+  };
   const ctx: ToolContext = {
     app: t.app,
-    drawing: () => {
-      const d = t.app.frontDrawing();
-      if (!d) throw new Error("No drawing is open. Ask the user to open one (or attach a file to import).");
-      return d;
-    },
+    drawing: () => t.findDrawing(t.app, call.args.drawing, front),
+    find: (name) => t.findDrawing(t.app, name, front),
     follow: () => {},
     signal,
     attachments,
@@ -598,6 +602,20 @@ async function run(call: CallMessage, signal: AbortSignal, progress: (line: stri
 }
 
 /** Whether a tool can change the drawing. The editor's save writes the file; its other actions only look at it. */
+/** Whether the drawing a call works in (the one in front, or the open one it names) is view-only. */
+function viewOnly(t: Toolset, name: unknown): boolean {
+  if (name === undefined || name === null || name === "") return !!documentSource()?.readOnly;
+  try {
+    const d = t.findDrawing(t.app, name, () => {
+      throw new Error("no drawing");
+    });
+    return !!d.source?.readOnly;
+  } catch {
+    // the tool says what is wrong with the name
+    return false;
+  }
+}
+
 function changesDrawing(name: string, args: Record<string, unknown>): boolean {
   if (READ_ONLY.has(name) || name === "export_file") return false;
   return !(name === "editor" && args.action !== "save");

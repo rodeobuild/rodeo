@@ -4,9 +4,10 @@
 // same time; their reports come back as delegate's result. Everything that happens is told to the
 // panel as events, as it happens, so the user watches the text stream in and the tools work.
 // A run works in one drawing (RunTarget), whichever tab is in front: runs in several drawings go on
-// at once, and a call that needs the window waits until its drawing is in front.
+// at once, and a call that needs the window waits until its drawing is in front. A call can name
+// another open drawing (its `drawing` argument) to read, see or change that one instead.
 
-import { behindRefusal, type AppContext, type DrawingRef } from "../../app/ext.ts";
+import { behindRefusal, onDrawingClosed, type AppContext, type DrawingRef } from "../../app/ext.ts";
 import { store } from "../../app/state.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { freeWindow, useWindow } from "./busy.ts";
@@ -15,7 +16,7 @@ import { complete, ModelError, type ChatMessage, type ContentPart, type ToolCall
 import type { Picture } from "./look.ts";
 import { plannerPrompt, workerPrompt } from "./prompt.ts";
 import type { AgentSettings } from "./settings.ts";
-import { toolsFor, type Need, type OutFile, type SubTask, type Tool, type ToolContext, type ToolOutput } from "./tools.ts";
+import { drawingName, findDrawing, toolsFor, type Need, type OutFile, type SubTask, type Tool, type ToolContext, type ToolOutput } from "./tools.ts";
 
 /** Each event names the subagent it comes from (`sub`), or none for the planner. */
 export type AgentEvent =
@@ -28,8 +29,8 @@ export type AgentEvent =
   | { readonly kind: "writing"; readonly sub?: string; readonly index: number; readonly name: string; readonly delta: string }
   | { readonly kind: "tool"; readonly sub?: string; readonly id: string; readonly name: string; readonly label: string; readonly args: Record<string, unknown> }
   | { readonly kind: "progress"; readonly sub?: string; readonly id: string; readonly text: string }
-  /** a call waiting for its drawing to come to the front (`why`), and going on once it has */
-  | { readonly kind: "wait"; readonly sub?: string; readonly id: string; readonly why: string }
+  /** a call waiting for its drawing (the run's own or another it names) to come to the front (`why`), and going on once it has */
+  | { readonly kind: "wait"; readonly sub?: string; readonly id: string; readonly why: string; readonly drawing: DrawingRef }
   | { readonly kind: "resume"; readonly sub?: string; readonly id: string }
   | {
       readonly kind: "result";
@@ -231,7 +232,24 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
   } catch {
     bad = "the arguments weren't valid JSON";
   }
-  const label = tool ? safeLabel(tool, args) : call.function.name;
+  // another open drawing the call names, found once: null works in the run's own
+  const home = (): DrawingRef => opts.target.drawing();
+  let other: DrawingRef | null = null;
+  if (!bad && args.drawing !== undefined && args.drawing !== null && args.drawing !== "") {
+    try {
+      other = findDrawing(opts.app, args.drawing, home);
+      if (other === opts.target.current) other = null;
+    } catch (err) {
+      bad = errorMessage(err);
+    }
+  }
+  const drawing = (): DrawingRef => {
+    if (!other) return home();
+    if (!other.isOpen()) throw new Error("that drawing has been closed");
+    return other;
+  };
+  let label = tool ? safeLabel(tool, args) : call.function.name;
+  if (other) label = `${label} · ${drawingName(opts.app, other).replace(/\.[^.]+$/, "")}`;
   onEvent({ kind: "tool", sub: l.sub, id: call.id, name: call.function.name, label, args });
   let out: ToolOutput;
   if (!tool) out = { text: `There is no tool called ${call.function.name}.`, error: true };
@@ -239,8 +257,12 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
   else {
     const ctx: ToolContext = {
       app: opts.app,
-      drawing: () => opts.target.drawing(),
-      follow: (d) => opts.target.follow(d),
+      drawing,
+      find: (name) => findDrawing(opts.app, name, home),
+      // a drawing a call in another one opens doesn't take the conversation with it
+      follow: (d) => {
+        if (!other) opts.target.follow(d);
+      },
       signal: opts.signal,
       attachments: opts.attachments,
       progress: (text) => onEvent({ kind: "progress", sub: l.sub, id: call.id, text }),
@@ -248,9 +270,9 @@ async function runTool(opts: RunOptions, l: Loop, byName: ReadonlyMap<string, To
     };
     const need = needOf(tool, args);
     try {
-      if (need) await untilFree(opts, l, call.id, need);
+      if (need) await untilFree(opts, l, call.id, need, drawing());
       // the drawing in front stays in front while the call works in the window (busy.ts)
-      if (need === "window") useWindow(call.id, label, opts.target.drawing());
+      if (need === "window") useWindow(call.id, label, drawing());
       out = await tool.run(args, ctx);
     } catch (err) {
       if (opts.signal.aborted) out = { text: "Stopped by the user.", error: true };
@@ -276,18 +298,17 @@ function needOf(tool: Tool, args: Record<string, unknown>): Need | undefined {
 }
 
 /**
- * Waits until the run's drawing can take a call that needs `need`: one needing the window waits
- * for its drawing to be in front, an edit only where its drawing can't be changed from behind.
+ * Waits until the call's drawing `d` can take a call that needs `need`: one needing the window
+ * waits for it to be in front, an edit only where it can't be changed from behind.
  */
-async function untilFree(opts: RunOptions, l: Loop, id: string, need: Need): Promise<void> {
-  const d = opts.target.drawing();
+async function untilFree(opts: RunOptions, l: Loop, id: string, need: Need, d: DrawingRef): Promise<void> {
   const why = (): string | null => {
     if (d.isShown()) return null;
     return need === "window" ? "it works in the window" : behindRefusal(d);
   };
   const first = why();
   if (!first) return;
-  opts.onEvent({ kind: "wait", sub: l.sub, id, why: first });
+  opts.onEvent({ kind: "wait", sub: l.sub, id, why: first, drawing: d });
   await new Promise<void>((resolve, reject) => {
     const check = (): void => {
       if (opts.signal.aborted) reject(new DOMException("Stopped", "AbortError"));
@@ -295,9 +316,12 @@ async function untilFree(opts: RunOptions, l: Loop, id: string, need: Need): Pro
       else if (why()) return;
       else resolve();
       off();
+      offClosed();
       opts.signal.removeEventListener("abort", check);
     };
     const off = store.on("session", check);
+    // closing a drawing behind another tab changes no session: its closing is heard of apart
+    const offClosed = onDrawingClosed(() => queueMicrotask(check));
     opts.signal.addEventListener("abort", check);
   });
   opts.onEvent({ kind: "resume", sub: l.sub, id });

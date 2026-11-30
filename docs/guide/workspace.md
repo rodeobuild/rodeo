@@ -150,6 +150,8 @@ Each open drawing has its own chat, so agents can work in several drawings at on
 
 An agent behind another tab goes on reading, editing, building, running scripts, looking at the plan and exporting in its own drawing. What needs the window (looking in 3D, rendering, changing the view, running a menu command, importing a file) waits until you bring its drawing to the front; its tab shows an amber pause and a note says so. While an agent is looking in 3D or rendering, its drawing stays in front until it is done (or you stop it). When an agent finishes in a drawing you aren't looking at, a note says so and its tab keeps a spark until you open it. Closing a drawing whose agent is at work asks first, and stops the agent.
 
+An agent can use your other open drawings too. Open the drawings side by side in tabs and ask in one chat: "compare this plan with Site", "copy the room names from Survey into this drawing's spaces", "check these doors against the schedule in Tender". It reads, looks at and changes whichever drawing you name, and copies objects between drawings with their classes, looks and symbols. Each change is one undo step in the drawing it went into. A step in another drawing shows that drawing's name on its card; a step that needs that drawing's window waits until you bring it to the front, and its tab shows the amber pause.
+
 The conversations list names the drawing each one was in.
 
 **Limits:** conversations are kept in this browser only. An agent's edits to a live cloud drawing (one shared with others) wait until that drawing is in front, as its changes go out live from there. Voice commands work in the drawing in front when you speak.
@@ -169,7 +171,7 @@ Rodeo's page shows which app is asking, where it will send you back, and what it
 
 **Or make a token**, for agents that take a header instead: name it, press **Create Token**, and paste the line the dialog shows into your agent.
 
-The agent works in the drawing in front of the Rodeo tab you used last, with the Agents panel's tools: it reads the drawing, looks at the plan and the model, edits, builds in 3D, renders, exports and runs scripts. Each edit is one undo step. Files it exports are downloaded in your browser; full-size renders wait in the agent menu. It can give Rodeo a small file to import.
+The agent works in the drawing in front of the Rodeo tab you used last, or another drawing open there that it names, with the Agents panel's tools: it reads the drawing, looks at the plan and the model, edits, builds in 3D, renders, exports and runs scripts. Each edit is one undo step. Files it exports are downloaded in your browser; full-size renders wait in the agent menu. It can give Rodeo a small file to import.
 
 While an agent works, a pill in the top bar names it and says what it is doing; click it for its recent calls and files. **Stop** halts the call in progress and refuses the agent's calls until you press **Resume**.
 

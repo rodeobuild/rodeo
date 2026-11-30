@@ -116,11 +116,14 @@ function __ovLog(level, args) {
   };
 });
 
-function __ovMake(names, prefix) {
+// drawing: the name of another open drawing, when these are its read and edit methods
+function __ovMake(names, prefix, drawing) {
   var out = {};
   names.forEach(function (name) {
     out[name] = function () {
-      return __ovCall(prefix + name, Array.prototype.slice.call(arguments));
+      var args = Array.prototype.slice.call(arguments);
+      if (drawing === undefined) return __ovCall(prefix + name, args);
+      return __ovCall("drawing.call", [drawing, prefix + name, args]);
     };
   });
   return out;
@@ -146,13 +149,35 @@ function __ovInit(init) {
   return out;
 }
 
-var __ovDocApi = __ovMake(__OV_DOC__, "doc.");
-var __ovEditApi = __ovMake(__OV_EDIT__, "edit.");
+var __ovDocNames = __OV_DOC__;
+var __ovEditNames = __OV_EDIT__;
+var __ovDocApi = __ovMake(__ovDocNames, "doc.");
+var __ovEditApi = __ovMake(__ovEditNames, "edit.");
 __ovEditApi.batch = function (steps) {
   return __ovCall("edit.batch", [steps]);
 };
 
-self.openvwx = Object.freeze({
+// The agents' scripts only: another open drawing's doc and edit, by its name.
+function __ovDrawing(name) {
+  var doc = __ovMake(__ovDocNames, "doc.", name);
+  var edit = __ovMake(__ovEditNames, "edit.", name);
+  edit.batch = function (steps) {
+    return __ovCall("drawing.call", [name, "edit.batch", [steps]]);
+  };
+  return Object.freeze({ doc: Object.freeze(doc), edit: Object.freeze(edit) });
+}
+var __ovDrawingsApi = __OV_DRAWINGS__
+  ? {
+      drawings: function () {
+        return __ovCall("drawings", []);
+      },
+      drawing: function (name) {
+        return __ovDrawing(String(name));
+      },
+    }
+  : {};
+
+self.openvwx = Object.freeze(Object.assign({
   version: 1,
   doc: Object.freeze(__ovDocApi),
   edit: Object.freeze(__ovEditApi),
@@ -206,7 +231,7 @@ self.openvwx = Object.freeze({
   fetch: function (url, init) {
     return __ovCall("fetch", [String(url), __ovInit(init)]);
   },
-});
+}, __ovDrawingsApi));
 
 // What a render engine's handler returned, as pictures: { bytes, type, note } or a list of them.
 function __ovPictures(out) {
@@ -346,12 +371,17 @@ self.addEventListener("unhandledrejection", function (event) {
 __ovPost({ type: "ready" });
 `;
 
-/** What openvwx offers a worker: the names on openvwx.doc and openvwx.edit, and how much of an evaluated value comes back. */
+/**
+ * What openvwx offers a worker: the names on openvwx.doc and openvwx.edit, how much of an evaluated
+ * value comes back, and whether it reaches the other open drawings (openvwx.drawings, openvwx.drawing).
+ */
 export interface WorkerApi {
   readonly doc: readonly string[];
   readonly edit: readonly string[];
   /** characters of an evaluated value given back */
   readonly evalMax: number;
+  /** the other open drawings are offered: only the Agents panel's scripts */
+  readonly drawings?: boolean;
 }
 
 /** The plug-in API (API.md). The Agents panel's scripts are offered more. */
@@ -365,7 +395,8 @@ export function workerSource(userCode: string | null, api: WorkerApi = PLUGIN_AP
   const bootstrap = BOOTSTRAP.replace("__OV_DOC__", JSON.stringify(api.doc))
     .replace("__OV_EDIT__", JSON.stringify(api.edit))
     .replaceAll("__OV_EVAL_MAX__", String(api.evalMax))
-    .replace("__OV_STUBS__", JSON.stringify(STUBBED));
+    .replace("__OV_STUBS__", JSON.stringify(STUBBED))
+    .replace("__OV_DRAWINGS__", String(api.drawings === true));
   const wrap = userCode === null ? "\n" : "\nself.__ovEntry = async function () {\n";
   // the offset is a count of newlines, so writing it into the bootstrap does not move any line
   const offset = (bootstrap + wrap).split("\n").length - 1;

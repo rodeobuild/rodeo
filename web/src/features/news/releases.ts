@@ -22,6 +22,18 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T12:30:00Z",
+    "agents-across-drawings",
+    "One agent, all your open drawings",
+    `Open two drawings and talk to the agent about both: it reads one and changes the other, either way round.
+- Ask it to compare drawings, carry names, records or schedules across, or check one against the other.
+- It copies objects between drawings, with their classes, looks and symbols, as one undo step.
+- Copy and paste between drawings keeps each object's class too: a class the other drawing lacks is added, rather than the object landing in None.
+- A step in another drawing names that drawing on its card, and a tab the agent is waiting for shows the pause.
+- Agents connected from Claude, ChatGPT and others can name an open drawing too.`,
+    "agent",
+  ),
+  release(
     "2026-11-30T12:20:00Z",
     "tutorials",
     "Tutorials: 741 step-by-step guides",
