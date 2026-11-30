@@ -4,11 +4,13 @@
 // (Rhino's "Zoom ( All Extents Selected )", AutoCAD's "[All/Extents/Window]"), ask for a selection
 // first ("Select objects to move. Press Enter when done") and take typed values ("10,20", "@5<45",
 // "r3,0", "12") into the tool's fields. Typing over the drawing goes here first, as in those
-// applications, so a command's letters never set off Rodeo's own one-key shortcuts.
+// applications, so a command's letters never set off Rodeo's own one-key shortcuts. A sentence goes
+// to Rodeo's agent: Space after a first word that is no command types a space instead of running it,
+// and Enter hands the line to the agent of the drawing in front (where a Rodeo server runs them).
 import "./commandLine.css";
 import { allTools } from "../toolbar.ts";
 import { dataBar } from "../databar.ts";
-import { typedCommand } from "../ext.ts";
+import { askAgent, canAsk, typedCommand } from "../ext.ts";
 import { setSelection } from "../commands.ts";
 import { language, onLanguage, t } from "../i18n.ts";
 import { store, type ToolId } from "../state.ts";
@@ -67,6 +69,9 @@ export function printLines(text: readonly string[]): boolean {
 
 /** The signs before a name that both applications accept and that change nothing here: _Line, -LAYER, 'ZOOM, !Line. */
 const NAME_SIGNS = /^[_'!-]+(?=[A-Za-z])/;
+
+/** The suggestion that hands the line to the agent, which names no command. */
+const ASK = "\u0000ask";
 
 /** A typed value rather than a name: a number, a point, a relative point or a polar one. */
 const VALUE = /^(?:@|r(?=\s*[-+.\d]))?\s*[-+.\d<]/i;
@@ -266,8 +271,27 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
   root.append(history, row, printedBox);
   into.append(root);
 
-  /** Names that start with the text (aliases first), then names that only contain it. */
+  /** Whether the line is a sentence for the agent: words with a space between, no command waiting on an answer, and an agent to ask. */
+  function sentence(text: string): boolean {
+    return !pending && canAsk() && /\S\s+\S/.test(text.trim());
+  }
+
+  /** Whether Space types a space (a sentence begins) rather than running: the first word names no command, value or plug-in command. */
+  function spaceTypes(raw: string): boolean {
+    if (pending || !raw || !canAsk()) return false;
+    if (/\s/.test(raw)) return true;
+    return !VALUE.test(raw) && resolve(raw) === null && startingWith(raw) === null && !typedCommand(raw);
+  }
+
+  /** Hands the line to the agent, its panel shown. */
+  function ask(text: string): void {
+    clearInput();
+    askAgent(text);
+  }
+
+  /** Names that start with the text (aliases first), then names that only contain it; a sentence offers the agent instead. */
   function suggest(text: string): Suggestion[] {
+    if (sentence(text)) return [{ label: "Ask the agent", name: ASK }];
     const t = text.trim().replace(NAME_SIGNS, "").toUpperCase();
     if (!t || VALUE.test(t)) return [];
     const starts: Suggestion[] = [];
@@ -316,6 +340,10 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
         // mousedown keeps the focus in the input, so the click still reaches the option
         option.addEventListener("mousedown", (e) => e.preventDefault());
         option.addEventListener("click", () => {
+          if (s.name === ASK) {
+            ask(input.value.trim());
+            return;
+          }
           clearInput();
           start(s.name);
         });
@@ -327,7 +355,9 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
 
   /** Recomputes the suggestions for what is typed; a new text starts again at the top of them. */
   function updateSuggest(reset: boolean): void {
-    sugs = (pending && pending.stage !== "running") || !autoComplete ? [] : suggest(input.value);
+    // a sentence keeps the case it is typed in (AutoCAD's line shows names in capitals)
+    input.style.textTransform = caps && !sentence(input.value) ? "uppercase" : "none";
+    sugs = (pending && pending.stage !== "running") || (!autoComplete && !sentence(input.value)) ? [] : suggest(input.value);
     if (reset || active >= sugs.length) {
       active = 0;
       moved = false;
@@ -645,6 +675,10 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
       if (!enter()) repeatLast();
       return;
     }
+    if (sentence(raw)) {
+      ask(raw);
+      return;
+    }
     const option = optionFor(raw);
     if (option) {
       pick(option);
@@ -689,6 +723,11 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
     switch (e.key) {
       case "Enter":
       case " ":
+        // a sentence for the agent: Space after a word that names no command is a space
+        if (e.key === " " && spaceTypes(input.value.trim())) {
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         runTyped();
@@ -722,7 +761,7 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
       }
       case "Tab": {
         const choice = sugs[active];
-        if (choice === undefined) return; // nothing to complete: Tab moves on as usual
+        if (choice === undefined || choice.name === ASK) return; // nothing to complete: Tab moves on as usual
         e.preventDefault();
         e.stopPropagation();
         input.value = choice.name;

@@ -4,11 +4,12 @@
 // text). A Quick Preference is a check box, turned on or off in place, the palette
 // staying open. With the box empty it lists the recent picks first. ↑/↓ move, Enter runs, ⌘Enter (Ctrl elsewhere) runs Find Usages
 // for a symbol or a class, Esc closes. Typing = as the first character switches to
-// the Query Bar.
+// the Query Bar. Where a Rodeo server runs the agents, "Ask the agent" passes what was typed to
+// the agent of the drawing in front: listed first when it reads as a sentence, last otherwise.
 
 import { h } from "../../app/dom.ts";
 import { toast } from "../../app/toast.ts";
-import { appContext, type AppContext } from "../../app/ext.ts";
+import { appContext, askAgent, canAsk, type AppContext } from "../../app/ext.ts";
 import { IS_MAC } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
 import { isScattered } from "./fuzzy.ts";
@@ -16,7 +17,7 @@ import { namesOf } from "./describe.ts";
 import { openQuery } from "./queryBar.ts";
 import { loadRecent, rememberRecent } from "./recent.ts";
 import { BROWSE_GROUPS, GROUP_ORDER, loadTutorials, objectItem, objectSearch, scoreItem, staticItems, tutorialsListed, type GroupName, type Item, type Scored } from "./items.ts";
-import { SEARCH_ICON } from "./glyphs.ts";
+import { ASK_ICON, SEARCH_ICON } from "./glyphs.ts";
 import { showUsages } from "./usagesDialog.ts";
 
 /** How many objects a query lists at most. */
@@ -56,8 +57,16 @@ interface Session {
 
 let session: Session | null = null;
 
-/** Opens Search Everything (with `initial` in the box), or brings the open one to the front. */
-export function openSearch(initial = ""): void {
+/** The id of the "Ask the agent" row, which the recent picks leave out. */
+const ASK_ID = "ask";
+
+/** Whether a query reads as a sentence for the agent (three words or more, or a question) rather than a name to look up. */
+export function readsAsQuestion(query: string): boolean {
+  return query.split(/\s+/).filter(Boolean).length >= 3 || query.endsWith("?");
+}
+
+/** Opens Search Everything (with `initial` in the box), or brings the open one to the front. From the bar's Ask (`ask`), the box says it takes a question too. */
+export function openSearch(initial = "", ask = false): void {
   if (session) {
     session.input.focus();
     return;
@@ -73,7 +82,7 @@ export function openSearch(initial = ""): void {
       role: "combobox",
       "aria-expanded": "true",
       "aria-label": "Search everything",
-      placeholder: "Search commands, tools, preferences, layers, classes, symbols and objects",
+      placeholder: ask && canAsk() ? "Ask the agent, or search" : "Search commands, tools, preferences, layers, classes, symbols and objects",
     },
   });
   const list = h("div", { cls: "sx-list", attrs: { role: "listbox", "aria-label": "Results" } });
@@ -211,7 +220,7 @@ function run(item: Item): void {
     toast(item.off, "info");
     return;
   }
-  rememberRecent(item.id);
+  if (item.id !== ASK_ID) rememberRecent(item.id);
   if (item.checked) {
     item.run();
     const el = s.els[s.rows.findIndex((r) => r.item === item)];
@@ -296,10 +305,22 @@ function sectionsFor(s: Session, query: string): Section[] {
     hits: byGroup.get(title) ?? [],
   }));
   groups.sort((a, b) => rank(b.hits[0]) - rank(a.hits[0]));
-  return [
+  const sections: Section[] = [
     { title: BEST_MATCH, hits: best },
     ...groups.map((g) => ({ title: g.title, hits: g.hits.slice(0, solo ? SOLO_CAP : GROUP_CAP) })),
   ];
+  // a sentence goes to the agent first; a name is looked up first, with the agent last
+  if (canAsk()) {
+    const ask: Section = { title: "Ask", hits: [{ item: askItem(query), score: 0, ranges: [] }] };
+    if (readsAsQuestion(query) || all.length === 0) sections.unshift(ask);
+    else sections.push(ask);
+  }
+  return sections;
+}
+
+/** The row that hands the query to the agent of the drawing in front. */
+function askItem(query: string): Item {
+  return { id: ASK_ID, group: "Commands", label: "Ask the agent", detail: query, icon: ASK_ICON, run: () => void askAgent(query) };
 }
 
 /** The label with the matched characters marked. */
@@ -375,7 +396,7 @@ function itemElement(hit: Scored, index: number): HTMLElement {
       "span",
       { cls: "sx-text" },
       h("span", { cls: "sx-label" }, ...highlight(item.label, hit.ranges)),
-      item.detail ? h("span", { cls: "sx-detail", text: item.detail }) : null,
+      item.detail ? h("span", { cls: "sx-detail", text: item.detail, attrs: item.id === ASK_ID ? { translate: "no" } : {} }) : null,
     ),
     item.keys ? h("kbd", { cls: "sx-keys", text: item.keys }) : null,
     item.checked ? h("input", { cls: "sx-check", checked: item.checked(), attrs: { type: "checkbox", tabindex: "-1", "aria-hidden": "true" } }) : null,

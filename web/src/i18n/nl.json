@@ -20186,5 +20186,17 @@
   "{0} texture image not saved in the file": "{0} textuurafbeelding niet in het bestand opgeslagen",
   "{0} texture images not saved in the file": "{0} textuurafbeeldingen niet in het bestand opgeslagen",
   "the texture couldn't be encoded": "de textuur kon niet worden gecodeerd",
-  "Hidden in Rhino": "Verborgen in Rhino"
+  "Hidden in Rhino": "Verborgen in Rhino",
+  "Ask": "Vragen",
+  "Ask the agent, or search": "De agent vragen, of zoeken",
+  "Ask the agent, or search everything": "De agent vragen, of alles doorzoeken",
+  "Ask the agent, or search everything ({0})": "De agent vragen, of alles doorzoeken ({0})",
+  "Previous Layout": "Vorige indeling",
+  "Back to the layout before": "Terug naar de vorige indeling",
+  "An agent is at work": "Een agent is aan het werk",
+  "An agent is waiting for its drawing to be in front": "Een agent wacht tot zijn tekening vooraan staat",
+  "Studies": "Studies",
+  "Tutorials": "Tutorials",
+  "What's New": "Wat is er nieuw",
+  "Rodeo": "Rodeo"
 }

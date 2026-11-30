@@ -20333,5 +20333,17 @@
   "{0} texture image not saved in the file": "{0} зображення текстури не збережено у файлі",
   "{0} texture images not saved in the file": "зображень текстур не збережено у файлі: {0}",
   "the texture couldn't be encoded": "не вдалося закодувати текстуру",
-  "Hidden in Rhino": "Приховано в Rhino"
+  "Hidden in Rhino": "Приховано в Rhino",
+  "Ask": "Запитати",
+  "Ask the agent, or search": "Запитати агента або шукати",
+  "Ask the agent, or search everything": "Запитати агента або шукати всюди",
+  "Ask the agent, or search everything ({0})": "Запитати агента або шукати всюди ({0})",
+  "Previous Layout": "Попереднє компонування",
+  "Back to the layout before": "Назад до попереднього компонування",
+  "An agent is at work": "Агент працює",
+  "An agent is waiting for its drawing to be in front": "Агент чекає, поки його креслення буде попереду",
+  "Studies": "Дослідження",
+  "Tutorials": "Уроки",
+  "What's New": "Що нового",
+  "Rodeo": "Rodeo"
 }

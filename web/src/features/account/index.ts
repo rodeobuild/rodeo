@@ -99,7 +99,7 @@ registerUrlHandler("credit", (value) => {
 
 registerTopBar(() => accountSlot("topbar"), "right");
 // a look of View › Work Like without the top bar has it at the end of its menu or title bar
-registerBarEnd(() => accountSlot("bar"));
+registerBarEnd(() => accountSlot("bar"), 90);
 
 // the start screen: Sign in or the avatar in its header, the free account in its second column for
 // someone not signed in, its one ad under Recent, and Donate in its footer

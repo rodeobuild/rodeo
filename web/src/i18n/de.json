@@ -20240,5 +20240,17 @@
   "{0} texture image not saved in the file": "{0} Texturbild nicht in der Datei gespeichert",
   "{0} texture images not saved in the file": "{0} Texturbilder nicht in der Datei gespeichert",
   "the texture couldn't be encoded": "die Textur konnte nicht kodiert werden",
-  "Hidden in Rhino": "In Rhino ausgeblendet"
+  "Hidden in Rhino": "In Rhino ausgeblendet",
+  "Ask": "Fragen",
+  "Ask the agent, or search": "KI-Agent fragen oder suchen",
+  "Ask the agent, or search everything": "KI-Agent fragen oder alles durchsuchen",
+  "Ask the agent, or search everything ({0})": "KI-Agent fragen oder alles durchsuchen ({0})",
+  "Previous Layout": "Vorheriges Layout",
+  "Back to the layout before": "Zurück zum vorherigen Layout",
+  "An agent is at work": "Ein KI-Agent arbeitet",
+  "An agent is waiting for its drawing to be in front": "Ein KI-Agent wartet, bis seine Zeichnung vorne ist",
+  "Studies": "Studien",
+  "Tutorials": "Tutorials",
+  "What's New": "Neuigkeiten",
+  "Rodeo": "Rodeo"
 }

@@ -14,7 +14,7 @@ import { gridStep } from "./snap.ts";
 import { toggleSmartOptions } from "./smartOptions.ts";
 import { dataBar } from "./databar.ts";
 import { runMenuCommand } from "./menubar.ts";
-import { lookEscape, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
+import { flipLookKey, lookEscape, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
 
 export interface ShortcutActions {
   fit(): void;
@@ -178,6 +178,11 @@ export function installShortcuts(deps: ShortcutDeps): void {
 
   window.addEventListener("keydown", (e) => {
     if (isTextEntry(e.target)) {
+      // ⌥⌘G flips the layout from a field too (the command line, the agents' box): no field types it
+      if (!e.defaultPrevented && !(e.target as HTMLElement).closest("[aria-modal=true]") && flipLookKey(e)) {
+        e.preventDefault();
+        return;
+      }
       if (e.metaKey || e.ctrlKey) fieldCombination(e, deps);
       return;
     }
@@ -214,7 +219,11 @@ export function installShortcuts(deps: ShortcutDeps): void {
       return;
     }
 
-    // View › Work Like: the look's own Ctrl and Alt keys before Rodeo's
+    // View › Work Like: ⌥⌘G back to the previous layout from any of them, then the look's own Ctrl and Alt keys before Rodeo's
+    if (flipLookKey(e)) {
+      e.preventDefault();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey || e.altKey) && lookModifiedKey(e)) {
       e.preventDefault();
       return;

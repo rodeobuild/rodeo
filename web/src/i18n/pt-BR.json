@@ -20164,5 +20164,17 @@
   "{0} texture image not saved in the file": "{0} imagem de textura que não está salva no arquivo",
   "{0} texture images not saved in the file": "{0} imagens de textura que não estão salvas no arquivo",
   "the texture couldn't be encoded": "não foi possível codificar a textura",
-  "Hidden in Rhino": "Oculto no Rhino"
+  "Hidden in Rhino": "Oculto no Rhino",
+  "Ask": "Perguntar",
+  "Ask the agent, or search": "Pergunte ao agente ou pesquise",
+  "Ask the agent, or search everything": "Pergunte ao agente ou pesquise tudo",
+  "Ask the agent, or search everything ({0})": "Pergunte ao agente ou pesquise tudo ({0})",
+  "Previous Layout": "Layout anterior",
+  "Back to the layout before": "Voltar ao layout anterior",
+  "An agent is at work": "Um agente está trabalhando",
+  "An agent is waiting for its drawing to be in front": "Um agente está esperando seu desenho ficar na frente",
+  "Studies": "Estudos",
+  "Tutorials": "Tutoriais",
+  "What's New": "Novidades",
+  "Rodeo": "Rodeo"
 }

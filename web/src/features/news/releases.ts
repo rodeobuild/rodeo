@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T13:10:00Z",
+    "rodeo-corner-every-look",
+    "Agents, Ask and the layout switcher in every Work Like layout",
+    `With Rodeo laid out like AutoCAD, Revit, Rhino, SketchUp, Archicad or Illustrator, Rodeo's own things stay in reach.
+- The end of the menu bar (the title bar in AutoCAD and Revit) has a layout switcher with a picture of each layout, Ask, Agents, the microphone and your account.
+- Ask is Search Everything with the agents in it: type a command to find it, or a question and Ask the agent.
+- A sentence typed in AutoCAD's or Rhino's command line goes to the agent too.
+- The Agents button's dot shows an agent at work, and that it has finished while you weren't looking.
+- ⌥⌘G (Ctrl+Alt+G) goes back to the layout you had before, also from View > Work Like > Previous Layout.
+- Each layout keeps Rodeo's things where its add-ons go: a Rodeo panel on AutoCAD's and Revit's Add-ins tab, SketchUp's Extensions menu, a Rodeo menu in Rhino and Archicad, Illustrator's Window menu.
+- The agent knows which layout you use and answers in that program's words.`,
+    "workspace",
+  ),
+  release(
     "2026-11-30T13:00:00Z",
     "tutorial-fixes-2",
     "Sixty more fixes from the tutorials",

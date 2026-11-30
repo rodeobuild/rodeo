@@ -87,6 +87,8 @@ import { confirmDialog, mountMenuBar } from "./menubar.ts";
 import { drawingRows, mountDocTabs, type DocTab, type DocTabActions } from "./docTabs.ts";
 import { mountMenuStrip } from "./menuStrip.ts";
 import { installLooks } from "./looks/looks.ts";
+// Rodeo's corner in every look: the layout switcher at the end of a look's menu or title bar, and in the top bar
+import "./looks/rodeoBar.ts";
 import { installLookSuggestions } from "./looks/suggest.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { installDraw3d } from "./draw3d.ts";

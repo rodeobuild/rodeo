@@ -20346,5 +20346,17 @@
   "{0} texture image not saved in the file": "{0} ảnh texture không được lưu trong tệp",
   "{0} texture images not saved in the file": "{0} ảnh texture không được lưu trong tệp",
   "the texture couldn't be encoded": "không thể mã hóa texture",
-  "Hidden in Rhino": "Ẩn trong Rhino"
+  "Hidden in Rhino": "Ẩn trong Rhino",
+  "Ask": "Hỏi",
+  "Ask the agent, or search": "Hỏi tác nhân hoặc tìm kiếm",
+  "Ask the agent, or search everything": "Hỏi tác nhân hoặc tìm mọi thứ",
+  "Ask the agent, or search everything ({0})": "Hỏi tác nhân hoặc tìm mọi thứ ({0})",
+  "Previous Layout": "Bố cục trước",
+  "Back to the layout before": "Quay lại bố cục trước",
+  "An agent is at work": "Một tác nhân đang làm việc",
+  "An agent is waiting for its drawing to be in front": "Một tác nhân đang chờ bản vẽ của nó được đưa lên trước",
+  "Studies": "Nghiên cứu",
+  "Tutorials": "Hướng dẫn",
+  "What's New": "Có gì mới",
+  "Rodeo": "Rodeo"
 }

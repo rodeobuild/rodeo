@@ -47,7 +47,7 @@ const ICONS = {
 };
 
 /** How a chat's last run ended, until the user has seen it, or what its run is doing now. */
-type ChatState = "idle" | "working" | "waiting" | "done" | "failed";
+export type ChatState = "idle" | "working" | "waiting" | "done" | "failed";
 
 /** A drawing's conversation with its agent, as the panel shows it while that drawing is in front. */
 interface Chat {
@@ -71,6 +71,8 @@ interface Chat {
   /** draws the top line again: its drawing and the agents at work in others */
   where(): void;
   showThread(t: Thread): Promise<void>;
+  /** sends `text` as the next message, or leaves it in the box while a run is going */
+  ask(text: string): void;
   /** its root left the panel for good (its drawing closed) */
   dispose(): void;
 }
@@ -139,6 +141,27 @@ export async function openAgentsThread(id: string): Promise<boolean> {
   appContext()?.palettes.show("agents");
   await frontChat().showThread(t);
   return true;
+}
+
+/** Shows the panel and hands `text` to the agent of the drawing in front (Search Everything's and the command line's Ask). */
+export function askAgent(text: string): void {
+  appContext()?.palettes.show("agents");
+  frontChat().ask(text);
+  showFront();
+}
+
+const stateWatchers = new Set<() => void>();
+
+/** Calls `fn` whenever an agent starts, stops, waits or finishes in any drawing. */
+export function onAgentsState(fn: () => void): void {
+  stateWatchers.add(fn);
+}
+
+/** How the agents stand across every open drawing: at work, waiting, finished unseen, failed unseen, or idle. */
+export function agentsState(): ChatState {
+  const states = [...chats.values()].map((c) => c.state());
+  for (const st of ["working", "waiting", "failed", "done"] as const) if (states.includes(st)) return st;
+  return "idle";
 }
 
 /** The panel: the chat of the drawing in front, swapped for another drawing's as its tab comes to the front. */
@@ -213,6 +236,7 @@ function drawingClosed(d: DrawingRef, next: DrawingRef | null): void {
 /** What an agent does shows on its drawing's tab, and on the panel's top line. */
 function stateChanged(): void {
   redrawTabs();
+  for (const fn of stateWatchers) fn();
   const d = appContext()?.frontDrawing() ?? null;
   chats.get(d)?.where();
 }
@@ -1073,6 +1097,12 @@ function chatView(start: DrawingRef | null): Chat {
     },
     where,
     showThread,
+    ask: (text) => {
+      input.value = text;
+      autosize();
+      if (running) input.focus();
+      else void send();
+    },
     dispose: () => {
       running?.abort();
       root.remove();

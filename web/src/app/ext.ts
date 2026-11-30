@@ -273,7 +273,7 @@ const view3dHooks: ((v: View3D) => void)[] = [];
 const welcome: { build: () => HTMLElement; slot: WelcomeSlot }[] = [];
 const recentSources: ((show: ShowRecent) => void)[] = [];
 const topBar: { build: () => HTMLElement; side: "left" | "right" }[] = [];
-const barEnds: (() => HTMLElement)[] = [];
+const barEnds: { build: () => HTMLElement; order: number }[] = [];
 const ready: ((ctx: AppContext) => void)[] = [];
 const docHooks: ((session: EditSession | null, source: DocumentSource | null) => void)[] = [];
 const fileHooks: ((f: FileIn) => void)[] = [];
@@ -329,16 +329,38 @@ export function registerRecentFiles(watch: (show: ShowRecent) => void): void {
 
 /**
  * Adds an element to the end of the window's first row where the top bar is not on show: the menu
- * bar's row of titles, and the title bar a look puts up (View › Work Like). The account control
- * goes there, as those applications show their own sign-in. `build` is called once for each row.
+ * bar's row of titles, and the title bar a look puts up (View › Work Like). Rodeo's own things go
+ * there, the same in every look: the layout switcher, Ask, the agents, voice and the account control
+ * (where those applications show their own sign-in). `order` places it, lowest first (the switcher 10,
+ * Ask 20, the agents 30, voice 40, the account 90). `build` is called once for each row.
  */
-export function registerBarEnd(build: () => HTMLElement): void {
-  barEnds.push(build);
+export function registerBarEnd(build: () => HTMLElement, order = 50): void {
+  barEnds.push({ build, order });
 }
 
 /** The elements features add to the end of a menu or title bar, built for one bar. */
 export function barEndElements(): HTMLElement[] {
-  return barEnds.map((build) => build());
+  return [...barEnds].sort((a, b) => a.order - b.order).map((end) => end.build());
+}
+
+/** Who takes a question typed anywhere: the agents (features/agents), where a Rodeo server runs them. */
+let asker: { ask: (text: string) => void; available: () => boolean } | null = null;
+
+/** The agents take questions typed in Search Everything, a look's command line or the bar's Ask through this. */
+export function registerAsker(ask: (text: string) => void, available: () => boolean): void {
+  asker = { ask, available };
+}
+
+/** Whether there is an agent to ask here (none in the desktop app, which has no Rodeo server to run one). */
+export function canAsk(): boolean {
+  return asker?.available() ?? false;
+}
+
+/** Hands `text` to the agent of the drawing in front, its panel shown; false when there is none to ask. */
+export function askAgent(text: string): boolean {
+  if (!asker?.available()) return false;
+  asker.ask(text);
+  return true;
 }
 
 /** Adds an element to the top bar, at the start of its left or right end. */

@@ -236,6 +236,13 @@ export const look: LookSpec = {
       ],
     },
     {
+      // Rodeo's own things, as Archicad's add-ons add their menu after Teamwork: the agents, voice,
+      // rendering and studies. Tutorials and What's New stay in Help.
+      id: "Rodeo",
+      title: "Rodeo",
+      rows: ["Window › Agents", "Tools › Voice Commands…", "-", "View › Render Studio", "-", "Studies"],
+    },
+    {
       id: "Window|Plug-ins",
       title: "Window",
       rows: [
@@ -252,7 +259,14 @@ export const look: LookSpec = {
     {
       id: "Help",
       title: "Help",
-      rows: ["Help › User Guide", "Help › Keyboard Shortcuts…", "Help › What's New…", "Help › About Rodeo…", "Help › Plug-in API…"],
+      rows: [
+        "Help › User Guide",
+        "Help › Tutorials",
+        "Help › Keyboard Shortcuts…",
+        "Help › What's New…",
+        "Help › About Rodeo…",
+        "Help › Plug-in API…",
+      ],
     },
   ],
   // Archicad's words for Rodeo's: whole texts only. Layers are Rodeo's classes and stories are

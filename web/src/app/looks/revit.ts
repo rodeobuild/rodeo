@@ -6,6 +6,7 @@
 import "./revit.css";
 import { lookIcon } from "./commands.ts";
 import { WORK_LIKE } from "./looks.ts";
+import { rodeoPanel } from "./rodeoKit.ts";
 import type { Command, LookButton, LookSpec, RibbonPanel } from "./types.ts";
 
 /** A large ribbon button: the icon over its label. */
@@ -202,6 +203,7 @@ const ADD_INS: readonly RibbonPanel[] = [
     title: "External Tools",
     items: [large("Plug-in Manager", { menu: "Tools › Plug-ins › Plug-in Manager…" }), large("Script Console", { menu: "Tools › Plug-ins › Script Console…" })],
   },
+  rodeoPanel(),
 ];
 
 /** Each Rodeo menu's rows as its look menu lists them: top-level paths only, a submenu's rows follow it. */

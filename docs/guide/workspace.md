@@ -494,6 +494,29 @@ A look changes:
 
 Every button, key and typed command runs Rodeo's own tool or menu command. The buttons of the Archicad, AutoCAD, Revit, Rhino and SketchUp looks have coloured icons, one picture per command, painted in each application's colours; they are drawn for Rodeo, not copied from the applications. The Illustrator and Vectorworks looks keep Rodeo's line icons, one colour as Illustrator's are. Where Rodeo has nothing that does what an application's command does, the look leaves that command out rather than run something else. On a phone Rodeo keeps its touch layout, whatever the look.
 
+### Rodeo's corner in every look
+
+A look hides Rodeo's top bar, so the end of its menu bar (in Revit and AutoCAD, of its title bar) keeps Rodeo's own things, the same in every look and in the look's colours:
+
+- **The layout switcher**, named for the look on now. A click drops all eight layouts as pictures; click one to put it on. Its foot goes back to the layout before. Rodeo's own top bar has the same switcher as an icon.
+- **Ask**: Search Everything with the agents in it. Type a command's name to find it, or a question or request ("how do I add a door?", "make these walls 200 thick") and choose **Ask the agent**: the agent of the drawing in front gets it, and Agents opens. A question (three words or more, or ending in ?) puts **Ask the agent** first; otherwise it comes after what matched.
+- **Agents** shows or closes the Agents panel. A dot on it pulses while an agent works and is amber while one waits for its drawing to come to the front. It turns green when an agent finishes while the panel is closed or its drawing is behind another tab (red when one there stopped with an error), until you look.
+- **The microphone**, for voice commands (**Tools › Voice Commands…**).
+- **Your account**: Sign in, or your picture.
+- **?** in Revit's and AutoCAD's title bars: Rodeo's Help menu (the user guide, the tutorials, the keyboard shortcuts, What's New). The other looks have a Help menu of their own.
+
+Rodeo's own things also sit where each application keeps what its add-ons bring:
+
+- AutoCAD: the **Rodeo** panel on the **Add-ins** tab (Agents, Ask, Render Studio, Studies, Tutorials).
+- Revit: the **Rodeo** panel on the **Add-Ins** tab, with the same buttons.
+- SketchUp: the **Extensions** menu (Agents, Voice Commands…, Render Studio and the Studies menu). Choosing Agents rolls its section of the Default Tray out and scrolls to it.
+- Rhino: a **Rodeo** menu before Help (Agents, Voice Commands… and the Studies menu). Render Studio is in Rhino's **Render** menu.
+- Archicad: a **Rodeo** menu after Teamwork (Agents, Voice Commands…, Render Studio and the Studies menu).
+- Illustrator: the foot of the **Window** menu, with its panels (Agents, Voice Commands…, Render Studio and the Studies menu).
+- Vectorworks: Rodeo's own menus.
+
+Each look's Help menu has Tutorials and What's New. The agent is told which layout you use and answers in that application's words: blocks in AutoCAD, families in Revit, components in SketchUp.
+
 ### The command line
 
 In the Rhino and AutoCAD looks, typing over the drawing goes to the command line: a command's name or its short name (L for Line, CO for Copy in AutoCAD; M for Move in Rhino), then Enter or Space. Rhino's `_Line`, `-Layer` and `'Zoom` forms work too, and so does the start of a name when only one command begins with it. As you type, the commands that match show under it (↑ and ↓ go through them, Tab completes). Enter or Space on an empty line runs the last command again; ↑ and ↓ then go back through the commands you ran. A name the look doesn't know says so and runs nothing. When several names begin with what you typed, Enter takes the one you ran last, else the everyday one the application lists first (Rhino's `L` is Line).
@@ -501,6 +524,8 @@ In the Rhino and AutoCAD looks, typing over the drawing goes to the command line
 While a command runs, the line asks for its next step in the application's words (Start of line, Specify first point:) and lists its options: Rhino's in brackets, `( All Extents Selected … )`, AutoCAD's as `[All/Extents/Previous/Window/Object] <real time>`. Click an option, or type its name or its underlined letters, then Enter. **Zoom** works this way: `zoom`, Enter, `e`, Enter zooms to everything; Enter on its own takes the default. While a drawing tool runs, its modes (Rodeo's Mode bar, which these looks hide) are the options.
 
 Type points and distances as you would there: `10,20` is a point, `@5,0` (or Rhino's `r5,0`) is from the last point, `10<45` is a length at an angle, and a single number is the first value the step asks for (a circle's radius, a line's length). Commands that work on objects (Move, Copy, Rotate, Join, Boolean Union, Explode…) ask you to select them when nothing is selected: click the objects, then Enter. Move and Copy then ask for a base point and a second point; Copy (COPY) goes on placing a copy at each point you click, from the same base point, until Enter. Escape ends a command.
+
+A sentence typed there goes to the agent. Space after a word that is no command types a space instead of running it, the list under the line offers **Ask the agent**, and Enter sends the line to the agent of the drawing in front, opening Agents. `line` and Space still start Line.
 
 ### SketchUp: drawing in 3D
 
@@ -546,7 +571,11 @@ Under the drawing, Revit's View Control Bar sets the scale and the visual style 
 
 Palettes you move, open or close, the theme and the view panes are kept for each look, so switching away and back finds it as you left it. **View › Work Like › Reset … Layout** puts the look on now back as it starts.
 
+**View › Work Like › Previous Layout** (<kbd>⌥⌘G</kbd>) goes back to the layout you had before, from any layout, also while you type in the command line or the Agents box; press it again to come back. A look with none before it goes to Rodeo's own.
+
 The Revit look's **View › Windows › User Interface** button and the AutoCAD look's workspace gear (at the right of its status bar) drop the Work Like list too.
+
+**Limits:** in the AutoCAD and Rhino looks Space is the command line's Enter, so holding Space to talk doesn't work there: use the microphone in the corner. The desktop app has no agents, so its corner has Search where the others have Ask, and no Agents button. The corner doesn't show who else is in a shared drawing.
 
 ## View panes
 

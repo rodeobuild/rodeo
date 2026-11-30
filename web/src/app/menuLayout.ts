@@ -127,6 +127,8 @@ function effective(menus: readonly Menu[], entries: Map<string, Entry>): MenuLay
   }));
   const hidden = layout.hidden.filter((p) => entries.has(p) && !placed.has(p));
   for (const m of menus) {
+    // a whole menu a look placed as a submenu (wholeMenus) leaves nothing over
+    if (placed.has(m.title)) continue;
     // a look's menu sets the leftovers apart from its own rows, and keeps Rodeo's groups among them
     let gap = !!lookLayout;
     for (const r of m.rows) {
@@ -155,10 +157,22 @@ function tidy(rows: readonly Row[]): Row[] {
   return out;
 }
 
+/**
+ * A look's menus may name one of Rodeo's whole menus ("Studies", "Plug-ins") as a row: it shows as
+ * a submenu there, as an application shows an add-on's menu inside its own Extensions or Add-Ins
+ * menu, and its rows are not left over for another menu. Only for a look's menus: Menus… moves
+ * commands and submenus, never a whole menu.
+ */
+function wholeMenus(menus: readonly Menu[], entries: Map<string, Entry>): void {
+  if (!lookLayout) return;
+  for (const m of menus) if (!entries.has(m.title)) entries.set(m.title, { item: { label: m.title, i18n: `Menu › ${m.title}`, items: m.rows }, parent: "" });
+}
+
 /** The menus as Menus… arranged them, from the menus as built (their shortcuts already set). */
 export function arrangeMenus(menus: readonly Menu[]): Menu[] {
   if (!active()) return [...menus];
   const entries = entriesOf(menus);
+  wholeMenus(menus, entries);
   const { menus: arranged, hidden } = effective(menus, entries);
   const elsewhere = new Set([...hidden, ...arranged.flatMap((m) => m.rows)]);
   // a submenu keeps the rows not placed elsewhere or taken out; one left empty goes

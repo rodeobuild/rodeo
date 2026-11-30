@@ -20,7 +20,7 @@ import type { Palettes, TopGroupId } from "../dock.ts";
 import { h } from "../dom.ts";
 import { barEndElements } from "../ext.ts";
 import { setTerms } from "../i18n.ts";
-import { openContextMenu, type Row } from "../menu.ts";
+import { IS_MAC, openContextMenu, type Row } from "../menu.ts";
 import { setLookMenus } from "../menuLayout.ts";
 import { setPaper } from "../renderer.ts";
 import { setGrid, store, type ToolId } from "../state.ts";
@@ -66,6 +66,8 @@ const KEY = "openvwx.look";
 const SAVED_KEY = "openvwx.look.saved.v1";
 /** the look last put on at its start without being chosen here (installLooks) */
 const STARTED_KEY = "openvwx.look.started";
+/** the look on before this one, which ⌥⌘G (Ctrl+Alt+G elsewhere) goes back to */
+const PREVIOUS_KEY = "openvwx.look.previous";
 /** a phone keeps Rodeo's touch layout whatever the look (looks.css has the same width) */
 const PHONE_QUERY = "(max-width: 760px)";
 /** how long the second key of a two-key shortcut may wait */
@@ -155,6 +157,28 @@ function writeSaved(all: Partial<Record<LookId, Saved>>): void {
   } catch {
     // storage blocked: the arrangements last for this visit
   }
+}
+
+/** The look ⌥⌘G goes back to: the one on before this, or Rodeo's own from any other; null from Rodeo with none before it. */
+export function previousLook(): LookId | null {
+  const kept = localStore(PREVIOUS_KEY);
+  const before = LOOKS.some((l) => l.id === kept) && kept !== current ? (kept as LookId) : null;
+  return before ?? (current === "rodeo" ? null : "rodeo");
+}
+
+/** Goes back to the look on before this one (⌥⌘G, View › Work Like › Previous Layout, the bar's switcher). */
+export function flipLook(): void {
+  const to = previousLook();
+  if (to) void setLook(to);
+}
+
+/** ⌥⌘G (Ctrl+Alt+G on Windows and Linux) over the window: back to the previous look, from any look; true when it was that key. */
+export function flipLookKey(e: KeyboardEvent): boolean {
+  if (e.code !== "KeyG" || e.shiftKey || !e.altKey || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return false;
+  // a phone keeps Rodeo's layout, whatever the look
+  if (document.documentElement.classList.contains("lk-phone")) return false;
+  flipLook();
+  return true;
 }
 
 /** The look on now. */
@@ -444,6 +468,7 @@ export function setLook(id: LookId): Promise<void> {
     saved[current] = { layout: host.palettes.snapshot(), theme: theme(), panes: paneArrangement(), grid: store.showGrid };
     writeSaved(saved);
     const own = saved[id];
+    localStore(PREVIOUS_KEY, current);
     current = id;
     try {
       localStorage.setItem(KEY, id);
@@ -499,8 +524,9 @@ export function installLooks(h1: LookHost): void {
     setTool: (id) => h1.setTool(id),
     setToolMode: (mode) => h1.setToolMode(mode),
     toolModes: () => h1.toolModes(),
-    togglePalette: (id) => h1.palettes.toggle(id),
-    paletteShown: (id) => h1.palettes.isShown(id),
+    // a palette behind another in its group comes to the front, as its tab would bring it
+    togglePalette: (id) => h1.palettes.toggleFront(id),
+    paletteShown: (id) => h1.palettes.inFront(id),
   });
   makeSlots();
   const phone = window.matchMedia(PHONE_QUERY);
@@ -657,6 +683,7 @@ export function workLikeRows(): Row[] {
   return [
     ...LOOKS.map((l): Row => ({ label: l.name, i18n: `Work Like › ${l.name}`, checked: () => current === l.id, run: () => void setLook(l.id) })),
     "-",
+    { label: "Previous Layout", keys: "⌥⌘G", enabled: () => previousLook() !== null, run: flipLook },
     { label: `Reset ${name} Layout`, run: () => void resetLook() },
   ];
 }

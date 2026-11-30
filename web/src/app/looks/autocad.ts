@@ -10,6 +10,7 @@ import { lookIcon } from "./commands.ts";
 import { toggleCommandLine, WORK_LIKE } from "./looks.ts";
 import { AREA, dim, LIST, MAKE2D, ORTHO, REGEN } from "./extra.ts";
 import { orthoOn, setOrtho } from "../ortho.ts";
+import { rodeoPanel } from "./rodeoKit.ts";
 import "./autocad.css";
 
 /** A tool as a command. */
@@ -588,6 +589,7 @@ const addIns: RibbonTab = {
       title: "Plug-ins",
       items: [big("Plug-in Manager", m("Tools › Plug-ins › Plug-in Manager…")), [b("Script Console", m("Tools › Plug-ins › Script Console…")), b("Reset Plug-ins", m("Tools › Utilities › Reset All Plug-Ins"))]],
     },
+    rodeoPanel(),
   ],
 };
 

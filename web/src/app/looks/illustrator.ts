@@ -274,12 +274,18 @@ export const look: LookSpec = {
         "Window › Palettes › Navigation",
         "Window › Palettes › Resource Manager",
         "Window › Palettes › Object Info",
+        "-",
+        // Rodeo's own things, in the Window menu where Illustrator keeps its panels and extensions
+        "Window › Agents",
+        "Tools › Voice Commands…",
+        "View › Render Studio",
+        "Studies",
       ],
     },
     {
       id: "Help",
       title: "Help",
-      rows: ["Help › User Guide", "Help › What's New…", "-", "Help › About Rodeo…"],
+      rows: ["Help › User Guide", "Help › Tutorials", "Help › What's New…", "-", "Help › About Rodeo…"],
     },
   ],
   // the application's words for Rodeo's, as Illustrator writes them

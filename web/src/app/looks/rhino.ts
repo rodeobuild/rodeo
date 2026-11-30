@@ -266,10 +266,23 @@ export const look: LookSpec = {
         "Window › Auto-Hide Right Dock",
       ],
     },
+    // Rhino's add-on menu, before Help: the agents, voice and the whole Studies menu (Render Studio stays in Render)
+    {
+      id: "Rodeo",
+      title: "Rodeo",
+      rows: ["Window › Agents", "Tools › Voice Commands…", "-", "Studies"],
+    },
     {
       id: "Help",
       title: "Help",
-      rows: ["Help › User Guide", "Help › Keyboard Shortcuts…", "Help › What's New…", "-", "Help › About Rodeo…"],
+      rows: [
+        "Help › User Guide",
+        "Help › Keyboard Shortcuts…",
+        "Help › Tutorials",
+        "Help › What's New…",
+        "-",
+        "Help › About Rodeo…",
+      ],
     },
   ],
   // Rhino's words for Rodeo's: a term swaps only where the whole text is exactly the key.

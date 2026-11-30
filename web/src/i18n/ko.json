@@ -20217,5 +20217,17 @@
   "{0} texture image not saved in the file": "파일에 저장되지 않은 텍스처 이미지 {0}개",
   "{0} texture images not saved in the file": "파일에 저장되지 않은 텍스처 이미지 {0}개",
   "the texture couldn't be encoded": "텍스처를 인코딩할 수 없습니다",
-  "Hidden in Rhino": "Rhino에서 숨김"
+  "Hidden in Rhino": "Rhino에서 숨김",
+  "Ask": "질문",
+  "Ask the agent, or search": "에이전트에게 요청하거나 검색",
+  "Ask the agent, or search everything": "에이전트에게 요청하거나 모두 검색",
+  "Ask the agent, or search everything ({0})": "에이전트에게 요청하거나 모두 검색 ({0})",
+  "Previous Layout": "이전 레이아웃",
+  "Back to the layout before": "이전 레이아웃으로 돌아가기",
+  "An agent is at work": "에이전트가 작업 중입니다",
+  "An agent is waiting for its drawing to be in front": "에이전트가 도면이 앞으로 오기를 기다리고 있습니다",
+  "Studies": "스터디",
+  "Tutorials": "튜토리얼",
+  "What's New": "새로운 기능",
+  "Rodeo": "Rodeo"
 }

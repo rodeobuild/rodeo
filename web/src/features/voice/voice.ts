@@ -82,7 +82,8 @@ function toUiWord(w: Word, interim: boolean): UiWord {
 }
 
 /** Starts the voice: the gesture, the bubble, and the microphone buttons. Called once the editor is ready. */
-export function installVoice(ctx: AppContext, mics: readonly MicButton[]): void {
+/** Wires voice up to the mics, and returns what wires up a mic made later (the one at the end of a look's menu or title bar). */
+export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton) => void {
   const support = voiceSupport();
   const ui = new VoiceUi();
   let state: State = "idle";
@@ -781,10 +782,11 @@ export function installVoice(ctx: AppContext, mics: readonly MicButton[]): void 
 
   // ---- wiring -------------------------------------------------------------------------------
 
-  for (const m of mics) {
+  const wire = (m: MicButton): void => {
     m.onPress = (down) => micPress(m, down);
     m.setKey(keyLabel(voiceSettings().key));
-  }
+  };
+  for (const m of mics) wire(m);
   // a card that closes itself (its timer, or a press outside it) leaves the idle state
   ui.onClose = () => {
     if (state === "outcome") idle();
@@ -854,4 +856,10 @@ export function installVoice(ctx: AppContext, mics: readonly MicButton[]): void 
     dragged,
     unpin,
   });
+
+  return (m) => {
+    mics.push(m);
+    wire(m);
+    paintMics();
+  };
 }

@@ -502,6 +502,10 @@ export class Palettes {
   /** a bar was just dragged by its grip: the click that ends the drag doesn't roll it up */
   private barDragged = false;
   private readonly listeners = new Set<() => void>();
+  /** told when a command shows a palette: a look that holds the palettes its own way (SketchUp's tray) brings it into view */
+  private readonly showWatchers = new Set<(id: string) => void>();
+  /** such a look's answer to whether a palette is in front there (rolled out in the tray); null leaves it to the dock */
+  private frontTest: ((id: string) => boolean | null) | null = null;
   /** each tabbed palette's strip, by the palette's id */
   private readonly strips = new Map<string, TabStrip>();
   /** a tab come out of its palette: a palette of its own (id "palette:tab"), shown while it is out */
@@ -609,6 +613,17 @@ export class Palettes {
   /** Called after the arrangement changes (the drawing's fit takes the docks into account). */
   onChange(fn: () => void): void {
     this.listeners.add(fn);
+  }
+
+  /** A look that holds the palettes its own way says whether one is in front there (null: as the dock has it); null ends it. */
+  setFrontTest(fn: ((id: string) => boolean | null) | null): void {
+    this.frontTest = fn;
+  }
+
+  /** Called with a palette's id each time a command shows it (show), after the dock has it in view; returns the call that stops it. */
+  onShow(fn: (id: string) => void): () => void {
+    this.showWatchers.add(fn);
+    return () => this.showWatchers.delete(fn);
   }
 
   /**
@@ -800,6 +815,23 @@ export class Palettes {
     this.show(l.home);
   }
 
+  /** Whether a palette or tab is in view at the front of its palette, unrolled: a button for it shows lit. */
+  inFront(id: string): boolean {
+    if (!this.inView(id)) return false;
+    const there = this.frontTest?.(id) ?? null;
+    if (there !== null) return there;
+    const p = this.layout.palettes[id];
+    if (this.phone || !p?.shown) return true;
+    const host = this.layout.palettes[p.group ?? id];
+    return !host?.collapsed && (p.group === null || host.tab === id);
+  }
+
+  /** A button's click: a palette or tab behind another in its palette, or rolled up, comes to the front; one in front closes. */
+  toggleFront(id: string): void {
+    if (this.inView(id) && !this.inFront(id)) this.show(id);
+    else this.toggleInView(id);
+  }
+
   /** Brings a palette or tab into view, as a search result does. */
   reveal(id: string): void {
     if (!this.inView(id)) this.toggleInView(id);
@@ -856,6 +888,7 @@ export class Palettes {
     // in a folded dock, it opens beside the strip
     if (isSide(host.where) && this.layout.folded[host.where]) this.open = { side: host.where, id: p.group ?? id };
     this.commit();
+    for (const fn of this.showWatchers) fn(id);
   }
 
   get away(): boolean {

@@ -175,7 +175,20 @@ export const look: LookSpec = {
     {
       id: "Plug-ins",
       title: "Extensions",
-      rows: ["Tools › Plug-ins › Plug-in Manager…", "Tools › Plug-ins › Script Console…", "Tools › Plug-ins › Run Script…", "-"],
+      // SketchUp's Extensions menu also holds the Rodeo things that run as add-ons: the agents, voice,
+      // Render Studio and the whole Studies menu as a submenu
+      rows: [
+        "Tools › Plug-ins › Plug-in Manager…",
+        "Tools › Plug-ins › Script Console…",
+        "Tools › Plug-ins › Run Script…",
+        "-",
+        "Window › Agents",
+        "Tools › Voice Commands…",
+        "-",
+        "View › Render Studio",
+        "-",
+        "Studies",
+      ],
     },
     {
       id: "Help",

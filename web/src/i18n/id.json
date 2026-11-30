@@ -20351,5 +20351,17 @@
   "{0} texture image not saved in the file": "{0} gambar tekstur tidak tersimpan di file",
   "{0} texture images not saved in the file": "{0} gambar tekstur tidak tersimpan di file",
   "the texture couldn't be encoded": "tekstur tidak dapat dienkode",
-  "Hidden in Rhino": "Tersembunyi di Rhino"
+  "Hidden in Rhino": "Tersembunyi di Rhino",
+  "Ask": "Tanya",
+  "Ask the agent, or search": "Tanya agen, atau cari",
+  "Ask the agent, or search everything": "Tanya agen, atau cari semuanya",
+  "Ask the agent, or search everything ({0})": "Tanya agen, atau cari semuanya ({0})",
+  "Previous Layout": "Tata Letak Sebelumnya",
+  "Back to the layout before": "Kembali ke tata letak sebelumnya",
+  "An agent is at work": "Agen sedang bekerja",
+  "An agent is waiting for its drawing to be in front": "Agen menunggu gambarnya berada di depan",
+  "Studies": "Studi",
+  "Tutorials": "Tutorial",
+  "What's New": "Yang Baru",
+  "Rodeo": "Rodeo"
 }

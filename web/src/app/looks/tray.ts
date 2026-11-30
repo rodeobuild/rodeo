@@ -80,6 +80,8 @@ let tray: {
   observer: MutationObserver;
   sections: Map<string, Section>;
   kept: Kept;
+  /** stops the dock telling the tray which palette a command shows */
+  offShow: () => void;
 } | null = null;
 
 /** A small chevron pointing right; the section turns it down when it is rolled out. */
@@ -243,6 +245,24 @@ function sync(): void {
   });
 }
 
+/**
+ * A command showed a palette (Window › Agents, a toolbar's button, Ask): its section comes back into
+ * the tray if it was taken out, rolls out, and scrolls to the top of the tray, as the dock would bring
+ * it to the front.
+ */
+function reveal(id: string): void {
+  if (!tray) return;
+  if (tray.kept.closed[id]) {
+    tray.kept.closed[id] = false;
+    writeKept(tray.kept);
+  }
+  sync();
+  const sec = tray.sections.get(id);
+  if (!sec) return;
+  if (!sec.open) setOpen(sec, true);
+  sec.el.scrollIntoView({ block: "start" });
+}
+
 /** The Window menu's rows for the tray's sections: each one ticked while it is in the tray. */
 function sectionRows(): Row[] {
   if (!tray) return [];
@@ -279,7 +299,16 @@ export function mountTray(palettes: Palettes): Unmount {
   dock.classList.add("lk-tray-on");
   dock.insertBefore(root, cols);
   const observer = new MutationObserver(() => sync());
-  tray = { root, dock, palettes, observer, sections: new Map(), kept };
+  // after the dock has laid the palette out, so its section is there to roll out
+  const offShow = palettes.onShow((id) => requestAnimationFrame(() => reveal(id)));
+  tray = { root, dock, palettes, observer, sections: new Map(), kept, offShow };
+  // a palette's button lights, and its click closes it, while its section is rolled out; a click rolls a rolled-up one out
+  palettes.setFrontTest((id) => {
+    if (!tray) return null;
+    const sec = tray.sections.get(id);
+    if (sec) return sec.open;
+    return tray.kept.closed[id] ? false : null;
+  });
   observer.observe(dock, { childList: true, subtree: true });
   // a right click on the title bar lists the sections, each ticked while it is in the tray
   bar.addEventListener("contextmenu", (e) => {
@@ -298,6 +327,8 @@ function unmount(): void {
   // the dock's latest placement first, so each body goes back where the dock has it now
   sync();
   tray.observer.disconnect();
+  tray.offShow();
+  tray.palettes.setFrontTest(null);
   for (const sec of tray.sections.values()) giveBack(sec);
   tray.sections.clear();
   tray.root.remove();

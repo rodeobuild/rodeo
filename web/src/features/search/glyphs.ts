@@ -8,6 +8,9 @@ function svg(body: string): string {
 /** The top bar's magnifier. */
 export const SEARCH_ICON = svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>');
 
+/** Ask the agent: a spark in a speech bubble, as the Agents palette's icon. */
+export const ASK_ICON = svg('<path d="M5 5.5h14a1.5 1.5 0 011.5 1.5v8.5a1.5 1.5 0 01-1.5 1.5h-7l-4.5 3.5V17H5a1.5 1.5 0 01-1.5-1.5V7A1.5 1.5 0 015 5.5z"/><path d="M12 8.2l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>');
+
 /** Menu commands: a terminal prompt. */
 export const COMMAND_ICON = svg('<path d="M5 7l4.5 4.5L5 16M12 17h7"/>');
 

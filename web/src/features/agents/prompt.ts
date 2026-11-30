@@ -4,6 +4,7 @@
 
 import { appContext } from "../../app/ext.ts";
 import { language } from "../../app/i18n.ts";
+import { currentLook, LOOKS } from "../../app/looks/looks.ts";
 import { store } from "../../app/state.ts";
 import { methodNames } from "./apidocs.ts";
 import { docMembers, editMethods, openDrawings } from "./tools.ts";
@@ -77,10 +78,10 @@ ${apiNote()}`;
  */
 export function stateNote(): string {
   const s = store.session;
-  if (!s) return `## Now\nNo drawing is open.${languageNote()}`;
+  if (!s) return `## Now\nNo drawing is open.${languageNote()}${layoutNote()}`;
   const layer = s.doc.layers().find((l) => l.id === store.activeLayerId);
   return `## Now
-The drawing is ${s.doc.info.fileName} (${s.doc.info.units}); the active layer is ${layer ? `"${layer.name}" (${layer.id})` : "none"}; ${store.selection.size} object${store.selection.size === 1 ? " is" : "s are"} selected; the editor shows the ${store.view3d ? "3D view" : "plan"}.${othersNote()}${languageNote()}`;
+The drawing is ${s.doc.info.fileName} (${s.doc.info.units}); the active layer is ${layer ? `"${layer.name}" (${layer.id})` : "none"}; ${store.selection.size} object${store.selection.size === 1 ? " is" : "s are"} selected; the editor shows the ${store.view3d ? "3D view" : "plan"}.${othersNote()}${languageNote()}${layoutNote()}`;
 }
 
 /** The other open drawings, by the names their `drawing` argument takes, when there are any. */
@@ -91,6 +92,14 @@ function othersNote(): string {
   const others = openDrawings(app).filter((x) => x.drawing !== front);
   if (!others.length) return "";
   return `\nAlso open: ${others.map((x) => JSON.stringify(x.name)).join(", ")}.`;
+}
+
+/** The layout the user works in (View › Work Like), when it isn't Rodeo's own: they know that application's words and places. */
+function layoutNote(): string {
+  const id = currentLook();
+  if (id === "rodeo") return "";
+  const name = LOOKS.find((l) => l.id === id)?.name ?? id;
+  return `\nThe user's Rodeo is laid out like ${name} (View › Work Like): ${name}'s menus, ribbon or toolbars, command names and keys over Rodeo's own tools. When you tell them how to do something themselves, use ${name}'s words and where this layout puts it; your own tools and run_command work as usual.`;
 }
 
 /** The interface's language, when it isn't English: the user reads the replies in it. */

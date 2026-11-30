@@ -20105,5 +20105,17 @@
   "{0} texture image not saved in the file": "{0} 个纹理图像未保存在文件中",
   "{0} texture images not saved in the file": "{0} 个纹理图像未保存在文件中",
   "the texture couldn't be encoded": "无法编码纹理",
-  "Hidden in Rhino": "在 Rhino 中隐藏"
+  "Hidden in Rhino": "在 Rhino 中隐藏",
+  "Ask": "提问",
+  "Ask the agent, or search": "询问智能体或搜索",
+  "Ask the agent, or search everything": "询问智能体或全局搜索",
+  "Ask the agent, or search everything ({0})": "询问智能体或全局搜索（{0}）",
+  "Previous Layout": "上一个布局",
+  "Back to the layout before": "回到之前的布局",
+  "An agent is at work": "有智能体正在工作",
+  "An agent is waiting for its drawing to be in front": "有智能体在等待其图纸切换到前台",
+  "Studies": "研究",
+  "Tutorials": "教程",
+  "What's New": "新功能",
+  "Rodeo": "Rodeo"
 }

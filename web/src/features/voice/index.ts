@@ -1,10 +1,10 @@
 // Voice commands: hold Space (or the mic button), say what to do, and click to point while
 // speaking. Every command goes to the agent with the words, the selection and the pins. The
 // browser's speech recognition turns speech into text, or Rodeo's server where the browser has
-// none (record.ts). Registers the Tools menu row, the top bar's mic and the touch mic with
-// app/ext.ts when imported.
+// none (record.ts). Registers the Tools menu row, the top bar's mic, the mic at the end of a look's
+// menu or title bar (View › Work Like) and the touch mic with app/ext.ts when imported.
 
-import { onReady, registerMenu, registerTopBar } from "../../app/ext.ts";
+import { onReady, registerBarEnd, registerMenu, registerTopBar } from "../../app/ext.ts";
 import { COARSE } from "../touch/layout.ts";
 import { openVoiceSettings } from "./settings.ts";
 import { MicButton } from "./ui.ts";
@@ -18,8 +18,22 @@ const topMic = new MicButton("tb-icon voice-mic");
 topMic.set("hidden");
 registerTopBar(() => topMic.el, "right");
 
+/** wires up a mic made after the editor started; null till then */
+let wire: ((m: MicButton) => void) | null = null;
+/** the bars' mics made before it started */
+const early: MicButton[] = [];
+
+// a look of View › Work Like has no top bar: its menu or title bar has the mic at its end
+registerBarEnd(() => {
+  const m = new MicButton("rb-btn rb-icon voice-mic");
+  m.set("hidden");
+  if (wire) wire(m);
+  else early.push(m);
+  return m.el;
+}, 40);
+
 onReady((ctx) => {
-  const mics = [topMic];
+  const mics = [topMic, ...early];
   // a touch screen has no key to hold, so a large round mic floats over the drawing's lower right
   if (COARSE) {
     const fab = new MicButton("voice-fab");
@@ -27,5 +41,5 @@ onReady((ctx) => {
     document.getElementById("stage")?.append(fab.el);
     mics.push(fab);
   }
-  installVoice(ctx, mics);
+  wire = installVoice(ctx, mics);
 });

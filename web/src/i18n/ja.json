@@ -20237,5 +20237,17 @@
   "{0} texture image not saved in the file": "{0}枚のファイルに保存されていないテクスチャ画像",
   "{0} texture images not saved in the file": "{0}枚のファイルに保存されていないテクスチャ画像",
   "the texture couldn't be encoded": "テクスチャをエンコードできませんでした",
-  "Hidden in Rhino": "Rhinoで非表示"
+  "Hidden in Rhino": "Rhinoで非表示",
+  "Ask": "質問",
+  "Ask the agent, or search": "エージェントに依頼、または検索",
+  "Ask the agent, or search everything": "エージェントに依頼、またはすべてを検索",
+  "Ask the agent, or search everything ({0})": "エージェントに依頼、またはすべてを検索（{0}）",
+  "Previous Layout": "前のレイアウト",
+  "Back to the layout before": "前のレイアウトに戻る",
+  "An agent is at work": "エージェントが作業中です",
+  "An agent is waiting for its drawing to be in front": "エージェントは図面が前面に来るのを待っています",
+  "Studies": "スタディ",
+  "Tutorials": "チュートリアル",
+  "What's New": "新機能",
+  "Rodeo": "Rodeo"
 }

@@ -20269,5 +20269,17 @@
   "{0} texture image not saved in the file": "dosyaya kaydedilmemiş {0} doku görüntüsü",
   "{0} texture images not saved in the file": "dosyaya kaydedilmemiş {0} doku görüntüsü",
   "the texture couldn't be encoded": "doku kodlanamadı",
-  "Hidden in Rhino": "Rhino'da gizli"
+  "Hidden in Rhino": "Rhino'da gizli",
+  "Ask": "Sor",
+  "Ask the agent, or search": "Ajana sor veya ara",
+  "Ask the agent, or search everything": "Ajana sor veya her şeyde ara",
+  "Ask the agent, or search everything ({0})": "Ajana sor veya her şeyde ara ({0})",
+  "Previous Layout": "Önceki Yerleşim",
+  "Back to the layout before": "Önceki yerleşime dön",
+  "An agent is at work": "Bir ajan çalışıyor",
+  "An agent is waiting for its drawing to be in front": "Bir ajan çiziminin öne gelmesini bekliyor",
+  "Studies": "Etütler",
+  "Tutorials": "Eğitimler",
+  "What's New": "Yenilikler",
+  "Rodeo": "Rodeo"
 }
