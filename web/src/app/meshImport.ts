@@ -26,7 +26,7 @@
 // STEP file is. New meshes copy their settings from one in the drawing, as Convert to Mesh
 // does, or from the built-in one in a drawing that has none.
 
-import type { Attributes, ImageTextureSpec, MeshNode } from "../core/index.ts";
+import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseIfc } from "../import/ifc.ts";
 import { countOf, MAX_FACES, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib } from "../import/occt.ts";
@@ -51,6 +51,8 @@ export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | 
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
+/** faces and 2D objects from which placing a model shows the loading card */
+const BIG_PLACE = 100_000;
 /** the formats whose units and up axis the user gives before the file is read */
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
@@ -256,6 +258,22 @@ async function readModel(format: Format, name: string, bytes: Uint8Array): Promi
   }
 }
 
+/**
+ * The 2D objects added in one add, in order, their ids; one the drawing can't hold (a line of no
+ * length) is left out, its id null. A refused add is split in halves, so a few such objects cost
+ * a few more adds, not one per object.
+ */
+function addAll(s: NonNullable<typeof store.session>, layerId: string, shapes: readonly NewShape[], attrs: readonly (Partial<Attributes> | undefined)[]): (string | null)[] {
+  if (shapes.length === 0) return [];
+  try {
+    return s.addObjects(layerId, shapes, store.activeClassIndex, attrs);
+  } catch {
+    if (shapes.length === 1) return [null];
+    const half = shapes.length >> 1;
+    return [...addAll(s, layerId, shapes.slice(0, half), attrs.slice(0, half)), ...addAll(s, layerId, shapes.slice(half), attrs.slice(half))];
+  }
+}
+
 /** Names the group `base`, else `base 2`, `base 3`… when another object, layer or class has the name. */
 function nameGroup(s: NonNullable<typeof store.session>, id: string, base: string): void {
   for (let n = 1; n < 1000; n++) {
@@ -350,6 +368,9 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];
   const symbol = settings.symbol ? symbolName(base, `${FORMAT_NAME[format]} model`) : null;
   let flat = 0;
+  // a big model takes a while to place, with the page still: the card says so rather than a frozen page
+  const placing = faces + shapes.length >= BIG_PLACE ? showLoading(`Placing ${file.name}…`) : null;
+  if (placing) await nextPaint();
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
@@ -379,30 +400,51 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
         const ids = s.addMeshes(layerId, parts, classes ?? store.activeClassIndex, attrs, names);
         made = { count: ids.length, top: ids.length < 2 ? ids[0] : outer(ids) };
       } else {
-        // meshes and linework together: each group's objects made, then grouped and named
-        const tops: string[] = [];
+        // meshes and linework together: every mesh in one add and every 2D object in another, since
+        // each add rewrites the drawing (one add per object took minutes on a file of 139,000
+        // curves); then each group's objects grouped and named
+        const held = [...groups.values()];
+        const partAt = held.flatMap((g) => g.parts);
+        const meshIds = partAt.length
+          ? s.addMeshes(layerId, partAt.map((i) => parts[i]), classes ? partAt.map((i) => classes[i]) : store.activeClassIndex, partAt.map((i) => attrs[i]), names && partAt.map((i) => names[i]))
+          : [];
+        const shapeAt = held.flatMap((g) => g.shapes);
+        const shapeIds = addAll(
+          s,
+          layerId,
+          shapeAt.map((i) => {
+            const { shape, points } = shapes[i];
+            return points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
+          }),
+          shapeAt.map((i) => {
+            const { color } = shapes[i];
+            return color ? { ...drawAttrs, penFore: colorOf(color) } : drawAttrs;
+          }),
+        );
+        // each group's objects, in the file's order
+        const byGroup: { name: string; ids: string[] }[] = [];
         let count = 0;
+        let atMesh = 0;
+        let atShape = 0;
         for (const [name, g] of groups) {
-          const ids = g.parts.length
-            ? s.addMeshes(layerId, g.parts.map((i) => parts[i]), classes ? g.parts.map((i) => classes[i]) : store.activeClassIndex, g.parts.map((i) => attrs[i]), names && g.parts.map((i) => names[i]))
-            : [];
-          for (const i of g.shapes) {
-            const { shape, color, points } = shapes[i];
-            const sized = points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
-            try {
-              ids.push(s.addObject(layerId, sized, store.activeClassIndex, color ? { ...drawAttrs, penFore: colorOf(color) } : drawAttrs));
+          const ids = meshIds.slice(atMesh, (atMesh += g.parts.length));
+          for (const id of shapeIds.slice(atShape, (atShape += g.shapes.length))) {
+            if (id) {
+              ids.push(id);
               flat++;
-            } catch {
-              // one the drawing can't hold (a line of no length) is left out
-              skipped["2D object"] = (skipped["2D object"] ?? 0) + 1;
-            }
+            } else skipped["2D object"] = (skipped["2D object"] ?? 0) + 1;
           }
           count += ids.length;
-          if (ids.length === 0) continue;
-          const top = ids.length < 2 ? ids[0] : s.groupObjects(ids);
-          if (groups.size >= 2 && name && ids.length >= 2) nameGroup(s, top, name);
-          tops.push(top);
+          if (ids.length) byGroup.push({ name, ids });
         }
+        // the groups made and named in one change too: one each took most of a minute on a file of 31 layers
+        const several = byGroup.filter((g) => g.ids.length >= 2);
+        const grouped = s.groupEach(
+          several.map((g) => g.ids),
+          several.map((g) => (groups.size >= 2 ? g.name : undefined)),
+        );
+        const groupOfSet = new Map(several.map((g, i) => [g, grouped[i]]));
+        const tops = byGroup.map((g) => groupOfSet.get(g) ?? g.ids[0]);
         if (tops.length === 0) throw new Error("none of its objects could be added");
         made = { count, top: tops.length < 2 ? tops[0] : outer(tops) };
       }
@@ -410,6 +452,7 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
       return symbol ? { count: made.count, top: s.createSymbol([made.top], symbol, { x: 0, y: 0 }) } : made;
     }),
   );
+  placing?.();
   if (!r) {
     fileIn(file, file.name, "it could not be added to the drawing");
     return;

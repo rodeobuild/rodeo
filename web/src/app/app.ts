@@ -1513,22 +1513,42 @@ export class App {
   }
 
   private async openPicker(): Promise<void> {
+    let picked: PickedFile | null = null;
     try {
-      const picked = await pickFile(false, true);
-      if (picked && refuseTooSmall(picked.file, picked.name)) return;
-      if (picked && /\.dwg$/i.test(picked.name)) await this.openDwg(picked.file, picked.name);
-      else if (picked && meshFormat(picked.name)) {
-        // a STEP or IGES model comes in as a dropped one does: into a new drawing when none is open
-        if (!store.session) await this.newDrawing();
-        await importMesh(new File([picked.file], picked.name), this.scene, this.view);
-      } else if (picked && isRevitModelName(picked.name)) await this.openRevitModel(new Uint8Array(await picked.file.arrayBuffer()), picked.name);
-      else if (picked && isRevitName(picked.name)) await showRevitFile(new Uint8Array(await picked.file.arrayBuffer()), picked.name, this.view);
-      else if (picked && isArchicadName(picked.name)) await this.openArchicadModel(picked.file, picked.name);
-      else if (picked && pictureKindOf(await headOf(picked.file))) await this.openPicture(picked.file, picked.name);
-      else if (picked) await this.openVwxOrRefuse(picked.file, picked.name, picked.handle);
+      picked = await pickFile(false, true);
+      if (picked) await this.openPicked(picked);
     } catch (err) {
-      toast(`Could not open the file: ${errorMessage(err)}`);
+      toast(`Could not open ${picked?.name ?? "the file"}: ${errorMessage(err)}`);
     }
+  }
+
+  /**
+   * A file picked with File > Open or the start screen's Open. A Vectorworks drawing (by its header, or
+   * a .vwx or .sta name) opens with its handle; a DWG opens as a new drawing; a picture, Revit or
+   * Archicad file makes its own. A 3D model (a Rhino .3dm, a SketchUp file…), DXF, PDF, metafile or
+   * spreadsheet comes into a new blank drawing, as a drop with nothing open does: Open never imports
+   * into the drawing already open. Anything else is refused by name.
+   */
+  private async openPicked(picked: PickedFile): Promise<void> {
+    const { name, handle } = picked;
+    const file = picked.file instanceof File ? picked.file : new File([picked.file], name);
+    if (refuseTooSmall(file, name)) return;
+    const head = await headOf(file);
+    if (looksLikeVectorworks(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
+      await this.openVwxOrRefuse(file, name, handle);
+      return;
+    }
+    if (/\.dwg$/i.test(name)) {
+      await this.openDwg(file, name);
+      return;
+    }
+    if (importsIntoDrawing(name)) {
+      const before = store.session;
+      await this.newDrawing();
+      // no new drawing (it failed, and said so): nothing is imported into the one open before
+      if (store.session === before) return;
+    }
+    await this.openFile(file, Promise.resolve(handle));
   }
 
   /**

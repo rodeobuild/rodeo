@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T12:10:00Z",
+    "open-any-file-big-models",
+    "Open any file from the start screen, and much bigger 3D models",
+    `Open on the start screen and File > Open now take every file Rodeo reads, not only drawings.
+- Pick a Rhino, SketchUp, IFC, STEP, FBX, OBJ or other 3D model, a DXF, a PDF or a spreadsheet, and it opens as a new drawing, with no need to start a blank one and import it.
+- 3D models of up to a million faces now come in; the limit was 250,000.
+- Big models with many lines and curves come in many times faster: a Rhino file of 600,000 faces and 139,000 curves that would have taken minutes now opens in seconds, with a card saying it's placing them.`,
+    "filecheck",
+  ),
+  release(
     "2026-11-30T12:00:00Z",
     "plugins-other-programs",
     "Bring your plug-ins: AutoCAD LISP, SketchUp extensions, Rhino scripts and Grasshopper",

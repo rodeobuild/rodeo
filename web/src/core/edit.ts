@@ -6889,17 +6889,20 @@ export class Session implements EditSession {
     return id;
   }
 
-  groupEach(sets: readonly string[][]): string[] {
+  groupEach(sets: readonly string[][], names?: readonly (string | undefined)[]): string[] {
     const p = this.plan();
     // the shell found once: finding it walks the whole drawing
     const shell = sets.length ? this.groupShell() : null;
-    const ids = sets.map((ids) => this.groupIn(p, ids, shell!));
+    // named here, in the same change: a setObjectName per group walks the whole drawing each time
+    const naming = names ? this.newNames() : null;
+    const ids = sets.map((ids, i) => this.groupIn(p, ids, shell!, naming ? naming.index(names![i]) : 0));
+    naming?.write(p);
     if (ids.length) this.commit(p, "objects", ids);
     return ids;
   }
 
-  /** Groups the objects in plan `p` (groupObjects), returning the group's id. */
-  private groupIn(p: Plan, ids: string[], template = this.groupShell()): string {
+  /** Groups the objects in plan `p` (groupObjects), named by name index `name` (0 for none), returning the group's id. */
+  private groupIn(p: Plan, ids: string[], template = this.groupShell(), name = 0): string {
     const recs = this.topmost(ids).sort((a, b) => a.index - b.index);
     if (!recs.length) throw new Error("nothing to group");
     const parent = recs[0].parent;
@@ -6922,7 +6925,7 @@ export class Session implements EditSession {
       p.remove(r.index, end);
     }
     const g = shell[0];
-    setU16(g, 0x1a, 0);
+    setU16(g, 0x1a, name);
     const classes = new Set(recs.map((r) => r.classIndex));
     setU32(g, 0x20, classes.size === 1 ? recs[0].classIndex : this.noneClass());
     writeGroupBox(g, box);

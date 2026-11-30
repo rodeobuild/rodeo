@@ -34,13 +34,6 @@ const VWX_TYPES: FilePickerType[] = [
 const TEMPLATE_TYPES: FilePickerType[] = [VWX_TYPES[1], VWX_TYPES[0]];
 
 const DWG_TYPES: FilePickerType[] = [{ description: "AutoCAD drawing", accept: { "application/acad": [".dwg"] } }];
-/** New from Template takes any file File > Open takes, and the DXF and PDF a drop takes: templates first (app.ts openTemplate). */
-const TEMPLATE_OPEN_TYPES: FilePickerType[] = [
-  ...TEMPLATE_TYPES,
-  ...DWG_TYPES,
-  { description: "AutoCAD DXF", accept: { "application/dxf": [".dxf"] } },
-  { description: "PDF", accept: { "application/pdf": [".pdf"] } },
-];
 /** File > Open takes pictures too: each opens as a new drawing with the picture placed (app.ts openPicture). */
 const PICTURE_TYPES: FilePickerType[] = [
   { description: "Picture", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/gif": [".gif"], "image/webp": [".webp"], "image/bmp": [".bmp"], "image/tiff": [".tif", ".tiff"], "image/heic": [".heic", ".heif"] } },
@@ -50,12 +43,41 @@ const REVIT_TYPES: FilePickerType[] = [
   { description: "Revit project or family", accept: { "application/octet-stream": [".rvt", ".rfa", ".rte", ".rft"] } },
   { description: "Archicad project", accept: { "application/octet-stream": [".pln", ".pla", ".tpl"] } },
 ];
-/** File > Open also takes STEP, IGES, 3MF and CAD part models, which come in as a drop of one does (meshImport.ts). */
+/** File > Open also takes every 3D model a drop takes (meshImport.ts EXTENSIONS), each into a new drawing. */
 const MODEL_TYPES: FilePickerType[] = [
+  { description: "Rhino model", accept: { "application/octet-stream": [".3dm"] } },
+  { description: "SketchUp model", accept: { "application/octet-stream": [".skp"] } },
+  { description: "IFC model", accept: { "application/octet-stream": [".ifc"] } },
   { description: "STEP or IGES model", accept: { "model/step": [".stp", ".step"], "model/iges": [".igs", ".iges"] } },
-  { description: "3MF model", accept: { "model/3mf": [".3mf"] } },
   { description: "CAD part", accept: { "application/octet-stream": [".sldprt", ".ipt", ".fcstd", ".f3d", ".prt"] } },
+  { description: "FBX, Collada or Google Earth model", accept: { "application/octet-stream": [".fbx", ".dae", ".kmz"] } },
+  { description: "OBJ, glTF, 3DS, STL, PLY or 3MF model", accept: { "application/octet-stream": [".obj", ".glb", ".gltf", ".3ds", ".stl", ".ply", ".3mf"] } },
+  { description: "USD or Blender model", accept: { "application/octet-stream": [".usd", ".usda", ".usdc", ".usdz", ".blend"] } },
 ];
+/** File > Open also takes what a drop imports into a drawing: each comes into a new one (app.ts openPicked). */
+const IMPORT_TYPES: FilePickerType[] = [
+  { description: "AutoCAD DXF", accept: { "application/dxf": [".dxf"] } },
+  { description: "PDF", accept: { "application/pdf": [".pdf"] } },
+  { description: "Windows metafile", accept: { "image/emf": [".emf"] } },
+  { description: "Spreadsheet", accept: { "text/csv": [".csv", ".tsv", ".dif", ".slk", ".sylk", ".xlsx", ".xlsm"] } },
+];
+/** Everything File > Open (and the start screen's Open) takes. */
+const OPEN_TYPES: FilePickerType[] = [...VWX_TYPES, ...DWG_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
+/** New from Template takes any file File > Open takes: templates first (app.ts openTemplate). */
+const TEMPLATE_OPEN_TYPES: FilePickerType[] = [...TEMPLATE_TYPES, ...OPEN_TYPES.filter((t) => !VWX_TYPES.includes(t))];
+
+/** Every extension `types` take, for an <input>'s accept. */
+function extensionsOf(types: readonly FilePickerType[]): string[] {
+  return [...new Set(types.flatMap((t) => Object.values(t.accept).flat()))];
+}
+
+/**
+ * The browser's picker shows one type at a time, the first by default, and greys out files of the
+ * others: with several, a first type that takes them all lets any of them be picked straight away.
+ */
+function withAllFirst(types: FilePickerType[]): FilePickerType[] {
+  return types.length > 1 ? [{ description: "All files Rodeo opens", accept: { "application/octet-stream": extensionsOf(types) } }, ...types] : types;
+}
 
 function pickers(): FileSystemPickers {
   return window as unknown as FileSystemPickers;
@@ -92,22 +114,24 @@ function pickWithInput(accept: string): Promise<PickedFile | null> {
 }
 
 /**
- * Asks the user for a .vwx (or .sta template) file, templates first when `template`; File > Open
- * takes a .dwg too, which opens as a new drawing, and a Revit, Archicad, STEP or IGES file (`revit`).
- * Resolves null when the picker is cancelled.
+ * Asks the user for a .vwx (or .sta template) file, templates first when `template`. With `all`
+ * (File > Open, the start screen's Open) any file Rodeo opens can be picked: a drawing, a DWG, a
+ * Revit or Archicad file, a 3D model, a DXF, PDF or spreadsheet, a picture. Resolves null when the
+ * picker is cancelled.
  */
-export async function pickFile(template = false, revit = false): Promise<PickedFile | null> {
+export async function pickFile(template = false, all = false): Promise<PickedFile | null> {
   const sh = shell();
-  // the types a template picker offers, and the extensions an <input> takes for them
-  const types = template ? TEMPLATE_OPEN_TYPES : [...VWX_TYPES, ...DWG_TYPES, ...(revit ? [...REVIT_TYPES, ...MODEL_TYPES] : []), ...PICTURE_TYPES];
+  // the types the picker offers, and the extensions an <input> takes for them
+  const types = template ? TEMPLATE_OPEN_TYPES : all ? OPEN_TYPES : [...VWX_TYPES, ...DWG_TYPES, ...PICTURE_TYPES];
   if (sh) {
     const [ref] = await sh.call("file_pick_open", { filters: shellFilters(types), multiple: false });
     return ref ? await picked(ref) : null;
   }
   const open = pickers().showOpenFilePicker?.bind(window);
-  if (!open) return pickWithInput(template ? types.flatMap((t) => Object.values(t.accept).flat()).join(",") : revit ? ".vwx,.sta,.dwg,.rvt,.rfa,.rte,.rft,.pln,.pla,.tpl,.stp,.step,.igs,.iges,.3mf,.sldprt,.ipt,.fcstd,.f3d,.prt,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif" : ".vwx,.sta,.dwg,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif");
+  if (!open) return pickWithInput(extensionsOf(types).join(","));
   try {
-    const [handle] = await open({ types, multiple: false });
+    // templates stay first for New from Template; File > Open starts on every file it takes
+    const [handle] = await open({ types: template ? types : withAllFirst(types), multiple: false });
     if (!handle) return null;
     const file = await handle.getFile();
     return { name: file.name, file, handle };

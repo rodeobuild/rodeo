@@ -2091,8 +2091,11 @@ export interface EditSession {
   arrangeObjects(ids: string[], to: Arrange): void;
   /** group objects that share a container; returns the new group's id */
   groupObjects(ids: string[]): string;
-  /** Groups each set of objects as groupObjects would, in one change; returns the groups' ids in order. */
-  groupEach(sets: readonly string[][]): string[];
+  /**
+   * Groups each set of objects as groupObjects would, in one change; returns the groups' ids in
+   * order. `names` names each group, the first free of "name", "name 2"… (none for undefined or "").
+   */
+  groupEach(sets: readonly string[][], names?: readonly (string | undefined)[]): string[];
   /** replace groups by their contents; returns the ids of the released objects */
   ungroupObjects(ids: string[]): string[];
   /** copy objects (with their contents) to clipboard data; does not change the document */

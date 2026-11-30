@@ -10,7 +10,7 @@
 import type { NewShape } from "../core/types.ts";
 
 /** Most faces one file may bring in. */
-export const MAX_FACES = 250_000;
+export const MAX_FACES = 1_000_000;
 
 export interface MeshPart {
   name: string;
