@@ -476,7 +476,18 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes are left unnamed where the caller says
   const nameParts = named && treeNodes(tree).reduce((k, n) => k + n.parts.length, 0) <= MAX_NAMED;
   const classOf = tagClasses(s, none);
-  const colorOf = exactColors(s, treeColors(tree));
+  const colorOf = exactColors(s, [...treeColors(tree), ...(model.tags ?? []).map((t) => t.color)]);
+  // a class for each tag the file lists, in its order (a new class goes in before the drawing's last, so with only
+  // None the last is made first); one made for it in the tag's colour (a new class copies the one before it)
+  const tags = model.tags ?? [];
+  for (const { name, color } of s.doc.classes().length <= 1 && tags.length > 1 ? [tags[tags.length - 1], ...tags.slice(0, -1)] : tags) {
+    const index = classOf(name);
+    if (color && classOf.made(name) === index) s.setClassAttributes(index, { penFore: colorOf(color) });
+  }
+  for (const tag of model.hiddenTags ?? []) {
+    const index = classOf.made(tag);
+    if (index !== undefined) s.setClassVisibility(index, "hidden");
+  }
   const attrsOf = attrsMaker(colorOf);
   // each container in millimetres, its tags as classes; a matrix's offset scales, its axes don't
   const node = (n: MeshTreeNode): MeshNode => ({

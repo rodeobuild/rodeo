@@ -498,7 +498,8 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
-      const colorOf = exactColors(s, treeColors(tree));
+      const colorOf = exactColors(s, [...treeColors(tree), ...(model.tags ?? []).map((t) => t.color)]);
+      fileTags(s, model, classOf, colorOf);
       const attrsOf = attrsMaker(colorOf);
       const textureOf = textureMaker(s, model.textures ?? [], specs);
       // each container in millimetres, its tags as classes, its images as textures; a matrix's
@@ -777,6 +778,32 @@ function tagClasses(s: NonNullable<typeof store.session>): ((tag: string | undef
     return index;
   };
   return Object.assign(of, { made: (tag: string) => made.get(tag) });
+}
+
+/**
+ * A class for each tag the file lists, in its order, so a Rhino file's empty layers are there too; one made
+ * for it takes the tag's colour as its pen (a new class copies the one before it, so it is always set).
+ */
+function fileTags(
+  s: NonNullable<typeof store.session>,
+  model: MeshFile,
+  classOf: ((tag: string | undefined) => number) & { made(tag: string): number | undefined },
+  colorOf: (c: NonNullable<MeshPart["color"]>) => number,
+): void {
+  for (const { name, color } of fileOrder(s, model.tags ?? [])) {
+    const index = classOf(name);
+    if (!color || classOf.made(name) !== index) continue;
+    const penFore = colorOf(color);
+    if (s.doc.classes().find((c) => c.index === index)?.attrs?.penFore !== penFore) s.setClassAttributes(index, { penFore });
+  }
+}
+
+/**
+ * The order to make a file's classes in so they list in its order: a new class goes in before the drawing's
+ * last one, so in a drawing with only None the last is made first and stays last, the rest going in before it.
+ */
+function fileOrder<T>(s: NonNullable<typeof store.session>, tags: readonly T[]): readonly T[] {
+  return s.doc.classes().length <= 1 && tags.length > 1 ? [tags[tags.length - 1], ...tags.slice(0, -1)] : tags;
 }
 
 /** "#rrggbb" for a file's colour (channels 0..1). */

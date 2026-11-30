@@ -3,14 +3,14 @@
 // extrusion's render mesh as parts; lines, polylines, circles and arcs in planes parallel to XY, text and
 // points as 2D shapes in millimetres, any other curve sampled into a polyline. The file comes back as a tree:
 // each object tagged with its layer's full path (the class it comes in, as Rhino's layers are Rodeo's
-// classes), Rhino's groups as groups (nested as the file nests them), and each block definition a symbol of
+// classes; every layer is listed with its colour, empty ones too, and Rhino's Default layer is None), Rhino's groups as groups (nested as the file nests them), and each block definition a symbol of
 // its objects, read once (once per colour its instances give it, when its objects take their instance's
 // colour), each instance placing it by its transform, nested up to 8 deep. A part looks as Rhino renders
 // it: its render material's colour, see-through and image (an image saved in the file, placed by its render
 // mesh's texture coordinates), else its display colour; a face Rhino would draw black (its layer's default
 // colour) is grey, as Rhino's default material is. A 2D shape takes its display colour. Objects on a layer
 // that is off come in, their layer's tag listed as hidden; objects hidden on their own come in shown, tagged
-// HIDDEN_TAG, so a model's hidden parts (a theatre's stage, hidden to work inside it) are there and can be
+// HIDDEN_TAG, so a model's hidden parts (a building's shell, hidden to work inside it) are there and can be
 // turned off together. The file's units go in the frame. Left out and counted: subdivision surfaces, bare
 // surfaces, Breps and extrusions saved without a render mesh (Rhino's "Save Small"), hatches, lights,
 // dimensions, point clouds, and text entities whose height can't be had.
@@ -44,6 +44,8 @@ const NO_IMAGE = "texture image not saved in the file";
 const BAD_IMAGE = "texture image the browser couldn't open";
 /** The tag (class) objects Rhino hides on their own come in with, shown. */
 export const HIDDEN_TAG = "Hidden in Rhino";
+/** The layer a new Rhino file draws on, whose objects come in on None. */
+const DEFAULT_LAYER = "Default";
 /** The colour of a face Rhino would draw black: a light grey, as its default material shades. */
 export const RHINO_GREY: Readonly<Rgb> = { r: 0.78, g: 0.78, b: 0.78 };
 /** The 16 fields of a rhino3dm Transform, row by row. */
@@ -140,8 +142,8 @@ interface Scan {
   readonly images: Map<string, number>;
   /** the paths of the images saved in the file, by their full path and by their name, lower case */
   readonly embedded: Map<string, string>;
-  /** the tags of layers that are off which objects came in on */
-  readonly hiddenTags: Set<string>;
+  /** whether any object came in on HIDDEN_TAG */
+  hiddenUsed: boolean;
   /** the file's groups a top-level part, 2D shape or block instance is in */
   readonly grouped: Map<object, number[]>;
   faces: number;
@@ -192,7 +194,7 @@ function scan(file: File3dm, rhino: Rhino): MeshFile {
     textures: [],
     images: new Map(),
     embedded: embeddedPaths(file),
-    hiddenTags: new Set(),
+    hiddenUsed: false,
     grouped: new Map(),
     faces: 0,
   };
@@ -214,8 +216,21 @@ function scan(file: File3dm, rhino: Rhino): MeshFile {
     frame: { mm, yUp: false },
     tree: { symbols: s.symbols ?? [], top: groupedTop(s, top, groupNames(file)) },
     ...(s.textures.length ? { textures: s.textures } : {}),
-    ...(s.hiddenTags.size ? { hiddenTags: [...s.hiddenTags] } : {}),
+    ...(hiddenTagsOf(s).length ? { hiddenTags: hiddenTagsOf(s) } : {}),
+    tags: tagsOf(s),
   };
+}
+
+/** The layers that are off, each a class that comes in hidden, objects on it or not. */
+function hiddenTagsOf(s: Scan): string[] {
+  return s.layers.flatMap((l) => (l.hidden && l.path ? [l.path] : []));
+}
+
+/** Every layer, in the file's order, in its colour; then the class objects hidden in Rhino come in on, where any do, in Rhino's default black. */
+function tagsOf(s: Scan): NonNullable<MeshFile["tags"]> {
+  const tags: NonNullable<MeshFile["tags"]> = s.layers.flatMap((l) => (l.path ? [{ name: l.path, ...(l.colour ? { color: l.colour } : {}) }] : []));
+  if (s.hiddenUsed) tags.push({ name: HIDDEN_TAG, color: { r: 0, g: 0, b: 0 } });
+  return tags;
 }
 
 /** The file's group names, by index. */
@@ -415,7 +430,9 @@ function layerRows(file: File3dm): LayerRow[] {
       }
       at = byId.get(raw[at].parent);
     }
-    return { path: r.path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material };
+    // Rhino's own Default layer is the class Rodeo's Rhino look shows as Default, None, unless it is off
+    const path = r.path === DEFAULT_LAYER && !hidden ? "" : r.path;
+    return { path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material };
   });
 }
 
@@ -431,7 +448,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
     // an object on a layer that is off comes in on its layer's class, hidden; one hidden on its own comes in shown
     const hiddenOwn = !attrs.visible || attrs.mode === rhino.ObjectMode.Hidden;
     const tag = hiddenOwn && !row.hidden ? HIDDEN_TAG : row.path || undefined;
-    if (row.hidden && row.path) s.hiddenTags.add(row.path);
+    if (tag === HIDDEN_TAG) s.hiddenUsed = true;
     const colour = colourOf(s, attrs, row, ctx);
     const material = materialOf(s, attrs, row, ctx);
     const groups = top && ctx.depth === 0 ? ((attrs.getGroupList() as unknown as number[] | null) ?? NO_GROUPS) : NO_GROUPS;
@@ -836,8 +853,9 @@ function materialOf(s: Scan, attrs: ObjectAttributes, row: LayerRow, ctx: Ctx): 
   switch (attrs.materialSource) {
     case src.MaterialFromObject:
       return attrs.materialIndex;
+    // an object in no block has no parent, and Rhino gives it its layer's material
     case src.MaterialFromParent:
-      return ctx.material;
+      return ctx.depth > 0 ? ctx.material : row.material;
     default:
       return row.material;
   }

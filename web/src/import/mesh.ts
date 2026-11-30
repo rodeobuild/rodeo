@@ -73,6 +73,11 @@ export interface MeshFile {
   textures?: MeshTexture[];
   /** the tags the file hides, whose classes come in hidden */
   hiddenTags?: string[];
+  /**
+   * every tag the file has, in its order, with its colour where it gives one (a Rhino file's layers): each
+   * gets a class, with or without objects on it, and a class made for one takes its colour as its pen
+   */
+  tags?: { name: string; color?: { r: number; g: number; b: number } }[];
   /** the name the group holding the whole model takes, in place of the file's name (a CAD part's file and app) */
   title?: string;
   /** what the reader could not convert or is unsure of, as the reader gives it; logged, not drawn */

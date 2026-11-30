@@ -860,6 +860,24 @@ const looks = parse3dm(
     shed.materialIndex = 2;
     f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), shed);
     f.objects().addLine([0, 0, 0], [1, 0, 0], attrs({ layerIndex: plainIdx }));
+    // material from parent on an object in no block: Rhino gives it its layer's material
+    const glazed = new rhino.Layer();
+    glazed.name = "Glazed";
+    glazed.renderMaterialIndex = 0;
+    const glazedIdx = f.layers().add(glazed);
+    const pane = attrs({ name: "Pane from parent", layerIndex: glazedIdx });
+    pane.materialSource = rhino.ObjectMaterialSource.MaterialFromParent;
+    f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), pane);
+    // a layer with nothing on it, in its own colour
+    const setout = new rhino.Layer();
+    setout.name = "Setout";
+    (setout as unknown as { color: unknown }).color = { r: 255, g: 0, b: 255, a: 255 };
+    f.layers().add(setout);
+    // Rhino's Default layer: its objects come in on None
+    const dflt = new rhino.Layer();
+    dflt.name = "Default";
+    (dflt as unknown as { color: unknown }).color = { r: 0, g: 0, b: 0, a: 255 };
+    f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), attrs({ name: "On Default", layerIndex: f.layers().add(dflt) }));
   }),
   rhino,
 );
@@ -885,6 +903,16 @@ check(
   "an image the file doesn't hold: the material's colour, and counted",
 );
 check(sameRgb(shapesOf(looks)[0]?.color, 0, 0, 0), "a line on a black layer stays black");
+const tagRow = (name: string) => looks.tags?.find((t) => t.name === name);
+check(!!look("On Default") && look("On Default")?.tag === undefined, `an object on Rhino's Default layer comes in on None (${look("On Default")?.tag})`);
+check(
+  looks.tags?.map((t) => t.name).join() === "Plain,Glazed,Setout" && sameRgb(tagRow("Plain")?.color, 0, 0, 0) && sameRgb(tagRow("Setout")?.color, 1, 0, 1),
+  `every layer listed in the file's order with its colour, one with nothing on it too (${JSON.stringify(looks.tags)})`,
+);
+check(
+  sameRgb(look("Pane from parent")?.color, 0, 200 / 255, 0) && near(look("Pane from parent")?.opacity ?? 1, 0.75),
+  `material from parent on an object in no block: its layer's material (${JSON.stringify(look("Pane from parent")?.color)})`,
+);
 
 // ---- the face cap ----------------------------------------------------------------------------------------
 
