@@ -20345,5 +20345,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Saat versi baru Rodeo keluar, Muat ulang membawa Anda langsung kembali ke tempat Anda tadi.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Setiap gambar yang terbuka kembali di tabnya, dengan perubahan yang belum disimpan, layer tempat Anda berada, tampilannya, dan tampilan 3D jika sedang ditampilkan.",
   "The notice shows once, and no longer again after you have reloaded.": "Pemberitahuan muncul sekali, dan tidak muncul lagi setelah Anda memuat ulang.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Tutup dengan × untuk memuat ulang nanti; pemberitahuan hanya muncul lagi untuk versi yang lebih baru."
+  "Close it with × to reload later; it comes back only for a newer version.": "Tutup dengan × untuk memuat ulang nanti; pemberitahuan hanya muncul lagi untuk versi yang lebih baru.",
+  "texture image not saved in the file": "gambar tekstur tidak tersimpan di file",
+  "texture images not saved in the file": "gambar tekstur tidak tersimpan di file",
+  "{0} texture image not saved in the file": "{0} gambar tekstur tidak tersimpan di file",
+  "{0} texture images not saved in the file": "{0} gambar tekstur tidak tersimpan di file",
+  "the texture couldn't be encoded": "tekstur tidak dapat dienkode",
+  "Hidden in Rhino": "Tersembunyi di Rhino"
 }

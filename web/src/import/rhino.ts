@@ -1,23 +1,28 @@
 // Rhino .3dm import, the reading side (no DOM). parse3dm reads a Rhino file through rhino3dm (openNURBS
 // compiled to WebAssembly; the app loads it and passes it in): a mesh's faces, each Brep face's and each
 // extrusion's render mesh as parts; lines, polylines, circles and arcs in planes parallel to XY, text and
-// points as 2D shapes in millimetres, any other curve sampled into a polyline. Each part and shape is
-// grouped by its layer's full path and coloured as its object's colour source says (layer, object,
-// material, or the block instance holding it). A file that places blocks comes back as a tree: each block
-// definition a symbol of its objects, read once (once per colour its instances give it, when its objects
-// take their instance's colour), and each instance placing it by its transform, nested up to 8 deep.
-// The file's units go in the frame. Left out and counted: hidden layers and
-// objects, subdivision surfaces, bare surfaces, Breps and extrusions saved without a render mesh (Rhino's
-// "Save Small"), hatches, lights, dimensions, point clouds, and text entities whose height can't be had.
+// points as 2D shapes in millimetres, any other curve sampled into a polyline. The file comes back as a tree:
+// each object tagged with its layer's full path (the class it comes in, as Rhino's layers are Rodeo's
+// classes), Rhino's groups as groups (nested as the file nests them), and each block definition a symbol of
+// its objects, read once (once per colour its instances give it, when its objects take their instance's
+// colour), each instance placing it by its transform, nested up to 8 deep. A part looks as Rhino renders
+// it: its render material's colour, see-through and image (an image saved in the file, placed by its render
+// mesh's texture coordinates), else its display colour; a face Rhino would draw black (its layer's default
+// colour) is grey, as Rhino's default material is. A 2D shape takes its display colour. Objects on a layer
+// that is off come in, their layer's tag listed as hidden; objects hidden on their own come in shown, tagged
+// HIDDEN_TAG, so a model's hidden parts (a theatre's stage, hidden to work inside it) are there and can be
+// turned off together. The file's units go in the frame. Left out and counted: subdivision surfaces, bare
+// surfaces, Breps and extrusions saved without a render mesh (Rhino's "Save Small"), hatches, lights,
+// dimensions, point clouds, and text entities whose height can't be had.
 // It reads what export/rhino.ts writes.
 
 import type {
   Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
-  Mesh, ObjectAttributes, Polyline, Text, TextDot, Transform, UnitSystem,
+  Material, Mesh, ObjectAttributes, Polyline, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
-import { MAX_FACES, placementOf, tooMany, treeTop, type MeshFile, type MeshPart, type MeshTree, type MeshTreeInstance } from "./mesh.ts";
+import { MAX_FACES, placementOf, tooMany, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
 export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
@@ -35,6 +40,12 @@ const MM_PER_PT = 25.4 / 72;
 /** Plan points closer than this (mm) are the same point. */
 const SAME_MM = 1e-6;
 const NO_MESH = "surface without a render mesh";
+const NO_IMAGE = "texture image not saved in the file";
+const BAD_IMAGE = "texture image the browser couldn't open";
+/** The tag (class) objects Rhino hides on their own come in with, shown. */
+export const HIDDEN_TAG = "Hidden in Rhino";
+/** The colour of a face Rhino would draw black: a light grey, as its default material shades. */
+export const RHINO_GREY: Readonly<Rgb> = { r: 0.78, g: 0.78, b: 0.78 };
 /** The 16 fields of a rhino3dm Transform, row by row. */
 const MATRIX_FIELDS = Array.from({ length: 16 }, (_, i) => `m${Math.floor(i / 4)}${i % 4}`);
 
@@ -71,20 +82,35 @@ interface Ctx {
   mirror: boolean;
 }
 
-/** One object as it is placed: its name, its layer's path, its colour, and whether its faces turn over. */
+/** How a render material shows a part: its colour, how opaque it is, and its image placed by `uvw`. */
+interface Look {
+  colour?: Rgb;
+  /** 0..1, where the material is see-through */
+  opacity?: number;
+  /** index into the file's textures */
+  texture?: number;
+  /** the texture's placement, row-major 4 × 4, applied to a render mesh's (u, v) */
+  uvw?: number[];
+}
+
+/**
+ * One object as it is placed: its name, its tag (its layer's path, or HIDDEN_TAG), its display colour, how
+ * its faces look, whether its faces turn over, and the file's groups it is in (a top-level object's only).
+ */
 interface Item {
   name: string;
-  group: string;
+  tag: string | undefined;
   colour: Rgb | undefined;
+  look: Look;
   mirror: boolean;
+  groups: number[];
 }
 
 /** What the objects being read go into: the file's top level, or a block definition's symbol. */
 interface Sink {
   parts: MeshPart[];
   shapes: NonNullable<MeshFile["shapes"]>;
-  /** blocks placed, each on its layer's path (`group`) at the top level */
-  instances: (MeshTreeInstance & { group?: string })[];
+  instances: MeshTreeInstance[];
 }
 
 /** The file's state while it is read. */
@@ -106,11 +132,23 @@ interface Scan {
   /** whether a block's objects take colour or material from their instance, by its id */
   readonly fromParent: Map<string, boolean>;
   readonly skipped: Record<string, number>;
-  readonly diffuse: Map<number, Rgb | undefined>;
+  /** each render material's look, by its index */
+  readonly looks: Map<number, Look>;
+  /** the images parts show */
+  readonly textures: MeshTexture[];
+  /** each image's index in `textures` by the path the file saves it under; -1 for one that can't be shown */
+  readonly images: Map<string, number>;
+  /** the paths of the images saved in the file, by their full path and by their name, lower case */
+  readonly embedded: Map<string, string>;
+  /** the tags of layers that are off which objects came in on */
+  readonly hiddenTags: Set<string>;
+  /** the file's groups a top-level part, 2D shape or block instance is in */
+  readonly grouped: Map<object, number[]>;
   faces: number;
 }
 
 const TOP: Ctx = { depth: 0, material: -1, xf: null, mirror: false };
+const NO_GROUPS: number[] = [];
 const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1 };
 
 /**
@@ -150,7 +188,12 @@ function scan(file: File3dm, rhino: Rhino): MeshFile {
     made: new Map(),
     fromParent: new Map(),
     skipped: {},
-    diffuse: new Map(),
+    looks: new Map(),
+    textures: [],
+    images: new Map(),
+    embedded: embeddedPaths(file),
+    hiddenTags: new Set(),
+    grouped: new Map(),
     faces: 0,
   };
   try {
@@ -165,9 +208,110 @@ function scan(file: File3dm, rhino: Rhino): MeshFile {
   } finally {
     free(definitions);
   }
-  const frame = { mm, yUp: false };
-  if (!s.symbols) return { parts: top.parts, skipped: s.skipped, frame, ...(top.shapes.length ? { shapes: top.shapes } : {}) };
-  return { parts: [], skipped: s.skipped, frame, tree: { symbols: s.symbols, top: treeTop(top.parts, top.instances, top.shapes) } };
+  return {
+    parts: [],
+    skipped: s.skipped,
+    frame: { mm, yUp: false },
+    tree: { symbols: s.symbols ?? [], top: groupedTop(s, top, groupNames(file)) },
+    ...(s.textures.length ? { textures: s.textures } : {}),
+    ...(s.hiddenTags.size ? { hiddenTags: [...s.hiddenTags] } : {}),
+  };
+}
+
+/** The file's group names, by index. */
+function groupNames(file: File3dm): string[] {
+  const table = file.groups();
+  const out: string[] = [];
+  for (let i = 0; i < table.count; i++) {
+    const g = table.get(i);
+    try {
+      out.push(g.name ?? "");
+    } finally {
+      free(g);
+    }
+  }
+  return out;
+}
+
+/** A top-level item: a part, a 2D shape or a block placed. */
+type Entry = { kind: "part"; v: MeshPart } | { kind: "shape"; v: NonNullable<MeshFile["shapes"]>[number] } | { kind: "instance"; v: MeshTreeInstance };
+
+/** One of the file's groups while the top level is made: what it holds, in the order it comes. */
+interface Holder {
+  group: number;
+  items: number;
+  inner: Map<number, Holder>;
+  order: (Entry | Holder)[];
+}
+
+/**
+ * The top level with the file's groups made groups: each item inside the groups it is in, the larger
+ * holding the smaller (groups with the same members are one), in the order their first items come; a
+ * group of one item is that item.
+ */
+function groupedTop(s: Scan, sink: Sink, names: readonly string[]): MeshTreeNode {
+  const entries: Entry[] = [
+    ...sink.parts.map((v): Entry => ({ kind: "part", v })),
+    ...sink.shapes.map((v): Entry => ({ kind: "shape", v })),
+    ...sink.instances.map((v): Entry => ({ kind: "instance", v })),
+  ];
+  // each group's members, and one group for each set of members
+  const members = new Map<number, number[]>();
+  entries.forEach((e, k) => {
+    for (const g of s.grouped.get(e.v) ?? NO_GROUPS) {
+      const list = members.get(g) ?? [];
+      if (list.at(-1) !== k) list.push(k);
+      members.set(g, list);
+    }
+  });
+  const bySet = new Map<string, number>();
+  const same = new Map<number, number>();
+  for (const [g, list] of [...members].sort((a, b) => a[0] - b[0])) {
+    const key = list.join(",");
+    const first = bySet.get(key);
+    if (first === undefined) bySet.set(key, g);
+    same.set(g, first ?? g);
+  }
+  const root: Holder = { group: -1, items: 0, inner: new Map(), order: [] };
+  for (const e of entries) {
+    // outermost first: the larger group, then the later one
+    const chain = [...new Set((s.grouped.get(e.v) ?? NO_GROUPS).map((g) => same.get(g) ?? g))].sort(
+      (a, b) => members.get(b)!.length - members.get(a)!.length || b - a,
+    );
+    let at = root;
+    for (const g of chain) {
+      let next = at.inner.get(g);
+      if (!next) {
+        next = { group: g, items: 0, inner: new Map(), order: [] };
+        at.inner.set(g, next);
+        at.order.push(next);
+      }
+      at = next;
+    }
+    at.items++;
+    at.order.push(e);
+  }
+  const fill = (h: Holder, into: MeshTreeNode): void => {
+    for (const x of h.order) {
+      if ("kind" in x) {
+        if (x.kind === "part") into.parts.push(x.v);
+        else if (x.kind === "shape") (into.shapes ??= []).push(x.v);
+        else into.instances.push(x.v);
+        continue;
+      }
+      // a group of one item is that item
+      if (x.items === 1 && x.inner.size === 0) {
+        fill(x, into);
+        continue;
+      }
+      const g: MeshTreeGroup = { name: names[x.group] ?? "", parts: [], groups: [], instances: [] };
+      fill(x, g);
+      into.groups.push(g);
+    }
+  };
+  const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
+  fill(root, top);
+  return top;
 }
 
 /** Whether a top-level object of the file places a block. */
@@ -284,17 +428,19 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
     // a block's objects are drawn through their instances, not on their own
     if (top && attrs.isInstanceDefinitionObject) return;
     const row = s.layers[attrs.layerIndex] ?? NO_LAYER;
-    if (!attrs.visible || attrs.mode === rhino.ObjectMode.Hidden || row.hidden) {
-      count(s, "hidden object");
-      return;
-    }
+    // an object on a layer that is off comes in on its layer's class, hidden; one hidden on its own comes in shown
+    const hiddenOwn = !attrs.visible || attrs.mode === rhino.ObjectMode.Hidden;
+    const tag = hiddenOwn && !row.hidden ? HIDDEN_TAG : row.path || undefined;
+    if (row.hidden && row.path) s.hiddenTags.add(row.path);
     const colour = colourOf(s, attrs, row, ctx);
+    const material = materialOf(s, attrs, row, ctx);
+    const groups = top && ctx.depth === 0 ? ((attrs.getGroupList() as unknown as number[] | null) ?? NO_GROUPS) : NO_GROUPS;
     if (geo instanceof rhino.InstanceReference) {
-      if (s.symbols) placeBlock(s, geo, ctx, colour, materialOf(s, attrs, row, ctx), attrs.name, row.path);
-      else readBlock(s, geo, ctx, colour, materialOf(s, attrs, row, ctx));
+      if (s.symbols) placeBlock(s, geo, ctx, colour, material, attrs.name, tag, groups);
+      else readBlock(s, geo, ctx, colour, material);
       return;
     }
-    const item: Item = { name: attrs.name, group: row.path, colour, mirror: ctx.mirror };
+    const item: Item = { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: ctx.mirror, groups };
     // a block's geometry is copied and moved, so the file's own copy stays as it is
     const g = ctx.xf ? placed(s, geo, ctx.xf) : geo;
     try {
@@ -340,7 +486,16 @@ function readBlock(s: Scan, ref: InstanceReference, ctx: Ctx, colour: Rgb | unde
  * A block instance as an instance of its definition's symbol, by its transform, named unless its name only
  * repeats its block's; no deeper than MAX_NEST.
  */
-function placeBlock(s: Scan, ref: InstanceReference, ctx: Ctx, colour: Rgb | undefined, material: number, name: string, path: string): void {
+function placeBlock(
+  s: Scan,
+  ref: InstanceReference,
+  ctx: Ctx,
+  colour: Rgb | undefined,
+  material: number,
+  name: string,
+  tag: string | undefined,
+  groups: number[],
+): void {
   if (ctx.depth >= MAX_NEST) return count(s, "nested block");
   const def = s.definitions.findId(ref.parentIdefId);
   if (!def) return;
@@ -348,7 +503,9 @@ function placeBlock(s: Scan, ref: InstanceReference, ctx: Ctx, colour: Rgb | und
     const k = symbolOf(s, def, ctx.depth + 1, colour, material);
     if (k < 0) return;
     const own = name && name !== def.name ? { name } : {};
-    s.out.instances.push({ symbol: k, matrix: placementOf(matrixOf(ref.xform)), ...own, ...(ctx.depth === 0 && path ? { group: path } : {}) });
+    const instance: MeshTreeInstance = { symbol: k, matrix: placementOf(matrixOf(ref.xform)), ...own, ...(tag ? { tag } : {}) };
+    s.out.instances.push(instance);
+    if (groups.length) s.grouped.set(instance, groups);
   } finally {
     free(def);
   }
@@ -451,23 +608,35 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   count(s, "other object");
 }
 
+/** Faces (each corner's x, y, z) and, where the part shows an image, each corner's (u, v) on it. */
+interface Faces {
+  faces: number[][];
+  uvs: number[][] | null;
+}
+
 /** A mesh's faces (quads as four corners, triangles as three) as one part. */
 function readMesh(s: Scan, mesh: Mesh, item: Item): void {
-  addPart(s, item, meshFaces(s, mesh, item.mirror));
+  addPart(s, item, meshFaces(s, mesh, item));
 }
 
 /** A Brep's render mesh, face by face, as one part; a Brep with a face missing its mesh is counted once. */
 function readBrep(s: Scan, brep: Brep, item: Item): void {
-  const faces: number[][] = [];
+  const out: Faces = { faces: [], uvs: item.look.uvw ? [] : null };
   let bare = false;
   const list = brep.faces();
   try {
     for (let i = 0; i < list.count; i++) {
       const face = list.get(i);
       try {
-        const got = renderFaces(s, face.getMesh(s.rhino.MeshType.Any), item.mirror);
-        if (got) for (const f of got) faces.push(f);
-        else bare = true;
+        const got = renderFaces(s, face.getMesh(s.rhino.MeshType.Any), item);
+        if (!got) {
+          bare = true;
+          continue;
+        }
+        for (const f of got.faces) out.faces.push(f);
+        // a face without texture coordinates leaves the whole part without its image
+        if (out.uvs && got.uvs) for (const u of got.uvs) out.uvs.push(u);
+        else out.uvs = null;
       } finally {
         free(face);
       }
@@ -476,14 +645,14 @@ function readBrep(s: Scan, brep: Brep, item: Item): void {
     free(list);
   }
   if (bare) count(s, NO_MESH);
-  addPart(s, item, faces);
+  addPart(s, item, out);
 }
 
 /** An extrusion's render mesh as one part; with none saved it is counted. */
 function readExtrusion(s: Scan, ext: Extrusion, item: Item): void {
-  const faces = renderFaces(s, ext.getMesh(s.rhino.MeshType.Any), item.mirror);
-  if (!faces) count(s, NO_MESH);
-  addPart(s, item, faces ?? []);
+  const got = renderFaces(s, ext.getMesh(s.rhino.MeshType.Any), item);
+  if (!got) count(s, NO_MESH);
+  addPart(s, item, got ?? { faces: [], uvs: null });
 }
 
 /**
@@ -593,15 +762,28 @@ function arcShape(s: Scan, c: Curve): NewShape | null {
   }
 }
 
-/** A render mesh's faces read through the placement's mirroring. */
-function meshFaces(s: Scan, mesh: Mesh, mirror: boolean): number[][] {
+/**
+ * A render mesh's faces read through the placement's mirroring, with each corner's place on the item's
+ * image (its texture coordinates through the texture's placement) when it shows one and the mesh has them.
+ */
+function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
   const verts = mesh.vertices();
   const faces = mesh.faces();
+  const { uvw } = item.look;
+  const coords = uvw ? mesh.textureCoordinates() : null;
   try {
     const n = verts.count;
     const p: number[][] = [];
     for (let i = 0; i < n; i++) p.push(verts.get(i));
-    const out: number[][] = [];
+    let t: number[][] | null = null;
+    if (uvw && coords && coords.count === n) {
+      t = [];
+      for (let i = 0; i < n; i++) {
+        const [u, v] = coords.get(i);
+        t.push([uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]);
+      }
+    }
+    const out: Faces = { faces: [], uvs: t ? [] : null };
     for (let f = 0; f < faces.count; f++) {
       const q = faces.get(f);
       // a triangle is a quad whose last two corners are the same
@@ -610,22 +792,24 @@ function meshFaces(s: Scan, mesh: Mesh, mirror: boolean): number[][] {
         count(s, "bad face");
         continue;
       }
-      if (mirror) idx.reverse();
+      if (item.mirror) idx.reverse();
       if (++s.faces > MAX_FACES) throw tooMany();
-      out.push(idx.flatMap((i) => p[i]));
+      out.faces.push(idx.flatMap((i) => p[i]));
+      if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
     }
     return out;
   } finally {
     free(verts);
     free(faces);
+    free(coords);
   }
 }
 
 /** A surface's render mesh faces, or null when it has no mesh saved. */
-function renderFaces(s: Scan, mesh: Mesh | null, mirror: boolean): number[][] | null {
+function renderFaces(s: Scan, mesh: Mesh | null, item: Item): Faces | null {
   if (!mesh) return null;
   try {
-    return meshFaces(s, mesh, mirror);
+    return meshFaces(s, mesh, item);
   } finally {
     free(mesh);
   }
@@ -659,18 +843,122 @@ function materialOf(s: Scan, attrs: ObjectAttributes, row: LayerRow, ctx: Ctx): 
   }
 }
 
-/** A render material's diffuse colour, read once per material. */
+/** A render material's diffuse colour. */
 function materialColour(s: Scan, index: number): Rgb | undefined {
-  if (index < 0 || index >= s.materials.count) return undefined;
-  if (!s.diffuse.has(index)) {
+  return materialLook(s, index).colour;
+}
+
+/**
+ * How a part's faces look: as its render material renders (its colour, see-through and image) when it has
+ * one, else in its display colour; black, or no colour, as Rhino's grey.
+ */
+function lookOf(s: Scan, material: number, colour: Rgb | undefined): Look {
+  const m = materialLook(s, material);
+  const c = m.texture !== undefined || m.colour ? m.colour : colour;
+  return { ...m, colour: c && !isBlack(c) ? c : RHINO_GREY };
+}
+
+/** A render material's colour, how opaque it is and its image, read once per material; empty for none. */
+function materialLook(s: Scan, index: number): Look {
+  if (index < 0 || index >= s.materials.count) return {};
+  let look = s.looks.get(index);
+  if (!look) {
     const m = s.materials.get(index);
     try {
-      s.diffuse.set(index, rgbOf(m.diffuseColor));
+      const colour = rgbOf(m.diffuseColor);
+      const clear = Number.isFinite(m.transparency) ? clamp01(m.transparency) : 0;
+      look = { ...(colour ? { colour } : {}), ...(clear > 0 ? { opacity: 1 - clear } : {}), ...imageOf(s, m) };
     } finally {
       free(m);
     }
+    s.looks.set(index, look);
   }
-  return s.diffuse.get(index);
+  return look;
+}
+
+/** A material's image, when it has one turned on and saved in the file, with its placement. */
+function imageOf(s: Scan, m: Material): Pick<Look, "texture" | "uvw"> {
+  const r = s.rhino;
+  const t: Texture | null = m.getBitmapTexture() ?? m.getTexture(r.TextureType.Diffuse) ?? m.getTexture(r.TextureType.PBR_BaseColor);
+  if (!t) return {};
+  try {
+    if (t.enabled === false || !t.fileName) return {};
+    const k = textureIndex(s, t.fileName, m.name);
+    if (k < 0) return {};
+    const xf = t.uvwTransform;
+    try {
+      return { texture: k, uvw: matrixOf(xf) };
+    } finally {
+      free(xf);
+    }
+  } finally {
+    free(t);
+  }
+}
+
+/** The texture for an image the file names, made once from the copy saved in the file; -1 when it has none or it isn't a picture. */
+function textureIndex(s: Scan, fileName: string, material: string): number {
+  const path = s.embedded.get(fileName.toLowerCase()) ?? s.embedded.get(baseName(fileName));
+  if (!path) {
+    count(s, NO_IMAGE);
+    return -1;
+  }
+  let k = s.images.get(path);
+  if (k === undefined) {
+    k = -1;
+    const image = decodeBase64(s.file.getEmbeddedFileAsBase64(path) as unknown as string);
+    const mime = image && pictureType(image);
+    if (image && mime) {
+      // an image's width in the model isn't kept with it: a metre wide where another object takes it up
+      s.textures.push({ name: material || baseName(path), image, mime, size: 1000 / s.mm });
+      k = s.textures.length - 1;
+    } else count(s, BAD_IMAGE);
+    s.images.set(path, k);
+  }
+  return k;
+}
+
+/** The images saved in the file, by their full path and by their name, both lower case. */
+function embeddedPaths(file: File3dm): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const path of file.embeddedFilePaths() ?? []) {
+    out.set(path.toLowerCase(), path);
+    if (!out.has(baseName(path))) out.set(baseName(path), path);
+  }
+  return out;
+}
+
+/** A path's last name, lower case, after either kind of slash. */
+function baseName(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? path).toLowerCase();
+}
+
+/** Base64 as bytes; null when it isn't. */
+function decodeBase64(text: string | null | undefined): Uint8Array | null {
+  if (!text) return null;
+  try {
+    const raw = atob(text);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** A picture's type by its first bytes; null for anything else. */
+function pictureType(b: Uint8Array): MeshTexture["mime"] | null {
+  const text = (from: number, to: number): string => String.fromCharCode(...b.subarray(from, to));
+  if (b.length >= 8 && b[0] === 0x89 && text(1, 4) === "PNG") return "image/png";
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 12 && text(0, 4) === "RIFF" && text(8, 12) === "WEBP") return "image/webp";
+  if (b.length >= 6 && text(0, 4) === "GIF8") return "image/gif";
+  if (b.length >= 2 && text(0, 2) === "BM") return "image/bmp";
+  return null;
+}
+
+function isBlack(c: Rgb): boolean {
+  return c.r === 0 && c.g === 0 && c.b === 0;
 }
 
 /** A rhino3dm colour object (0..255 channels) as 0..1 channels; undefined when it has none. */
@@ -680,26 +968,36 @@ function rgbOf(c: unknown): Rgb | undefined {
   return { r: clamp01(v.r / 255), g: clamp01(v.g / 255), b: clamp01(v.b / 255) };
 }
 
-/** Adds a part for an object's faces, when it has any, named as the object is in Rhino ("" when it isn't). */
-function addPart(s: Scan, item: Item, faces: number[][]): void {
-  if (faces.length === 0) return;
-  s.out.parts.push({
+/**
+ * Adds a part for an object's faces, when it has any, named as the object is in Rhino ("" when it isn't),
+ * looking as it renders: with its image where its faces have their places on it.
+ */
+function addPart(s: Scan, item: Item, got: Faces): void {
+  if (got.faces.length === 0) return;
+  const { colour, opacity, texture } = item.look;
+  const part: MeshPart = {
     name: item.name,
-    faces,
-    ...(item.group ? { group: item.group } : {}),
-    ...(item.colour ? { color: item.colour } : {}),
-  });
+    faces: got.faces,
+    ...(item.tag ? { tag: item.tag } : {}),
+    ...(colour ? { color: colour } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
+    ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, uvs: got.uvs } : {}),
+  };
+  s.out.parts.push(part);
+  if (item.groups.length) s.grouped.set(part, item.groups);
 }
 
 /** Adds a 2D shape for an object, when it has one; `points` sizes a text in points (see MeshFile.shapes). */
 function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number): void {
   if (!shape) return;
-  s.out.shapes.push({
+  const entry: NonNullable<MeshFile["shapes"]>[number] = {
     shape,
-    ...(item.group ? { group: item.group } : {}),
+    ...(item.tag ? { tag: item.tag } : {}),
     ...(item.colour ? { color: item.colour } : {}),
     ...(points !== undefined ? { points } : {}),
-  });
+  };
+  s.out.shapes.push(entry);
+  if (item.groups.length) s.grouped.set(entry, item.groups);
 }
 
 /** Counts something left out, by its kind. */

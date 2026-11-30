@@ -20086,5 +20086,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Когда выходит новая версия Rodeo, кнопка «Перезагрузить» возвращает вас ровно туда, где вы были.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Каждый открытый чертёж возвращается в свою вкладку — с несохранёнными изменениями, слоем, на котором вы работали, видом и 3D-видом, если он был открыт.",
   "The notice shows once, and no longer again after you have reloaded.": "Уведомление показывается один раз и больше не появляется после перезагрузки.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Закройте его кнопкой ×, чтобы перезагрузить позже; оно появится снова только для более новой версии."
+  "Close it with × to reload later; it comes back only for a newer version.": "Закройте его кнопкой ×, чтобы перезагрузить позже; оно появится снова только для более новой версии.",
+  "texture image not saved in the file": "изображение текстуры не сохранено в файле",
+  "texture images not saved in the file": "изображения текстур не сохранены в файле",
+  "{0} texture image not saved in the file": "{0} изображение текстуры не сохранено в файле",
+  "{0} texture images not saved in the file": "изображений текстур не сохранено в файле: {0}",
+  "the texture couldn't be encoded": "не удалось закодировать текстуру",
+  "Hidden in Rhino": "Скрыто в Rhino"
 }

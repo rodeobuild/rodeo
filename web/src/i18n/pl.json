@@ -20074,5 +20074,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Gdy wychodzi nowa wersja Rodeo, Wczytaj ponownie przenosi Cię prosto tam, gdzie skończyłeś.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Każdy otwarty rysunek wraca do swojej karty, z niezapisanymi zmianami, warstwą, na której byłeś, widokiem oraz widokiem 3D, jeśli był wyświetlany.",
   "The notice shows once, and no longer again after you have reloaded.": "Powiadomienie pojawia się raz i nie wraca po ponownym wczytaniu.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Zamknij je przyciskiem ×, aby wczytać ponownie później; wróci tylko przy nowszej wersji."
+  "Close it with × to reload later; it comes back only for a newer version.": "Zamknij je przyciskiem ×, aby wczytać ponownie później; wróci tylko przy nowszej wersji.",
+  "texture image not saved in the file": "obraz tekstury niezapisany w pliku",
+  "texture images not saved in the file": "obrazy tekstur niezapisane w pliku",
+  "{0} texture image not saved in the file": "{0} obraz tekstury niezapisany w pliku",
+  "{0} texture images not saved in the file": "obrazy tekstur niezapisane w pliku ({0})",
+  "the texture couldn't be encoded": "nie udało się zakodować tekstury",
+  "Hidden in Rhino": "Ukryte w Rhino"
 }

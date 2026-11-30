@@ -22,6 +22,18 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T12:50:00Z",
+    "rhino-layers-groups-looks",
+    "Rhino files: layers, groups, textures and Rhino's grey",
+    `Rhino files now come in closer to how they look and work in Rhino.
+- Rhino layers are classes, so they show in the Classes list, and in the Layers panel with Work Like Rhino.
+- Clicking an object picks that object or its Rhino group, not the whole model.
+- Textures saved in the file show on their objects, and materials keep their colours and transparency.
+- Faces Rhino would show black come in light grey, as in Rhino's shaded view.
+- Objects hidden in Rhino come in shown, in a class called Hidden in Rhino, so nothing goes missing; hide the class to hide them.`,
+    "layers",
+  ),
+  release(
     "2026-11-30T12:40:00Z",
     "reload-keeps-drawings",
     "Updates keep your drawings open",

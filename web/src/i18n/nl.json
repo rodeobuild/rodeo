@@ -20180,5 +20180,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Als er een nieuwe versie van Rodeo uitkomt, brengt Opnieuw laden je meteen terug waar je was.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Elke open tekening komt terug in haar tabblad, met haar niet-opgeslagen wijzigingen, de laag waarop je was, de weergave en de 3D-weergave als die zichtbaar was.",
   "The notice shows once, and no longer again after you have reloaded.": "De melding verschijnt één keer, en niet opnieuw nadat je opnieuw hebt geladen.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Sluit haar met × om later opnieuw te laden; ze komt alleen terug voor een nieuwere versie."
+  "Close it with × to reload later; it comes back only for a newer version.": "Sluit haar met × om later opnieuw te laden; ze komt alleen terug voor een nieuwere versie.",
+  "texture image not saved in the file": "textuurafbeelding niet in het bestand opgeslagen",
+  "texture images not saved in the file": "textuurafbeeldingen niet in het bestand opgeslagen",
+  "{0} texture image not saved in the file": "{0} textuurafbeelding niet in het bestand opgeslagen",
+  "{0} texture images not saved in the file": "{0} textuurafbeeldingen niet in het bestand opgeslagen",
+  "the texture couldn't be encoded": "de textuur kon niet worden gecodeerd",
+  "Hidden in Rhino": "Verborgen in Rhino"
 }

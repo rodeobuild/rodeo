@@ -37,7 +37,8 @@ export interface MeshTexture {
   /** the file's name for it (its material's) */
   name: string;
   image: Uint8Array;
-  mime: "image/png" | "image/jpeg";
+  /** a WebP, GIF or BMP image comes in as a PNG */
+  mime: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp";
   /** how wide it is in the model, in the file's units */
   size: number;
   /**
@@ -59,10 +60,10 @@ export interface MeshFile {
   frame?: { mm: number; yUp: boolean };
   /**
    * 2D objects (a Rhino file's curves and text) in millimetres, flat in plan, each with what holds it as a
-   * part's `group`. `points` sizes a text in points on paper instead (a Rhino text dot, which has no size in
+   * part's `group` and the tag it is on as a part's `tag`. `points` sizes a text in points on paper instead (a Rhino text dot, which has no size in
    * the model), so the layer it comes in on scales it as it does its own text; its `height` is then the 1:1 size.
    */
-  shapes?: { shape: NewShape; group?: string; color?: { r: number; g: number; b: number }; points?: number }[];
+  shapes?: { shape: NewShape; group?: string; tag?: string; color?: { r: number; g: number; b: number }; points?: number }[];
   /**
    * the model as a tree whose repeated parts are symbols (a SketchUp file's components), in the
    * file's units, z up; its `parts` are then empty
@@ -223,6 +224,7 @@ const PLURALS: Record<string, string> = {
   "surface without a render mesh": "surfaces without a render mesh",
   "texture image not in PNG or JPEG": "texture images not in PNG or JPEG",
   "texture image the browser couldn't open": "texture images the browser couldn't open",
+  "texture image not saved in the file": "texture images not saved in the file",
   "endless guide line": "endless guide lines",
   "3D locus": "3D loci",
 };

@@ -20206,5 +20206,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Rodeo 推出新版本時，按「重新載入」即可直接回到你剛才的位置。",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "每張開啟的圖面都會回到各自的分頁，連同未儲存的變更、所在的圖層、檢視，以及正在顯示的 3D 檢視。",
   "The notice shows once, and no longer again after you have reloaded.": "此通知只顯示一次，重新載入後不會再出現。",
-  "Close it with × to reload later; it comes back only for a newer version.": "用 × 關閉即可稍後再重新載入；只有更新的版本才會再次通知。"
+  "Close it with × to reload later; it comes back only for a newer version.": "用 × 關閉即可稍後再重新載入；只有更新的版本才會再次通知。",
+  "texture image not saved in the file": "未儲存在檔案中的紋理影像",
+  "texture images not saved in the file": "未儲存在檔案中的紋理影像",
+  "{0} texture image not saved in the file": "{0} 張未儲存在檔案中的紋理影像",
+  "{0} texture images not saved in the file": "{0} 張未儲存在檔案中的紋理影像",
+  "the texture couldn't be encoded": "無法編碼紋理",
+  "Hidden in Rhino": "在 Rhino 中隱藏"
 }

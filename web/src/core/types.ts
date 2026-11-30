@@ -2254,15 +2254,18 @@ export interface EditSession {
    * vertex keeping one (u, v) and normal (FORMAT.md §7.1). A node's lines are 3D polygons with the
    * look of one in the drawing (a built-in one's when it has none), its loci 3D loci, and its shapes
    * 2D objects as addObject makes them (one the drawing has no template for is left out). Objects
-   * are in class `classIndex` (else None) but for their own. The top group's id, how many meshes,
-   * instances, 3D polygons, loci and 2D objects were made and the new definitions' indexes, in
-   * `model.symbols`' order; throws as addMeshes does, and when a matrix isn't finite.
+   * are in class `classIndex` (else None) but for their own. `loose` leaves the top level's objects on
+   * the layer, not in one group (a model opened as a drawing of its own). The top group's id (the first
+   * object's, loose), the ids of what went on the layer, how many meshes, instances, 3D polygons, loci and
+   * 2D objects were made and the new definitions' indexes, in `model.symbols`' order; throws as
+   * addMeshes does, and when a matrix isn't finite.
    */
   addMeshModel(
     layerId: string,
     model: MeshModel,
     classIndex?: number,
-  ): { id: string; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] };
+    options?: { loose?: boolean },
+  ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] };
   /**
    * Model import (a building's elements): each element's parts as meshes, as addMeshes makes them,
    * in its class (else None): a mesh alone for an element of one part with a face, a group of its

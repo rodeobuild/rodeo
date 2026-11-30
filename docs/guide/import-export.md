@@ -175,12 +175,16 @@ Models from other design and 3D apps come in the same way, each file saying its 
 **File › Import › Import Rhino 3DM…** reads Rhino files with McNeel's [rhino3dm](https://github.com/mcneel/rhino3dm) (openNURBS as WebAssembly, MIT, loaded only when a `.3dm` is first imported or exported).
 
 - Meshes come in, and polysurfaces and extrusions through the render meshes Rhino saves with them.
-- Blocks are expanded where they are placed.
+- Blocks come in as symbols, placed where Rhino places them.
 - Curves, text and points come in as 2D objects in plan: lines, polylines, arcs and circles, other curves as polylines, and a text dot's size taken as points, scaled by the layer.
 
-Each pen is coloured as Rhino shows it, and everything is grouped by Rhino layer, each group named after its layer path.
+Rhino's layers become classes named after their layer paths (`Walls::Interior`), so they are in the Classes list, and in the Layers panel with **View › Work Like › Rhino**. A layer that is off in Rhino comes in as a hidden class. Rhino's groups come in as groups, nested as in Rhino, so a click picks one object or its group, as in Rhino. Opening a `.3dm`, or importing one into an empty drawing, puts its objects loose on the layer; importing into a drawing that has objects puts them in one group named after the file.
 
-**Limits:** a file saved with Save Small has no render meshes, and its surfaces are left out and counted, as are SubDs and bare surfaces.
+Each object looks as Rhino renders it: the colour, transparency and texture image of its render material, or its display colour when it has none. A face Rhino would show black, as on the black layers Rhino starts with, comes in light grey like Rhino's shaded view. Lines and curves keep their colours, black included.
+
+Objects hidden in Rhino (with **Hide**) come in shown, in a class named **Hidden in Rhino**; hide that class to hide them again.
+
+**Limits:** a file saved with Save Small has no render meshes, and its surfaces are left out and counted, as are SubDs and bare surfaces. A texture image is read only when it is saved inside the file; a material that only links to an image on the computer it was made on comes in as its colour, and the image is counted. Only a material's colour image is read, not its bump, transparency or reflection maps.
 
 ### STEP and IGES
 

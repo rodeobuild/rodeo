@@ -21,8 +21,8 @@
 
 import rhino3dm from "rhino3dm";
 import type { File3dm, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
-import { parse3dm, type Rhino } from "./rhino.ts";
-import { MAX_FACES, tooMany, unfoldTree, type MeshFile } from "./mesh.ts";
+import { HIDDEN_TAG, parse3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
+import { MAX_FACES, tooMany, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
 import type { FlatObject, Model3D } from "../export/scene3d.ts";
@@ -122,7 +122,19 @@ function rawGeometry(bytes: Uint8Array, name: string): unknown {
   return null;
 }
 
-const partNamed = (out: MeshFile, name: string) => (out.tree ? unfoldTree(out.tree) : out.parts).filter((p) => p.name === name);
+/** Every part a file read holds, its tree's placed. */
+const partsOf = (out: MeshFile) => (out.tree ? unfoldTree(out.tree) : out.parts);
+const partNamed = (out: MeshFile, name: string) => partsOf(out).filter((p) => p.name === name);
+/** Every 2D shape at a file's top level and in its groups, in order. */
+function shapesOf(out: MeshFile): NonNullable<MeshFile["shapes"]> {
+  const all: NonNullable<MeshFile["shapes"]> = [...(out.shapes ?? [])];
+  const walk = (n: MeshTreeNode): void => {
+    all.push(...(n.shapes ?? []));
+    n.groups.forEach(walk);
+  };
+  if (out.tree) walk(out.tree.top);
+  return all;
+}
 
 /** Counts of what was left out, with zero for kinds not counted. */
 const skipped = (out: MeshFile, kind: string): number => out.skipped[kind] ?? 0;
@@ -210,6 +222,39 @@ const bytes = export3dm(model, flat, layerNames, rhino);
   };
   check(groups.count === 2 && groups.get(0).name === "Kitchen" && groups.get(1).name === "Cooking", "groups: two Rhino groups, Kitchen and Cooking");
   check(members("Sink").join() === "0" && members("Hob").join() === "0,1" && members("Table").length === 0, `groups: Sink in Kitchen, Hob in Kitchen and Cooking, Table in none (${members("Hob")})`);
+  // read back: Kitchen a group of the Sink and the Hob (Cooking, a group of the Hob alone, is the Hob), the Table loose
+  const top = parse3dm(export3dm(grouped, [], new Map([["g", "Ground"]]), rhino), rhino).tree?.top;
+  const kitchen = top?.groups.find((g) => g.name === "Kitchen");
+  check(
+    !!top && top.groups.length === 1 && kitchen?.parts.map((p) => p.name).join() === "Sink,Hob" && kitchen.groups.length === 0 && top.parts.map((p) => p.name).join() === "Table",
+    `groups read back: Kitchen holds the Sink and the Hob, the Table loose (${top?.groups.map((g) => `${g.name}: ${g.parts.map((p) => p.name)} ${g.groups.map((x) => x.name)}`)}; ${top?.parts.map((p) => p.name)})`,
+  );
+}
+{
+  // groups nested in a group: the larger holds the smaller, whatever order the file lists them in; two groups of the same objects are one
+  const nested = fileWith((f) => {
+    for (const name of ["Inner", "Outer", "Twin"]) {
+      const g = new rhino.Group();
+      g.name = name;
+      f.groups().add(g);
+    }
+    const put = (name: string, groups: number[]): void => {
+      const a = attrs({ name });
+      for (const g of groups) a.addToGroup(g);
+      f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), a);
+    };
+    put("Cup", [0, 1, 2]);
+    put("Saucer", [0, 1, 2]);
+    put("Tray", [1]);
+    put("Spoon", []);
+  });
+  const top = parse3dm(nested, rhino).tree?.top;
+  const outer = top?.groups[0];
+  check(
+    top?.groups.length === 1 && outer?.name === "Outer" && outer.parts.map((p) => p.name).join() === "Tray" && outer.groups.length === 1 &&
+      outer.groups[0].name === "Inner" && outer.groups[0].parts.map((p) => p.name).join() === "Cup,Saucer" && top.parts.map((p) => p.name).join() === "Spoon",
+    `nested groups: Outer holds Inner (the Cup and the Saucer, Twin being the same group) and the Tray; the Spoon loose (${JSON.stringify(top?.groups.map((g) => [g.name, g.parts.map((p) => p.name), g.groups.map((x) => x.name)]))})`,
+  );
 }
 check(bytes instanceof Uint8Array && bytes.length > 0, `export writes ${bytes.length} bytes`);
 const out = parse3dm(bytes, rhino);
@@ -231,7 +276,7 @@ check(
   const doorGeo = rawGeometry(bytes, "Door");
   check(doorGeo instanceof rhino.Brep && doorGeo.faces().count === 1 && doorGeo.edges().count === 1, "Door: one flat triangle, written as a planar surface whose outline is one edge");
 }
-check(wallA.length === 1 && wallA[0].group === "Ground::Walls", "Wall A: its layer's class path as its group");
+check(wallA.length === 1 && wallA[0].tag === "Ground::Walls", "Wall A: its layer's path (layer and class) as its tag");
 check(
   wallA.length === 1 && wallA[0].color !== undefined && near(wallA[0].color.r, 1) && near(wallA[0].color.g, 0) && near(wallA[0].color.b, 0),
   "Wall A: red from its object",
@@ -242,26 +287,26 @@ check(
   door.length === 1 && door[0].faces.length === 1 && sameTurn(door[0].faces[0], [100, 0, 0, 900, 0, 0, 900, 0, 2100]),
   "Door: one face (its render mesh), its corners in mm, facing the same way",
 );
-check(door.length === 1 && door[0].group === "Ground::Doors" && door[0].color !== undefined && near(door[0].color.g, 1), "Door: group Ground::Doors, green");
+check(door.length === 1 && door[0].tag === "Ground::Doors" && door[0].color !== undefined && near(door[0].color.g, 1), "Door: tag Ground::Doors, green");
 
 const wallB = partNamed(out, "Wall B");
 check(wallB.length === 2, "Wall B: one part per piece");
-check(wallB.length === 2 && wallB.every((p) => p.group === "Upper::Walls"), "Wall B: group Upper::Walls for each piece");
+check(wallB.length === 2 && wallB.every((p) => p.tag === "Upper::Walls"), "Wall B: tag Upper::Walls for each piece");
 check(
   wallB.length === 2 && wallB.some((p) => p.color && near(p.color.b, 1) && near(p.color.r, 0)) &&
     wallB.some((p) => p.color && near(p.color.r, 1) && near(p.color.g, 1) && near(p.color.b, 0)),
   "Wall B: blue and yellow pieces",
 );
 
-const sh = out.shapes ?? [];
+const sh = shapesOf(out);
 check(sh.length === flat.length, `round trip: ${flat.length} flat objects read back as ${sh.length} shapes`);
 const [line, poly, circle, quarter, ellipse, label, upperLine, locus, roofLine, note] = sh;
 check(Object.keys(out.skipped).length === 0, "round trip: nothing left out");
 check(line?.shape.kind === "line" && line.shape.kind === "line" && nearPt(line.shape.a, 0, 0) && nearPt(line.shape.b, 1000, 0), "line: its ends in mm");
 check(
-  line?.group === "Ground::Walls" && line.color !== undefined && near(line.color.r, 0x12 / 255) && near(line.color.g, 0x34 / 255) &&
+  line?.tag === "Ground::Walls" && line.color !== undefined && near(line.color.r, 0x12 / 255) && near(line.color.g, 0x34 / 255) &&
     near(line.color.b, 0x56 / 255),
-  "line: group and colour",
+  "line: tag and colour",
 );
 check(
   poly?.shape.kind === "polyline" && poly.shape.kind === "polyline" && poly.shape.closed && poly.shape.points.length === 3,
@@ -290,11 +335,11 @@ check(
   "text: at its anchor, its text, 12 points (its 211.7 mm at 1:50) and the 1:1 height of 12 points",
 );
 check(
-  upperLine?.shape.kind === "line" && upperLine.shape.kind === "line" && nearPt(upperLine.shape.b, 0, 1000) && upperLine.group === "Upper::Walls",
-  "upper line: plan only (z dropped), group Upper::Walls",
+  upperLine?.shape.kind === "line" && upperLine.shape.kind === "line" && nearPt(upperLine.shape.b, 0, 1000) && upperLine.tag === "Upper::Walls",
+  "upper line: plan only (z dropped), tag Upper::Walls",
 );
 check(locus?.shape.kind === "locus" && locus.shape.kind === "locus" && nearPt(locus.shape.at, 50, 50), "point: a locus at its place");
-check(roofLine?.group === "Roof::None", "flat-only layer: named from layerNames, sublayer None");
+check(roofLine?.tag === "Roof::None", "flat-only layer: named from layerNames, sublayer None");
 check(
   note?.shape.kind === "text" && note.points === 3,
   "a 0.5 mm text at 1:1 (1.4 points) reads back at 3 points: a text dot keeps whole sizes of 3 and up",
@@ -390,7 +435,7 @@ check(
     stripMesh instanceof rhino.Mesh && stripMesh.faces().quadCount === 2 && stripMesh.vertices().count === 6 && stripMesh.normals().count === 6,
     "a strip folded by 10°: 2 quads sharing the fold's corners and their normals (6 vertices)",
   );
-  const rings = (parse3dm(solidBytes, rhino).shapes ?? []).map((x) => x.shape).filter((x) => x.kind === "polyline" || x.kind === "polygon");
+  const rings = shapesOf(parse3dm(solidBytes, rhino)).map((x) => x.shape).filter((x) => x.kind === "polyline" || x.kind === "polygon");
   check(
     rings.length === 2 && rings.every((x) => (x.kind === "polygon" || x.kind === "polyline") && x.points.length >= 4 && x.points.length <= 5),
     `a fill's outline round a hole: its two rings, without the cut (${rings.map((x) => ("points" in x ? x.points.length : 0)).join(", ")} points)`,
@@ -494,18 +539,18 @@ function unitFile(units: UnitSystem, triangle: number[][], from: number[], to: n
 
 /** The first shape's end point b, when it is a line. */
 function lineEnd(out: MeshFile): Pt | undefined {
-  const s = out.shapes?.[0]?.shape;
+  const s = shapesOf(out)[0]?.shape;
   return s?.kind === "line" ? s.b : undefined;
 }
 
 const metres = parse3dm(unitFile(rhino.UnitSystem.Meters, [[1, 0, 0], [3, 0, 0], [1, 2, 0]], [0, 0, 0], [1, 0, 0]), rhino);
 check(metres.frame?.mm === 1000, "metres: frame is 1000 mm a unit");
-check(sameTriangles(metres.parts[0].faces, tri([1, 0, 0], [3, 0, 0], [1, 2, 0])), "metres: the triangle's corners stay in file units");
+check(sameTriangles(partsOf(metres)[0].faces, tri([1, 0, 0], [3, 0, 0], [1, 2, 0])), "metres: the triangle's corners stay in file units");
 check(nearPt(lineEnd(metres), 1000, 0), "metres: the 1 m line is 1000 mm long in plan");
 
 const inches = parse3dm(unitFile(rhino.UnitSystem.Inches, [[1, 1, 1], [11, 1, 1], [1, 11, 1]], [0, 0, 0], [10, 0, 0]), rhino);
 check(inches.frame !== undefined && near(inches.frame.mm, 25.4, 1e-9), "inches: frame is 25.4 mm a unit");
-check(sameTriangles(inches.parts[0].faces, tri([1, 1, 1], [11, 1, 1], [1, 11, 1])), "inches: the triangle's corners stay in file units");
+check(sameTriangles(partsOf(inches)[0].faces, tri([1, 1, 1], [11, 1, 1], [1, 11, 1])), "inches: the triangle's corners stay in file units");
 check(nearPt(lineEnd(inches), 254, 0), "inches: the 10 in line is 254 mm");
 
 const none = parse3dm(unitFile(rhino.UnitSystem.None, [[0, 0, 0], [1, 0, 0], [0, 1, 0]], [0, 0, 0], [1, 0, 0]), rhino);
@@ -636,9 +681,9 @@ check(partNamed(ext, "Cyl").length === 0 && skipped(ext, SKIP_NO_MESH) === 1, "a
     shape: shape({ kind: "polygon", closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 1000 }, { x: 0, y: 0 }] }) };
   const once = rhino.File3dm.fromByteArray(export3dm({ layers: [] }, [twice], new Map([["site", "Site"]]), rhino)).objects().get(0).geometry() as unknown as { isValid: boolean; pointCount: number };
   check(once.isValid && once.pointCount === 4, `a repeated point and a repeated closing point left out: a valid closed polyline of 3 corners (${once.pointCount} points)`);
-  const circle = read.shapes?.find((x) => x.shape.kind === "arc");
-  check(!!circle, `a site: the circle comes back (${read.shapes?.map((x) => x.shape.kind)})`);
-  const text = read.shapes?.find((x) => x.shape.kind === "text");
+  const circle = shapesOf(read).find((x) => x.shape.kind === "arc");
+  check(!!circle, `a site: the circle comes back (${shapesOf(read).map((x) => x.shape.kind)})`);
+  const text = shapesOf(read).find((x) => x.shape.kind === "text");
   check(!!text && text.points === 12, `a site: a text keeps its size in points (${text?.points})`);
   // blocks in a site: their geometry and where they go in metres
   const farLine: FlatObject = { layerId: "ground", className: "None", z: 0, color: "#000000", scale: 1, shape: shape({ kind: "line", points: [{ x: far, y: 0 }, { x: far + 1000, y: 0 }] }) };
@@ -744,18 +789,102 @@ const hiddenFile = fileWith((f) => {
 });
 const hidden = parse3dm(hiddenFile, rhino);
 check(
-  partNamed(hidden, "On Off").length === 0 && partNamed(hidden, "On Child").length === 0 && partNamed(hidden, "Invisible").length === 0,
-  "hidden layers, a child of a hidden layer, and a hidden object are left out",
+  partNamed(hidden, "On Off")[0]?.tag === "Off" && partNamed(hidden, "On Child")[0]?.tag === "Off::Child" &&
+    hidden.hiddenTags?.slice().sort().join() === "Off,Off::Child",
+  `objects on a layer that is off, and on a child of one, come in on their layers, listed hidden (${hidden.hiddenTags})`,
 );
-check(skipped(hidden, "hidden object") === 3, "hidden: three objects counted as hidden");
+check(partNamed(hidden, "Invisible")[0]?.tag === HIDDEN_TAG && Object.keys(hidden.skipped).length === 0, `an object hidden on its own comes in shown, tagged ${HIDDEN_TAG}`);
 const byLayerPart = partNamed(hidden, "Layer coloured")[0];
 check(!!byLayerPart && byLayerPart.color !== undefined && near(byLayerPart.color.r, 1) && near(byLayerPart.color.g, 0), "colour from layer: the layer's red");
-check(!!byLayerPart && byLayerPart.group === "Red", "layer path as group: the layer's name");
+check(!!byLayerPart && byLayerPart.tag === "Red", "layer path as tag: the layer's name");
 const byMaterialPart = partNamed(hidden, "Material coloured")[0];
 check(
   !!byMaterialPart && byMaterialPart.color !== undefined && near(byMaterialPart.color.b, 1) && near(byMaterialPart.color.g, 128 / 255, 1e-2),
   "colour from material: its diffuse blue",
 );
+
+// ---- how faces look: render materials, their images, and black as grey --------------------------------
+
+/** A 1 × 1 PNG. */
+const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+const looks = parse3dm(
+  fileWith((f) => {
+    // a layer of Rhino's default black, its render material a see-through green
+    const plain = new rhino.Layer();
+    plain.name = "Plain";
+    const plainIdx = f.layers().add(plain);
+    const green = new rhino.Material();
+    green.name = "Glass";
+    (green as unknown as { diffuseColor: unknown }).diffuseColor = { r: 0, g: 200, b: 0, a: 255 };
+    green.transparency = 0.25;
+    f.materials().add(green);
+    // an image saved in the file, named by the material as it was on another computer
+    const image = rhino.EmbeddedFile.fromByteArray(PIXEL as unknown as string);
+    image.fileName = "/Users/someone/textures/Brick.png";
+    f.embeddedFiles().add(image);
+    const brick = new rhino.Material();
+    brick.name = "Brick";
+    (brick as unknown as { diffuseColor: unknown }).diffuseColor = { r: 0, g: 0, b: 0, a: 255 };
+    const tex = new rhino.Texture();
+    tex.fileName = "D:\\old\\Brick.png";
+    brick.setBitmapTexture(tex);
+    f.materials().add(brick);
+    // a material whose image isn't in the file
+    const lost = new rhino.Material();
+    lost.name = "Lost";
+    (lost as unknown as { diffuseColor: unknown }).diffuseColor = { r: 10, g: 20, b: 30, a: 255 };
+    const gone = new rhino.Texture();
+    gone.fileName = "/elsewhere/Lost.png";
+    lost.setBitmapTexture(gone);
+    f.materials().add(lost);
+
+    f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), attrs({ name: "Black", layerIndex: plainIdx }));
+    const red = attrs({ name: "Red display, green material", layerIndex: plainIdx, colour: { r: 255, g: 0, b: 0 } });
+    red.materialSource = rhino.ObjectMaterialSource.MaterialFromObject;
+    red.materialIndex = 0;
+    f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), red);
+    const quad = new rhino.Mesh();
+    const v = quad.vertices();
+    const uv = quad.textureCoordinates();
+    for (const [x, y] of [[0, 0], [2000, 0], [2000, 1000], [0, 1000]]) {
+      v.add(x, y, 0);
+      uv.add(x / 2000, y / 1000);
+    }
+    quad.faces().addQuadFace(0, 1, 2, 3);
+    const wall = attrs({ name: "Brick wall", layerIndex: plainIdx });
+    wall.materialSource = rhino.ObjectMaterialSource.MaterialFromObject;
+    wall.materialIndex = 1;
+    f.objects().addMesh(quad, wall);
+    const shed = attrs({ name: "Shed", layerIndex: plainIdx });
+    shed.materialSource = rhino.ObjectMaterialSource.MaterialFromObject;
+    shed.materialIndex = 2;
+    f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), shed);
+    f.objects().addLine([0, 0, 0], [1, 0, 0], attrs({ layerIndex: plainIdx }));
+  }),
+  rhino,
+);
+const look = (name: string) => partNamed(looks, name)[0];
+const sameRgb = (c: { r: number; g: number; b: number } | undefined, r: number, g: number, b: number): boolean => !!c && near(c.r, r, 1e-3) && near(c.g, g, 1e-3) && near(c.b, b, 1e-3);
+check(sameRgb(look("Black")?.color, RHINO_GREY.r, RHINO_GREY.g, RHINO_GREY.b), "a face of Rhino's default black: grey");
+check(
+  sameRgb(look("Red display, green material")?.color, 0, 200 / 255, 0) && near(look("Red display, green material")?.opacity ?? 1, 0.75),
+  "a render material: its colour over the display colour, and its see-through",
+);
+const wall = look("Brick wall");
+check(
+  wall?.texture === 0 && looks.textures?.length === 1 && looks.textures[0].name === "Brick" && looks.textures[0].mime === "image/png" &&
+    looks.textures[0].image.length === PIXEL.length && sameRgb(wall.color, RHINO_GREY.r, RHINO_GREY.g, RHINO_GREY.b),
+  `an image saved in the file, found by its name: the part shows it, grey under it where its material is black (${wall?.texture}, ${looks.textures?.map((t) => t.name)})`,
+);
+check(
+  wall?.uvs?.length === 1 && samePts(wall.uvs[0], [0, 0, 1, 0, 1, 1, 0, 1]),
+  `each corner's place on the image, from the mesh's texture coordinates (${JSON.stringify(wall?.uvs)})`,
+);
+check(
+  look("Shed")?.texture === undefined && sameRgb(look("Shed")?.color, 10 / 255, 20 / 255, 30 / 255) && skipped(looks, "texture image not saved in the file") === 1,
+  "an image the file doesn't hold: the material's colour, and counted",
+);
+check(sameRgb(shapesOf(looks)[0]?.color, 0, 0, 0), "a line on a black layer stays black");
 
 // ---- the face cap ----------------------------------------------------------------------------------------
 
@@ -784,8 +913,8 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
   /** the archive number openNURBS gives each Rhino version's files */
   const ARCHIVE: Record<RhinoVersion, number> = { "2": 2, "3": 3, "4": 4, "5": 50, "6": 60, "7": 70, "8": 80 };
   const count = (o: MeshFile): { parts: number; faces: number; shapes: number } => {
-    const parts = o.tree ? unfoldTree(o.tree) : o.parts;
-    return { parts: parts.length, faces: parts.reduce((n, p) => n + p.faces.length, 0), shapes: (o.shapes ?? []).length };
+    const parts = partsOf(o);
+    return { parts: parts.length, faces: parts.reduce((n, p) => n + p.faces.length, 0), shapes: shapesOf(o).length };
   };
   const newest = count(parse3dm(bytes, rhino));
   check(RHINO_DEFAULT === RHINO_VERSIONS[RHINO_VERSIONS.length - 1], "the newest version is the one written when none is asked for");

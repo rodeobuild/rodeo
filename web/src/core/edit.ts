@@ -7936,12 +7936,13 @@ export class Session implements EditSession {
     layerId: string,
     model: MeshModel,
     classIndex?: number,
-  ): { id: string; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
+    options: { loose?: boolean } = {},
+  ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
     if (model.symbols.length && !this.doc.recs.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
-        return this.addMeshModel(layerId, model, classIndex);
+        return this.addMeshModel(layerId, model, classIndex, options);
       });
     }
     const layer = this.container(layerId);
@@ -8103,28 +8104,29 @@ export class Session implements EditSession {
     const top = build(model.top, inner(outer), layerElevationOf(layer));
     if (!top.roots.length) throw new Error("none of the parts has a face or line");
     let block: Uint8Array[];
-    let head: Uint8Array;
-    if (top.roots.length === 1) {
-      // one object: it alone, on the layer
+    let heads: Uint8Array[];
+    if (top.roots.length === 1 || options.loose) {
+      // one object, or the objects left loose: on the layer
       block = top.recs;
-      head = top.roots[0];
-      setOwner(head, owner);
+      heads = top.roots;
+      for (const head of heads) setOwner(head, owner);
     } else {
-      head = outer[0];
+      const head = outer[0];
       setU32(head, 0x20, cls);
       writeGroupBox(head, planBox(top.roots));
       block = outer.slice(0, -1);
       for (const r of top.recs) block.push(r);
       block.push(outer[outer.length - 1]);
+      heads = [head];
     }
     const p = this.plan();
     if (defs) p.insert(defs.at, defs.block);
     p.insert(at, block);
     if (names.size !== this.doc.names.size) this.writeNames(p, names);
-    this.refitGroups(p, [], new Map([[layer, [head]]]));
-    const id = recOfData(head).guid;
-    this.commit(p, "all", [id]);
-    return { id, meshes, instances, lines, loci, flat, symbols: indexes };
+    this.refitGroups(p, [], new Map([[layer, heads]]));
+    const ids = heads.map((head) => recOfData(head).guid);
+    this.commit(p, "all", ids);
+    return { id: ids[0], ids, meshes, instances, lines, loci, flat, symbols: indexes };
   }
 
   addMeshElements(layerId: string, elements: readonly MeshElement[]): string[] {

@@ -20231,5 +20231,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Rodeoの新しいバージョンが出たとき、「再読み込み」で作業していた場所にそのまま戻れます。",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "開いていた図面はすべて元のタブに戻ります。保存していない変更、作業中のレイヤー、表示範囲、表示中だった3Dビューもそのままです。",
   "The notice shows once, and no longer again after you have reloaded.": "お知らせは一度だけ表示され、再読み込みした後に再び表示されることはありません。",
-  "Close it with × to reload later; it comes back only for a newer version.": "×で閉じれば後で再読み込みできます。さらに新しいバージョンが出たときにだけ再び表示されます。"
+  "Close it with × to reload later; it comes back only for a newer version.": "×で閉じれば後で再読み込みできます。さらに新しいバージョンが出たときにだけ再び表示されます。",
+  "texture image not saved in the file": "ファイルに保存されていないテクスチャ画像",
+  "texture images not saved in the file": "ファイルに保存されていないテクスチャ画像",
+  "{0} texture image not saved in the file": "{0}枚のファイルに保存されていないテクスチャ画像",
+  "{0} texture images not saved in the file": "{0}枚のファイルに保存されていないテクスチャ画像",
+  "the texture couldn't be encoded": "テクスチャをエンコードできませんでした",
+  "Hidden in Rhino": "Rhinoで非表示"
 }

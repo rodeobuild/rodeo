@@ -20340,5 +20340,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Khi Rodeo có phiên bản mới, Tải lại đưa bạn về đúng chỗ đang làm.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Mọi bản vẽ đang mở đều trở lại trong thẻ của nó, cùng các thay đổi chưa lưu, lớp bạn đang dùng, khung nhìn và chế độ xem 3D nếu đang hiển thị.",
   "The notice shows once, and no longer again after you have reloaded.": "Thông báo chỉ hiện một lần và không hiện lại sau khi bạn tải lại.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Đóng bằng × để tải lại sau; thông báo chỉ hiện lại khi có phiên bản mới hơn."
+  "Close it with × to reload later; it comes back only for a newer version.": "Đóng bằng × để tải lại sau; thông báo chỉ hiện lại khi có phiên bản mới hơn.",
+  "texture image not saved in the file": "ảnh texture không được lưu trong tệp",
+  "texture images not saved in the file": "ảnh texture không được lưu trong tệp",
+  "{0} texture image not saved in the file": "{0} ảnh texture không được lưu trong tệp",
+  "{0} texture images not saved in the file": "{0} ảnh texture không được lưu trong tệp",
+  "the texture couldn't be encoded": "không thể mã hóa texture",
+  "Hidden in Rhino": "Ẩn trong Rhino"
 }

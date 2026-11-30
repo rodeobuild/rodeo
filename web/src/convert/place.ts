@@ -486,7 +486,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),
     lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag) })),
     loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
-    shapes: (n.shapes ?? []).map((sh) => drawnObject(sh, scale, colorOf)),
+    shapes: (n.shapes ?? []).map((sh) => ({ ...drawnObject(sh, scale, colorOf), ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}) })),
     groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
     instances: n.instances.map((i) => ({
       symbol: i.symbol,

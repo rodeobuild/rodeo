@@ -20263,5 +20263,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Rodeo'nun yeni bir sürümü çıktığında, Yeniden yükle sizi doğrudan kaldığınız yere geri getirir.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Açık her çizim kendi sekmesinde geri gelir; kaydedilmemiş değişiklikleri, üzerinde olduğunuz katman, görünüm ve gösteriliyorsa 3B görünümle birlikte.",
   "The notice shows once, and no longer again after you have reloaded.": "Bildirim bir kez görünür ve yeniden yükledikten sonra bir daha görünmez.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Daha sonra yeniden yüklemek için × ile kapatın; yalnızca daha yeni bir sürüm için yeniden görünür."
+  "Close it with × to reload later; it comes back only for a newer version.": "Daha sonra yeniden yüklemek için × ile kapatın; yalnızca daha yeni bir sürüm için yeniden görünür.",
+  "texture image not saved in the file": "dosyaya kaydedilmemiş doku görüntüsü",
+  "texture images not saved in the file": "dosyaya kaydedilmemiş doku görüntüleri",
+  "{0} texture image not saved in the file": "dosyaya kaydedilmemiş {0} doku görüntüsü",
+  "{0} texture images not saved in the file": "dosyaya kaydedilmemiş {0} doku görüntüsü",
+  "the texture couldn't be encoded": "doku kodlanamadı",
+  "Hidden in Rhino": "Rhino'da gizli"
 }

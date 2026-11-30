@@ -20211,5 +20211,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Rodeo 새 버전이 나오면 새로 고침으로 작업하던 곳으로 바로 돌아갑니다.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "열려 있던 모든 도면이 저장하지 않은 변경 사항, 작업 중이던 레이어, 보기, 표시 중이던 3D 보기와 함께 각자의 탭으로 돌아옵니다.",
   "The notice shows once, and no longer again after you have reloaded.": "알림은 한 번만 표시되며 새로 고친 뒤에는 다시 나타나지 않습니다.",
-  "Close it with × to reload later; it comes back only for a newer version.": "×로 닫고 나중에 새로 고칠 수 있으며, 더 새로운 버전이 나올 때만 다시 표시됩니다."
+  "Close it with × to reload later; it comes back only for a newer version.": "×로 닫고 나중에 새로 고칠 수 있으며, 더 새로운 버전이 나올 때만 다시 표시됩니다.",
+  "texture image not saved in the file": "파일에 저장되지 않은 텍스처 이미지",
+  "texture images not saved in the file": "파일에 저장되지 않은 텍스처 이미지",
+  "{0} texture image not saved in the file": "파일에 저장되지 않은 텍스처 이미지 {0}개",
+  "{0} texture images not saved in the file": "파일에 저장되지 않은 텍스처 이미지 {0}개",
+  "the texture couldn't be encoded": "텍스처를 인코딩할 수 없습니다",
+  "Hidden in Rhino": "Rhino에서 숨김"
 }

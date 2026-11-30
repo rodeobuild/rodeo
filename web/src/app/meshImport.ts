@@ -483,12 +483,18 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
     fileIn(file, file.name, `nothing to import${leftOutOf(model.skipped)}`);
     return;
   }
+  // a model opened as a drawing of its own (nothing drawn yet) keeps its objects apart, each picked on its
+  // own as in the program it came from; into a drawing with things in it, it comes as one group
+  const alone = !!store.session && drawingIsEmpty(store.session);
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes stay unnamed
   const named = format !== "skp" && treeNodes(tree).reduce((k, n) => k + n.parts.length, 0) <= MAX_NAMED;
   const drawAttrs = Object.keys(store.drawAttrs).length > 0 ? store.drawAttrs : undefined;
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];
   const specs = await textureSpecs(model.textures ?? [], mm);
   let textures = 0;
+  // a big model takes a while to place, with the page still: the card says so rather than a frozen page
+  const placing = faces + loose.lines + loose.shapes >= BIG_PLACE ? showLoading(`Placing ${file.name}…`) : null;
+  if (placing) await nextPaint();
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
@@ -507,9 +513,10 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag) })),
         loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
         // 2D objects are in millimetres already; a text sized in points takes the layer's scale
-        shapes: (n.shapes ?? []).map(({ shape, color, points }) => ({
+        shapes: (n.shapes ?? []).map(({ shape, color, points, tag }) => ({
           shape: points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape,
           attrs: color ? { ...drawAttrs, penFore: colorOf(color) } : drawAttrs,
+          ...(tag ? { classIndex: classOf(tag) } : {}),
         })),
         groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
         instances: n.instances.map((i) => ({
@@ -519,9 +526,14 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
           ...(i.tag ? { classIndex: classOf(i.tag) } : {}),
         })),
       });
-      const made = s.addMeshModel(layerId, { symbols: tree.symbols.map((x) => ({ name: x.name, content: node(x.content) })), top: node(tree.top) }, store.activeClassIndex);
+      const made = s.addMeshModel(
+        layerId,
+        { symbols: tree.symbols.map((x) => ({ name: x.name, content: node(x.content) })), top: node(tree.top) },
+        store.activeClassIndex,
+        { loose: alone },
+      );
       // the group holding the whole import is named after the file (a CAD part's, with its app), which exports then carry
-      nameGroup(s, made.id, model.title ?? base);
+      if (!alone || made.ids.length === 1) nameGroup(s, made.id, model.title ?? base);
       // a tag the file hides hides the class made for it (a class the drawing had keeps its own visibility)
       for (const tag of model.hiddenTags ?? []) {
         const c = classOf.made(tag);
@@ -531,12 +543,15 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       return made;
     }),
   );
+  placing?.();
   if (!r) {
     fileIn(file, file.name, "it could not be added to the drawing");
     return;
   }
-  setEditGroup(null, [r.value.id]);
+  // fitted in the window; a model opened on its own is left unselected, so a click picks one thing
+  setEditGroup(null, r.value.ids);
   zoomToSelection(scene, view);
+  if (alone) setEditGroup(null, []);
   const { meshes, instances, lines, loci, flat, symbols } = r.value;
   const said = meshes ? [`${meshes.toLocaleString("en")} ${meshes === 1 ? "mesh" : "meshes"}, ${faces.toLocaleString("en")} ${faces === 1 ? "face" : "faces"}`] : [];
   if (lines) said.push(countOf("3D polygon", lines));
@@ -551,6 +566,11 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (loose.shapes > flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + loose.shapes - flat;
   toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}.`, "info");
   fileIn(file, file.name);
+}
+
+/** Whether no layer of the drawing holds anything yet (a drawing just made for the file being opened). */
+function drawingIsEmpty(s: NonNullable<typeof store.session>): boolean {
+  return s.doc.layers().every((l) => s.doc.objects(l.id).length === 0);
 }
 
 /** Every container of a tree, each symbol's once. */
@@ -584,10 +604,13 @@ async function textureSpecs(textures: readonly MeshTexture[], mm: number): Promi
       try {
         let bitmap = await createImageBitmap(new Blob([t.image as BlobPart], { type: t.mime }));
         let image = t.image;
+        // a drawing keeps PNG and JPEG: a WebP, GIF or BMP comes in as a PNG
+        const mime = t.mime === "image/jpeg" ? "image/jpeg" : "image/png";
+        if (t.mime !== mime) image = await encoded(bitmap, mime);
         if (t.colorize) {
-          image = await colorized(bitmap, t.mime, t.colorize);
+          image = await colorized(bitmap, mime, t.colorize);
           bitmap.close();
-          bitmap = await createImageBitmap(new Blob([image as BlobPart], { type: t.mime }));
+          bitmap = await createImageBitmap(new Blob([image as BlobPart], { type: mime }));
         }
         const { width, height } = bitmap;
         // the whole image fitted in each square, as the Resources tiles show a texture
@@ -599,7 +622,7 @@ async function textureSpecs(textures: readonly MeshTexture[], mm: number): Promi
         });
         const color = averageColor(bitmap);
         bitmap.close();
-        return { image, mime: t.mime, width, height, size: t.size * mm, color, previews: { large: pngs.get(256)!, small: pngs.get(64)! } };
+        return { image, mime, width, height, size: t.size * mm, color, previews: { large: pngs.get(256)!, small: pngs.get(64)! } };
       } catch {
         return null;
       }
@@ -607,12 +630,21 @@ async function textureSpecs(textures: readonly MeshTexture[], mm: number): Promi
   );
 }
 
+/** An image encoded as a PNG or JPEG. */
+async function encoded(bitmap: ImageBitmap, mime: ImageTextureSpec["mime"]): Promise<Uint8Array> {
+  const c = h("canvas", { attrs: { width: String(bitmap.width), height: String(bitmap.height) } });
+  c.getContext("2d")!.drawImage(bitmap, 0, 0);
+  const blob = await new Promise<Blob | null>((done) => c.toBlob(done, mime, 0.92));
+  if (!blob) throw new Error("the texture couldn't be encoded");
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 /**
  * An image recoloured as SketchUp colorizes a texture, encoded as it was: each pixel's hue, lightness
  * and saturation moved by the difference between the colour's and the image's average ("shift"), or
  * its hue and saturation the colour's and its lightness moved so ("tint").
  */
-async function colorized(bitmap: ImageBitmap, mime: MeshTexture["mime"], how: NonNullable<MeshTexture["colorize"]>): Promise<Uint8Array> {
+async function colorized(bitmap: ImageBitmap, mime: ImageTextureSpec["mime"], how: NonNullable<MeshTexture["colorize"]>): Promise<Uint8Array> {
   const { width, height } = bitmap;
   const c = h("canvas", { attrs: { width: String(width), height: String(height) } });
   const g = c.getContext("2d", { willReadFrequently: true })!;

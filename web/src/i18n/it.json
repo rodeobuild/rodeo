@@ -20200,5 +20200,11 @@
   "When a new version of Rodeo comes out, Reload brings you straight back to where you were.": "Quando esce una nuova versione di Rodeo, Ricarica ti riporta esattamente dove eri.",
   "Every open drawing comes back in its tab, with its unsaved changes, the layer you were on, the view, and the 3D view if it was showing.": "Ogni disegno aperto torna nella sua scheda, con le modifiche non salvate, il livello su cui eri, la vista e la vista 3D se era mostrata.",
   "The notice shows once, and no longer again after you have reloaded.": "L'avviso compare una volta, e non più dopo la ricarica.",
-  "Close it with × to reload later; it comes back only for a newer version.": "Chiudilo con × per ricaricare più tardi; ricompare solo per una versione più recente."
+  "Close it with × to reload later; it comes back only for a newer version.": "Chiudilo con × per ricaricare più tardi; ricompare solo per una versione più recente.",
+  "texture image not saved in the file": "immagine di texture non salvata nel file",
+  "texture images not saved in the file": "immagini di texture non salvate nel file",
+  "{0} texture image not saved in the file": "{0} immagine di texture non salvata nel file",
+  "{0} texture images not saved in the file": "{0} immagini di texture non salvate nel file",
+  "the texture couldn't be encoded": "impossibile codificare la texture",
+  "Hidden in Rhino": "Nascosto in Rhino"
 }
