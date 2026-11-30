@@ -24,6 +24,7 @@ import { inShell } from "../../platform/shell.ts";
 import { millimetresPerUnit, parseLength } from "../../app/units.ts";
 import { showAlert } from "../plugins/ui.ts";
 import { closeLayoutDialog, closeLayoutDialogs, runLayoutDialog } from "./layoutDialog.ts";
+import { pythonHost } from "../cadplugins/kinds.ts";
 import { isVectorscript, RUN_PY } from "./runPy.ts";
 import { extraStep, hostAsk, objectParts, resultHandlers, snapshotParts, type StepContext } from "./steps.ts";
 import "./vs/steps.ts";
@@ -47,6 +48,9 @@ function pyodideOwn(): boolean {
 
 /** Where a plug-in's own Python files are put for its run, first on the import path. */
 const PLUGIN_DIR = "/rodeo/plugin";
+
+/** Where a Rhino script's library (rhino/lib: rhinoscriptsyntax, Rhino, System...) is put, first on the import path. */
+const LIB_DIR = "/rodeo/lib";
 
 /** The text tool's size on paper, mm, which new text takes until vs.TextSize sets one. */
 const TEXT_PAPER_MM = 2.5;
@@ -87,6 +91,21 @@ const ready = (async () => {
   postMessage({ type: "ready", jspi: typeof WebAssembly.Suspending === "function" });
 })();
 ready.catch((e) => postMessage({ type: "failed", message: String(e && e.message || e) }));
+// the Rhino library: written once per worker, path by path (a run sends it again, and the worker skips what it has)
+const LIB = ${JSON.stringify(LIB_DIR)};
+const wroteLibs = new Set();
+function writeLibs(libs) {
+  const FS = py.FS;
+  const fresh = Object.entries(libs).filter(([path]) => !wroteLibs.has(path));
+  if (!fresh.length) return;
+  if (!wroteLibs.size) py.runPython("import sys\\nif '" + LIB + "' not in sys.path:\\n    sys.path.insert(0, '" + LIB + "')");
+  for (const [path, text] of fresh) {
+    const cut = path.lastIndexOf("/");
+    FS.mkdirTree(cut > 0 ? LIB + "/" + path.slice(0, cut) : LIB);
+    FS.writeFile(LIB + "/" + path, text);
+    wroteLibs.add(path);
+  }
+}
 function writeModules(files) {
   const FS = py.FS;
   const clear = (dir) => {
@@ -155,8 +174,10 @@ onmessage = async (e) => {
   py.globals.set("_file", m.file);
   py.globals.set("_vectorscript", m.vectorscript);
   py.globals.set("_plugin_dir", DIR);
+  py.globals.set("_dialect", m.dialect || "vs");
   try {
     writeModules(m.modules || {});
+    writeLibs(m.libs || {});
     await loadPackagesFor(m.code || "", m.modules || {});
     postMessage({ type: "done", result: await py.runPythonAsync(RUN) });
   } catch (err) {
@@ -920,8 +941,16 @@ function applyDefaults(result: Result): void {
   }
 }
 
+/** How a script runs beyond a Vectorworks plug-in's: its language and the other Python files it comes with. */
+export interface ScriptOptions {
+  /** "rhino" for a Rhino Python script; left out, it is "rhino" when the script imports a Rhino module, else "vs" */
+  readonly dialect?: "vs" | "rhino";
+  /** the Python files that come with the script, by path, as a plug-in's modules */
+  readonly modules?: Readonly<Record<string, string>>;
+}
+
 /** Runs `code` (from `file`) on the open drawing; a plug-in's script with `plugin`. */
-export async function runScript(code: string, file: string, events: RunEvents, plugin?: PluginRun): Promise<RunOutcome> {
+export async function runScript(code: string, file: string, events: RunEvents, plugin?: PluginRun, opts?: ScriptOptions): Promise<RunOutcome> {
   if (running) return { error: { name: "Busy", message: "A script is running already.", line: null }, steps: 0 };
   const s = store.session;
   if (!s) return { error: { name: "Error", message: "Open a drawing first.", line: null }, steps: 0 };
@@ -935,9 +964,17 @@ export async function runScript(code: string, file: string, events: RunEvents, p
   }
   const w = worker;
   if (!w) return { error: { name: "Stopped", message: "Stopped.", line: null }, steps: 0 };
+  // a RhinoScript (.rvb) is Rhino's too: it is translated to Python as it loads (rhino/lib/_rvb.py)
+  const rvb = /\.rvb$/i.test(file);
+  const dialect = opts?.dialect ?? (rvb || pythonHost(code) === "rhino" ? "rhino" : "vs");
+  let libs: Record<string, string> = {};
+  if (dialect === "rhino") {
+    const { rhinoLibrary } = await import("./rhino/sources.ts");
+    libs = await rhinoLibrary();
+  }
   const result = await new Promise<Result>((resolve) => {
     running = resolve;
-    w.postMessage({ type: "run", snapshot: snapshot(s, jspi, plugin), code, file, vectorscript: isVectorscript(code, file), modules: plugin?.modules ?? {} });
+    w.postMessage({ type: "run", snapshot: snapshot(s, jspi, plugin), code, file, vectorscript: dialect === "vs" && isVectorscript(code, file), modules: { ...(plugin?.modules ?? {}), ...(opts?.modules ?? {}) }, dialect, libs });
   });
   for (const m of result.messages ?? []) events.print("system", m);
   if (result.error) return { error: result.error, steps: 0 };

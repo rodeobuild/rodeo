@@ -40,6 +40,7 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 ## Automating
 
 - [Scripts](scripting.md): running Python and Vectorscript scripts, their files, preferences and dialogs, reading Marionette networks, exporting a drawing as a script, and the format library and command line.
+- [Plug-ins from other programs](plugins.md): installing and running AutoCAD LISP programs with their dialogs, SketchUp extensions with their windows, toolbars and tools, and Rhino Python scripts, and what can't run.
 
 ## Reading this guide
 

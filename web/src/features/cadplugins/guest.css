@@ -1,0 +1,91 @@
+/* The prompt bar a plug-in from another CAD program asks the user through (pageUi.ts): its question,
+   the options to click, and a field for what is typed. It sits over the top of the drawing. */
+
+.guest-prompt {
+  position: fixed;
+  left: 50%;
+  /* under the drawing's own bars, clear of the mode bar and the messages at its foot */
+  top: 136px;
+  transform: translateX(-50%);
+  z-index: 34;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: min(720px, calc(100vw - 32px));
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font: var(--fw-regular) var(--fs-sm) / 1.3 var(--font);
+}
+
+.guest-prompt[hidden] {
+  display: none;
+}
+
+.guest-prompt-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.guest-prompt-status {
+  color: var(--text-2);
+}
+
+.guest-prompt-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.guest-prompt-key {
+  height: var(--ctl-h-sm);
+  padding: 0 var(--sp-2);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+}
+
+.guest-prompt-key:hover {
+  background: var(--accent-soft);
+}
+
+.guest-prompt-key u {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.guest-prompt-input {
+  flex: 1 1 120px;
+  min-width: 90px;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--sp-2);
+  background: var(--base);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font: inherit;
+}
+
+.guest-prompt-input.bad {
+  border-color: var(--danger);
+}
+
+.guest-prompt-key:focus-visible,
+.guest-prompt-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.guest-prompt-hint {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}

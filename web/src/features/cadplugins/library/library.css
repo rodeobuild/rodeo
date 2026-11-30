@@ -1,0 +1,149 @@
+/* The Plug-in Library and Install from GitHub dialogs. Colours and sizes come from the tokens (docs/DESIGN.md). */
+
+.menu-dialog.lib-dialog {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.lib-note {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.lib-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.lib-filter {
+  cursor: default;
+}
+
+.lib-filter.lib-filter-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lib-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--divider);
+}
+
+.lib-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.lib-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.lib-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.lib-name {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+  color: var(--text);
+}
+
+.lib-meta {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.lib-about,
+.lib-adds {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-sm);
+}
+
+.lib-adds {
+  color: var(--text-2);
+}
+
+.lib-error {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+
+.lib-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
+.lib-source {
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
+.lib-source:focus-visible,
+.lib-filter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.lib-field {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.lib-field input {
+  width: 100%;
+}
+
+.lib-left {
+  margin: 0;
+  padding-left: var(--sp-4);
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.lib-left li {
+  margin: 0 0 var(--sp-1);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .lib-row {
+    flex-direction: column;
+  }
+  .lib-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+  }
+}
+
+@media (pointer: coarse) {
+  .lib-filter,
+  .lib-row .btn {
+    min-height: 40px;
+  }
+}

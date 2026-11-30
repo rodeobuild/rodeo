@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isVectorscript, RUN_PY } from "./runPy.ts";
 import { VS_SOURCE } from "./vsModule.ts";
 import { VSC_SOURCE } from "./vscriptModule.ts";
@@ -99,7 +100,12 @@ export function pluginSnapshot(name: string, params: [string, string, unknown][]
   return snap;
 }
 
+/** The Rhino Python library (rhino/lib): put first on the import path for a "rhino" run. */
+const RHINO_LIB = fileURLToPath(new URL("./rhino/lib", import.meta.url));
+
 export interface VsRun {
+  /** "rhino" for a Rhino Python script (its library on the import path); "vs" when left out */
+  dialect?: "vs" | "rhino";
   /** the script's file name: a .vs or .px file is taken as Vectorscript, as is a script that starts with PROCEDURE */
   file?: string;
   snapshot?: Snapshot;
@@ -152,6 +158,8 @@ for name, src in (("vs", job["vs"]), ("_vsc", job["vsc"])):
     exec(compile(src, name + ".py", "exec"), m.__dict__)
 # the file system's folders (/rodeo in the browser) are kept in a temporary folder here
 sys.modules["vs"]._FILES_ROOT = job["root"]
+if job["dialect"] == "rhino":
+    sys.path.insert(0, job["lib"])
 out = io.StringIO()
 real = sys.stdout
 sys.stdout = out
@@ -159,7 +167,7 @@ sys.stdout = out
 errs = io.StringIO()
 real_err = sys.stderr
 sys.stderr = errs
-g = {"_snapshot": json.dumps(job["snapshot"]), "_code": job["code"], "_file": job["file"], "_vectorscript": job["vectorscript"], "_plugin_dir": job["dir"]}
+g = {"_snapshot": json.dumps(job["snapshot"]), "_code": job["code"], "_file": job["file"], "_vectorscript": job["vectorscript"], "_plugin_dir": job["dir"], "_dialect": job["dialect"]}
 *body, last = job["run"].strip().split("\\n")
 exec(compile("\\n".join(body), "run.py", "exec"), g)
 result = json.loads(eval(last, g))
@@ -169,6 +177,10 @@ result["printed"] = out.getvalue()
 result["stderr"] = errs.getvalue()
 result["asked"] = asked
 print(json.dumps(result))
+# leave at once: python has been seen to stay alive at exit after printing the result, until the 120 s limit
+sys.stdout.flush()
+import os
+os._exit(0)
 `;
 
 /** Runs `code` as runner.ts would and gives its outcome; throws only when python3 itself fails. */
@@ -181,11 +193,20 @@ export function runVs(code: string, run: VsRun = {}): VsOutcome {
       // a binary file comes as "base64:" and its data (runner.ts's install keeps it so)
       writeFileSync(join(dir, path), text.startsWith("base64:") ? Buffer.from(text.slice(7), "base64") : text);
     }
-    const job = { vs: VS_SOURCE, vsc: VSC_SOURCE, run: RUN_PY, snapshot: run.snapshot ?? blankSnapshot(), code, file, vectorscript: isVectorscript(code, file), dir, root: join(dir, "rodeo"), answers: run.answers ?? {} };
+    const job = { vs: VS_SOURCE, vsc: VSC_SOURCE, run: RUN_PY, snapshot: run.snapshot ?? blankSnapshot(), code, file, vectorscript: run.dialect !== "rhino" && isVectorscript(code, file), dir, root: join(dir, "rodeo"), answers: run.answers ?? {}, dialect: run.dialect ?? "vs", lib: RHINO_LIB };
     writeFileSync(join(dir, "driver.py"), DRIVER);
     // the job goes in a file, not down a pipe, and a run that hangs fails the check after two minutes
     writeFileSync(join(dir, "job.json"), JSON.stringify(job));
-    const out = execFileSync("python3", ["-I", join(dir, "driver.py"), join(dir, "job.json")], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"], timeout: 120_000 });
+    let out: string;
+    try {
+      out = execFileSync("python3", ["-I", "-B", join(dir, "driver.py"), join(dir, "job.json")], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"], timeout: 120_000 });
+    } catch (e) {
+      // a computer that sleeps during the run wakes with the two minutes used up: a run that ended well
+      // (status 0, its result printed) is taken as it is
+      const err = e as { code?: string; status?: number | null; stdout?: unknown };
+      if (err.code !== "ETIMEDOUT" || err.status !== 0 || typeof err.stdout !== "string" || !err.stdout.trim()) throw e;
+      out = err.stdout;
+    }
     const result = JSON.parse(out.trim().split("\n").pop() ?? "{}") as VsOutcome;
     result.ops ??= [];
     return result;

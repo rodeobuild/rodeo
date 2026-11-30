@@ -14,7 +14,11 @@ for _n in [k for k, m in list(_sys.modules.items()) if (getattr(m, "__file__", N
     del _sys.modules[_n]
 _importlib.invalidate_caches()
 _vs._init(_snapshot)
-_g = {"__name__": "__main__", "__file__": _file, "vs": _vs}
+_dialect = globals().get("_dialect", "vs")
+_g = {"__name__": "__main__", "__file__": _file}
+# a Vectorworks script gets the vs module by name; a Rhino script gets its own modules instead
+if _dialect != "rhino":
+    _g["vs"] = _vs
 _err = None
 _where = None
 try:
@@ -31,7 +35,12 @@ try:
                         _plugin_files[_os.path.relpath(_path, _plugin_dir)] = _fh.read().decode("utf-8", "replace")
         _src, _where = _vsc.translate(_code, _plugin_files)
         _g.update(_vsc.runtime())
+    if _dialect == "rhino":
+        import _rhino_run
+        _src = _rhino_run.prepare(_src, _file)
     exec(compile(_src, _file, "exec"), _g)
+    if _dialect == "rhino":
+        _rhino_run.finish(_g)
 except SystemExit as e:
     if e.code not in (None, 0):
         _err = {"name": "SystemExit", "message": str(e.code), "line": None}

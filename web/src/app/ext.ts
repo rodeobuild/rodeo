@@ -366,6 +366,43 @@ export function onFileIn(fn: (f: FileIn) => void): void {
   fileHooks.push(fn);
 }
 
+/** A command a feature adds to a look's command line by name (a plug-in's command). */
+export interface TypedCommand {
+  readonly name: string;
+  run(): void | Promise<void>;
+}
+const typedSources: (() => readonly TypedCommand[])[] = [];
+
+/** Adds commands a look's command line runs when their name is typed and no command of its own has it. */
+export function registerTypedCommands(source: () => readonly TypedCommand[]): void {
+  typedSources.push(source);
+}
+
+/** The feature's command typed as `text` (whatever its case, and with AutoCAD's leading signs: _ . - '), if any. */
+export function typedCommand(text: string): TypedCommand | undefined {
+  const key = text.trim().replace(/^[_.'-]+/, "").toLowerCase();
+  if (!key) return undefined;
+  for (const source of typedSources) {
+    const found = source().find((c) => c.name.toLowerCase() === key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Takes files the user dropped or chose to open that aren't drawings (plug-ins); true when it took them all. */
+export type FileTaker = (files: readonly File[]) => boolean;
+const fileTakers: FileTaker[] = [];
+
+/** Offers files the user gives to `taker` before they are opened as drawings. */
+export function registerFileTaker(taker: FileTaker): void {
+  fileTakers.push(taker);
+}
+
+/** True when a feature took the files (app.ts asks before opening them). */
+export function filesTaken(files: readonly File[]): boolean {
+  return fileTakers.some((take) => take(files));
+}
+
 /**
  * Refuses bringing another drawing to the front while `guard` gives a reason, which the user is
  * told (live collaboration's changes still on their way, say).

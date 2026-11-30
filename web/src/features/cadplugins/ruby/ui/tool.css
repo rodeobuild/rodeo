@@ -1,0 +1,17 @@
+/* The name of the extension's tool at work, and what is typed for it (ui/toolPage.ts). */
+
+.su-tool-badge {
+  position: fixed;
+  left: 50%;
+  top: 136px;
+  transform: translateX(-50%);
+  z-index: 33;
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font: var(--fw-regular) var(--fs-sm) / 1.4 var(--font);
+  pointer-events: none;
+}

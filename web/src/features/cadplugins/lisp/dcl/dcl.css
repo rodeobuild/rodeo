@@ -1,0 +1,219 @@
+/* A dialog a LISP program shows (dcl/render.ts). Colours and sizes come from the editor's tokens
+   (tokens.css); nothing under 11px; every control has a visible focus ring. */
+
+.dcl-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--base) 55%, transparent);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+
+.dcl-panel {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 0 0 var(--sp-4);
+  background: var(--chrome);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+
+.dcl-title {
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
+  letter-spacing: var(--tracking-tight);
+  border-bottom: 1px solid var(--divider);
+  margin-bottom: var(--sp-3);
+}
+
+.dcl-dialog-body {
+  padding: 0 var(--sp-4);
+  gap: var(--sp-2);
+}
+
+/* flex containers */
+.dcl-row,
+.dcl-column {
+  display: flex;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.dcl-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dcl-column {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.dcl-cluster {
+  display: flex;
+}
+
+/* a boxed cluster: a fieldset (block layout, so its legend sits on the border), holding a flex box */
+.dcl-box {
+  display: block;
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+
+.dcl-box > legend {
+  padding: 0 var(--sp-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+/* text and labels */
+.dcl-text,
+.dcl-label {
+  color: var(--text-soft);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dcl-part {
+  color: var(--text-2);
+}
+
+.dcl-bold {
+  font-weight: var(--fw-semi);
+}
+
+.dcl-error {
+  color: #ff8a80;
+  min-height: 1.45em;
+}
+
+.dcl-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.dcl-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+/* an edit box or popup list: its label to the left, on the same line */
+.dcl-field.dcl-side {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.dcl-side-label {
+  flex: 0 0 auto;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dcl-spacer {
+  flex: 0 0 auto;
+}
+
+/* controls */
+.dcl-edit,
+.dcl-select,
+.dcl-list {
+  box-sizing: border-box;
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-2);
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+}
+
+.dcl-edit {
+  height: var(--ctl-h);
+  min-width: 6ch;
+}
+
+.dcl-list {
+  padding: var(--sp-1);
+  min-width: 14ch;
+}
+
+.dcl-edit:focus-visible,
+.dcl-select:focus-visible,
+.dcl-list:focus-visible,
+.dcl-check input:focus-visible,
+.dcl-ibutton:focus-visible,
+.dcl-slider:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* the buttons are the editor's own: class "btn", and "btn primary" for the default one */
+.dcl-button {
+  flex: 0 0 auto;
+  align-self: flex-start;
+}
+
+.dcl-list option:checked {
+  background: var(--select);
+  color: var(--text);
+}
+
+.dcl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: default;
+}
+
+.dcl-check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.dcl-check input:disabled + .dcl-label {
+  opacity: 0.45;
+}
+
+.dcl-slider {
+  width: 180px;
+  accent-color: var(--accent);
+}
+
+.dcl-image,
+.dcl-ibutton {
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+}
+
+.dcl-highlight {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.dcl-unknown {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}

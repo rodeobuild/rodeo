@@ -58,6 +58,10 @@ it all the same: read it, run it, and be ready to explain any line of it.
   the program.
 - **Missing features.** [PARITY.md](PARITY.md) lists every Vectorworks
   feature and whether Rodeo has it yet.
+- **Plug-ins from other programs.** Rodeo runs AutoCAD LISP programs,
+  SketchUp extensions and Rhino scripts. [docs/plugins/](docs/plugins/README.md)
+  lists every call those programs give a plug-in and whether Rodeo has it:
+  pick an open row, add the call and a check, and tick it.
 - **Format findings.** Something you've learned about the `.vwx` format goes
   in [FORMAT.md](FORMAT.md), with how sure you are.
 - **Translations.** Better wording, the text a language doesn't cover yet,
@@ -100,6 +104,10 @@ each one says at its top how to run it.
   `node scripts/<name>-test.ts`. Each starts a real server on a loopback port
   with its own data folder.
 - Python: `python3 -m unittest discover -s tests` from the repository root.
+- Plug-in hosts: the AutoLISP checks are `web/src/features/cadplugins/lisp/**/*.check.ts`,
+  the SketchUp (Ruby) ones `web/src/features/cadplugins/ruby/*.check.ts` (the first
+  run fetches the Ruby build, 31 MB, into `node_modules/.cache`), and the Rhino
+  ones `web/src/features/python/rhino/*.check.ts` (they need `python3`).
 
 Run the checks for the code you change, and add one when you fix a bug or
 learn something new about a format.
@@ -121,6 +129,10 @@ the problem, describe the bytes in the issue, or build a small file yourself
 - Which versions of a format are read and written goes in
   `web/src/convert/versions.ts`; `npx tsx scripts/versions.ts write` (in
   `web/`) writes [docs/VERSIONS.md](docs/VERSIONS.md) from it.
+- What other programs' plug-ins can use, and what Rodeo runs of it, goes in
+  [docs/plugins/](docs/plugins/README.md): tick the row when a call lands,
+  and run `npx tsx scripts/plugin-ledger.ts` from `web/` to refresh the lists
+  of calls, which are written from the code.
 - The [user guide](docs/guide/README.md) describes what the editor does, for
   people using it, one page per area. When behaviour changes, update the
   section for that command or tool, or add one where it belongs, following

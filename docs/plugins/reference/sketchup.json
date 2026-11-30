@@ -1,0 +1,3079 @@
+{
+ "source": "Class and method names from SketchUp's Ruby API stubs (github.com/SketchUp/ruby-api-stubs, MIT): https://github.com/SketchUp/ruby-api-stubs commit 1190aeadef137796d717d8de6eba2005d0efd7c3",
+ "classes": {
+  "(top level)": {
+   "i": [
+    "add_separator_to_menu",
+    "file_loaded",
+    "file_loaded?",
+    "inputbox",
+    "require_all",
+    "show_ruby_panel"
+   ],
+   "c": []
+  },
+  "Array": {
+   "i": [
+    "cross",
+    "distance",
+    "distance_to_line",
+    "distance_to_plane",
+    "dot",
+    "normalize",
+    "normalize!",
+    "offset",
+    "offset!",
+    "on_line?",
+    "on_plane?",
+    "project_to_line",
+    "project_to_plane",
+    "transform",
+    "transform!",
+    "vector_to",
+    "x",
+    "x=",
+    "y",
+    "y=",
+    "z",
+    "z="
+   ],
+   "c": []
+  },
+  "Geom": {
+   "i": [],
+   "c": [
+    "closest_points",
+    "fit_plane_to_points",
+    "intersect_line_line",
+    "intersect_line_plane",
+    "intersect_plane_plane",
+    "linear_combination",
+    "point_in_polygon_2D",
+    "tesselate"
+   ]
+  },
+  "Geom::BoundingBox": {
+   "i": [
+    "add",
+    "center",
+    "clear",
+    "contains?",
+    "corner",
+    "depth",
+    "diagonal",
+    "empty?",
+    "height",
+    "intersect",
+    "max",
+    "min",
+    "valid?",
+    "width"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::Bounds2d": {
+   "i": [
+    "==",
+    "height",
+    "lower_right",
+    "set!",
+    "to_a",
+    "upper_left",
+    "width"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::LatLong": {
+   "i": [
+    "latitude",
+    "longitude",
+    "to_a",
+    "to_s",
+    "to_utm"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::OrientedBounds2d": {
+   "i": [
+    "==",
+    "lower_left",
+    "lower_right",
+    "to_a",
+    "upper_left",
+    "upper_right"
+   ],
+   "c": []
+  },
+  "Geom::Point2d": {
+   "i": [
+    "+",
+    "-",
+    "==",
+    "[]",
+    "[]=",
+    "clone",
+    "distance",
+    "inspect",
+    "offset",
+    "offset!",
+    "set!",
+    "to_a",
+    "to_s",
+    "transform",
+    "transform!",
+    "vector_to",
+    "x",
+    "x=",
+    "y",
+    "y="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::Point3d": {
+   "i": [
+    "+",
+    "-",
+    "<",
+    "==",
+    "[]",
+    "[]=",
+    "clone",
+    "distance",
+    "distance_to_line",
+    "distance_to_plane",
+    "inspect",
+    "offset",
+    "offset!",
+    "on_line?",
+    "on_plane?",
+    "project_to_line",
+    "project_to_plane",
+    "set!",
+    "to_a",
+    "to_s",
+    "transform",
+    "transform!",
+    "vector_to",
+    "x",
+    "x=",
+    "y",
+    "y=",
+    "z",
+    "z="
+   ],
+   "c": [
+    "linear_combination",
+    "new"
+   ]
+  },
+  "Geom::PolygonMesh": {
+   "i": [
+    "add_point",
+    "add_polygon",
+    "count_points",
+    "count_polygons",
+    "normal_at",
+    "point_at",
+    "point_index",
+    "points",
+    "polygon_at",
+    "polygon_points_at",
+    "polygons",
+    "set_point",
+    "set_uv",
+    "transform!",
+    "uv_at",
+    "uvs"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::Transformation": {
+   "i": [
+    "*",
+    "clone",
+    "identity?",
+    "inverse",
+    "invert!",
+    "origin",
+    "set!",
+    "to_a",
+    "xaxis",
+    "yaxis",
+    "zaxis"
+   ],
+   "c": [
+    "axes",
+    "interpolate",
+    "new",
+    "rotation",
+    "scaling",
+    "translation"
+   ]
+  },
+  "Geom::Transformation2d": {
+   "i": [
+    "*",
+    "==",
+    "clone",
+    "identity?",
+    "inverse",
+    "invert!",
+    "set!",
+    "to_a"
+   ],
+   "c": [
+    "new",
+    "rotation",
+    "scaling",
+    "translation"
+   ]
+  },
+  "Geom::UTM": {
+   "i": [
+    "to_a",
+    "to_latlong",
+    "to_s",
+    "x",
+    "y",
+    "zone_letter",
+    "zone_number"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::Vector2d": {
+   "i": [
+    "%",
+    "*",
+    "+",
+    "-",
+    "==",
+    "[]",
+    "[]=",
+    "angle_between",
+    "clone",
+    "cross",
+    "dot",
+    "inspect",
+    "length",
+    "length=",
+    "normalize",
+    "normalize!",
+    "parallel?",
+    "perpendicular?",
+    "reverse",
+    "reverse!",
+    "same_direction?",
+    "set!",
+    "to_a",
+    "to_s",
+    "transform",
+    "transform!",
+    "unit_vector?",
+    "valid?",
+    "x",
+    "x=",
+    "y",
+    "y="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Geom::Vector3d": {
+   "i": [
+    "%",
+    "*",
+    "+",
+    "-",
+    "<",
+    "==",
+    "[]",
+    "[]=",
+    "angle_between",
+    "axes",
+    "clone",
+    "cross",
+    "dot",
+    "inspect",
+    "length",
+    "length=",
+    "normalize",
+    "normalize!",
+    "parallel?",
+    "perpendicular?",
+    "reverse",
+    "reverse!",
+    "samedirection?",
+    "set!",
+    "to_a",
+    "to_s",
+    "transform",
+    "transform!",
+    "unitvector?",
+    "valid?",
+    "x",
+    "x=",
+    "y",
+    "y=",
+    "z",
+    "z="
+   ],
+   "c": [
+    "linear_combination",
+    "new"
+   ]
+  },
+  "LanguageHandler": {
+   "i": [
+    "[]",
+    "resource_path",
+    "strings"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::AngularDimension": {
+   "i": [
+    "angle",
+    "arc_center_point",
+    "custom_text=",
+    "custom_text?",
+    "end_connection_point",
+    "end_connection_point=",
+    "end_extent_point",
+    "end_extent_point=",
+    "end_offset_length=",
+    "end_offset_point",
+    "entities",
+    "leader_line_type",
+    "leader_line_type=",
+    "radius",
+    "radius=",
+    "start_connection_point",
+    "start_connection_point=",
+    "start_extent_point",
+    "start_extent_point=",
+    "start_offset_length=",
+    "start_offset_point",
+    "text",
+    "text="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::AutoTextDefinition": {
+   "i": [
+    "==",
+    "custom_text",
+    "custom_text=",
+    "date_format",
+    "date_format=",
+    "display_file_extension=",
+    "display_file_extension?",
+    "display_full_path=",
+    "display_full_path?",
+    "end_page",
+    "end_page=",
+    "increment",
+    "increment=",
+    "mandatory?",
+    "name",
+    "name=",
+    "number_style",
+    "number_style=",
+    "page_number_style",
+    "page_number_style=",
+    "renumber",
+    "sequence_format",
+    "sequence_format=",
+    "sequence_type",
+    "sequence_type=",
+    "start_index",
+    "start_index=",
+    "start_page",
+    "start_page=",
+    "tag",
+    "type"
+   ],
+   "c": []
+  },
+  "Layout::AutoTextDefinitions": {
+   "i": [
+    "[]",
+    "add",
+    "each",
+    "index",
+    "length",
+    "remove",
+    "size"
+   ],
+   "c": []
+  },
+  "Layout::ConnectionPoint": {
+   "i": [],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Dictionary": {
+   "i": [
+    "[]",
+    "[]=",
+    "delete_key",
+    "each",
+    "each_key",
+    "each_pair",
+    "empty?",
+    "keys",
+    "length",
+    "size",
+    "values"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Document": {
+   "i": [
+    "==",
+    "add_entity",
+    "attribute_dictionary",
+    "auto_text_definitions",
+    "delete_attribute",
+    "export",
+    "get_attribute",
+    "grid",
+    "grid_snap_enabled=",
+    "grid_snap_enabled?",
+    "layers",
+    "object_snap_enabled=",
+    "object_snap_enabled?",
+    "page_info",
+    "pages",
+    "path",
+    "precision",
+    "precision=",
+    "remove_entity",
+    "render_mode_override",
+    "render_mode_override=",
+    "save",
+    "set_attribute",
+    "shared_entities",
+    "time_created",
+    "time_modified",
+    "time_published",
+    "units",
+    "units="
+   ],
+   "c": [
+    "new",
+    "open"
+   ]
+  },
+  "Layout::Ellipse": {
+   "i": [],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Entities": {
+   "i": [
+    "[]",
+    "each",
+    "length",
+    "reverse_each",
+    "size"
+   ],
+   "c": []
+  },
+  "Layout::Entity": {
+   "i": [
+    "==",
+    "attribute_dictionary",
+    "bounds",
+    "delete_attribute",
+    "document",
+    "drawing_bounds",
+    "get_attribute",
+    "group",
+    "layer_instance",
+    "locked=",
+    "locked?",
+    "move_to_group",
+    "move_to_layer",
+    "on_shared_layer?",
+    "page",
+    "set_attribute",
+    "style",
+    "style=",
+    "transform!",
+    "transformation",
+    "untransformed_bounds",
+    "untransformed_bounds="
+   ],
+   "c": []
+  },
+  "Layout::FormattedText": {
+   "i": [
+    "append_plain_text",
+    "apply_style",
+    "display_text",
+    "grow_mode",
+    "grow_mode=",
+    "plain_text",
+    "plain_text=",
+    "rtf",
+    "rtf=",
+    "style"
+   ],
+   "c": [
+    "new",
+    "new_from_file"
+   ]
+  },
+  "Layout::Grid": {
+   "i": [
+    "clip_to_margins=",
+    "clip_to_margins?",
+    "in_front=",
+    "in_front?",
+    "major_color",
+    "major_color=",
+    "major_spacing",
+    "major_spacing=",
+    "minor_color",
+    "minor_color=",
+    "minor_divisions",
+    "minor_divisions=",
+    "print=",
+    "print?",
+    "show=",
+    "show?",
+    "show_major=",
+    "show_major?",
+    "show_minor=",
+    "show_minor?"
+   ],
+   "c": []
+  },
+  "Layout::Group": {
+   "i": [
+    "clip_mask",
+    "clip_mask=",
+    "entities",
+    "remove_scale_factor",
+    "scale_factor",
+    "scale_precision",
+    "scale_precision=",
+    "scale_units",
+    "scale_units=",
+    "set_scale_factor",
+    "ungroup"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Image": {
+   "i": [
+    "clip_mask",
+    "clip_mask="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Label": {
+   "i": [
+    "connect",
+    "connection_type",
+    "connection_type=",
+    "disconnect",
+    "entities",
+    "leader_line",
+    "leader_line=",
+    "leader_line_type",
+    "leader_line_type=",
+    "text",
+    "text="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Layer": {
+   "i": [
+    "==",
+    "document",
+    "layer_instance",
+    "locked=",
+    "locked?",
+    "name",
+    "name=",
+    "set_nonshared",
+    "set_shared",
+    "shared?"
+   ],
+   "c": []
+  },
+  "Layout::LayerInstance": {
+   "i": [
+    "==",
+    "definition",
+    "entities",
+    "entity_index",
+    "reorder_entity"
+   ],
+   "c": []
+  },
+  "Layout::Layers": {
+   "i": [
+    "[]",
+    "active",
+    "active=",
+    "add",
+    "each",
+    "index",
+    "length",
+    "remove",
+    "reorder",
+    "size"
+   ],
+   "c": []
+  },
+  "Layout::LinearDimension": {
+   "i": [
+    "auto_scale=",
+    "auto_scale?",
+    "connect",
+    "custom_text=",
+    "custom_text?",
+    "disconnect",
+    "end_connection_point",
+    "end_connection_point=",
+    "end_extent_point",
+    "end_extent_point=",
+    "end_offset_length=",
+    "end_offset_point",
+    "entities",
+    "leader_line_type",
+    "leader_line_type=",
+    "leader_line_visible?",
+    "scale",
+    "scale=",
+    "start_connection_point",
+    "start_connection_point=",
+    "start_extent_point",
+    "start_extent_point=",
+    "start_offset_length=",
+    "start_offset_point",
+    "text",
+    "text="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Page": {
+   "i": [
+    "==",
+    "attribute_dictionary",
+    "delete_attribute",
+    "document",
+    "entities",
+    "get_attribute",
+    "in_presentation=",
+    "in_presentation?",
+    "layer_instances",
+    "layer_visible?",
+    "name",
+    "name=",
+    "nonshared_entities",
+    "set_attribute",
+    "set_layer_visibility"
+   ],
+   "c": []
+  },
+  "Layout::PageInfo": {
+   "i": [
+    "bottom_margin",
+    "bottom_margin=",
+    "color",
+    "color=",
+    "display_resolution",
+    "display_resolution=",
+    "height",
+    "height=",
+    "image_display_resolution",
+    "image_display_resolution=",
+    "image_output_resolution",
+    "image_output_resolution=",
+    "left_margin",
+    "left_margin=",
+    "margin_color",
+    "margin_color=",
+    "output_resolution",
+    "output_resolution=",
+    "print_margins=",
+    "print_margins?",
+    "print_paper_color=",
+    "print_paper_color?",
+    "right_margin",
+    "right_margin=",
+    "show_margins=",
+    "show_margins?",
+    "top_margin",
+    "top_margin=",
+    "width",
+    "width="
+   ],
+   "c": []
+  },
+  "Layout::Pages": {
+   "i": [
+    "[]",
+    "add",
+    "each",
+    "index",
+    "initial",
+    "initial=",
+    "length",
+    "remove",
+    "reorder",
+    "size"
+   ],
+   "c": []
+  },
+  "Layout::Path": {
+   "i": [
+    "append_point",
+    "arc",
+    "circle",
+    "close",
+    "closed?",
+    "end_arrow",
+    "end_point",
+    "parametric_length",
+    "point_at",
+    "point_types",
+    "points",
+    "start_arrow",
+    "start_point",
+    "tangent_at",
+    "winding"
+   ],
+   "c": [
+    "new",
+    "new_arc"
+   ]
+  },
+  "Layout::Rectangle": {
+   "i": [
+    "radius",
+    "radius=",
+    "type",
+    "type="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::ReferenceEntity": {
+   "i": [
+    "clip_mask",
+    "clip_mask=",
+    "entities"
+   ],
+   "c": []
+  },
+  "Layout::SketchUpModel": {
+   "i": [
+    "camera_modified?",
+    "clip_mask",
+    "clip_mask=",
+    "current_scene",
+    "current_scene=",
+    "current_scene_modified?",
+    "dash_scale",
+    "dash_scale=",
+    "display_background=",
+    "display_background?",
+    "effects_modified?",
+    "entities",
+    "layers_modified?",
+    "line_weight",
+    "line_weight=",
+    "model_to_paper_point",
+    "output_entities",
+    "perspective=",
+    "perspective?",
+    "preserve_scale_on_resize=",
+    "preserve_scale_on_resize?",
+    "render",
+    "render_mode",
+    "render_mode=",
+    "render_needed?",
+    "reset_camera",
+    "reset_effects",
+    "reset_layers",
+    "reset_style",
+    "scale",
+    "scale=",
+    "scenes",
+    "style_modified?",
+    "view",
+    "view="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::Style": {
+   "i": [
+    "dimension_rotation_alignment",
+    "dimension_rotation_alignment=",
+    "dimension_units",
+    "dimension_vertical_alignment",
+    "dimension_vertical_alignment=",
+    "end_arrow_size",
+    "end_arrow_size=",
+    "end_arrow_type",
+    "end_arrow_type=",
+    "fill_color",
+    "fill_color=",
+    "font_family",
+    "font_family=",
+    "font_size",
+    "font_size=",
+    "get_sub_style",
+    "pattern_fill_origin",
+    "pattern_fill_origin=",
+    "pattern_fill_path",
+    "pattern_fill_path=",
+    "pattern_fill_rotation",
+    "pattern_fill_rotation=",
+    "pattern_fill_scale",
+    "pattern_fill_scale=",
+    "pattern_filled",
+    "pattern_filled=",
+    "set_dimension_units",
+    "set_sub_style",
+    "solid_filled",
+    "solid_filled=",
+    "start_arrow_size",
+    "start_arrow_size=",
+    "start_arrow_type",
+    "start_arrow_type=",
+    "stroke_cap_style",
+    "stroke_cap_style=",
+    "stroke_color",
+    "stroke_color=",
+    "stroke_join_style",
+    "stroke_join_style=",
+    "stroke_pattern",
+    "stroke_pattern=",
+    "stroke_pattern_scale",
+    "stroke_pattern_scale=",
+    "stroke_width",
+    "stroke_width=",
+    "stroked",
+    "stroked=",
+    "suppress_dimension_units",
+    "suppress_dimension_units=",
+    "text_alignment",
+    "text_alignment=",
+    "text_anchor",
+    "text_anchor=",
+    "text_bold",
+    "text_bold=",
+    "text_color",
+    "text_color=",
+    "text_elevation",
+    "text_elevation=",
+    "text_italic",
+    "text_italic=",
+    "text_strikethrough",
+    "text_strikethrough=",
+    "text_underline",
+    "text_underline="
+   ],
+   "c": [
+    "arrow_type_filled?",
+    "new"
+   ]
+  },
+  "Layout::Table": {
+   "i": [
+    "[]",
+    "dimensions",
+    "each",
+    "entities",
+    "get_column",
+    "get_row",
+    "insert_column",
+    "insert_row",
+    "merge",
+    "remove_column",
+    "remove_row",
+    "size_to_fit"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Layout::TableCell": {
+   "i": [
+    "data",
+    "data=",
+    "rotation",
+    "rotation=",
+    "span"
+   ],
+   "c": []
+  },
+  "Layout::TableColumn": {
+   "i": [
+    "left_edge_style",
+    "left_edge_style=",
+    "right_edge_style",
+    "right_edge_style=",
+    "width",
+    "width="
+   ],
+   "c": []
+  },
+  "Layout::TableRow": {
+   "i": [
+    "bottom_edge_style",
+    "bottom_edge_style=",
+    "height",
+    "height=",
+    "top_edge_style",
+    "top_edge_style="
+   ],
+   "c": []
+  },
+  "Length": {
+   "i": [
+    "<",
+    "<=",
+    "<=>",
+    "==",
+    ">",
+    ">=",
+    "inspect",
+    "to_f",
+    "to_s"
+   ],
+   "c": []
+  },
+  "Numeric": {
+   "i": [
+    "cm",
+    "degrees",
+    "feet",
+    "inch",
+    "km",
+    "m",
+    "mile",
+    "mm",
+    "radians",
+    "to_cm",
+    "to_feet",
+    "to_inch",
+    "to_km",
+    "to_l",
+    "to_m",
+    "to_mile",
+    "to_mm",
+    "to_yard",
+    "yard"
+   ],
+   "c": []
+  },
+  "Sketchup": {
+   "i": [],
+   "c": [
+    "active_model",
+    "add_observer",
+    "app_name",
+    "break_edges=",
+    "break_edges?",
+    "create_texture_writer",
+    "debug_mode=",
+    "debug_mode?",
+    "display_name_from_action",
+    "extensions",
+    "file_new",
+    "find_support_file",
+    "find_support_files",
+    "fix_shadow_strings=",
+    "fix_shadow_strings?",
+    "focus",
+    "format_angle",
+    "format_area",
+    "format_degrees",
+    "format_length",
+    "format_volume",
+    "get_datfile_info",
+    "get_i18n_datfile_info",
+    "get_locale",
+    "get_resource_path",
+    "get_shortcuts",
+    "install_from_archive",
+    "is_64bit?",
+    "is_online",
+    "is_pro?",
+    "is_valid_filename?",
+    "load",
+    "mdi?",
+    "open_file",
+    "os_language",
+    "parse_length",
+    "platform",
+    "plugins_disabled=",
+    "plugins_disabled?",
+    "quit",
+    "read_default",
+    "redo",
+    "register_extension",
+    "register_importer",
+    "register_procedure",
+    "remove_observer",
+    "require",
+    "resize_viewport",
+    "save_thumbnail",
+    "send_action",
+    "send_to_layout",
+    "set_status_text",
+    "status_text=",
+    "temp_dir",
+    "template",
+    "template=",
+    "template_dir",
+    "undo",
+    "vcb_label=",
+    "vcb_value=",
+    "version",
+    "version_number",
+    "write_default"
+   ]
+  },
+  "Sketchup::Animation": {
+   "i": [
+    "nextFrame",
+    "pause",
+    "resume",
+    "stop"
+   ],
+   "c": []
+  },
+  "Sketchup::AppObserver": {
+   "i": [
+    "expectsStartupModelNotifications",
+    "onActivateModel",
+    "onCloseModel",
+    "onExtensionsLoaded",
+    "onNewModel",
+    "onOpenModel",
+    "onQuit",
+    "onUnloadExtension"
+   ],
+   "c": []
+  },
+  "Sketchup::ArcCurve": {
+   "i": [
+    "center",
+    "circular?",
+    "end_angle",
+    "normal",
+    "plane",
+    "radius",
+    "start_angle",
+    "xaxis",
+    "yaxis"
+   ],
+   "c": []
+  },
+  "Sketchup::AttributeDictionaries": {
+   "i": [
+    "[]",
+    "count",
+    "delete",
+    "each",
+    "length",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::AttributeDictionary": {
+   "i": [
+    "[]",
+    "[]=",
+    "count",
+    "delete_key",
+    "each",
+    "each_key",
+    "each_pair",
+    "empty?",
+    "keys",
+    "length",
+    "name",
+    "size",
+    "values"
+   ],
+   "c": []
+  },
+  "Sketchup::Axes": {
+   "i": [
+    "axes",
+    "origin",
+    "set",
+    "sketch_plane",
+    "to_a",
+    "transformation",
+    "xaxis",
+    "yaxis",
+    "zaxis"
+   ],
+   "c": []
+  },
+  "Sketchup::Behavior": {
+   "i": [
+    "always_face_camera=",
+    "always_face_camera?",
+    "cuts_opening=",
+    "cuts_opening?",
+    "is2d=",
+    "is2d?",
+    "no_scale_mask=",
+    "no_scale_mask?",
+    "shadows_face_sun=",
+    "shadows_face_sun?",
+    "snapto",
+    "snapto="
+   ],
+   "c": []
+  },
+  "Sketchup::CRSLocation": {
+   "i": [
+    "==",
+    "calibration_file_name",
+    "calibration_file_name=",
+    "description",
+    "description=",
+    "eastings",
+    "eastings=",
+    "geodetic_datum",
+    "geodetic_datum=",
+    "height",
+    "height=",
+    "map_projection",
+    "map_projection=",
+    "map_unit",
+    "map_unit=",
+    "map_zone",
+    "map_zone=",
+    "name",
+    "name=",
+    "northings",
+    "northings=",
+    "scale",
+    "scale=",
+    "tgl_id",
+    "tgl_id=",
+    "to_s",
+    "vertical_datum",
+    "vertical_datum=",
+    "x_axis",
+    "x_axis="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::CRSMapUnit": {
+   "i": [
+    "==",
+    "conversion",
+    "inspect",
+    "name",
+    "to_s"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::Camera": {
+   "i": [
+    "aspect_ratio",
+    "aspect_ratio=",
+    "center_2d",
+    "description",
+    "description=",
+    "direction",
+    "eye",
+    "focal_length",
+    "focal_length=",
+    "fov",
+    "fov=",
+    "fov_is_height?",
+    "height",
+    "height=",
+    "image_width",
+    "image_width=",
+    "is_2d?",
+    "perspective=",
+    "perspective?",
+    "scale_2d",
+    "set",
+    "target",
+    "up",
+    "xaxis",
+    "yaxis",
+    "zaxis"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::ClassificationSchema": {
+   "i": [
+    "<=>",
+    "name",
+    "namespace"
+   ],
+   "c": []
+  },
+  "Sketchup::Classifications": {
+   "i": [
+    "[]",
+    "each",
+    "keys",
+    "length",
+    "load_schema",
+    "size",
+    "unload_schema"
+   ],
+   "c": []
+  },
+  "Sketchup::Color": {
+   "i": [
+    "==",
+    "alpha",
+    "alpha=",
+    "blend",
+    "blue",
+    "blue=",
+    "green",
+    "green=",
+    "red",
+    "red=",
+    "to_a",
+    "to_i",
+    "to_s"
+   ],
+   "c": [
+    "names",
+    "new"
+   ]
+  },
+  "Sketchup::ComponentDefinition": {
+   "i": [
+    "<=>",
+    "==",
+    "add_classification",
+    "add_observer",
+    "attach_procedure",
+    "behavior",
+    "control_entities",
+    "count_instances",
+    "count_used_instances",
+    "description",
+    "description=",
+    "entities",
+    "get_classification_value",
+    "get_procedure_parameters",
+    "group?",
+    "guid",
+    "hidden?",
+    "image?",
+    "insertion_point",
+    "insertion_point=",
+    "instances",
+    "internal?",
+    "invalidate_bounds",
+    "live_component?",
+    "load_time",
+    "make_non_procedural",
+    "manifold?",
+    "name",
+    "name=",
+    "path",
+    "procedural?",
+    "refresh_thumbnail",
+    "remove_classification",
+    "remove_observer",
+    "run_procedures",
+    "save_as",
+    "save_copy",
+    "save_thumbnail",
+    "set_classification_value",
+    "set_procedure_parameters",
+    "thumbnail_camera",
+    "thumbnail_camera="
+   ],
+   "c": []
+  },
+  "Sketchup::ComponentInstance": {
+   "i": [
+    "add_observer",
+    "definition",
+    "definition=",
+    "equals?",
+    "explode",
+    "glued_to",
+    "glued_to=",
+    "guid",
+    "hatch_pattern",
+    "hatch_pattern=",
+    "intersect",
+    "locked=",
+    "locked?",
+    "make_unique",
+    "manifold?",
+    "move!",
+    "name",
+    "name=",
+    "outer_shell",
+    "remove_observer",
+    "show_differences",
+    "split",
+    "subtract",
+    "transform!",
+    "transformation",
+    "transformation=",
+    "trim",
+    "union",
+    "volume"
+   ],
+   "c": []
+  },
+  "Sketchup::Console": {
+   "i": [
+    "clear",
+    "hide",
+    "show",
+    "visible?"
+   ],
+   "c": []
+  },
+  "Sketchup::ConstructionLine": {
+   "i": [
+    "direction",
+    "direction=",
+    "end",
+    "end=",
+    "position",
+    "position=",
+    "reverse!",
+    "start",
+    "start=",
+    "stipple",
+    "stipple="
+   ],
+   "c": []
+  },
+  "Sketchup::ConstructionPoint": {
+   "i": [
+    "position"
+   ],
+   "c": []
+  },
+  "Sketchup::Curve": {
+   "i": [
+    "count_edges",
+    "each_edge",
+    "edges",
+    "first_edge",
+    "is_polygon?",
+    "last_edge",
+    "length",
+    "move_vertices",
+    "vertices"
+   ],
+   "c": []
+  },
+  "Sketchup::DefinitionList": {
+   "i": [
+    "[]",
+    "add",
+    "add_observer",
+    "at",
+    "count",
+    "each",
+    "import",
+    "length",
+    "load",
+    "load_from_url",
+    "purge_unused",
+    "remove",
+    "remove_observer",
+    "size",
+    "unique_name"
+   ],
+   "c": []
+  },
+  "Sketchup::DefinitionObserver": {
+   "i": [
+    "onComponentInstanceAdded",
+    "onComponentInstanceRemoved"
+   ],
+   "c": []
+  },
+  "Sketchup::DefinitionsObserver": {
+   "i": [
+    "onComponentAdded",
+    "onComponentPropertiesChanged",
+    "onComponentRemoved",
+    "onComponentTypeChanged"
+   ],
+   "c": []
+  },
+  "Sketchup::Dimension": {
+   "i": [
+    "add_observer",
+    "arrow_type",
+    "arrow_type=",
+    "has_aligned_text=",
+    "has_aligned_text?",
+    "plane",
+    "remove_observer",
+    "text",
+    "text="
+   ],
+   "c": []
+  },
+  "Sketchup::DimensionLinear": {
+   "i": [
+    "aligned_text_position",
+    "aligned_text_position=",
+    "end",
+    "end=",
+    "end_attached_to",
+    "end_attached_to=",
+    "offset_vector",
+    "offset_vector=",
+    "start",
+    "start=",
+    "start_attached_to",
+    "start_attached_to=",
+    "text_position",
+    "text_position="
+   ],
+   "c": []
+  },
+  "Sketchup::DimensionObserver": {
+   "i": [
+    "onTextChanged"
+   ],
+   "c": []
+  },
+  "Sketchup::DimensionRadial": {
+   "i": [
+    "arc_curve",
+    "arc_curve=",
+    "leader_break_point",
+    "leader_break_point=",
+    "leader_points"
+   ],
+   "c": []
+  },
+  "Sketchup::Drawingelement": {
+   "i": [
+    "bounds",
+    "casts_shadows=",
+    "casts_shadows?",
+    "erase!",
+    "hidden=",
+    "hidden?",
+    "layer",
+    "layer=",
+    "material",
+    "material=",
+    "receives_shadows=",
+    "receives_shadows?",
+    "visible=",
+    "visible?"
+   ],
+   "c": []
+  },
+  "Sketchup::Edge": {
+   "i": [
+    "all_connected",
+    "common_face",
+    "curve",
+    "end",
+    "explode_curve",
+    "faces",
+    "find_faces",
+    "length",
+    "line",
+    "other_vertex",
+    "reversed_in?",
+    "smooth=",
+    "smooth?",
+    "soft=",
+    "soft?",
+    "split",
+    "start",
+    "used_by?",
+    "vertices"
+   ],
+   "c": []
+  },
+  "Sketchup::EdgeUse": {
+   "i": [
+    "edge",
+    "end_vertex_normal",
+    "face",
+    "loop",
+    "next",
+    "partners",
+    "previous",
+    "reversed?",
+    "start_vertex_normal"
+   ],
+   "c": []
+  },
+  "Sketchup::Entities": {
+   "i": [
+    "[]",
+    "active_section_plane",
+    "active_section_plane=",
+    "add_3d_text",
+    "add_arc",
+    "add_circle",
+    "add_cline",
+    "add_copy",
+    "add_cpoint",
+    "add_curve",
+    "add_dimension_linear",
+    "add_dimension_radial",
+    "add_edges",
+    "add_face",
+    "add_faces_from_mesh",
+    "add_group",
+    "add_image",
+    "add_instance",
+    "add_line",
+    "add_ngon",
+    "add_observer",
+    "add_section_plane",
+    "add_snap",
+    "add_text",
+    "at",
+    "bounds",
+    "build",
+    "clear!",
+    "count",
+    "each",
+    "erase_entities",
+    "fill_from_mesh",
+    "intersect_with",
+    "length",
+    "model",
+    "parent",
+    "remove_observer",
+    "size",
+    "transform_by_vectors",
+    "transform_entities",
+    "weld"
+   ],
+   "c": []
+  },
+  "Sketchup::EntitiesBuilder": {
+   "i": [
+    "add_edge",
+    "add_edges",
+    "add_face",
+    "add_line",
+    "entities",
+    "valid?",
+    "vertex_at"
+   ],
+   "c": []
+  },
+  "Sketchup::EntitiesObserver": {
+   "i": [
+    "onActiveSectionPlaneChanged",
+    "onElementAdded",
+    "onElementModified",
+    "onElementRemoved",
+    "onEraseEntities"
+   ],
+   "c": []
+  },
+  "Sketchup::Entity": {
+   "i": [
+    "add_observer",
+    "attribute_dictionaries",
+    "attribute_dictionary",
+    "delete_attribute",
+    "deleted?",
+    "entityID",
+    "get_attribute",
+    "inspect",
+    "model",
+    "parent",
+    "persistent_id",
+    "remove_observer",
+    "set_attribute",
+    "to_s",
+    "typename",
+    "valid?"
+   ],
+   "c": []
+  },
+  "Sketchup::EntityObserver": {
+   "i": [
+    "onChangeEntity",
+    "onEraseEntity"
+   ],
+   "c": []
+  },
+  "Sketchup::Environment": {
+   "i": [
+    "description",
+    "description=",
+    "linked_sun=",
+    "linked_sun?",
+    "linked_sun_position",
+    "linked_sun_position=",
+    "name",
+    "name=",
+    "path",
+    "reflection_exposure",
+    "reflection_exposure=",
+    "rotation",
+    "rotation=",
+    "skydome_exposure",
+    "skydome_exposure=",
+    "thumbnail",
+    "use_as_skydome=",
+    "use_as_skydome?",
+    "use_for_reflections=",
+    "use_for_reflections?",
+    "write_hdr"
+   ],
+   "c": []
+  },
+  "Sketchup::Environments": {
+   "i": [
+    "[]",
+    "add",
+    "add_observer",
+    "current",
+    "current=",
+    "each",
+    "length",
+    "purge_unused",
+    "remove",
+    "remove_observer",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::EnvironmentsObserver": {
+   "i": [
+    "onEnvironmentAdd",
+    "onEnvironmentChange",
+    "onEnvironmentRemove",
+    "onEnvironmentSetCurrent"
+   ],
+   "c": []
+  },
+  "Sketchup::ExtensionsManager": {
+   "i": [
+    "[]",
+    "count",
+    "each",
+    "keys",
+    "length",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::Face": {
+   "i": [
+    "all_connected",
+    "area",
+    "back_material",
+    "back_material=",
+    "classify_point",
+    "clear_texture_position",
+    "clear_texture_projection",
+    "coplanar_with?",
+    "edges",
+    "followme",
+    "get_UVHelper",
+    "get_glued_instances",
+    "get_texture_projection",
+    "loops",
+    "material",
+    "material=",
+    "mesh",
+    "normal",
+    "outer_loop",
+    "plane",
+    "position_material",
+    "pushpull",
+    "reverse!",
+    "set_texture_projection",
+    "texture_positioned?",
+    "texture_projected?",
+    "uv_tile_at",
+    "vertices"
+   ],
+   "c": []
+  },
+  "Sketchup::FrameChangeObserver": {
+   "i": [
+    "frameChange"
+   ],
+   "c": []
+  },
+  "Sketchup::Group": {
+   "i": [
+    "add_observer",
+    "copy",
+    "definition",
+    "description",
+    "description=",
+    "entities",
+    "equals?",
+    "explode",
+    "glued_to",
+    "glued_to=",
+    "guid",
+    "hatch_pattern",
+    "hatch_pattern=",
+    "intersect",
+    "local_bounds",
+    "locked=",
+    "locked?",
+    "make_unique",
+    "manifold?",
+    "move!",
+    "name",
+    "name=",
+    "outer_shell",
+    "remove_observer",
+    "show_differences",
+    "split",
+    "subtract",
+    "to_component",
+    "transform!",
+    "transformation",
+    "transformation=",
+    "trim",
+    "union",
+    "volume"
+   ],
+   "c": []
+  },
+  "Sketchup::HatchPattern": {
+   "i": [
+    "clear_fill_pattern",
+    "clear_fill_texture",
+    "fill_color",
+    "fill_color=",
+    "fill_pattern_file_name",
+    "fill_texture_file_name",
+    "fill_texture_image",
+    "name",
+    "name=",
+    "rotation_angle",
+    "rotation_angle=",
+    "save_fill_pattern_to_file",
+    "set_fill_pattern_from_file",
+    "set_fill_texture_image_and_file_name",
+    "set_uv_scale",
+    "thumbnail_image",
+    "uv_scale",
+    "write"
+   ],
+   "c": []
+  },
+  "Sketchup::HatchPatternData": {
+   "i": [
+    "==",
+    "clear_fill_pattern",
+    "clear_fill_texture",
+    "dup",
+    "fill_color",
+    "fill_color=",
+    "fill_pattern_file_name",
+    "fill_texture_file_name",
+    "fill_texture_image",
+    "rotation_angle",
+    "rotation_angle=",
+    "save_fill_pattern_to_file",
+    "set_fill_pattern_from_file",
+    "set_fill_texture_image_and_file_name",
+    "set_uv_scale",
+    "uv_scale"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::HatchPatterns": {
+   "i": [
+    "[]",
+    "add",
+    "each",
+    "length",
+    "purge_unused",
+    "remove",
+    "selected_hatch_pattern",
+    "selected_hatch_pattern=",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::Http::Request": {
+   "i": [
+    "body",
+    "body=",
+    "cancel",
+    "headers",
+    "headers=",
+    "method",
+    "method=",
+    "set_download_progress_callback",
+    "set_upload_progress_callback",
+    "start",
+    "status",
+    "url"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::Http::Response": {
+   "i": [
+    "body",
+    "headers",
+    "status_code"
+   ],
+   "c": []
+  },
+  "Sketchup::Image": {
+   "i": [
+    "explode",
+    "glued_to",
+    "glued_to=",
+    "height",
+    "height=",
+    "image_rep",
+    "normal",
+    "origin",
+    "origin=",
+    "path",
+    "pixelheight",
+    "pixelwidth",
+    "size=",
+    "transform!",
+    "transformation",
+    "transformation=",
+    "width",
+    "width=",
+    "zrotation"
+   ],
+   "c": []
+  },
+  "Sketchup::ImageRep": {
+   "i": [
+    "bits_per_pixel",
+    "color_at_uv",
+    "colors",
+    "data",
+    "height",
+    "load_file",
+    "row_padding",
+    "save_file",
+    "set_data",
+    "size",
+    "width"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::Importer": {
+   "i": [
+    "description",
+    "do_options",
+    "file_extension",
+    "id",
+    "load_file",
+    "supports_options?"
+   ],
+   "c": []
+  },
+  "Sketchup::InputPoint": {
+   "i": [
+    "==",
+    "clear",
+    "copy!",
+    "degrees_of_freedom",
+    "depth",
+    "display?",
+    "draw",
+    "edge",
+    "face",
+    "instance_path",
+    "pick",
+    "position",
+    "tooltip",
+    "transformation",
+    "valid?",
+    "vertex"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::InstanceObserver": {
+   "i": [
+    "onClose",
+    "onOpen"
+   ],
+   "c": []
+  },
+  "Sketchup::InstancePath": {
+   "i": [
+    "==",
+    "[]",
+    "clear",
+    "clone",
+    "copy",
+    "each",
+    "empty?",
+    "include?",
+    "leaf",
+    "leaf=",
+    "length",
+    "persistent_id_path",
+    "pop",
+    "push",
+    "root",
+    "size",
+    "to_a",
+    "transformation",
+    "valid?"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::Layer": {
+   "i": [
+    "<=>",
+    "==",
+    "color",
+    "color=",
+    "display_name",
+    "folder",
+    "folder=",
+    "line_style",
+    "line_style=",
+    "name",
+    "name=",
+    "page_behavior",
+    "page_behavior=",
+    "visible=",
+    "visible?"
+   ],
+   "c": []
+  },
+  "Sketchup::LayerFolder": {
+   "i": [
+    "<=>",
+    "==",
+    "add_folder",
+    "add_layer",
+    "count_folders",
+    "count_layers",
+    "display_name",
+    "each",
+    "each_folder",
+    "each_layer",
+    "folder",
+    "folder=",
+    "folders",
+    "layers",
+    "length",
+    "name",
+    "name=",
+    "remove_folder",
+    "remove_layer",
+    "size",
+    "visible=",
+    "visible?",
+    "visible_on_new_pages=",
+    "visible_on_new_pages?"
+   ],
+   "c": []
+  },
+  "Sketchup::Layers": {
+   "i": [
+    "[]",
+    "add",
+    "add_folder",
+    "add_layer",
+    "add_observer",
+    "at",
+    "count",
+    "count_folders",
+    "count_layers",
+    "each",
+    "each_folder",
+    "each_layer",
+    "folders",
+    "layers",
+    "length",
+    "purge_unused",
+    "purge_unused_folders",
+    "purge_unused_layers",
+    "remove",
+    "remove_folder",
+    "remove_layer",
+    "remove_observer",
+    "size",
+    "unique_name"
+   ],
+   "c": []
+  },
+  "Sketchup::LayersObserver": {
+   "i": [
+    "onCurrentLayerChanged",
+    "onLayerAdded",
+    "onLayerChanged",
+    "onLayerFolderAdded",
+    "onLayerFolderChanged",
+    "onLayerFolderRemoved",
+    "onLayerRemoved",
+    "onParentFolderChanged",
+    "onRemoveAllLayers"
+   ],
+   "c": []
+  },
+  "Sketchup::Licensing": {
+   "i": [],
+   "c": [
+    "get_extension_license"
+   ]
+  },
+  "Sketchup::Licensing::ExtensionLicense": {
+   "i": [
+    "days_remaining",
+    "error_description",
+    "licensed?",
+    "state"
+   ],
+   "c": []
+  },
+  "Sketchup::LineStyle": {
+   "i": [
+    "name"
+   ],
+   "c": []
+  },
+  "Sketchup::LineStyles": {
+   "i": [
+    "[]",
+    "at",
+    "each",
+    "length",
+    "names",
+    "size",
+    "to_a"
+   ],
+   "c": []
+  },
+  "Sketchup::LoadHandler": {
+   "i": [
+    "cancelled?",
+    "onFailure",
+    "onPercentChange",
+    "onSuccess"
+   ],
+   "c": []
+  },
+  "Sketchup::Loop": {
+   "i": [
+    "convex?",
+    "edges",
+    "edgeuses",
+    "face",
+    "outer?",
+    "vertices"
+   ],
+   "c": []
+  },
+  "Sketchup::Material": {
+   "i": [
+    "<=>",
+    "==",
+    "alpha",
+    "alpha=",
+    "ao_enabled=",
+    "ao_enabled?",
+    "ao_strength",
+    "ao_strength=",
+    "ao_texture",
+    "ao_texture=",
+    "color",
+    "color=",
+    "colorize_deltas",
+    "colorize_type",
+    "colorize_type=",
+    "display_name",
+    "duplicate",
+    "hatch_pattern",
+    "hatch_pattern=",
+    "materialType",
+    "metallic_factor",
+    "metallic_factor=",
+    "metallic_texture",
+    "metallic_texture=",
+    "metalness_enabled=",
+    "metalness_enabled?",
+    "name",
+    "name=",
+    "normal_enabled=",
+    "normal_enabled?",
+    "normal_scale",
+    "normal_scale=",
+    "normal_style",
+    "normal_style=",
+    "normal_texture",
+    "normal_texture=",
+    "owner_type",
+    "roughness_enabled=",
+    "roughness_enabled?",
+    "roughness_factor",
+    "roughness_factor=",
+    "roughness_texture",
+    "roughness_texture=",
+    "save_as",
+    "texture",
+    "texture=",
+    "use_alpha?",
+    "workflow",
+    "write_thumbnail"
+   ],
+   "c": []
+  },
+  "Sketchup::Materials": {
+   "i": [
+    "[]",
+    "add",
+    "add_observer",
+    "at",
+    "count",
+    "current",
+    "current=",
+    "each",
+    "length",
+    "load",
+    "purge_unused",
+    "remove",
+    "remove_observer",
+    "size",
+    "unique_name"
+   ],
+   "c": []
+  },
+  "Sketchup::MaterialsObserver": {
+   "i": [
+    "onMaterialAdd",
+    "onMaterialChange",
+    "onMaterialRefChange",
+    "onMaterialRemove",
+    "onMaterialSetCurrent",
+    "onMaterialUndoRedo"
+   ],
+   "c": []
+  },
+  "Sketchup::Menu": {
+   "i": [
+    "add_item",
+    "add_separator",
+    "add_submenu",
+    "set_validation_proc"
+   ],
+   "c": []
+  },
+  "Sketchup::Model": {
+   "i": [
+    "abort_operation",
+    "active_entities",
+    "active_layer",
+    "active_layer=",
+    "active_path",
+    "active_path=",
+    "active_section_planes",
+    "active_view",
+    "add_note",
+    "add_observer",
+    "attribute_dictionaries",
+    "attribute_dictionary",
+    "axes",
+    "behavior",
+    "bounds",
+    "classifications",
+    "close",
+    "close_active",
+    "commit_operation",
+    "crs_location",
+    "crs_location=",
+    "definitions",
+    "description",
+    "description=",
+    "drawing_element_visible?",
+    "edit_transform",
+    "entities",
+    "environments",
+    "export",
+    "find_entity_by_id",
+    "find_entity_by_persistent_id",
+    "georeferenced?",
+    "get_attribute",
+    "get_datum",
+    "get_product_family",
+    "guid",
+    "hatch_patterns",
+    "import",
+    "instance_path_from_pid_path",
+    "latlong_to_point",
+    "layers",
+    "line_styles",
+    "list_datums",
+    "materials",
+    "mipmapping=",
+    "mipmapping?",
+    "modified?",
+    "name",
+    "name=",
+    "number_faces",
+    "options",
+    "overlays",
+    "pages",
+    "path",
+    "place_component",
+    "point_to_latlong",
+    "point_to_utm",
+    "raytest",
+    "remove_observer",
+    "rendering_options",
+    "save",
+    "save_copy",
+    "save_thumbnail",
+    "select_tool",
+    "selection",
+    "set_attribute",
+    "set_datum",
+    "shadow_info",
+    "start_operation",
+    "styles",
+    "tags",
+    "tags=",
+    "title",
+    "tools",
+    "utm_to_point",
+    "valid?"
+   ],
+   "c": []
+  },
+  "Sketchup::ModelObserver": {
+   "i": [
+    "onActivePathChanged",
+    "onAfterComponentSaveAs",
+    "onBeforeComponentSaveAs",
+    "onDeleteModel",
+    "onEraseAll",
+    "onExplode",
+    "onPidChanged",
+    "onPlaceComponent",
+    "onPostSaveModel",
+    "onPreSaveModel",
+    "onSaveModel",
+    "onTransactionAbort",
+    "onTransactionCommit",
+    "onTransactionEmpty",
+    "onTransactionRedo",
+    "onTransactionStart",
+    "onTransactionUndo"
+   ],
+   "c": []
+  },
+  "Sketchup::OptionsManager": {
+   "i": [
+    "[]",
+    "count",
+    "each",
+    "keys",
+    "length",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::OptionsProvider": {
+   "i": [
+    "[]",
+    "[]=",
+    "add_observer",
+    "count",
+    "each",
+    "each_key",
+    "each_pair",
+    "each_value",
+    "has_key?",
+    "key?",
+    "keys",
+    "length",
+    "name",
+    "remove_observer",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::OptionsProviderObserver": {
+   "i": [
+    "onOptionsProviderChanged"
+   ],
+   "c": []
+  },
+  "Sketchup::Overlay": {
+   "i": [
+    "description",
+    "description=",
+    "draw",
+    "enabled=",
+    "enabled?",
+    "getExtents",
+    "name",
+    "onMouseEnter",
+    "onMouseLeave",
+    "onMouseMove",
+    "overlay_id",
+    "source",
+    "start",
+    "stop",
+    "valid?"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::OverlaysManager": {
+   "i": [
+    "[]",
+    "add",
+    "at",
+    "each",
+    "length",
+    "remove",
+    "size"
+   ],
+   "c": []
+  },
+  "Sketchup::Page": {
+   "i": [
+    "active_section_planes",
+    "axes",
+    "camera",
+    "delay_time",
+    "delay_time=",
+    "description",
+    "description=",
+    "environment",
+    "environment=",
+    "get_drawingelement_visibility",
+    "hidden_entities",
+    "include_in_animation=",
+    "include_in_animation?",
+    "label",
+    "layer_folders",
+    "layers",
+    "name",
+    "name=",
+    "rendering_options",
+    "set_drawingelement_visibility",
+    "set_visibility",
+    "shadow_info",
+    "style",
+    "transition_time",
+    "transition_time=",
+    "update",
+    "use_axes=",
+    "use_axes?",
+    "use_camera=",
+    "use_camera?",
+    "use_environment=",
+    "use_environment?",
+    "use_hidden=",
+    "use_hidden?",
+    "use_hidden_geometry=",
+    "use_hidden_geometry?",
+    "use_hidden_layers=",
+    "use_hidden_layers?",
+    "use_hidden_objects=",
+    "use_hidden_objects?",
+    "use_rendering_options=",
+    "use_rendering_options?",
+    "use_section_planes=",
+    "use_section_planes?",
+    "use_shadow_info=",
+    "use_shadow_info?",
+    "use_style=",
+    "use_style?"
+   ],
+   "c": []
+  },
+  "Sketchup::Pages": {
+   "i": [
+    "[]",
+    "add",
+    "add_matchphoto_page",
+    "add_observer",
+    "count",
+    "each",
+    "erase",
+    "length",
+    "parent",
+    "remove_observer",
+    "reorder",
+    "selected_page",
+    "selected_page=",
+    "show_frame_at",
+    "size",
+    "slideshow_time",
+    "unique_name"
+   ],
+   "c": [
+    "add_frame_change_observer",
+    "remove_frame_change_observer"
+   ]
+  },
+  "Sketchup::PagesObserver": {
+   "i": [
+    "onContentsModified",
+    "onElementAdded",
+    "onElementRemoved"
+   ],
+   "c": []
+  },
+  "Sketchup::PickHelper": {
+   "i": [
+    "all_picked",
+    "best_picked",
+    "boundingbox_pick",
+    "count",
+    "depth_at",
+    "do_pick",
+    "element_at",
+    "init",
+    "leaf_at",
+    "path_at",
+    "pick_segment",
+    "picked_edge",
+    "picked_element",
+    "picked_face",
+    "test_point",
+    "transformation_at",
+    "view",
+    "window_pick"
+   ],
+   "c": []
+  },
+  "Sketchup::Procedure": {
+   "i": [
+    "declare_params_and_ui",
+    "draw",
+    "get_extents",
+    "get_widget_states",
+    "on_button_clicked",
+    "on_open_close",
+    "run",
+    "validate"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "Sketchup::RegionalSettings": {
+   "i": [],
+   "c": [
+    "decimal_separator",
+    "list_separator"
+   ]
+  },
+  "Sketchup::RenderingOptions": {
+   "i": [
+    "[]",
+    "[]=",
+    "add_observer",
+    "count",
+    "each",
+    "each_key",
+    "each_pair",
+    "hatch_pattern",
+    "hatch_pattern=",
+    "keys",
+    "length",
+    "remove_observer",
+    "size"
+   ],
+   "c": [
+    "each_key",
+    "keys"
+   ]
+  },
+  "Sketchup::RenderingOptionsObserver": {
+   "i": [
+    "onRenderingOptionsChanged"
+   ],
+   "c": []
+  },
+  "Sketchup::SectionPlane": {
+   "i": [
+    "activate",
+    "active?",
+    "get_plane",
+    "hatch_pattern",
+    "hatch_pattern=",
+    "name",
+    "name=",
+    "set_plane",
+    "symbol",
+    "symbol="
+   ],
+   "c": []
+  },
+  "Sketchup::Selection": {
+   "i": [
+    "[]",
+    "add",
+    "add_observer",
+    "at",
+    "clear",
+    "contains?",
+    "count",
+    "each",
+    "empty?",
+    "first",
+    "include?",
+    "invert",
+    "is_curve?",
+    "is_surface?",
+    "length",
+    "model",
+    "nitems",
+    "remove",
+    "remove_observer",
+    "shift",
+    "single_object?",
+    "size",
+    "toggle"
+   ],
+   "c": []
+  },
+  "Sketchup::SelectionObserver": {
+   "i": [
+    "onSelectionAdded",
+    "onSelectionBulkChange",
+    "onSelectionCleared",
+    "onSelectionRemoved"
+   ],
+   "c": []
+  },
+  "Sketchup::Set": {
+   "i": [
+    "clear",
+    "contains?",
+    "delete",
+    "each",
+    "empty?",
+    "include?",
+    "insert",
+    "length",
+    "size",
+    "to_a"
+   ],
+   "c": []
+  },
+  "Sketchup::ShadowInfo": {
+   "i": [
+    "[]",
+    "[]=",
+    "add_observer",
+    "count",
+    "each",
+    "each_key",
+    "each_pair",
+    "keys",
+    "length",
+    "remove_observer",
+    "size"
+   ],
+   "c": [
+    "each_key",
+    "keys"
+   ]
+  },
+  "Sketchup::ShadowInfoObserver": {
+   "i": [
+    "onShadowInfoChanged"
+   ],
+   "c": []
+  },
+  "Sketchup::Skp": {
+   "i": [],
+   "c": [
+    "read_guid"
+   ]
+  },
+  "Sketchup::Snap": {
+   "i": [
+    "direction",
+    "position",
+    "set",
+    "up"
+   ],
+   "c": []
+  },
+  "Sketchup::Style": {
+   "i": [
+    "description",
+    "description=",
+    "duplicate",
+    "name",
+    "name=",
+    "path"
+   ],
+   "c": []
+  },
+  "Sketchup::Styles": {
+   "i": [
+    "[]",
+    "active_style",
+    "active_style_changed",
+    "add_style",
+    "count",
+    "each",
+    "length",
+    "parent",
+    "purge_unused",
+    "remove_style",
+    "selected_style",
+    "selected_style=",
+    "size",
+    "update_selected_style"
+   ],
+   "c": []
+  },
+  "Sketchup::Text": {
+   "i": [
+    "arrow_type",
+    "arrow_type=",
+    "attached_to",
+    "attached_to=",
+    "display_leader=",
+    "display_leader?",
+    "font",
+    "font=",
+    "has_leader?",
+    "leader_type",
+    "leader_type=",
+    "line_weight",
+    "line_weight=",
+    "point",
+    "point=",
+    "set_text",
+    "text",
+    "text=",
+    "vector",
+    "vector="
+   ],
+   "c": []
+  },
+  "Sketchup::Texture": {
+   "i": [
+    "average_color",
+    "filename",
+    "height",
+    "image_height",
+    "image_rep",
+    "image_width",
+    "size=",
+    "valid?",
+    "width",
+    "write"
+   ],
+   "c": []
+  },
+  "Sketchup::TextureWriter": {
+   "i": [
+    "count",
+    "filename",
+    "handle",
+    "length",
+    "load",
+    "write",
+    "write_all"
+   ],
+   "c": []
+  },
+  "Sketchup::Tool": {
+   "i": [
+    "activate",
+    "deactivate",
+    "draw",
+    "enableVCB?",
+    "getExtents",
+    "getInstructorContentDirectory",
+    "getMenu",
+    "onCancel",
+    "onKeyDown",
+    "onKeyUp",
+    "onLButtonDoubleClick",
+    "onLButtonDown",
+    "onLButtonUp",
+    "onMButtonDoubleClick",
+    "onMButtonDown",
+    "onMButtonUp",
+    "onMouseEnter",
+    "onMouseLeave",
+    "onMouseMove",
+    "onMouseWheel",
+    "onRButtonDoubleClick",
+    "onRButtonDown",
+    "onRButtonUp",
+    "onReturn",
+    "onSetCursor",
+    "onUserText",
+    "resume",
+    "suspend"
+   ],
+   "c": []
+  },
+  "Sketchup::Tools": {
+   "i": [
+    "active_tool",
+    "active_tool_id",
+    "active_tool_name",
+    "add_observer",
+    "model",
+    "pop_tool",
+    "push_tool",
+    "remove_observer"
+   ],
+   "c": []
+  },
+  "Sketchup::ToolsObserver": {
+   "i": [
+    "onActiveToolChanged",
+    "onToolStateChanged"
+   ],
+   "c": []
+  },
+  "Sketchup::UVHelper": {
+   "i": [
+    "get_back_UVQ",
+    "get_front_UVQ"
+   ],
+   "c": []
+  },
+  "Sketchup::Vertex": {
+   "i": [
+    "common_edge",
+    "curve_interior?",
+    "edges",
+    "faces",
+    "loops",
+    "position",
+    "used_by?"
+   ],
+   "c": []
+  },
+  "Sketchup::View": {
+   "i": [
+    "add_observer",
+    "animation=",
+    "average_refresh_time",
+    "camera",
+    "camera=",
+    "center",
+    "corner",
+    "device_height",
+    "device_width",
+    "draw",
+    "draw2d",
+    "draw_line",
+    "draw_lines",
+    "draw_points",
+    "draw_polyline",
+    "draw_text",
+    "drawing_color=",
+    "dynamic=",
+    "field_of_view",
+    "field_of_view=",
+    "graphics_engine",
+    "guess_target",
+    "inference_locked?",
+    "inputpoint",
+    "invalidate",
+    "last_refresh_time",
+    "line_stipple=",
+    "line_width=",
+    "load_texture",
+    "lock_inference",
+    "model",
+    "pick_helper",
+    "pickray",
+    "pixels_to_model",
+    "refresh",
+    "release_texture",
+    "remove_observer",
+    "screen_coords",
+    "set_color_from_line",
+    "show_frame",
+    "text_bounds",
+    "tooltip=",
+    "vpheight",
+    "vpwidth",
+    "write_image",
+    "zoom",
+    "zoom_extents"
+   ],
+   "c": []
+  },
+  "Sketchup::ViewObserver": {
+   "i": [
+    "onScaleFactorChange",
+    "onViewChanged"
+   ],
+   "c": []
+  },
+  "SketchupExtension": {
+   "i": [
+    "check",
+    "copyright",
+    "copyright=",
+    "creator",
+    "creator=",
+    "description",
+    "description=",
+    "extension_path",
+    "id",
+    "load_error",
+    "load_on_start?",
+    "loaded?",
+    "name",
+    "name=",
+    "registered?",
+    "uncheck",
+    "version",
+    "version=",
+    "version_id"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "String": {
+   "i": [
+    "to_l"
+   ],
+   "c": []
+  },
+  "UI": {
+   "i": [],
+   "c": [
+    "add_context_menu_handler",
+    "beep",
+    "create_cursor",
+    "get_clipboard_data",
+    "inputbox",
+    "inspector_names",
+    "menu",
+    "messagebox",
+    "model_info_pages",
+    "openURL",
+    "openpanel",
+    "play_sound",
+    "preferences_pages",
+    "refresh_inspectors",
+    "refresh_toolbars",
+    "savepanel",
+    "scale_factor",
+    "select_directory",
+    "set_clipboard_data",
+    "set_cursor",
+    "set_toolbar_visible",
+    "show_extension_manager",
+    "show_extension_warehouse",
+    "show_inspector",
+    "show_model_info",
+    "show_preferences",
+    "start_timer",
+    "stop_timer",
+    "toolbar",
+    "toolbar_names",
+    "toolbar_visible?"
+   ]
+  },
+  "UI::Command": {
+   "i": [
+    "extension",
+    "extension=",
+    "get_validation_proc",
+    "large_icon",
+    "large_icon=",
+    "menu_text",
+    "menu_text=",
+    "proc",
+    "set_validation_proc",
+    "small_icon",
+    "small_icon=",
+    "status_bar_text",
+    "status_bar_text=",
+    "tooltip",
+    "tooltip="
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "UI::HtmlDialog": {
+   "i": [
+    "add_action_callback",
+    "bring_to_front",
+    "center",
+    "close",
+    "execute_script",
+    "get_content_size",
+    "get_position",
+    "get_size",
+    "hide",
+    "set_can_close",
+    "set_content_size",
+    "set_file",
+    "set_html",
+    "set_on_closed",
+    "set_position",
+    "set_size",
+    "set_url",
+    "show",
+    "show_modal",
+    "visible?"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "UI::Notification": {
+   "i": [
+    "icon_name",
+    "icon_name=",
+    "icon_tooltip",
+    "icon_tooltip=",
+    "message",
+    "message=",
+    "on_accept",
+    "on_accept_title",
+    "on_dismiss",
+    "on_dismiss_title",
+    "show"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "UI::Toolbar": {
+   "i": [
+    "add_item",
+    "add_separator",
+    "count",
+    "each",
+    "get_last_state",
+    "hide",
+    "length",
+    "name",
+    "restore",
+    "show",
+    "size",
+    "visible?"
+   ],
+   "c": [
+    "new"
+   ]
+  },
+  "UI::WebDialog": {
+   "i": [
+    "add_action_callback",
+    "allow_actions_from_host",
+    "bring_to_front",
+    "close",
+    "execute_script",
+    "get_default_dialog_color",
+    "get_element_value",
+    "max_height",
+    "max_height=",
+    "max_width",
+    "max_width=",
+    "min_height",
+    "min_height=",
+    "min_width",
+    "min_width=",
+    "navigation_buttons_enabled=",
+    "navigation_buttons_enabled?",
+    "post_url",
+    "screen_scale_factor",
+    "set_background_color",
+    "set_file",
+    "set_full_security",
+    "set_html",
+    "set_on_close",
+    "set_position",
+    "set_size",
+    "set_url",
+    "show",
+    "show_modal",
+    "visible?",
+    "write_image"
+   ],
+   "c": [
+    "new"
+   ]
+  }
+ }
+}

@@ -297,6 +297,7 @@ import {
   extensionPalettes,
   extensionTabMarks,
   fileIn,
+  filesTaken,
   leaveRefusal,
   mountExtensionChrome,
   readOnlySession,
@@ -1226,6 +1227,8 @@ export class App {
     // pictures dropped on an open drawing are imported together, as Import Image File(s) does
     installFileDrop((file, handle, all) => {
       const pictures = all.filter((f) => isImageName(f.name));
+      // plug-ins for other CAD programs go to their installer (features/cadplugins)
+      if (filesTaken(all)) return;
       if (store.session && isImageName(file.name)) void importImages(pictures, this.view);
       else void this.openFile(file, handle, all);
     });

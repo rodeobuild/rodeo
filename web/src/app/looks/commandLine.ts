@@ -8,6 +8,7 @@
 import "./commandLine.css";
 import { allTools } from "../toolbar.ts";
 import { dataBar } from "../databar.ts";
+import { typedCommand } from "../ext.ts";
 import { setSelection } from "../commands.ts";
 import { language, onLanguage, t } from "../i18n.ts";
 import { store, type ToolId } from "../state.ts";
@@ -661,6 +662,14 @@ export function mountCommandLine(into: HTMLElement, spec: CommandLineSpec, modeB
     if (name) {
       clearInput();
       start(name);
+      return;
+    }
+    // a command an installed plug-in defines (features/cadplugins), when no command of the look's own has the name
+    const added = pending && pending.stage !== "running" ? undefined : typedCommand(raw);
+    if (added) {
+      say(`${t(autocad ? "Command" : spec.prompt)}${language().colon} ${raw.toUpperCase()}`);
+      clearInput();
+      void added.run();
       return;
     }
     if (pending && pending.stage !== "running") say(autocad ? t("Invalid option keyword.") : t(`Unknown command option: ${raw}`));

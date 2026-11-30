@@ -22,6 +22,21 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-11-30T12:00:00Z",
+    "plugins-other-programs",
+    "Bring your plug-ins: AutoCAD LISP, SketchUp extensions, Rhino scripts and Grasshopper",
+    `Rodeo now runs plug-ins written for other CAD programs. Drop the files on the window, or use Plug-ins > Install Plug-in.
+- AutoCAD: AutoLISP programs (.lsp) with their dialogs (.dcl) and scripts (.scr). Their commands are in the Plug-ins menu and, with Work Like AutoCAD on, at the command line. A program asks for points, objects and options in a bar over the drawing, and its own dialogs are drawn as Rodeo dialogs.
+- SketchUp: Ruby extensions (.rbz, .rb). Their menu items, toolbars with their own icons, message and input boxes, HTML dialogs and custom tools all work on the open drawing.
+- Rhino: Python scripts that use rhinoscriptsyntax, and RhinoScript files (.rvb), in the same Python that runs Vectorworks scripts.
+- Grasshopper: a definition (.gh, .ghx) opens as a panel of its sliders and settings. Run draws what it makes, and running again replaces it. The standard components for numbers, lists, points, curves, transforms and meshes run; add-on components don't yet.
+- Plug-ins > Plug-in Library lists open-source plug-ins to install with one click, and Install from GitHub takes any public repository.
+- Each command is one undo step, and everything runs in your browser.
+- Compiled or encrypted plug-ins can't run, and Rodeo says which file and why.
+- What each program's plug-ins can use, and how much Rodeo runs so far, is a public ledger in the repository's docs/plugins folder, for anyone to add to.`,
+    "plug",
+  ),
+  release(
     "2026-11-29T12:31:00Z",
     "export-versions",
     "Export for older software: pick the version",

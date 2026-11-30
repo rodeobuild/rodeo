@@ -1560,7 +1560,10 @@ def Layer(name):
 
 def _ensure_class(name):
     if name not in _S.classes:
-        _S.classes[name] = {"name": name, "vis": "visible"}
+        # a class made in the run starts with class None's attributes, as the editor's new classes do,
+        # so the script can go on to set its colour or line weight (SetClPenFore, rs.LayerColor)
+        _base = (_S.classes.get("None") or {}).get("attrs")
+        _S.classes[name] = {"name": name, "vis": "visible", "attrs": dict(_base) if _base else None}
         _S.class_names.append(name)
         _S.ops.append(["newclass", name])
 

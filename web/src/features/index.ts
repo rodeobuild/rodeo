@@ -20,6 +20,8 @@ import "./quickstart/index.ts";
 import "./plugins/index.ts";
 import "./python/index.ts";
 import "./vwplugins/index.ts";
+import "./cadplugins/index.ts";
+import "./python/rhino/host.ts";
 import "./usdz/index.ts";
 import "./sunstudy/index.ts";
 import "./studies/index.ts";

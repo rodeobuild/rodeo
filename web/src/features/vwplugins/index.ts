@@ -100,7 +100,7 @@ function companionText(bytes: Uint8Array): string {
 }
 
 /** Installs the plug-in files among `files`, each with the other files beside it or under its folder. */
-async function install(files: readonly File[]): Promise<void> {
+export async function install(files: readonly File[]): Promise<void> {
   let picked: Picked[];
   try {
     picked = await expand(files);
