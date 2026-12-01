@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:12:00Z",
+    "instruments-light-the-stage",
+    "Lighting devices you draw light the stage",
+    `A lighting device hung with the Lighting Device tool now lights the 3D view and the renders by itself, where before only a Vectorworks file's own devices and plain light objects did.
+- Once it has a focus, it shines a spot from its lens at its focus, in its Color's gel colour, as wide as its Field Angle and Beam Angle.
+- Stage › Lighting › Dark Stage puts the sun out and fills the air with haze, so a rig shows as beams.
+- A look dims and puts out the lights with it: each one is as bright as its channel's level.`,
+    "reflection",
+  ),
+  release(
     "2026-12-01T12:11:00Z",
     "desktop-updates-itself",
     "The desktop app updates itself",
