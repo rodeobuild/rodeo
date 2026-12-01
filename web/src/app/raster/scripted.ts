@@ -349,3 +349,19 @@ export function settleValues(params: readonly Param[], given: Values, kept: Valu
   }
   return out;
 }
+
+// ---- cropping ------------------------------------------------------------------------
+
+/** A copy of `r` cut to the pixel rectangle `rect` (clamped to `r`): what Layer via Copy keeps of the picked pixels. */
+export function cropRaster(r: Raster, rect: PixelRect): Raster {
+  const x0 = Math.max(0, Math.min(r.width, rect.x));
+  const y0 = Math.max(0, Math.min(r.height, rect.y));
+  const w = Math.max(0, Math.min(r.width - x0, rect.w));
+  const h = Math.max(0, Math.min(r.height - y0, rect.h));
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const from = ((y0 + y) * r.width + x0) * 4;
+    data.set(r.data.subarray(from, from + w * 4), y * w * 4);
+  }
+  return { width: w, height: h, data };
+}

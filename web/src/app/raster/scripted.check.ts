@@ -8,6 +8,7 @@ import {
   blendId,
   canvasToLayer,
   clearRaster,
+  cropRaster,
   describeParams,
   fillRaster,
   gridLines,
@@ -255,6 +256,16 @@ check("modeOpts takes each setting's first value and the overrides", () => {
 check("an ellipse mask covers its middle and not its corner", () => {
   const e = ellipseMask(40, 40, 0, 0, 40, 40, true);
   assert(e.data[20 * 40 + 20] === 255 && e.data[0] === 0, "ellipse coverage");
+});
+
+check("cropRaster keeps the rectangle's pixels and clamps to the raster", () => {
+  const r = newRaster(4, 3);
+  for (let i = 0; i < 4 * 3; i++) r.data.set([i, 0, 0, 255], i * 4);
+  const c = cropRaster(r, { x: 1, y: 1, w: 2, h: 2 });
+  assert(c.width === 2 && c.height === 2 && c.data.length === 16, "size");
+  assert(c.data[0] === 5 && c.data[4] === 6 && c.data[8] === 9 && c.data[12] === 10, `pixels ${Array.from(c.data).filter((_, i) => i % 4 === 0)}`);
+  const edge = cropRaster(r, { x: 3, y: 2, w: 5, h: 5 });
+  assert(edge.width === 1 && edge.height === 1 && edge.data[0] === 11, "clamped to the raster");
 });
 
 if (failures) {

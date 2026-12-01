@@ -140,7 +140,10 @@ them Rodeo has; the items below are the format work behind them.
   their licences ship in `web/public/licences/` and are linked from Help >
   About. The 3D view's solid subtraction follows Evan Wallace's csg.js (MIT),
   and the DWG reader follows the Open Design Alliance's published
-  specification, cross-checked against ACadSharp (MIT). Run Script loads
+  specification, cross-checked against ACadSharp (MIT). The agents' picture
+  cut-outs run Google's MediaPipe Tasks Vision (Apache-2.0) with its magic
+  touch and selfie multiclass models, shipped in `web/public/models/mediapipe/`
+  (`web/public/licences/mediapipe.txt`). Run Script loads
   Pyodide (MPL-2.0) from jsDelivr when first used.
 - Rodeo reads and writes Vectorworks files by reverse engineering the format
   for interoperability, which the EU Software Directive (Art. 6) and US law

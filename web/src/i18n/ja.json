@@ -20960,6 +20960,8 @@
   "Choosing a layer": "レイヤーを選択中",
   "Changing a layer": "レイヤーを変更中",
   "Moving a layer": "レイヤーを移動中",
+  "Copying to a new layer": "新規レイヤーにコピー中",
+  "Transforming a layer": "レイヤーを変形中",
   "Deleting a layer": "レイヤーを削除中",
   "Painting": "描画中",
   "Selecting pixels": "ピクセルを選択中",

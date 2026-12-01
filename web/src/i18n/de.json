@@ -20959,6 +20959,8 @@
   "Choosing a layer": "Ebene wird ausgewählt",
   "Changing a layer": "Ebene wird geändert",
   "Moving a layer": "Ebene wird verschoben",
+  "Copying to a new layer": "Wird auf eine neue Ebene kopiert",
+  "Transforming a layer": "Ebene wird transformiert",
   "Deleting a layer": "Ebene wird gelöscht",
   "Painting": "Wird gemalt",
   "Selecting pixels": "Pixel werden ausgewählt",

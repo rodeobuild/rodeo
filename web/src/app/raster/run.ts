@@ -8,6 +8,7 @@
 import { showDialog } from "../menubar.ts";
 import { h } from "../dom.ts";
 import { errorMessage, toast } from "../toast.ts";
+import { store } from "../state.ts";
 import { endLive } from "./live.ts";
 import { commitRaster, imageBox, preview, readRaster, targetImage } from "./pixels.ts";
 import { describeParams, settleValues, type ParamInfo } from "./scripted.ts";
@@ -104,6 +105,8 @@ export interface ScriptedResult {
   readonly values?: Values;
   /** a describe run's settings */
   readonly params?: readonly ParamInfo[];
+  /** the title of a dialog the command opened for itself (its own, not one that took the request), which was closed as Cancel */
+  readonly ownDialog?: string;
 }
 
 /** A scripted request, taken by the next dialog or command that runs. */
@@ -128,8 +131,11 @@ function takeScripted(): Scripted | null {
 /**
  * Runs a menu command (`run`, a row's run) with its settings given in advance, and no dialog: the
  * command's dialog takes the request and applies `values` as its OK would, as one undo step. With
- * `describe` nothing runs and the settings come back. When nothing takes the request within 15 s
- * (a command that opens a dialog of its own), the result has a null title.
+ * `describe` nothing runs and the settings come back. A command that makes its undo step without a
+ * dialog (Layer via Copy, Flip Canvas) resolves as soon as the step lands, with its name and
+ * `ran: true`. A command that opens a dialog of its own (Image Size…) has that dialog closed as
+ * Cancel one second after it opens, and resolves with `ownDialog` set to its title. Anything else
+ * resolves after 15 s with a null title.
  */
 export function runScripted(run: () => void, values: Values, describe: boolean): Promise<ScriptedResult> {
   return new Promise((resolve, reject) => {
@@ -141,13 +147,52 @@ export function runScripted(run: () => void, values: Values, describe: boolean):
       pending = null;
       resolve({ title: null, ran: false });
     }, 15_000);
+    const steps = store.session?.recordedSteps ?? 0;
+    const dialogsBefore = new Set(document.querySelectorAll(".menu-dialog-backdrop"));
     try {
       run();
     } catch (err) {
       if (pending === req) takeScripted();
       reject(err);
+      return;
     }
+    // still pending: watch for the row's undo step, or a dialog of its own that nothing took
+    if (pending !== req) return;
+    let dialogSince = 0;
+    const watch = window.setInterval(() => {
+      if (pending !== req) {
+        window.clearInterval(watch);
+        return;
+      }
+      const sess = store.session;
+      if (sess && sess.recordedSteps !== steps) {
+        const name = sess.stepNames().undo.at(-1) ?? null;
+        if (name) {
+          window.clearInterval(watch);
+          takeScripted();
+          req.done({ title: name, ran: true });
+          return;
+        }
+      }
+      const own = [...document.querySelectorAll<HTMLElement>(".menu-dialog-backdrop")].filter((b) => !dialogsBefore.has(b));
+      if (!own.length) return;
+      if (!dialogSince) dialogSince = Date.now();
+      if (Date.now() - dialogSince < 1000) return;
+      window.clearInterval(watch);
+      const backdrop = own[0];
+      const ownDialog = backdrop.querySelector(".menu-dialog-title")?.textContent?.trim() ?? "";
+      takeScripted();
+      cancelDialog(backdrop);
+      req.done({ title: null, ran: false, ownDialog });
+    }, 100);
   });
+}
+
+/** Closes a dialog as its Cancel button would, or with Escape when it has none. */
+function cancelDialog(backdrop: HTMLElement): void {
+  const cancel = backdrop.querySelector<HTMLButtonElement>(".menu-dialog-actions button:not(.primary)");
+  if (cancel) cancel.click();
+  else backdrop.querySelector<HTMLElement>("form")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 }
 
 /** Keeps a command's values for its next dialog, when it remembers them (its `remember` key). */

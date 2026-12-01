@@ -20828,6 +20828,8 @@
   "Choosing a layer": "正在选择图层",
   "Changing a layer": "正在更改图层",
   "Moving a layer": "正在移动图层",
+  "Copying to a new layer": "正在复制到新图层",
+  "Transforming a layer": "正在变换图层",
   "Deleting a layer": "正在删除图层",
   "Painting": "正在绘画",
   "Selecting pixels": "正在选择像素",

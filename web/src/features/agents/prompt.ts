@@ -46,6 +46,8 @@ export const COMMON = `
 - Use picture for the drawing's pictures: painting, selections, fills, adjustments and filters, in canvas pixels (x right, y down, from the top-left). Look with picture view before and after each change.
 - For a costume, place a figure (figure) and draw to its landmarks on the clear layer above it: the bust, waist and hip points, the shoulders, the hem.
 - Strokes take dense points, or a few points with smooth on, which runs a curve through them.
+- To put part of one picture onto another (a face and hat onto a mannequin head, a pattern onto a dress): cut it out with select object (a point on it) or person (hair, face, accessories…), look at the selection, copy_to_layer, then transform fit the copy onto the target's box, and blend its colour and edge. Don't paint over a photo to fake a cut-out.
+- When you tell the user how to adjust a picture by hand, name only what Rodeo has: the Move Tool (V) drags a layer. Rodeo has no Free Transform command (no Ctrl+T); offer to move, scale or rotate it for them instead.
 - Adjustments and filters run with their settings given: picture command with the menu path and settings, or describe first to see them.
 
 ## Light and pictures

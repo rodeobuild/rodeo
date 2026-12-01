@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:07:00Z",
+    "agents-cut-out",
+    "Agents cut things out of photos and fit them onto other pictures",
+    `Ask an agent to put a face and hat onto a mannequin head, and it can now do it.
+- It selects the object under a point (a hat, a head, a mannequin) or the parts of a person in a photo (hair, face, skin, clothes, hats and glasses), with a cut-out model that runs in your browser.
+- It copies the selection to a new layer, then moves, scales, rotates, flips or fits that layer onto the place it should go, each as one undo step.
+- It can zoom in on part of the picture, and sees the selection before it copies it.`,
+    "paint",
+  ),
+  release(
     "2026-12-01T12:06:00Z",
     "big-models-smoother",
     "Big models: no more freezes, less than half the memory, quicker picking, moving and turning",

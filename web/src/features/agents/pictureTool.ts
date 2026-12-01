@@ -1,12 +1,14 @@
 // The picture tool: the agents paint on the drawing's pictures (the Photoshop layers of raster/), in
 // canvas pixels (x right, y down, from the canvas's top-left). It reads the canvas and its layers,
 // makes a canvas or a layer, places a figure, strokes paths with the painting tools, makes pixel
-// selections, fills and clears them, manages layers, and runs the Modify › Bitmap adjustments and
-// filters with their settings given (no dialog). Each change is one undo step with its name. The
-// pixel work is in raster/scripted.ts; this file reads and saves the pictures around it.
+// selections (cut-outs of an object or a person's parts too), fills and clears them, copies them to
+// a layer, moves, scales, rotates and fits layers, manages layers, and runs the Modify › Bitmap
+// adjustments and filters with their settings given (no dialog). Each change is one undo step with
+// its name. The pixel work is in raster/ (scripted.ts, transform.ts, segment/); the actions too big
+// for this file are in picture/.
 
-import type { ObjectInfo, Pt } from "../../core/index.ts";
-import { attempt, setSelection } from "../../app/commands.ts";
+import type { Pt } from "../../core/index.ts";
+import { attempt, setSelection, undo } from "../../app/commands.ts";
 import { changeHidden, hiddenObjects } from "../../app/hiddenObjects.ts";
 import { isLockedObject, setObjectsLocked } from "../../app/lockedObjects.ts";
 import { allMenus } from "../../app/menubar.ts";
@@ -17,10 +19,10 @@ import { floodMask } from "../../app/raster/flood.ts";
 import { figureLandmarks, placeFigure } from "../../app/raster/figure/index.ts";
 import type { FigureBody, FigureOptions, FigurePose, FigureView } from "../../app/raster/figure/types.ts";
 import type { BlendMode } from "../../app/raster/blend.ts";
-import { commitEdit, layerOf, visibleImages } from "../../app/raster/layerOps.ts";
-import { flattenLayers, solidRaster, type Grid } from "../../app/raster/imageMath.ts";
+import { commitEdit } from "../../app/raster/layerOps.ts";
+import { solidRaster, type Grid } from "../../app/raster/imageMath.ts";
 import { layerPropsOf, setLayerProps, type LayerProps } from "../../app/raster/layerProps.ts";
-import { commitRaster, docCanvas, imageBox, layerImages, newCanvas, nextLayerName, readRaster, targetImage, type DocCanvas } from "../../app/raster/pixels.ts";
+import { commitRaster, docCanvas, imageBox, layerImages, newCanvas, nextLayerName, readRaster, targetImage } from "../../app/raster/pixels.ts";
 import { combine, ellipseMask, invert, objectMask, polygonMask, rectMask, sampleOnGrid, type SelOp, type Xy } from "../../app/raster/select/ops.ts";
 import { maskFor, pixelSelection, setPixelSelection } from "../../app/raster/selection.ts";
 import {
@@ -31,11 +33,8 @@ import {
   clearRaster,
   countSelected,
   fillRaster,
-  gridLines,
-  gridStep,
   layerPerCanvasPx,
   modeOpts,
-  pickByName,
   refineMask,
   selectionInCanvas,
   smoothPath,
@@ -43,55 +42,26 @@ import {
   strokeTool,
   strokeToolIds,
 } from "../../app/raster/scripted.ts";
-import { hexOf, newMask, newRaster, rgbOf, type Mask, type Raster, type Rgb } from "../../app/raster/types.ts";
+import { hexOf, newMask, newRaster, type Mask, type Raster, type Rgb } from "../../app/raster/types.ts";
 import type { OptValue } from "../../app/raster/paint/mode.ts";
 import type { ToolSpec } from "./llm.ts";
-import type { Picture } from "./look.ts";
-import type { Tool, ToolOutput } from "./tools.ts";
+import type { Tool } from "./tools.ts";
+import { canvasOf, colourArg, gridOf, gridOfLayer, json, layerArg, layerList, num, oneOf, open, optNum, pt, rect4, roundPt, str, writable, type Args } from "./picture/common.ts";
+import { copyToLayerAct } from "./picture/copy.ts";
+import { segmentMask } from "./picture/segment.ts";
+import { transformAct } from "./picture/transform.ts";
+import { contentRect, coverRect } from "../../app/raster/transform.ts";
+import { viewOf } from "./picture/view.ts";
 
-type Args = Record<string, unknown>;
-
-const ACTIONS = ["state", "view", "new_canvas", "figure", "new_layer", "select_layer", "set_layer", "arrange_layer", "delete_layer", "stroke", "select", "fill", "clear", "colors", "command"];
+const ACTIONS = ["state", "view", "new_canvas", "figure", "new_layer", "copy_to_layer", "select_layer", "set_layer", "arrange_layer", "delete_layer", "transform", "stroke", "select", "fill", "clear", "colors", "command"];
 const ARRANGE = ["front", "forward", "backward", "back"];
-const SELECT_HOW = ["all", "none", "invert", "rect", "ellipse", "polygon", "color", "subject", "layer"];
+const SELECT_HOW = ["all", "none", "invert", "rect", "ellipse", "polygon", "color", "object", "person", "subject", "layer"];
+const PARTS = ["hair", "face", "body", "clothes", "accessories", "person"];
+const FLIPS = ["horizontal", "vertical"];
 const SELECT_OP = ["new", "add", "subtract", "intersect"];
 
 function spec(name: string, description: string, properties: Record<string, unknown>, required: string[] = []): ToolSpec {
   return { type: "function", function: { name, description, parameters: { type: "object", properties, required, additionalProperties: false } } };
-}
-
-// ---- argument helpers ----------------------------------------------------------------
-
-function str(v: unknown, what: string): string {
-  if (typeof v !== "string" || !v.trim()) throw new Error(`${what} is needed`);
-  return v.trim();
-}
-
-function num(v: unknown, what: string): number {
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${what} is a number`);
-  return v;
-}
-
-function optNum(v: unknown): number | undefined {
-  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
-}
-
-function oneOf(v: unknown, list: readonly string[], what: string): string {
-  const s = str(v, what);
-  if (!list.includes(s)) throw new Error(`${what} is one of ${list.join(", ")}`);
-  return s;
-}
-
-function pt(v: unknown, what: string): Pt {
-  if (!Array.isArray(v) || v.length < 2) throw new Error(`${what} is [x, y]`);
-  return { x: num(v[0], what), y: num(v[1], what) };
-}
-
-/** A colour argument as "#rrggbb" (or the one named by `fallback` when it is missing). */
-function colourArg(v: unknown, what: string): Rgb {
-  const s = str(v, what);
-  if (!/^#?[0-9a-f]{6}$/i.test(s)) throw new Error(`${what} is a colour as "#rrggbb"`);
-  return rgbOf(s);
 }
 
 /** A colour for a new picture: "transparent" is clear (null), a missing colour is white. */
@@ -107,56 +77,9 @@ function sideArg(v: unknown, what: string): number {
   return n;
 }
 
-function json(v: unknown): string {
-  return JSON.stringify(v);
-}
-
-function roundPt(p: Pt): Pt {
-  return { x: Math.round(p.x), y: Math.round(p.y) };
-}
-
-function open(): void {
-  if (!store.session) throw new Error("no drawing is open");
-}
-
-// ---- the canvas and the layers -----------------------------------------------------------
-
-async function canvasOf(): Promise<DocCanvas> {
-  const c = await docCanvas();
-  if (!c) throw new Error("no canvas: use new_canvas or figure first");
-  return c;
-}
-
-function gridOf(c: DocCanvas): Grid {
-  return { box: c.box, w: c.width, h: c.height };
-}
-
-/** The picture layers as the agents name them: the bottom picture is "Background", an unnamed one "Layer n". */
-function layerList(): { id: string; name: string; obj: ObjectInfo }[] {
-  return layerImages().map((obj, i) => ({ id: obj.id, name: obj.name || (i === 0 ? "Background" : `Layer ${i + 1}`), obj }));
-}
-
-/** The picture layer named by `key` (an id or a name); with none named, the selected one. */
-function layerArg(key: unknown): ObjectInfo {
-  if (key === undefined || key === null || key === "") {
-    const t = targetImage();
-    if (!t) throw new Error("no layer selected: name one, or select_layer first");
-    return t;
-  }
-  return pickByName(layerList(), str(key, "layer"), "layer").obj;
-}
-
-/** Throws when a picture layer can't be changed: hidden, or locked. */
-function writable(obj: ObjectInfo): void {
-  const name = obj.name || obj.id;
-  if (hiddenObjects().has(obj.id)) throw new Error(`layer ${name} is hidden: set_layer hidden false first`);
-  if (isLockedObject(store.session?.doc, obj)) throw new Error(`layer ${name} is locked: set_layer locked false first`);
-}
-
-/** A picture layer's grid (its box and pixel size) and its pixels, read as a copy. */
-async function gridOfLayer(obj: ObjectInfo): Promise<{ grid: Grid; raster: Raster }> {
-  const raster = await readRaster(obj);
-  return { grid: { box: imageBox(obj), w: raster.width, h: raster.height }, raster };
+/** A canvas-px box as [x0, y0, x1, y1], rounded. */
+function box4(b: { x0: number; y0: number; x1: number; y1: number }): number[] {
+  return [Math.round(b.x0), Math.round(b.y0), Math.round(b.x1), Math.round(b.y1)];
 }
 
 function roundRecord(lm: Readonly<Record<string, Pt>>): Record<string, Pt> {
@@ -176,14 +99,15 @@ async function stateOf(): Promise<unknown> {
     const r = await readRaster(obj).catch(() => null);
     const props = layerPropsOf(doc, obj, NaN);
     const at = grid ? boxInCanvas(grid, imageBox(obj)) : null;
+    const found = at && r ? contentRect(r, at) : null;
+    const content = found ? coverRect(found) : null;
     const fig = figureLandmarks(obj);
     layers.push({
       id: obj.id,
       name,
-      width: r?.width ?? null,
-      height: r?.height ?? null,
-      x: at ? Math.round(at.x0) : null,
-      y: at ? Math.round(at.y0) : null,
+      pixels: r ? [r.width, r.height] : null,
+      box: at ? box4(at) : null,
+      content: content ? box4(content) : null,
       opacity: props.opacity,
       fill: props.fill,
       blend: props.blend,
@@ -198,78 +122,10 @@ async function stateOf(): Promise<unknown> {
   return {
     canvas: canvas ? { width: canvas.width, height: canvas.height } : null,
     layers,
-    selection: at ? { x0: Math.round(at.x0), y0: Math.round(at.y0), x1: Math.round(at.x1), y1: Math.round(at.y1) } : null,
+    selection: at ? box4(at) : null,
     foreground: hexOf(foreground()),
     background: hexOf(background()),
   };
-}
-
-// ---- view ---------------------------------------------------------------------------
-
-/** The canvas (or one layer) as shown: its visible layers composited over white, scaled to `max` px, with grid lines when asked. */
-async function viewOf(a: Args): Promise<ToolOutput> {
-  open();
-  const max = Math.min(4096, Math.max(64, Math.round(optNum(a.max) ?? 1024)));
-  const grid = a.grid !== false;
-  let raster: Raster;
-  let what: string;
-  if (a.layer !== undefined) {
-    const obj = layerArg(a.layer);
-    const layer = await layerOf(obj);
-    raster = flattenLayers({ box: layer.box, w: layer.raster.width, h: layer.raster.height }, [layer]);
-    what = `layer ${obj.name ?? obj.id}`;
-  } else {
-    const c = await canvasOf();
-    raster = flattenLayers(gridOf(c), await Promise.all(visibleImages().map(layerOf)));
-    what = "canvas";
-  }
-  const { width: w, height: h } = raster;
-  const k = Math.min(1, max / Math.max(w, h));
-  const W = Math.max(1, Math.round(w * k));
-  const H = Math.max(1, Math.round(h * k));
-  const src = document.createElement("canvas");
-  src.width = w;
-  src.height = h;
-  src.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(raster.data), w, h), 0, 0);
-  const out = document.createElement("canvas");
-  out.width = W;
-  out.height = H;
-  const g = out.getContext("2d")!;
-  g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, W, H);
-  g.imageSmoothingQuality = "high";
-  g.drawImage(src, 0, 0, W, H);
-  const step = gridStep(w, h);
-  if (grid) {
-    const sx = W / w;
-    const sy = H / h;
-    g.font = "11px sans-serif";
-    g.textBaseline = "top";
-    g.lineWidth = 1;
-    for (const line of gridLines(w, h)) {
-      g.strokeStyle = "rgba(0, 150, 220, 0.6)";
-      g.beginPath();
-      const at = line.axis === "x" ? Math.round(line.at * sx) + 0.5 : Math.round(line.at * sy) + 0.5;
-      if (line.axis === "x") {
-        g.moveTo(at, 0);
-        g.lineTo(at, H);
-      } else {
-        g.moveTo(0, at);
-        g.lineTo(W, at);
-      }
-      g.stroke();
-      const label = String(line.at);
-      const tx = line.axis === "x" ? at + 2 : 2;
-      const ty = line.axis === "x" ? 2 : at + 2;
-      g.fillStyle = "rgba(255, 255, 255, 0.85)";
-      g.fillRect(tx - 1, ty - 1, g.measureText(label).width + 2, 13);
-      g.fillStyle = "rgba(0, 90, 150, 0.95)";
-      g.fillText(label, tx, ty);
-    }
-  }
-  const caption = `${what} ${w} × ${h} px shown at ${W} × ${H} px${grid ? `, grid lines every ${step} px` : ""}. Coordinates are pixels, x right, y down.`;
-  const picture: Picture = { url: out.toDataURL("image/jpeg", 0.9), width: W, height: H, caption };
-  return { text: caption, images: [picture] };
 }
 
 // ---- strokes, fills, selections -------------------------------------------------------
@@ -333,12 +189,6 @@ async function fillAct(a: Args, clear: boolean): Promise<string> {
   return `${label} on ${obj.name ?? obj.id}${mask ? " inside the selection" : ""}.`;
 }
 
-function rect4(v: unknown): [number, number, number, number] {
-  if (!Array.isArray(v) || v.length !== 4) throw new Error("rect is [x0, y0, x1, y1] in canvas px");
-  const [x0, y0, x1, y1] = v.map((n, i) => num(n, `rect ${i + 1}`));
-  return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
-}
-
 async function selectAct(a: Args): Promise<string> {
   const how = oneOf(a.how, SELECT_HOW, "how");
   const op = oneOf(a.op ?? "new", SELECT_OP, "op") as SelOp;
@@ -375,6 +225,14 @@ async function selectAct(a: Args): Promise<string> {
       if (!Array.isArray(a.points) || a.points.length < 3) throw new Error("points: at least three [x, y] in canvas px");
       const pts: Xy[] = a.points.map((p) => pt(p, "point"));
       shape = polygonMask(w, h, pts, true);
+      break;
+    }
+    case "object":
+    case "person": {
+      const obj = layerArg(a.layer);
+      const { grid, raster } = await gridOfLayer(obj);
+      const mask = await segmentMask(how, a, raster, grid, canvas);
+      shape = sampleOnGrid({ box: grid.box, mask }, canvas.box, w, h);
       break;
     }
     case "color":
@@ -508,16 +366,27 @@ async function commandAct(a: Args): Promise<string> {
   const row = findRow(path);
   if (!row) throw new Error(`no command ${path}: list them with commands`);
   const describe = a.describe === true;
-  if (!describe && row.enabled && !row.enabled()) throw new Error(`${path} is off now: it needs an image selected`);
+  if (!describe && row.enabled && !row.enabled()) {
+    const why = typeof row.why === "function" ? row.why() : null;
+    throw new Error(`${path} is off now${why ? `: ${why}` : ""} (select_layer the picture first)`);
+  }
   const settings = a.settings && typeof a.settings === "object" && !Array.isArray(a.settings) ? (a.settings as Record<string, unknown>) : {};
   const R = await import("../../app/raster/run.ts");
   const res = await R.runScripted(() => {
     row.run?.();
   }, settings, describe);
-  if (res.title === null) throw new Error(`${path} opened a dialog for the user: it needs a person`);
-  if (describe) return json({ title: res.title, settings: res.params ?? [] });
+  if (res.ownDialog !== undefined) throw new Error(`${path} opens its own dialog (${res.ownDialog || "untitled"}), which needs a person; it was closed. For a layer's size or place use transform.`);
+  if (res.title === null) throw new Error(`${path} gave no answer: it needs a person`);
+  if (describe) {
+    // a row with no settings runs at once even when only described: take that step back
+    if (res.ran && !res.params) {
+      undo();
+      return `${res.title} has no settings: it runs at once.`;
+    }
+    return json({ title: res.title, settings: res.params ?? [] });
+  }
   if (!res.ran) return `${res.title} did not change the picture.`;
-  return `Ran ${res.title} with ${json(res.values ?? {})}.`;
+  return res.values ? `Ran ${res.title} with ${json(res.values)}.` : `Ran ${res.title}.`;
 }
 
 // ---- figures -------------------------------------------------------------------------
@@ -550,10 +419,12 @@ const LABELS: Record<string, string> = {
   new_canvas: "Making a canvas",
   figure: "Placing a figure",
   new_layer: "Adding a layer",
+  copy_to_layer: "Copying to a new layer",
   select_layer: "Choosing a layer",
   set_layer: "Changing a layer",
   arrange_layer: "Moving a layer",
   delete_layer: "Deleting a layer",
+  transform: "Transforming a layer",
   stroke: "Painting",
   select: "Selecting pixels",
   fill: "Filling",
@@ -564,7 +435,7 @@ const LABELS: Record<string, string> = {
 export const pictureTool: Tool = {
   spec: spec(
     "picture",
-    `Paints the drawing's pictures (the Photoshop layers of its canvas) in canvas pixels: x right, y down, from the canvas's top-left. Start with state, look with view before and after a change. new_canvas makes the first picture; new_layer adds one on top. figure places a person's outline (an adult in everyday proportions; front, back or side, standing or walking, woman or man) on a locked picture layer with a clear layer above it to paint the costume on, and gives its landmarks (head_top, chin, shoulder_left, bust_left, waist_right, hip_left, knee_right, ankle_left… in canvas px): draw clothes to those points on the layer above. stroke paints along paths of points (smooth through them by default; give dense points for a precise line) with a painting tool (${STROKE_TOOLS}; brush by default). select makes a pixel selection (all, none, invert, rect, ellipse, polygon, color = magic wand at a point, subject, layer), and fill and clear paint or erase it. set_layer, select_layer, arrange_layer and delete_layer manage layers. colors sets the foreground and background. command runs a Modify › Bitmap menu row (an adjustment or filter, e.g. "Modify › Bitmap › Adjustments › Hue/Saturation…") with its settings given, no dialog; with describe it lists the settings first. Each change is one undo step with its name. Layers are named by id or name.`,
+    `Paints and composes the drawing's pictures (the Photoshop layers of its canvas) in canvas pixels: x right, y down, from the canvas's top-left. Start with state (each layer's box and content = its opaque pixels' bounds, in canvas px), look with view before and after a change (view rect zooms in; view layer shows one layer alone over a checkerboard; a pixel selection shows with the rest dimmed). new_canvas makes the first picture; new_layer adds one on top. figure places a person's outline (an adult in everyday proportions; front, back or side, standing or walking, woman or man) on a locked picture layer with a clear layer above it to paint the costume on, and gives its landmarks (head_top, chin, shoulder_left, bust_left, waist_right, hip_left, knee_right, ankle_left… in canvas px): draw clothes to those points on the layer above. stroke paints along paths of points (smooth through them by default; give dense points for a precise line) with a painting tool (${STROKE_TOOLS}; brush by default). select makes a pixel selection: all, none, invert, rect, ellipse, polygon, color = magic wand at a point, object = the object under the point at (a hat, a head, a mannequin; extra points on the same object help), person = the parts of a person in a photo (parts: hair, face, body = skin, clothes, accessories = hats, glasses, jewellery; person = all), subject (a rough guess from the border colours; prefer object or person on photos), layer = a layer's opaque pixels; object and person run a cut-out model in the browser. Refine with op (add, subtract, intersect), expand, contract, feather. fill and clear paint or erase the selection. copy_to_layer copies the selected pixels of a layer (or cut: true moves them) to a new layer just above it, trimmed to them. transform moves, scales (percent), rotates (degrees clockwise), flips or fits a layer: fit [x0, y0, x1, y1] scales its content to fit that box, centred, as Free Transform would; with fit_from (a part of the layer, e.g. the face on a head-and-hat cut-out) that part fits the box and the rest follows, so features line up in one step. Each transform resamples the pixels: make one fit rather than many small scales, and undo (edit undo) to try again. To put one picture's part onto another (a head and hat onto a mannequin): view both, select object (or person with parts) on the source layer, view to check the selection, copy_to_layer, find the target's box (select object on the target layer gives its bounds, then select none; or read the matching feature off a zoomed view), transform fit the copy onto it (fit_from the copy's face onto the target's face when the faces should line up), arrange it in front, then match its colour and soften its edge with command (Hue/Saturation, Curves, Gaussian Blur on a feathered edge selection) and view again. set_layer, select_layer, arrange_layer and delete_layer manage layers. colors sets the foreground and background. command runs a Modify › Bitmap menu row (an adjustment or filter, e.g. "Modify › Bitmap › Adjustments › Hue/Saturation…") with its settings given, no dialog; with describe it lists the settings first; rows with dialogs of their own (Image Size…, Canvas Size…) need a person: use transform instead. Each change is one undo step with its name. Layers are named by id or name.`,
     {
       action: { type: "string", enum: ACTIONS },
       layer: { type: "string", description: "a picture layer's id or name (default the selected one)" },
@@ -596,9 +467,10 @@ export const pictureTool: Tool = {
       flow: { type: "number" },
       spacing: { type: "number" },
       how: { type: "string", enum: SELECT_HOW },
-      rect: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "[x0, y0, x1, y1] in canvas px" },
-      points: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 } },
+      rect: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "[x0, y0, x1, y1] in canvas px (select rect/ellipse; view: the part to show)" },
+      points: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "[[x, y], …] canvas px: a polygon's corners, or more points on the same object" },
       at: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "[x, y] in canvas px" },
+      parts: { type: "array", items: { type: "string", enum: PARTS }, description: "select person: the parts, default person" },
       tolerance: { type: "number", description: "magic wand, 0-255, default 32" },
       contiguous: { type: "boolean" },
       op: { type: "string", enum: SELECT_OP },
@@ -610,6 +482,19 @@ export const pictureTool: Tool = {
       background: { type: "string", description: '"#rrggbb"' },
       grid: { type: "boolean", description: "view: grid lines, default true" },
       max: { type: "integer", description: "view: longest side in px, default 1024" },
+      selection: { type: "boolean", description: "view: dim what is outside the pixel selection, default true" },
+      cut: { type: "boolean", description: "copy_to_layer: move the pixels instead of copying" },
+      trim: { type: "boolean", description: "copy_to_layer: crop the new layer to the copied pixels, default true" },
+      fit: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "transform: [x0, y0, x1, y1] canvas px to fit the layer's content into" },
+      fit_from: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "transform fit: the part of the layer, where it is now in canvas px (e.g. the face on a head-and-hat cut-out), to fit into the fit box instead of all of it; the rest follows" },
+      stretch: { type: "boolean", description: "transform fit: fill the box exactly instead of keeping proportions" },
+      scale: { anyOf: [{ type: "number" }, { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }], description: "transform: percent (100 keeps the size), or [x%, y%]" },
+      rotate: { type: "number", description: "transform: degrees clockwise" },
+      flip: { type: "string", enum: FLIPS },
+      pivot: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "transform: centre for scale and rotate, default the content's centre" },
+      move: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "transform: [dx, dy] canvas px" },
+      move_to: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "transform: where the content's top-left goes" },
+      method: { type: "string", description: "transform: resampling, default bicubic" },
       pose: { type: "string", enum: ["standing", "walking"] },
       body: { type: "string", enum: ["woman", "man"] },
       height_pct: { type: "number", description: "figure height, 10-100 of the canvas" },
@@ -642,6 +527,10 @@ export const pictureTool: Tool = {
         return { text: await figureAct(a) };
       case "new_layer":
         return { text: await newLayerAct(a) };
+      case "copy_to_layer":
+        return { text: await copyToLayerAct(a) };
+      case "transform":
+        return { text: await transformAct(a) };
       case "select_layer":
         return { text: selectLayerAct(a) };
       case "set_layer":
