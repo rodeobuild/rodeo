@@ -3,6 +3,7 @@
 // this file shows them and acts on the ids the findings name, through the session, so each fix is
 // one undo step.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { attempt, reconcile, setActiveLayer, setSelection } from "../../app/commands.ts";
 import { h, nextPaint } from "../../app/dom.ts";
 import type { AppContext } from "../../app/ext.ts";
@@ -455,6 +456,6 @@ function exportCsv(r: XrayReport): void {
   }
   rows.push(["Container overhead", "", "", "", String(r.headerBytes + r.framingBytes), "", pct(r.overheadShare)]);
   const text = rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
-  const base = (store.fileName || "drawing").replace(/\.vwx$/i, "");
+  const base = baseOf(store.fileName || "drawing");
   downloadBlob(`${base}-xray.csv`, new Blob([text], { type: "text/csv" }));
 }

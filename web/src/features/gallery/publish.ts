@@ -3,6 +3,7 @@
 // the gallery. Once it is in, the same dialog changes the details, publishes the current version,
 // replaces the cover or unpublishes it. The Share dialog's Gallery row opens it too.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { confirmDialog } from "../../app/menubar.ts";
@@ -168,7 +169,7 @@ function showNew(ctx: Ctx): CoverSection {
   const start: Details = previous
     ? { ...previous, official: false, featured: false }
     : {
-        title: state.fileName.replace(/\.vwx$/i, "") || "Untitled drawing",
+        title: baseOf(state.fileName) || "Untitled drawing",
         description: "",
         tags: [],
         licence: state.defaultLicence,

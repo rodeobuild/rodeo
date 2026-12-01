@@ -1,7 +1,7 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
-import { PLAN_VIEW, blobSource, bytesSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView } from "../core/index.ts";
+import { PLAN_VIEW, blobSource, bytesSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type VwxDocument } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { inShell } from "../platform/shell.ts";
 import { exportDxf as toDxf, type DxfVersion } from "../export/dxf.ts";
@@ -10,7 +10,7 @@ import type { FbxVersion } from "../export/fbx.ts";
 import type { PlyVersion } from "../export/ply.ts";
 import type { RhinoVersion } from "../export/rhino.ts";
 import { exportForYear, fileYear } from "../core/yearExport.ts";
-import { askVersion, askVwxYear } from "./exportVersion.ts";
+import { askVersion, askVwxYear, lastVersion } from "./exportVersion.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
@@ -23,7 +23,8 @@ import { flatOf, modelOf } from "../export/scene3d.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
-import { chooseSaveTarget, downloadBlob, installFileDrop, pickFile, type PickedFile } from "./fileio.ts";
+import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, writeHandle } from "./fileio.ts";
+import { askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater } from "./inflate.ts";
 import { documentBlob, documentBytes, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
@@ -31,6 +32,8 @@ import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
 import { installAutosave, recoverDrawings } from "./autosave.ts";
 import { installShellWindow } from "./shellWindow.ts";
 import { type RecentEntry, loadRecent, openRecentEntry, recentRows, rememberRecent } from "./recent.ts";
+import { baseOf, defaultSaveFormat, extensionOf, type FileOut, nameIn, saveFormatOf, saveFormatsFrom, type SaveFormat, TEMPLATE_FORMAT } from "./saveFormats.ts";
+import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from "./fileNaming.ts";
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
@@ -323,8 +326,9 @@ const PICTURE_DELAY_MS = 120;
 /** what a plan pane's picture draws besides the drawing: no tool's marks */
 const PICTURE_OVERLAY: ToolOverlay = { moveDelta: () => null, fillPreview: () => null, drawOverlay: () => {} };
 
+/** A drawing's name without its file's extension ("house" for "house.3dm"), for messages and the names of files made from it. */
 function baseName(fileName: string): string {
-  return fileName.replace(/\.(vwx|sta)$/i, "");
+  return baseOf(fileName);
 }
 
 /** What came of opening a drawing: open, cancelled (or refused, or open already), or the error the user was told. */
@@ -349,6 +353,11 @@ function refuseTooSmall(file: Blob, name: string): boolean {
 }
 
 /** A file that comes into the drawing open (a drop or File > Import), so it needs a drawing open first. */
+/** Whether a drawing holds any object on any layer: what an import into a blank drawing brought in. */
+function holdsObjects(doc: VwxDocument): boolean {
+  return doc.layers().some((l) => doc.objects(l.id).length > 0);
+}
+
 function importsIntoDrawing(name: string): boolean {
   return /\.(dxf|pdf)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name);
 }
@@ -385,7 +394,8 @@ interface OpenDrawing {
   session: EditSession;
   name: string;
   handle: FileSystemFileHandle | null;
-  readonly source: DocumentSource | null;
+  /** where it came from and Save writes back to, besides a file handle (a drive or the cloud) */
+  source: DocumentSource | null;
   fileSize: number;
   untitled: boolean;
   overwriteConfirmed: boolean;
@@ -921,7 +931,7 @@ export class App {
         save: () => void this.save(),
         exportPdf: () => void this.exportPdf(),
         exportImage: () => void exportImageFile(this.scene, this.view),
-        exportSvg: () => this.exportSvg(),
+        exportSvg: () => void this.exportSvg(),
         exportDxf: () => void this.exportDxf(),
         print: () => void this.print(),
       },
@@ -1022,9 +1032,9 @@ export class App {
         anyUnsaved: () => this.anyUnsaved(),
         exportDxf: () => void this.exportDxf(),
         exportVwx: () => void this.exportVwx(),
-        exportSvg: () => this.exportSvg(),
-        exportEps: () => this.exportEps(),
-        exportEmf: () => this.exportEmf(),
+        exportSvg: () => void this.exportSvg(),
+        exportEps: () => void this.exportEps(),
+        exportEmf: () => void this.exportEmf(),
         exportPdf: () => void this.exportPdf(),
         exportImage: () => void exportImageFile(this.scene, this.view),
         exportModel: (format) => void this.exportModel(format),
@@ -1247,7 +1257,9 @@ export class App {
       // plug-ins for other CAD programs go to their installer (features/cadplugins)
       if (filesTaken(all)) return;
       if (store.session && isImageName(file.name)) void importImages(pictures, this.view);
-      else void this.openFile(file, handle, all);
+      else if (store.session) void this.openFile(file, handle, all);
+      // with no drawing open, the file opens as a drawing of its own, named after it (also when the desktop app is handed it)
+      else void handle.then((h) => this.openNamed(file, file.name, h, null, all));
     });
     void loadRecent();
     let carriedBack = (): void => {};
@@ -1353,6 +1365,7 @@ export class App {
       requestDraw: () => this.requestDraw(),
       openDocument: async (bytes, name, options) => void (await this.openDocument(bytes, name, null, options?.replace ?? false, options?.source ?? null)),
       openFile: (file) => this.openFile(file, Promise.resolve(null)),
+      openAnyFile: (file, name, opts) => this.openAnyFile(file, name, opts),
       documentBytes: async () => (store.session ? documentBytes(store.session) : null),
       fit: () => this.fit(),
       show3d: async () => {
@@ -1376,6 +1389,8 @@ export class App {
       setTool,
       setToolFrom: (id, obj) => this.controller.setToolFrom(id, obj),
       save: () => this.save(),
+      writeDrawingAs: (format, out, ask) => this.writeDrawingAs(format, out, ask),
+      keepDrawingIn: (name, source, saved) => this.keepDrawingIn(name, source, saved),
       frontDrawing: () => this.shown?.ref ?? null,
       drawings: () => this.drawings.map((d) => d.ref),
       reload: () => this.reloadKeeping(),
@@ -1552,32 +1567,78 @@ export class App {
   }
 
   /**
-   * A file picked with File > Open or the start screen's Open. A Vectorworks drawing (by its header, or
-   * a .vwx or .sta name) opens with its handle; a DWG opens as a new drawing; a picture, Revit or
-   * Archicad file makes its own. A 3D model (a Rhino .3dm, a SketchUp file…), DXF, PDF, metafile or
-   * spreadsheet comes into a new blank drawing, as a drop with nothing open does: Open never imports
-   * into the drawing already open. Anything else is refused by name.
+   * A file picked with File > Open or the start screen's Open: it opens as a drawing of its own, named
+   * after the file (openNamed). Open never imports into the drawing already open. Anything Rodeo can't
+   * read is refused by name.
    */
   private async openPicked(picked: PickedFile): Promise<void> {
-    const { name, handle } = picked;
-    const file = picked.file instanceof File ? picked.file : new File([picked.file], name);
-    if (refuseTooSmall(file, name)) return;
-    const head = await headOf(file);
+    await this.openNamed(picked.file, picked.name, picked.handle, null, []);
+  }
+
+  /**
+   * Opens any file Rodeo reads as a drawing of its own, named after it, as File > Open does, with
+   * nothing imported into the drawing already open. `handle` or `source` is the file behind it: kept as
+   * the drawing's save target only when Rodeo writes the file's format. Resolves true when a drawing opened.
+   */
+  async openAnyFile(file: Blob, name: string, opts: { handle?: FileSystemFileHandle | null; source?: DocumentSource | null } = {}): Promise<boolean> {
+    return this.openNamed(file, name, opts.handle ?? null, opts.source ?? null, []);
+  }
+
+  /**
+   * A file opened as a drawing of its own (openPicked, openAnyFile, a drop with no drawing open, Open
+   * Recent). A Vectorworks drawing (by its header, or a .vwx or .sta name) opens as it always has. A DWG,
+   * Photoshop, picture, Revit or Archicad file makes its own drawing. Any other file comes into a new
+   * drawing named after it, which the import goes into. The handle or source is read as a Vectorworks
+   * file only when it is one; otherwise it becomes the drawing's save target once the drawing is made,
+   * and only when Rodeo writes the file's format (keptAs). `inPlace` puts the drawing in the front tab
+   * (Revert). Resolves true when a drawing opened.
+   */
+  private async openNamed(file: Blob, name: string, handle: FileSystemFileHandle | null, source: DocumentSource | null, siblings: readonly File[], inPlace = false): Promise<boolean> {
+    const f = file instanceof File ? file : new File([file], name, { type: file.type });
+    if (refuseTooSmall(f, name)) return false;
+    const head = await headOf(f);
     if (looksLikeVectorworks(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
-      await this.openVwxOrRefuse(file, name, handle);
-      return;
+      const opened = await this.openDocument(f, name, handle, inPlace, source);
+      tellFileIn(f, name, opened);
+      return opened === "open";
     }
-    if (/\.dwg$/i.test(name)) {
-      await this.openDwg(file, name);
-      return;
+    const named = keptAs({ name, handle, source });
+    // the file is already open in a tab: that tab comes to the front
+    if (named.handle && !inPlace) {
+      const open = await this.tabOfHandle(named.handle);
+      if (open) {
+        this.switchDrawing(open);
+        toast(`${name} is open already.`, "info");
+        return false;
+      }
     }
-    if (importsIntoDrawing(name)) {
-      const before = store.session;
-      await this.newDrawing();
-      // no new drawing (it failed, and said so): nothing is imported into the one open before
-      if (store.session === before) return;
+    const before = store.session;
+    try {
+      if (/\.dwg$/i.test(name)) await this.openDwg(f, name, { siblings }, named);
+      else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name)) await this.openFile(f, Promise.resolve(null), siblings);
+      else {
+        // the blank drawing named after the file, which the import goes into. The file becomes its save
+        // target only once something came in: a failed import must not leave an empty drawing that Save
+        // would write over the file.
+        await this.newDrawing(false, namedAs(name), inPlace);
+        const made = store.session;
+        if (!made || made === before) return false;
+        await this.openFile(f, Promise.resolve(null), siblings);
+        if ((named.handle || named.source) && store.session === made && holdsObjects(made.doc)) this.nameFront(named);
+      }
+    } catch (err) {
+      toast(`Could not read ${name}: ${errorMessage(err)}`);
+      return false;
     }
-    await this.openFile(file, Promise.resolve(handle));
+    const made = store.session !== null && store.session !== before;
+    if (made && store.session) {
+      // the drawing is the file as it was read, as a .vwx is when it opens: nothing to save yet
+      store.session.markSaved();
+      store.emit("session", "file");
+      // only a file that became the drawing's save target (the import brought something in) is a recent one
+      if (store.handle && named.handle && store.handle === named.handle) void rememberRecent(named.handle);
+    }
+    return made;
   }
 
   /**
@@ -1585,13 +1646,14 @@ export class App {
    * browser's region measures in them and millimetres elsewhere, opens as "Untitled n" as a
    * template does. Asked for by the person (`asked`: not a drawing made to import a file into), it
    * comes with a white canvas in a look whose new documents have one (Photoshop: raster/newDocument.ts).
+   * `named` makes it a drawing of a file instead (openNamed), and `inPlace` puts it in the front tab.
    */
-  private async newDrawing(asked = false): Promise<void> {
+  private async newDrawing(asked = false, named: NamedFile | null = null, inPlace = false): Promise<void> {
     try {
       const blank = blankDrawing(imperialRegion() ? "ftin" : "mm");
       const canvas = asked ? lookCanvas()?.newCanvas : undefined;
       const data = canvas ? await import("./raster/newDocument.ts").then((m) => m.withNewCanvas(blank, canvas)) : blank;
-      await this.openUntitled(data);
+      await this.openUntitled(data, undefined, named, inPlace);
       // a new drawing starts in plan, not in the 3D view the last one was left in (unless the look shows only 3D)
       if (store.view3d && !multiPane() && !lookCanvas()?.start3d) this.topPlan();
     } catch (err) {
@@ -1599,23 +1661,65 @@ export class App {
     }
   }
 
-  /** A .dwg opened with File > Open, or dropped with no drawing open: its objects in a new, untitled drawing. */
-  private async openDwg(file: Blob, name: string, options: ImportOptions = {}): Promise<void> {
-    await openDwgBytes(new Uint8Array(await file.arrayBuffer()), name, () => this.newDrawing(), this.scene, this.view, options);
+  /**
+   * A .dwg opened with File > Open, or dropped with no drawing open: its objects in a new drawing named
+   * after it. `named` null makes it an untitled drawing instead (New from Template).
+   */
+  private async openDwg(file: Blob, name: string, options: ImportOptions = {}, named: NamedFile | null = namedAs(name)): Promise<void> {
+    await openDwgBytes(new Uint8Array(await file.arrayBuffer()), name, () => this.newDrawing(false, named), this.scene, this.view, options);
   }
 
   /**
    * Opens `data` as the next "Untitled n", with no file behind it: Save asks where it goes. `from`
-   * names the template it came from, for the loading card and a failure.
+   * names the template it came from, for the loading card and a failure. `named` opens it as a drawing
+   * of that file instead (named after it, its file kept as keptAs keeps it), and `inPlace` puts it in the front tab.
    */
-  private async openUntitled(data: Uint8Array | Blob, from?: string): Promise<Opened> {
+  private async openUntitled(data: Uint8Array | Blob, from?: string, named: NamedFile | null = null, inPlace = false): Promise<Opened> {
     const before = store.session;
-    const name = `Untitled ${this.untitledCount + 1}.vwx`;
-    const opened = await this.openReading(from ?? name, async () => ({ data, name, handle: null }));
+    const name = named?.name ?? `Untitled ${this.untitledCount + 1}.vwx`;
+    const opened = await this.openReading(from ?? name, async () => ({ data, name, handle: null }), inPlace);
     if (store.session === before) return opened;
-    this.untitledCount++;
-    this.untitled = true;
+    if (named) this.nameFront(named);
+    else {
+      this.untitledCount++;
+      this.untitled = true;
+    }
     return opened;
+  }
+
+  /**
+   * The drawing in front is kept in `source` as `name`, without being reopened (ext.ts keepDrawingIn). It is
+   * marked saved only when `saved` says nothing was edited while the file was written.
+   */
+  private keepDrawingIn(name: string, source: DocumentSource, saved: boolean): void {
+    const session = store.session;
+    if (!session) return;
+    this.nameFront({ name, handle: null, source });
+    if (saved) session.markSaved();
+    store.emit("session", "file");
+  }
+
+  /**
+   * Gives the drawing in front the name of the file it was opened from. Its handle or cloud source is its
+   * save target (Save writes back to it); with neither, Save asks where it goes.
+   */
+  private nameFront(file: NamedFile): void {
+    const d = this.shown;
+    if (!d) return;
+    const untitled = isUntitledAs(file);
+    d.name = file.name;
+    store.fileName = file.name;
+    d.handle = file.handle;
+    store.handle = file.handle;
+    d.untitled = untitled;
+    this.untitled = untitled;
+    if (d.source !== file.source) {
+      d.source = file.source;
+      document.body.classList.toggle("read-only", !!d.source?.readOnly);
+      documentChanged(d.session, d.source);
+    }
+    store.emit("session", "file");
+    this.redrawTabs();
   }
 
   /**
@@ -1635,7 +1739,7 @@ export class App {
         if (tab) void this.detailRevit(tab, d, count);
       });
       made = drawing;
-      return { data: drawing.bytes, name: `${drawing.name.replace(/[\\/:*?"<>|]+/g, "-")}.vwx`, handle: null };
+      return { data: drawing.bytes, name: fileName, handle: null };
     });
     tellFileIn(bytes, fileName, opened);
     if (store.session === before || !made) return;
@@ -1694,7 +1798,7 @@ export class App {
     const opened = await this.openReading(fileName, async (say, signal) => {
       const drawing = await archicadModelDrawing(file, fileName, (step) => say(`${step}…`), signal);
       made = drawing;
-      return { data: drawing.bytes, name: `${drawing.name.replace(/[\\/:*?"<>|]+/g, "-")}.vwx`, handle: null };
+      return { data: drawing.bytes, name: fileName, handle: null };
     });
     tellFileIn(file, fileName, opened);
     if (store.session === before || !made) return;
@@ -1741,7 +1845,7 @@ export class App {
     }
     // a DWG dropped with a drawing open would be imported into it; a template is a drawing of its own
     if (/\.dwg$/i.test(name)) {
-      await this.openDwg(file, name);
+      await this.openDwg(file, name, {}, null);
       return;
     }
     if (importsIntoDrawing(name)) await this.newDrawing();
@@ -1788,7 +1892,7 @@ export class App {
     }
     if (meshFormat(file.name)) {
       // a model dropped with no drawing open comes into a new, untitled one
-      if (!store.session) await this.newDrawing();
+      if (!store.session) await this.newDrawing(false, namedAs(file.name));
       await importMesh(file, this.scene, this.view);
       return;
     }
@@ -1848,7 +1952,7 @@ export class App {
    */
   private async openPsd(file: Blob, name: string): Promise<void> {
     const before = store.session;
-    await this.newDrawing();
+    await this.newDrawing(false, namedAs(name));
     if (store.session === before) return;
     try {
       const { importPsd } = await import("../features/photoshop/open.ts");
@@ -1873,7 +1977,7 @@ export class App {
       return;
     }
     const before = store.session;
-    await this.newDrawing();
+    await this.newDrawing(false, namedAs(name));
     if (store.session === before) return;
     await importImages([file instanceof File ? file : new File([file], name, { type: file.type })], this.view);
     // a picture opened on its own fills the window, as an image editor opens it
@@ -1895,8 +1999,16 @@ export class App {
     return this.openReading(name, async () => ({ data, name, handle }), inPlace, source);
   }
 
-  /** File > Open Recent and the hub's Recent list: the overlay shows from the click, while the file is read. */
+  /**
+   * File > Open Recent and the hub's Recent list: the overlay shows from the click, while the file is read.
+   * A drawing of another format opens as File > Open opens it (openNamed), never as a Vectorworks file.
+   */
   private async openRecent(entry: RecentEntry): Promise<void> {
+    if (!isVectorworksName(entry.name)) {
+      const read = await openRecentEntry(entry);
+      if (read) await this.openNamed(read.file, read.name, read.handle, null, []);
+      return;
+    }
     let file: Blob | null = null;
     const opened = await this.openReading(entry.name, async () => {
       const read = await openRecentEntry(entry);
@@ -2021,7 +2133,9 @@ export class App {
     if (!ok) return;
     try {
       const file = await handle.getFile();
-      await this.openDocument(file, file.name, handle, true);
+      // a drawing of another format is read as that format, in its place (openNamed), never as a Vectorworks file
+      if (isVectorworksName(file.name)) await this.openDocument(file, file.name, handle, true);
+      else await this.openNamed(file, file.name, handle, null, [], true);
     } catch (err) {
       toast(`Could not revert: ${errorMessage(err)}`);
     }
@@ -2163,7 +2277,10 @@ export class App {
       if (key) await withRecovery(key, (b) => deleteBackupIfUnchanged(key, b)).catch(() => undefined);
     } else if (c.bytes) {
       const source: DocumentSource | null = c.viewOnly ? { kind: "carried", label: c.viewOnly.label, readOnly: true } : null;
-      if ((await this.openDocument(c.bytes, c.name, c.handle ?? null, false, source)) !== "open" || !store.session) return null;
+      // the bytes are a Vectorworks drawing whatever the name; a handle of another format is put on after the open, never read
+      const vw = isVectorworksName(c.name);
+      if ((await this.openDocument(c.bytes, c.name, vw ? (c.handle ?? null) : null, false, source)) !== "open" || !store.session) return null;
+      if (!vw && c.handle) this.nameFront({ name: c.name, handle: c.handle, source: null });
       if (c.dirty) {
         const session = store.session;
         session.markUnsaved();
@@ -2175,7 +2292,7 @@ export class App {
       const h = c.handle as FileSystemFileHandle & { queryPermission?(o: { mode: "read" }): Promise<PermissionState> };
       if (((await h.queryPermission?.({ mode: "read" })) ?? "granted") !== "granted") return "ask";
       const file = await c.handle.getFile();
-      if ((await this.openDocument(file, file.name, c.handle)) !== "open") return null;
+      if (!(await this.openNamed(file, file.name, c.handle, null, []))) return null;
     } else return null;
     const d = this.shown;
     if (!d) return null;
@@ -3220,6 +3337,13 @@ export class App {
     if (session) editMade(session, e, () => store.session === session);
   }
 
+  /**
+   * File > Save (⌘S): writes the drawing back to the file it was opened from or saved to. A Vectorworks
+   * file (or template) is written with its held parts following it. Another format is written as its
+   * export writes it, without asking, so a .dxf stays a DXF. A document in Rodeo's own storage (cloud,
+   * a share, a branch) always takes .vwx; a document in the person's drive takes the format its name
+   * ends in. A drawing with no file yet goes to Save As.
+   */
   async save(): Promise<void> {
     const session = store.session;
     if (!session) return;
@@ -3229,16 +3353,19 @@ export class App {
       return;
     }
     if (source?.save) {
+      const upload = source.save.bind(source);
+      const format = source.byName ? saveFormatOf(store.fileName) : null;
       // an upload takes a while: an edit made meanwhile isn't in it, so the drawing stays unsaved
       let editedSince = false;
       const off = session.onStep(() => (editedSince = true));
       try {
         const started = performance.now();
-        const bytes = await documentBytes(session);
+        let written = true;
+        if (format && format.id !== "vwx") written = await this.writeDrawingAs(format, async (_name, blob) => upload(new Uint8Array(await blob.arrayBuffer())), false);
+        else await upload(await documentBytes(session));
         const ms = performance.now() - started;
         if (ms > 1000) note(`File > Save: writing the drawing out took ${(ms / 1000).toFixed(1)} s`);
-        await source.save(bytes);
-        if (store.session === session && !editedSince) session.markSaved();
+        if (written && store.session === session && !editedSince) session.markSaved();
         store.emit("session", "file");
       } catch (err) {
         toast(`Save failed: ${errorMessage(err)}`);
@@ -3257,6 +3384,14 @@ export class App {
       store.overwriteConfirmed = true;
     }
     this.storeLayerView();
+    const format = saveFormatOf(handle.name);
+    if (format && format.id !== "vwx") {
+      await this.writeOver(session, format, handle, false, () => {
+        if (store.session === session) session.markSaved();
+      });
+      store.emit("session", "file");
+      return;
+    }
     await this.writeFile(session, handle, true, () => {
       if (store.session === session) session.markSaved();
       store.emit("session", "file");
@@ -3287,18 +3422,58 @@ export class App {
     }
   }
 
+  /**
+   * Writes the drawing in `format` over `handle`'s file, as its export writes that format (asking what
+   * it asks when `ask`). `saved` runs once it is written with no change meanwhile. Returns whether it
+   * was written; a failure is said to the person.
+   */
+  private async writeOver(session: EditSession, format: SaveFormat, handle: FileSystemFileHandle, ask: boolean, saved: () => void): Promise<boolean> {
+    let written = false;
+    const out: FileOut = async (_name, blob) => writeHandle(handle, new Uint8Array(await blob.arrayBuffer()));
+    try {
+      await saveSnapshot(
+        session,
+        async () => {
+          written = await this.writeDrawingAs(format, out, ask);
+        },
+        () => {
+          if (written) saved();
+        },
+      );
+      return written;
+    } catch (err) {
+      toast(`Save failed: ${errorMessage(err)}`);
+      return false;
+    }
+  }
+
+  /**
+   * File > Save As…: asks where, and in which format, to save the drawing. The name suggested is the
+   * drawing's own format's, with "-edited" added to a file that exists. A .vwx (or template) is written
+   * as before and the window moves to that file; a file in any other format Rodeo writes is written as
+   * its export writes it (asking what that asks) and the window moves to it too. Where the browser can't
+   * pick a place, the drawing is downloaded in the format picked in a small dialog.
+   */
   async saveAs(): Promise<void> {
     const session = store.session;
     if (!session) return;
-    const suggested = this.untitled ? store.fileName : `${baseName(store.fileName)}-edited.vwx`;
+    const first = defaultSaveFormat(store.fileName);
+    const formats = saveFormatsFrom(first);
+    const suggested = nameIn(this.untitled ? store.fileName : `${baseOf(store.fileName)}-edited`, first);
     try {
-      const target = await chooseSaveTarget(suggested);
+      const target = await chooseSaveTarget(suggested, formats);
       if (!target) return;
-      this.storeLayerView();
       if (target.kind === "handle") {
-        const written = await this.writeFile(session, target.handle, true, () => {
+        const format = saveFormatOf(target.handle.name);
+        if (!format) {
+          toast(`Rodeo doesn't save .${extensionOf(target.handle.name)} files: pick a format from the list.`);
+          return;
+        }
+        this.storeLayerView();
+        const markSaved = (): void => {
           if (store.session === session) session.markSaved();
-        });
+        };
+        const written = format.id === "vwx" ? await this.writeFile(session, target.handle, true, markSaved) : await this.writeOver(session, format, target.handle, true, markSaved);
         if (!written) return;
         if (store.session === session) {
           store.handle = target.handle;
@@ -3308,9 +3483,20 @@ export class App {
         }
         void rememberRecent(target.handle);
       } else {
-        await saveSnapshot(session, async () => downloadBlob(suggested, await documentBlob(session)), () => {
-          if (store.session === session) session.markSaved();
-        });
+        const choice = await askSaveFormat("Save As", suggested, formats);
+        if (!choice) return;
+        this.storeLayerView();
+        let written = false;
+        await saveSnapshot(
+          session,
+          async () => {
+            written = await this.writeDrawingAs(choice.format, (_name, blob) => download(choice.name, blob), true);
+          },
+          () => {
+            if (written && store.session === session) session.markSaved();
+          },
+        );
+        if (!written) return;
       }
       store.emit("session", "file");
     } catch (err) {
@@ -3319,27 +3505,91 @@ export class App {
   }
 
   /**
-   * File > Save a Copy As…: the drawing as it stands to a file of its own, while the window goes
-   * on working on the file it had, unsaved changes and all. Save as Template… (`template`) does
-   * the same to a .sta, which New from Template… starts drawings from.
+   * File > Save a Copy As…: the drawing as it stands to a file of its own, in the format the name
+   * chosen gives (asked as Save As asks), while the window goes on working on the file it had, unsaved
+   * changes and all. Save as Template… (`template`) does the same to a .sta, which New from Template…
+   * starts drawings from.
    */
   async saveCopyAs(template = false): Promise<void> {
     const session = store.session;
     if (!session) return;
-    const suggested = template ? `${baseName(store.fileName)}.sta` : `${baseName(store.fileName)} copy.vwx`;
+    const first = template ? TEMPLATE_FORMAT : defaultSaveFormat(store.fileName);
+    const formats = saveFormatsFrom(first);
+    const suggested = nameIn(template ? baseOf(store.fileName) : `${baseOf(store.fileName)} copy`, first);
     try {
-      const target = await chooseSaveTarget(suggested, template);
+      const target = await chooseSaveTarget(suggested, formats);
       if (!target) return;
-      this.storeLayerView();
+      let copy: string;
       if (target.kind === "handle") {
-        if (!(await this.writeFile(session, target.handle, false, () => undefined))) return;
+        const format = saveFormatOf(target.handle.name);
+        if (!format) {
+          toast(`Rodeo doesn't save .${extensionOf(target.handle.name)} files: pick a format from the list.`);
+          return;
+        }
+        this.storeLayerView();
+        const kept = (): void => undefined;
+        const written = format.id === "vwx" ? await this.writeFile(session, target.handle, false, kept) : await this.writeOver(session, format, target.handle, true, kept);
+        if (!written) return;
+        copy = target.handle.name;
       } else {
-        downloadBlob(suggested, await documentBlob(session));
+        const choice = await askSaveFormat(template ? "Save as Template" : "Save a Copy As", suggested, formats);
+        if (!choice) return;
+        this.storeLayerView();
+        const written = await this.writeDrawingAs(choice.format, (_name, blob) => download(choice.name, blob), true);
+        if (!written) return;
+        copy = choice.name;
       }
-      const copy = target.kind === "handle" ? target.handle.name : suggested;
-      toast(`Saved ${template ? "a template" : "a copy"} as ${copy}; you're still working on ${baseName(store.fileName)}.`, "info");
+      toast(`Saved ${template ? "a template" : "a copy"} as ${copy}; you're still working on ${baseOf(store.fileName)}.`, "info");
     } catch (err) {
       toast(`Save failed: ${errorMessage(err)}`);
+    }
+  }
+
+  /**
+   * Writes the open drawing in `format` through `out`, as the Save or Export command for that format
+   * writes it: a Vectorworks file (or template) as it is saved, each other format as its export writes
+   * it. The export's dialogs ask what they ask (version, options) unless `ask` is false, which takes the
+   * version last picked for a format that has one. Resolves true once a file is handed to `out`; false
+   * when cancelled, when there is nothing to write, or on failure (the export says why). Throws for a
+   * format with no writer.
+   */
+  async writeDrawingAs(format: SaveFormat, out: FileOut, ask = true): Promise<boolean> {
+    const session = store.session;
+    if (!session) return false;
+    const id = format.id;
+    switch (id) {
+      case "vwx":
+        await out(nameIn(store.fileName, format), await documentBlob(session));
+        return true;
+      case "dxf":
+        return this.exportDxf(ask, out);
+      case "pdf":
+        return this.exportPdf(out);
+      case "svg":
+        return this.exportSvg(out);
+      case "eps":
+        return this.exportEps(out);
+      case "emf":
+        return this.exportEmf(out);
+      case "ifc":
+      case "skp":
+      case "3dm":
+      case "glb":
+      case "obj":
+      case "fbx":
+      case "dae":
+      case "ply":
+      case "3ds":
+        return this.exportModel(id as ModelFormat, ask, out);
+      case "stl":
+        return exportStlDialog(this.layers3d(), out);
+      case "usdz":
+        return exportUsdDialog(this.layers3d(), out, "usdz");
+      case "step":
+      case "iges":
+        return (await import("./brepExport.ts")).exportBrepDialog(id as "step" | "iges", out);
+      default:
+        throw new Error(`Rodeo has no writer for the ${id} format`);
     }
   }
 
@@ -3373,17 +3623,24 @@ export class App {
     if (left) toast(`${left} drawing${left === 1 ? " is" : "s are"} still unsaved.`, "info");
   }
 
-  /** File > Export > Export DXF…: asks which AutoCAD version, then downloads the DXF. */
-  async exportDxf(): Promise<void> {
+  /**
+   * File > Export > Export DXF…: asks which AutoCAD version (the last one picked when `ask` is false),
+   * then hands the DXF to `out` (a download unless given). Resolves true once it is written.
+   */
+  async exportDxf(ask = true, out: FileOut = download): Promise<boolean> {
     const session = store.session;
-    if (!session) return;
-    const version = await askVersion("dxf", "Export DXF");
-    if (version === null || store.session !== session) return;
-    // a big drawing's pictures are read back from its file for the export (withHeldImages)
-    await withHeldImages(session.doc, () => {
-      const text = toDxf(withoutHidden(session.doc), { version: version as DxfVersion | undefined });
-      downloadBlob(`${baseName(store.fileName)}.dxf`, new Blob([text], { type: "application/dxf" }));
-    }).catch((err: unknown) => toast(`DXF export failed: ${errorMessage(err)}`));
+    if (!session) return false;
+    const version = ask ? await askVersion("dxf", "Export DXF") : lastVersion("dxf");
+    if (version === null || store.session !== session) return false;
+    try {
+      // a big drawing's pictures are read back from its file for the export (withHeldImages)
+      const text = await withHeldImages(session.doc, () => toDxf(withoutHidden(session.doc), { version: version as DxfVersion | undefined }));
+      await out(`${baseOf(store.fileName)}.dxf`, new Blob([text], { type: "application/dxf" }));
+      return true;
+    } catch (err) {
+      toast(`DXF export failed: ${errorMessage(err)}`);
+      return false;
+    }
   }
 
   /**
@@ -3408,18 +3665,23 @@ export class App {
     }
   }
 
-  exportSvg(): void {
+  /** File > Export > Export SVG: the layers the drawing shows, handed to `out` (a download unless given). Resolves true once written. */
+  async exportSvg(out: FileOut = download): Promise<boolean> {
     const session = store.session;
-    if (!session) return;
+    if (!session) return false;
     const layerIds = this.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
-    void withHeldImages(session.doc, () => {
-      const text = toSvg(withoutHidden(session.doc), layerIds);
-      downloadBlob(`${baseName(store.fileName)}.svg`, new Blob([text], { type: "image/svg+xml" }));
-    }).catch((err: unknown) => toast(`SVG export failed: ${errorMessage(err)}`));
+    try {
+      const text = await withHeldImages(session.doc, () => toSvg(withoutHidden(session.doc), layerIds));
+      await out(`${baseOf(store.fileName)}.svg`, new Blob([text], { type: "image/svg+xml" }));
+      return true;
+    } catch (err) {
+      toast(`SVG export failed: ${errorMessage(err)}`);
+      return false;
+    }
   }
 
   /**
-   * The page Export EPSF and Export Metafile write: the layers the drawing shows, together at the
+   * The page Export EPSF and Export Metafile write: the layers the drawing shows together at the
    * active layer's scale. Null, said in a message, when nothing is drawn on them.
    */
   private exportPage(): DrawnPage | null {
@@ -3437,113 +3699,126 @@ export class App {
     if (count > 0) toast(`Exported ${file} without its ${count} ${count === 1 ? "image" : "images"}: this format is written with vector objects only.`, "info");
   }
 
-  /** File > Export > Export EPSF: the layers the drawing shows on one page, at the active layer's scale. */
-  exportEps(): void {
+  /** File > Export > Export EPSF: the layers the drawing shows on one page, at the active layer's scale, handed to `out` (a download unless given). Resolves true once written. */
+  async exportEps(out: FileOut = download): Promise<boolean> {
     try {
       const page = this.exportPage();
-      if (!page) return;
-      const name = baseName(store.fileName);
+      if (!page) return false;
+      const name = baseOf(store.fileName);
       const eps = pageEps(page, name);
-      downloadBlob(`${name}.eps`, new Blob([eps.text], { type: "application/postscript" }));
+      await out(`${name}.eps`, new Blob([eps.text], { type: "application/postscript" }));
       this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut);
+      return true;
     } catch (err) {
       toast(`EPSF export failed: ${errorMessage(err)}`);
+      return false;
     }
   }
 
-  /** File > Export > Export Metafile: the same page as Export EPSF, as a Windows enhanced metafile (EMF). */
-  exportEmf(): void {
+  /** File > Export > Export Metafile: the same page as Export EPSF, as a Windows enhanced metafile (EMF), handed to `out` (a download unless given). Resolves true once written. */
+  async exportEmf(out: FileOut = download): Promise<boolean> {
     try {
       const page = this.exportPage();
-      if (!page) return;
-      const name = baseName(store.fileName);
+      if (!page) return false;
+      const name = baseOf(store.fileName);
       const emf = pageEmf(page, name);
-      downloadBlob(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
+      await out(`${name}.emf`, new Blob([emf.bytes], { type: "image/emf" }));
       this.imagesLeftOut(`${name}.emf`, emf.imagesLeftOut);
+      return true;
     } catch (err) {
       toast(`Metafile export failed: ${errorMessage(err)}`);
+      return false;
     }
   }
 
   /**
    * File > Export OBJ, glTF, IFC, 3DS, Rhino 3DM, FBX, Collada, PLY and SketchUp: the 3D model of the
    * design layers the 3D view shows. A Rhino file also takes their 2D linework, so it may hold that alone.
-   * The writers of the newer formats (and Rhino's WebAssembly) load when one is first used.
+   * The writers of the newer formats (and Rhino's WebAssembly) load when one is first used. `ask` false
+   * takes the version last picked rather than asking; the file goes to `out` (a download unless given).
+   * Resolves true once it is written.
    */
-  async exportModel(format: ModelFormat): Promise<void> {
+  async exportModel(format: ModelFormat, ask = true, out: FileOut = download): Promise<boolean> {
     const session = store.session;
-    if (!session) return;
+    if (!session) return false;
     const layers = this.layers3d();
     const doc = withoutHidden(session.doc);
     // a Rhino file takes the 2D, and each site model's contours at their heights
     const flat = format === "3dm" ? [...flatOf(doc, layers), ...contourCurves(doc, layers)] : [];
     if (!doc.model3d().some((m) => layers.has(m.layerId) && m.triangles.length > 0) && flat.length === 0) {
       toast(format === "3dm" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
-      return;
+      return false;
     }
     // the formats written in more than one version ask which; the others answer at once
-    const version = await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`);
-    if (version === null || store.session !== session) return;
+    const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : lastVersion(format);
+    if (version === null || store.session !== session) return false;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};
     try {
       await nextPaint();
-      const name = baseName(store.fileName);
-      if (format === "obj") downloadBlob(`${name}.obj`, new Blob([exportObj(doc, layers)], { type: "model/obj" }));
-      else if (format === "ifc") downloadBlob(`${name}.ifc`, new Blob([exportIfc(doc, layers, store.fileName, undefined, version as IfcVersion | undefined)], { type: "application/x-step" }));
-      else if (format === "3ds") downloadBlob(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
+      const name = baseOf(store.fileName);
+      if (format === "obj") await out(`${name}.obj`, new Blob([exportObj(doc, layers)], { type: "model/obj" }));
+      else if (format === "ifc") await out(`${name}.ifc`, new Blob([exportIfc(doc, layers, store.fileName, undefined, version as IfcVersion | undefined)], { type: "application/x-step" }));
+      else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {
         const [{ export3dm }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
         try {
           // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
           const over = await rhinoOver(session, doc, layers);
-          downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
+          await out(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
         } finally {
           releaseRhino();
         }
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
         const { exportFbx } = await import("../export/fbx.ts");
-        downloadBlob(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
+        await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
         const { exportCollada } = await import("../export/collada.ts");
-        downloadBlob(`${name}.dae`, new Blob([exportCollada(modelOf(doc, layers, true), undefined, version as ColladaVersion | undefined)], { type: "model/vnd.collada+xml" }));
+        await out(`${name}.dae`, new Blob([exportCollada(modelOf(doc, layers, true), undefined, version as ColladaVersion | undefined)], { type: "model/vnd.collada+xml" }));
       } else if (format === "ply") {
         const { exportPly } = await import("../export/ply.ts");
-        downloadBlob(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
+        await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "skp") {
         const { exportSkp } = await import("../export/skp.ts");
         const skp = exportSkp(doc, layers);
-        downloadBlob(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
+        await out(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
         const n = skp.texturesLeftOut;
         if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour: SketchUp keeps PNG and JPEG images only.`, "info");
-      } else downloadBlob(`${name}.glb`, new Blob([await exportGlb(doc, layers)], { type: "model/gltf-binary" }));
+      } else await out(`${name}.glb`, new Blob([await exportGlb(doc, layers)], { type: "model/gltf-binary" }));
+      return true;
     } catch (err) {
       toast(`${MODEL_FORMAT_NAMES[format]} export failed: ${errorMessage(err)}`);
+      return false;
     } finally {
       done();
     }
   }
 
-  /** File > Export PDF…: asks which layers and page options, then downloads the PDF. */
-  async exportPdf(): Promise<void> {
+  /**
+   * File > Export PDF…: asks which layers and page options, then hands the PDF to `out` (a download
+   * unless given). Resolves true once it is written; false when cancelled or on failure.
+   */
+  async exportPdf(out: FileOut = download): Promise<boolean> {
     const session = store.session;
-    if (!session) return;
+    if (!session) return false;
     const options = await askPdfOptions(session.doc, {
       title: "Export PDF",
       okLabel: "Export",
       activeLayerId: store.activeLayerId,
       askVersion: true,
     });
-    if (!options) return;
+    if (!options) return false;
     try {
       // what an older PDF version can't hold comes back as notes
       const notes: string[] = [];
       const bytes = await withHeldImages(session.doc, () => toPdf(withoutHidden(session.doc), { ...options, notes }));
-      downloadBlob(`${baseName(store.fileName)}.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+      await out(`${baseOf(store.fileName)}.pdf`, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
       if (notes.length) toast(`${notes.join(". ")}.`, "info");
+      return true;
     } catch (err) {
       toast(`PDF export failed: ${errorMessage(err)}`);
+      return false;
     }
   }
 

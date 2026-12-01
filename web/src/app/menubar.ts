@@ -1362,7 +1362,7 @@ async function aboutDialog(): Promise<void> {
     okLabel: "Close",
     body: [
       h("p", {
-        text: "Rodeo is a drawing and 3D modelling tool that runs in your browser. It opens and saves Vectorworks files, opens AutoCAD DWG files and Revit projects, and imports DXF, PDF, images, OBJ, glTF, 3DS and IFC, with more formats to come.",
+        text: "Rodeo is a drawing and 3D modelling tool that runs in your browser. It opens and saves many formats, such as Rhino, IFC, SketchUp, Vectorworks and glTF, and opens DWG, Revit and Archicad files it can't save.",
       }),
       ...(build ? [h("p", { cls: "muted", text: `Rodeo ${build}` })] : []),
       ...(app ? [h("p", { cls: "muted", text: app })] : []),

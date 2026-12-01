@@ -89,7 +89,7 @@ The panel's + button makes a new hatch, gradient, line type, text style, record 
 
 ### Importing resources from another file
 
-The + button's **Import from Another File…** (or **File › Import Resources…**) lists another .vwx file's symbols, textures, hatches, gradients, simple line types, text styles and data record formats to tick. One whose name the drawing already uses comes in as Name-2, replaces the drawing's own of that kind (a replaced symbol's instances draw its new contents), or stays out, as chosen.
+The + button's **Import from Another File…** (or **File › Import Resources…**) lists the symbols, textures, hatches, gradients, simple line types, text styles and data record formats of another file Rodeo opens, in any format, to tick. A SketchUp file's components come in as symbols; DWG and DXF blocks come in exploded, so they bring no symbols. One whose name the drawing already uses comes in as Name-2, replaces the drawing's own of that kind (a replaced symbol's instances draw its new contents), or stays out, as chosen.
 
 - **A symbol** brings the symbols nested in it and the classes, line types, hatches, gradients, text styles, record formats and textures (those its 3D objects show) it uses that the drawing lacks. The drawing's own of the same name are used as they are.
 - **A texture** brings its shaders' images and settings and the shader record formats the drawing lacks (one it has must hold the same kinds of field in the same places).

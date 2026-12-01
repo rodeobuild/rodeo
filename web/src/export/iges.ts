@@ -7,6 +7,7 @@
 // out. Each object is named (a Name property, 406 form 15), coloured (a colour definition, 314) and on
 // the level numbered as its layer. Millimetres, z up; curved surfaces flat-faceted as the 3D view draws them.
 
+import { baseOf } from "../app/saveFormats.ts";
 import { closes, facePlane, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
 import type { Model3D } from "./scene3d.ts";
 
@@ -81,7 +82,7 @@ export function exportIges(model: Model3D, trimmed: boolean, fileName: string, n
     ents.push({ type, form: o.form ?? 0, params: props.length ? [...p, "0", String(props.length), ...props.map(String)] : p, status: o.status ?? DEPENDENT, level: o.level ?? 0, color: o.color ?? 0 });
     return 2 * ents.length - 1;
   };
-  const title = fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+  const title = baseOf(fileName) || "drawing";
 
   const colours = new Map<string, number>();
   const colourOf = (css: string): number => {

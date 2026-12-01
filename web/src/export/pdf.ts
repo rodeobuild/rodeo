@@ -11,6 +11,7 @@
 // fitted to paper scales them with the drawing, as it does text. A saved view's page draws the
 // layers and classes the view shows, cropped to the area it shows.
 
+import { baseOf } from "../app/saveFormats.ts";
 import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
 import { isNarrowFont } from "../core/fonts.ts";
 import { textBaselines } from "../core/geometry.ts";
@@ -963,7 +964,7 @@ function writePdf(pages: Page[], images: readonly PdfImage[], fileName: string, 
     if (image.smask) objects.push({ dict: image.smask.dict, bytes: image.smask.data });
   });
   for (const face of faces) objects.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${face} /Encoding /WinAnsiEncoding >>`);
-  const title = fileName.replace(/\.vwx$/i, "");
+  const title = baseOf(fileName);
   objects.push(`<< /Producer (Rodeo)${title ? ` /Title ${pdfString(title)}` : ""} >>`);
   const infoId = objects.length;
 

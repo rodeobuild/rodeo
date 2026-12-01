@@ -1,20 +1,20 @@
 // The OneDrive browser: a dialog over the page. Open from OneDrive lists folders
-// and drawings and resolves with the drawing clicked. Save to OneDrive lists
-// folders, and resolves with the folder being shown and the file name typed.
+// and every file Rodeo opens, and resolves with the file clicked. Save to OneDrive
+// lists folders, and resolves with the folder being shown and the file name typed.
 // Breadcrumbs go back up, and the search box finds items across the drive.
 
 import { h } from "../../app/dom.ts";
 import { errorMessage } from "../../app/toast.ts";
-import { drawingName, isDrawing } from "./names.ts";
+import { type SaveFormat, defaultSaveFormat, rodeoOpens } from "../../app/saveFormats.ts";
+import { type SavePick, drawingName } from "./names.ts";
 import { ICON_FILE, ICON_FOLDER } from "./icons.ts";
 import { type OneDriveItem, listFolder, rootId, searchOneDrive } from "./onedrive.ts";
 
-/** Where a drawing is to be saved: a folder in the OneDrive, and the file name. */
-export interface SaveTarget {
+/** Where a drawing is to be saved: a folder in the OneDrive, and the file name and format it is saved as. */
+export interface SaveTarget extends SavePick {
   readonly folderId: string;
   /** the folder's path for display, "OneDrive › Folder" */
   readonly folderPath: string;
-  readonly name: string;
 }
 
 type Result = { readonly item: OneDriveItem } | { readonly target: SaveTarget };
@@ -24,15 +24,18 @@ interface Crumb {
   readonly name: string;
 }
 
-/** Lets the person pick a drawing in OneDrive; resolves with it, or null when cancelled. */
+/** Lets the person pick a file Rodeo opens in OneDrive; resolves with it, or null when cancelled. */
 export async function chooseDrawing(clientId: string): Promise<OneDriveItem | null> {
-  const result = await browse({ clientId, save: false, defaultName: "" });
+  const result = await browse({ clientId, save: false, defaultName: "", fallback: defaultSaveFormat("") });
   return result && "item" in result ? result.item : null;
 }
 
-/** Lets the person pick a folder and type a file name to save a drawing as; null when cancelled. */
-export async function chooseFolder(clientId: string, defaultName: string): Promise<SaveTarget | null> {
-  const result = await browse({ clientId, save: true, defaultName });
+/**
+ * Lets the person pick a folder and type a file name to save a drawing as; null when cancelled. The
+ * name box starts as `defaultName`; a name with no extension gets `fallback`'s.
+ */
+export async function chooseFolder(clientId: string, defaultName: string, fallback: SaveFormat): Promise<SaveTarget | null> {
+  const result = await browse({ clientId, save: true, defaultName, fallback });
   return result && "target" in result ? result.target : null;
 }
 
@@ -52,7 +55,8 @@ function byKind(a: OneDriveItem, b: OneDriveItem): number {
   return Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 }
 
-function browse(spec: { clientId: string; save: boolean; defaultName: string }): Promise<Result | null> {
+/** The browser's settings: `fallback` is the format a typed name with no extension is saved as (save only). */
+function browse(spec: { clientId: string; save: boolean; defaultName: string; fallback: SaveFormat }): Promise<Result | null> {
   return new Promise<Result | null>((resolve) => {
     const { clientId, save } = spec;
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -122,7 +126,7 @@ function browse(spec: { clientId: string; save: boolean; defaultName: string }):
     };
 
     const showItems = (): void => {
-      const shown = items.filter((it) => it.folder || (!save && isDrawing(it.name)));
+      const shown = items.filter((it) => it.folder || (!save && rodeoOpens(it.name)));
       list.replaceChildren(
         ...shown.map((it) => {
           const details = [query !== null ? it.location : "", it.folder ? "" : formatSize(it.size), formatWhen(it.modified)];
@@ -192,19 +196,19 @@ function browse(spec: { clientId: string; save: boolean; defaultName: string }):
       e.preventDefault();
       if (!save) return;
       const folder = crumbs.at(-1);
-      const named = drawingName(nameBox.value);
+      const named = drawingName(nameBox.value, spec.fallback);
       if (!folder) {
         error.textContent = "OneDrive is still loading. Try again in a moment.";
         error.hidden = false;
         return;
       }
-      if (!("name" in named)) {
+      if ("error" in named) {
         error.textContent = named.error;
         error.hidden = false;
         nameBox.focus();
         return;
       }
-      finish({ target: { folderId: folder.id, folderPath: folderPath(), name: named.name } });
+      finish({ target: { folderId: folder.id, folderPath: folderPath(), name: named.name, format: named.format } });
     };
 
     form.addEventListener("submit", submit);

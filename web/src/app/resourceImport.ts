@@ -31,6 +31,7 @@ import {
   type VwxDocument,
 } from "../core/index.ts";
 import "./batchRename.css";
+import { cancelXt } from "../core/parasolid.ts";
 import { h, nextPaint } from "./dom.ts";
 import { pickFile } from "./fileio.ts";
 import { gradientPreviews } from "./gradientEditor.ts";
@@ -203,12 +204,12 @@ function importDependencies(session: EditSession, from: EditSession, contents: r
   }
 }
 
-/** Asks for a .vwx file, then which of its symbols, textures, hatches, gradients, line types, text styles and record formats to bring in. */
+/** Asks for a file Rodeo opens, then which of its symbols, textures, hatches, gradients, line types, text styles and record formats to bring in. */
 export async function importResources(): Promise<void> {
   if (!store.session) return;
   let picked;
   try {
-    picked = await pickFile();
+    picked = await pickFile(false, true);
   } catch (err) {
     toast(`Import failed: ${errorMessage(err)}`);
     return;
@@ -216,14 +217,23 @@ export async function importResources(): Promise<void> {
   if (picked) await importResourcesFrom(picked.file, picked.name);
 }
 
-/** Lists the symbols, textures, hatches, gradients, line types, text styles and record formats of the file `data` (named `fileName`) to bring in. */
+/**
+ * Lists the symbols, textures, hatches, gradients, line types, text styles and record formats of the file `data` (named `fileName`) to bring in.
+ * A .vwx or .sta streams in as before; any other file the converter reads (DWG, SketchUp, Rhino…) is read into a drawing first.
+ */
 export async function importResourcesFrom(data: Uint8Array | Blob, fileName: string): Promise<void> {
   if (!store.session) return;
+  const vwx = /\.(vwx|sta)$/i.test(fileName);
   let from: EditSession;
   const done = showLoading(`Reading ${fileName}…`);
   try {
     await nextPaint();
-    from = await openVwxStream(data instanceof Uint8Array ? bytesSource(data) : blobSource(data), fileName, { ...inflater(), onProgress: (f) => done.progress(f) });
+    if (vwx) from = await openVwxStream(data instanceof Uint8Array ? bytesSource(data) : blobSource(data), fileName, { ...inflater(), onProgress: (f) => done.progress(f) });
+    else {
+      const { sourceDrawing } = await import("./convertLibraries.ts");
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+      from = await sourceDrawing(bytes, fileName);
+    }
   } catch (err) {
     toast(`Could not read ${fileName}: ${errorMessage(err)}`);
     return;
@@ -472,6 +482,8 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
       return { value: { count: rows.length, nested } };
     },
   });
+  // a source read for its resources lets go of its solids still waiting for Parasolid faces
+  cancelXt(from.doc);
   if (!result) return;
   const { count, nested } = result;
   toast(`Imported ${count} resource${count === 1 ? "" : "s"}${nested ? ` and ${nested} symbol${nested === 1 ? "" : "s"} nested in them` : ""} from ${fileName}.`, "info");

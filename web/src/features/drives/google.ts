@@ -237,24 +237,24 @@ export async function download(cfg: GoogleConfig, id: string): Promise<Uint8Arra
   return new Uint8Array(await res.arrayBuffer());
 }
 
-/** Writes the drawing over a Drive file (any size). */
-export async function saveBack(cfg: GoogleConfig, id: string, bytes: Uint8Array): Promise<void> {
-  await upload(cfg, bytes, { id });
+/** Writes the drawing over a Drive file (any size), as `mime` (the format it is saved in). */
+export async function saveBack(cfg: GoogleConfig, id: string, bytes: Uint8Array, mime = MIME): Promise<void> {
+  await upload(cfg, bytes, { id }, mime);
 }
 
-/** Creates a new drawing with this name in My Drive. */
-export function createDrawing(cfg: GoogleConfig, name: string, bytes: Uint8Array): Promise<GoogleFile> {
-  return upload(cfg, bytes, { name });
+/** Creates a new file with this name in My Drive, of the format's `mime` (a .vwx is octet-stream). */
+export function createDrawing(cfg: GoogleConfig, name: string, bytes: Uint8Array, mime = MIME): Promise<GoogleFile> {
+  return upload(cfg, bytes, { name }, mime);
 }
 
 type Target = { readonly id: string } | { readonly name: string };
 
-function multipart(metadata: object, bytes: Uint8Array): { type: string; body: Blob } {
+function multipart(metadata: object, bytes: Uint8Array, mime: string): { type: string; body: Blob } {
   const boundary = `openvwx${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
   const body = new Blob([
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
     JSON.stringify(metadata),
-    `\r\n--${boundary}\r\nContent-Type: ${MIME}\r\n\r\n`,
+    `\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`,
     bytes as Uint8Array<ArrayBuffer>,
     `\r\n--${boundary}--`,
   ]);
@@ -264,8 +264,9 @@ function multipart(metadata: object, bytes: Uint8Array): { type: string; body: B
 /**
  * Writes the drawing to a file: a new one (multipart, or resumable when large) or an existing
  * one (media, or resumable when large). A resumable upload is started, then sent in one piece.
+ * `mime` is the type the file is kept as.
  */
-async function upload(cfg: GoogleConfig, bytes: Uint8Array, target: Target): Promise<GoogleFile> {
+async function upload(cfg: GoogleConfig, bytes: Uint8Array, target: Target, mime: string): Promise<GoogleFile> {
   const id = "id" in target ? target.id : undefined;
   const name = "name" in target ? target.name : undefined;
   const method = id === undefined ? "POST" : "PATCH";
@@ -273,7 +274,7 @@ async function upload(cfg: GoogleConfig, bytes: Uint8Array, target: Target): Pro
   const fields = "fields=id,name";
 
   if (bytes.length <= SIMPLE_LIMIT) {
-    const part = name !== undefined ? multipart({ name, mimeType: MIME }, bytes) : { type: MIME, body: blob(bytes) };
+    const part = name !== undefined ? multipart({ name, mimeType: mime }, bytes, mime) : { type: mime, body: blob(bytes) };
     const url = `${API}${path}?uploadType=${name !== undefined ? "multipart" : "media"}&${fields}`;
     const res = await call(cfg, (t) =>
       send(url, { method, headers: { ...bearer(t), "Content-Type": part.type }, body: part.body }, SERVICE),
@@ -281,14 +282,14 @@ async function upload(cfg: GoogleConfig, bytes: Uint8Array, target: Target): Pro
     return (await res.json()) as GoogleFile;
   }
 
-  const metadata = name !== undefined ? { name, mimeType: MIME } : {};
+  const metadata = name !== undefined ? { name, mimeType: mime } : {};
   const start = `${API}${path}?uploadType=resumable&${fields}`;
   const res = await call(cfg, (t) =>
     send(
       start,
       {
         method,
-        headers: { ...bearer(t), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": MIME },
+        headers: { ...bearer(t), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": mime },
         body: JSON.stringify(metadata),
       },
       SERVICE,
@@ -296,7 +297,7 @@ async function upload(cfg: GoogleConfig, bytes: Uint8Array, target: Target): Pro
   );
   const session = res.headers.get("Location");
   if (!session) throw new DriveError("Google Drive did not start the upload. Try again.");
-  const done = await send(session, { method: "PUT", headers: { "Content-Type": MIME }, body: blob(bytes) }, SERVICE);
+  const done = await send(session, { method: "PUT", headers: { "Content-Type": mime }, body: blob(bytes) }, SERVICE);
   if (!done.ok) throw await failure(done, SERVICE);
   return (await done.json()) as GoogleFile;
 }

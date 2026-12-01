@@ -467,6 +467,10 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 - Excel 97–2004 (.xls) workbooks aren't read yet, nor is a reference to the file kept.
 
+## Saving in other formats
+
+**File › Save As…** writes the drawing in any format Rodeo writes, with that format's options (see [Save As…](files.md#save-as-save-a-copy-as-and-save-all)). The **Export** commands on this page each write one format. A drawing opened from a file keeps that file's format, so **Save** writes back to it (see [Open, Save and Open Recent](files.md#open-save-and-open-recent)).
+
 ## Converting files
 
 ### Convert Files…

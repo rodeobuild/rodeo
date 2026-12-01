@@ -6,6 +6,7 @@
 // wheel or pinch to zoom), which opens from a folder in any browser. This file loads with the
 // renderers, not the editor.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { reportFailure } from "../../app/reports.ts";
@@ -154,7 +155,7 @@ async function exportPanorama(mode: Mode, width: number, samples: number, save: 
     const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
     if (!jpeg) throw new Error("the browser could not encode the picture.");
     if (job.cancelled) return;
-    const name = `${(store.fileName || "Untitled").replace(/\.(vwx|sta)$/i, "")} panorama`;
+    const name = `${baseOf(store.fileName || "Untitled")} panorama`;
     if (save === "jpg") downloadBlob(`${name}.jpg`, jpeg);
     else downloadBlob(`${name}.html`, new Blob([viewerPage(name, await dataUrl(jpeg))], { type: "text/html" }));
     toast(`Exported ${name}.${save} (${width} × ${width / 2}).`, "info");

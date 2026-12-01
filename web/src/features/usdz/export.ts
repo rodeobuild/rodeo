@@ -2,6 +2,7 @@
 // centring), then the model (model.ts) written by three.js's USDZ or glTF exporter and downloaded.
 // The exporters load when an export runs, so the editor's start-up does not wait for them.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { h, nextPaint } from "../../app/dom.ts";
 import { withoutHidden } from "../../app/hiddenObjects.ts";
@@ -39,7 +40,7 @@ export async function exportModel(format: Format): Promise<void> {
   const dismiss = showLoading(format === "usdz" ? "Building the USDZ model…" : "Building the glTF model…");
   try {
     const { scene } = await buildScene(meshes, doc.resources(), options);
-    const base = store.fileName.replace(/\.vwx$/i, "");
+    const base = baseOf(store.fileName);
     if (format === "usdz") {
       const { USDZExporter } = await import("three/examples/jsm/exporters/USDZExporter.js");
       const bytes = await new USDZExporter().parseAsync(scene, { maxTextureSize: 1024 });

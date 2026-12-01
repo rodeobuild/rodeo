@@ -6,6 +6,7 @@
 // PNG on the clipboard; Restyle with AI paints it again. The renderers stay out of this file: it only
 // shows what the job made. Dark in both themes (studio/viewer.css).
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { h } from "../../app/dom.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { showDialog } from "../../app/menubar.ts";
@@ -650,7 +651,7 @@ function megapixels(w: number, hgt: number): string {
 
 /** The open drawing's name without .vwx: the start of each saved picture's file name. */
 function baseName(): string {
-  return store.fileName.replace(/\.vwx$/i, "") || "render";
+  return baseOf(store.fileName) || "render";
 }
 
 /** A camera's name as a file name part: lower case, words joined by dashes. */

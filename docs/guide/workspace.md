@@ -173,7 +173,7 @@ Rodeo's page shows which app is asking, where it will send you back, and what it
 
 **Or make a token**, for agents that take a header instead: name it, press **Create Token**, and paste the line the dialog shows into your agent.
 
-The agent works in the drawing in front of the Rodeo tab you used last, or another drawing open there that it names, with the Agents panel's tools: it reads the drawing, looks at the plan and the model, edits, builds in 3D, renders, exports and runs scripts. Each edit is one undo step. Files it exports are downloaded in your browser; full-size renders wait in the agent menu. It can give Rodeo a small file to import.
+The agent works in the drawing in front of the Rodeo tab you used last, or another drawing open there that it names, with the Agents panel's tools: it reads the drawing, looks at the plan and the model, edits, builds in 3D, renders, exports (EPS and EMF among the formats) and runs scripts. Each edit is one undo step. Files it exports are downloaded in your browser; full-size renders wait in the agent menu. It can give Rodeo a small file to import, or open a file in any format Rodeo reads in a tab of its own.
 
 While an agent works, a pill in the top bar names it and says what it is doing; click it for its recent calls and files. **Stop** halts the call in progress and refuses the agent's calls until you press **Resume**.
 
@@ -769,7 +769,7 @@ Every instance follows, after a confirmation naming how many definitions change,
 Editing a palette, you can:
 
 - Name it, and add or edit colours with **New Color…** and **Edit…**.
-- Take colours from another palette with **Get…**, or from another .vwx file with **Import…**.
+- Take colours from another palette with **Get…**, or from another file Rodeo opens, in any format, with **Import…**.
 - **Lighten** or **Darken** the colours picked.
 - Make up to 1000 colours between two picked with **RGB Blend…** or **HSV Blend…**.
 - Sort the list by **Color** or **Name**, or drag colours into another order.

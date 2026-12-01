@@ -6,6 +6,7 @@
 // screen, and only when the view has been still for a moment.
 
 import { setActiveLayer } from "../../app/commands.ts";
+import { type PickedFile, pickFile } from "../../app/fileio.ts";
 import { h, nextPaint } from "../../app/dom.ts";
 import { type AppContext, appContext, followEdits, on3d, onDocument, registerOverlay, registerPalette } from "../../app/ext.ts";
 import { showLoading } from "../../app/loading.ts";
@@ -110,7 +111,7 @@ interface Choice {
   readonly label: string;
   /** fetches the bytes; null when they could not be had (the failure was shown) */
   readonly fetch?: () => Promise<Uint8Array | null>;
-  /** a .vwx file on this computer, read after the dialog */
+  /** a file on this computer, read after the dialog */
   readonly file?: boolean;
 }
 
@@ -245,9 +246,9 @@ export async function openCompareDialog(): Promise<void> {
       choices.push({ text: `${when} · ${v.authorName}`, label: when, fetch: () => contentOf(open.id, v.id) });
     }
   }
-  choices.push({ text: "A .vwx file on this computer…", label: "", file: true });
+  choices.push({ text: "A file on this computer…", label: "", file: true });
 
-  const pick: { file: Promise<File | null> | null } = { file: null };
+  const pick: { file: Promise<PickedFile | null> | null } = { file: null };
   const select = h(
     "select",
     { cls: "menu-dialog-input", attrs: { "aria-label": "Compare with" } },
@@ -260,7 +261,7 @@ export async function openCompareDialog(): Promise<void> {
     check: () => {
       const picked = choices[Number(select.value)];
       // the file picker opens from the dialog's own submit, which the browser allows
-      if (picked.file) pick.file = pickFile();
+      if (picked.file) pick.file = pickFile(false, true);
       return { value: picked };
     },
   });
@@ -269,10 +270,11 @@ export async function openCompareDialog(): Promise<void> {
   let label = choice.label;
   let bytes: Uint8Array | null;
   if (choice.file) {
-    const file = pick.file ? await pick.file : null;
-    if (!file) return;
-    label = file.name;
-    bytes = new Uint8Array(await file.arrayBuffer());
+    const picked = pick.file ? await pick.file : null;
+    if (!picked) return;
+    label = picked.name;
+    bytes = await drawingBytes(picked);
+    if (!bytes) return;
   } else {
     bytes = choice.fetch ? await choice.fetch() : null;
   }
@@ -737,19 +739,21 @@ function baseOf(branchId: string): Promise<Uint8Array | null> {
   return cloudCall("Fetching…", "Compare", () => branches.base(branchId));
 }
 
-/** The browser's file picker for a .vwx file; resolves with the file, or null when none is chosen. */
-function pickFile(): Promise<File | null> {
-  return new Promise((resolve) => {
-    const input = h("input", { attrs: { type: "file", accept: ".vwx" }, hidden: true });
-    const done = (file: File | null): void => {
-      input.remove();
-      resolve(file);
-    };
-    input.addEventListener("change", () => done(input.files?.[0] ?? null));
-    input.addEventListener("cancel", () => done(null));
-    document.body.append(input);
-    input.click();
-  });
+/**
+ * The bytes of a picked file as a .vwx drawing: a .vwx or .sta is read as it is, any other format
+ * the editor opens is converted first. Null when it could not be read (the failure is shown).
+ */
+async function drawingBytes(picked: PickedFile): Promise<Uint8Array | null> {
+  const bytes = new Uint8Array(await picked.file.arrayBuffer());
+  if (/\.(vwx|sta)$/i.test(picked.name)) return bytes;
+  try {
+    // the converters are heavy, so they load only when a non-Vectorworks file is compared
+    const { sourceDrawing } = await import("../../app/convertLibraries.ts");
+    return (await sourceDrawing(bytes, picked.name)).doc.toBytes();
+  } catch (err) {
+    toast(`Could not open ${picked.name}: ${errorMessage(err)}`);
+    return null;
+  }
 }
 
 renderPalette();

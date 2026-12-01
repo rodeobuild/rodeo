@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:08:00Z",
+    "any-format",
+    "Save in any format, and files keep theirs",
+    `Rodeo opens and saves every format it reads and writes, with no format ahead of the others.
+- File › Save As… and Save a Copy As… offer every format Rodeo writes, the drawing's own first, with the options of its Export command.
+- A file opened as a drawing keeps its name and format: house.3dm saves back as a Rhino file.
+- A file Rodeo reads but doesn't write saves as the nearest format it writes: a DWG as DXF.
+- Google Drive and OneDrive open and save any format too.
+- Import Resources and Compare take any file Rodeo opens.
+- The local MCP server's drawing tools take any format. The old vwx_ names still work.`,
+    "browser",
+  ),
+  release(
     "2026-12-01T12:07:00Z",
     "agents-cut-out",
     "Agents cut things out of photos and fit them onto other pictures",

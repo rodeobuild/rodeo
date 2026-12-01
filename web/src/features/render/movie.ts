@@ -13,6 +13,7 @@
 // from each view's camera to the next's, in the order listed (views saved in the 3D view, in
 // perspective, as Rodeo's saved views keep a camera only then).
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { attempt, setEditGroup } from "../../app/commands.ts";
 import { pathOf } from "../../app/cutting.ts";
 import { h } from "../../app/dom.ts";
@@ -555,7 +556,7 @@ export async function record(view: View3D, movie: Movie, r: Recording): Promise<
     if (cancelled) return;
     const blob = new Blob(chunks, { type: type.split(";")[0] });
     const ext = type.startsWith("video/mp4") ? "mp4" : "webm";
-    const name = `${(store.fileName || "Untitled").replace(/\.(vwx|sta)$/i, "")} ${r.name}`;
+    const name = `${baseOf(store.fileName || "Untitled")} ${r.name}`;
     downloadBlob(`${name}.${ext}`, blob);
     toast(`Saved ${name}.${ext} (${width} × ${height}, ${frames} frames at ${r.fps} fps).`, "info");
   } catch (err) {

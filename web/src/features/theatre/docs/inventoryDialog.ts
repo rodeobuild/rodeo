@@ -9,6 +9,7 @@
 // highlighted inventory's items and their Stock to edit. OK keeps the inventories on this machine and the
 // drawing's choices in the drawing, in one undo step; Cancel drops both.
 
+import { baseOf } from "../../../app/saveFormats.ts";
 import { attempt } from "../../../app/commands.ts";
 import { downloadBlob } from "../../../app/fileio.ts";
 import { h } from "../../../app/dom.ts";
@@ -297,7 +298,7 @@ export async function inventoryAndEquipmentList(): Promise<void> {
               return;
             }
             const names = library.map((i) => i.name);
-            const info = await inventoryInfo("Inventory Information", { name: freeName(store.fileName.replace(/\.vwx$/i, "") || "Inventory", names), vendor: "", contact: "", notes: "" }, names);
+            const info = await inventoryInfo("Inventory Information", { name: freeName(baseOf(store.fileName) || "Inventory", names), vendor: "", contact: "", notes: "" }, names);
             if (!info) return;
             library = [...library, inventoryFrom(info.name, info, inUse, d, library)];
             highlighted = library.length - 1;

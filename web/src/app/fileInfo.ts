@@ -6,6 +6,7 @@
 // location is shown.
 
 import "./engineeringProperties.css";
+import { FORMATS, formatOfName } from "../convert/formats.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -39,12 +40,25 @@ export async function fileInfoLines(untitled: boolean): Promise<{ title?: string
   const doc = session.doc;
   const info = doc.info;
   const name = store.fileName || info.fileName || "Untitled";
-  const kind = untitled ? "New drawing, not saved yet" : /\.sta$/i.test(name) ? "Vectorworks template (.sta)" : "Vectorworks drawing (.vwx)";
+  // a file is called what its format is: a DWG is an AutoCAD DWG, a Rhino file a Rhino file
+  const format = FORMATS.find((f) => f.id === formatOfName(name));
+  const kind = untitled
+    ? "New drawing, not saved yet"
+    : /\.sta$/i.test(name)
+      ? "Vectorworks template (.sta)"
+      : format
+        ? `${format.long} (.${name.split(".").pop()!.toLowerCase()})`
+        : "Drawing";
+  // a Vectorworks file says which Vectorworks it was made and saved for; a drawing of any other
+  // format was read into Rodeo, so what it holds is its own and its size is the file's on disk
+  const vectorworks = /\.(vwx|sta)$/i.test(name);
   let modified: string | null = null;
+  let size = vectorworks ? store.fileSize : 0;
   if (store.handle) {
     try {
       const file = await store.handle.getFile();
       modified = new Date(file.lastModified).toLocaleString();
+      if (!vectorworks) size = file.size;
     } catch {
       // the browser may ask again for permission to read it; leave it out
     }
@@ -57,7 +71,7 @@ export async function fileInfoLines(untitled: boolean): Promise<{ title?: string
       lines: [
         ["Name", name],
         ["Kind", kind],
-        ...(untitled || !(store.fileSize > 0) ? [] : [["Size as opened", bytes(store.fileSize)] as [string, string]]),
+        ...(untitled || !(size > 0) ? [] : [[vectorworks ? "Size as opened" : "Size on disk", bytes(size)] as [string, string]]),
         ...(modified ? [["Last changed on disk", modified] as [string, string]] : []),
         ["Unsaved changes", session.dirty ? "Yes" : "No"],
       ],
@@ -65,9 +79,13 @@ export async function fileInfoLines(untitled: boolean): Promise<{ title?: string
     {
       title: "File format",
       lines: [
-        ["Created for", versionName(info.createdWith)],
-        ["Last saved for", versionName(info.savedWith)],
-        ["Build", info.build ? String(info.build) : "Not known"],
+        ...(vectorworks
+          ? ([
+              ["Created for", versionName(info.createdWith)],
+              ["Last saved for", versionName(info.savedWith)],
+              ["Build", info.build ? String(info.build) : "Not known"],
+            ] as [string, string][])
+          : []),
         ["Units", info.units || "Not known"],
       ],
     },
@@ -80,7 +98,7 @@ export async function fileInfoLines(untitled: boolean): Promise<{ title?: string
         ["Objects", count(objects, "object")],
         ["Symbol definitions", count(doc.symbolDefs().length, "definition")],
         ["Resources", count(doc.resources().length, "resource")],
-        ["Records in the file", count(info.records, "record")],
+        ...(vectorworks ? [["Records in the file", count(info.records, "record")] as [string, string]] : []),
       ],
     },
   ];

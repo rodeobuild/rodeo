@@ -5,6 +5,7 @@ import { h } from "./dom.ts";
 import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
 import { toast } from "./toast.ts";
+import { type FileOut, type SaveFormat } from "./saveFormats.ts";
 
 export interface PickedFile {
   readonly name: string;
@@ -270,17 +271,27 @@ export async function pickDrawingFiles(): Promise<PickedFile[] | null> {
   }
 }
 
-/** Chooses where Save As writes, templates first when `template`. Falls back to a download when the picker is unavailable. */
-export async function chooseSaveTarget(suggestedName: string, template = false): Promise<SaveTarget | null> {
+/** The file type a save picker lists for `format`: its label, and the extensions it is saved as. */
+function saveType(format: SaveFormat): FilePickerType {
+  return { description: format.label, accept: { [format.mime]: format.ext.map((e) => "." + e) } };
+}
+
+/**
+ * Chooses where a file is saved: the picker lists `formats` in the order given, the first the one it
+ * starts on. Resolves with the handle chosen, or null when cancelled. Where the browser has no save
+ * picker it resolves with a download instead, and the caller asks which format to save in.
+ */
+export async function chooseSaveTarget(suggestedName: string, formats: readonly SaveFormat[]): Promise<SaveTarget | null> {
+  const types = formats.map(saveType);
   const sh = shell();
   if (sh) {
-    const ref = await sh.call("file_pick_save", { suggestedName, filters: shellFilters(template ? TEMPLATE_TYPES : VWX_TYPES) });
+    const ref = await sh.call("file_pick_save", { suggestedName, filters: shellFilters(types) });
     return ref ? { kind: "handle", handle: asHandle(new ShellHandle(ref)) } : null;
   }
   const save = pickers().showSaveFilePicker?.bind(window);
   if (!save) return { kind: "download" };
   try {
-    const handle = await save({ suggestedName, types: template ? TEMPLATE_TYPES : VWX_TYPES });
+    const handle = await save({ suggestedName, types });
     return { kind: "handle", handle };
   } catch (err) {
     if (isAbort(err)) return null;
@@ -353,6 +364,9 @@ export function downloadBlob(name: string, blob: Blob): void {
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Saves a file as downloadBlob does, as the seam every file written out goes through (FileOut). */
+export const download: FileOut = async (name, blob) => downloadBlob(name, blob);
 
 /** A drop's file handle, in browsers that hand one over (it is asked for during the drop). */
 interface HandleItem {

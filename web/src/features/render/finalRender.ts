@@ -10,6 +10,7 @@
 // format or the cloud and saves each picture as a Radiance HDR file, linear and unclipped (hdr.ts).
 // This file loads with the renderers, not the editor.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
@@ -237,7 +238,7 @@ export async function exportHdriDialog(): Promise<void> {
     box.close();
   }
   if (job.cancelled || !results.length) return;
-  const stem = fileSafe((store.fileName || "Untitled").replace(/\.vwx$/i, ""));
+  const stem = fileSafe(baseOf(store.fileName || "Untitled"));
   if (results.length === 1) {
     downloadBlob(`${stem}.hdr`, results[0].blob);
   } else {

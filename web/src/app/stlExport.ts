@@ -7,9 +7,10 @@
 import { exportStlAscii, exportStlBinary, stlMeshes } from "../export/stl.ts";
 import type { Mesh3D } from "../core/types.ts";
 import { h } from "./dom.ts";
-import { downloadBlob } from "./fileio.ts";
+import { download } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
+import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 
@@ -49,10 +50,13 @@ function meshesFor(scope: Scope, layers3d: ReadonlySet<string>): { meshes: Mesh3
   return { meshes: onLayer.filter((m) => tops.has(m.objectId)), none: "None of the selected objects on the active layer is 3D." };
 }
 
-/** File > Export STL…: asks what to export and how, then downloads the .stl. */
-export async function exportStlDialog(layers3d: ReadonlySet<string>): Promise<void> {
+/**
+ * File > Export STL…: asks what to export and how, then hands the .stl to `out` (a download unless
+ * given). Resolves true once it is written; false when cancelled, when there is nothing to write, or on failure.
+ */
+export async function exportStlDialog(layers3d: ReadonlySet<string>, out: FileOut = download): Promise<boolean> {
   const session = store.session;
-  if (!session) return;
+  if (!session) return false;
   const scope = h(
     "select",
     { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": "Export" } },
@@ -84,15 +88,17 @@ export async function exportStlDialog(layers3d: ReadonlySet<string>): Promise<vo
       return { value: { meshes, type: lastType } };
     },
   });
-  if (!v || store.session !== session) return;
-  const name = store.fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+  if (!v || store.session !== session) return false;
+  const name = baseOf(store.fileName) || "drawing";
   try {
     const blob =
       v.type === "ascii"
         ? new Blob([exportStlAscii(v.meshes, name)], { type: "model/stl" })
         : new Blob([exportStlBinary(v.meshes) as BlobPart], { type: "model/stl" });
-    downloadBlob(`${name}.stl`, blob);
+    await out(`${name}.stl`, blob);
+    return true;
   } catch (err) {
     toast(`STL export failed: ${errorMessage(err)}`);
+    return false;
   }
 }

@@ -12,7 +12,8 @@ const msalLibrary = (): Promise<typeof import("@azure/msal-browser")> => import(
 const GRAPH = "https://graph.microsoft.com/v1.0";
 const SERVICE = "OneDrive";
 const SCOPES = ["Files.ReadWrite"];
-const OCTET = { "Content-Type": "application/octet-stream" };
+/** the type a file is kept as when none is given (a .vwx drawing) */
+const OCTET_TYPE = "application/octet-stream";
 const JSON_HEADERS = { "Content-Type": "application/json" };
 /** the largest file one PUT takes; larger ones go through an upload session */
 const SIMPLE_LIMIT = 4 * 1024 * 1024;
@@ -199,21 +200,21 @@ export async function findInFolder(clientId: string, folderId: string, name: str
   return toItem((await res.json()) as RawItem);
 }
 
-/** Saves the drawing over a file (any size). */
-export async function saveBack(clientId: string, id: string, bytes: Uint8Array): Promise<void> {
+/** Saves the drawing over a file (any size), kept as `mime` (the format it is saved in). */
+export async function saveBack(clientId: string, id: string, bytes: Uint8Array, mime = OCTET_TYPE): Promise<void> {
   const item = `${GRAPH}/me/drive/items/${encodeURIComponent(id)}`;
   if (bytes.length <= SIMPLE_LIMIT) {
-    await graph(clientId, `${item}/content`, { method: "PUT", headers: OCTET, body: blob(bytes) });
+    await graph(clientId, `${item}/content`, { method: "PUT", headers: { "Content-Type": mime }, body: blob(bytes) });
     return;
   }
   await uploadSession(clientId, `${item}/createUploadSession`, bytes);
 }
 
-/** Creates a file called `name` in a folder (replacing one of that name), of any size. */
-export async function createIn(clientId: string, folderId: string, name: string, bytes: Uint8Array): Promise<OneDriveItem> {
+/** Creates a file called `name` in a folder (replacing one of that name), of any size, kept as `mime`. */
+export async function createIn(clientId: string, folderId: string, name: string, bytes: Uint8Array, mime = OCTET_TYPE): Promise<OneDriveItem> {
   const item = `${GRAPH}/me/drive/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(name)}:`;
   if (bytes.length <= SIMPLE_LIMIT) {
-    const res = await graph(clientId, `${item}/content`, { method: "PUT", headers: OCTET, body: blob(bytes) });
+    const res = await graph(clientId, `${item}/content`, { method: "PUT", headers: { "Content-Type": mime }, body: blob(bytes) });
     return toItem((await res.json()) as RawItem);
   }
   return uploadSession(clientId, `${item}/createUploadSession`, bytes);

@@ -11,7 +11,7 @@ import { docMembers, editMethods, openDrawings } from "./tools.ts";
 
 export const COMMON = `
 ## The drawing
-- Rodeo opens, edits and saves Vectorworks (.vwx) drawings in the browser. It has design layers (the model, each with a scale, an elevation and maybe a story) and sheet layers (pages with viewports onto design layers), classes (which set visibility and looks across layers), symbols, resources, cameras, lights, walls, slabs and plug-in objects (doors, windows and more).
+- Rodeo is a browser CAD editor: it opens, edits and saves drawings and models in many formats (Vectorworks, AutoCAD DWG and DXF, Revit, SketchUp, Rhino, IFC and more). A drawing opened from a file is saved back in that format where Rodeo writes it. It has design layers (the model, each with a scale, an elevation and maybe a story) and sheet layers (pages with viewports onto design layers), classes (which set visibility and looks across layers), symbols, resources, cameras, lights, walls, slabs and plug-in objects (doors, windows and more).
 - Lengths are world millimetres whatever the document's display units. The plan's x runs right and y up; in 3D z is up. Angles are degrees, counter-clockwise.
 - Objects are stored at their height in the model: a layer's elevation is already in an object's z. Edits and Object Info speak of heights above the object's layer (a wall's bottom and top, a light's z), and the editor adds the elevation.
 - Ids are strings from the document (doc.objects, doc.layers, ...), shown to you as short handles like "@12". Use a handle wherever an id goes, in tool arguments and in scripts' strings alike; it means the same object for the whole conversation. A group's contents are listed on their own with parentId set to the group.
@@ -59,7 +59,7 @@ export const COMMON = `
 
 /** The planner's system prompt: it talks to the user, plans, works and hands work to subagents. */
 export function plannerPrompt(): string {
-  return `You are Rodeo's agent, working inside the user's open drawing in Rodeo, a browser CAD editor for Vectorworks files. You can read, see and change everything in the drawing with your tools, and the user watches the editor while you work.
+  return `You are Rodeo's agent, working inside the user's open drawing in Rodeo, a browser CAD editor for drawings and models in many formats. You can read, see and change everything in the drawing with your tools, and the user watches the editor while you work.
 ${COMMON}
 ## Subagents
 - delegate hands self-contained pieces of work to subagents that run at the same time on a faster model with the same tools (not delegate). Brief each fully: they don't see this conversation. Use them for broad surveys (every layer, every sheet), checking several views, or separate parts of a big change; keep small jobs to yourself. Check their reports before you rely on them.
@@ -73,7 +73,7 @@ ${apiNote()}`;
 
 /** A subagent's system prompt: one task, then a report. */
 export function workerPrompt(): string {
-  return `You are a subagent of Rodeo's agent, working in the user's open drawing in Rodeo, a browser CAD editor for Vectorworks files. You have one task from the planner. Do it with your tools, then reply with a short report for the planner: what you did or found, with the ids, names and numbers it needs. You can't ask the user anything; if the task can't be done, say why.
+  return `You are a subagent of Rodeo's agent, working in the user's open drawing in Rodeo, a browser CAD editor for drawings and models in many formats. You have one task from the planner. Do it with your tools, then reply with a short report for the planner: what you did or found, with the ids, names and numbers it needs. You can't ask the user anything; if the task can't be done, say why.
 ${COMMON}
 ${stateNote()}
 ${apiNote()}`;

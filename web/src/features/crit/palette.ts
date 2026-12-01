@@ -3,6 +3,7 @@
 // and a voice-note icon; a click centres the view on its pin and opens it.
 // Export Crit Notes… saves them as Markdown.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { h } from "../../app/dom.ts";
@@ -21,7 +22,7 @@ const FILTERS: readonly { readonly id: ThreadFilter; readonly label: string }[] 
 ];
 
 function baseName(fileName: string): string {
-  return fileName.replace(/\.(vwx|sta)$/i, "");
+  return baseOf(fileName);
 }
 
 function exportNotes(): void {

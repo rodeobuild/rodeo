@@ -7,6 +7,7 @@
 // match none are placed as new Rodeo Instruments in a row below the bottom left of the drawing, as Vectorworks
 // places orphans outside the page.
 
+import { baseOf } from "../../../app/saveFormats.ts";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext } from "../../../app/ext.ts";
@@ -60,7 +61,7 @@ const lengths = (): LengthText => {
 };
 
 function baseName(): string {
-  return store.fileName.replace(/\.(vwx|sta)$/i, "").trim() || "Untitled";
+  return baseOf(store.fileName).trim() || "Untitled";
 }
 
 const button = (text: string, run: () => void): HTMLButtonElement => {

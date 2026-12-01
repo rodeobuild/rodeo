@@ -2,6 +2,7 @@
 // version history), what to show, the framing, resolution, length, format, paper and captions. A
 // preview shows the drawing at any frame; Export renders the file, with progress and Stop.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import "./timelapse.css";
 import { appContext, documentSource } from "../../app/ext.ts";
 import { h } from "../../app/dom.ts";
@@ -424,7 +425,7 @@ class TimelapseDialog {
           this.status.textContent = `Frame ${done} of ${total}. Keep this tab open until the file is ready.`;
         },
       });
-      const base = store.fileName.replace(/\.vwx$/i, "") || "drawing";
+      const base = baseOf(store.fileName) || "drawing";
       downloadBlob(`${base}-timelapse.${extensionOf(format)}`, blob);
       toast(`Timelapse exported (${(blob.size / MB).toFixed(1)} MB).`, "info");
       this.close();

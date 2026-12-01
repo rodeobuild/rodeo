@@ -12,6 +12,7 @@
 // and each layer is a presentation layer holding its bodies. Millimetres, z up, as the drawing holds
 // them; all of it one part. Curved surfaces go as the 3D view draws them, flat-faceted.
 
+import { baseOf } from "../app/saveFormats.ts";
 import { closes, facePlane, objectBodies, sub, len, type Face } from "./bodies.ts";
 import { stepString } from "./ifc.ts";
 import type { Model3D } from "./scene3d.ts";
@@ -87,7 +88,7 @@ export function exportStep(model: Model3D, trimmed: boolean, fileName: string, n
     lines.push(`#${lines.length + 1}=${entity};`);
     return `#${lines.length}`;
   };
-  const title = fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+  const title = baseOf(fileName) || "drawing";
   // AP203 has no colours or layers; it is a configuration-controlled part, so it carries the configuration entities
   const config = version === "ap203";
   const styling = !config;

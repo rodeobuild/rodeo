@@ -8,6 +8,7 @@ import type { BBox, ChangeEvent, EditSession, FieldKind, ObjectInfo, ObjectRecor
 import type { Palettes, PaletteSpec } from "./dock.ts";
 import type { Row } from "./menu.ts";
 import type { Scene } from "./scene.ts";
+import type { FileOut, SaveFormat } from "./saveFormats.ts";
 import type { SiteModifier } from "./siteModelShapes.ts";
 import type { Snapper } from "./snap.ts";
 import type { ToolId } from "./state.ts";
@@ -25,6 +26,11 @@ export interface DocumentSource {
   readonly id?: string;
   /** writes the drawing back; File > Save calls this instead of writing to disk */
   save?(bytes: Uint8Array): Promise<void>;
+  /**
+   * a file in the person's own storage (Google Drive, OneDrive): Save writes it in the format its name ends in;
+   * Rodeo's own storage (cloud, shares, branches) always takes .vwx
+   */
+  readonly byName?: boolean;
   /** view only: the editor refuses edits (a share link, a viewer or reviewer in a shared drawing) */
   readonly readOnly?: boolean;
 }
@@ -101,6 +107,12 @@ export interface AppContext {
   openDocument(data: Uint8Array | Blob, name: string, options?: OpenOptions): Promise<void>;
   /** Opens or imports a file as dropping it on the window does: any format Rodeo reads, by its name's extension. */
   openFile(file: File): Promise<void>;
+  /**
+   * Opens any file Rodeo reads as a drawing of its own, named after it, as File > Open does, with
+   * nothing imported into the drawing already open. `handle` or `source` (a cloud file behind it) is
+   * kept as the drawing's save target only when Rodeo writes the file's format. Resolves true when a drawing opened.
+   */
+  openAnyFile(file: Blob, name: string, opts?: { handle?: FileSystemFileHandle | null; source?: DocumentSource | null }): Promise<boolean>;
   /** The open drawing as .vwx bytes, or null with none open. */
   documentBytes(): Promise<Uint8Array | null>;
   fit(): void;
@@ -119,6 +131,17 @@ export interface AppContext {
   /** Create Similar Object: makes `id` the tool, with the settings `obj` was drawn with; false when it can't copy `obj` */
   setToolFrom(id: ToolId, obj: ObjectInfo): boolean;
   save(): Promise<void>;
+  /**
+   * The open drawing written in `format` through `out`, as its Save or Export command for that format writes
+   * it (asking what that asks unless `ask` is false). Resolves true once a file is written, false when none was.
+   */
+  writeDrawingAs(format: SaveFormat, out: FileOut, ask?: boolean): Promise<boolean>;
+  /**
+   * Keeps the drawing in front in `source` as `name`, without reopening it (a file in a drive, saved in a format
+   * other than .vwx: reopening would import it again). `saved` marks the drawing saved, for when nothing was
+   * edited while the file was written. File > Save then writes to `source`.
+   */
+  keepDrawingIn(name: string, source: DocumentSource, saved: boolean): void;
   /** The drawing in front, or null with none open. */
   frontDrawing(): DrawingRef | null;
   /** Every open drawing, in the order of their tabs. */

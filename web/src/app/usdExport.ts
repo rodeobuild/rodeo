@@ -10,9 +10,10 @@ import { usdScene, usdzPackage, type UsdOrganization } from "../export/usd.ts";
 import { zipFiles } from "../export/zip.ts";
 import { checkRow } from "./engineeringProperties.ts";
 import { h } from "./dom.ts";
-import { downloadBlob } from "./fileio.ts";
+import { download } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
+import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 
@@ -33,11 +34,15 @@ function select<T extends string>(label: string, options: readonly { readonly va
   return el;
 }
 
-/** File > Export USD…: asks how, then downloads the model. */
-export async function exportUsdDialog(layers3d: ReadonlySet<string>): Promise<void> {
+/**
+ * File > Export USD…: asks how, then hands the model to `out` (a download unless given). `only` pins the
+ * file format, for a save into a file whose name already says it (a .usdz). Resolves true once it is
+ * written; false when cancelled, when there is nothing to write, or on failure.
+ */
+export async function exportUsdDialog(layers3d: ReadonlySet<string>, out: FileOut = download, only?: Format): Promise<boolean> {
   const session = store.session;
-  if (!session) return;
-  const format = select("File Format", FORMATS, last.format);
+  if (!session) return false;
+  const format = select("File Format", only ? FORMATS.filter((f) => f.value === only) : FORMATS, only ?? last.format);
   const organization = select<UsdOrganization>(
     "Scene Graph Organization",
     [
@@ -77,20 +82,22 @@ export async function exportUsdDialog(layers3d: ReadonlySet<string>): Promise<vo
       };
     },
   });
-  if (!v || store.session !== session) return;
-  last = v;
-  const name = store.fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+  if (!v || store.session !== session) return false;
+  last = only ? { ...v, format: last.format } : v;
+  const name = baseOf(store.fileName) || "drawing";
   try {
     const doc = withoutHidden(session.doc);
     const meshes = doc.model3d().filter((m) => layers3d.has(m.layerId));
     const scene = usdScene(doc, meshes, { organization: v.organization, combine: v.combine, records: v.records, textures: true }, name);
     const text = new TextEncoder().encode(scene.text);
-    if (v.format === "usdz") downloadBlob(`${name}.usdz`, new Blob([usdzPackage([[`${name}.usda`, text], ...scene.files]) as BlobPart], { type: "model/vnd.usdz+zip" }));
-    else if (scene.files.length === 0) downloadBlob(`${name}.${v.format}`, new Blob([text as BlobPart], { type: "text/plain" }));
+    if (v.format === "usdz") await out(`${name}.usdz`, new Blob([usdzPackage([[`${name}.usda`, text], ...scene.files]) as BlobPart], { type: "model/vnd.usdz+zip" }));
+    else if (scene.files.length === 0) await out(`${name}.${v.format}`, new Blob([text as BlobPart], { type: "text/plain" }));
     // the scene and its images, in a folder, zipped to download as one file
-    else downloadBlob(`${name}.zip`, new Blob([zipFiles([[`${name}/${name}.${v.format}`, text], ...scene.files.map(([p, d]) => [`${name}/${p}`, d] as const)]) as BlobPart], { type: "application/zip" }));
+    else await out(`${name}.zip`, new Blob([zipFiles([[`${name}/${name}.${v.format}`, text], ...scene.files.map(([p, d]) => [`${name}/${p}`, d] as const)]) as BlobPart], { type: "application/zip" }));
     if (scene.texturesLeftOut > 0) toast(`${scene.texturesLeftOut} ${scene.texturesLeftOut === 1 ? "texture's image isn't" : "textures' images aren't"} PNG or JPEG, so ${scene.texturesLeftOut === 1 ? "its" : "their"} faces took their objects' colours.`, "info");
+    return true;
   } catch (err) {
     toast(`USD export failed: ${errorMessage(err)}`);
+    return false;
   }
 }

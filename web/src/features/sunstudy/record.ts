@@ -6,6 +6,7 @@
 // used only here and by the studies' animations (features/studies/animateWindow.ts), which share the
 // two encoders below, and gifenc loads when a GIF is made.
 
+import { baseOf } from "../../app/saveFormats.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
@@ -54,7 +55,7 @@ export async function recordSunStudy(): Promise<void> {
   const frameAt = (i: number): void => renderFrame(view, out, day, hours[i]);
   try {
     setViz({ sun: "heliodon", shadows: true });
-    const base = store.fileName.replace(/\.vwx$/i, "");
+    const base = baseOf(store.fileName);
     const name = `${base}-sun-${monthDay(day)}`;
     if (options.video) {
       const blob = await recordVideo(out, hours.length, frameAt, options.seconds, job, progress.update);

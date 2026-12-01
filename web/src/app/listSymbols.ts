@@ -3,6 +3,7 @@
 // downloads. A folder's contents are indented a tab under it, folders before definitions, each by
 // name.
 
+import { baseOf } from "./saveFormats.ts";
 import { downloadBlob } from "./fileio.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
@@ -66,6 +67,6 @@ export async function listSymbolsDialog(): Promise<void> {
     check: () => ({ value: !both.checked }),
   });
   if (foldersOnly === null) return;
-  const name = `${store.fileName.replace(/\.vwx$/i, "")} symbols.txt`;
+  const name = `${baseOf(store.fileName)} symbols.txt`;
   downloadBlob(name, new Blob([symbolListText(defs, foldersOnly)], { type: "text/plain" }));
 }

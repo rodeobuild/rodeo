@@ -1,12 +1,11 @@
 // Public files opened by address. The visitor's own browser fetches the file, never the Rodeo
-// server (remote.ts says why), and the bytes open as a drawing: ?url= in the editor asks first and
-// opens it on this computer, and an embed shows it view only (viewer.ts). Other formats open as a
-// drop does, through the editor's own openFile.
+// server (remote.ts says why), and the bytes open as a drawing of their own, in any format Rodeo
+// reads: ?url= in the editor asks first and opens it on this computer, and an embed shows it view
+// only (viewer.ts).
 
-import { type AppContext, type DocumentSource, documentSource } from "../../app/ext.ts";
+import { type AppContext, type DocumentSource } from "../../app/ext.ts";
 import { showLoading } from "../../app/loading.ts";
 import { confirmDialog } from "../../app/menubar.ts";
-import { store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { type FileLink, fetchPublicFile, normalizeFileUrl } from "./remote.ts";
 
@@ -43,18 +42,14 @@ export async function fetchLinked(
 }
 
 /**
- * Opens bytes as a drawing in any format Rodeo reads. A .vwx or .sta opens with `source` (view only
- * in an embed); other formats open as a drop does. In an embed that is a drawing of its own that
- * nothing saves, which a model, DWG or Revit file makes by itself; a format that only imports into a
- * drawing already open (DXF, PDF) has none to go into there. False when it couldn't.
+ * Opens bytes as a drawing of their own, named after the file, in any format Rodeo reads (File > Open's
+ * way, through ctx.openAnyFile): a DXF, PDF or model comes into a new drawing, and a .vwx opens as itself.
+ * `source` is the file behind them (an embed's view-only source): it becomes the drawing's save target only
+ * when Rodeo writes the file's format. Resolves true when a drawing opened; false when Rodeo doesn't open the file or couldn't read it.
  */
 export async function openAny(ctx: AppContext, bytes: Uint8Array, name: string, source: DocumentSource | null): Promise<boolean> {
-  if (/\.(vwx|sta)$/i.test(name)) {
-    await ctx.openDocument(bytes, name, source ? { source } : undefined);
-    return source ? documentSource() === source : true;
-  }
-  await ctx.openFile(new File([bytes as Uint8Array<ArrayBuffer>], name));
-  return source ? store.session !== null : true;
+  // a name that says no format still opens when its bytes are a drawing (a download link with no extension)
+  return ctx.openAnyFile(new Blob([bytes as Uint8Array<ArrayBuffer>]), name, source ? { source } : {});
 }
 
 /** Removes parameters from the address bar, keeping the rest (as cloud/urls.ts does). */

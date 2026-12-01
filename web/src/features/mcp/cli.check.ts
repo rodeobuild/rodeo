@@ -7,6 +7,7 @@
 import { PassThrough } from "node:stream";
 import { runMcpCli, type CliIo } from "./cli.ts";
 import type { HeadlessCore } from "./headless.ts";
+import type { HeadlessDrawing } from "../../convert/types.ts";
 
 let failures = 0;
 
@@ -18,10 +19,10 @@ function expect(label: string, ok: boolean, detail = ""): void {
 // the format library is not needed to see the protocol work: a stand-in core answers formats
 const core: HeadlessCore = {
   async readAny() {
-    return { layers: 1 };
+    return { layers: 1 } as unknown as HeadlessDrawing;
   },
   async writeAs() {
-    return { bytes: new Uint8Array(), name: "x" };
+    return { bytes: new Uint8Array(), name: "x", mime: "", notes: [] };
   },
   formats: () => ({ read: ["vwx", "dxf"], write: ["dxf", "pdf"] }),
   describe: () => ({ layers: 1 }),
@@ -76,7 +77,7 @@ expect("the session gets three replies, one per request (the notification gets n
 expect("the replies are for ids 1, 2 and 3", JSON.stringify(ids) === "[1,2,3]", JSON.stringify(ids));
 expect("initialize answers with the version it asked for", replies.find((r) => r.id === 1)?.result?.protocolVersion === "2025-06-18");
 const names = ((replies.find((r) => r.id === 2)?.result?.tools ?? []) as { name: string }[]).map((t) => t.name);
-expect("tools/list names the headless tools", names.includes("formats") && names.includes("convert") && names.includes("vwx_edit"));
+expect("tools/list names the headless tools", names.includes("formats") && names.includes("convert") && names.includes("drawing_edit") && !names.includes("vwx_edit"));
 const formatsText = JSON.stringify(replies.find((r) => r.id === 3)?.result ?? {});
 expect("tools/call formats answers from the core", formatsText.includes("vwx") && formatsText.includes("pdf"));
 expect("nothing is written to stderr on a normal session", errText === "", errText.slice(0, 80));

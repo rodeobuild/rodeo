@@ -5,6 +5,7 @@
 // isn't exported here (Render Image… saves it), nor is a marquee's part. The dialog is the shell
 // from menubar.ts.
 
+import { baseOf } from "./saveFormats.ts";
 import { exportSvg as toSvg } from "../export/svg.ts";
 import { encodeBmp, encodeTiff, recolor, type ImageColor } from "../export/image.ts";
 import { canvasBlob, MAX_PNG_SIDE, pngPixelSize, svgPaperMm, svgToCanvas, svgToPng, svgViewing, type PaperSize } from "../export/png.ts";
@@ -122,7 +123,7 @@ export async function thumbnailPng(scene: Scene, width: number, height: number):
 }
 
 function baseName(fileName: string): string {
-  return fileName.replace(/\.vwx$/i, "");
+  return baseOf(fileName);
 }
 
 /** A length in millimetres to one decimal place. */

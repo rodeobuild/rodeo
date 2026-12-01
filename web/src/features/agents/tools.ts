@@ -7,6 +7,7 @@
 
 import { behindRefusal, type AppContext, type DrawingRef } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
+import { SAVE_FORMATS, baseOf } from "../../app/saveFormats.ts";
 import { documentBlob } from "../../app/writeOut.ts";
 import type { Row } from "../../app/menu.ts";
 import { allMenus } from "../../app/menubar.ts";
@@ -392,11 +393,11 @@ const norm = (s: string): string => s.toLowerCase().replace(/[…]|\.\.\./g, "")
 
 // ---- export and import -----------------------------------------------------------
 
-type Format = "vwx" | "pdf" | "svg" | "png" | "dxf" | "ifc" | "obj" | "glb" | "3ds" | "stl" | "3dm" | "fbx" | "dae" | "ply" | "skp";
-const FORMATS: readonly Format[] = ["vwx", "pdf", "svg", "png", "dxf", "ifc", "obj", "glb", "3ds", "stl", "3dm", "fbx", "dae", "ply", "skp"];
+type Format = "vwx" | "pdf" | "svg" | "png" | "dxf" | "ifc" | "obj" | "glb" | "3ds" | "stl" | "3dm" | "fbx" | "dae" | "ply" | "skp" | "eps" | "emf";
+const FORMATS: readonly Format[] = ["vwx", "pdf", "svg", "png", "dxf", "ifc", "obj", "glb", "3ds", "stl", "3dm", "fbx", "dae", "ply", "skp", "eps", "emf"];
 
 function baseName(ctx: ToolContext): string {
-  return (session(ctx).doc.info.fileName || "drawing").replace(/\.[^.]+$/, "") || "drawing";
+  return baseOf(session(ctx).doc.info.fileName || "drawing") || "drawing";
 }
 
 function exportLayers(d: DrawingRef, given: string[], kinds: readonly ("design" | "sheet")[]): string[] {
@@ -410,10 +411,26 @@ function exportLayers(d: DrawingRef, given: string[], kinds: readonly ("design" 
   return (drawn.length ? drawn : all.filter((l) => kinds.includes(l.kind) && l.visibility !== "hidden")).map((l) => l.id);
 }
 
-async function exportFile(d: DrawingRef, format: Format, layerIds: string[], name: string, widthPx: number): Promise<OutFile> {
+/**
+ * EPS and EMF: the editor's own writers, which write the drawing in front (the export call waits for
+ * it to be in front). They write the page File > Export shows, so no layer list applies.
+ */
+async function writeFront(app: AppContext, format: "eps" | "emf", name: string): Promise<OutFile> {
+  const kind = SAVE_FORMATS.find((f) => f.id === format);
+  if (!kind) throw new Error(`Rodeo does not write ${format}`);
+  const got: { file?: OutFile } = {};
+  const wrote = await app.writeDrawingAs(kind, async (_name, blob) => void (got.file = { name: `${name}.${format}`, blob }), false);
+  if (!wrote || !got.file) throw new Error(`${name}.${format} was not written: the drawing has no page to show`);
+  return got.file;
+}
+
+async function exportFile(d: DrawingRef, format: Format, layerIds: string[], name: string, widthPx: number, app: AppContext): Promise<OutFile> {
   const doc = d.session.doc;
   const file = `${name}.${format}`;
   switch (format) {
+    case "eps":
+    case "emf":
+      return writeFront(app, format, name);
     case "vwx":
       return { name: file, blob: await documentBlob(d.session) };
     case "pdf": {
@@ -503,6 +520,8 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
 const MESH_UNITS: Readonly<Record<string, number>> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
 interface ImportOptions {
+  /** true: the file opens as a drawing of its own in a tab, in front, whatever its format */
+  readonly open?: boolean;
   readonly units?: string;
   readonly yUp?: boolean;
   /** PDF: 1-based */
@@ -516,9 +535,12 @@ interface ImportOptions {
 async function importFile(tc: ToolContext, file: File, o: ImportOptions): Promise<ToolOutput> {
   const ctx = tc.app;
   const name = file.name;
-  if (/\.vwx$/i.test(name)) {
+  if (o.open || /\.(vwx|sta)$/i.test(name)) {
     const before = ctx.frontDrawing();
-    await ctx.openDocument(new Uint8Array(await file.arrayBuffer()), name);
+    if (o.open) {
+      // any format Rodeo reads, as File > Open reads it: a drawing of its own
+      if (!(await ctx.openAnyFile(file, name))) return { text: `${name} wasn't opened.`, error: true };
+    } else await ctx.openDocument(new Uint8Array(await file.arrayBuffer()), name);
     const opened = ctx.frontDrawing();
     if (!opened || opened === before) return { text: `${name} wasn't opened.`, error: true };
     tc.follow(opened);
@@ -551,7 +573,7 @@ async function importFile(tc: ToolContext, file: File, o: ImportOptions): Promis
     } else {
       const { meshFormat, importMesh } = await import("../../app/meshImport.ts");
       const format = meshFormat(name);
-      if (!format) throw new Error(`${name}: Rodeo opens .vwx and imports .dxf, .dwg, .pdf, .obj, .gltf/.glb, .3ds, .stl, .ifc, .usd, .skp, .3dm, .stp/.step, .igs/.iges, .sldprt/.ipt/.fcstd/.f3d/.prt (CAD parts), .fbx, .dae/.kmz, .blend, .ply and .3mf; a picture the user attaches is seen, not imported`);
+      if (!format) throw new Error(`${name}: Rodeo imports .dxf, .dwg, .pdf, .obj, .gltf/.glb, .3ds, .stl, .ifc, .usd, .skp, .3dm, .stp/.step, .igs/.iges, .sldprt/.ipt/.fcstd/.f3d/.prt (CAD parts), .fbx, .dae/.kmz, .blend, .ply and .3mf (or opens any of them with open: true); a picture the user attaches is seen, not imported`);
       // what the dialog would default to: metres, y up for OBJ and z up for 3DS and PLY (the formats that say their units ignore it)
       await importMesh(file, ctx.scene, ctx.view, { mm: MESH_UNITS[o.units ?? (format === "stl" ? "mm" : "m")] ?? 1000, yUp: o.yUp ?? format === "obj" });
     }
@@ -1180,16 +1202,18 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "export_file",
-      "Exports the drawing as a file the user can download from the chat: vwx (the drawing itself), pdf, svg, png, dxf, ifc, obj, glb, 3ds, stl (binary, millimetres), 3dm (Rhino: the 3D model plus 2D linework and site model contours, in millimetres, or metres when the drawing reaches past 100 m from its origin), fbx, dae (Collada), ply or skp (SketchUp: symbols as components, groups as groups, classes as tags). layerIds chooses layers (the default is those drawn now; 3D formats take design layers).",
+      "Exports the drawing as a file the user can download from the chat: vwx (the drawing itself), pdf, svg, png, eps and emf (the page File > Export shows: layerIds don't apply), dxf, ifc, obj, glb, 3ds, stl (binary, millimetres), 3dm (Rhino: the 3D model plus 2D linework and site model contours, in millimetres, or metres when the drawing reaches past 100 m from its origin), fbx, dae (Collada), ply or skp (SketchUp: symbols as components, groups as groups, classes as tags). layerIds chooses layers (the default is those drawn now; 3D formats take design layers).",
       { format: { type: "string", enum: FORMATS }, layerIds: { type: "array", items: { type: "string" } }, name: { type: "string", description: "file name without extension" }, widthPx: { type: "integer", description: "png only, default 3000" }, download: { type: "boolean", description: "also start the download now" } },
       ["format"],
     ),
     label: (a) => `Exporting ${String(a.format ?? "").toUpperCase()}`,
+    // EPS and EMF write the drawing in front, so they wait until it is there
+    needs: (a) => (a.format === "eps" || a.format === "emf" ? "window" : undefined),
     async run(a, ctx) {
       const format = a.format as Format;
       if (!FORMATS.includes(format)) throw new Error(`format is one of ${FORMATS.join(", ")}`);
       const name = (typeof a.name === "string" && a.name.trim() ? a.name.trim() : baseName(ctx)).replace(/[\\/:*?"<>|]+/g, "-");
-      const file = await exportFile(ctx.drawing(), format, ids(a.layerIds), name, num(a.widthPx, 3000));
+      const file = await exportFile(ctx.drawing(), format, ids(a.layerIds), name, num(a.widthPx, 3000), ctx.app);
       if (a.download === true) downloadBlob(file.name, file.blob);
       const images = format === "png" ? [{ ...(await blobPicture(file.blob)), caption: file.name }] : undefined;
       return { text: `Made ${file.name} (${Math.round(file.blob.size / 1024)} KB); it is in the chat for the user to download.`, files: [file], images };
@@ -1198,9 +1222,10 @@ const TOOLS: Tool[] = [
   {
     spec: spec(
       "import_file",
-      "Imports a file the user attached to the chat, by its name: .vwx opens in a tab of its own, in front, and you go on working in it; .dxf, .dwg (AutoCAD R13 to 2018 and later), .pdf, .obj, .gltf/.glb, .3ds, .stl, .ifc, .usd, .skp (SketchUp), .3dm (Rhino), .stp/.step (STEP), .igs/.iges (IGES), .sldprt, .ipt, .fcstd, .f3d and .prt (CAD parts from SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo), .fbx, .dae/.kmz (SketchUp's Collada), .blend (Blender), .ply and .3mf (3D printing) come into the active layer, selected. OBJ, 3DS, STL and PLY files don't say their units: give units and yUp (default metres, millimetres for STL; y up for OBJ, z up for 3DS, STL and PLY); the others say their own. A PDF imports one page (default 1) at a scale (default the layer's).",
+      "Imports a file the user attached to the chat, by its name. A .vwx or .sta opens in a tab of its own, in front, and you go on working in it. With open: true, any attached file opens that way, as a drawing of its own in whatever format it is. Otherwise these come into the active layer, selected: .dxf, .dwg (AutoCAD R13 to 2018 and later), .pdf, .obj, .gltf/.glb, .3ds, .stl, .ifc, .usd, .skp (SketchUp), .3dm (Rhino), .stp/.step (STEP), .igs/.iges (IGES), .sldprt, .ipt, .fcstd, .f3d and .prt (CAD parts from SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo), .fbx, .dae/.kmz (SketchUp's Collada), .blend (Blender), .ply and .3mf (3D printing) come into the active layer, selected. OBJ, 3DS, STL and PLY files don't say their units: give units and yUp (default metres, millimetres for STL; y up for OBJ, z up for 3DS, STL and PLY); the others say their own. A PDF imports one page (default 1) at a scale (default the layer's).",
       {
         name: { type: "string" },
+        open: { type: "boolean", description: "open the file as a drawing of its own, in front, instead of importing it" },
         units: { type: "string", enum: Object.keys(MESH_UNITS), description: "OBJ and 3DS" },
         yUp: { type: "boolean", description: "OBJ and 3DS: the model's y axis is up" },
         page: { type: "integer", description: "PDF: 1-based" },
@@ -1219,6 +1244,7 @@ const TOOLS: Tool[] = [
       const flag = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
       const n = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
       return importFile(ctx, file, {
+        open: flag(a.open),
         units: typeof a.units === "string" ? a.units : undefined,
         yUp: flag(a.yUp),
         page: n(a.page),

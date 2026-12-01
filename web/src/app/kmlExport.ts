@@ -4,6 +4,7 @@
 // Height Offset lifts everything off the ground, and the layers are the active one or all the 3D view
 // shows. Rodeo doesn't take the reference point from a click, or filter by the kind of object.
 
+import { baseOf } from "./saveFormats.ts";
 import { kmlDocument } from "../export/kml.ts";
 import { stlMeshes } from "../export/stl.ts";
 import { h } from "./dom.ts";
@@ -90,7 +91,7 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
     toast(`That's ${Math.round(triangles).toLocaleString()} triangles, more than Google Earth would show. Export a layer with fewer.`, "error");
     return;
   }
-  const name = store.fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+  const name = baseOf(store.fileName) || "drawing";
   try {
     const kml = kmlDocument(meshes, {
       name,

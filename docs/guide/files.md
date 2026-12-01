@@ -24,7 +24,9 @@ The links along the foot open What's new, the user guide, the gallery, the conve
 
 ### Open, Save and Open Recent
 
-Open a `.vwx` file with **Open** or by dropping it on the window. **Open** also opens DWG files and Revit and Archicad projects as new drawings, as described in [Importing, exporting and printing](import-export.md). **Save** writes back to the same file where the browser allows it (Chrome/Edge File System Access API); otherwise it downloads a copy. In the desktop app, **Save** always writes back to the same file.
+**Open** opens any file Rodeo reads, and a file dropped on the window does too: Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others, as [Importing, exporting and printing](import-export.md) describes. Each opens as a drawing named after its file, so `house.3dm` is "house.3dm", not "Untitled 2", and a freshly opened file has no unsaved changes. **File › Open from Google Drive…** and **Open from OneDrive…** open any such file too.
+
+**Save** writes the drawing back in the format its name shows, when Rodeo writes that format: a `.3dm` as Rhino, a `.vwx` as Vectorworks. The first time, it asks **Overwrite the original file?**. Where the browser allows it (Chrome/Edge File System Access API) it writes back to the same file; otherwise it downloads a copy. In the desktop app, **Save** always writes back to the same file. A file Rodeo reads but doesn't write (DWG, Revit, Archicad, 3MF, Blender, CAD parts, pictures, Photoshop, spreadsheets) is named after the file, and **Save** asks where to write, starting on the nearest format Rodeo writes: a DWG as DXF, the others as Vectorworks, which keeps everything Rodeo read. If a file can't be read, the drawing named after it is not tied to that file, so **Save** can't write over it.
 
 Files saved by Vectorworks 2020 or later open as they are. A file saved by Vectorworks 2018 or 2019, or in the Vectorworks 2013, 2016 or 2017 format, opens converted to the current format, in the file's units, and **Save** asks where to write, so the original file stays as it was. That includes a file a newer Vectorworks exported for one of those versions.
 
@@ -40,13 +42,13 @@ Files saved by Vectorworks 2020 or later open as they are. A file saved by Vecto
 
 When a file won't open, a card over the drawing says why in a line and asks for the file. Give your email under **Email me when it opens**, then **Send file**: the file goes to the Rodeo team, and when a fix lands that opens it, you get an email. Everyone whose file failed the same way hears at once. Only the Rodeo team sees the file, and it's deleted after 90 days. A file too large to send can't go with it, but **Tell me** still puts you on the list. **Not now** closes the card; each file is asked about once on a device.
 
-**File › Open Recent** lists the drawings opened or saved that way (the browser keeps their file handles, not the drawings). **File › Revert** reopens the saved file.
+**File › Open Recent** lists the drawings opened or saved that way (the browser keeps their file handles, not the drawings). **File › Revert** reopens the saved file, in any format.
 
 If opening or saving stops partway, try the command again. A save that fails leaves the file as it was and your changes unsaved, so keep the drawing open until a save goes through. When **Save** downloads a copy, changes you make while it is being written stay unsaved, and the next save includes them.
 
-### Save a Copy As… and Save All
+### Save As…, Save a Copy As… and Save All
 
-**File › Save a Copy As…** writes the drawing as it stands to a new file, while the window goes on working on its own.
+**File › Save As…** (<kbd>⇧⌘S</kbd>) and **File › Save a Copy As…** offer every format Rodeo writes: Vectorworks, template (`.sta`), DXF, PDF, SVG, EPS, EMF, IFC, SketchUp, Rhino 3DM, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES. The drawing's own format comes first. The file type picked, or the name's extension, picks the format. A format with options (DXF, IFC, Rhino, FBX, Collada or PLY version; PDF; STL; USD; STEP and IGES) shows the same options as its **Export** command. **Save As…** then works on the new file. **Save a Copy As…** writes the drawing as it stands, and the window goes on with its own file. Where the browser has no save dialog (Safari, Firefox), **Save As…** asks for a file name and a **Format**, then downloads the file.
 
 **File › Save All** saves every open drawing with unsaved changes, asking where for one never saved.
 
@@ -108,7 +110,7 @@ The builds are not signed yet, so the first launch needs one step. On a Mac, rig
 
 ### What works with no connection
 
-With the network off, the app opens, edits and saves `.vwx` drawings, shows them in 3D, renders them (Realistic, Path Traced and Render Image), runs scripts and imports every format the web editor imports. Python is inside the app, so Run Script needs no download.
+With the network off, the app opens, edits and saves drawings in every format it reads and writes, shows them in 3D, renders them (Realistic, Path Traced and Render Image), runs scripts and imports every format the web editor imports. Python is inside the app, so Run Script needs no download.
 
 Some features run on rodeo.build and are not in the app: sign-in and cloud drawings, editing together, share links and embeds, agents, AI Render and cloud renders, the Gallery, and voice transcription. Their menu rows are hidden, or greyed out with the reason. **Help › Rodeo on the Web…** opens rodeo.build in your browser.
 
@@ -120,7 +122,7 @@ Some features run on rodeo.build and are not in the app: sign-in and cloud drawi
 
 **File › Open Recent** and the start screen list recent files with the folder each one is in. The app keeps that list itself.
 
-Double-click a `.vwx` file to open it in Rodeo, or choose **Open With › Rodeo**. Rodeo offers itself for the formats it reads and takes none of them over from another app.
+Double-click a file to open it in Rodeo, or choose **Open With › Rodeo**. Rodeo offers itself as an editor for every format it writes, and as a viewer for the rest of the formats it reads. It takes none of them over from another app.
 
 Drop a file on the Rodeo window to open it. Every export and download asks where to save the file.
 
@@ -208,7 +210,7 @@ Its lines, rectangles, polygons, polylines, arcs, text and groups are written fr
 
 ### File Info
 
-**File › File Info…** lists the open file's name, size, the Vectorworks versions and build it names, its units and what it holds.
+**File › File Info…** lists the open file's name, size and format (such as Rhino 3DM (.3dm)), its units and what it holds. For a `.vwx` or `.sta` it also lists the Vectorworks versions and build the file names.
 
 ## The Gallery
 

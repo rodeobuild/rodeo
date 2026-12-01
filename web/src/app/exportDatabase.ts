@@ -5,6 +5,7 @@
 // as Rodeo shows them and volumes in cubic metres. Vectorworks' Merge, DIF and SYLK files aren't
 // written.
 
+import { baseOf } from "./saveFormats.ts";
 import type { RecordField, VwxDocument } from "../core/index.ts";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
@@ -94,6 +95,6 @@ export async function exportDatabaseDialog(): Promise<void> {
   const names = r.header ? (doc.recordFormatFields(r.format) ?? []).map((f) => f.name) : null;
   const text = databaseText(names, databaseRows(doc, r.format), r.comma, doc.info.units);
   const formatName = list.find((f) => f.format === r.format)?.name ?? "records";
-  const base = store.fileName.replace(/\.vwx$/i, "");
+  const base = baseOf(store.fileName);
   downloadBlob(`${base} ${formatName}.${r.comma ? "csv" : "txt"}`, new Blob([text], { type: r.comma ? "text/csv" : "text/plain" }));
 }

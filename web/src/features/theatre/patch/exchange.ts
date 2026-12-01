@@ -2,6 +2,7 @@
 // MVR scene file written from the drawing's instruments and read back to place them on the active design layer. The
 // text is made in usitt.ts and mvr.ts; the downloads, the file picker and the placing are here.
 
+import { baseOf } from "../../../app/saveFormats.ts";
 import { attempt } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { downloadBlob } from "../../../app/fileio.ts";
@@ -20,7 +21,7 @@ import { asciiPatch, PATCH_HEADINGS, patchRows, usittPatch, type Skipped } from 
 
 /** The drawing's name without its extension, for the names of the files saved. */
 function baseName(): string {
-  return store.fileName.replace(/\.(vwx|sta)$/i, "").trim() || "Untitled";
+  return baseOf(store.fileName).trim() || "Untitled";
 }
 
 /** The instruments left out of a console file, as a toast's words: how many, and the first few with why. */

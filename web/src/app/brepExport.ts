@@ -7,9 +7,10 @@ import { exportStep, type StepVersion } from "../export/step.ts";
 import { modelOf } from "../export/scene3d.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { downloadBlob } from "./fileio.ts";
+import { download } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
+import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { keepVersion, versionField } from "./exportVersion.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -20,18 +21,23 @@ const FORMATS = {
   iges: { name: "IGES", ext: "igs", type: "model/iges", write: exportIges },
 } as const;
 
-export async function exportBrepDialog(format: keyof typeof FORMATS): Promise<void> {
+/**
+ * File > Export STEP (3D only)… and Export IGES (3D only)…: asks the options, then hands the file to `out`
+ * (a download unless given). Resolves true once it is written; false when cancelled, when there is nothing to
+ * write, or on failure.
+ */
+export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOut = download): Promise<boolean> {
   const f = FORMATS[format];
   const session = store.session;
   const ctx = appContext();
-  if (!session || !ctx) return;
+  if (!session || !ctx) return false;
   let layers = ctx.scene.drawnLayers(store.activeLayerId).filter((l) => l.kind === "design");
   if (!layers.length) layers = ctx.scene.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden");
   const shown = new Set(layers.map((l) => l.id));
   const doc = withoutHidden(session.doc);
   if (!doc.model3d().some((m) => shown.has(m.layerId) && m.triangles.length > 0)) {
     toast("No 3D objects on the visible design layers.", "info");
-    return;
+    return false;
   }
   // STEP is written for one of three application protocols; IGES has the one version
   const version = format === "step" ? versionField("step") : null;
@@ -40,19 +46,21 @@ export async function exportBrepDialog(format: keyof typeof FORMATS): Promise<vo
     [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
     "Each object's flat faces as a solid where they close round it, else as surfaces, in millimetres; with Trimmed Surfaces every face is a body of its own. Curved surfaces go flat-faceted, as the 3D view draws them.",
   );
-  if (!v || store.session !== session) return;
+  if (!v || store.session !== session) return false;
   const done = showLoading(`Writing the ${f.name} file…`);
   try {
     await nextPaint();
-    const name = store.fileName.replace(/\.(vwx|sta)$/i, "") || "drawing";
+    const name = baseOf(store.fileName) || "drawing";
     const picked = version ? (v.choice("version") as StepVersion) : undefined;
     if (picked) keepVersion("step", picked);
     const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), store.fileName, undefined, picked) : f.write(modelOf(doc, shown), v.flag("trimmed"), store.fileName);
-    downloadBlob(`${name}.${f.ext}`, new Blob([r.text], { type: f.type }));
+    await out(`${name}.${f.ext}`, new Blob([r.text], { type: f.type }));
     const bodies = [r.solids ? `${r.solids} ${r.solids === 1 ? "solid" : "solids"}` : "", r.surfaces ? `${r.surfaces} ${r.surfaces === 1 ? "surface body" : "surface bodies"}` : ""].filter(Boolean).join(" and ");
     toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers, which AP203 doesn't have" : ""}.`, "info");
+    return true;
   } catch (err) {
     toast(`${f.name} export failed: ${errorMessage(err)}`);
+    return false;
   } finally {
     done();
   }

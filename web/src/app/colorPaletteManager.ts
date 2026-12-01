@@ -4,12 +4,13 @@
 // grid; New…, Edit…, Duplicate and Delete. Edit Palette names a custom palette and lists its colours
 // (#, colour, name; sorted by colour or name, dragged into another order), shown in a grid too:
 // New… and Edit… a colour, Delete, Get… colours from the other palettes, Lighten and Darken, RGB
-// Blend… and HSV Blend… between two colours picked, and Import… every colour of another .vwx file.
+// Blend… and HSV Blend… between two colours picked, and Import… every colour of another file Rodeo opens.
 // The palettes are kept in this browser (colorPalettes.ts), as Vectorworks keeps them in the user
 // folder. Purge Unused isn't offered: a colour taken out of a drawing's table would renumber those
 // after it.
 
-import { openVwx, type VwxDocument } from "../core/index.ts";
+import { cancelXt } from "../core/parasolid.ts";
+import { type VwxDocument } from "../core/index.ts";
 import {
   blend,
   customPalettes,
@@ -23,9 +24,10 @@ import {
   type PaletteColor,
 } from "./colorPalettes.ts";
 import { h } from "./dom.ts";
+import { pickFile } from "./fileio.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
-import { toast } from "./toast.ts";
+import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import "./colorPaletteManager.css";
 
@@ -111,24 +113,26 @@ async function pickColors(sources: readonly ColorPalette[]): Promise<PaletteColo
   });
 }
 
-/** Every colour of a .vwx file chosen here, or null when none is chosen or it can't be read. */
-function importColors(): Promise<PaletteColor[] | null> {
-  return new Promise((resolve) => {
-    const input = h("input", { attrs: { type: "file", accept: ".vwx", "aria-label": "Vectorworks file to import colours from" } });
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      void file
-        .arrayBuffer()
-        .then((buf) => resolve(documentColors(openVwx(new Uint8Array(buf), file.name).doc)))
-        .catch(() => {
-          toast(`${file.name} couldn't be read for its colours.`);
-          resolve(null);
-        });
-    });
-    input.addEventListener("cancel", () => resolve(null));
-    input.click();
-  });
+/** Every colour of a file chosen here (any file Rodeo opens), or null when none is chosen or it can't be read. */
+async function importColors(): Promise<PaletteColor[] | null> {
+  let picked;
+  try {
+    picked = await pickFile(false, true);
+  } catch (err) {
+    toast(`Import failed: ${errorMessage(err)}`);
+    return null;
+  }
+  if (!picked) return null;
+  try {
+    const { sourceDrawing } = await import("./convertLibraries.ts");
+    const session = await sourceDrawing(new Uint8Array(await picked.file.arrayBuffer()), picked.name);
+    // a source read for its colours lets go of its solids still waiting for Parasolid faces
+    cancelXt(session.doc);
+    return documentColors(session.doc);
+  } catch (err) {
+    toast(`${picked.name} couldn't be read for its colours: ${errorMessage(err)}`);
+    return null;
+  }
 }
 
 /** The New Color or Edit Color dialog. */

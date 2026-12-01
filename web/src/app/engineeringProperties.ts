@@ -7,6 +7,7 @@
 // as a text file. Curved edges are taken as the drawing draws them; circles and ellipses are exact.
 // The helpers for units, numbers and the list's output are shared with Volumetric Properties.
 
+import { baseOf } from "./saveFormats.ts";
 import type { Pt, Shape } from "../core/index.ts";
 import { addAndSelect } from "./commands.ts";
 import { ellipsePerimeter, pathLength } from "./dimension.ts";
@@ -256,7 +257,7 @@ export function placeTextAtClick(what: string, lines: readonly string[]): void {
 
 /** Saves `lines` as a text file named for the drawing and `what`. */
 export function writeTextFile(what: string, lines: readonly string[]): void {
-  const name = `${store.fileName.replace(/\.vwx$/i, "")} ${what.toLowerCase()}.txt`;
+  const name = `${baseOf(store.fileName)} ${what.toLowerCase()}.txt`;
   downloadBlob(name, new Blob([lines.join("\n") + "\n"], { type: "text/plain" }));
 }
 

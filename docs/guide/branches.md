@@ -24,7 +24,7 @@ A branch started from another branch carries that branch's work too when it is m
 
 ### Compare…
 
-**File › Branches › Compare…** compares the open drawing with Main, another branch, where the branch started, a saved version, or a .vwx file. Unchanged objects fade; added ones are drawn in green, changed ones in amber, and removed ones come back as red ghosts, each boxed. In the 3D view, changed objects are boxed in the same colours.
+**File › Branches › Compare…** compares the open drawing with Main, another branch, where the branch started, a saved version, or a file in any format Rodeo opens. Unchanged objects fade; added ones are drawn in green, changed ones in amber, and removed ones come back as red ghosts, each boxed. In the 3D view, changed objects are boxed in the same colours.
 
 The Compare palette counts the changes and lists them by layer and kind, then layers, classes, symbols and resources, and document settings. Click a change to select it and zoom to it. The slider fades between the drawing now and the other version. **Refresh** compares again after you edit; **Stop Comparing** ends it.
 
