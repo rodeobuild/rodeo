@@ -65,7 +65,7 @@ import { FONT_LIST, readFontList } from "./fonts.ts";
 import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
-import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, isPathGroup, isProfileGroup, isSelectionGroup, objectTriangles, turnStepsGeneration } from "./model3d.ts";
+import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
@@ -339,15 +339,15 @@ export function guidOf(r: Rec): string {
   return g;
 }
 
-const meshPlanCache = new WeakMap<Uint8Array, readonly Pt[] | null>();
+const meshPlanCache = new WeakMap<Uint8Array, Float64Array | null>();
 
-/** A mesh as Top/Plan shows it, from above, in pairs of points: its rims, sharp folds and the edges where it turns away. */
-function meshPlan(r: Rec): readonly Pt[] | null {
+/** A mesh as Top/Plan shows it, from above, four numbers a line (ObjectInfo.planLines): its rims, sharp folds and the edges where it turns away. */
+function meshPlan(r: Rec): Float64Array | null {
   const cached = meshPlanCache.get(r.data);
   if (cached !== undefined) return cached;
   const d = r.data;
   const n = d.length >= 0xd4 ? u32(d, 0xd0) : 0;
-  let lines: Pt[] | null = null;
+  let lines: Float64Array | null = null;
   if (n > 0 && 0xd4 + 28 * n <= d.length) {
     const at = (i: number): [number, number, number] => {
       const o = 0xd4 + 28 * i;
@@ -391,7 +391,7 @@ function meshPlan(r: Rec): readonly Pt[] | null {
         else sides.set(key, { p, q, normals: [normal] });
       }
     }
-    lines = [];
+    const ends: number[] = [];
     for (const { p, q, normals } of sides.values()) {
       if (normals.length === 2) {
         const [a, b] = normals;
@@ -399,8 +399,9 @@ function meshPlan(r: Rec): readonly Pt[] | null {
         if (!sharp && a[2] * b[2] > 0) continue;
       }
       const [from, to] = [at(p), at(q)];
-      lines.push({ x: from[0], y: from[1] }, { x: to[0], y: to[1] });
+      ends.push(from[0], from[1], to[0], to[1]);
     }
+    lines = Float64Array.from(ends);
   }
   meshPlanCache.set(r.data, lines);
   return lines;
@@ -906,6 +907,8 @@ export class Model implements VwxDocument {
   /** the name indexes of the drawing's wall styles */
   private wallStyles: Set<number> | null = null;
   private meshes: Mesh3D[] | null = null;
+  /** each object's meshes as model3d() last built them, kept for the objects an edit didn't reach (model3d.ts KeptModel) */
+  private meshParts: KeptModel | null = null;
   /** model3d(): the layers' meshes (`meshes`) with the open definition's after them, while one is open */
   private withOpen: Mesh3D[] | null = null;
   /** the 3D conversion resolution the meshes were built at (turnStepsGeneration) */
@@ -1025,11 +1028,13 @@ export class Model implements VwxDocument {
     this.materials = null;
     this.wallStyles = null;
     this.meshes = null;
+    this.meshParts = keptAfter(this.meshParts, change);
     this.withOpen = null;
     this.lights = null;
     this.idx = null;
     this.planViews.clear();
-    this.dlvps = null;
+    // the design-layer viewports on each layer are as they were unless the edit changed one (or its layer entries), or a layer's own record
+    if (!reached || !change.within((r) => r.type === LAYER) || change.changes((r) => r.type === LAYER || r.type === DLVP_LAYER || isDesignLayerViewport(r))) this.dlvps = null;
     this.cachedViewStyles.clear();
     this.planParts = new WeakMap();
     this.planBesides = new WeakMap();
@@ -1255,6 +1260,8 @@ export class Model implements VwxDocument {
         for (const c of kids) {
           // a design-layer viewport's layer entries are data; what it shows is drawn as a viewport (viewports)
           if (c.type === DLVP_LAYER || c === notes) continue;
+          // a mesh's faces are its data too: listed, each would be an object nothing draws, picks or snaps to
+          if (c.type === MESH_FACE && parent.type === MESH) continue;
           if (this.notInPlan(parent, c)) continue;
           if (plan && !this.isPlanPart(c)) continue;
           const onSheet = sheet && onViewportSheet(c);
@@ -1279,7 +1286,8 @@ export class Model implements VwxDocument {
           const gives: Held = { shadow: info.shadow, fill: fade.fill, pen: fade.pen };
           const follows = OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS);
           const inner = follows ? outer : [...outer, c.classIndex];
-          add(info, c);
+          // its faces count in their classes with it (AddObject)
+          add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined);
           if (c.type === 15 || c.type === WORKSHEET_IMAGE) {
             const parts = c.type === 15 ? this.expandSymbol(c, id, layerId, m) : this.expandWorksheet(c, id, layerId, m);
             for (const s of parts) {
@@ -2255,11 +2263,11 @@ export class Model implements VwxDocument {
 
   model3d(): Mesh3D[] {
     // built again when Preferences change the 3D conversion resolution, or Parasolid faces arrive
-    if (this.meshesAt !== turnStepsGeneration() || this.meshesXt !== parasolidGeneration()) this.meshes = this.withOpen = null;
+    if (this.meshesAt !== turnStepsGeneration() || this.meshesXt !== parasolidGeneration()) this.meshes = this.withOpen = this.meshParts = null;
     this.meshesAt = turnStepsGeneration();
     this.meshesXt = parasolidGeneration();
     if (!this.meshes) this.withOpen = null;
-    this.meshes ??= buildModel3d(this);
+    this.meshes ??= buildModel3d(this, (this.meshParts ??= newKeptModel()));
     // the open symbol definition (openSymbol) is drawn too, as the layer it is edited as; opening
     // or leaving one builds only its meshes, not the layers' again
     const open = this.openDef === null ? undefined : this.symbols.get(this.openDef);

@@ -20,7 +20,7 @@ import { exportGlb, exportObj, MODEL_FORMAT_NAMES, type ModelFormat } from "../e
 import { export3ds } from "../export/threeds.ts";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "../export/scene3d.ts";
-import { rhinoLib } from "../import/rhino3dm.ts";
+import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, downloadBlob, installFileDrop, pickFile, type PickedFile } from "./fileio.ts";
@@ -1155,6 +1155,9 @@ export class App {
       stage.classList.toggle("no-doc", !store.session);
       stage.classList.toggle("is-3d", store.view3d);
     });
+    // the plan is not drawn under a 3D view shown alone, and is drawn as it now is when it shows again
+    this.renderer.covered = () => store.view3d && !multiPane() && !!this.view3d?.visible;
+    store.on("view3d", () => this.requestDraw());
     // View › Work Like › SketchUp: the drawing open goes to the 3D view as the look comes on
     let starts3d = lookCanvas()?.start3d === true;
     onLookCanvas(() => {
@@ -3491,9 +3494,13 @@ export class App {
       else if (format === "3dm") {
         const [{ export3dm }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
-        // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
-        const over = await rhinoOver(session, doc, layers);
-        downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
+        try {
+          // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
+          const over = await rhinoOver(session, doc, layers);
+          downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
+        } finally {
+          releaseRhino();
+        }
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
         const { exportFbx } = await import("../export/fbx.ts");

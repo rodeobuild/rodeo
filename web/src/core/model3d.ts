@@ -115,6 +115,7 @@ import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightA
 import { axisOf, isLightingDevice, readDeviceLight } from "./lightingDevice.ts";
 import { guidOf, layerElevationOf, layerKindAt, objectChildren, type Model } from "./model.ts";
 import { type Box, facesArea, onXtFaces, queueXt, xtFaces } from "./parasolid.ts";
+import type { RecChange } from "./recChange.ts";
 import type { Rec } from "./records.ts";
 import { capOf, mapUvs } from "./texcoords.ts";
 import { OVERALL, readTextureParts, TEXTURE_BY_CLASS, TEXTURE_NONE, textureDict } from "./texmap.ts";
@@ -124,6 +125,7 @@ const BODY = 114;
 /** a slab: a roof face, a fascia or a ceiling; a roof face's components are slabs too */
 const SLAB = 71;
 const SYMBOL_INSTANCE = 15;
+const LAYER = 31;
 const POLY3D = 25;
 const LOCUS3D = 9;
 /** half the size of the cross a 3D locus shows as, mm */
@@ -2113,6 +2115,10 @@ interface Ctx {
   chain?: Rec;
   /** how many times each symbol definition is placed (placementsOf), when the model is built */
   placements?: ReadonlyMap<Rec, number>;
+  /** while one of a layer's own objects is walked to keep its meshes (walkLayer): the definitions it has placed so far, each with how often the drawing places it; undefined when nothing is kept */
+  placed?: Map<Rec, number> | null;
+  /** while one of a layer's own objects is walked to keep its meshes: it shows other layers (a design-layer viewport), so it follows more than its own records */
+  outside?: boolean;
   /** how many times what is being walked is placed in the model: the most of the definitions it is in */
   repeat: number;
   /** set by buildModelTree: symbols kept as placements, pieces in place of meshes */
@@ -2402,6 +2408,89 @@ function treeSymbol(ctx: Ctx, def: Rec, index: number): number {
   return k;
 }
 
+// ---- meshes kept between builds -----------------------------------------------------
+// Building the model walks every object. After an edit, the meshes of the objects the edit left be
+// are the ones the build before made, so only the objects it reached are walked again: moving one
+// object in a drawing of a million triangles builds that object, not the million.
+
+/**
+ * What buildModel3d keeps from one build to the next (Model holds it): each design layer's own
+ * objects' meshes. An object's meshes follow its own records; the classes, resources, symbols,
+ * names and the layer it is drawn with (an edit that reaches any of those keeps nothing: see
+ * keptAfter); and how often the drawing places the symbols it places, which decides how simply a
+ * much-repeated part is drawn (`placed`).
+ */
+export interface KeptModel {
+  /** each layer's own objects' meshes as last built, by the object's record */
+  objects: Map<Rec, KeptObject>;
+  /** placementsOf as last counted; null once an edit has reached a symbol instance or definition */
+  placements: Map<Rec, number> | null;
+}
+
+interface KeptObject {
+  readonly meshes: readonly Mesh3D[];
+  /** the definitions the object places, each with how often the drawing placed it when the meshes were built; null for none */
+  readonly placed: ReadonlyMap<Rec, number> | null;
+}
+
+/** an object that shows nothing in 3D and places no symbol: most 2D objects */
+const NOTHING_KEPT: KeptObject = { meshes: [], placed: null };
+
+export function newKeptModel(): KeptModel {
+  return { objects: new Map(), placements: null };
+}
+
+/**
+ * What is still good of `kept` after an edit: nothing unless the edit stayed inside the layers'
+ * own objects, and then every object but the ones it reached.
+ */
+export function keptAfter(kept: KeptModel | null, change: RecChange): KeptModel | null {
+  const reached = change.reached();
+  if (!kept || !reached) return null;
+  // classes, resources, symbol definitions, names, colours: all outside the layers
+  if (!change.within((r) => r.type === LAYER)) return null;
+  // a layer's own record and data (its texture), which every object on it is drawn with
+  if (change.changes((r) => r.type === LAYER || (r.parent?.type === LAYER && NOT_GEOMETRY.has(r.type)))) return null;
+  for (const r of reached) kept.objects.delete(r);
+  if (change.changes((r) => r.type === SYMBOL_INSTANCE || r.type === SYMBOL_DEFINITION)) kept.placements = null;
+  return kept;
+}
+
+/**
+ * Walks a design layer as walk does, one of its own objects at a time: an object whose meshes the
+ * build before kept (`had`), and which are still what a walk would give, takes those; any other is
+ * walked, and its meshes kept in `now`.
+ */
+function walkLayer(ctx: Ctx, layer: Rec, had: ReadonlyMap<Rec, KeptObject>, now: Map<Rec, KeptObject>): void {
+  const outer = ctx.texture;
+  const outerRecessed = ctx.recessed;
+  ctx.texture = textureOf(ctx.doc, layer, outer);
+  for (const c of layer.children) {
+    if (NOT_GEOMETRY.has(c.type) || PLAN_ONLY.has(c.type)) continue;
+    const kept = had.get(c);
+    if (kept && stillPlaced(ctx, kept)) {
+      for (const m of kept.meshes) ctx.out.push(m);
+      now.set(c, kept);
+      continue;
+    }
+    const first = ctx.out.length;
+    ctx.placed = null;
+    ctx.outside = false;
+    walkChildren(ctx, layer, IDENTITY, null, c);
+    // what shows other layers follows what they hold: walked every time
+    if (!ctx.outside) now.set(c, ctx.out.length === first && !ctx.placed ? NOTHING_KEPT : { meshes: ctx.out.slice(first), placed: ctx.placed });
+  }
+  ctx.placed = undefined;
+  ctx.texture = outer;
+  ctx.recessed = outerRecessed;
+}
+
+/** Whether the drawing still places each symbol a kept object places as often as when its meshes were built. */
+function stillPlaced(ctx: Ctx, kept: KeptObject): boolean {
+  if (kept.placed) for (const [def, n] of kept.placed) if ((ctx.placements?.get(def) ?? 1) !== n) return false;
+  return true;
+}
+
 function walk(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void {
   const outer = ctx.texture;
   const outerRecessed = ctx.recessed;
@@ -2417,7 +2506,8 @@ function hasComponentSolids(r: Rec): boolean {
   return r.type === WALL && r.children.some((c) => c.type === SOLID_ADDITION && c.children.some((k) => k.type === BODY || k.type === MESH));
 }
 
-function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void {
+/** Walks the children of `parent`; `only`: that one child alone, as it is walked among the others. */
+function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null, only?: Rec): void {
   const components = hasComponentSolids(parent);
   const wall = parent.type === WALL;
   // in a top-level group, and the groups in it, each object that isn't a group is the part its faces come from
@@ -2425,7 +2515,7 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void 
   const outerChain = ctx.chain;
   const outerInsert = ctx.insert;
   const members = parent.type === GROUP && ctx.chain === parent;
-  for (const c of parent.children) {
+  for (const c of only ? [only] : parent.children) {
     if (NOT_GEOMETRY.has(c.type) || PLAN_ONLY.has(c.type)) continue;
     const top = topId ?? guidOf(c);
     if (topId === null || members) {
@@ -2448,6 +2538,7 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void 
     // a design-layer viewport shows layers, placed by its matrix as a plug-in's parts are
     const shows = c.type === PLUGIN ? ctx.doc.dlvpShows(c) : null;
     if (shows) {
+      ctx.outside = true;
       if (ctx.depth < MAX_SYMBOL_DEPTH) {
         ctx.depth++;
         for (const l of shows.layers) walk(ctx, l.rec, at, top);
@@ -2552,7 +2643,9 @@ function walkChildren(ctx: Ctx, parent: Rec, m: Xf, topId: string | null): void 
         if (symbol >= 0) ctx.tree.node(top).instances.push({ symbol, matrix: Array.from(compose(m, inst)), id: guidOf(c), ...(name ? { name } : {}), classIndex: c.classIndex });
       } else if (def && inst && ctx.depth < MAX_SYMBOL_DEPTH) {
         const repeat = ctx.repeat;
-        ctx.repeat = Math.max(repeat, ctx.placements?.get(def) ?? 1);
+        const times = ctx.placements?.get(def) ?? 1;
+        if (ctx.placed !== undefined) (ctx.placed ??= new Map()).set(def, times);
+        ctx.repeat = Math.max(repeat, times);
         const placed = compose(m, inst);
         const outerInstance = ctx.instance;
         // one that is an object of its own (on the layer, or a part) places its definition whole
@@ -2826,14 +2919,21 @@ function walkResources(doc: Model): Pick<Ctx, "fills" | "textures" | "shades"> {
 }
 
 
-export function buildModel3d(doc: Model): Mesh3D[] {
+export function buildModel3d(doc: Model, kept?: KeptModel): Mesh3D[] {
   const out: Mesh3D[] = [];
   const resources = walkResources(doc);
-  const placements = placementsOf(doc);
+  const placements = kept?.placements ?? placementsOf(doc);
+  // what this build keeps is gathered anew, so nothing is kept for an object that is no longer walked
+  const now = new Map<Rec, KeptObject>();
   for (const layer of doc.layerRecs) {
     if (layer.data[layerKindAt(layer.data)] !== 1) continue;
     const ctx: Ctx = { doc, ...resources, layerId: guidOf(layer), out, depth: 0, texture: -1, recessed: false, placements, repeat: 1 };
-    walk(ctx, layer, IDENTITY, null);
+    if (kept) walkLayer(ctx, layer, kept.objects, now);
+    else walk(ctx, layer, IDENTITY, null);
+  }
+  if (kept) {
+    kept.objects = now;
+    kept.placements = placements;
   }
   return out;
 }

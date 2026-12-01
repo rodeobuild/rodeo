@@ -27,10 +27,10 @@
 // does, or from the built-in one in a drawing that has none.
 
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
-import { ifcReader, parseIfc } from "../import/ifc.ts";
+import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
 import { countOf, MAX_FACES, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "../import/mesh.ts";
-import { occtLib } from "../import/occt.ts";
-import { rhinoLib } from "../import/rhino3dm.ts";
+import { occtLib, releaseOcct } from "../import/occt.ts";
+import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
@@ -340,13 +340,24 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return parse3ds(bytes);
     case "stl":
       return parseStl(bytes, base);
-    case "ifc":
-      return parseIfc(bytes, await ifcReader());
+    // the readers that are WebAssembly are let go of after each file: their memory grows to hold it, and stays that size while they live
+    case "ifc": {
+      const reader = await ifcReader();
+      try {
+        return parseIfc(bytes, reader);
+      } finally {
+        releaseIfc();
+      }
+    }
     case "usd":
       return parseUsd(bytes);
     case "3dm": {
       const [{ read3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), rhinoLib()]);
-      return stepThrough(read3dm(bytes, rhino), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined);
+      try {
+        return await stepThrough(read3dm(bytes, rhino), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined);
+      } finally {
+        releaseRhino();
+      }
     }
     case "fbx":
       return (await import("../import/fbx.ts")).parseFbx(bytes);
@@ -365,11 +376,19 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "step":
     case "iges": {
       const [{ readStep, readIges }, occt] = await Promise.all([import("../import/step.ts"), occtLib()]);
-      return format === "step" ? readStep(bytes, occt) : readIges(bytes, occt);
+      try {
+        return format === "step" ? readStep(bytes, occt) : readIges(bytes, occt);
+      } finally {
+        releaseOcct();
+      }
     }
     case "native": {
       const [{ readNative }, { convertInWorker }, occt] = await Promise.all([import("../import/native.ts"), import("./nativeImport.ts"), occtLib()]);
-      return readNative(bytes, name, convertInWorker, occt);
+      try {
+        return await readNative(bytes, name, convertInWorker, occt);
+      } finally {
+        releaseOcct();
+      }
     }
   }
 }

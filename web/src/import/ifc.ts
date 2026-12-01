@@ -35,6 +35,15 @@ export function ifcReader(): Promise<IfcReader> {
   return loading;
 }
 
+/**
+ * Lets go of web-ifc, so the browser frees its memory once the work holding it is done: it grows
+ * to hold the model being read and is never given back while it lives. The next ifcReader() starts
+ * a new one. Call it when a file has been read, in a `finally`.
+ */
+export function releaseIfc(): void {
+  loading = null;
+}
+
 /** A STEP reference's line id, or null. */
 function ref(v: unknown): number | null {
   const id = (v as { value?: unknown } | null)?.value;

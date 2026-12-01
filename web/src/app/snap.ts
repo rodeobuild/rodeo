@@ -86,22 +86,43 @@ const MAX_CELLS_PER_ITEM = 64;
 
 /** Axis-aligned box, plus the query stamp that lets one query report each item once. */
 interface Box {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
   seen: number;
   /** where it is in its grid's list of every item */
   slot: number;
 }
 
-/** A vertex, edge midpoint or centre that can be snapped to. */
-interface PointCand extends Box {
-  readonly x: number;
-  readonly y: number;
-  readonly kind: "end" | "mid" | "center";
-  /** id of the drawable object, so a moving selection can exclude its own points */
-  readonly owner: string;
+/**
+ * A vertex, edge midpoint or centre that can be snapped to. Its box is the point itself, read from
+ * x and y: a big drawing has a couple of these for every vertex, so they hold no number twice.
+ */
+class PointCand implements Box {
+  seen = 0;
+  slot = 0;
+
+  constructor(
+    readonly x: number,
+    readonly y: number,
+    readonly kind: "end" | "mid" | "center",
+    /** id of the drawable object, so a moving selection can exclude its own points */
+    readonly owner: string,
+  ) {}
+
+  get x0(): number {
+    return this.x;
+  }
+  get y0(): number {
+    return this.y;
+  }
+  get x1(): number {
+    return this.x;
+  }
+  get y1(): number {
+    return this.y;
+  }
 }
 
 /** A straight piece of geometry. */
@@ -127,6 +148,36 @@ interface ArcSpan {
 /** Grid entry: a straight segment (arc null) or an arc. */
 interface Edge extends Box, Seg {
   readonly arc: ArcSpan | null;
+}
+
+/** A straight Edge: its box is read from its ends, not held beside them (see PointCand). */
+class StraightEdge implements Edge {
+  seen = 0;
+  slot = 0;
+
+  constructor(
+    readonly ax: number,
+    readonly ay: number,
+    readonly bx: number,
+    readonly by: number,
+    readonly owner: string,
+  ) {}
+
+  get arc(): null {
+    return null;
+  }
+  get x0(): number {
+    return Math.min(this.ax, this.bx);
+  }
+  get y0(): number {
+    return Math.min(this.ay, this.by);
+  }
+  get x1(): number {
+    return Math.max(this.ax, this.bx);
+  }
+  get y1(): number {
+    return Math.max(this.ay, this.by);
+  }
 }
 
 /** An acquired smart point, with the outward directions of the slanted straight edges that end there. */
@@ -788,7 +839,7 @@ function addArc(shape: Shape, owner: string, points: PointCand[], edges: Edge[])
 
 function addPoint(points: PointCand[], p: Pt, kind: PointCand["kind"], owner: string): void {
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
-  points.push({ x0: p.x, y0: p.y, x1: p.x, y1: p.y, seen: 0, slot: 0, x: p.x, y: p.y, kind, owner });
+  points.push(new PointCand(p.x, p.y, kind, owner));
 }
 
 /** Where lines from `f` touch a circular arc (none from inside the circle, or for an ellipse). */
@@ -830,20 +881,7 @@ function perpendicularFoot(f: Pt, s: Seg): Pt | null {
 
 function addStraight(edges: Edge[], a: Pt, b: Pt, owner: string): void {
   if (![a.x, a.y, b.x, b.y].every(Number.isFinite)) return;
-  edges.push({
-    x0: Math.min(a.x, b.x),
-    y0: Math.min(a.y, b.y),
-    x1: Math.max(a.x, b.x),
-    y1: Math.max(a.y, b.y),
-    seen: 0,
-    slot: 0,
-    ax: a.x,
-    ay: a.y,
-    bx: b.x,
-    by: b.y,
-    owner,
-    arc: null,
-  });
+  edges.push(new StraightEdge(a.x, a.y, b.x, b.y, owner));
 }
 
 function arcPoint(arc: ArcSpan, f: number): Pt {

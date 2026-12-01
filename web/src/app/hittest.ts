@@ -89,7 +89,7 @@ function hitsObject(scene: Scene, view: View, obj: ObjectInfo, p: Pt, tol: numbe
   if (accept && !accept(obj)) return false;
   // a viewport's contents are cropped to its box, so nothing outside the box is hit
   if (obj.clip && outside(p, obj.clip, tol)) return false;
-  if (!obj.shape) return onPlanLines(obj.planLines ?? [], p, tol);
+  if (!obj.shape) return obj.planLines !== undefined && onPlanLines(obj.planLines, p, tol);
   const geom = scene.geometry(obj);
   if (!geom) return false;
   // a light object's mark is drawn round its point, a fixed size on screen
@@ -100,12 +100,12 @@ function hitsObject(scene: Scene, view: View, obj: ObjectInfo, p: Pt, tol: numbe
 }
 
 /** Whether `p` is within `tol` of the lines Top/Plan draws of a mesh, in pairs of points. */
-function onPlanLines(lines: readonly Pt[], p: Pt, tol: number): boolean {
-  for (let i = 0; i + 1 < lines.length; i += 2) {
-    const [a, b] = [lines[i], lines[i + 1]];
-    const [dx, dy] = [b.x - a.x, b.y - a.y];
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) <= tol) return true;
+function onPlanLines(lines: Float64Array, p: Pt, tol: number): boolean {
+  for (let i = 0; i + 3 < lines.length; i += 4) {
+    const [ax, ay] = [lines[i], lines[i + 1]];
+    const [dx, dy] = [lines[i + 2] - ax, lines[i + 3] - ay];
+    const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(ax + t * dx - p.x, ay + t * dy - p.y) <= tol) return true;
   }
   return false;
 }

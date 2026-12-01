@@ -20,8 +20,13 @@ export interface Index {
   classCounts: Map<number, number>;
 }
 
-/** Puts an object in the index; `rec` is its record, null for one drawn from a symbol or a worksheet. */
-export type AddObject = (info: ObjectInfo, rec: Rec | null) => void;
+/**
+ * Puts an object in the index; `rec` is its record, null for one drawn from a symbol or a worksheet.
+ * `parts`: records it holds that are its own data, not objects (a mesh's faces: a model of a
+ * million triangles has several hundred thousand). They are counted in their classes with it,
+ * so a class only they are in still counts as used, and are found through the object, not by id.
+ */
+export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec[]) => void;
 
 /** What the index is built from. */
 export interface IndexSource {
@@ -72,6 +77,18 @@ function lastOf(rec: Rec): number {
   return r.index;
 }
 
+/** The classes of `parts`, as pairs of class and how many of them are in it. */
+function classPairs(parts: readonly Rec[]): Int32Array {
+  // nearly always one class, the object's own
+  const first = parts[0].classIndex;
+  let same = 0;
+  while (same < parts.length && parts[same].classIndex === first) same++;
+  if (same === parts.length) return Int32Array.of(first, same);
+  const counts = new Map<number, number>();
+  for (const r of parts) counts.set(r.classIndex, (counts.get(r.classIndex) ?? 0) + 1);
+  return Int32Array.from([...counts].flat());
+}
+
 /** Ids of objects drawn from a symbol or a worksheet ("<id>/<n>"); they have no record of their own. */
 function derived(id: string): boolean {
   return id.includes("/");
@@ -83,6 +100,8 @@ export class ObjectIndex {
   private dupIds = new Set<string>();
   /** the records of the objects with those ids */
   private dupRecs = new WeakMap<ObjectInfo, Rec>();
+  /** the classes of an object's parts (AddObject), as pairs of class and how many, for taking them off the counts again */
+  private partClasses = new WeakMap<ObjectInfo, Int32Array>();
   /** a patch found something it can't keep: the index is built whole */
   private bail = false;
   /** objects with records added, and how many of those had an id already added */
@@ -99,6 +118,7 @@ export class ObjectIndex {
     const idx: Index = { byLayer: new Map(), objects: new Map(), recs: new Map(), classCounts: new Map() };
     this.dupIds = new Set();
     this.dupRecs = new WeakMap();
+    this.partClasses = new WeakMap();
     this.bail = false;
     this.own = 0;
     this.clashes = 0;
@@ -131,7 +151,7 @@ export class ObjectIndex {
    */
   private adder(idx: Index, list: ObjectInfo[], counted: boolean, recheck: Set<string> | null): AddObject {
     const { objects, recs, classCounts } = idx;
-    return (info, rec) => {
+    return (info, rec, parts) => {
       list.push(info);
       const id = info.id;
       const had = objects.get(id);
@@ -151,6 +171,10 @@ export class ObjectIndex {
       if (!rec) return;
       recs.set(id, rec);
       if (counted) classCounts.set(rec.classIndex, (classCounts.get(rec.classIndex) ?? 0) + 1);
+      if (!parts?.length) return;
+      const pairs = classPairs(parts);
+      this.partClasses.set(info, pairs);
+      if (counted) for (let i = 0; i < pairs.length; i += 2) classCounts.set(pairs[i], (classCounts.get(pairs[i]) ?? 0) + pairs[i + 1]);
     };
   }
 
@@ -285,9 +309,14 @@ export class ObjectIndex {
     const id = info.id;
     const own = !derived(id);
     if (own && counted) {
-      const n = (idx.classCounts.get(info.classIndex) ?? 0) - 1;
-      if (n > 0) idx.classCounts.set(info.classIndex, n);
-      else idx.classCounts.delete(info.classIndex);
+      const less = (cls: number, by: number): void => {
+        const n = (idx.classCounts.get(cls) ?? 0) - by;
+        if (n > 0) idx.classCounts.set(cls, n);
+        else idx.classCounts.delete(cls);
+      };
+      less(info.classIndex, 1);
+      const pairs = this.partClasses.get(info);
+      if (pairs) for (let i = 0; i < pairs.length; i += 2) less(pairs[i], pairs[i + 1]);
     }
     if (this.dupIds.has(id) || idx.objects.get(id) !== info) {
       recheck.add(id);

@@ -7,7 +7,8 @@
 // kept as the runs it changed, and random changes far apart must rebuild from their runs. It also
 // checks that a saved drawing reopens to the bytes it was saved as, which continuing a history
 // relies on, and that a replay in the same page leaves the open drawing's records where that
-// drawing has them, so an edit made after scrubbing changes what it names.
+// drawing has them, so an edit made after scrubbing changes what it names. Last, what the recorder
+// writes to the stored history in one go: ordinary edits, not a whole model placed at once.
 //
 // Run: cd web && npx tsx src/features/timelapse/check.ts ../samples/sample.vwx
 
@@ -15,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { blankDrawing } from "../../core/blank.ts";
 import { openVwx, type EditSession, type NewShape, type Pt } from "../../core/index.ts";
 import type { Model } from "../../core/model.ts";
-import { applyOp, historyOp, runsOf, sha256Hex, type HistoryOp } from "./history.ts";
+import { applyOp, historyOp, runsOf, sha256Hex, storable, WRITE_BYTES, WRITE_RECORDS, type HistoryOp } from "./history.ts";
 import { Replayer } from "./replay.ts";
 
 const path = process.argv[2] ?? "../samples/sample.vwx";
@@ -189,6 +190,18 @@ expect("saved hash matches the reopened drawing's", (await sha256Hex(saved)) ===
   expect("an edit after scrubbing changes the object it names", !moved && same(live.doc.toBytes(), alone.doc.toBytes()), moved);
   scrubbed.seek(steps.length);
   expect("the replay still rebuilds the recorded drawing after the live edit", same(scrubbed.doc.toBytes(), recorded));
+}
+
+// what is written to the stored history in one go: the edits above are, a whole model placed at once is not
+{
+  expect("the recorded edits are small enough to store", storable(ops));
+  const record = new Uint8Array(64);
+  const many: HistoryOp = { t: 0, start: 0, del: 0, add: Array.from({ length: WRITE_RECORDS + 1 }, () => record), kind: "objects", ids: [] };
+  expect("a change of more records than one write holds is not stored", !storable([many]));
+  const split: HistoryOp = { ...many, add: many.add.slice(0, WRITE_RECORDS - 1), more: [{ start: 0, del: 0, add: [record, record] }] };
+  expect("its further runs count too", !storable([split]) && storable([{ ...split, more: [{ start: 0, del: 0, add: [record] }] }]));
+  const big: HistoryOp = { ...many, add: [new Uint8Array(WRITE_BYTES + 1)] };
+  expect("a change of more bytes than one write holds is not stored", !storable([big]) && storable([{ ...big, add: [new Uint8Array(WRITE_BYTES)] }]));
 }
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`);

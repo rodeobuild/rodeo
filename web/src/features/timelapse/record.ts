@@ -8,7 +8,7 @@
 
 import type { EditSession, SpliceOp } from "../../core/index.ts";
 import { store } from "../../app/state.ts";
-import { historyOp, sha256Hex, type HistoryOp } from "./history.ts";
+import { historyOp, sha256Hex, storable, type HistoryOp } from "./history.ts";
 import * as db from "./store.ts";
 
 const MB = 1024 * 1024;
@@ -43,6 +43,12 @@ class Sitting {
   private base = 0;
   /** ops before this index are stored */
   private stored = 0;
+  /**
+   * the stored history ends at `stored` for good: a change was too big to write, or a write
+   * failed. Nothing more is written (a write that fails once would fail again every few seconds,
+   * each try copying everything not yet stored), and no saved state is added past it.
+   */
+  private storing = true;
   /** the session's dirty flag at the last session event (a save is dirty going false) */
   lastDirty = false;
   private closed = false;
@@ -85,8 +91,18 @@ class Sitting {
     const from = this.stored;
     // ops made while the write runs are stored by the next call
     const to = this.ops.length;
-    if (id === null || to <= from) return;
-    await db.writeOps(id, this.base + from, this.ops.slice(from, to));
+    if (id === null || to <= from || !this.storing) return;
+    const ops = this.ops.slice(from, to);
+    if (!storable(ops)) {
+      this.storing = false;
+      return;
+    }
+    try {
+      await db.writeOps(id, this.base + from, ops);
+    } catch (err) {
+      this.storing = false;
+      throw err;
+    }
     this.stored = to;
     await db.evict(id);
   }
@@ -115,7 +131,8 @@ class Sitting {
       void sha256Hex(bytes).then((hash) =>
         serial(async () => {
           await this.store();
-          if (this.historyId !== null) await db.addSavedState(this.historyId, { hash, at: this.base + at });
+          // only a state every op before it is stored for: the history is replayed up to it
+          if (this.historyId !== null && this.stored >= at) await db.addSavedState(this.historyId, { hash, at: this.base + at });
         }),
       );
     });

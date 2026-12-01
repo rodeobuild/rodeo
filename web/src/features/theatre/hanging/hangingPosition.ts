@@ -152,7 +152,10 @@ function planLinesFor(s: EditSession, layerId: string, objects: readonly ObjectI
   for (const o of objects) {
     if (drawn.has(o.id)) continue;
     const rims = parts.filter((c) => topOf(c).id === o.id && c.planLines?.length);
-    for (const c of rims) for (let i = 0; i + 1 < c.planLines!.length; i += 2) line(c.planLines![i], c.planLines![i + 1], o);
+    for (const c of rims) {
+      const ends = c.planLines!;
+      for (let i = 0; i + 3 < ends.length; i += 4) line({ x: ends[i], y: ends[i + 1] }, { x: ends[i + 2], y: ends[i + 3] }, o);
+    }
     const box = boxOf(o);
     if (rims.length || !box) continue;
     const corners = [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }];

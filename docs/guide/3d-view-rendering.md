@@ -21,7 +21,9 @@ The 3D view shows the visible design layers as a shaded model at their elevation
 
 It shows RenderWorks textures. Image textures are laid at their real size the way each object's map type says (Auto-Align Plane, Plane, Surface UV, Perimeter, Cylinder, Sphere, or a mesh's own UV map), with its offset, scale, rotation, flip and repeat; an extrude's top, bottom and sides and a mesh's materials each show their own texture. A texture without an image shows its plain colour, or its preview's colour; "by class" textures come from the class. Untextured faces take their fill colour as the plan paints it. Realistic, Path Traced, Render Image and the SketchUp and USD exports place textures the same way. Setting them is under [Textures on objects](symbols-plugins.md#textures-on-objects).
 
-Large models (3–4 million triangles) build in a few seconds.
+Large models (3–4 million triangles) build in a few seconds. After a change, only the objects it touched are built again, so moving one object in a model of a million triangles does not build the million again.
+
+While the view turns, pans or zooms on a computer whose graphics can't draw the model quickly enough, it is drawn lighter: at fewer pixels first, then with a share of each object's triangles and without the edges over shaded faces. It is drawn in full again the moment it stops. A computer that keeps up always draws it in full.
 
 ### Solids drawn from their Parasolid data
 

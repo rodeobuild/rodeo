@@ -1,9 +1,10 @@
 // Checks what the model keeps across edits (recChange.ts) under Node. Run from web/:
 //   npx tsx src/core/recChange.check.ts [drawing.vwx]
 // A run of edits, each made after every kept read has been asked for. After each, the symbols,
-// stories, record formats, resources, line types, lights, cameras and layers read the same as
-// the saved file reopened (read whole), and an edit to one layer's objects keeps the resource
-// list itself and the other layers' lights. A blank drawing (the default) has no symbol, camera,
+// stories, record formats, resources, line types, lights, cameras, layers, the 3D model and each
+// layer's viewports read the same as the saved file reopened (read whole), and an edit to one layer's objects keeps the
+// resource list itself, the other layers' lights and the meshes of the objects it left be (so a
+// move in a big model builds one object again, not all of them). A blank drawing (the default) has no symbol, camera,
 // light, lighting device, record format, line type or story list to copy settings from, so a
 // drawing that has them checks those too; an edit the drawing refuses is skipped.
 
@@ -39,6 +40,8 @@ function read(doc: VwxDocument): string {
     json(doc.lights3d()),
     json(doc.cameras()),
     json(doc.layers()),
+    json(doc.model3d()),
+    json(doc.layers().map((l) => doc.viewports(l.id))),
   ].join("\n");
 }
 
@@ -52,6 +55,16 @@ const a = design.reduce((x, y) => (tops(y.id).length > tops(x.id).length ? y : x
 const b = design.find((l) => l.id !== a)?.id ?? s.createLayer("Second", "design", 50);
 s.addObjects(a, rects(6));
 s.addObjects(b, rects(4));
+// something to show in 3D on both layers: meshes, and a group of two (its members are parts), few
+// enough of the drawing's records that moving it is not most of the drawing changing
+const slab = (x: number, z: number): number[][] => [
+  [x, 0, z, x + 500, 0, z, x + 500, 400, z, x, 400, z],
+  [x, 0, z + 100, x + 500, 0, z + 100, x + 500, 400, z + 100, x, 400, z + 100],
+  [x, 0, z, x + 500, 0, z, x + 500, 0, z + 100, x, 0, z + 100],
+];
+const solids = s.addMeshes(a, Array.from({ length: 16 }, (_, i) => slab(800 * i, 0)));
+s.groupObjects(solids.slice(-2));
+s.addMeshes(b, [slab(0, 500), slab(800, 500)]);
 const some = (layer: string, i: number) => {
   const t = tops(layer);
   return t[Math.min(i, t.length - 1)].id;
@@ -60,11 +73,13 @@ const some = (layer: string, i: number) => {
 /**
  * Runs an edit with every kept read warm, and checks them against the file reopened; an edit
  * the drawing refuses is skipped. `layer`: the layer whose objects alone the edit changes.
+ * `ids`: the objects on it the edit changes, when it leaves the layer's others be.
  */
-function step(what: string, edit: () => void, layer?: string): void {
+function step(what: string, edit: () => void, layer?: string, ids?: readonly string[]): void {
   read(doc);
   const resources = doc.resources();
   const lights = doc.lights3d();
+  const meshes = doc.model3d();
   try {
     edit();
   } catch {
@@ -77,11 +92,17 @@ function step(what: string, edit: () => void, layer?: string): void {
     const now = new Set(doc.lights3d());
     const others = lights.filter((l) => l.layerId !== layer);
     if (others.length) check(others.every((l) => now.has(l)), `${what}: the other layers' lights are kept`);
+    // the meshes themselves, not copies: the objects the edit left be were not built again
+    const built = new Set(doc.model3d());
+    const left = meshes.filter((m) => m.layerId !== layer || (ids && !ids.includes(m.objectId)));
+    if (left.length) check(left.every((m) => built.has(m)), `${what}: the meshes of the objects it left be are kept`);
   }
 }
 
-step("move one", () => s.moveObjects([some(a, 2)], 3, 4), a);
-step("move on the other layer", () => s.moveObjects([some(b, 1)], -2, 1), b);
+step("move one", () => s.moveObjects([some(a, 2)], 3, 4), a, [some(a, 2)]);
+step("move on the other layer", () => s.moveObjects([some(b, 1)], -2, 1), b, [some(b, 1)]);
+// a mesh, and the group of meshes: each alone is built again
+for (const o of tops(a).filter((t) => doc.model3d().some((m) => m.objectId === t.id)).slice(-3)) step(`move ${o.typeName} in 3D`, () => s.moveObjects([o.id], 10, 5), a, [o.id]);
 step("group two", () => s.groupObjects([some(a, 0), some(a, 1)]), a);
 step("move on both layers", () => s.moveObjects([some(a, 3), some(b, 2)], 1, 1));
 
@@ -173,7 +194,7 @@ step("undo all", () => {
 step("redo all", () => {
   while (s.canRedo()) s.redo();
 });
-step("move after redoing", () => s.moveObjects([some(a, 2)], 2, 2), a);
+step("move after redoing", () => s.moveObjects([some(a, 2)], 2, 2), a, [some(a, 2)]);
 
 // another drawing holding the same records (a timelapse replay's) hangs Recs of its own
 // (Model.recByData): this drawing's stay where it has them, and what an edit changed is found

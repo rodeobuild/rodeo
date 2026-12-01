@@ -400,10 +400,18 @@ export class Renderer {
     this.paint(false, false);
   }
 
+  /**
+   * Set by the editor: whether the plan is out of sight, the 3D view shown alone covering it. While
+   * it is, a draw asked for is not made (on a big drawing each one takes a good part of a frame
+   * or several, after every edit made in 3D); the editor asks again when the plan shows.
+   */
+  covered: (() => boolean) | null = null;
+
   requestDraw(): void {
     if (this.frame !== 0) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      if (this.covered?.()) return;
       this.draw();
     });
   }
@@ -809,7 +817,7 @@ export class Renderer {
   }
 
   /** The lines Top/Plan draws of a mesh, which has no shape, in its pen. */
-  private drawPlanLines(obj: ObjectInfo, lines: readonly Pt[], off: MoveDelta | null, layerScale: number): void {
+  private drawPlanLines(obj: ObjectInfo, lines: Float64Array, off: MoveDelta | null, layerScale: number): void {
     const { ctx } = this;
     const attrs = obj.attrs;
     if (!drawsPen(attrs)) return;
@@ -820,9 +828,9 @@ export class Renderer {
     ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
     const [dx, dy] = [off?.dx ?? 0, off?.dy ?? 0];
     ctx.beginPath();
-    for (let i = 0; i + 1 < lines.length; i += 2) {
-      ctx.moveTo(lines[i].x + dx, lines[i].y + dy);
-      ctx.lineTo(lines[i + 1].x + dx, lines[i + 1].y + dy);
+    for (let i = 0; i + 3 < lines.length; i += 4) {
+      ctx.moveTo(lines[i] + dx, lines[i + 1] + dy);
+      ctx.lineTo(lines[i + 2] + dx, lines[i + 3] + dy);
     }
     ctx.stroke();
     ctx.lineWidth = 1 / this.px;

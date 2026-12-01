@@ -481,8 +481,12 @@ export interface ObjectInfo {
   wireframe?: boolean;
   /** a 3D object: where it lies in plan (from its geometry), as placed, which picking and moving go by */
   bounds?: BBox;
-  /** a mesh: the lines Top/Plan draws of it, in pairs of points; it has no shape to edit */
-  planLines?: readonly Pt[];
+  /**
+   * a mesh: the lines Top/Plan draws of it, four numbers a line (the x and y of one end, then of
+   * the other); it has no shape to edit. Numbers in one array, not a point object each: a big
+   * model's meshes have a million of them.
+   */
+  planLines?: Float64Array;
   /** lines, arcs, polygons and polylines: the markers drawn at their first and last points (only those that show) */
   markers?: LineMarkers;
   /** the drop shadow it casts, when it casts one */

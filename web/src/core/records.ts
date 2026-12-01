@@ -91,10 +91,18 @@ function parseUuid(text: string): Uint8Array {
   return out;
 }
 
+/**
+ * The children of every record that holds nothing, once buildTree has hung the records: one empty
+ * list shared by them all, frozen so nothing can be added to it by mistake. Most records hold
+ * nothing (a big drawing has a million of them), and a list each is 20 bytes.
+ */
+const NO_CHILDREN = Object.freeze([]) as unknown as Rec[];
+
 export class Rec {
   data: Uint8Array;
   index: number;
   parent: Rec | null = null;
+  /** the records it holds. After buildTree a record that holds none shares NO_CHILDREN: give it a new list, don't push to this one. */
   children: Rec[] = [];
 
   constructor(data: Uint8Array, index = 0) {
@@ -191,7 +199,7 @@ export function buildTree(recs: Rec[]): Rec[] {
     const rec = recs[i];
     rec.index = i;
     rec.parent = null;
-    rec.children = [];
+    rec.children = NO_CHILDREN;
   }
 
   const roots: Rec[] = [];
@@ -209,8 +217,9 @@ export function buildTree(recs: Rec[]): Rec[] {
     }
     const parent = stack[stack.length - 1].parent;
     rec.parent = parent;
-    if (parent) parent.children.push(rec);
-    else roots.push(rec);
+    if (!parent) roots.push(rec);
+    else if (parent.children === NO_CHILDREN) parent.children = [rec];
+    else parent.children.push(rec);
     if (rec.type === 0) stack.pop();
   }
   return roots;

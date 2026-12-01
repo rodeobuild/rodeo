@@ -70,3 +70,12 @@ export function occtLib(): Promise<Occt> {
   });
   return loading;
 }
+
+/**
+ * Lets go of occt-import-js, so the browser frees its memory once the work holding it is done: it
+ * grows to hold the file being read and is never given back while it lives. The next occtLib()
+ * starts a new one. Call it when a file has been read, in a `finally`.
+ */
+export function releaseOcct(): void {
+  loading = null;
+}

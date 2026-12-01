@@ -83,6 +83,30 @@ export function opBytes(op: HistoryOp): number {
 }
 
 /**
+ * One write to the stored history holds at most this many bytes and this many records. A write is
+ * copied on the main thread, so a change that is a whole model at once (a big import, hundreds of
+ * thousands of records) would freeze the editor for the copy, and may be more than the database
+ * takes at all. Such a sitting is still recorded in memory, for a timelapse of this sitting.
+ */
+export const WRITE_BYTES = 32 * 1024 * 1024;
+export const WRITE_RECORDS = 50_000;
+
+/** Whether ops are small enough to be written to the stored history in one go. */
+export function storable(ops: readonly HistoryOp[]): boolean {
+  let bytes = 0;
+  let records = 0;
+  for (const op of ops) {
+    for (const r of runsOf(op)) {
+      records += r.add.length;
+      if (records > WRITE_RECORDS) return false;
+      for (const a of r.add) bytes += a.length;
+      if (bytes > WRITE_BYTES) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * The position (0 to `last`) that frame `frame` of `frames` shows: spread evenly, so the first
  * frame is at 0 and the last at `last`. With `last` steps and fewer frames than steps, every step
  * is shown in at least one frame when the steps are fewer than the frames.

@@ -13,7 +13,7 @@
 
 import type { Attributes, EditSession, NewShape } from "../core/index.ts";
 import { dwgSource, parseDwg, type DwgDrawing } from "../import/dwg.ts";
-import { occtLib } from "../import/occt.ts";
+import { occtLib, releaseOcct } from "../import/occt.ts";
 import { meshSolids } from "../import/solids.ts";
 import {
   dxfPlacements,
@@ -213,6 +213,8 @@ async function withSolids<T extends DxfDrawing>(drawing: T, name: string): Promi
     for (const solid of drawing.solids) skipped[solid.type] = (skipped[solid.type] ?? 0) + 1;
     return { ...drawing, skipped, solids: [] };
   } finally {
+    // OpenCascade's memory has grown to hold the solids, and stays that size while it lives: it is let go of
+    releaseOcct();
     done();
   }
 }

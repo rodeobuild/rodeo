@@ -139,7 +139,7 @@ export function stageTop(layerId: string, at: Pt, ground: number): number | null
   const seen = new Set<string>();
   let best: number | null = null;
   for (const obj of ctx.scene.index(layerId).objects) {
-    const box = obj.shape ? ctx.scene.geometry(obj)?.bbox : linesBox(obj.planLines);
+    const box = obj.shape ? ctx.scene.geometry(obj)?.bbox : obj.planLines ? linesBox(obj.planLines) : null;
     if (!box || at.x < box.x0 || at.x > box.x1 || at.y < box.y0 || at.y > box.y1) continue;
     // a group's or symbol's parts all give the whole of it
     let top = obj;
@@ -157,11 +157,17 @@ export function stageTop(layerId: string, at: Pt, ground: number): number | null
   return best;
 }
 
-function linesBox(lines: readonly Pt[] | undefined): { x0: number; y0: number; x1: number; y1: number } | null {
-  if (!lines?.length) return null;
-  const xs = lines.map((p) => p.x);
-  const ys = lines.map((p) => p.y);
-  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+/** The box round a mesh's plan lines (four numbers a line); null for none. */
+function linesBox(lines: Float64Array): { x0: number; y0: number; x1: number; y1: number } | null {
+  if (lines.length < 2) return null;
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    box.x0 = Math.min(box.x0, lines[i]);
+    box.x1 = Math.max(box.x1, lines[i]);
+    box.y0 = Math.min(box.y0, lines[i + 1]);
+    box.y1 = Math.max(box.y1, lines[i + 1]);
+  }
+  return box;
 }
 
 const VIEWS: readonly { readonly view: PreviewView; readonly label: string }[] = [

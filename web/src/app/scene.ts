@@ -57,6 +57,37 @@ export interface TopEntry {
   readonly visible: boolean;
 }
 
+/**
+ * A TopEntry whose `visible` is read when asked: class options (and hiding) change what can be
+ * picked without the cached list being made again. A class with a getter, and one `pickable`
+ * shared by a list's entries, so a layer of 100,000 objects doesn't hold a function for each.
+ */
+class LiveEntry implements TopEntry {
+  constructor(
+    readonly id: string,
+    readonly bbox: BBox | null,
+    private readonly obj: ObjectInfo,
+    private readonly pickable: (obj: ObjectInfo) => boolean,
+  ) {}
+
+  get visible(): boolean {
+    return this.pickable(this.obj);
+  }
+}
+
+/** The box round a mesh's plan lines (ObjectInfo.planLines: four numbers a line); null for none. */
+export function linesBox(lines: Float64Array): BBox | null {
+  if (lines.length < 2) return null;
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    if (lines[i] < box.x0) box.x0 = lines[i];
+    if (lines[i] > box.x1) box.x1 = lines[i];
+    if (lines[i + 1] < box.y0) box.y0 = lines[i + 1];
+    if (lines[i + 1] > box.y1) box.y1 = lines[i + 1];
+  }
+  return box;
+}
+
 export interface Selected {
   /** a drawable object (shape != null) */
   readonly obj: ObjectInfo;
@@ -453,7 +484,7 @@ export class Scene {
 
   /** Bounds of what is drawn of `obj`: its geometry's, cropped to its viewport; null when nothing shows. */
   private shownBox(obj: ObjectInfo): BBox | null {
-    const b = obj.planLines ? obj.planLines.reduce<BBox | null>((box, q) => unionBBox(box, { x0: q.x, y0: q.y, x1: q.x, y1: q.y }), null) : (this.geometry(obj)?.bbox ?? null);
+    const b = obj.planLines ? linesBox(obj.planLines) : (this.geometry(obj)?.bbox ?? null);
     const c = obj.clip;
     if (!b || !c) return b;
     const x0 = Math.max(b.x0, c.x0);
@@ -531,19 +562,8 @@ export class Scene {
     if (cached?.from === idx.objects) return cached.entries;
     const out: TopEntry[] = [];
     const units = scope === null ? idx.objects.filter((o) => o.parentId === null) : (idx.children.get(scope) ?? []);
-    const pickable = (classIndex: number): boolean => this.isClassPickable(classIndex);
-    const locked = (o: ObjectInfo): boolean => this.isLocked(o);
-    for (const o of units) {
-      const classIndex = o.classIndex;
-      out.push({
-        id: o.id,
-        bbox: this.subtreeBBox(o, idx),
-        // a getter: class options (and hiding) change pickability without rebuilding this cached list
-        get visible() {
-          return pickable(classIndex) && !hiddenObjects().has(o.id) && !locked(o);
-        },
-      });
-    }
+    const pickable = (o: ObjectInfo): boolean => this.isClassPickable(o.classIndex) && !hiddenObjects().has(o.id) && !this.isLocked(o);
+    for (const o of units) out.push(new LiveEntry(o.id, this.subtreeBBox(o, idx), o, pickable));
     this.topEntryCache.set(key, { from: idx.objects, entries: out });
     return out;
   }

@@ -4,7 +4,9 @@
 // objects and every lookup by id read the same as the saved file reopened (indexed whole), and
 // an edit to one layer's objects leaves the other layer's list, and its own objects the edit
 // did not touch, as the very same objects. Symbols are left out: a blank drawing has no
-// definition to make one from.
+// definition to make one from. Last, meshes: a mesh is one object, its faces its data. They are
+// not listed or found by id (a big model has several hundred thousand), and they count in their
+// classes with the mesh, through every edit as in the file reopened.
 
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
@@ -19,9 +21,9 @@ function check(ok: boolean, what: string): void {
 const json = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (ArrayBuffer.isView(x) ? Array.from(x as Uint8Array) : x instanceof Map ? [...x] : x));
 
-/** Every layer's objects, and each object looked up by its id. */
+/** Every layer's objects, each object looked up by its id, and how many objects each class counts. */
 function read(doc: VwxDocument): string {
-  const out: string[] = [];
+  const out: string[] = [json(doc.classes().map((c) => [c.index, c.objectCount]))];
   for (const l of doc.layers()) {
     out.push(l.id);
     for (const o of doc.objects(l.id)) out.push(json(o), json(doc.object(o.id)));
@@ -98,6 +100,22 @@ step("rename layer", () => s.renameLayer(b, "Other"));
 step("move after the layer changes", () => s.moveObjects([onA[21]], -4, 0), { layer: a, changed: 1 });
 step("delete the other layer's objects", () => s.deleteObjects(tops(b).map((o) => o.id)), { layer: b, changed: 0 });
 step("add to the emptied layer", () => s.addObjects(b, shapes(0, 2)));
+
+// meshes: three faces and two
+const face = (x: number, z: number): number[] => [x, 0, z, x + 500, 0, z, x + 500, 400, z, x, 400, z];
+const count = (cls: number): number => s.doc.classes().find((c) => c.index === cls)?.objectCount ?? 0;
+const before = count(walls);
+let meshes: string[] = [];
+step("add two meshes", () => (meshes = s.addMeshes(a, [[face(0, 0), face(0, 100), face(0, 200)], [face(900, 0), face(900, 100)]], walls)), { layer: a, changed: 2 });
+check(s.doc.objects(a).every((o) => o.type !== 41 && !meshes.includes(o.parentId ?? "")), "a mesh's faces are not listed as objects");
+check(count(walls) === before + 2 + 5, `the meshes and their faces count in their class (${count(walls) - before} more)`);
+step("move a mesh", () => s.moveObjects([meshes[0]], 10, 10), { layer: a, changed: 1 });
+step("a mesh into another class", () => s.setObjectClass([meshes[0]], s.createClass("Meshes")));
+check(count(walls) === before + 1 + 2, `its faces left the class with it (${count(walls) - before} left)`);
+step("duplicate a mesh", () => s.duplicateObjects([meshes[1]], 50, 50), { layer: a, changed: 1 });
+step("delete a mesh", () => s.deleteObjects([meshes[1]]), { layer: a, changed: 0 });
+step("undo the delete", () => s.undo());
+check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two meshes of two faces in the class (${count(walls) - before})`);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

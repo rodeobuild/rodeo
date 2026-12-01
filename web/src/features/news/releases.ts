@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:06:00Z",
+    "big-models-smoother",
+    "Big models: no more freezes, less than half the memory, quicker picking, moving and turning",
+    `Models of a million triangles and more are much smoother to work in.
+- A drawing that takes in a big model no longer stops for a moment every few seconds.
+- A big imported model takes less than half the memory once it is open. Reading a Rhino, STEP or IFC file gives back the memory its reader used: a gigabyte after a 180 MB Rhino file.
+- A click in the 3D view picks the object at once, however big the model.
+- Moving or changing one object in 3D builds that object again, not the whole model: about five times quicker on a million-triangle model, and its textures no longer blink.
+- On a computer whose graphics can't keep up, the 3D view is drawn lighter while you turn it, and in full the moment you stop.
+- A mesh counts as one object in the Layers list, not one for each of its faces.`,
+    "speed",
+  ),
+  release(
     "2026-12-01T12:05:00Z",
     "rhino-round-trip",
     "Rhino files go back to Rhino as they came",

@@ -280,11 +280,66 @@ interface Run {
   readonly part: number;
 }
 
+// ---- drawing lighter while the view moves ------------------------------------------------
+// A model too heavy for the graphics card turns in jerks: each frame of a drag takes a good part
+// of a second. So each frame is timed on the GPU (paceProbe), and while the view moves and frames
+// are slow it is drawn lighter, step by step (MOVING): at fewer pixels, then with a share of each
+// object's triangles. The moment the view rests it is drawn in full again. A card that keeps up
+// never leaves the first step, so nothing changes there.
+
+/** the GPU taking longer than this over a frame is slow (ms): two such frames running while the view moves, and it is drawn a step lighter */
+const SLOW_FRAME_MS = 45;
+/** quicker than this is fast: after RECOVER_FRAMES of them running the view is drawn a step less light again */
+const FAST_FRAME_MS = 12;
+const RECOVER_FRAMES = 40;
+/** the most frames to wait before trying a step less light, after tries that went slow again */
+const RECOVER_FRAMES_MOST = 1280;
+/** a step back that is slow again within this long (ms) was a wrong try: the next waits twice the frames */
+const RECOVER_TRIED_MS = 5000;
+/** the view is at rest once it hasn't moved for this long (ms) */
+const REST_MS = 200;
+/** how often a frame's fence is looked at (ms), and when it is given up on */
+const PROBE_MS = 4;
+const PROBE_GIVE_UP_MS = 3000;
+/** how the view is drawn while it moves, lighter step by step: `ratio` of the screen's pixels a point, `detail` share of each object's triangles */
+const MOVING: readonly { readonly ratio: number; readonly detail: number }[] = [
+  { ratio: 1, detail: 1 },
+  { ratio: 0.5, detail: 1 },
+  { ratio: 0.5, detail: 0.5 },
+  { ratio: 0.5, detail: 0.25 },
+  { ratio: 0.5, detail: 0.125 },
+];
+/** the most detail a lighter step draws, which sizes each group's lighter index */
+const LIGHT_DETAIL_MOST = 0.5;
+/** the fewest pixels a point while the view moves, whatever the screen's */
+const MOVING_RATIO_LEAST = 0.75;
+/** an object of no more triangles than this is always drawn whole: a wall of two is not left half open */
+const WHOLE_TRIANGLES = 24;
+
+/** how many triangles of one run share a box when a ray is cast (PickBoxes) */
+const PICK_CHUNK = 64;
+
+/**
+ * Boxes over a face group's triangles, each run's in chunks of PICK_CHUNK. A ray under the pointer
+ * is tested against the boxes first and only against the triangles of the boxes it passes through,
+ * so a click on a model of a million triangles tests a few hundred of them.
+ */
+interface PickBoxes {
+  /** each chunk's first triangle, and the one past its last */
+  readonly start: Uint32Array;
+  readonly end: Uint32Array;
+  /** the object each chunk's run belongs to (Run.obj) */
+  readonly obj: Uint32Array;
+  /** each chunk's box: its least x, y, z, then its greatest */
+  readonly box: Float32Array;
+}
+
 /** One merged shaded mesh: every triangle of one colour, opacity and texture. */
 interface FaceGroup {
   readonly mesh: THREE.Mesh;
   readonly index: THREE.BufferAttribute;
   readonly runs: Run[];
+  readonly pick: PickBoxes;
   readonly texture: number;
   readonly recessed: boolean;
   /** the directions the texture does not repeat in ("u", "v", "uv"), or "" when it repeats both ways: see faceKey */
@@ -296,6 +351,13 @@ interface FaceGroup {
   readonly textured: THREE.MeshLambertMaterial | null;
   /** white, for Shaded without colours; made when first needed */
   plain: THREE.MeshLambertMaterial | null;
+  /**
+   * the same faces with a share of each object's triangles, drawn while the view moves and frames
+   * are slow (MOVING): a geometry of the same attributes with an index of its own, made when first
+   * needed. `detail` and `serial` say what the index holds: the share, and the objects shown then
+   * (modelSerial). "none" when every object in the group is too small to draw less of.
+   */
+  light: { readonly geometry: THREE.BufferGeometry; readonly index: THREE.BufferAttribute; count: number; detail: number; serial: number } | "none" | null;
 }
 
 /** One merged edge set: every edge segment of one colour. */
@@ -427,6 +489,13 @@ export class View3D {
   private readonly masks = new Map<number, THREE.Texture>();
   /** copies of the textures and masks whose faces do not repeat, by index, direction and kind (see textureFor) */
   private readonly clamped = new Map<string, THREE.Texture>();
+  /** the image and mask bytes each texture was decoded from, by index: it is kept through a new model whose resource still has them */
+  private readonly textureBytes = new Map<number, { readonly image: Uint8Array; readonly mask: Uint8Array | undefined }>();
+  /**
+   * the materials of the model before, freed once the new model has drawn: freed first, the shader
+   * programs they share with the new model's would go with them and be compiled again
+   */
+  private retired: THREE.Material[] = [];
   private readonly loading = new Set<number>();
   private readonly faceByMesh = new Map<THREE.Object3D, FaceGroup>();
   private resourceByIndex = new Map<number, ResourceInfo>();
@@ -489,6 +558,20 @@ export class View3D {
   private pictureWaits = false;
   /** the texture decodes under way, by index */
   private readonly decoding = new Map<number, Promise<void>>();
+  /** the pixels a point the view is drawn at when at rest */
+  private baseRatio = 1;
+  /** when the camera last moved, and whether a press that has moved it is still down */
+  private movedAt = -Infinity;
+  private dragging = false;
+  private restTimer = 0;
+  /**
+   * Drawing lighter while the view moves (MOVING): the step in use; the slow and fast frames
+   * running; the fast frames a step back waits for, and when one was last tried; frames to pass
+   * over after a change of step (its first sends new buffers); and what the last two frames at rest took.
+   */
+  private readonly pace = { step: 0, slow: 0, fast: 0, recover: RECOVER_FRAMES, easedAt: -Infinity, skip: 0, full: [0, 0] };
+  /** the frame being timed on the GPU: its fence, when it was drawn, and how */
+  private probe: { readonly sync: WebGLSync; readonly at: number; readonly moving: boolean; readonly step: number } | null = null;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -539,6 +622,8 @@ export class View3D {
     // the mouse buttons as Rodeo, or the look View › Work Like has chosen, has them
     this.applyButtons();
     this.controls.addEventListener("change", () => {
+      this.movedAt = performance.now();
+      if (this.down.size > 0) this.dragging = true;
       this.requestRender();
       this.queueLamps();
       // a drag that moves the view closes the hand; a click that picks leaves the arrow
@@ -653,17 +738,23 @@ export class View3D {
   /** Replaces the whole model and frees the GPU memory of the old one. The camera keeps its place after the first model. */
   setModel(meshes: Mesh3D[], resources: ResourceInfo[]): void {
     if (this.disposed) return;
-    this.clearModel();
+    this.clearModel(true);
     try {
       // the light objects' shadows are fitted to the model: they come again with its lights
       this.lampIds = "";
       this.resourceByIndex = new Map(resources.map((r): [number, ResourceInfo] => [r.index, r]));
+      // a texture whose image the new model's resources still hold is kept: after an edit its picture is not decoded and sent to the GPU again
+      this.dropTextures((idx, from) => {
+        const res = this.resourceByIndex.get(idx);
+        return !res || !from || res.image !== from.image || res.mask !== from.mask;
+      });
       this.build(meshes);
       this.applyDashes();
       this.applyClip();
       this.updateClipping();
       if (!this.framed && meshes.length > 0) this.setView("iso");
       this.applyVisibility();
+      for (const idx of this.textures.keys()) this.showTexture(idx);
       this.loadTextures();
       this.applyMode();
       this.selectionStale = true;
@@ -1164,6 +1255,7 @@ export class View3D {
     this.setFlatLines(null);
     cancelAnimationFrame(this.drawFrame);
     clearTimeout(this.lampTimer);
+    clearTimeout(this.restTimer);
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.clearModel();
@@ -1195,7 +1287,8 @@ export class View3D {
       true,
     );
     const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.baseRatio = Math.min(window.devicePixelRatio, 2);
+    renderer.setPixelRatio(this.baseRatio);
     renderer.setClearColor(BACKGROUND);
     renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
@@ -1377,13 +1470,25 @@ export class View3D {
     this.syncLookGrid();
     this.syncLookAxes();
     for (const fn of this.beforeRender) fn();
+    const rendered = this.hook !== null && isRealistic(this.mode);
+    // a capture is drawn in full, and so is a realistic picture, which refines in its own way
+    const moving = selection && !rendered && this.isMoving();
+    const step = moving ? this.movingStep() : 0;
+    const ratio = step > 0 ? Math.max(Math.min(this.baseRatio, MOVING_RATIO_LEAST), this.baseRatio * MOVING[step].ratio) : this.baseRatio;
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     if (this.hook && isRealistic(this.mode)) {
       // a picture still refining asks for the next frame itself
       if (this.hook.draw(this.mode, this.renderer, this.camera)) this.requestRender();
+    } else if (step > 0) {
+      this.renderLighter(this.renderer, MOVING[step].detail);
+      // the view drawn in full once it rests
+      this.restSoon();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.freeRetired();
     if (selection) this.drawSelection(this.renderer);
+    if (selection && !rendered) this.paceProbe(this.renderer, moving, step);
     if (this.pictureWaits) {
       // the render feature drew this frame because it is further along: the panes try again
       this.pictureWaits = false;
@@ -1392,6 +1497,159 @@ export class View3D {
     for (const fn of this.afterRender) fn();
     // the drawing tool's preview follows the camera
     if (this.drawer) this.paintDrawer();
+  }
+
+  /** Whether the camera is moving: a drag that has moved it is under way, or it moved a moment ago. */
+  private isMoving(): boolean {
+    return this.dragging || performance.now() - this.movedAt < REST_MS;
+  }
+
+  /**
+   * The step of MOVING a frame of the moving view is drawn at. A view that starts to move while
+   * frames at rest are slow starts a step or two lighter, without two slow frames first.
+   */
+  private movingStep(): number {
+    const pace = this.pace;
+    const full = Math.min(pace.full[0], pace.full[1]);
+    if (pace.step === 0 && full > SLOW_FRAME_MS) {
+      pace.step = full > 3 * SLOW_FRAME_MS ? 2 : 1;
+      pace.slow = pace.fast = 0;
+      pace.skip = 1;
+    }
+    return pace.step;
+  }
+
+  /** Draws the view again once it is at rest, in full. */
+  private restSoon(): void {
+    clearTimeout(this.restTimer);
+    this.restTimer = window.setTimeout(() => {
+      if (this.isMoving()) this.restSoon();
+      else this.requestRender();
+    }, REST_MS);
+  }
+
+  /**
+   * Draws the scene lighter for a frame of the moving view: `detail` of each object's triangles
+   * (lightOf), no edges over shaded faces when triangles are left out, and the shadows as last
+   * cast. Everything is as it was once the frame is drawn: only this frame sees the lighter model.
+   */
+  private renderLighter(renderer: THREE.WebGLRenderer, detail: number): void {
+    const full = this.faces.map((g) => g.mesh.geometry);
+    const lines = this.edges.map((e) => e.lines.visible);
+    const shaded = this.mode !== "sketch" && this.mode !== "hidden" && this.mode !== "dashed" && this.mode !== "wireframe";
+    const shadows = renderer.shadowMap.autoUpdate;
+    if (detail < 1) {
+      for (const g of this.faces) {
+        const light = this.lightOf(g, detail);
+        if (light) g.mesh.geometry = light;
+      }
+      // where the edges are the picture (the line modes) they stay
+      if (shaded) for (const e of this.edges) e.lines.visible = false;
+    }
+    renderer.shadowMap.autoUpdate = false;
+    try {
+      renderer.render(this.scene, this.camera);
+    } finally {
+      renderer.shadowMap.autoUpdate = shadows;
+      this.faces.forEach((g, i) => (g.mesh.geometry = full[i]));
+      this.edges.forEach((e, i) => (e.lines.visible = lines[i]));
+    }
+  }
+
+  /**
+   * A face group's geometry with `detail` of each shown object's triangles, spread evenly through
+   * the object, two at a time so the two halves of a four-sided face stay together; null when the
+   * group has no object big enough to draw less of.
+   */
+  private lightOf(g: FaceGroup, detail: number): THREE.BufferGeometry | null {
+    if (g.light === "none") return null;
+    const full = g.mesh.geometry;
+    if (!g.light) {
+      // room for the lightest step's triangles of every object, shown or not
+      const most = lightTriangles(g.runs, LIGHT_DETAIL_MOST, null, null);
+      if (most * 3 >= g.index.count) {
+        g.light = "none";
+        return null;
+      }
+      const index = new THREE.BufferAttribute(new Uint32Array(most * 3), 1);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setIndex(index);
+      g.light = { geometry, index, count: 0, detail: 0, serial: -1 };
+    }
+    const light = g.light;
+    // the faces' own attributes, as they are now (normals come when shadows are first cast)
+    for (const [name, attribute] of Object.entries(full.attributes)) if (light.geometry.attributes[name] !== attribute) light.geometry.setAttribute(name, attribute);
+    light.geometry.boundingSphere = full.boundingSphere;
+    if (light.detail !== detail || light.serial !== this.modelSerial) {
+      light.count = lightTriangles(g.runs, Math.min(detail, LIGHT_DETAIL_MOST), this.objectVisible, light.index.array as Uint32Array) * 3;
+      light.index.needsUpdate = true;
+      light.detail = detail;
+      light.serial = this.modelSerial;
+    }
+    light.geometry.setDrawRange(0, light.count);
+    return light.geometry;
+  }
+
+  /**
+   * Times the frame just drawn on the GPU, for drawing lighter while the view moves: a fence put
+   * after the frame's commands is looked at every few ms until the GPU is through them. One
+   * frame is timed at a time.
+   */
+  private paceProbe(renderer: THREE.WebGLRenderer, moving: boolean, step: number): void {
+    if (this.probe) return;
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const sync = typeof gl.fenceSync === "function" ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+    if (!sync) return;
+    gl.flush();
+    const probe = { sync, at: performance.now(), moving, step };
+    this.probe = probe;
+    const look = (due: number): void => {
+      if (this.probe !== probe) return;
+      const now = performance.now();
+      const status = this.disposed || gl.isContextLost() ? gl.WAIT_FAILED : gl.clientWaitSync(sync, 0, 0);
+      if (status === gl.TIMEOUT_EXPIRED && now - probe.at < PROBE_GIVE_UP_MS) {
+        window.setTimeout(look, PROBE_MS, now + PROBE_MS);
+        return;
+      }
+      this.probe = null;
+      gl.deleteSync(sync);
+      // a look that came late because the page was busy says nothing of the GPU for that wait
+      if (status !== gl.WAIT_FAILED) this.paceNote(now - probe.at - Math.max(0, now - due), probe.moving, probe.step);
+    };
+    window.setTimeout(look, PROBE_MS, probe.at + PROBE_MS);
+  }
+
+  /** Takes in what a frame took on the GPU (ms): slow frames of the moving view step it lighter, a long run of fast ones a step back. */
+  private paceNote(ms: number, moving: boolean, step: number): void {
+    const pace = this.pace;
+    if (!moving) {
+      pace.full = [pace.full[1], ms];
+      return;
+    }
+    // a frame drawn before the step last changed says nothing of this one
+    if (step !== pace.step) return;
+    if (pace.skip > 0) {
+      pace.skip--;
+      return;
+    }
+    if (ms > SLOW_FRAME_MS) {
+      pace.fast = 0;
+      if (++pace.slow < 2 || pace.step >= MOVING.length - 1) return;
+      // slow again soon after a step back: that step back was a wrong try
+      if (performance.now() - pace.easedAt < RECOVER_TRIED_MS) pace.recover = Math.min(pace.recover * 2, RECOVER_FRAMES_MOST);
+      pace.step++;
+      pace.slow = 0;
+      pace.skip = 1;
+    } else if (ms < FAST_FRAME_MS) {
+      pace.slow = 0;
+      if (pace.step === 0 || ++pace.fast < pace.recover) return;
+      pace.step--;
+      pace.fast = 0;
+      pace.skip = 1;
+      pace.easedAt = performance.now();
+    } else {
+      pace.slow = pace.fast = 0;
+    }
   }
 
   /** The Render palette's settings changed: the view draws again, and the panes' pictures with it. */
@@ -1707,7 +1965,7 @@ export class View3D {
 
   /** Where the pointer of `e` meets the level plane at height `z`; null when it looks away from that plane. */
   pointAtHeight(e: MouseEvent, z: number): Vec3 | null {
-    this.hitAt(e);
+    this.aimRay(e);
     const { origin, direction } = this.raycaster.ray;
     if (Math.abs(direction.z) < 1e-9) return null;
     const t = (z - origin.z) / direction.z;
@@ -1930,10 +2188,84 @@ export class View3D {
   /** The nearest face under the pointer that the clip cube leaves, or null. */
   private hitAt(e: MouseEvent): THREE.Intersection | null {
     this.aimRay(e);
+    return this.faces.every((g) => g.mesh.matrixWorld.equals(IDENTITY_MATRIX)) ? this.castRay() : this.castRayWhole();
+  }
+
+  /** hitAt's ray against every triangle shown, as three's raycaster does it: for face groups that are placed by a matrix. */
+  private castRayWhole(): THREE.Intersection | null {
     // faces are tested even in wireframe, where they are not drawn
     const hits = this.raycaster.intersectObjects(this.faces.map((g) => g.mesh), false);
     const clipped = this.clipHelper.visible;
     return hits.find((h) => !clipped || this.clipBox.containsPoint(h.point)) ?? null;
+  }
+
+  /**
+   * hitAt's ray against the boxes over the triangles (PickBoxes), then against the triangles of the
+   * boxes it passes through, nearer than the nearest face found so far. It finds the face
+   * castRayWhole finds: the same test on the same corners, the first met of two just as near.
+   */
+  private castRay(): THREE.Intersection | null {
+    const { ray, near, far } = this.raycaster;
+    const o = [ray.origin.x, ray.origin.y, ray.origin.z];
+    const d = [ray.direction.x, ray.direction.y, ray.direction.z];
+    const clipped = this.clipHelper.visible;
+    const visible = this.objectVisible;
+    // a face lying in a box's side is in it: the boxes are tested a hair wide
+    const pad = this.modelRadius() * 1e-6 + 1e-6;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const point = new THREE.Vector3();
+    let nearest = Infinity;
+    let found: { group: FaceGroup; triangle: number; point: THREE.Vector3 } | null = null;
+    for (const group of this.faces) {
+      const { start, end, obj, box } = group.pick;
+      const xyz = group.mesh.geometry.getAttribute("position").array as Float32Array;
+      for (let k = 0; k < start.length; k++) {
+        if (visible[obj[k]] === 0) continue;
+        // where the ray is inside the box, between the pointer and the nearest face so far
+        let lo = 0;
+        let hi = nearest;
+        let through = true;
+        for (let axis = 0; axis < 3 && through; axis++) {
+          const least = box[k * 6 + axis] - pad;
+          const most = box[k * 6 + 3 + axis] + pad;
+          if (d[axis] === 0) {
+            through = o[axis] >= least && o[axis] <= most;
+            continue;
+          }
+          const t1 = (least - o[axis]) / d[axis];
+          const t2 = (most - o[axis]) / d[axis];
+          lo = Math.max(lo, Math.min(t1, t2));
+          hi = Math.min(hi, Math.max(t1, t2));
+          // an empty box (its corners not numbers) compares false and is passed over
+          through = lo <= hi;
+        }
+        if (!through) continue;
+        for (let t = start[k]; t < end[k]; t++) {
+          const i = t * 9;
+          a.set(xyz[i], xyz[i + 1], xyz[i + 2]);
+          b.set(xyz[i + 3], xyz[i + 4], xyz[i + 5]);
+          c.set(xyz[i + 6], xyz[i + 7], xyz[i + 8]);
+          // both sides of a face count, as both are drawn
+          if (ray.intersectTriangle(a, b, c, false, point) === null) continue;
+          const distance = ray.origin.distanceTo(point);
+          if (distance < near || distance > far || distance >= nearest) continue;
+          if (clipped && !this.clipBox.containsPoint(point)) continue;
+          nearest = distance;
+          found = { group, triangle: t, point: point.clone() };
+        }
+      }
+    }
+    if (!found) return null;
+    const i = found.triangle * 9;
+    const xyz = found.group.mesh.geometry.getAttribute("position").array as Float32Array;
+    a.set(xyz[i], xyz[i + 1], xyz[i + 2]);
+    b.set(xyz[i + 3], xyz[i + 4], xyz[i + 5]);
+    c.set(xyz[i + 6], xyz[i + 7], xyz[i + 8]);
+    // the face's first vertex is 3 x its triangle number (see build)
+    const face = { a: found.triangle * 3, b: found.triangle * 3 + 1, c: found.triangle * 3 + 2, normal: THREE.Triangle.getNormal(a, b, c, new THREE.Vector3()), materialIndex: 0 };
+    return { distance: nearest, point: found.point, object: found.group.mesh, faceIndex: found.triangle, face };
   }
 
   /** Points the raycaster along the pointer of `e`. */
@@ -2009,6 +2341,12 @@ export class View3D {
     if (this.down.size === 0) {
       this.press = null;
       this.canvas.classList.remove("moving");
+      if (this.dragging) {
+        // the drag is over: the view is at rest, and drawn in full at once
+        this.dragging = false;
+        this.movedAt = -Infinity;
+        this.requestRender();
+      }
     }
     if (this.steer?.id === e.pointerId) this.steer = null;
     if (!press || cancelled || press.id !== e.pointerId || press.more) return;
@@ -2443,31 +2781,63 @@ export class View3D {
     this.controls.maxDistance = this.persp.far / 2;
   }
 
-  /** Empties the scene and frees its GPU memory and textures. */
-  private clearModel(): void {
+  /** Frees the materials of the model before (retired). */
+  private freeRetired(): void {
+    if (!this.retired.length) return;
+    for (const m of this.retired) m.dispose();
+    this.retired = [];
+  }
+
+  /**
+   * Frees the textures `stale` picks, by index and the bytes each was decoded from, with their masks
+   * and clamped copies.
+   */
+  private dropTextures(stale: (idx: number, from: { readonly image: Uint8Array; readonly mask: Uint8Array | undefined } | undefined) => boolean): void {
+    for (const [idx, tex] of [...this.textures]) {
+      if (!stale(idx, this.textureBytes.get(idx))) continue;
+      releaseTexture(tex);
+      this.textures.delete(idx);
+      const mask = this.masks.get(idx);
+      if (mask) releaseTexture(mask);
+      this.masks.delete(idx);
+      this.textureBytes.delete(idx);
+      for (const [key, copy] of [...this.clamped]) {
+        if (!key.startsWith(`${idx}|`)) continue;
+        releaseTexture(copy);
+        this.clamped.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Empties the scene and frees its GPU memory and textures. `replacing`: a new model follows at
+   * once (setModel), which keeps the textures it still shows and frees the materials after its
+   * first frame.
+   */
+  private clearModel(replacing = false): void {
     this.serial++;
+    // a hidden view draws no frame to free them after
+    const later = replacing && this.shown && this.renderer !== null;
     for (const g of this.faces) {
       this.scene.remove(g.mesh);
       g.mesh.geometry.dispose();
-      g.shaded.dispose();
-      g.textured?.dispose();
-      g.plain?.dispose();
+      if (g.light && g.light !== "none") g.light.geometry.dispose();
+      for (const m of [g.shaded, g.textured, g.plain]) {
+        if (m && later) this.retired.push(m);
+        else m?.dispose();
+      }
     }
+    if (!later) this.freeRetired();
     for (const e of this.edges) {
       this.scene.remove(e.lines);
       if (e.dashed) this.scene.remove(e.dashed);
       for (const l of e.sketch ?? []) this.scene.remove(l);
       e.lines.geometry.dispose();
     }
-    for (const tex of this.textures.values()) releaseTexture(tex);
-    for (const tex of this.masks.values()) releaseTexture(tex);
-    for (const tex of this.clamped.values()) releaseTexture(tex);
-    this.clamped.clear();
-    this.masks.clear();
+    if (!replacing) this.dropTextures(() => true);
     this.faces = [];
     this.edges = [];
     this.faceByMesh.clear();
-    this.textures.clear();
     this.loading.clear();
     this.objectIds = [];
     this.partIds = [];
@@ -2538,8 +2908,8 @@ export class View3D {
         if (fb.uvs && m.uvs?.length === tris * 6) ownUvs(m.uvs, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6));
         else if (fb.uvs) boxUvs(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
         fb.fill += tris;
+        // its layer's box takes these in with the boxes rays are cast against (pickBoxes)
         fb.runs.push({ start: t0, end: fb.fill, obj, part });
-        this.extendBounds(m.layerId, src);
       }
       if (segs > 0) {
         const eb = edgeBuilds.get(m.color)!;
@@ -2572,10 +2942,56 @@ export class View3D {
     mesh.castShadow = fb.opacity >= 0.95;
     mesh.receiveShadow = true;
     const cutout = textured !== null && this.resourceByIndex.get(fb.texture)?.mask !== undefined;
-    const group: FaceGroup = { mesh, index, runs: fb.runs, texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null };
+    const group: FaceGroup = { mesh, index, runs: fb.runs, pick: this.pickBoxes(fb), texture: fb.texture, recessed: fb.recessed, clamp: fb.clamp, cutout, shaded, textured, plain: null, light: null };
     this.scene.add(mesh);
     this.faces.push(group);
     this.faceByMesh.set(mesh, group);
+  }
+
+  /** The boxes rays are cast against (PickBoxes) for a face group being built; each run's box is taken into its layer's. */
+  private pickBoxes(fb: FaceBuild): PickBoxes {
+    let count = 0;
+    for (const run of fb.runs) count += Math.ceil((run.end - run.start) / PICK_CHUNK);
+    const pick: PickBoxes = { start: new Uint32Array(count), end: new Uint32Array(count), obj: new Uint32Array(count), box: new Float32Array(count * 6) };
+    const xyz = fb.positions;
+    const whole = [0, 0, 0, 0, 0, 0];
+    let k = 0;
+    for (const run of fb.runs) {
+      whole.fill(Infinity, 0, 3);
+      whole.fill(-Infinity, 3, 6);
+      for (let t = run.start; t < run.end; t += PICK_CHUNK, k++) {
+        const stop = Math.min(run.end, t + PICK_CHUNK);
+        let x0 = Infinity;
+        let y0 = Infinity;
+        let z0 = Infinity;
+        let x1 = -Infinity;
+        let y1 = -Infinity;
+        let z1 = -Infinity;
+        for (let i = t * 9; i < stop * 9; i += 3) {
+          const x = xyz[i];
+          const y = xyz[i + 1];
+          const z = xyz[i + 2];
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+          if (z < z0) z0 = z;
+          if (z > z1) z1 = z;
+        }
+        pick.start[k] = t;
+        pick.end[k] = stop;
+        pick.obj[k] = run.obj;
+        pick.box.set([x0, y0, z0, x1, y1, z1], k * 6);
+        whole[0] = Math.min(whole[0], x0);
+        whole[1] = Math.min(whole[1], y0);
+        whole[2] = Math.min(whole[2], z0);
+        whole[3] = Math.max(whole[3], x1);
+        whole[4] = Math.max(whole[4], y1);
+        whole[5] = Math.max(whole[5], z1);
+      }
+      this.growLayerBox(this.objectLayer[run.obj], whole[0], whole[1], whole[2], whole[3], whole[4], whole[5]);
+    }
+    return pick;
   }
 
   /** Normals for shadows, made the first time a sun casts them on these faces. */
@@ -2657,6 +3073,11 @@ export class View3D {
       if (z < z0) z0 = z;
       if (z > z1) z1 = z;
     }
+    this.growLayerBox(layer, x0, y0, z0, x1, y1, z1);
+  }
+
+  /** Grows the bounding box of a layer by a box. */
+  private growLayerBox(layer: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
     let box = this.layerBoxes.get(layer);
     if (!box) {
       box = new THREE.Box3();
@@ -2878,6 +3299,7 @@ export class View3D {
         continue;
       }
       this.loading.add(idx);
+      const from = { image: res.image, mask: res.mask };
       const decode = (bytes: Uint8Array, mime: string | undefined) => createImageBitmap(new Blob([new Uint8Array(bytes)], { type: mime ?? "" }));
       const done = Promise.all([decode(res.image, res.imageMime), res.mask?.length ? decode(res.mask, res.maskMime) : null]).then(
         ([bitmap, maskBitmap]) => {
@@ -2887,23 +3309,10 @@ export class View3D {
             return;
           }
           this.loading.delete(idx);
-          const tex = this.mapTexture(bitmap, THREE.SRGBColorSpace);
-          this.textures.set(idx, tex);
-          const mask = maskBitmap ? this.mapTexture(maskBitmap, THREE.NoColorSpace) : null;
-          if (mask) this.masks.set(idx, mask);
-          // the image shows as it is, so the material colour goes to white; a mask cuts it out
-          for (const f of this.faces) {
-            if (f.texture === idx && f.textured) {
-              f.textured.map = this.textureFor(this.textures, idx, f.clamp, "map");
-              f.textured.color.set(0xffffff);
-              if (mask) {
-                f.textured.alphaMap = this.textureFor(this.masks, idx, f.clamp, "mask");
-                f.textured.alphaTest = CUTOUT_ALPHA;
-              }
-              f.textured.userData.ready = true;
-              f.textured.needsUpdate = true;
-            }
-          }
+          this.textures.set(idx, this.mapTexture(bitmap, THREE.SRGBColorSpace));
+          if (maskBitmap) this.masks.set(idx, this.mapTexture(maskBitmap, THREE.NoColorSpace));
+          this.textureBytes.set(idx, from);
+          this.showTexture(idx);
           this.textureSerial++;
           this.applyMode();
           this.requestRender();
@@ -2914,6 +3323,23 @@ export class View3D {
         },
       );
       this.track(idx, done);
+    }
+  }
+
+  /** Puts the decoded texture `idx` on the faces that show it. */
+  private showTexture(idx: number): void {
+    const masked = this.masks.has(idx);
+    // the image shows as it is, so the material colour goes to white; a mask cuts it out
+    for (const f of this.faces) {
+      if (f.texture !== idx || !f.textured) continue;
+      f.textured.map = this.textureFor(this.textures, idx, f.clamp, "map");
+      f.textured.color.set(0xffffff);
+      if (masked) {
+        f.textured.alphaMap = this.textureFor(this.masks, idx, f.clamp, "mask");
+        f.textured.alphaTest = CUTOUT_ALPHA;
+      }
+      f.textured.userData.ready = true;
+      f.textured.needsUpdate = true;
     }
   }
 
@@ -3331,6 +3757,33 @@ function fillIndex(runs: readonly Run[], index: THREE.BufferAttribute, width: nu
     for (let v = run.start * width; v < end; v++) array[n++] = v;
   }
   index.needsUpdate = true;
+  return n;
+}
+
+/**
+ * The triangles a lighter frame draws of the runs (renderLighter): of each run whose object is
+ * visible (every run when `visible` is null), `detail` of its triangles, spread evenly through it and
+ * taken two at a time; a run of WHOLE_TRIANGLES or fewer whole. Writes their vertices into `index`
+ * when given; returns how many triangles.
+ */
+function lightTriangles(runs: readonly Run[], detail: number, visible: Uint8Array | null, index: Uint32Array | null): number {
+  let n = 0;
+  for (const run of runs) {
+    if (visible && visible[run.obj] === 0) continue;
+    const all = run.end - run.start;
+    const pairs = all <= WHOLE_TRIANGLES ? 0 : Math.max(WHOLE_TRIANGLES / 2, Math.ceil((all * detail) / 2));
+    if (pairs === 0 || pairs * 2 >= all) {
+      if (index) for (let v = run.start * 3; v < run.end * 3; v++) index[n * 3 + v - run.start * 3] = v;
+      n += all;
+      continue;
+    }
+    const whole = Math.floor(all / 2);
+    for (let i = 0; i < pairs; i++, n += 2) {
+      if (!index) continue;
+      const v = (run.start + 2 * Math.floor((i * whole) / pairs)) * 3;
+      for (let k = 0; k < 6; k++) index[n * 3 + k] = v + k;
+    }
+  }
   return n;
 }
 
