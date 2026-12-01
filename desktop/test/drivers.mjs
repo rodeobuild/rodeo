@@ -196,7 +196,9 @@ async function tauri() {
   // (settings, recent files, recovery copies) is apart from the real app's, and is cleared before each run
   // (RODEO_KEEP_DATA=1 leaves it: a check of what survives a crash starts the app twice)
   if (process.env.RODEO_KEEP_DATA !== "1") for (const dir of ["WebKit", "Caches", "Application Support"]) rmSync(join(homedir(), "Library", dir, TEST_ID), { recursive: true, force: true });
-  if (asApp) execFileSync("open", ["-n", ...(process.env.RODEO_FRONT === "1" ? [] : ["-g"]), "-a", bundle, "--env", `RODEO_TEST_PORT=${port}`]);
+  // where a test build looks for releases to update to, in place of GitHub (test/update.mjs)
+  const updates = process.env.RODEO_UPDATE_BASE ? ["--env", `RODEO_UPDATE_BASE=${process.env.RODEO_UPDATE_BASE}`] : [];
+  if (asApp) execFileSync("open", ["-n", ...(process.env.RODEO_FRONT === "1" ? [] : ["-g"]), "-a", bundle, "--env", `RODEO_TEST_PORT=${port}`, ...updates]);
   else child = spawn(TAURI_BIN, [], { stdio: "ignore", env: { ...process.env, RODEO_TEST_PORT: String(port) } });
   let pid = null;
   for (let i = 0; i < 150 && pid === null; i++) {

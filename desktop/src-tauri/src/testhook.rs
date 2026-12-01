@@ -25,7 +25,19 @@ pub fn start(app: &AppHandle) {
     app.manage(TestState::default());
     let app = app.clone();
     std::thread::spawn(move || {
-        let server = tiny_http::Server::http(("127.0.0.1", port)).expect("test bridge could not bind");
+        // A copy started again after an update may come up while the one before it still has
+        // the port: try for a few seconds before giving up.
+        let mut tries = 0;
+        let server = loop {
+            match tiny_http::Server::http(("127.0.0.1", port)) {
+                Ok(server) => break server,
+                Err(_) if tries < 50 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => panic!("test bridge could not bind: {e}"),
+            }
+        };
         for mut request in server.incoming_requests() {
             let url = request.url().to_string();
             let (path, query) = match url.split_once('?') {

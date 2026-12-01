@@ -84,9 +84,11 @@ pub struct UrlArgs {
 #[derive(Serialize)]
 pub struct ShellInfo {
     shell: &'static str,
-    version: &'static str,
+    version: String,
     os: &'static str,
     arch: &'static str,
+    /// whether this copy can replace itself with a newer version (update.rs)
+    updates: bool,
 }
 
 #[derive(Serialize)]
@@ -249,7 +251,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn shell_info(args: NoArgs) -> Result<ShellInfo, String> {
+pub async fn shell_info(app: AppHandle, args: NoArgs) -> Result<ShellInfo, String> {
     let _ = args;
     let os = match std::env::consts::OS {
         "macos" => "macos",
@@ -259,9 +261,12 @@ pub async fn shell_info(args: NoArgs) -> Result<ShellInfo, String> {
     };
     Ok(ShellInfo {
         shell: "tauri",
-        version: env!("CARGO_PKG_VERSION"),
+        // the version the updater compares releases with (tauri.conf.json's, which the release
+        // workflow holds equal to Cargo.toml's)
+        version: app.package_info().version.to_string(),
         os,
         arch: std::env::consts::ARCH,
+        updates: crate::update::can_update(&app),
     })
 }
 

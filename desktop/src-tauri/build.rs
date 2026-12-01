@@ -26,6 +26,8 @@ const COMMANDS: &[&str] = &[
     "window_state",
     "window_close",
     "open_external",
+    "update_fetch",
+    "update_install",
 ];
 
 /// Commands only a testhook build has.

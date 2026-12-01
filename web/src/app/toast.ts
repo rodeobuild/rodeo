@@ -67,6 +67,29 @@ export function notice(message: string, actions: readonly NoticeAction[], closed
   return remove;
 }
 
+/** A message that stays while something runs. */
+export interface Working {
+  /** Changes what it says. */
+  say(message: string): void;
+  /** Takes it away. */
+  done(): void;
+}
+
+/** A message with no buttons that stays, and whose text can change, until `done` (a download's progress). */
+export function working(message: string): Working {
+  const host = document.getElementById("toasts");
+  if (!host) return { say: () => {}, done: () => {} };
+  const text = h("span", { cls: "notice-text", text: message });
+  const el = h("div", { cls: "toast info notice", attrs: { role: "status" } }, text);
+  host.append(el);
+  return {
+    say: (next) => {
+      if (text.textContent !== next) text.textContent = next;
+    },
+    done: () => el.remove(),
+  };
+}
+
 // How each browser says a part of the editor that loads on demand (the 3D view, exporters, the
 // site map) could not be fetched: openvwx was redeployed since the page opened, so the old file
 // is gone, or the connection dropped.

@@ -57,6 +57,19 @@ export interface ShellInfo {
   readonly version: string;
   readonly os: "macos" | "windows" | "linux";
   readonly arch: string;
+  /**
+   * whether this copy of the app can replace itself with a newer version (update_fetch); false for a copy
+   * run from the disk image it came on, or a build that is none of the installers
+   */
+  readonly updates: boolean;
+}
+
+/** How far a download started by update_fetch has got. */
+export interface ShellUpdateProgress {
+  /** bytes so far */
+  readonly received: number;
+  /** bytes in all, when the server said */
+  readonly total: number | null;
 }
 
 /**
@@ -109,6 +122,18 @@ export interface ShellCommands {
 
   /** Opens an https: or mailto: link in the system's browser. Anything else is refused. */
   open_external: { args: { url: string }; result: null };
+
+  /**
+   * Downloads the desktop release `version` ("0.3.0") and checks it was signed for this app, telling how far
+   * it has got with "update" events. The shell finds the file itself; the page names only the version. Fails
+   * with "unsupported" when this copy can't replace itself, and "none" when the release isn't newer.
+   */
+  update_fetch: { args: { version: string }; result: { version: string } };
+  /**
+   * Installs what update_fetch downloaded and starts the app again as the new version. The page calls it
+   * once it has dealt with unsaved changes, as before window_close.
+   */
+  update_install: { args: Record<string, never>; result: null };
 }
 
 /** What the shell tells the page. */
@@ -119,6 +144,8 @@ export interface ShellEvents {
   drag: boolean;
   /** the user asked to close the window; the page answers with window_close when that is fine */
   close: null;
+  /** a download started by update_fetch has got further */
+  update: ShellUpdateProgress;
 }
 
 export type ShellCommand = keyof ShellCommands;

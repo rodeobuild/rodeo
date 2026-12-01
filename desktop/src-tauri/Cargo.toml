@@ -25,10 +25,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.9"
 tiny_http = { version = "0.12", optional = true }
+tauri-plugin-updater = "2"
 
 # The Mac's own calls: the Dock's recent documents, and the "edited" dot in the close button.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+libc = "0.2"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL"] }
 
 [features]

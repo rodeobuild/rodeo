@@ -38,24 +38,42 @@ export function installShellWindow(deps: ShellWindowDeps): void {
   window.setInterval(push, CHECK_MS);
 
   let asking = false;
-  sh.on("close", () => {
-    if (asking) return;
+  settle = async (leave) => {
+    if (asking) return false;
     const dirty = deps.sessions().filter((s) => s.dirty);
-    if (dirty.length === 0) {
-      sh.call("window_close", {}).catch((err: unknown) => console.error(err));
-      return;
-    }
+    if (dirty.length === 0) return true;
     asking = true;
-    const count = dirty.length === 1 ? "1 drawing" : `${dirty.length} drawings`;
-    void confirmDialog("Unsaved changes", `Close Rodeo and discard unsaved changes to ${count}?`, "Discard and Close")
-      .then(async (ok) => {
-        if (!ok) return;
-        for (const session of dirty) await deps.discard(session);
-        await sh.call("window_close", {});
-      })
-      .catch((err: unknown) => console.error(err))
-      .finally(() => {
-        asking = false;
-      });
+    try {
+      const count = dirty.length === 1 ? "1 drawing" : `${dirty.length} drawings`;
+      const text =
+        leave === "restart"
+          ? `Restart Rodeo and discard unsaved changes to ${count}?`
+          : `Close Rodeo and discard unsaved changes to ${count}?`;
+      const ok = await confirmDialog("Unsaved changes", text, leave === "restart" ? "Discard and Restart" : "Discard and Close");
+      if (!ok) return false;
+      for (const session of dirty) await deps.discard(session);
+      return true;
+    } finally {
+      asking = false;
+    }
+  };
+  sh.on("close", () => {
+    void unsavedSettled("close")
+      .then((ok) => (ok ? sh.call("window_close", {}) : null))
+      .catch((err: unknown) => console.error(err));
   });
+}
+
+/** Why the app is about to go away: its window is closing, or it is starting again (an update). */
+export type Leave = "close" | "restart";
+
+let settle: ((leave: Leave) => Promise<boolean>) | null = null;
+
+/**
+ * Deals with unsaved changes before the desktop app goes away: true when no drawing has any, or when the
+ * user agreed to discard them (they are then discarded). False when they said no, while the question is
+ * already open, or in a browser.
+ */
+export function unsavedSettled(leave: Leave): Promise<boolean> {
+  return settle ? settle(leave) : Promise.resolve(false);
 }

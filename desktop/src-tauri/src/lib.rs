@@ -4,6 +4,7 @@
 mod files;
 mod kept;
 mod recent;
+mod update;
 mod window;
 #[cfg(feature = "testhook")]
 mod testhook;
@@ -245,7 +246,10 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // used from Rust only (update.rs): the page is granted none of the plugin's commands
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shell::new())
+        .manage(update::Updates::default())
         .setup(|app| {
             let handle = app.handle().clone();
 
@@ -287,6 +291,11 @@ pub fn run() {
             #[cfg(all(feature = "testhook", target_os = "macos"))]
             let builder = builder.visible(false);
             let window = builder.build()?;
+            // After an update the app is started again in the background (Tauri's restart opens
+            // it with `open -g`), which would leave its window behind the others. A launch from
+            // the Dock or the Finder is in front already, and this changes nothing.
+            #[cfg(all(target_os = "macos", not(feature = "testhook")))]
+            let _ = window.set_focus();
             // WebKit also stops a covered window's frames altogether; a private switch turns that
             // off. Test builds only: nothing private is called in the app people use.
             #[cfg(all(feature = "testhook", target_os = "macos"))]
@@ -366,6 +375,8 @@ pub fn run() {
         window::window_state,
         window::window_close,
         files::open_external,
+        update::update_fetch,
+        update::update_install,
     ]);
     #[cfg(feature = "testhook")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -390,6 +401,8 @@ pub fn run() {
         window::window_state,
         window::window_close,
         files::open_external,
+        update::update_fetch,
+        update::update_install,
         testhook::test_result,
     ]);
 

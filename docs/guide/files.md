@@ -134,11 +134,13 @@ After a crash, the copy is offered when Rodeo next starts.
 
 ### Updates
 
-Nothing installs itself. **Help › Check for Updates…** looks for a newer version and offers its download page.
+Nothing installs itself. **Help › Check for Updates…** looks for a newer version and offers it. Choose **Update** and Rodeo downloads it, showing how far it has got, and checks that it is a real Rodeo release. You can keep working meanwhile. When it is ready, **Restart Now** installs it and starts Rodeo again; if a drawing has unsaved changes it asks first, so save and press **Restart Now** again. Leave the notice alone and nothing changes: the update is dropped when you quit.
 
-**Help › Check for Updates Automatically** is on by default. With it on, Rodeo makes one quiet check a week while you are online, and shows a note if a newer version is out. Turn it off and the app never contacts the network by itself. An older version keeps working.
+**Help › Check for Updates Automatically** is on by default. With it on, Rodeo makes one quiet check a week while you are online, and shows a notice with an **Update** button if a newer version is out. Close the notice with **×** and that version is not offered again; **Help › Check for Updates…** still finds it. Turn the check off and the app never contacts the network by itself. An older version keeps working.
 
-**Limits:** the builds are not signed yet, so the first launch needs the step under Getting it. Print saves a PDF to print from, and there is no print dialog. <kbd>⌘Q</kbd> and the window's close button ask about unsaved changes. Quitting from the Dock, logging out and a forced quit do not, and the autosave copy is offered at the next start, by default at most 5 minutes old. On a Mac the 3D view draws at up to 60 frames a second. The Windows and Linux builds are new and have been tested less than the Mac one. The first time the app reopens a recent file from Desktop, Documents or Downloads, macOS asks whether it may, and an unsigned build is asked again after each update.
+Where the app can't replace itself, the update is offered as its download page instead. That is the case for a copy run straight from the disk image it came on (drag Rodeo to Applications first), and for a copy that was not installed with one of the installers.
+
+**Limits:** versions before 0.3.0 can't update themselves: download 0.3.0 or newer once. On a Mac, updating an app that only an administrator may change asks for a password; on Linux, updating a copy installed from the `.deb` does too. Updating from inside the app is new on Windows and Linux and has been tried less than on the Mac. The builds are not signed yet, so the first launch needs the step under Getting it. Print saves a PDF to print from, and there is no print dialog. <kbd>⌘Q</kbd> and the window's close button ask about unsaved changes. Quitting from the Dock, logging out and a forced quit do not, and the autosave copy is offered at the next start, by default at most 5 minutes old. On a Mac the 3D view draws at up to 60 frames a second. The Windows and Linux builds are new and have been tested less than the Mac one. The first time the app reopens a recent file from Desktop, Documents or Downloads, macOS asks whether it may, and an unsigned build is asked again after each update.
 
 ## Sharing and embedding
 

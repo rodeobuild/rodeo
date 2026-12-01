@@ -14,6 +14,11 @@
 #   Windows: SmartScreen says it protected your PC. Choose More info, then Run anyway.
 #   Linux: nothing to get past. Each file has a .sha256 beside it; make the AppImage executable with chmod +x.
 # The release notes say so for each platform whose build is unsigned.
+#
+# Updates from inside the app: with the TAURI_SIGNING_PRIVATE_KEY secret set (desktop/SIGNING.md), each
+# installer's update file is signed and the release carries latest.json, which installed copies read to
+# update themselves (desktop/src-tauri/src/update.rs). Without the secret the release has neither, and
+# installed copies offer its download page instead.
 name: Desktop release
 
 on:
@@ -194,15 +199,28 @@ jobs:
         working-directory: desktop
         env:
           TAURI_ARGS: ${{ matrix.args }}
+          # the update signing key, given to this step alone (empty when the secret is unset)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          set -eu
+          updater=""
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            # turns on bundle.createUpdaterArtifacts, which signs each update file with the key
+            updater="--config src-tauri/tauri.updater.conf.json"
+            echo "Signing the update files"
+          else
+            echo "::warning::No TAURI_SIGNING_PRIVATE_KEY secret: this build has no signed update files"
+          fi
           # word splitting is wanted here: TAURI_ARGS holds several flags
           # (the Windows installer carries the WebView2 installer: tauri.conf.json, webviewInstallMode)
           # shellcheck disable=SC2086
-          npx tauri build $TAURI_ARGS
+          npx tauri build $TAURI_ARGS $updater
 
       - name: Collect the installers under stable names
         env:
           KIND: ${{ matrix.name }}
+          UPDATE_SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && 'yes' || 'no' }}
         run: |
           set -eu
           version=$(node -p 'require("./desktop/package.json").version')
@@ -223,21 +241,45 @@ jobs:
               (cd installers && shasum -a 256 "$2" > "$2.sha256")
             fi
           }
+          # The update file's signature, under the update file's name plus .sig. Only a build with
+          # the update signing key has one; the signature is of the file's bytes, whatever its name.
+          sig() {
+            # $1: find -path pattern of the .sig, $2: the name of the file it signs in installers/
+            if [ "$UPDATE_SIGNED" != yes ]; then
+              return 0
+            fi
+            found=$(find desktop/src-tauri/target -path "$1" -type f)
+            n=$(printf '%s' "$found" | grep -c . || true)
+            if [ "$n" != 1 ]; then
+              echo "::error::Expected one signature matching $1, found $n"
+              printf '%s\n' "$found"
+              exit 1
+            fi
+            cp "$found" "installers/$2.sig"
+          }
           case "$KIND" in
             macos)
               pick '*/release/bundle/dmg/*.dmg' "Rodeo-$version-macos-universal.dmg"
+              # what an installed copy downloads to update itself: the app alone, not the disk image
+              if [ "$UPDATE_SIGNED" = yes ]; then
+                pick '*/release/bundle/macos/*.app.tar.gz' "Rodeo-$version-macos-universal.app.tar.gz"
+                sig '*/release/bundle/macos/*.app.tar.gz.sig' "Rodeo-$version-macos-universal.app.tar.gz"
+              fi
               if [ -z "${APPLE_CERTIFICATE:-}" ]; then
                 touch installers/UNSIGNED-macos
               fi
               ;;
             windows)
               pick '*/release/bundle/nsis/*-setup.exe' "Rodeo-$version-windows-x64-setup.exe"
+              sig '*/release/bundle/nsis/*-setup.exe.sig' "Rodeo-$version-windows-x64-setup.exe"
               # no signing step yet: when one is added, this marker must stop being written for a signed build
               touch installers/UNSIGNED-windows
               ;;
             linux)
               pick '*/release/bundle/deb/*.deb' "Rodeo-$version-linux-amd64.deb"
+              sig '*/release/bundle/deb/*.deb.sig' "Rodeo-$version-linux-amd64.deb"
               pick '*/release/bundle/appimage/*.AppImage' "Rodeo-$version-linux-x86_64.AppImage"
+              sig '*/release/bundle/appimage/*.AppImage.sig' "Rodeo-$version-linux-x86_64.AppImage"
               # the editor itself as a plain folder: the same files the app serves, for any browser
               # and any static file server, should the app one day no longer start
               web="Rodeo-$version-web.zip"
@@ -319,6 +361,51 @@ jobs:
           rm -f UNSIGNED-*
           cd ..
 
+          # latest.json: what an installed copy reads to update itself (desktop/src-tauri/src/update.rs).
+          # Each entry is a file of this release and its signature; the app looks for its system,
+          # processor and kind of installer, then for its system and processor alone.
+          node - <<'MANIFEST'
+          const fs = require("node:fs");
+          const version = process.env.VERSION;
+          const base = `https://github.com/${process.env.GH_REPO}/releases/download/${process.env.TAG}/`;
+          const files = {
+            mac: `Rodeo-${version}-macos-universal.app.tar.gz`,
+            windows: `Rodeo-${version}-windows-x64-setup.exe`,
+            appimage: `Rodeo-${version}-linux-x86_64.AppImage`,
+            deb: `Rodeo-${version}-linux-amd64.deb`,
+          };
+          const signed = Object.values(files).filter((f) => fs.existsSync(`dist/${f}.sig`));
+          if (signed.length === 0) {
+            console.log("::warning::No signed update files: this release has no latest.json, so installed copies can't update to it by themselves");
+            process.exit(0);
+          }
+          if (signed.length !== Object.keys(files).length) {
+            console.log(`::error::Only some update files are signed: ${signed.join(", ")}`);
+            process.exit(1);
+          }
+          const entry = (f) => {
+            if (!fs.existsSync(`dist/${f}`)) {
+              console.log(`::error::${f} is signed but missing`);
+              process.exit(1);
+            }
+            return { url: base + f, signature: fs.readFileSync(`dist/${f}.sig`, "utf8").trim() };
+          };
+          const manifest = {
+            version,
+            pub_date: new Date().toISOString(),
+            platforms: {
+              // one universal app for both kinds of Mac
+              "darwin-aarch64": entry(files.mac),
+              "darwin-x86_64": entry(files.mac),
+              "windows-x86_64": entry(files.windows),
+              "linux-x86_64-appimage": entry(files.appimage),
+              "linux-x86_64-deb": entry(files.deb),
+            },
+          };
+          fs.writeFileSync("dist/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          console.log(`latest.json for ${version}: ${Object.keys(manifest.platforms).join(", ")}`);
+          MANIFEST
+
           {
             printf 'Rodeo desktop %s: the whole editor in one installer. It works with the network off, and there is no account.\n\n' "$VERSION"
             printf 'Files:\n'
@@ -329,7 +416,8 @@ jobs:
                 *.deb) what="Debian and Ubuntu, 64-bit" ;;
                 *.AppImage) what="Linux, 64-bit, runs on most distributions" ;;
                 *-web.zip) what="the editor as a plain folder, for any browser: unzip it and serve the folder with any static file server" ;;
-                *.sha256) continue ;;
+                # what installed copies read and download to update themselves: not for people
+                *.sha256 | *.sig | *.app.tar.gz | latest.json) continue ;;
                 *) echo "::error::Unexpected file $f"; exit 1 ;;
               esac
               # the single quotes keep the backticks literal
@@ -346,6 +434,9 @@ jobs:
               # the single quotes keep the backticks literal
               # shellcheck disable=SC2016
               printf '**Windows (unsigned build).** SmartScreen says it protected your PC. Choose More info, then Run anyway.\n\n'
+            fi
+            if [ -f dist/latest.json ]; then
+              printf 'An installed copy, 0.3.0 or newer, can update itself to this version: Help › Check for Updates… (the .sig files, the .app.tar.gz and latest.json are for that).\n\n'
             fi
             printf 'Checksums: each file has a .sha256 beside it.\n'
           } > notes.md

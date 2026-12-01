@@ -7,6 +7,7 @@ import "./features/index.ts";
 import { App } from "./app/app.ts";
 import { appContext } from "./app/ext.ts";
 import { startLanguage } from "./app/i18n.ts";
+import { runMenuCommand } from "./app/menubar.ts";
 import { store } from "./app/state.ts";
 import { prefs, setPrefs } from "./app/prefs.ts";
 import { installShellLinks } from "./app/shellLinks.ts";
@@ -29,6 +30,8 @@ void startLanguage().then(() => {
       render: { status: renderStatus, settings: renderSettings, patch: patchRender },
       prefs,
       setPrefs,
+      /** Runs the command at a menu path ("Help › Check for Updates…"); false when it isn't there. */
+      menu: runMenuCommand,
       /** Runs a Python script as Run Script does, and gives back what it printed. */
       python: async (code: string) => {
         const { runScript } = await import("./features/python/runner.ts");

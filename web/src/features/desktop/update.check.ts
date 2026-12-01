@@ -3,7 +3,7 @@
 //
 //   cd web && npx tsx src/features/desktop/update.check.ts
 
-import { compareVersions, newestDesktopRelease } from "./update.ts";
+import { compareVersions, newestDesktopRelease, progressText } from "./update.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -59,6 +59,15 @@ check(newestDesktopRelease(null, "0.1.0") === null, "null answer gives null");
 check(newestDesktopRelease({ message: "API rate limit exceeded" }, "0.1.0") === null, "an error object gives null");
 check(newestDesktopRelease([null, 42, "desktop-v9.0.0", { tag_name: 7 }], "0.1.0") === null, "malformed entries are skipped");
 check(newestDesktopRelease([release("desktop-v0.2.0")], "not a version") === null, "a bad running version gives null");
+
+// the download's progress line
+check(progressText("0.3.0", 0, null) === "Downloading Rodeo 0.3.0…", "no bytes yet and no size: just the name");
+check(progressText("0.3.0", 0, 200) === "Downloading Rodeo 0.3.0: 0%", "a known size starts at 0%");
+check(progressText("0.3.0", 199, 200) === "Downloading Rodeo 0.3.0: 99%", "it is not 100% until every byte is in");
+check(progressText("0.3.0", 200, 200) === "Downloading Rodeo 0.3.0: 100%", "every byte in is 100%");
+check(progressText("0.3.0", 300, 200) === "Downloading Rodeo 0.3.0: 100%", "more than the size said stays at 100%");
+check(progressText("0.3.0", 5 * 1024 * 1024, null) === "Downloading Rodeo 0.3.0: 5 MB", "no size: megabytes so far");
+check(progressText("0.3.0", 5 * 1024 * 1024, 0) === "Downloading Rodeo 0.3.0: 5 MB", "a size of 0 is no size");
 
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed`);

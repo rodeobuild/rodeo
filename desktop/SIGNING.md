@@ -40,6 +40,21 @@ When one of these is chosen, the signing command goes in `bundle.windows.signCom
 
 No signing needed. Each file has a `.sha256` checksum beside it in the release.
 
+## Updates from inside the app
+
+This is a different key from the certificates above, and it is the one that matters most. An installed copy updates itself only to a file signed with the key whose public half is in `desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). It is Tauri's own signature (minisign), and has nothing to do with Apple or Microsoft.
+
+| Secret | What goes in it |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | The private key: the contents of the file `npx tauri signer generate` wrote |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password it was made with |
+
+With the secrets set, a tag build signs each system's update file (the `.app.tar.gz` on macOS, the setup `.exe` on Windows, the AppImage and the `.deb` on Linux) and adds `latest.json` to the release, which names each file and its signature. Without them the release has neither, and installed copies offer its download page instead.
+
+Keep the private key and its password somewhere safe outside GitHub as well: a secret cannot be read back. If the key is lost, no installed copy can ever update itself again, and everyone has to download a build made with a new key by hand. If it leaks, whoever has it and can also change a release's files can give installed copies a build of their own: make a new key, put its public half in `tauri.conf.json`, and release with it (copies with the old key must then be updated by hand).
+
+A fork that makes its own releases needs its own key, its public half in `tauri.conf.json`, and its own address in `RELEASES` in `desktop/src-tauri/src/update.rs`.
+
 ## What users see today
 
 - macOS: Gatekeeper blocks the first launch. Right-click Rodeo.app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/Rodeo.app`.

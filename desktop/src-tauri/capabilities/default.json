@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "The editor's window: exactly the shell's own commands (web/src/platform/shell.ts). No core, dialog or fs permissions: the dialogs are called from Rust.",
+  "description": "The editor's window: exactly the shell's own commands (web/src/platform/shell.ts). No core, dialog, fs or updater permissions: the dialogs and the updater are called from Rust.",
   "windows": ["main"],
   "permissions": [
     "allow-shell-info",
@@ -23,6 +23,8 @@
     "allow-kept-remove",
     "allow-window-state",
     "allow-window-close",
-    "allow-open-external"
+    "allow-open-external",
+    "allow-update-fetch",
+    "allow-update-install"
   ]
 }

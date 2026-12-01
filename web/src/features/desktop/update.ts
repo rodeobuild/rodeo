@@ -1,7 +1,9 @@
 // Updates are offered, never required. The page asks GitHub's public releases list (which sends CORS
-// headers) for the newest desktop release, and only ever opens that release's page in the browser: no
-// update code runs natively, and nothing installs by itself. Pure parts (the version and release rules)
-// are checked in update.check.ts.
+// headers) for the newest desktop release. Where the app can replace itself (ShellInfo.updates), it hands
+// the shell that release's version, and the shell downloads the release, checks its signature and installs
+// it when the user says to restart (index.ts; desktop/src-tauri/src/update.rs). Where it can't, the page
+// only opens the release's page in the browser. Nothing is downloaded or installed unasked. Pure parts
+// (the version and release rules, the progress line) are checked in update.check.ts.
 
 const RELEASES_API = "https://api.github.com/repos/rodeobuild/rodeo/releases?per_page=30";
 /** A release's page must start with this, or the release is refused. */
@@ -106,4 +108,14 @@ export function saveUpdateState(patch: Partial<UpdateState>): void {
   } catch {
     // storage blocked or full: the choice lasts for this visit
   }
+}
+
+/** What a download's progress notice says: a percentage when the size is known, megabytes so far when not. */
+export function progressText(version: string, received: number, total: number | null): string {
+  if (total !== null && total > 0) {
+    const percent = Math.min(100, Math.max(0, Math.floor((received / total) * 100)));
+    return `Downloading Rodeo ${version}: ${percent}%`;
+  }
+  if (received > 0) return `Downloading Rodeo ${version}: ${Math.round(received / (1024 * 1024))} MB`;
+  return `Downloading Rodeo ${version}…`;
 }

@@ -6,7 +6,7 @@ The app is the web build (`web/dist`) in a native window, plus a small shell tha
 
 ## How it is put together
 
-- `web/src/platform/shell.ts` is the whole page-to-shell API: 21 commands and 3 events, defined there and nowhere else. A browser has no shell, and the editor then works exactly as it always has.
+- `web/src/platform/shell.ts` is the whole page-to-shell API: 23 commands and 4 events, defined there and nowhere else. A browser has no shell, and the editor then works exactly as it always has.
 - `web/src/app/shellFiles.ts` makes the shell's files look like the browser's own `File` and `FileSystemFileHandle`, so the editor's streaming open and save run unchanged on top of native reads by byte range and chunked writes.
 - `desktop/src-tauri` is the shell, in Rust on Tauri 2. It implements those commands and nothing else. Another shell (or another backend of this one) is a second implementation of the same list; nothing in the editor changes.
 - `desktop/scripts/stage.mjs` copies the web build into `desktop/app`, without source maps or the web-only pages, and adds Python's runtime (Pyodide) from `web/node_modules`, so Run Script never fetches it.
@@ -14,7 +14,7 @@ The app is the web build (`web/dist`) in a native window, plus a small shell tha
 What the page can and cannot do:
 
 - It never gets a path. A file is an id the shell made up when the user chose the file (a dialog, a drop, a double click, the recent list); the shell keeps the path.
-- It can call the 21 commands and no others: no Tauri plug-in is open to it (dialogs are called from Rust), and `capabilities/default.json` lists exactly those commands.
+- It can call the 23 commands and no others: no Tauri plug-in is open to it (the dialogs and the updater are called from Rust), and `capabilities/default.json` lists exactly those commands.
 - The window loads the app's own pages only. Links go to the system's browser (`https:` and `mailto:` only); new windows and downloads are refused.
 - The content policy lets scripts come from the app alone. `'unsafe-eval'` is allowed because the STEP/IGES mesher's glue code builds functions from strings; nothing from the network can reach it.
 
@@ -29,6 +29,17 @@ cd desktop && npm ci && npm run build
 ```
 
 The installers land in `desktop/src-tauri/target/release/bundle/`. Rust (stable) and, on Linux, the WebKitGTK 4.1 development packages are needed; the release workflow (`.github/workflows/desktop-release.yml`) lists them. A release is a `desktop-v<version>` tag: the workflow builds all three systems and attaches the installers, their checksums and the plain web build (a folder any static file server can serve to any browser) to a GitHub Release. Builds are unsigned until the certificates in [SIGNING.md](SIGNING.md) exist.
+
+## Updating itself
+
+An installed copy can replace itself with a newer release (`src-tauri/src/update.rs`, on Tauri's updater plug-in):
+
+- The page learns that a newer release exists from GitHub's releases list, and offers it. Nothing is downloaded until the user chooses **Update**.
+- The page then names the release by its version, and nothing else. The shell reads that release's `latest.json`, downloads the file for this system, and keeps it only if its signature was made with the update key (its public half is in `tauri.conf.json`) for that same version, and the version is newer than the one running.
+- **Restart Now** asks about unsaved changes as closing does, installs the file and starts the app again. On macOS the app bundle is swapped for the new one (the system asks for a password when the app is somewhere only an administrator may write), on Windows the setup program runs over the installed copy, on Linux the AppImage is replaced or the `.deb` installed.
+- A copy that can't replace itself is pointed at the download page: one run straight from the disk image, one macOS runs from a read-only place of its own because it was never moved out of Downloads, an AppImage that doesn't know its own file, or a build that is none of the installers.
+
+The release workflow signs the update files and writes `latest.json` when the update key is in the repository's secrets; see [SIGNING.md](SIGNING.md). A local `npm run build` makes no update files and needs no key.
 
 ## Testing it
 
@@ -46,6 +57,7 @@ node test/gates.mjs tauri --work /tmp/rodeo-gates --demo /tmp/rodeo-gates/demo.v
 - `test/measure.mjs` measures one run: memory across all of the app's processes at each stage, time to open, frame rate.
 - `test/mem.py` is how memory is counted: `phys_footprint` (Activity Monitor's Memory column) summed over every process macOS holds the app responsible for, which is what catches WebKit's helper processes.
 - The test build has its own identifier (`build.rodeo.desktop.test`), so its settings and recovery copies are apart from the real app's. Its window floats above others and never takes the keyboard, because a covered WebKit view draws nothing.
+- `test/update.mjs` runs an update for real on a Mac: an old copy of the test build refuses releases that are not what they say, then downloads a newer one, installs it over itself and starts again. Its head says how to make the two builds.
 - Unit checks: `cargo test` in `src-tauri`, and in `web/`: `npx tsx src/app/shellFiles.check.ts`, `src/app/recoveryShell.check.ts`, `src/platform/shell.check.ts`, `src/features/desktop/update.check.ts`.
 
 Not automated: real keystrokes (⌘Q, ⌘S, ⌘Z, ⌘C/⌘V in a text field), the native Open and Save dialogs, a double click in the Finder, a drop on the window, and anything on Windows or Linux. Try those by hand before a release.
@@ -104,7 +116,7 @@ What the numbers say, plainly:
 | The wasm importers run | Passed: a DWG (own reader), a Revit project (rvt-rs, 387k objects) and a SolidWorks part (cadmpeg, then the STEP mesher). |
 | Workers, and cross-origin isolation where needed | Passed: module and blob workers run. Nothing in the editor needs cross-origin isolation or shared memory. |
 | Save writes back to the same file | Passed: open, change, Save, start again, and the change is in the file; no temporary file left beside it. |
-| Nothing is reached on the network | Passed: over the whole run the app's processes opened no socket to another machine and the page asked for no outside address. (The one thing the app asks the network for by itself is whether a newer version is out, 20 seconds after starting, at most weekly, and only when Help › Check for Updates Automatically is on; the check turns that off.) |
+| Nothing is reached on the network | Passed: over the whole run the app's processes opened no socket to another machine and the page asked for no outside address. (The one thing the app asks the network for by itself is whether a newer version is out, 20 seconds after starting, at most weekly, and only when Help › Check for Updates Automatically is on; the check turns that off. A newer version is downloaded only when the user chooses Update.) |
 
 Kept on disk after a kill (`kill -9` with unsaved changes), the recovery copy is offered at the next start and opens.
 
@@ -128,7 +140,7 @@ The bar is that an installer kept today still opens, edits and saves a drawing i
 - The app holds everything it runs: the editor, the twelve wasm readers, Python, the denoiser's weights, the materials. Nothing is fetched, checked or licensed at run time.
 - On macOS and Windows the engine is the system's (WKWebView, WebView2). It will be a newer engine in ten years. The web platform keeps old pages working far more reliably than operating systems keep old binaries working, but it is a moving part this app does not control.
 - So every release also carries the web build as a plain folder (`Rodeo-<version>-web.zip`). Unzipped and served by any static file server, it is the same editor in whatever browser exists then, with nothing to install.
-- And the shell is replaceable: a different engine is a second implementation of 21 commands.
+- And the shell is replaceable: a different engine is a second implementation of 23 commands.
 
 ## Known limits
 
@@ -136,4 +148,6 @@ The bar is that an installer kept today still opens, edits and saves a drawing i
 - Online features that run on rodeo.build (sign-in, cloud drawings, editing together, agents, AI and cloud renders, the gallery, voice transcription) are not in the app: their rows are hidden, or greyed with the reason. They need the server to accept the app's sign-in, which it does not yet. Site Context and Sun Study's place search talk to OpenStreetMap directly and work when online.
 - Print saves a PDF to print from; there is no print dialog.
 - The first time the app reopens a recent file from Desktop, Documents or Downloads, macOS asks whether it may. An unsigned build is asked again after each update.
+- An update is held in memory from its download until the restart: about 150 MB on macOS and Linux, about 365 MB on Windows, whose setup program carries the WebView2 installer.
+- Updating from inside the app has been run on macOS only. The Windows and Linux paths are Tauri's own and are built by the release workflow, but nobody has run them yet.
 - Unsigned builds: see [SIGNING.md](SIGNING.md).

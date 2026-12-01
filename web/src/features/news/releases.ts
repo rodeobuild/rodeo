@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:11:00Z",
+    "desktop-updates-itself",
+    "The desktop app updates itself",
+    `From version 0.3.0, the desktop app installs a newer version by itself, with no installer to download.
+- When a newer version is out, a notice offers it with an Update button. Help › Check for Updates… does the same at any time.
+- Rodeo downloads it while you work and checks that it is a real Rodeo release. Restart Now installs it, and asks first if a drawing has unsaved changes.
+- Nothing is downloaded or installed unasked, and an older version keeps working.
+- On 0.2.0 or older, download 0.3.0 once from the releases page. It updates itself from then on.`,
+    "desktop",
+  ),
+  release(
     "2026-12-01T12:10:00Z",
     "model-opens-in-perspective",
     "A model you open shows in Perspective",
