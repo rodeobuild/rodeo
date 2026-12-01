@@ -24,6 +24,8 @@ import { registerLearn } from "./learn.ts";
 import { database, get, openDatabase } from "./db.ts";
 import { registerEmbed } from "./embed.ts";
 import { registerFeedback } from "./feedback.ts";
+import { registerForum } from "./forum.ts";
+import { registerForumPages } from "./forumPages.ts";
 import { accessOf, registerFiles, saveRefusal } from "./files.ts";
 import { registerGallery } from "./gallery.ts";
 import { registerGalleryModeration } from "./galleryModeration.ts";
@@ -94,6 +96,8 @@ registerOAuth(app);
 registerConvert(app);
 registerGuide(app);
 registerLearn(app);
+registerForum(app);
+registerForumPages(app);
 app.all("/api/*", apiNotFound);
 registerStatic(app);
 

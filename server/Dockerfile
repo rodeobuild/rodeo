@@ -28,13 +28,14 @@ COPY docs/learn /app/docs/learn
 # The server imports these from the web source at run time, by relative path. The
 # package.json marks them as ES modules, as they are in the repository.
 RUN mkdir -p /app/web/src/platform /app/web/src/core /app/web/src/convert \
-    /app/web/src/features/gallery /app/web/src/features/branches /app/web/src/features/mcp \
+    /app/web/src/features/gallery /app/web/src/features/branches /app/web/src/features/mcp /app/web/src/forum \
   && echo '{"type":"module"}' > /app/web/package.json
 COPY web/src/platform/protocol.ts web/src/platform/failures.ts /app/web/src/platform/
 COPY web/src/core/splice.ts /app/web/src/core/splice.ts
 COPY web/src/convert/pages.ts /app/web/src/convert/pages.ts
 COPY web/src/convert/i18n /app/web/src/convert/i18n
 COPY web/src/features/gallery/rules.ts /app/web/src/features/gallery/rules.ts
+COPY web/src/forum/rules.ts /app/web/src/forum/rules.ts
 COPY web/src/features/branches/wire.ts /app/web/src/features/branches/wire.ts
 COPY web/src/features/mcp/wire.ts web/src/features/mcp/rpc.ts /app/web/src/features/mcp/
 COPY --from=build /app/web/dist /app/web/dist

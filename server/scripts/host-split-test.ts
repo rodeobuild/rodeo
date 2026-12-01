@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,6 +132,8 @@ writeFileSync(join(webDist, "landing.html"), "<!doctype html><html><head><title>
 writeFileSync(join(webDist, "sw.js"), "// sw\n");
 writeFileSync(join(webDist, "icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
 writeFileSync(join(webDist, "signed-in.html"), "<!doctype html><html><head></head><body>SIGNED-IN</body></html>");
+// the forum's template: the site answers /forum with it (the server fills its head and main blocks)
+copyFileSync(join(import.meta.dirname, "../../web/forum.html"), join(webDist, "forum.html"));
 
 const deps = {
   appUrl: `http://${APP}`,
@@ -203,6 +205,17 @@ try {
     assert.deepEqual(app("/convert/dwg-to-pdf", "", "POST"), next);
     assert.deepEqual(app("/icon.svg"), next);
     assert.deepEqual(app("/admin"), next);
+  });
+
+  await check("the decision table: the forum is the site's: its pages, topics and pictures", () => {
+    const site = (path: string) => hostSplitAction({ method: "GET", host: "rodeo.test", path, search: "" }, deps);
+    const app = (path: string, search = "") => hostSplitAction({ method: "GET", host: "app.rodeo.test", path, search }, deps);
+    for (const path of ["/forum", "/forum/t/1/x", "/forum/img/a.png"]) {
+      assert.deepEqual(site(path), next, `the site answers ${path}`);
+      assert.deepEqual(app(path), to(301, `http://${SITE}${path}`), `the app sends ${path} to the site`);
+    }
+    assert.deepEqual(app("/forum/t/1/x", "?page=2"), to(301, `http://${SITE}/forum/t/1/x?page=2`));
+    assert.deepEqual(app("/forum/t/1/x", "?share=abc"), to(301, `http://${SITE}/forum/t/1/x?share=abc`), "a share link on the forum goes to the site, not the editor");
   });
 
   await check("the decision table: host names compare in lower case, and with no APP_URL nothing is split", () => {
@@ -306,6 +319,32 @@ try {
       const r = await send(pa, "GET", path, SITE);
       assert.ok(r.status !== 301 && r.status !== 302, `${path} answered ${r.status}`);
       assert.ok(!(r.location ?? "").includes(APP), `${path} went to the app`);
+    }
+  });
+
+  await check("site /forum: the forum's page, with the forum's headers, not the editor", async () => {
+    const r = await send(pa, "GET", "/forum", SITE);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers["x-openvwx-page"], "forum");
+    assert.ok(r.body.includes('id="nav"'), "the forum's header");
+    assert.ok(!r.body.includes("EDITOR-PAGE") && !r.body.includes("LANDING-PAGE"));
+  });
+
+  await check("site /forum/t/1/x and /forum/img/a.png: answered by the site, not sent to the app", async () => {
+    const topic = await send(pa, "GET", "/forum/t/1/x", SITE);
+    assert.equal(topic.status, 404, "no topic 1 in this folder: the forum's own not-found page");
+    assert.equal(topic.headers["x-openvwx-page"], "forum");
+    assert.ok(topic.body.includes("That page isn&#39;t here"), "the forum's not-found page (its apostrophe is escaped)");
+    const picture = await send(pa, "GET", "/forum/img/a.png", SITE);
+    assert.equal(picture.status, 404);
+    for (const r of [topic, picture]) assert.ok(!(r.location ?? "").includes(APP), "went to the app");
+  });
+
+  await check("app /forum, /forum/t/1/x and /forum/img/a.png: 301 to the site", async () => {
+    for (const path of ["/forum", "/forum/t/1/x", "/forum/img/a.png"]) {
+      const r = await send(pa, "GET", path, APP);
+      assert.equal(r.status, 301, path);
+      assert.equal(r.location, `http://${SITE}${path}`, path);
     }
   });
 
@@ -418,6 +457,7 @@ try {
   await check("a sign-in begun on one of the site's own pages ends back on it, not on the app", async () => {
     for (const [from, to] of [
       ["/gallery/abc/a-house", "/gallery/abc/a-house?signed-in=1"],
+      ["/forum/t/1/x", "/forum/t/1/x?signed-in=1"],
       ["/oauth/authorize?client_id=x", "/oauth/authorize?client_id=x&signed-in=1"],
       ["/admin", "/admin?signed-in=1"],
     ] as const) {
@@ -479,11 +519,14 @@ try {
     const share = await send(pb, "GET", "/?share=abc", siteB);
     assert.equal(share.status, 200);
     assert.ok(share.body.includes("EDITOR-PAGE"));
+    const forum = await send(pb, "GET", "/forum", siteB);
+    assert.equal(forum.status, 200);
+    assert.equal(forum.headers["x-openvwx-page"], "forum");
     const deep = await send(pb, "GET", "/some/editor/path", siteB);
     assert.equal(deep.status, 200);
     const old = await send(pb, "GET", "/", siteB, { cookie: `${SESSION}=abc` });
     assert.equal(old.setCookie.length, 0, "no cookie is re-sent");
-    assert.ok(![root1, share, deep, old].some((r) => r.setCookie.some((c) => c.includes("Domain="))), "no Domain= anywhere");
+    assert.ok(![root1, share, forum, deep, old].some((r) => r.setCookie.some((c) => c.includes("Domain="))), "no Domain= anywhere");
   });
 
   console.log(failures === 0 ? "host split checks passed" : `${failures} host split check(s) failed`);

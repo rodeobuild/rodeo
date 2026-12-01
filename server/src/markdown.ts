@@ -25,6 +25,12 @@ export interface RenderOptions {
   readonly pagePath: string;
   /** maps a picture's src as written to the address it is served at (the tutorials' img/x.webp becomes /learn/img/x.webp) */
   readonly imageSrc?: (src: string) => string;
+  /**
+   * A member's post (the forum), not one of the site's own pages: headings get no anchor ids and start
+   * at h3, a line break in the text is kept, a bare web address becomes a link, links are marked as a
+   * member's (nofollow ugc), and a picture `imageSrc` answers "" for is shown as a link, not loaded.
+   */
+  readonly user?: boolean;
 }
 
 /** Inline content: text, code, an HTML entity kept as it is, a span with children, a picture, or a line break. */
@@ -41,6 +47,7 @@ type Inline =
 interface Ctx {
   readonly pagePath: string;
   readonly imageSrc: ((src: string) => string) | null;
+  readonly user: boolean;
   readonly ids: Set<string>;
   readonly headings: Heading[];
   /** how deep in lists and quotes the block being rendered is; the first paragraph is at depth 0 */
@@ -93,10 +100,16 @@ export function linkTarget(href: string, pagePath: string): string {
 
 /** Renders one page's markdown. `options.pagePath` is the page's own address, such as /guide/files. */
 export function renderMarkdown(source: string, options: RenderOptions): RenderedMarkdown {
-  const ctx: Ctx = { pagePath: options.pagePath, imageSrc: options.imageSrc ?? null, ids: new Set(), headings: [], depth: 0, firstParagraph: null };
+  const ctx: Ctx = { pagePath: options.pagePath, imageSrc: options.imageSrc ?? null, user: options.user === true, ids: new Set(), headings: [], depth: 0, firstParagraph: null };
   const lines = source.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
-  const html = renderBlocks(lines, ctx, false);
-  return { html, headings: ctx.headings, firstParagraph: ctx.firstParagraph ?? "" };
+  // a member who starts a line with a year ("2018. I can try an older one") is not starting a list
+  orderedDigits = ctx.user ? 3 : 9;
+  try {
+    const html = renderBlocks(lines, ctx, false);
+    return { html, headings: ctx.headings, firstParagraph: ctx.firstParagraph ?? "" };
+  } finally {
+    orderedDigits = 9;
+  }
 }
 
 const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
@@ -124,10 +137,14 @@ function leadingSpaces(line: string): number {
   return n;
 }
 
+/** how many digits an ordered item's number may have in the page being rendered (renderMarkdown sets it; rendering never waits, so one page at a time) */
+let orderedDigits = 9;
+
 /** The list marker a line opens, if it opens one. */
 function listMarker(line: string): ListMarker | null {
   const b = BULLET.exec(line);
-  const o = b ? null : ORDERED.exec(line);
+  const numbered = b ? null : ORDERED.exec(line);
+  const o = numbered && numbered[2].length <= orderedDigits ? numbered : null;
   const m = b ?? o;
   if (!m) return null;
   const indent = m[1].length;
@@ -198,6 +215,13 @@ function renderBlocks(lines: readonly string[], ctx: Ctx, tight: boolean): strin
       const nodes = parseInline(text);
       const label = plain(nodes).trim();
       const level = heading[1].length;
+      if (ctx.user) {
+        // a post sits under its topic's h1 and the page's h2s, and many posts share a page: no ids
+        const under = Math.min(6, level + 2);
+        out.push(`<h${under}>${inlineHtml(nodes, ctx)}</h${under}>`);
+        i++;
+        continue;
+      }
       const id = uniqueId(ctx, label);
       ctx.headings.push({ level, text: label, id });
       out.push(`<h${level} id="${escapeHtml(id)}">${inlineHtml(nodes, ctx)}</h${level}>`);
@@ -569,13 +593,33 @@ function findCloser(src: string, from: number, ch: string, len: number): number 
   return -1;
 }
 
-/** Inline nodes as HTML. */
-function inlineHtml(nodes: readonly Inline[], ctx: Ctx): string {
+/** what a member's link carries: search engines give it no weight, and the page it opens can't reach back */
+const USER_REL = ' rel="nofollow ugc noopener"';
+const WEB_ADDRESS = /https?:\/\/[^\s<>"'`]+/g;
+
+/** A member's words as HTML: each bare web address a link, each line break kept. */
+function userText(value: string, inLink: boolean): string {
+  let out = "";
+  let at = 0;
+  if (!inLink) {
+    for (const m of value.matchAll(WEB_ADDRESS)) {
+      // punctuation after an address is the sentence's
+      const url = m[0].replace(/[.,;:!?)\]}*_~]+$/, "");
+      if (url.length < 10) continue;
+      out += `${escapeHtml(value.slice(at, m.index))}<a href="${escapeHtml(url)}"${USER_REL}>${escapeHtml(url)}</a>`;
+      at = m.index + url.length;
+    }
+  }
+  return (out + escapeHtml(value.slice(at))).replace(/\n/g, "<br />\n");
+}
+
+/** Inline nodes as HTML. `inLink`: inside a link, where a bare address is not made a link of its own. */
+function inlineHtml(nodes: readonly Inline[], ctx: Ctx, inLink = false): string {
   return nodes
     .map((n) => {
       switch (n.kind) {
         case "text":
-          return escapeHtml(n.value);
+          return ctx.user ? userText(n.value, inLink) : escapeHtml(n.value);
         case "entity":
           return n.html;
         case "code":
@@ -583,11 +627,11 @@ function inlineHtml(nodes: readonly Inline[], ctx: Ctx): string {
         case "em":
         case "strong":
         case "kbd":
-          return `<${n.kind}>${inlineHtml(n.children, ctx)}</${n.kind}>`;
+          return `<${n.kind}>${inlineHtml(n.children, ctx, inLink)}</${n.kind}>`;
         case "link": {
           const target = linkTarget(n.href, ctx.pagePath);
-          const rel = /^https?:\/\//i.test(target) ? ' rel="noopener"' : "";
-          return `<a href="${escapeHtml(target)}"${rel}>${inlineHtml(n.children, ctx)}</a>`;
+          const rel = /^https?:\/\//i.test(target) ? (ctx.user ? USER_REL : ' rel="noopener"') : "";
+          return `<a href="${escapeHtml(target)}"${rel}>${inlineHtml(n.children, ctx, true)}</a>`;
         }
         case "image":
           return imageHtml(n.src, n.alt, ctx);
@@ -604,6 +648,11 @@ function inlineHtml(nodes: readonly Inline[], ctx: Ctx): string {
  */
 function imageHtml(src: string, alt: string, ctx: Ctx): string {
   const to = ctx.imageSrc ? ctx.imageSrc(src.trim()) : src.trim();
+  if (ctx.user && to === "") {
+    // not one of the forum's own pictures: a link to it, so nothing is fetched from another site by looking
+    const href = src.trim();
+    return /^https?:\/\//i.test(href) ? `<a href="${escapeHtml(href)}"${USER_REL}>${escapeHtml(alt || href)}</a>` : escapeHtml(alt);
+  }
   if (/^[a-z][a-z0-9+.-]*:/i.test(to) && !/^https?:/i.test(to)) return escapeHtml(alt);
   return `<img src="${escapeHtml(to)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`;
 }

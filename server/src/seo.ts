@@ -152,14 +152,14 @@ const HOUR_CACHE = "public, max-age=3600";
 
 /** The sitemap index: the sitemaps the site lists. The guide's sitemap is served by the guide's own routes. */
 export function sitemapIndexXml(publicUrl: string): string {
-  const maps = ["/sitemap-pages.xml", "/sitemap-convert.xml", "/sitemap-guide.xml", "/sitemap-learn.xml", "/sitemap-gallery.xml"];
+  const maps = ["/sitemap-pages.xml", "/sitemap-convert.xml", "/sitemap-guide.xml", "/sitemap-learn.xml", "/sitemap-gallery.xml", "/sitemap-forum.xml"];
   const items = maps.map((path) => `  <sitemap><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></sitemap>`);
   return [`<?xml version="1.0" encoding="UTF-8"?>`, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`, ...items, `</sitemapindex>`, ""].join("\n");
 }
 
 /** The sitemap of the site's own static pages. */
 export function pagesSitemapXml(publicUrl: string): string {
-  const urls = ["/", "/gallery"].map((path) => `  <url><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></url>`);
+  const urls = ["/", "/gallery", "/forum"].map((path) => `  <url><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></url>`);
   return [`<?xml version="1.0" encoding="UTF-8"?>`, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`, ...urls, `</urlset>`, ""].join("\n");
 }
 
@@ -214,6 +214,7 @@ export function llmsTxt(
         ]
       : []),
     `- [Gallery](${publicUrl}/gallery): drawings that people have published for others to look at and open a copy of.`,
+    `- [Forum](${publicUrl}/forum): questions and answers, ideas and work from the people who use Rodeo.`,
     "",
     "## Developers",
     "",

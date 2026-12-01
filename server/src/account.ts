@@ -50,6 +50,8 @@ export async function deleteAccount(user: UserRow): Promise<void> {
   blobs.push(...all<{ blob: string }>("SELECT blob FROM audio WHERE author_id = ?", user.id).map((r) => r.blob));
 
   tx(() => {
+    // the forum's posts stay, as a former member's; the likes the account gave go, and their counts with them
+    run("UPDATE forum_posts SET likes = MAX(0, likes - 1) WHERE id IN (SELECT post_id FROM forum_likes WHERE user_id = ?)", user.id);
     for (const f of owned) run("DELETE FROM files WHERE id = ?", f);
     run("DELETE FROM audio WHERE author_id = ?", user.id);
     run("DELETE FROM users WHERE id = ?", user.id);

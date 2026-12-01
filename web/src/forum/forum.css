@@ -1,0 +1,2058 @@
+/* The forum's pages (forum.html, filled in by server/src/forumPages.ts, and the script's parts in main.ts).
+   The look is the landing page's (landing.css, sections/footer.css): the same paper and graphite, the
+   same nav, buttons and type. The colours come from the tokens (tokens.css, docs/DESIGN.md) and the
+   --lp-* names the landing page adds, copied here so the forum does not load the whole landing page. */
+
+@import "../tokens.css";
+
+/* Inter with its optical-size axis, for headings (the same face as the landing page) */
+@font-face {
+  font-family: "Inter Display";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* JetBrains Mono for the small annotations (dates, code) */
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --lp-bg: #0b0c0e;
+  --lp-card: #131518;
+  --lp-card-2: #191b1f;
+  --lp-line: #24262b;
+  --lp-grid: rgba(255, 255, 255, 0.045);
+  --lp-grid-strong: rgba(255, 255, 255, 0.08);
+  --lp-glow: rgba(255, 111, 49, 0.35);
+  --lp-ink: #f2f3f5;
+  --lp-display: "Inter Display", var(--font);
+  --lp-mono: "JetBrains Mono Variable", var(--mono);
+  /* the tint behind a member's initial: its hue comes from the page; these set how deep it is */
+  --f-av-s: 40%;
+  --f-av-l: 34%;
+  /* the page's column and gutters: a 16 px side gutter on a phone */
+  --f-col: 860px;
+  --f-gutter: clamp(16px, 4vw, 32px);
+}
+
+:root[data-theme="light"] {
+  --lp-bg: #f3f3f1;
+  --lp-card: #ffffff;
+  --lp-card-2: #f8f8f6;
+  --lp-line: #e2e2de;
+  --lp-grid: rgba(16, 20, 30, 0.05);
+  --lp-grid-strong: rgba(16, 20, 30, 0.09);
+  --lp-glow: rgba(244, 102, 29, 0.28);
+  --lp-ink: #16181d;
+  --f-av-s: 55%;
+  --f-av-l: 86%;
+}
+
+/* ---------------------------------------------------------------- base ---- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* the hidden attribute wins over the display of the classes below (a button that is not there yet) */
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--lp-bg);
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--lp-bg);
+  color: var(--text);
+  font: var(--fw-regular) 16px/1.5 var(--font);
+  font-feature-settings: "ss01", "cv11", "calt";
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: default;
+}
+
+svg {
+  display: block;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--brand);
+  color: var(--brand-text);
+}
+
+.skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 300;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+/* ------------------------------------------------------------ buttons ---- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease,
+    box-shadow var(--dur-3) ease,
+    transform var(--dur-2) var(--ease-out);
+}
+
+.btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+
+.btn.primary {
+  background: var(--brand);
+  color: var(--brand-text);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 10px 28px -10px var(--lp-glow);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 14px 40px -8px var(--lp-glow);
+}
+
+.btn.primary svg {
+  transition: transform var(--dur-3) var(--ease-out);
+}
+
+.btn.primary:hover:not(:disabled) svg {
+  transform: translateX(3px);
+}
+
+.btn.quiet {
+  background: var(--btn);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.btn.quiet:hover:not(:disabled) {
+  background: var(--fill-press);
+}
+
+/* destroying: a red tint, the same as the editor's; a confirm in a dialog */
+.btn.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger-soft);
+}
+
+.btn.danger:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+/* ---------------------------------------------------------------- nav ---- */
+
+.nav {
+  position: sticky;
+  top: 12px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: min(calc(100% - 24px), 1040px);
+  height: 56px;
+  margin: 12px auto 0;
+  padding: 0 10px 0 18px;
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-1);
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  color: var(--lp-ink);
+}
+
+.logo-mark {
+  width: 30px;
+  height: 30px;
+  color: var(--brand);
+  transition: transform 0.6s var(--ease-spring);
+}
+
+.logo:hover .logo-mark {
+  transform: rotate(-14deg) scale(1.08);
+}
+
+.logo-word {
+  height: 19px;
+  width: auto;
+}
+
+/* "Forum": the section's name, beside the logo and the site's links */
+.nav-where {
+  flex: none;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: var(--fw-semi);
+  color: var(--text);
+  transition: background var(--dur-2) ease;
+}
+
+.nav-where:hover {
+  background: var(--fill);
+}
+
+.nav-links {
+  display: flex;
+  gap: 2px;
+}
+
+.nav-links a {
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.nav-links a:hover {
+  color: var(--text);
+  background: var(--fill);
+}
+
+.nav-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* the search: a field with its glass icon inside, narrow on a phone */
+.nav-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.nav-search svg {
+  position: absolute;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.nav-search input {
+  width: 200px;
+  height: 36px;
+  padding: 0 12px 0 33px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  transition:
+    background var(--dur-2) ease,
+    border-color var(--dur-2) ease;
+}
+
+.nav-search input::placeholder {
+  color: var(--text-3);
+}
+
+.nav-search input:hover {
+  background: var(--fill-hover);
+}
+
+.nav-search input:focus {
+  background: var(--surface);
+  border-color: var(--accent-line);
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.nav-icon:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+.nav-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+#theme {
+  position: relative;
+}
+
+#theme svg {
+  grid-area: 1 / 1;
+  transition:
+    transform 0.5s var(--ease-spring),
+    opacity 0.25s ease;
+}
+
+:root[data-theme="dark"] .theme-sun,
+:root[data-theme="light"] .theme-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.4);
+}
+
+/* the account: the Sign in button, or the member's picture with its menu under it */
+.nav-account {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.f-me {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-full);
+  cursor: pointer;
+  transition: box-shadow var(--dur-2) ease;
+}
+
+.f-me:hover {
+  box-shadow: 0 0 0 3px var(--fill-strong);
+}
+
+.f-me .f-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+}
+
+/* the menu under the account button: right-aligned, a small popover */
+.f-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  animation: rd-pop var(--dur-2) var(--ease-out);
+}
+
+.f-menu-name {
+  padding: 8px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 14px;
+  font-weight: var(--fw-semi);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.f-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  font-size: 14px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) ease;
+}
+
+.f-menu [role="menuitem"]:hover,
+.f-menu [role="menuitem"]:focus-visible {
+  background: var(--fill-hover);
+}
+
+.f-pill {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--brand);
+  color: var(--brand-text);
+  font-size: 12px;
+  font-weight: var(--fw-semi);
+  line-height: 20px;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------- avatars ---- */
+
+/* a member's picture or initial: round, the initial on the hue the page gives (--h) */
+.f-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: hsl(var(--h, 220) var(--f-av-s) var(--f-av-l));
+  color: var(--text);
+  font-size: 14px;
+  font-weight: var(--fw-semi);
+  line-height: 1;
+  user-select: none;
+}
+
+.f-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.f-avatar.is-large {
+  width: 72px;
+  height: 72px;
+  font-size: 28px;
+}
+
+/* ---------------------------------------------------------- shared ---- */
+
+/* the rounded white-on-paper card every list and post sits in */
+.f-topics,
+.f-posts,
+.f-replies,
+.f-empty,
+li.f-report,
+.f-composer,
+.f-locked-note {
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+}
+
+.f-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  transition:
+    background var(--dur-2) ease,
+    border-color var(--dur-2) ease;
+}
+
+.f-input::placeholder {
+  color: var(--text-3);
+}
+
+.f-input:hover {
+  background: var(--fill-hover);
+}
+
+.f-input:focus {
+  background: var(--surface);
+  border-color: var(--accent-line);
+}
+
+/* a field shows its focus by its border and fill, not a second ring from the browser */
+.f-input:focus-visible {
+  outline: none;
+}
+
+.f-note {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+/* ------------------------------------------------------------- page ---- */
+
+.f-main {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  width: 100%;
+  max-width: var(--f-col);
+  margin: 0 auto;
+  padding: 24px var(--f-gutter) 88px;
+}
+
+.f-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+/* the front page's title: the name, one line under it, no pictures */
+.f-hero {
+  padding: 16px 0 28px;
+}
+
+.f-hero-title {
+  font-family: var(--lp-display);
+  font-size: clamp(40px, 6vw, 56px);
+  font-weight: 640;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  color: var(--lp-ink);
+  text-wrap: balance;
+}
+
+.f-hero-line {
+  margin-top: 12px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+/* the categories: one row of chips that scrolls sideways rather than wrapping */
+.f-cats {
+  display: flex;
+  gap: 6px;
+  margin: 0 calc(var(--f-gutter) * -1);
+  padding: 2px var(--f-gutter) 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.f-cats::-webkit-scrollbar {
+  display: none;
+}
+
+.f-cat {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-full);
+  background: var(--lp-card);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  transition:
+    background var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.f-cat:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+/* the chosen category (the link the page is on, or the radio picked in the composer) */
+.f-cat[aria-current="page"],
+.f-cat:has(input:checked) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* a chip in the composer is a radio, hidden but still reached with the keyboard */
+.f-cat input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: default;
+}
+
+.f-cat:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* the heading over a list: the category's name and its blurb, and the button that starts a topic */
+.f-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin: 24px 0 14px;
+}
+
+.f-bar-text {
+  min-width: 0;
+}
+
+.f-bar-title {
+  font-family: var(--lp-display);
+  font-size: 24px;
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+}
+
+.f-bar-line {
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+/* a row of topics: one card, a hairline between rows */
+.f-topics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+.f-topic {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 56px 92px;
+  align-items: center;
+  gap: 0 14px;
+  min-height: 64px;
+  padding: 12px 18px;
+  transition: background var(--dur-1) ease;
+}
+
+.f-topic + .f-topic {
+  border-top: 1px solid var(--divider);
+}
+
+.f-topic:hover {
+  background: var(--fill-hover);
+}
+
+.f-topic-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.f-topic-title {
+  font-size: 16px;
+  font-weight: 560;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.f-topic-title:hover {
+  color: var(--accent);
+}
+
+.f-topic-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.f-topic-author {
+  color: var(--text-2);
+}
+
+.f-topic-author:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* the category as a small chip inside a row, and the chips above a list */
+.f-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--r-full);
+  background: var(--fill-strong);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+
+.f-chip:hover {
+  color: var(--text);
+}
+
+/* pinned, solved, locked: a small icon and a word, quiet unless they carry good news */
+.f-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.f-flag svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.f-flag.is-pinned {
+  color: var(--text-2);
+}
+
+.f-flag.is-solved {
+  color: var(--ok);
+  font-weight: var(--fw-medium);
+}
+
+.f-topic-replies {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--text-2);
+  transition: color var(--dur-1) ease;
+}
+
+.f-topic-replies svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.f-topic-replies:hover {
+  color: var(--text);
+}
+
+.f-topic-last {
+  font-size: 13px;
+  color: var(--text-3);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* a time as its date; the script rewrites it as "3 hours ago" */
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* the pages of a list */
+.f-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 24px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.f-pager a,
+.f-pager [aria-disabled="true"] {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--btn);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+  font-weight: var(--fw-medium);
+  transition: background var(--dur-1) ease;
+}
+
+.f-pager a:hover {
+  background: var(--fill-press);
+}
+
+.f-pager [aria-disabled="true"] {
+  opacity: 0.45;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--divider);
+}
+
+/* nothing here: a card with a line or two, and a button when there is one to press */
+.f-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 48px 20px;
+  margin-top: 0;
+  text-align: center;
+}
+
+.f-empty-title {
+  font-size: 17px;
+  font-weight: var(--fw-semi);
+  color: var(--text);
+}
+
+.f-empty-line {
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.f-empty .btn {
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------------ topic ---- */
+
+.f-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.f-crumbs a {
+  color: var(--text-2);
+  transition: color var(--dur-1) ease;
+}
+
+.f-crumbs a:hover {
+  color: var(--text);
+}
+
+.f-crumbs span {
+  color: var(--text-3);
+}
+
+.f-topic-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+}
+
+/* the title takes the whole first row; the flags sit left and the tools right on the second */
+.f-topic-head > .f-title {
+  grid-column: 1 / -1;
+}
+
+.f-topic-flags {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.f-topic-tools {
+  grid-column: 2;
+  grid-row: 2;
+  justify-content: flex-end;
+}
+
+/* the topic's title: big, and it breaks a long word rather than running off the phone */
+.f-title {
+  font-family: var(--lp-display);
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 640;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  color: var(--lp-ink);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.f-topic-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.f-topic-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* on a phone the tools may drop under the flags, left-aligned */
+@media (max-width: 640px) {
+  .f-topic-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .f-topic-flags,
+  .f-topic-tools {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+}
+
+/* the posts: one card, a row for each post, the author's picture in a gutter on the left */
+.f-posts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+.f-post {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 0 16px;
+  padding: 22px 22px 18px;
+}
+
+.f-post + .f-post {
+  border-top: 1px solid var(--divider);
+}
+
+.f-post-side {
+  padding-top: 2px;
+}
+
+.f-post-main {
+  min-width: 0;
+}
+
+.f-post-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+
+.f-post-author {
+  font-size: 15px;
+  font-weight: var(--fw-semi);
+  color: var(--text);
+}
+
+a.f-post-author:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.f-post-time {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.f-post-time:hover {
+  color: var(--text-2);
+}
+
+.f-edited {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.f-edited::before {
+  content: "\00b7\00a0";
+}
+
+/* a badge: a dot and a word, in a quiet pill (the team, a supporter, the author) */
+.f-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px 0 8px;
+  border-radius: var(--r-full);
+  background: var(--fill-strong);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+
+.f-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--text-3);
+}
+
+.f-badge.is-team {
+  color: var(--text);
+  background: var(--brand-soft);
+}
+
+.f-badge.is-team::before {
+  background: var(--brand);
+}
+
+.f-badge.is-supporter {
+  color: var(--text);
+  background: var(--ok-soft);
+}
+
+.f-badge.is-supporter::before {
+  background: var(--ok);
+}
+
+.f-badge.is-op {
+  color: var(--text-2);
+}
+
+/* the answer: a green rule down its left edge and a note above its words */
+.f-post.is-answer {
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+
+.f-answer-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  font-weight: var(--fw-semi);
+  color: var(--ok);
+}
+
+.f-answer-note svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* a post the reader came to by its link */
+.f-post.is-target {
+  background: var(--accent-soft);
+}
+
+/* the first post's words are a little larger than the replies' */
+.f-post.is-op .f-body {
+  font-size: 17px;
+}
+
+/* the rendered words of a post (server/src/markdown.ts): readable, with the same rules as a page */
+.f-body {
+  max-width: 72ch;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.f-body > * + * {
+  margin-top: 0.9em;
+}
+
+.f-body > :first-child {
+  margin-top: 0;
+}
+
+.f-body h3,
+.f-body h4,
+.f-body h5,
+.f-body h6 {
+  margin: 1.5em 0 0.4em;
+  font-family: var(--lp-display);
+  font-weight: 620;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.f-body h3 {
+  font-size: 21px;
+}
+
+.f-body h4 {
+  font-size: 18px;
+}
+
+.f-body h5,
+.f-body h6 {
+  font-size: 16px;
+}
+
+.f-body ul {
+  padding-left: 1.4em;
+}
+
+/* an ordered list may start at a year: its numbers need room to hang outside the text */
+.f-body ol {
+  padding-left: 2.8em;
+}
+
+.f-body li + li {
+  margin-top: 0.3em;
+}
+
+.f-body li > p {
+  margin: 0;
+}
+
+.f-body blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-2);
+}
+
+.f-body blockquote > * + * {
+  margin-top: 0.6em;
+}
+
+/* code: the words of a line in the mono, a block that scrolls sideways rather than wrapping */
+.f-body code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--fill-strong);
+  font-family: var(--lp-mono);
+  font-size: 0.875em;
+}
+
+.f-body pre {
+  padding: 14px 16px;
+  overflow-x: auto;
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
+  background: var(--lp-card-2);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.f-body pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.f-body kbd {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--fill);
+  font-family: var(--lp-mono);
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+
+.f-body hr {
+  height: 1px;
+  margin: 1.6em 0;
+  border: 0;
+  background: var(--lp-line);
+}
+
+.f-body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.f-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.f-body figure.md-figure {
+  margin: 1.2em 0;
+}
+
+.f-body figure.md-figure figcaption {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* a table scrolls inside its box on a phone, the table keeps its own width */
+.f-body .table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
+}
+
+.f-body table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.f-body th,
+.f-body td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--lp-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.f-body tr:last-child td {
+  border-bottom: 0;
+}
+
+.f-body th {
+  background: var(--lp-card-2);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
+}
+
+/* the solved topic's link to its answer, under the question */
+.f-solved-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: var(--fw-semi);
+  color: var(--ok);
+}
+
+.f-solved-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.f-solved-link svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* the actions under a post: quiet text buttons that brighten when pointed at */
+.f-post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin: 10px 0 0 -8px;
+}
+
+/* Report goes to the right end of the row; on a phone it wraps left-aligned on the same baseline rules */
+.f-post-actions .f-report {
+  margin-left: auto;
+}
+
+.f-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-3);
+  transition:
+    background var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.f-act:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.f-act.is-danger:hover {
+  color: var(--danger);
+}
+
+.f-act svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* Like: an outlined heart that fills in the brand colour once it is pressed */
+.f-like svg path {
+  transition:
+    fill var(--dur-2) ease,
+    stroke var(--dur-2) ease;
+}
+
+.f-like[aria-pressed="true"] {
+  color: var(--brand);
+}
+
+.f-like[aria-pressed="true"] svg path {
+  fill: var(--brand);
+  stroke: var(--brand);
+}
+
+.f-like:hover svg path {
+  stroke: var(--brand);
+}
+
+.f-count {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.f-act[aria-pressed="true"]:not(.f-like) {
+  color: var(--accent);
+}
+
+/* the reply box at the foot of a topic: a card, with its own parts */
+.f-reply {
+  margin-top: 28px;
+}
+
+/* a locked note, then the team's composer under it, with air between */
+.f-reply > * + * {
+  margin-top: 12px;
+}
+
+.f-more {
+  margin-top: 24px;
+  text-align: center;
+}
+
+.f-locked-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.f-locked-note svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* the composer: a card holding the title, the category chips, the editor and the buttons */
+.f-composer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.f-composer-title {
+  height: auto;
+  min-height: 0;
+  padding: 18px 20px 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--lp-display);
+  font-size: 22px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+}
+
+.f-composer-title:hover,
+.f-composer-title:focus {
+  background: none;
+}
+
+.f-composer-title::placeholder {
+  color: var(--text-3);
+}
+
+.f-composer-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 20px 14px;
+}
+
+.f-composer-cats .f-cat {
+  cursor: default;
+}
+
+.f-editor {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--lp-line);
+}
+
+.f-editor.is-uploading {
+  opacity: 0.7;
+}
+
+.f-editor-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.f-tool {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-2);
+  transition:
+    background var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.f-tool:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.f-tool svg {
+  width: 17px;
+  height: 17px;
+}
+
+.f-tool[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.f-editor-gap {
+  flex: 1;
+}
+
+.f-preview-toggle {
+  width: auto;
+  padding: 0 10px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+}
+
+/* the words box: borderless, grows with what is typed (field-sizing) */
+.f-editor-text {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  padding: 14px 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.6;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.f-editor-text::placeholder {
+  color: var(--text-3);
+}
+
+.f-editor-preview {
+  min-height: 140px;
+  padding: 14px 20px;
+}
+
+.f-composer-error {
+  padding: 0 20px;
+  color: var(--danger);
+}
+
+.f-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--lp-line);
+}
+
+/* the new-topic page: space between its heading and the card */
+[data-page="new"] .f-title {
+  margin-bottom: 20px;
+}
+
+/* focus is shown on the card: its border takes the focus colour while anything inside has focus */
+.f-composer:focus-within {
+  border-color: var(--accent-line);
+}
+
+.f-composer textarea:focus,
+.f-composer .f-composer-title:focus {
+  outline: none;
+}
+
+/* a composer inside a post (an edit): one plain 1 px border on the row, no card inside a card */
+.f-post .f-composer {
+  background: transparent;
+  box-shadow: none;
+  border-color: var(--lp-line);
+}
+
+.f-post.is-editing {
+  padding-bottom: 18px;
+}
+
+.f-post .f-composer-actions {
+  border-top-color: var(--divider);
+}
+
+/* ---------------------------------------------------------- search ---- */
+
+.f-search-form {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0 8px;
+}
+
+.f-search-form .f-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.f-search-form .btn {
+  height: 44px;
+  flex: none;
+}
+
+.f-found {
+  margin: 14px 0 12px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+/* -------------------------------------------------------- a member ---- */
+
+.f-member {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 8px;
+}
+
+.f-member-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.f-member-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.f-section {
+  margin: 36px 0 12px;
+  font-family: var(--lp-display);
+  font-size: 20px;
+  font-weight: 620;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+}
+
+.f-replies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+.f-reply-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+}
+
+.f-reply-item + .f-reply-item {
+  border-top: 1px solid var(--divider);
+}
+
+.f-reply-topic {
+  font-size: 15.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.f-reply-topic:hover {
+  color: var(--accent);
+}
+
+.f-reply-excerpt {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.f-reply-item time {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* --------------------------------------------------------- reports ---- */
+
+.f-reports {
+  margin-top: 14px;
+}
+
+.f-report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* a row of the reports list (a post's Report button has the class too, so this names the list item) */
+li.f-report {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px;
+}
+
+/* a post scrolled to (its link, or its edit form) stops clear of the header */
+.f-post {
+  scroll-margin-top: 88px;
+}
+
+.f-report-topic {
+  font-size: 16px;
+  font-weight: var(--fw-semi);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.f-report-topic:hover {
+  color: var(--accent);
+}
+
+.f-report-reason {
+  font-size: 14.5px;
+  color: var(--text);
+}
+
+.f-report-excerpt {
+  padding-left: 12px;
+  border-left: 2px solid var(--lp-line);
+  font-size: 14.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.f-report-meta {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.f-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* ----------------------------------------------------------- dialog ---- */
+
+/* the dim behind a dialog, and the dialog centred over it */
+.f-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--scrim);
+  animation: rd-fade var(--dur-2) ease;
+}
+
+.f-dialog {
+  position: relative;
+  width: min(420px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-3);
+  animation: rd-rise var(--dur-3) var(--ease-out);
+}
+
+.f-dialog-title {
+  padding-right: 36px;
+  margin-bottom: 16px;
+  font-family: var(--lp-display);
+  font-size: 22px;
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.f-dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-2);
+  transition:
+    background var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.f-dialog-close:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.f-dialog-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.f-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.f-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* a dialog with no body (a plain confirm) gives no gap before its buttons */
+.f-dialog-body:empty {
+  display: none;
+}
+
+/* sign in: a button per provider, then an email box */
+.f-signin {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.f-provider {
+  width: 100%;
+  height: 42px;
+}
+
+.f-email {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.f-email .btn {
+  width: 100%;
+  height: 42px;
+}
+
+.f-dialog textarea.f-input {
+  min-height: 96px;
+  resize: vertical;
+}
+
+/* a message in a dialog: nothing takes room while it is empty; an error reads in the danger colour */
+.f-note:empty {
+  display: none;
+}
+
+.f-note.is-error {
+  color: var(--danger);
+}
+
+/* a short line that fades in and out at the bottom of the screen */
+.f-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 210;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
+  font-size: 14.5px;
+  color: var(--text);
+  animation: rd-rise var(--dur-3) var(--ease-out);
+}
+
+/* an error: the danger colour and a red rule down its left edge, so it reads as one in both themes */
+.f-toast.is-error {
+  color: var(--danger);
+  box-shadow: inset 3px 0 0 var(--danger), var(--shadow-2);
+}
+
+/* --------------------------------------------------------------- footer ---- */
+
+.f-foot {
+  margin-top: auto;
+  border-top: 1px solid var(--lp-line);
+}
+
+.f-foot > * {
+  max-width: var(--f-col);
+  margin: 0 auto;
+  padding-left: var(--f-gutter);
+  padding-right: var(--f-gutter);
+}
+
+.f-foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding-top: 26px;
+  padding-bottom: 6px;
+}
+
+.f-foot-links a {
+  font-size: 14px;
+  color: var(--text-2);
+  transition: color var(--dur-2) ease;
+}
+
+.f-foot-links a:hover {
+  color: var(--text);
+}
+
+.f-foot-note {
+  padding-top: 16px;
+  padding-bottom: 32px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+/* a member's page: the buttons in a row beside the name, wrapping under it on a phone */
+.f-member-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.btn.quiet.is-danger {
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------- sizes ---- */
+
+@media (max-width: 900px) {
+  .nav-links {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .nav {
+    gap: 8px;
+    padding-left: 14px;
+  }
+  .nav-search input {
+    width: 150px;
+  }
+  .nav-open {
+    display: none;
+  }
+  .f-topic {
+    grid-template-columns: 36px minmax(0, 1fr) 56px;
+    padding: 12px 14px;
+    gap: 0 12px;
+  }
+  .f-topic-last {
+    display: none;
+  }
+  .f-post {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 0 12px;
+    padding: 18px 16px 14px;
+  }
+  .f-post-side .f-avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+  .f-post-head {
+    margin-top: 0;
+  }
+  .f-composer-title {
+    padding: 16px 16px 6px;
+  }
+  .f-composer-cats,
+  .f-editor-text,
+  .f-editor-preview,
+  .f-composer-error {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .f-composer-actions {
+    padding: 10px 12px;
+  }
+  .f-body {
+    font-size: 16px;
+  }
+  .f-post.is-op .f-body {
+    font-size: 16.5px;
+  }
+}
+
+/* a phone is narrow enough for the logo's word to go; the mark stays as the logo */
+@media (max-width: 480px) {
+  .logo-word {
+    display: none;
+  }
+  .nav-search input {
+    width: 120px;
+  }
+  .nav {
+    gap: 6px;
+  }
+  .f-bar-title {
+    font-size: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -13,6 +13,7 @@ Rodeo is a free, open-source CAD app that runs in the browser and on the desktop
 - **Rendering in the tab.** Live shading and path tracing on your own graphics card (WebGL and WebGPU), with a cloud GPU for big stills.
 - **Agents.** Built-in AI agents draw and model alongside you, and Claude, ChatGPT, Cursor and other MCP agents can work on the drawing you have open.
 - **Together.** Live editing with other people, branches you can merge back, share links, a gallery, and a one-line embed for any web page.
+- **Forum.** Questions, work and ideas at [rodeo.build/forum](https://rodeo.build/forum), with the same account as the editor.
 - **Desktop and command line.** An app for macOS, Windows and Linux that works offline, and `npx @rodeo.build/cli` to convert files from a terminal.
 - **In 17 languages.**
 

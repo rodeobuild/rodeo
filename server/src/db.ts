@@ -604,6 +604,86 @@ ALTER TABLE feedback ADD COLUMN notified_at TEXT;
 CREATE INDEX feedback_failure_group ON feedback(failure_group) WHERE failure_group IS NOT NULL;
 `;
 
+// The forum (forum.ts, forumPages.ts): topics in fixed categories (web/src/forum/rules.ts), their posts
+// in order (seq 1 is the post that opened the topic), likes, who gets an email on a reply (token is the
+// unsubscribe link's), reports to the team, and the pictures added to posts (blobs kept by the forum:
+// blobs.ts's reference count does not look here, and nothing sweeps them). An account that is deleted
+// leaves its posts, shown as a former member's.
+const SCHEMA_V15 = `
+CREATE TABLE forum_topics (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  last_post_at TEXT NOT NULL,
+  last_post_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  replies INTEGER NOT NULL DEFAULT 0,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  locked INTEGER NOT NULL DEFAULT 0,
+  solved_post_id INTEGER
+);
+CREATE INDEX forum_topics_latest ON forum_topics(last_post_at);
+CREATE INDEX forum_topics_category ON forum_topics(category, last_post_at);
+CREATE INDEX forum_topics_author ON forum_topics(author_id, created_at);
+CREATE INDEX forum_topics_last_by ON forum_topics(last_post_by);
+
+CREATE TABLE forum_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  topic_id INTEGER NOT NULL REFERENCES forum_topics(id) ON DELETE CASCADE,
+  author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  seq INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  edited_at TEXT,
+  likes INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX forum_posts_topic ON forum_posts(topic_id, seq);
+CREATE INDEX forum_posts_author ON forum_posts(author_id, created_at);
+
+CREATE TABLE forum_likes (
+  post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX forum_likes_user ON forum_likes(user_id);
+
+CREATE TABLE forum_watches (
+  topic_id INTEGER NOT NULL REFERENCES forum_topics(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  mailed_at TEXT,
+  PRIMARY KEY (topic_id, user_id)
+);
+CREATE INDEX forum_watches_user ON forum_watches(user_id);
+
+CREATE TABLE forum_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+  reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE INDEX forum_reports_open ON forum_reports(resolved_at, created_at);
+CREATE INDEX forum_reports_post ON forum_reports(post_id);
+CREATE INDEX forum_reports_reporter ON forum_reports(reporter_id);
+CREATE UNIQUE INDEX forum_reports_once ON forum_reports(post_id, reporter_id) WHERE reporter_id IS NOT NULL AND resolved_at IS NULL;
+
+CREATE TABLE forum_images (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  blob TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX forum_images_user ON forum_images(user_id);
+`;
+
 const MIGRATIONS: readonly string[] = [
   SCHEMA_V1,
   SCHEMA_V2,
@@ -619,6 +699,7 @@ const MIGRATIONS: readonly string[] = [
   SCHEMA_V12,
   SCHEMA_V13,
   SCHEMA_V14,
+  SCHEMA_V15,
 ];
 
 let conn: DatabaseSync | null = null;

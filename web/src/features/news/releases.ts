@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:13:00Z",
+    "forum",
+    "Rodeo has a forum",
+    `There is now a forum at rodeo.build/forum.
+- Sign in with your Rodeo account.
+- Ask questions, share your work or suggest ideas, in the category that fits.
+- Mark the reply that solved your question.
+- Get an email when someone replies to a topic you started or joined.`,
+    "announce",
+  ),
+  release(
     "2026-12-01T12:12:00Z",
     "instruments-light-the-stage",
     "Lighting devices you draw light the stage",

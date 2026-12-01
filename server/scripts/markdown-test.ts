@@ -208,5 +208,57 @@ check("an exclamation mark that is not a picture stays text", () => {
   assert.equal(html("Hi! there [a](b)"), '<p>Hi! there <a href="b">a</a></p>');
 });
 
+/** Renders a member's post (the forum's `user` mode): imageSrc answers "" for a picture that is not the forum's own. */
+function post(source: string, imageSrc: (src: string) => string = () => ""): string {
+  return renderMarkdown(source, { pagePath: "/forum", user: true, imageSrc }).html;
+}
+
+const FORUM_PICTURE = /^\/forum\/img\/[A-Za-z0-9_-]{22}\.(?:png|jpg|webp|gif)$/;
+
+check("a member's heading has no anchor id, and # is an h3", () => {
+  assert.equal(post("# x"), "<h3>x</h3>");
+  assert.equal(post("## y"), "<h4>y</h4>");
+  assert.equal(renderMarkdown("# x\n\n## y", { pagePath: "/forum", user: true }).headings.length, 0, "no headings for a post's contents");
+  assert.ok(!post("# x\n\n## y").includes(" id="), "no id anywhere");
+});
+
+check("a member's single line break is kept as <br />", () => {
+  assert.equal(post("first\nsecond"), "<p>first<br />\nsecond</p>");
+});
+
+check("a member's bare address is a link with the member's rel, and the sentence's punctuation stays outside it", () => {
+  assert.equal(
+    post("See https://example.com/page, then."),
+    '<p>See <a href="https://example.com/page" rel="nofollow ugc noopener">https://example.com/page</a>, then.</p>',
+  );
+  assert.equal(
+    post("(https://example.com/x)."),
+    '<p>(<a href="https://example.com/x" rel="nofollow ugc noopener">https://example.com/x</a>).</p>',
+  );
+});
+
+check("an address inside [text](url) is linked once, not twice", () => {
+  assert.equal(post("[the site](https://example.com/a)"), '<p><a href="https://example.com/a" rel="nofollow ugc noopener">the site</a></p>');
+  const twice = post("[https://example.com/a](https://example.com/a)");
+  assert.equal((twice.match(/<a /g) ?? []).length, 1, twice);
+  assert.ok(twice.includes(">https://example.com/a</a>"), twice);
+});
+
+check("a member's picture: a link when imageSrc answers \"\", an img when it answers the forum's address", () => {
+  const outside = post("![the cat](https://example.com/cat.png)", (src) => (FORUM_PICTURE.test(src) ? src : ""));
+  assert.ok(!outside.includes("<img"), outside);
+  assert.ok(outside.includes('<a href="https://example.com/cat.png" rel="nofollow ugc noopener">the cat</a>'), outside);
+  const own = "/forum/img/abcdefghijklmnopqrstuv.png";
+  const inside = post(`![cat](${own})`, (src) => (FORUM_PICTURE.test(src) ? src : ""));
+  assert.ok(inside.includes(`<img src="${own}" alt="cat" loading="lazy" decoding="async">`), inside);
+});
+
+check("raw HTML in a member's post is escaped, not kept", () => {
+  const out = post("<b>bold</b> <img src=x onerror=alert(1)> and <script>alert(2)</script>");
+  assert.ok(!out.includes("<b>") && !out.includes("<img") && !out.includes("<script"), out);
+  assert.ok(out.includes("&lt;b&gt;bold&lt;/b&gt;"), out);
+  assert.ok(out.includes("&lt;script&gt;alert(2)&lt;/script&gt;"), out);
+});
+
 console.log(failures === 0 ? "markdown tests passed" : `${failures} markdown test(s) failed`);
 process.exitCode = failures === 0 ? 0 : 1;

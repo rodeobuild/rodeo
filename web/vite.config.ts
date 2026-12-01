@@ -116,6 +116,11 @@ function devLearn(): Plugin {
   };
 }
 
+// Dev-only: the forum's template (forum.html) is filled in by the server (server/src/forumPages.ts), so
+// /forum and everything under it is passed on to the server, which is started with WEB_DEV_URL set to
+// this dev server's address and fetches forum.html from it. The server is the one /api goes to.
+const serverUrl = process.env.RODEO_SERVER ?? "http://localhost:8080";
+
 // The desktop app's version (desktop/package.json), for the landing page's download links. A build
 // made without that file beside it (web/ copied somewhere on its own) gets "", and the links then
 // go to the releases page (src/landing/links.ts).
@@ -153,7 +158,7 @@ export default defineConfig({
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
   plugins: [devSample(), devAdmin(), devGallery(), devConvert(), devGuide(), devLearn()],
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
-  server: { port: 5173, strictPort: true, proxy: { "/api": { target: "http://localhost:8080", ws: true } } },
+  server: { port: 5173, strictPort: true, proxy: { "/api": { target: serverUrl, ws: true }, "^/forum(/|\\?|$)": { target: serverUrl }, "/sitemap-forum.xml": { target: serverUrl } } },
   build: {
     target: "es2022",
     sourcemap: true,
@@ -161,7 +166,7 @@ export default defineConfig({
     // editor; admin.html is the admin page, served at /admin; gallery.html is the public gallery,
     // served at /gallery; convert.html is the converter, served at /convert; guide.html is the user guide, served at /guide;
     // landing.html is the site's front page, served at / on the site's own address once the editor has its own (APP_URL);
-    // learn.html is the tutorials, served at /learn
+    // learn.html is the tutorials, served at /learn; forum.html is the forum's template, filled in and served at /forum
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, "index.html"),
@@ -172,6 +177,7 @@ export default defineConfig({
         guide: resolve(import.meta.dirname, "guide.html"),
         learn: resolve(import.meta.dirname, "learn.html"),
         landing: resolve(import.meta.dirname, "landing.html"),
+        forum: resolve(import.meta.dirname, "forum.html"),
       },
     },
   },

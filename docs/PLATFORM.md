@@ -396,6 +396,93 @@ before this was kept has none.
 | `POST /admin/system/mail-test` | admins; sends the admin a test email; `{ to, mail }`, or 422 with why it couldn't be sent |
 | `GET /admin/log?offset=N` | admins; `{ entries, total }`: the steps admins took, newest first, 50 a page |
 
+## Forum
+
+The forum is at `/forum`: topics in fixed categories, replies in markdown, likes, pictures, and
+email to people following a topic. It uses the editor's accounts (`auth.ts`), so anyone signed in
+can post, and a signed-out reader sees everything. The Rodeo team is the accounts in `ADMIN_EMAILS`.
+
+**Files**
+
+- `server/src/forum.ts`: the data and the API under `/api/forum/`. The routes and their answers
+  are listed in `web/src/forum/protocol.ts`.
+- `server/src/forumPages.ts`: writes every page's HTML on the server, so a signed-out reader sees
+  the full text. Its class names and `data-` attributes are the contract with the page's script.
+- `server/src/forumMail.ts`: the emails (below).
+- `web/forum.html`: the template the server fills in; `web/src/forum/` holds the page's styles
+  (`forum.css`) and script (`main.ts`); `web/src/forum/rules.ts` holds the categories and limits,
+  shared by the server and the script.
+- `server/scripts/forum-mail-test.ts`: tests for the emails and the unsubscribe links.
+
+**Tables** (`SCHEMA_V15` in `server/src/db.ts`)
+
+- `forum_topics`: one row per topic, with its category, title, address slug, the last post,
+  reply count, and the flags pinned, locked and `solved_post_id` (the reply that answered it).
+- `forum_posts`: every post, first post included, numbered by `seq` within its topic; `likes` is
+  a count kept beside the rows in `forum_likes`.
+- `forum_likes`: who liked which post, once each.
+- `forum_watches`: who follows a topic, with the token for its unsubscribe link and `mailed_at`,
+  the last time they were emailed about it.
+- `forum_reports`: reports of a post, with `resolved_at` once the team has dealt with them.
+- `forum_images`: the pictures added to posts (see Pictures).
+
+**Categories** are fixed in `web/src/forum/rules.ts`: adding one is adding a row there. Only the
+team starts topics in `news` (Announcements); anyone signed in replies everywhere.
+
+**Who can do what**
+
+- Members start topics, reply, edit and delete their own posts, change the title and category of
+  their own topics, like others' posts, report posts, and pick the answer to their own topic.
+- A topic's first post deletes the topic with it. A member may not delete that post while the
+  topic has replies; the team may.
+- The team (`ADMIN_EMAILS`) can pin, lock, retitle, move, edit and delete anything, remove every
+  post of one member (`DELETE /api/forum/members/:id/posts`), and read and resolve the reports at
+  `/forum/reports`. Pinning, locking and any change the team makes to someone else's topic or post
+  is written to the admin log.
+- A locked topic takes no new posts and no edits from members.
+
+**Limits** (each per account, per hour, unless stated; the team is not limited)
+
+- Topics: 5. Posts: 30. Edits: 60. Likes: 300. Reports: 10. Previews: 240. Pictures: 30.
+- Search: 40 per 5 minutes per address.
+- A topic's title is 4 to 120 characters; a post is up to 20,000 characters. A report's reason is
+  3 to 500 characters.
+- An account in its first day may put at most 2 links in a post.
+- Pages show 30 topics and 40 posts each.
+
+**Pictures** are sent to `POST /api/forum/images` as the picture's own bytes, with the type in
+`Content-Type`: PNG, JPEG, WebP or GIF, up to 5 MB each. The first bytes must match the type. Each
+picture is kept as a blob on disk, with a row in `forum_images`; its address is
+`/forum/img/<id>.<ext>`, and it is served as a picture only, cached for a year. An account's
+pictures together may take 200 MB (the team's are not counted).
+
+**Emails** (`server/src/forumMail.ts`; a failure is logged and never fails the post)
+
+- A reply goes to everyone watching its topic except its author and suspended accounts, at most
+  200 at a time. Someone emailed about the topic in the last 15 minutes is skipped. Each email
+  has that person's own unsubscribe link: `/forum/unwatch?t=<token>`, which removes the watch.
+- A new topic and a report go to each address in `ADMIN_EMAILS`. A new topic is not sent to its
+  own author.
+- Watching starts when someone starts a topic or replies to it, or follows it with
+  `PUT /api/forum/topics/:id/watch`; it stops with `DELETE` on the same address or the link.
+
+**Sitemap.** `/sitemap-forum.xml` lists `/forum`, each category, and each topic (with its last
+post's date). The site's own sitemap index includes it.
+
+**Development**
+
+- Start the Rodeo server with `WEB_DEV_URL` set to the Vite dev server's address. The server then
+  fetches `forum.html` from there on each request, so the forum's styles and script reload as they
+  are edited.
+- Run the Vite dev server in `web/` with `npm run dev`. Its proxy (`web/vite.config.ts`) passes
+  `/api`, `/forum` and `/sitemap-forum.xml` to the Rodeo server at `RODEO_SERVER` (default
+  `http://localhost:8080`).
+- To fill a development database with a forum to look at, run from `server/`:
+  `DATA_DIR=<a scratch folder> ADMIN_EMAILS=admin@rodeo.test node scripts/forum-seed.ts`. It makes
+  three accounts (a member, a supporter, and a team member) and topics in each state the pages
+  show, and refuses to run in production or on a database that already has topics. Sign in as one
+  of them by setting the `ovx_session` cookie to `dev-alice`, `dev-bob` or `dev-admin`.
+
 ## Live collaboration
 
 `GET /api/collab/:fileId` upgrades to a WebSocket (members only; viewers and

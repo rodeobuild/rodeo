@@ -119,7 +119,17 @@ try {
     const xml = seo.pagesSitemapXml(BASE);
     assert.ok(xml.includes(`<loc>${BASE}/</loc>`));
     assert.ok(xml.includes(`<loc>${BASE}/gallery</loc>`));
-    assert.equal((xml.match(/<url>/g) ?? []).length, 2);
+    // the root, the gallery and the forum's front page (added with the forum)
+    assert.equal((xml.match(/<url>/g) ?? []).length, 3);
+  });
+
+  await check("the sitemap index names the forum's sitemap", () => {
+    const xml = seo.sitemapIndexXml(BASE);
+    assert.ok(xml.includes(`<loc>${BASE}/sitemap-forum.xml</loc>`), "sitemap-forum.xml is in the index");
+  });
+
+  await check("the pages sitemap lists the forum's front page", () => {
+    assert.ok(seo.pagesSitemapXml(BASE).includes(`<loc>${BASE}/forum</loc>`));
   });
 
   await check("robots.txt keeps its rules and names the sitemap index", async () => {
@@ -140,6 +150,10 @@ try {
     assert.ok(text.includes(`[File converter](${BASE}/convert)`));
     assert.ok(text.includes(`${BASE}/mcp`));
     assert.ok(text.includes("https://github.com/rodeobuild/rodeo"));
+  });
+
+  await check("llms.txt mentions the forum, with its address", () => {
+    assert.ok(seo.llmsTxt(BASE).includes(`[Forum](${BASE}/forum)`));
   });
 
   await check("IndexNow runs only in production on a public https address", () => {
