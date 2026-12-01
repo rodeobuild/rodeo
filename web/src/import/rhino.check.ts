@@ -807,6 +807,14 @@ check(
 
 /** A 1 × 1 PNG. */
 const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+/** A basic render material whose colour image Rhino projects by the model's coordinates onto the sides of a box (projection mode 4). */
+const BOXED_XML =
+  '<material instance-name="Boxed brick" instance-id="11111111-2222-3333-4444-555555555555" type-id="BA51C000-BA51-C000-BA51-C0BA51C00000" ' +
+  'plug-in-id="16592D58-4A2F-401D-BF5E-3B87741C1B1B" render-engine-id="99999999-9999-9999-9999-999999999999"><parameters-v8/><simulation/>' +
+  '<texture child-slot-name="bitmap-texture" instance-name="Brick" instance-id="66666666-7777-8888-9999-000000000000" type-id="57E0ED08-1907-4529-B01B-0C4A242455FD" ' +
+  'type-name="rcm-basic-texture" plug-in-id="16592D58-4A2F-401D-BF5E-3B87741C1B1B" render-engine-id="99999999-9999-9999-9999-999999999999">' +
+  '<parameters-v8><parameter type="int" name="rdk-texture-projection-mode">4</parameter></parameters-v8>' +
+  '<parameters><rdk-texture-projection-mode type="int">4</rdk-texture-projection-mode></parameters></texture></material>';
 const looks = parse3dm(
   fileWith((f) => {
     // a layer of Rhino's default black, its render material a see-through green
@@ -878,6 +886,30 @@ const looks = parse3dm(
     dflt.name = "Default";
     (dflt as unknown as { color: unknown }).color = { r: 0, g: 0, b: 0, a: 255 };
     f.objects().addMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), attrs({ name: "On Default", layerIndex: f.layers().add(dflt) }));
+    // an image Rhino projects by the model's own coordinates onto the sides of a box (Planar (WCS box)), repeating every 2 units
+    const boxed = new rhino.RenderMaterial();
+    boxed.setXML(BOXED_XML);
+    f.renderContent().add(boxed);
+    const projected = new rhino.Material();
+    projected.name = "Boxed brick";
+    const boxTex = new rhino.Texture();
+    boxTex.fileName = "/elsewhere/Brick.png";
+    boxTex.repeat = [0.5, 0.5];
+    projected.setBitmapTexture(boxTex);
+    projected.renderMaterialInstanceId = boxed.id;
+    f.materials().add(projected);
+    const boxedQuad = (name: string, corners: number[][]): void => {
+      const m = new rhino.Mesh();
+      for (const [x, y, z] of corners) m.vertices().add(x, y, z);
+      m.faces().addQuadFace(0, 1, 2, 3);
+      const a = attrs({ name, layerIndex: plainIdx });
+      a.materialSource = rhino.ObjectMaterialSource.MaterialFromObject;
+      a.materialIndex = 3;
+      f.objects().addMesh(m, a);
+    };
+    // a wall facing front, 4 wide and 2 high, and a floor 2 by 4
+    boxedQuad("Boxed front", [[10, 0, 0], [14, 0, 0], [14, 0, 2], [10, 0, 2]]);
+    boxedQuad("Boxed floor", [[10, 4, 0], [12, 4, 0], [12, 8, 0], [10, 8, 0]]);
   }),
   rhino,
 );
@@ -903,6 +935,12 @@ check(
   "an image the file doesn't hold: the material's colour, and counted",
 );
 check(sameRgb(shapesOf(looks)[0]?.color, 0, 0, 0), "a line on a black layer stays black");
+const boxedFront = look("Boxed front");
+const boxedFloor = look("Boxed floor");
+check(
+  boxedFront?.texture === 0 && samePts(boxedFront.uvs?.[0] ?? [], [0, 0, 2, 0, 2, 1, 0, 1]) && samePts(boxedFloor?.uvs?.[0] ?? [], [0, 0, 1, 0, 1, 2, 0, 2]),
+  `an image Rhino projects onto the sides of a box: across and up the side each face faces, a repeat every 2 units, whole repeats taken off (${JSON.stringify(boxedFront?.uvs)} ${JSON.stringify(boxedFloor?.uvs)})`,
+);
 const tagRow = (name: string) => looks.tags?.find((t) => t.name === name);
 check(!!look("On Default") && look("On Default")?.tag === undefined, `an object on Rhino's Default layer comes in on None (${look("On Default")?.tag})`);
 check(

@@ -182,11 +182,11 @@ Models from other design and 3D apps come in the same way, each file saying its 
 
 Rhino's layers become classes named after their layer paths (`Walls::Interior`), in the file's order and in their Rhino colours, empty layers included, so they are in the Classes list, and in the Layers panel with **View › Work Like › Rhino**. A layer that is off in Rhino comes in as a hidden class. Objects on Rhino's Default layer come in on None, which the Rhino look calls Default. Rhino's groups come in as groups, nested as in Rhino, so a click picks one object or its group, as in Rhino. Opening a `.3dm`, or importing one into an empty drawing, puts its objects loose on the layer; importing into a drawing that has objects puts them in one group named after the file.
 
-Each object looks as Rhino renders it: the colour, transparency and texture image of its render material, or its display colour when it has none. A face Rhino would show black, as on the black layers Rhino starts with, comes in light grey like Rhino's shaded view. Lines and curves keep their colours, black included.
+Each object looks as Rhino renders it: the colour, transparency and texture image of its render material, or its display colour when it has none. A texture lies where Rhino puts it: by the render mesh's mapping, or, when its projection is **Planar (WCS)** or **Planar (WCS box)**, by the model's own coordinates, repeating every texture size in the file's units. A face Rhino would show black, as on the black layers Rhino starts with, comes in light grey like Rhino's shaded view. Lines and curves keep their colours, black included.
 
 Objects hidden in Rhino (with **Hide**) come in shown, in a class named **Hidden in Rhino**; hide that class to hide them again.
 
-**Limits:** a file saved with Save Small has no render meshes, and its surfaces are left out and counted, as are SubDs and bare surfaces. A texture image is read only when it is saved inside the file; a material that only links to an image on the computer it was made on comes in as its colour, and the image is counted. Only a material's colour image is read, not its bump, transparency or reflection maps.
+**Limits:** a file saved with Save Small has no render meshes, and its surfaces are left out and counted, as are SubDs and bare surfaces. A texture image is read only when it is saved inside the file; a material that only links to an image on the computer it was made on comes in as its colour, and the image is counted. Only a material's colour image is read, not its bump, transparency or reflection maps. A mapping set on an object itself (**Properties › Texture Mapping**: box, cylinder, sphere and the like) isn't read, so its faces use the render mesh's own mapping.
 
 ### STEP and IGES
 

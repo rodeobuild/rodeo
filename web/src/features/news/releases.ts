@@ -22,6 +22,13 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:00:00Z",
+    "rhino-texture-size",
+    "Rhino textures at Rhino's size",
+    `Textures in Rhino files that Rhino lays by the model's own coordinates (Planar (WCS) and Planar (WCS box)) now come in at the size Rhino shows them, instead of stretched over each face.`,
+    "layers",
+  ),
+  release(
     "2026-11-30T13:10:00Z",
     "rodeo-corner-every-look",
     "Agents, Ask and the layout switcher in every Work Like layout",

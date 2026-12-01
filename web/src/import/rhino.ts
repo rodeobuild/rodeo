@@ -18,7 +18,7 @@
 
 import type {
   Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
-  Material, Mesh, ObjectAttributes, Polyline, Text, TextDot, Texture, Transform, UnitSystem,
+  Material, Mesh, ObjectAttributes, Polyline, RenderContent, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
@@ -91,8 +91,13 @@ interface Look {
   opacity?: number;
   /** index into the file's textures */
   texture?: number;
-  /** the texture's placement, row-major 4 × 4, applied to a render mesh's (u, v) */
+  /** the texture's placement, row-major 4 × 4, applied to a render mesh's (u, v), or to the model's (x, y, z) when `projection` says */
   uvw?: number[];
+  /**
+   * how Rhino lays the image on where it isn't by the render mesh's (u, v): by each corner's place in the
+   * model, flat in plan ("wcs"), or across the side of a box the face faces ("wcsBox")
+   */
+  projection?: "wcs" | "wcsBox";
 }
 
 /**
@@ -786,8 +791,8 @@ function arcShape(s: Scan, c: Curve): NewShape | null {
 function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
   const verts = mesh.vertices();
   const faces = mesh.faces();
-  const { uvw } = item.look;
-  const coords = uvw ? mesh.textureCoordinates() : null;
+  const { uvw, projection } = item.look;
+  const coords = uvw && !projection ? mesh.textureCoordinates() : null;
   try {
     const n = verts.count;
     const p: number[][] = [];
@@ -800,7 +805,8 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
         t.push([uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]);
       }
     }
-    const out: Faces = { faces: [], uvs: t ? [] : null };
+    const projected = uvw && projection ? { uvw, box: projection === "wcsBox" } : null;
+    const out: Faces = { faces: [], uvs: t || projected ? [] : null };
     for (let f = 0; f < faces.count; f++) {
       const q = faces.get(f);
       // a triangle is a quad whose last two corners are the same
@@ -813,6 +819,7 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
       if (++s.faces > MAX_FACES) throw tooMany();
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
+      else if (projected) out.uvs!.push(projectedUvs(idx.map((i) => p[i]), projected.box, projected.uvw));
     }
     return out;
   } finally {
@@ -820,6 +827,36 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
     free(faces);
     free(coords);
   }
+}
+
+/**
+ * (u, v) at each of a face's corners as Rhino's WCS projections lay an image: the model's x and y (Planar
+ * (WCS)), or the two axes across the side of a box the face faces (Planar (WCS box)), placed by `uvw`. Whole
+ * repeats are taken off, so a face far from the origin keeps its image's detail in single precision.
+ */
+function projectedUvs(corners: readonly number[][], box: boolean, uvw: readonly number[]): number[] {
+  // the face's normal (Newell's), for the side of the box it faces
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  const [ax, ay, az] = [Math.abs(nx), Math.abs(ny), Math.abs(nz)];
+  // (across, up, depth) on the side faced, read from outside the box
+  const side = (q: readonly number[]): [number, number, number] =>
+    !box ? [q[0], q[1], q[2]] : ax >= ay && ax >= az ? [nx > 0 ? q[1] : -q[1], q[2], q[0]] : ay >= az ? [ny > 0 ? -q[0] : q[0], q[2], q[1]] : [nz > 0 ? q[0] : -q[0], q[1], q[2]];
+  const uv = corners.map((q) => {
+    const [a, b, c] = side(q);
+    return [uvw[0] * a + uvw[1] * b + uvw[2] * c + uvw[3], uvw[4] * a + uvw[5] * b + uvw[6] * c + uvw[7]];
+  });
+  const du = Math.floor(Math.min(...uv.map((x) => x[0])));
+  const dv = Math.floor(Math.min(...uv.map((x) => x[1])));
+  return uv.flatMap(([u, v]) => [u - du, v - dv]);
 }
 
 /** A surface's render mesh faces, or null when it has no mesh saved. */
@@ -895,7 +932,7 @@ function materialLook(s: Scan, index: number): Look {
 }
 
 /** A material's image, when it has one turned on and saved in the file, with its placement. */
-function imageOf(s: Scan, m: Material): Pick<Look, "texture" | "uvw"> {
+function imageOf(s: Scan, m: Material): Pick<Look, "texture" | "uvw" | "projection"> {
   const r = s.rhino;
   const t: Texture | null = m.getBitmapTexture() ?? m.getTexture(r.TextureType.Diffuse) ?? m.getTexture(r.TextureType.PBR_BaseColor);
   if (!t) return {};
@@ -904,13 +941,49 @@ function imageOf(s: Scan, m: Material): Pick<Look, "texture" | "uvw"> {
     const k = textureIndex(s, t.fileName, m.name);
     if (k < 0) return {};
     const xf = t.uvwTransform;
+    const projection = projectionOf(s, m);
     try {
-      return { texture: k, uvw: matrixOf(xf) };
+      return { texture: k, uvw: matrixOf(xf), ...(projection ? { projection } : {}) };
     } finally {
       free(xf);
     }
   } finally {
     free(t);
+  }
+}
+
+/** The slots a render material keeps its colour image in: a basic material's, then a physically based one's. */
+const COLOUR_SLOTS = ["bitmap-texture", "pbr-base-color"];
+/** Rhino's projections (its render content's rdk-texture-projection-mode) that lay an image by the model's own coordinates. */
+const PROJECTIONS: Readonly<Record<string, Look["projection"]>> = { "2": "wcs", "4": "wcsBox" };
+
+/**
+ * How a material's colour image is projected, from its render content (Rhino 6 and later), when it is by the
+ * model's own coordinates (Planar (WCS) or Planar (WCS box)); undefined for its mapping channel, the render mesh's (u, v).
+ */
+function projectionOf(s: Scan, m: Material): Look["projection"] {
+  const id = m.renderMaterialInstanceId;
+  if (!id) return undefined;
+  const table = s.file.renderContent();
+  let content: RenderContent | null = null;
+  try {
+    content = table.findId(id) ?? null;
+    for (const slot of COLOUR_SLOTS) {
+      const child = content?.findChild(slot);
+      if (!child) continue;
+      try {
+        return PROJECTIONS[String(child.getParameter("rdk-texture-projection-mode") ?? "")];
+      } finally {
+        free(child);
+      }
+    }
+    return undefined;
+  } catch {
+    // render content laid out some other way: the render mesh's (u, v)
+    return undefined;
+  } finally {
+    free(content);
+    free(table);
   }
 }
 
