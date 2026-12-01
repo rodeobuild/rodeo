@@ -1,62 +1,56 @@
-/* The tutorials (rodeo.build/learn), on the user guide's sheet (guide.css): the pictures and their figures,
-   the facts line under a title, the kind tags, the index's cards, and the related list. Colours are the
-   design system's tokens only, so the page follows the light and dark themes. */
+/* The tutorials (/learn), on the user guide's sheet (guide.css) and the site's look: the title block, the
+   facts line under a title, the kind tags, the index's areas and cards, the filter box and the related list.
+   Colours are the site's tokens only, so the page follows the light and dark themes. */
 
 /* the title block: the headline, the one-sentence summary, and the facts line */
 .g-article .l-head {
-  margin: 0 0 var(--sp-5);
+  margin: 0 0 32px;
 }
 
 .g-article .l-lead {
+  margin: 0 0 16px;
   color: var(--text-2);
-  font-size: var(--fs-lg);
+  font-size: var(--site-h3);
   line-height: 1.5;
-  margin: 0 0 var(--sp-3);
+  text-wrap: pretty;
 }
 
 .l-facts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px var(--sp-3);
+  gap: 8px 14px;
   margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
+  line-height: 1.5;
 }
 
 .l-path {
   color: var(--text);
-  font-family: var(--mono);
+  font-family: var(--lp-mono);
   font-size: 0.92em;
 }
 
 /* a kind or a level as a small tag */
 .l-tag {
   display: inline-block;
-  padding: 1px 8px;
+  padding: 1px 10px;
   background: var(--fill);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-xs);
+  border: 1px solid var(--lp-line);
+  border-radius: 999px;
   color: var(--text);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
-/* a picture: a figure of its own, its picture with a hairline and round corners, no wider than the column */
+/* a picture's figure of its own, with room above and below */
 .g-article figure.md-figure {
-  margin: var(--sp-5) 0;
-}
-
-.g-article img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  margin: 28px 0;
 }
 
 .g-article li > figure.md-figure {
-  margin: var(--sp-3) 0 var(--sp-4);
+  margin: 16px 0 20px;
 }
 
 /* the related tutorials: a plain list under a heading */
@@ -67,37 +61,64 @@
 }
 
 .l-related li {
-  margin: 4px 0;
+  margin: 6px 0;
 }
 
-/* the index: one section per area, its tutorials as cards, two to a row on a wide screen */
+/* the index: one section per area, its tutorials as cards, two to a row from 600px. A folded area is a row
+   of about 56px with a hairline under it; an opened one has its cards and room before the next row. */
 .l-area {
-  margin-top: var(--sp-5);
+  margin: 0;
+}
+
+.l-area:first-of-type > .l-fold > summary {
+  border-top: 1px solid var(--lp-line);
 }
 
 /* an area folds to its title and the number of tutorials in it */
 .l-fold > summary {
   display: flex;
-  align-items: baseline;
-  gap: var(--sp-3);
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 4px;
   cursor: pointer;
   list-style: none;
-  padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--divider);
-  margin-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--lp-line);
 }
 
 .l-fold > summary::-webkit-details-marker {
   display: none;
 }
 
+/* the marker: a 12px chevron drawn as a mask, so it takes the text colour's quiet tone; it turns when open */
 .l-fold > summary::before {
-  content: "▸";
-  color: var(--text-2);
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--text-3);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .l-fold[open] > summary::before {
-  content: "▾";
+  transform: rotate(90deg);
+}
+
+.l-fold[open] > summary {
+  margin-bottom: 16px;
+}
+
+.l-fold[open] {
+  padding-bottom: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .l-fold > summary::before {
+    transition: none;
+  }
 }
 
 .g-article .l-fold > summary h2 {
@@ -105,78 +126,104 @@
   margin: 0;
   padding: 0;
   border: 0;
+  font-size: var(--site-h2);
 }
 
 .l-count {
   color: var(--text-2);
-  font-size: 0.875em;
+  font-size: var(--site-small);
 }
 
-.l-cards {
+/* the cards' list keeps its own zero indent and spacing: the article's list rules would indent it */
+.g-article .l-cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-3);
+  gap: 14px;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
+.g-article .l-cards > li {
+  margin: 0;
+}
+
 .l-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   height: 100%;
-  padding: var(--sp-4);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
+  padding: 16px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
   color: var(--text);
   text-decoration: none;
   transition: border-color var(--dur-1) ease;
 }
 
-.l-card:hover {
-  border-color: var(--border-strong);
+/* a card is a link as a whole: no underline, and its text keeps the card's colour (the article's links are accent) */
+.g-article a.l-card,
+.g-article a.l-card:hover {
   color: var(--text);
   text-decoration: none;
 }
 
+.g-article a.l-card:hover {
+  border-color: var(--border-strong);
+}
+
 /* a card's picture: the tutorial's result, cut to one shape so the rows line up */
-.l-card-pic {
+.g-article .l-card-pic {
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
   object-position: left top;
-  margin-bottom: var(--sp-2);
-  background: var(--fill);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-md);
+  margin: 0 0 8px;
+  background: var(--lp-card-2);
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
 }
 
-/* the index's filter box */
+/* the index's filter box: a site field, as the forum's search fields */
 .l-filter {
-  margin: var(--sp-4) 0 0;
+  margin: 20px 0 0;
 }
 
 .l-filter input {
+  display: block;
   width: 100%;
   max-width: 420px;
-  padding: var(--sp-2) var(--sp-3);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-md);
+  height: 40px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fill);
   color: var(--text);
   font: inherit;
+  font-size: 16px;
+  outline: none;
+  transition:
+    background var(--dur-2) ease,
+    border-color var(--dur-2) ease;
 }
 
-.l-filter input:focus-visible {
-  border-color: var(--border-strong);
-  outline: none;
+.l-filter input::placeholder {
+  color: var(--text-3);
+}
+
+.l-filter input:hover {
+  background: var(--fill-hover);
+}
+
+.l-filter input:focus {
+  background: var(--surface);
+  border-color: var(--accent-line);
 }
 
 .l-filter-none {
   display: block;
-  margin-top: var(--sp-3);
+  margin-top: 12px;
   color: var(--text-2);
 }
 
@@ -187,13 +234,15 @@
 }
 
 .l-card-title {
-  font-weight: var(--fw-medium);
+  color: var(--text);
+  font-size: var(--site-text);
+  font-weight: 600;
   line-height: 1.35;
 }
 
 .l-card-summary {
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
   line-height: 1.5;
 }
 
@@ -201,11 +250,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px var(--sp-2);
+  gap: 6px 8px;
   margin-top: auto;
-  padding-top: 6px;
+  padding-top: 4px;
   color: var(--text-3);
-  font-size: var(--fs-sm);
+  font-size: 13px;
 }
 
 /* the sidebar's area of the page open is marked as the current page is */
@@ -213,11 +262,11 @@
 .g-menu a.l-current {
   background: var(--fill-strong);
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: 560;
 }
 
 @media (min-width: 600px) {
-  .l-cards {
+  .g-article .l-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -1,58 +1,20 @@
 /* The forum's pages (forum.html, filled in by server/src/forumPages.ts, and the script's parts in main.ts).
-   The look is the landing page's (landing.css, sections/footer.css): the same paper and graphite, the
-   same nav, buttons and type. The colours come from the tokens (tokens.css, docs/DESIGN.md) and the
-   --lp-* names the landing page adds, copied here so the forum does not load the whole landing page. */
+   The header, the footer, the two faces, the landing page's surfaces and the site's type sizes come from
+   the shared stylesheet (web/src/site/site.css), imported first; this file adds the forum's own parts. */
 
-@import "../tokens.css";
-
-/* Inter with its optical-size axis, for headings (the same face as the landing page) */
-@font-face {
-  font-family: "Inter Display";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url("@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-/* JetBrains Mono for the small annotations (dates, code) */
-@font-face {
-  font-family: "JetBrains Mono Variable";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 800;
-  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+@import "../site/site.css";
 
 :root {
-  --lp-bg: #0b0c0e;
-  --lp-card: #131518;
-  --lp-card-2: #191b1f;
-  --lp-line: #24262b;
-  --lp-grid: rgba(255, 255, 255, 0.045);
-  --lp-grid-strong: rgba(255, 255, 255, 0.08);
-  --lp-glow: rgba(255, 111, 49, 0.35);
-  --lp-ink: #f2f3f5;
-  --lp-display: "Inter Display", var(--font);
-  --lp-mono: "JetBrains Mono Variable", var(--mono);
+  /* the forum's column: a topic, a list, and the footer's lines under them (site.css lines the footer up with it) */
+  --f-col: 860px;
+  --site-col: var(--f-col);
+  --f-gutter: var(--site-gutter);
   /* the tint behind a member's initial: its hue comes from the page; these set how deep it is */
   --f-av-s: 40%;
   --f-av-l: 34%;
-  /* the page's column and gutters: a 16 px side gutter on a phone */
-  --f-col: 860px;
-  --f-gutter: clamp(16px, 4vw, 32px);
 }
 
 :root[data-theme="light"] {
-  --lp-bg: #f3f3f1;
-  --lp-card: #ffffff;
-  --lp-card-2: #f8f8f6;
-  --lp-line: #e2e2de;
-  --lp-grid: rgba(16, 20, 30, 0.05);
-  --lp-grid-strong: rgba(16, 20, 30, 0.09);
-  --lp-glow: rgba(244, 102, 29, 0.28);
-  --lp-ink: #16181d;
   --f-av-s: 55%;
   --f-av-l: 86%;
 }
@@ -129,23 +91,6 @@ svg {
 ::selection {
   background: var(--brand);
   color: var(--brand-text);
-}
-
-.skip {
-  position: fixed;
-  top: 12px;
-  left: 12px;
-  z-index: 300;
-  padding: 10px 14px;
-  border-radius: var(--r-md);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-2);
-  transform: translateY(-200%);
-}
-
-.skip:focus {
-  transform: none;
 }
 
 /* ------------------------------------------------------------ buttons ---- */
@@ -233,178 +178,8 @@ svg {
   box-shadow: inset 0 0 0 1px var(--danger);
 }
 
-/* ---------------------------------------------------------------- nav ---- */
-
-.nav {
-  position: sticky;
-  top: 12px;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: min(calc(100% - 24px), 1040px);
-  height: 56px;
-  margin: 12px auto 0;
-  padding: 0 10px 0 18px;
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: 18px;
-  box-shadow: var(--shadow-1);
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  color: var(--lp-ink);
-}
-
-.logo-mark {
-  width: 30px;
-  height: 30px;
-  color: var(--brand);
-  transition: transform 0.6s var(--ease-spring);
-}
-
-.logo:hover .logo-mark {
-  transform: rotate(-14deg) scale(1.08);
-}
-
-.logo-word {
-  height: 19px;
-  width: auto;
-}
-
-/* "Forum": the section's name, beside the logo and the site's links */
-.nav-where {
-  flex: none;
-  padding: 8px 11px;
-  border-radius: 9px;
-  font-size: 13.5px;
-  font-weight: var(--fw-semi);
-  color: var(--text);
-  transition: background var(--dur-2) ease;
-}
-
-.nav-where:hover {
-  background: var(--fill);
-}
-
-.nav-links {
-  display: flex;
-  gap: 2px;
-}
-
-.nav-links a {
-  padding: 8px 11px;
-  border-radius: 9px;
-  font-size: 13.5px;
-  font-weight: var(--fw-medium);
-  color: var(--text-2);
-  transition:
-    color var(--dur-2) ease,
-    background var(--dur-2) ease;
-}
-
-.nav-links a:hover {
-  color: var(--text);
-  background: var(--fill);
-}
-
-.nav-end {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
-/* the search: a field with its glass icon inside, narrow on a phone */
-.nav-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.nav-search svg {
-  position: absolute;
-  left: 11px;
-  width: 15px;
-  height: 15px;
-  color: var(--text-3);
-  pointer-events: none;
-}
-
-.nav-search input {
-  width: 200px;
-  height: 36px;
-  padding: 0 12px 0 33px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: var(--fill);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  transition:
-    background var(--dur-2) ease,
-    border-color var(--dur-2) ease;
-}
-
-.nav-search input::placeholder {
-  color: var(--text-3);
-}
-
-.nav-search input:hover {
-  background: var(--fill-hover);
-}
-
-.nav-search input:focus {
-  background: var(--surface);
-  border-color: var(--accent-line);
-}
-
-.nav-icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  color: var(--text-2);
-  cursor: pointer;
-  transition:
-    color var(--dur-2) ease,
-    background var(--dur-2) ease;
-}
-
-.nav-icon:hover {
-  color: var(--text);
-  background: var(--fill-hover);
-}
-
-.nav-icon svg {
-  width: 19px;
-  height: 19px;
-}
-
-#theme {
-  position: relative;
-}
-
-#theme svg {
-  grid-area: 1 / 1;
-  transition:
-    transform 0.5s var(--ease-spring),
-    opacity 0.25s ease;
-}
-
-:root[data-theme="dark"] .theme-sun,
-:root[data-theme="light"] .theme-moon {
-  opacity: 0;
-  transform: rotate(-90deg) scale(0.4);
-}
-
-/* the account: the Sign in button, or the member's picture with its menu under it */
-.nav-account {
+/* the account: the Sign in button, or the member's picture with its menu under it; it sits in the header's end */
+.f-account {
   position: relative;
   display: flex;
   align-items: center;
@@ -427,7 +202,7 @@ svg {
 .f-me .f-avatar {
   width: 30px;
   height: 30px;
-  font-size: 13px;
+  font-size: var(--site-small);
 }
 
 /* the menu under the account button: right-aligned, a small popover */
@@ -603,10 +378,10 @@ li.f-report,
 
 .f-hero-title {
   font-family: var(--lp-display);
-  font-size: clamp(40px, 6vw, 56px);
+  font-size: var(--site-h1);
   font-weight: 640;
-  line-height: 1.04;
-  letter-spacing: -0.04em;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
   color: var(--lp-ink);
   text-wrap: balance;
 }
@@ -698,7 +473,7 @@ li.f-report,
 
 .f-bar-title {
   font-family: var(--lp-display);
-  font-size: 24px;
+  font-size: var(--site-h2);
   font-weight: 620;
   line-height: 1.2;
   letter-spacing: -0.02em;
@@ -762,7 +537,7 @@ li.f-report,
   align-items: center;
   gap: 4px 10px;
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--site-small);
   color: var(--text-3);
 }
 
@@ -840,7 +615,7 @@ li.f-report,
 }
 
 .f-topic-last {
-  font-size: 13px;
+  font-size: var(--site-small);
   color: var(--text-3);
   text-align: right;
   white-space: nowrap;
@@ -964,10 +739,10 @@ time {
 /* the topic's title: big, and it breaks a long word rather than running off the phone */
 .f-title {
   font-family: var(--lp-display);
-  font-size: clamp(28px, 4vw, 38px);
+  font-size: var(--site-h1);
   font-weight: 640;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
   color: var(--lp-ink);
   overflow-wrap: anywhere;
   text-wrap: pretty;
@@ -1046,7 +821,7 @@ a.f-post-author:hover {
 }
 
 .f-post-time {
-  font-size: 13px;
+  font-size: var(--site-small);
   color: var(--text-3);
 }
 
@@ -1055,7 +830,7 @@ a.f-post-author:hover {
 }
 
 .f-edited {
-  font-size: 13px;
+  font-size: var(--site-small);
   color: var(--text-3);
 }
 
@@ -1141,7 +916,7 @@ a.f-post-author:hover {
 /* the rendered words of a post (server/src/markdown.ts): readable, with the same rules as a page */
 .f-body {
   max-width: 72ch;
-  font-size: 16px;
+  font-size: var(--site-text);
   line-height: 1.65;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -1168,11 +943,11 @@ a.f-post-author:hover {
 }
 
 .f-body h3 {
-  font-size: 21px;
+  font-size: var(--site-h3);
 }
 
 .f-body h4 {
-  font-size: 18px;
+  font-size: 16.5px;
 }
 
 .f-body h5,
@@ -1660,7 +1435,7 @@ a.f-post-author:hover {
 .f-section {
   margin: 36px 0 12px;
   font-family: var(--lp-display);
-  font-size: 20px;
+  font-size: var(--site-h2);
   font-weight: 620;
   line-height: 1.25;
   letter-spacing: -0.02em;
@@ -1704,7 +1479,7 @@ a.f-post-author:hover {
 }
 
 .f-reply-item time {
-  font-size: 13px;
+  font-size: var(--site-small);
   color: var(--text-3);
 }
 
@@ -1761,7 +1536,7 @@ li.f-report {
 }
 
 .f-report-meta {
-  font-size: 13px;
+  font-size: var(--site-small);
   color: var(--text-3);
 }
 
@@ -1915,46 +1690,6 @@ li.f-report {
   box-shadow: inset 3px 0 0 var(--danger), var(--shadow-2);
 }
 
-/* --------------------------------------------------------------- footer ---- */
-
-.f-foot {
-  margin-top: auto;
-  border-top: 1px solid var(--lp-line);
-}
-
-.f-foot > * {
-  max-width: var(--f-col);
-  margin: 0 auto;
-  padding-left: var(--f-gutter);
-  padding-right: var(--f-gutter);
-}
-
-.f-foot-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  padding-top: 26px;
-  padding-bottom: 6px;
-}
-
-.f-foot-links a {
-  font-size: 14px;
-  color: var(--text-2);
-  transition: color var(--dur-2) ease;
-}
-
-.f-foot-links a:hover {
-  color: var(--text);
-}
-
-.f-foot-note {
-  padding-top: 16px;
-  padding-bottom: 32px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-3);
-}
-
 /* a member's page: the buttons in a row beside the name, wrapping under it on a phone */
 .f-member-tools {
   display: flex;
@@ -1969,23 +1704,7 @@ li.f-report {
 
 /* ---------------------------------------------------------- sizes ---- */
 
-@media (max-width: 900px) {
-  .nav-links {
-    display: none;
-  }
-}
-
 @media (max-width: 640px) {
-  .nav {
-    gap: 8px;
-    padding-left: 14px;
-  }
-  .nav-search input {
-    width: 150px;
-  }
-  .nav-open {
-    display: none;
-  }
   .f-topic {
     grid-template-columns: 36px minmax(0, 1fr) 56px;
     padding: 12px 14px;
@@ -2021,26 +1740,25 @@ li.f-report {
     padding: 10px 12px;
   }
   .f-body {
-    font-size: 16px;
+    font-size: var(--site-text);
   }
   .f-post.is-op .f-body {
     font-size: 16.5px;
   }
 }
 
-/* a phone is narrow enough for the logo's word to go; the mark stays as the logo */
-@media (max-width: 480px) {
-  .logo-word {
+/* a phone: the header's search takes less width, so the logo, search, account, theme and menu fit on one row.
+   site.css's own rule hiding the wordmark loses to its svg rule (.site-nav svg sets display), so the forum
+   states it with the header's name in front; a small screen keeps the logo's mark alone. */
+@media (max-width: 420px) {
+  .site-nav .site-logo-word {
     display: none;
   }
-  .nav-search input {
+}
+
+@media (max-width: 480px) {
+  .site-search input {
     width: 120px;
-  }
-  .nav {
-    gap: 6px;
-  }
-  .f-bar-title {
-    font-size: 22px;
   }
 }
 

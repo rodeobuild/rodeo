@@ -5,13 +5,15 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fillSiteChrome } from "../../web/src/site/chrome.ts";
 import { buildGuide, guideDir, guideSitemapXml, type Guide, type GuideDoc, renderGuidePage } from "../src/guide.ts";
 
 const TEMPLATE_PATH = join(import.meta.dirname, "../../web/guide.html");
-const template = readFileSync(TEMPLATE_PATH, "utf8");
+// the page as a visitor gets it: the shared header, footer and theme script filled in
+const template = fillSiteChrome(readFileSync(TEMPLATE_PATH, "utf8"));
 const BASE_URL = "http://x.test";
 
 let failures = 0;
@@ -197,7 +199,7 @@ async function serverPart(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "rodeo-guide-"));
   const webDist = join(root, "dist");
   mkdirSync(webDist);
-  copyFileSync(TEMPLATE_PATH, join(webDist, "guide.html"));
+  writeFileSync(join(webDist, "guide.html"), template);
   let log = "";
 
   // the default GUIDE_DIR: the server reads docs/guide in this repository

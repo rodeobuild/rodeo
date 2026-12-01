@@ -6,9 +6,10 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fillSiteChrome } from "../../web/src/site/chrome.ts";
 import {
   buildLearn,
   frontMatter,
@@ -24,7 +25,8 @@ import {
 } from "../src/learn.ts";
 
 const TEMPLATE_PATH = join(import.meta.dirname, "../../web/learn.html");
-const template = readFileSync(TEMPLATE_PATH, "utf8");
+// the page as a visitor gets it: the shared header, footer and theme script filled in
+const template = fillSiteChrome(readFileSync(TEMPLATE_PATH, "utf8"));
 const BASE_URL = "http://x.test";
 const REAL_DIR = learnDir();
 
@@ -423,8 +425,8 @@ async function serverPart(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "rodeo-learn-"));
   const webDist = join(root, "dist");
   mkdirSync(webDist);
-  copyFileSync(TEMPLATE_PATH, join(webDist, "learn.html"));
-  copyFileSync(join(import.meta.dirname, "../../web/guide.html"), join(webDist, "guide.html"));
+  writeFileSync(join(webDist, "learn.html"), template);
+  writeFileSync(join(webDist, "guide.html"), fillSiteChrome(readFileSync(join(import.meta.dirname, "../../web/guide.html"), "utf8")));
   let log = "";
 
   // the default LEARN_DIR: the server reads docs/learn in this repository

@@ -7,10 +7,11 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fillSiteChrome } from "../../web/src/site/chrome.ts";
 
 // Child mode: the config checks import config.ts and print it (or fail to start, with the reason).
 if (process.argv[2] === "--print-config") {
@@ -133,7 +134,7 @@ writeFileSync(join(webDist, "sw.js"), "// sw\n");
 writeFileSync(join(webDist, "icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
 writeFileSync(join(webDist, "signed-in.html"), "<!doctype html><html><head></head><body>SIGNED-IN</body></html>");
 // the forum's template: the site answers /forum with it (the server fills its head and main blocks)
-copyFileSync(join(import.meta.dirname, "../../web/forum.html"), join(webDist, "forum.html"));
+writeFileSync(join(webDist, "forum.html"), fillSiteChrome(readFileSync(join(import.meta.dirname, "../../web/forum.html"), "utf8")));
 
 const deps = {
   appUrl: `http://${APP}`,

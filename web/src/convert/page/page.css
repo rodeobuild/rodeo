@@ -1,10 +1,22 @@
-/* The converter page (rodeo.build/convert and its pairs): a landing page that is also the tool. It
-   sits on the design system's base, with its content in cards (docs/DESIGN.md): the drop zone, the
-   files, the preview and the sections. No glass, blur, translucency or gradients. It is laid out for a
-   phone first, and the wider layout adds the preview beside the file list. */
+/* The converter page (rodeo.build/convert and its pairs, and the viewers): a page that is also the tool.
+   It takes the site's look (site.css, the same as the forum and the guide): the landing page's paper
+   and graphite, its type, its buttons and fields. The drop area and the result rows are cards, the text
+   under the tool sits in the same column, and the phone layout comes first. Solid surfaces only: no
+   glass, blur or gradients (docs/DESIGN.md). */
 
-@import "../../tokens.css";
+@import "../../site/site.css";
 @import "../../fields.css";
+
+:root {
+  /* the width of this page's column: the footer's lines (site.css) line up with it */
+  --site-col: 900px;
+}
+
+/* a link's target, or a sticky thing, is not hidden under the floating header */
+html {
+  background: var(--lp-bg);
+  scroll-padding-top: 88px;
+}
 
 *,
 *::before,
@@ -16,17 +28,23 @@
   display: none !important;
 }
 
+/* the page is a column, so the footer sits at the bottom of a short page too */
 body {
-  background: var(--base);
-  color: var(--text);
-  font: var(--fw-regular) var(--fs-lg) / 1.55 var(--font);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   margin: 0;
+  background: var(--lp-bg);
+  color: var(--text);
+  font: var(--fw-regular) var(--site-text) / 1.65 var(--font);
   -webkit-text-size-adjust: 100%;
+  /* a long word that will not break (a German compound, a file name) breaks, not the page's width */
+  overflow-wrap: anywhere;
 }
 
 :focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 /* the entrance of the report dialog (report.css), with the names styles.css gives the editor */
@@ -43,95 +61,73 @@ body {
   }
 }
 
+/* the one column of the page: the header's gutter on each side, the footer lines up with it */
 .cv {
-  max-width: 980px;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--site-col);
   margin: 0 auto;
-  padding: var(--sp-5) var(--sp-4) var(--sp-6);
+  padding: 24px var(--site-gutter) 88px;
 }
 
-/* the header: the brand, and a way to the editor */
-.cv-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--sp-4);
-}
-
-.cv-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--text);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.cv-brand img {
-  display: block;
-}
-
-.cv-top-link {
-  color: var(--text-2);
-  font-size: var(--fs-md);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.cv-top-link:hover,
-.cv-brand:hover {
-  color: var(--accent);
-}
-
-/* the headline and the lede */
+/* the title and the lede */
 .cv-hero {
-  margin-top: var(--sp-6);
+  margin: 0;
 }
 
+.cv-intro {
+  margin-bottom: 32px;
+}
+
+.cv-intro h1,
 .cv-hero h1 {
-  font-size: var(--fs-3xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-title);
-  line-height: 1.1;
-  margin: 0 0 var(--sp-3);
+  font-family: var(--lp-display);
+  font-size: var(--site-h1);
+  font-weight: 640;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--lp-ink);
+  margin: 0 0 16px;
+  text-wrap: pretty;
 }
 
 .cv-lede {
   color: var(--text-2);
-  font-size: var(--fs-lg);
+  font-size: 17px;
   line-height: 1.55;
-  margin: 0 0 var(--sp-5);
+  margin: 0 0 32px;
   max-width: 62ch;
+  text-wrap: pretty;
 }
 
-@media (min-width: 900px) {
-  .cv-hero h1 {
-    font-size: 44px;
-  }
+/* the sections under the tool: each has its heading, then its text, its list of links or its table */
+.cv-section {
+  margin-top: 56px;
 }
 
-@media (max-width: 600px) {
-  .cv {
-    padding-top: var(--sp-4);
-  }
-
-  .cv-hero {
-    margin-top: var(--sp-5);
-  }
+.cv-section h2 {
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+  margin: 0 0 16px;
+  text-wrap: pretty;
 }
 
-/* the drop zone: the big target, a dashed edge; it lights up on hover, on focus and while files are
-   dragged over the window */
+/* the drop area: the big target, a dashed edge on a card; it lights up on hover, on focus and while
+   files are dragged over the window. Keep it the obvious thing on the page. */
 .cv-drop {
   display: grid;
   justify-items: center;
-  gap: var(--sp-3);
+  gap: 12px;
   text-align: center;
-  background: var(--chrome);
+  background: var(--lp-card);
   border: 1.5px dashed var(--border-strong);
-  border-radius: var(--r-xl);
-  padding: 48px var(--sp-5);
+  border-radius: 14px;
+  padding: 48px 24px;
   transition: border-color var(--dur-1) ease, background-color var(--dur-1) ease;
 }
 
@@ -144,95 +140,75 @@ body {
 
 @media (max-width: 600px) {
   .cv-drop {
-    padding: var(--sp-5) var(--sp-4);
+    padding: 32px 16px;
   }
 }
 
 .cv-or {
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: 14px;
   margin: 0;
 }
 
 .cv-privacy {
   color: var(--text-2);
-  font-size: var(--fs-md);
-  margin: var(--sp-1) 0 0;
+  font-size: var(--site-small);
+  margin: 4px 0 0;
 }
 
-/* buttons: the editor's .btn recipe, a little larger for the page; the brand is the one main action */
+/* buttons: 36px high, radius 10px, 14px at weight 560. The page's one main action is ember; every
+   other button is quiet (the --btn fill with a hairline inside), as the forum's buttons are */
 .cv-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--ctl-h-lg);
+  height: 36px;
   max-width: 100%;
-  padding: 0 16px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: 10px;
   background: var(--btn);
   color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
   font: inherit;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
   text-decoration: none;
   white-space: nowrap;
   cursor: default;
-  transition: background var(--dur-1) ease, color var(--dur-1) ease, box-shadow var(--dur-1) ease, transform var(--dur-1) ease;
+  transition: background var(--dur-2) ease, color var(--dur-2) ease, transform var(--dur-2) var(--ease-out);
 }
 
 .cv-btn:hover:not(:disabled) {
-  background: var(--fill-strong);
+  background: var(--fill-press);
 }
 
 .cv-btn:active:not(:disabled) {
-  background: var(--fill-press);
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .cv-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
-.cv-btn-primary {
-  background: var(--accent);
-  color: var(--accent-text);
-  font-weight: var(--fw-semi);
-}
-
-.cv-btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.cv-btn-primary:active:not(:disabled) {
-  background: var(--accent-hover);
-  transform: scale(0.98);
-}
-
-/* the drop zone's Choose files: the page's one main action, in the brand's colour */
+.cv-btn-primary,
 .cv-drop .cv-btn-primary {
   background: var(--brand);
   color: var(--brand-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 2px rgba(0, 0, 0, 0.25);
+  font-weight: 600;
 }
 
+.cv-btn-primary:hover:not(:disabled),
 .cv-drop .cv-btn-primary:hover:not(:disabled) {
   background: var(--brand-hover);
 }
 
+.cv-btn-primary:active:not(:disabled),
 .cv-drop .cv-btn-primary:active:not(:disabled) {
   background: var(--brand-press);
-}
-
-.cv-btn-quiet {
-  background: transparent;
-  color: var(--text-2);
-  padding: 0 10px;
-}
-
-.cv-btn-quiet:hover:not(:disabled) {
-  background: var(--fill-hover);
-  color: var(--text);
 }
 
 /* the bar: the format menu and Download all */
@@ -240,21 +216,29 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px var(--sp-3);
-  margin: var(--sp-4) 0 0;
+  gap: 10px 12px;
+  margin: 20px 0 0;
 }
 
 .cv-label {
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: 14px;
 }
 
-/* a drop-down: the base field (styles.css) with its chevron; the local rule sets the size only */
+/* a drop-down: the site's field (fields.css), in the field's height and radius */
 .cv-select {
-  min-height: var(--ctl-h-lg);
+  min-height: 36px;
   max-width: 100%;
-  padding: 0 26px 0 10px;
-  font-size: var(--fs-md);
+  padding: 0 26px 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.cv-select:focus-visible {
+  outline: none;
+  border-color: var(--accent-line);
+  background-color: var(--surface);
+  box-shadow: none;
 }
 
 /* the Version menu: its label and its drop-down, shown only for a format with more than one version */
@@ -275,29 +259,30 @@ body {
 /* the results: the file list, and the preview beside it on a wide screen */
 .cv-results {
   display: grid;
-  gap: var(--sp-4);
-  margin-top: var(--sp-4);
+  gap: 16px;
+  margin-top: 16px;
   min-width: 0;
 }
 
 .cv-files {
   display: grid;
   align-content: start;
-  gap: var(--sp-2);
+  gap: 10px;
   list-style: none;
   margin: 0;
   padding: 0;
   min-width: 0;
 }
 
+/* a result is a card: its name and size, its status, its downloads and its problems */
 .cv-file {
   display: grid;
-  gap: var(--sp-2);
+  gap: 10px;
   min-width: 0;
-  padding: var(--sp-4);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
+  padding: 16px 18px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
   cursor: default;
   transition: border-color var(--dur-1) ease;
 }
@@ -310,32 +295,33 @@ body {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: 12px;
   min-width: 0;
 }
 
 .cv-file-name {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .cv-file-size {
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
   white-space: nowrap;
 }
 
 .cv-file-status {
   color: var(--text-soft);
-  font-size: var(--fs-md);
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
 .cv-file-notes {
   color: var(--text-3);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -344,9 +330,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) var(--sp-4);
+  gap: 8px 16px;
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: 14px;
 }
 
 .cv-field,
@@ -357,20 +343,20 @@ body {
 }
 
 .cv-file-opts .cv-select {
-  min-height: var(--ctl-h);
-  font-size: var(--fs-md);
+  min-height: 34px;
+  font-size: 14px;
 }
 
 .cv-file-error {
   color: var(--danger);
-  font-size: var(--fs-md);
+  font-size: 14px;
   line-height: 1.5;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
 .cv-file-error .cv-btn {
-  height: var(--ctl-h);
+  height: 34px;
   margin-left: 4px;
 }
 
@@ -378,13 +364,13 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 8px;
 }
 
 .cv-file-actions a.cv-btn {
   max-width: 100%;
   height: auto;
-  min-height: var(--ctl-h-lg);
+  min-height: 36px;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
@@ -392,23 +378,23 @@ body {
 
 .cv-busy {
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: 14px;
 }
 
-/* inline code: mono on a fill, as the guide sets it */
+/* inline code: the landing page's mono face on the card's inset */
 .cv-cli {
-  background: var(--fill);
-  border-radius: var(--r-xs);
+  background: var(--lp-card-2);
+  border-radius: 6px;
   color: var(--text);
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
+  font-family: var(--lp-mono);
+  font-size: 0.9em;
   overflow-wrap: anywhere;
-  padding: 2px 6px;
+  padding: 1px 6px;
 }
 
 .cv-note {
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
   line-height: 1.5;
   margin: 0;
 }
@@ -424,14 +410,14 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2) 10px;
+  gap: 8px 10px;
   min-width: 0;
 }
 
 .cv-tile-wrap {
   display: grid;
   justify-items: start;
-  gap: var(--sp-1);
+  gap: 4px;
   min-width: 0;
 }
 
@@ -442,7 +428,7 @@ body {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+  border-radius: 12px;
   background: var(--viewport);
   overflow: hidden;
   font: inherit;
@@ -471,7 +457,7 @@ body {
 .cv-tile-note {
   padding: 6px;
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
   line-height: 1.3;
   text-align: center;
 }
@@ -504,18 +490,18 @@ body {
 
 .cv-tile-cap {
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
 }
 
 .cv-arrow {
   color: var(--text-3);
-  font-size: var(--fs-lg);
+  font-size: 16px;
 }
 
 .cv-compare {
   flex-basis: 100%;
   color: var(--text-3);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
   line-height: 1.4;
   margin: 0;
   overflow-wrap: anywhere;
@@ -550,17 +536,18 @@ body {
 .cv-preview {
   display: grid;
   align-content: start;
-  gap: var(--sp-3);
+  gap: 12px;
   min-width: 0;
-  padding: var(--sp-4);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
+  padding: 16px 18px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
 }
 
 .cv-preview-name {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -568,18 +555,18 @@ body {
 /* the views: a switch, the one showing is on (accent-soft and accent) */
 .cv-tabs {
   display: flex;
-  gap: var(--sp-1);
+  gap: 4px;
 }
 
 .cv-tab {
-  height: var(--ctl-h);
+  height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: 9px;
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: var(--fs-md);
+  font-size: 14px;
   cursor: default;
   transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
@@ -600,7 +587,7 @@ body {
   aspect-ratio: 16 / 10;
   overflow: hidden;
   background: var(--viewport);
-  border-radius: var(--r-md);
+  border-radius: 12px;
 }
 
 .cv-stage > img {
@@ -611,14 +598,14 @@ body {
 }
 
 .cv-stage > .cv-note {
-  padding: var(--sp-4);
+  padding: 16px;
 }
 
 .cv-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--sp-2) var(--sp-4);
-  font-size: var(--fs-md);
+  gap: 8px 16px;
+  font-size: 14px;
   margin: 0;
 }
 
@@ -639,138 +626,181 @@ body {
   }
 }
 
-/* the sections under the tool: popular conversions, the formats table, the questions, the footer */
-.cv-section {
-  margin-top: var(--sp-6);
-}
-
-.cv-section h2 {
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-tight);
-  margin: 0 0 var(--sp-3);
-}
-
+/* popular conversions: quiet chips that wrap, the current one not among them */
 .cv-links {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: var(--sp-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
 .cv-links a {
-  display: block;
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 6px 14px;
+  overflow-wrap: anywhere;
+  border-radius: 999px;
+  background: var(--lp-card);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 520;
+  line-height: 1.3;
   text-decoration: none;
   cursor: pointer;
-  transition: color var(--dur-1) ease, border-color var(--dur-1) ease;
+  transition: color var(--dur-1) ease, background var(--dur-1) ease;
 }
 
 .cv-links a:hover {
-  color: var(--accent);
-  border-color: var(--accent-line);
+  color: var(--text);
+  background: var(--fill-hover);
 }
 
 /* the formats table scrolls inside its frame, never the page, and fills the frame when it fits */
 .cv-table-wrap {
   max-width: 100%;
   overflow-x: auto;
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
 }
 
 .cv-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-md);
-}
-
-.cv-table tbody tr:last-child > * {
-  border-bottom: none;
+  font-size: 14px;
 }
 
 .cv-table th,
 .cv-table td {
-  padding: var(--sp-3) var(--sp-4);
+  padding: 12px 16px;
   border-bottom: 1px solid var(--divider);
   text-align: left;
   vertical-align: top;
   white-space: nowrap;
 }
 
+.cv-table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
 .cv-table thead th {
+  background: var(--lp-card-2);
   color: var(--text-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-size: 13px;
+  font-weight: 560;
 }
 
 .cv-table tbody th {
-  font-weight: var(--fw-medium);
+  font-weight: 560;
+  white-space: normal;
+  min-width: 8em;
 }
 
 .cv-table td:nth-child(2) {
   color: var(--text-2);
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
+  font-family: var(--lp-mono);
+  font-size: 13px;
 }
 
+/* the questions: a card each, the question as its summary with a chevron, the answer under it */
 .cv-faq details {
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
-  margin: 0 0 var(--sp-2);
-  padding: 0 var(--sp-4);
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+  margin: 0 0 10px;
+  padding: 0 20px;
 }
 
 .cv-faq summary {
+  position: relative;
+  display: block;
+  padding: 16px 28px 16px 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.4;
+  list-style: none;
   cursor: default;
-  font-weight: var(--fw-semi);
-  padding: 14px 0;
+}
+
+.cv-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.cv-faq summary::after {
+  content: "";
+  position: absolute;
+  top: 21px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid var(--text-2);
+  border-bottom: 1.5px solid var(--text-2);
+  transform: rotate(45deg);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.cv-faq details[open] > summary::after {
+  transform: rotate(-135deg);
 }
 
 .cv-faq details p {
-  color: var(--text-2);
-  font-size: var(--fs-lg);
-  line-height: 1.55;
-  margin: 0 0 var(--sp-3);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.65;
+  margin: 0 0 16px;
 }
 
+/* the footer's own lines, under the row of links (site.css): quiet, with the code in the mono face */
 .cv-foot {
-  border-top: 1px solid var(--divider);
-  color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: 13px;
   line-height: 1.6;
-  margin-top: 56px;
-  padding-top: var(--sp-5);
+  color: var(--text-3);
 }
 
 .cv-foot p {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
+  max-width: 70ch;
 }
 
-/* links in the running text (the FAQ and the footer) are underlined; the buttons and cards carry their own */
-.cv-faq a,
-.cv-foot a {
-  color: var(--accent);
+.cv-foot .cv-cli {
+  font-size: 0.92em;
+}
+
+.cv-foot .cv-note {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* the languages this page is in: a wrapping row of quiet links; the one being read is marked */
+.cv-foot .cv-langs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.cv-foot .cv-langs a {
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.cv-foot .cv-langs a:hover {
+  color: var(--text);
   text-decoration: underline;
-  text-decoration-color: var(--accent-line);
-  text-underline-offset: 3px;
-  cursor: pointer;
+  text-underline-offset: 2px;
 }
 
-.cv-faq a:hover,
-.cv-foot a:hover {
-  color: var(--accent-hover);
-  text-decoration-color: currentColor;
+.cv-foot .cv-langs [aria-current="page"] {
+  color: var(--text);
+  font-weight: 620;
 }
 
 @media (pointer: coarse) {
@@ -782,4 +812,28 @@ body {
     min-height: 40px;
     height: auto;
   }
+}
+
+/* on an English page, for a visitor whose interface is in another language: the way to this page in
+   theirs, a quiet chip above the title */
+.cv-own-lang {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  margin-bottom: 14px;
+  padding: 0 12px;
+  border-radius: var(--r-full);
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: var(--site-small);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.cv-own-lang:hover {
+  color: var(--text);
+  background: var(--fill-hover);
 }

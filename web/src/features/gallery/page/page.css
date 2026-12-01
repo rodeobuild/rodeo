@@ -1,10 +1,14 @@
-/* The gallery page (gallery.html): the design system's tokens on the base, the drawings as cards and each
-   drawing on its own page, laid out for a phone first and widened for a desk. Surfaces are solid: no glass,
-   blur or translucency. The one transparent thing is the dim behind a dialog, the scrim token. Colours
-   come from tokens.css only, so both themes follow it. */
+/* The gallery page (gallery.html): the site's look (site.css, the same as the forum's and the guide's)
+   with the drawings as cards and each drawing on its own page. The page is laid out for a phone first
+   and widened for a desk. Surfaces are solid: no glass, blur or translucency. Colours and sizes come
+   from the site's tokens (tokens.css, site.css), so both themes follow them. */
 
-@import "../../../tokens.css";
-@import "../../../fields.css";
+@import "../../../site/site.css";
+
+:root {
+  /* the column the page's content sits in, the same width as the header, so the footer lines up with it */
+  --site-col: var(--site-wide);
+}
 
 *,
 *::before,
@@ -16,7 +20,7 @@
   display: none !important;
 }
 
-/* the entrances of the dialogs and the cards' lift (the names styles.css gives the editor) */
+/* the entrances of the dialogs and the cards' lift */
 @keyframes rd-rise {
   from {
     opacity: 0;
@@ -30,18 +34,25 @@
   }
 }
 
-html,
-body {
-  margin: 0;
+html {
+  background: var(--lp-bg);
+  scroll-padding-top: 88px;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
-  font: var(--fw-regular) var(--fs-lg) / 1.55 var(--font);
+  margin: 0;
+  background: var(--lp-bg);
   color: var(--text);
-  background: var(--base);
+  font: var(--fw-regular) var(--site-text) / 1.5 var(--font);
+  font-feature-settings: "ss01", "cv11", "calt";
   -webkit-font-smoothing: antialiased;
-  -webkit-text-size-adjust: 100%;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
 }
 
 button,
@@ -50,6 +61,10 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+button {
+  cursor: default;
 }
 
 a {
@@ -70,86 +85,23 @@ p {
 
 :focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
-/* ---- page frame ------------------------------------------------------------------ */
+::selection {
+  background: var(--brand);
+  color: var(--brand-text);
+}
 
-.gal {
+/* ---- the header's part: the search and the account, inside the site's header ------- */
+
+/* the page's own pieces of the header, in a row: the search, then the account */
+.gal-head-slot {
   display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-}
-
-.gal-wrap {
-  width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding-left: max(24px, env(safe-area-inset-left));
-  padding-right: max(24px, env(safe-area-inset-right));
-}
-
-.gal-main {
-  flex: 1 0 auto;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  padding-top: var(--sp-5);
-  padding-bottom: var(--sp-2);
-}
-
-/* the header lies on the backdrop, with a hairline under it */
-.gal-head {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--base);
-  border-bottom: 1px solid var(--divider);
-}
-
-.gal-head-inner {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  min-height: 56px;
-  padding-top: var(--sp-2);
-  padding-bottom: var(--sp-2);
-}
-
-.gal-brand {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--text);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
-  text-decoration: none;
-}
-
-.gal-brand img {
-  width: 22px;
-  height: 22px;
-}
-
-.gal-search {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 520px;
-  margin: 0 auto;
-}
-
-/* a search field: the base field (styles.css) with the page's height */
-.gal-search input {
-  width: 100%;
-  min-height: var(--ctl-h-lg);
-  padding: 0 var(--sp-3);
-  font-size: var(--fs-md);
-}
-
-.gal-head-end {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
 }
 
 .gal-account {
@@ -160,10 +112,11 @@ p {
 .gal-me {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 8px;
   min-width: 0;
+  padding-right: 4px;
   color: var(--text-soft);
-  font-size: var(--fs-md);
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -174,118 +127,122 @@ p {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--fs-sm);
+  background: var(--btn);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+  font-size: 13px;
   font-weight: var(--fw-semi);
 }
 
 .gal-me-name {
-  max-width: 160px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.gal-foot {
-  margin-top: 48px;
-  border-top: 1px solid var(--divider);
-}
+/* ---- page frame ------------------------------------------------------------------ */
 
-.gal-foot-inner {
+.gal {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-5);
-  padding-top: var(--sp-5);
-  padding-bottom: 28px;
-  color: var(--text-3);
-  font-size: var(--fs-md);
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
 }
 
-.gal-foot-links {
-  display: flex;
-  gap: var(--sp-4);
+/* the page's column: at most the header's width, with the site's gutters beside it */
+.gal-wrap {
+  width: 100%;
+  max-width: var(--site-col);
+  margin: 0 auto;
+  padding-left: var(--site-gutter);
+  padding-right: var(--site-gutter);
 }
 
-.gal-foot-links a {
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.gal-foot-links a:hover {
-  color: var(--accent);
-  text-decoration: underline;
+.gal-main {
+  flex: 1 0 auto;
+  min-width: 0;
+  padding-top: 40px;
+  padding-bottom: 72px;
 }
 
 /* ---- controls -------------------------------------------------------------------- */
 
-/* a button: the editor's .btn recipe, one size up for the page */
+/* a button: the site's button look (the forum's .btn): 36px high, radius 10px, quiet unless it is the one main action */
 .gal-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: var(--ctl-h-lg);
-  padding: 0 var(--sp-4);
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: 10px;
   background: var(--btn);
   color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  cursor: default;
-  transition: background var(--dur-1) ease, color var(--dur-1) ease, transform var(--dur-1) ease;
-}
-
-/* a link that acts as a button keeps the pointer, as every link does */
-a.gal-btn {
   cursor: pointer;
+  user-select: none;
+  transition:
+    background var(--dur-2) ease,
+    color var(--dur-2) ease,
+    box-shadow var(--dur-3) ease,
+    transform var(--dur-2) var(--ease-out);
 }
 
 .gal-btn:hover:not(:disabled) {
-  background: var(--fill-strong);
+  background: var(--fill-press);
 }
 
 .gal-btn:active:not(:disabled) {
-  background: var(--fill-press);
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .gal-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.5;
+  cursor: default;
 }
 
-/* the one main action of a page or dialog: Fork, Sign in, Send report, in the brand's colour */
+/* the one main action of a view: Fork, Sign in, Send Report, in the brand's ember */
 .gal-btn.primary {
   background: var(--brand);
   color: var(--brand-text);
-  font-weight: var(--fw-semi);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 10px 28px -10px var(--lp-glow);
 }
 
 .gal-btn.primary:hover:not(:disabled) {
   background: var(--brand-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 14px 40px -8px var(--lp-glow);
 }
 
-.gal-btn.primary:active:not(:disabled) {
-  background: var(--brand-press);
-}
-
+/* destroying: red text on the quiet button, a red tint when it is pressed on */
 .gal-btn.danger {
   color: var(--danger);
 }
 
 .gal-btn.danger:hover:not(:disabled) {
   background: var(--danger-soft);
+  box-shadow: inset 0 0 0 1px var(--danger);
 }
 
 .gal-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 8px;
 }
 
 .gal-icon {
@@ -297,24 +254,44 @@ a.gal-btn {
   display: block;
 }
 
-/* a text field or a text area: the base field (styles.css); the local rule sets the size only */
+/* a field: the forum's .f-input (40px, radius 10px, the fill; focus shown by the border) */
 .gal-input {
   width: 100%;
-  min-height: var(--ctl-h-lg);
-  padding: 0 var(--sp-2);
-  font-size: var(--fs-md);
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 16px;
+  transition:
+    background var(--dur-2) ease,
+    border-color var(--dur-2) ease;
+}
+
+.gal-input::placeholder {
+  color: var(--text-3);
+}
+
+.gal-input:hover {
+  background: var(--fill-hover);
+}
+
+.gal-input:focus {
+  background: var(--surface);
+  border-color: var(--accent-line);
+  outline: none;
 }
 
 textarea.gal-input {
   min-height: 96px;
-  padding: 6px var(--sp-2);
   resize: vertical;
 }
 
 .gal-email {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 8px;
 }
 
 .gal-email .gal-input {
@@ -329,7 +306,8 @@ textarea.gal-input {
 
 .gal-field > span {
   color: var(--text-soft);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
+  font-weight: var(--fw-medium);
 }
 
 .gal-fieldset {
@@ -345,31 +323,32 @@ textarea.gal-input {
   margin-bottom: 6px;
   padding: 0;
   color: var(--text-soft);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
+  font-weight: var(--fw-medium);
 }
 
 .gal-radio {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: var(--ctl-h);
+  min-height: 32px;
   cursor: default;
 }
 
 .gal-radio input {
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--brand);
 }
 
 .gal-muted {
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
 }
 
 .gal-error,
 .gal-modal-body .gal-error {
   color: var(--danger);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
 }
 
 .gal-mark {
@@ -386,83 +365,99 @@ textarea.gal-input {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: var(--sp-6) 0;
+  padding: 48px 0;
   color: var(--text-2);
   text-align: center;
 }
 
+/* a page's message in place of its content: a title, a line and what to do next */
 .gal-message {
   display: grid;
   justify-items: center;
-  gap: var(--sp-3);
-  max-width: 420px;
-  margin: 16vh auto 0;
-  padding: 0 var(--sp-4);
+  gap: 12px;
+  max-width: 460px;
+  margin: 12vh auto 0;
+  padding: 0 4px;
   text-align: center;
 }
 
 .gal-message h1 {
-  font-size: var(--fs-2xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-title);
+  color: var(--lp-ink);
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  font-weight: 620;
+  letter-spacing: -0.02em;
   line-height: 1.2;
+  text-wrap: balance;
 }
 
 .gal-message p {
   color: var(--text-2);
+  font-size: var(--site-text);
+  line-height: 1.65;
 }
 
 .gal-message-mark {
   width: 44px;
   height: 44px;
+  margin-bottom: 4px;
 }
 
 /* ---- the listing ----------------------------------------------------------------- */
 
+/* the listing's title: the page title (the forum's hero, the guide's title) */
 .gal-h1 {
-  font-size: var(--fs-3xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-title);
-  line-height: 1.1;
+  color: var(--lp-ink);
+  font-family: var(--lp-display);
+  font-size: var(--site-h1);
+  font-weight: 640;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .gal-lede {
   max-width: 62ch;
-  margin-top: var(--sp-3);
+  margin-top: 14px;
   color: var(--text-2);
-  font-size: var(--fs-lg);
+  font-size: 17px;
   line-height: 1.55;
+  text-wrap: pretty;
 }
 
 .gal-note {
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--text-3);
-  font-size: var(--fs-sm);
+  font-size: var(--site-small);
 }
 
+/* the filters: pills that wrap on a desk (see the phone rule for the one row that scrolls sideways) */
 .gal-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: var(--sp-5);
+  margin-top: 24px;
 }
 
-/* a filter chip: a fill with a full round end; the one on is the accent's soft fill */
+/* a filter: a pill on the card colour with a hairline; the one chosen is the accent's */
 .gal-chip {
   display: inline-flex;
   flex: none;
   align-items: center;
-  min-height: var(--ctl-h);
-  padding: 0 var(--sp-3);
-  border: 1px solid transparent;
+  height: 34px;
+  padding: 0 14px;
   border-radius: var(--r-full);
-  background: var(--fill);
-  color: var(--text-soft);
-  font-size: var(--fs-sm);
+  background: var(--lp-card);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: var(--fw-medium);
   text-decoration: none;
   white-space: nowrap;
-  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+  transition:
+    background var(--dur-1) ease,
+    color var(--dur-1) ease;
 }
 
 .gal-chip:hover {
@@ -474,45 +469,76 @@ textarea.gal-input {
 .gal-chip.on {
   background: var(--accent-soft);
   color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.gal-tags .gal-chip {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 13px;
 }
 
 .gal-bar {
   display: flex;
   justify-content: flex-end;
-  margin: var(--sp-4) 0;
+  margin: 20px 0 16px;
 }
 
-/* the sort: the base field's drop-down, with its chevron */
+/* the sort: a drop-down with the app's chevron (the forum's field, with its own arrow) */
 .gal-sort {
-  min-height: var(--ctl-h-lg);
-  padding: 0 26px 0 var(--sp-3);
-  font-size: var(--fs-md);
+  min-height: 36px;
+  padding: 0 30px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background-color: var(--fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237d8086' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 14px 14px;
+  color: var(--text);
+  font-size: 14px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.gal-sort:hover {
+  background-color: var(--fill-hover);
+}
+
+.gal-sort:focus {
+  background-color: var(--surface);
+  border-color: var(--accent-line);
+  outline: none;
 }
 
 .gal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-  gap: var(--sp-4);
+  gap: 16px;
 }
 
 .gal-more {
   display: flex;
   justify-content: center;
-  margin-top: 22px;
+  margin-top: 28px;
 }
 
-/* a drawing's card: the cover at the top in the paper colour a drawing has; a small lift on hover */
+/* a drawing's card: the cover on top, then the title, the credit and the counts; a small lift on hover */
 .gal-card {
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
-  background: var(--chrome);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+  background: var(--lp-card);
   color: var(--text);
   text-decoration: none;
-  transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-2) ease;
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) ease;
 }
 
 .gal-card:hover {
@@ -526,7 +552,7 @@ textarea.gal-input {
   position: relative;
   aspect-ratio: 1200 / 630;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--lp-card-2);
 }
 
 .gal-cover > img {
@@ -536,16 +562,17 @@ textarea.gal-input {
   object-fit: cover;
 }
 
-/* a drawing with no cover yet: its first letter on the paper */
+/* a drawing with no cover yet: its first letter, on the inset colour */
 .gal-placeholder {
   display: grid;
   width: 100%;
   height: 100%;
   place-items: center;
-  background: var(--paper);
+  background: var(--lp-card-2);
   color: var(--text-3);
+  font-family: var(--lp-display);
   font-size: 56px;
-  font-weight: var(--fw-semi);
+  font-weight: 620;
 }
 
 /* a report on a drawing, shown to admins: the one thing in the card that calls for attention */
@@ -554,10 +581,10 @@ textarea.gal-input {
   top: 10px;
   left: 10px;
   padding: 3px 9px;
-  border-radius: var(--r-sm);
+  border-radius: 6px;
   background: var(--danger);
-  color: var(--paper);
-  font-size: var(--fs-xs);
+  color: #fff;
+  font-size: 12.5px;
   font-weight: var(--fw-semi);
 }
 
@@ -565,28 +592,32 @@ textarea.gal-input {
   display: grid;
   gap: 4px;
   min-width: 0;
-  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  padding: 14px 16px 16px;
 }
 
 .gal-card-body h3 {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.3;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-/* the author and the counts, quiet */
+/* the author and the counts: quieter lines */
 .gal-credit,
 .gal-card-meta,
 .gal-forkof {
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--site-small);
 }
 
 .gal-credit {
   display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--text-2);
 }
 
 .gal-card-meta {
@@ -594,17 +625,17 @@ textarea.gal-input {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 /* the licence: a small pill */
 .gal-licence {
-  padding: 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-full);
   color: var(--text-2);
-  font-size: var(--fs-xs);
-  line-height: 18px;
+  font-size: 12.5px;
+  line-height: 20px;
 }
 
 .gal-forks {
@@ -635,20 +666,21 @@ textarea.gal-input {
 .gal-back {
   display: inline-flex;
   justify-self: start;
-  margin-top: 4px;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: 14px;
   text-decoration: none;
 }
 
 .gal-back:hover {
-  color: var(--accent);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .gal-entry {
   display: grid;
-  gap: var(--sp-5);
+  gap: 24px;
   align-items: start;
   min-width: 0;
 }
@@ -658,7 +690,8 @@ textarea.gal-input {
   position: relative;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: var(--r-lg);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
   background: var(--viewport);
 }
 
@@ -683,29 +716,34 @@ textarea.gal-input {
   border: 0;
 }
 
-/* "Look round" sits over the viewer's middle; it is the accent's action, not the page's main one */
+/* "Look round" sits over the viewer's middle: quiet, as the rest of the page's actions are */
 .gal-look,
 .gal-look.gal-btn.primary {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
+  height: 40px;
   min-height: 40px;
-  padding: 8px var(--sp-5);
-  background: var(--accent);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-1);
+  padding: 0 20px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--shadow-1);
 }
 
 .gal-look:hover:not(:disabled),
 .gal-look.gal-btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--surface-3);
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    var(--shadow-1);
 }
 
 .gal-look:active:not(:disabled),
 .gal-look.gal-btn.primary:active:not(:disabled) {
-  background: var(--accent-hover);
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(0.97);
 }
 
 .gal-viewer-bar {
@@ -713,34 +751,40 @@ textarea.gal-input {
   right: 0;
   bottom: 0;
   left: 0;
-  padding: 10px var(--sp-4);
+  padding: 10px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-soft);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
 }
 
 .gal-side {
   display: grid;
   align-content: start;
-  gap: var(--sp-3);
+  gap: 12px;
   min-width: 0;
 }
 
+/* the drawing's title: the page title, as the site's pages have it */
 .gal-title {
-  font-size: var(--fs-3xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-title);
-  line-height: 1.15;
+  color: var(--lp-ink);
+  font-family: var(--lp-display);
+  font-size: var(--site-h1);
+  font-weight: 640;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
+/* the credit line */
 .gal-by {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  color: var(--text-soft);
+  color: var(--text-2);
+  font-size: 15px;
 }
 
 .gal-by a {
@@ -752,6 +796,7 @@ textarea.gal-input {
 .gal-by a:hover {
   color: var(--accent);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .gal-licence-line {
@@ -765,39 +810,44 @@ textarea.gal-input {
 }
 
 .gal-meta {
-  color: var(--text-2);
-  font-size: var(--fs-md);
+  color: var(--text-3);
+  font-size: var(--site-small);
 }
 
 .gal-side .gal-actions {
-  margin-top: 2px;
+  margin-top: 6px;
 }
 
 /* the owner's and the admin's panels: cards */
 .gal-owner,
 .gal-admin {
   display: grid;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
-  background: var(--chrome);
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+  background: var(--lp-card);
 }
 
 .gal-panel-title {
+  color: var(--text);
   font-weight: var(--fw-semi);
 }
 
 .gal-body {
   display: grid;
-  gap: var(--sp-5);
+  gap: 24px;
   max-width: 760px;
   min-width: 0;
-  margin-top: 30px;
+  margin-top: 32px;
 }
 
+/* the description: running text */
 .gal-description {
-  color: var(--text-soft);
+  max-width: 72ch;
+  color: var(--text);
+  font-size: var(--site-text);
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -813,14 +863,17 @@ textarea.gal-input {
   overflow-wrap: anywhere;
 }
 
+/* the remixes: a smaller heading in the text face */
 .gal-remixes {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 
 .gal-remixes h2 {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
+  color: var(--text);
+  font-size: var(--site-h3);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .gal-tree,
@@ -852,7 +905,7 @@ textarea.gal-input {
   border: 0;
   background: none;
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
@@ -860,13 +913,13 @@ textarea.gal-input {
 }
 
 .gal-report-link:hover {
-  color: var(--accent);
+  color: var(--text);
   text-decoration-color: currentColor;
 }
 
 .gal-reports {
   display: grid;
-  gap: var(--sp-2);
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -877,20 +930,20 @@ textarea.gal-input {
   display: grid;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  border-radius: 10px;
+  background: var(--lp-card-2);
 }
 
 .gal-report p {
   color: var(--text-soft);
-  font-size: var(--fs-md);
+  font-size: var(--site-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 /* ---- dialogs ----------------------------------------------------------------------- */
 
-/* the dim behind a dialog, and the dialog: a surface card with its shadow (the depth recipe) */
+/* the dim behind a dialog, and the dialog: a card with its shadow */
 .gal-backdrop {
   position: fixed;
   inset: 0;
@@ -898,7 +951,7 @@ textarea.gal-input {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  padding: var(--sp-4);
+  padding: 16px;
   background: var(--scrim);
   animation: rd-fade var(--dur-2) ease;
 }
@@ -907,10 +960,10 @@ textarea.gal-input {
   width: min(440px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  padding: var(--sp-5);
-  border: 1px solid var(--border);
-  border-radius: var(--r-xl);
-  background: var(--surface);
+  padding: 24px;
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
+  background: var(--lp-card);
   color: var(--text);
   box-shadow: var(--shadow-3);
   animation: rd-rise var(--dur-3) var(--ease-out);
@@ -918,13 +971,19 @@ textarea.gal-input {
 
 .gal-modal h2 {
   margin-bottom: 14px;
-  font-size: var(--fs-xl);
-  letter-spacing: var(--tracking-tight);
+  color: var(--lp-ink);
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-wrap: balance;
 }
 
 .gal-modal-body {
   display: grid;
-  gap: var(--sp-3);
+  gap: 12px;
+  font-size: 15px;
 }
 
 .gal-modal-body > p {
@@ -943,7 +1002,7 @@ textarea.gal-input {
 
 .gal-signin {
   display: grid;
-  gap: var(--sp-2);
+  gap: 8px;
 }
 
 .gal-signin .gal-btn {
@@ -965,56 +1024,34 @@ textarea.gal-input {
   }
 }
 
-/* ---- phones ------------------------------------------------------------------------ */
+/* ---- the header on a narrow screen -------------------------------------------------- */
 
-@media (max-width: 639px) {
-  .gal-wrap {
-    padding-left: max(16px, env(safe-area-inset-left));
-    padding-right: max(16px, env(safe-area-inset-right));
-  }
-
-  .gal-main {
-    padding-top: var(--sp-4);
-  }
-
-  .gal-head-inner {
-    flex-wrap: wrap;
-    gap: 10px var(--sp-3);
-  }
-
-  .gal-search {
-    order: 3;
-    flex: 1 0 100%;
-    max-width: none;
-    margin: 0;
-  }
-
-  .gal-head-end {
-    margin-left: auto;
-  }
-
+/* a narrow header keeps the search at the site's phone width and drops the account's name (the email stays as its title) */
+@media (max-width: 420px) {
   .gal-me-name {
     display: none;
   }
+}
 
-  .gal-search input,
-  .gal-input,
-  .gal-sort {
-    font-size: 16px;
+/* ---- a desk and a phone ------------------------------------------------------------- */
+
+@media (max-width: 639px) {
+  .gal-main {
+    padding-top: 28px;
   }
 
+  /* one row of pills that scrolls sideways, edge to edge, rather than wrapping */
   .gal-chips {
     flex-wrap: nowrap;
+    margin: 20px calc(var(--site-gutter) * -1) 0;
+    padding: 2px var(--site-gutter) 6px;
     overflow-x: auto;
-    padding-bottom: 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
 
-  .gal-h1 {
-    font-size: var(--fs-2xl);
-  }
-
-  .gal-title {
-    font-size: var(--fs-2xl);
+  .gal-chips::-webkit-scrollbar {
+    display: none;
   }
 
   .gal-btn,
@@ -1023,8 +1060,12 @@ textarea.gal-input {
     min-height: 40px;
   }
 
+  .gal-btn {
+    height: 40px;
+  }
+
   .gal-card-body {
-    padding: 10px 12px 12px;
+    padding: 12px 14px 14px;
   }
 
   .gal-backdrop {
@@ -1032,20 +1073,11 @@ textarea.gal-input {
   }
 
   .gal-modal {
-    padding: var(--sp-4);
+    padding: 18px;
   }
-}
 
-@media (min-width: 640px) {
-  .gal-h1 {
-    font-size: var(--fs-3xl);
-  }
-}
-
-@media (min-width: 900px) {
-  .gal-h1,
-  .gal-title {
-    font-size: 44px;
+  .gal-modal .gal-actions {
+    justify-content: flex-end;
   }
 }
 

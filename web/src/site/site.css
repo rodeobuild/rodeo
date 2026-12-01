@@ -1,0 +1,470 @@
+/* What every page of the site shares (the forum, the guide, the tutorials, the gallery, the converter):
+   the header and the footer's links (chrome.ts writes their markup), the two faces the landing page
+   uses, the landing page's paper and graphite, and the sizes of the site's type. Each page's own
+   stylesheet imports this first and builds on it. Everything here is under a site- name or a --site-
+   or --lp- variable, so it lays nothing over a page's own rules. Colours come from tokens.css
+   (docs/DESIGN.md); the --lp-* names are the landing page's (landing.css), repeated here so a page
+   need not load the whole landing page. */
+
+@import "../tokens.css";
+
+/* Inter with its optical-size axis, for headings: tighter and finer than the text cut */
+@font-face {
+  font-family: "Inter Display";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* JetBrains Mono for code and the small annotations (dates, counts, file names) */
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* the landing page's surfaces: the page, a card on it, a card's inset, a hairline */
+  --lp-bg: #0b0c0e;
+  --lp-card: #131518;
+  --lp-card-2: #191b1f;
+  --lp-line: #24262b;
+  --lp-grid: rgba(255, 255, 255, 0.045);
+  --lp-grid-strong: rgba(255, 255, 255, 0.08);
+  --lp-glow: rgba(255, 111, 49, 0.35);
+  --lp-ink: #f2f3f5;
+  --lp-display: "Inter Display", var(--font);
+  --lp-mono: "JetBrains Mono Variable", var(--mono);
+
+  /* the site's type, the same on every page:
+     a page's title        font-family var(--lp-display); font-size var(--site-h1); line-height 1.05; letter-spacing -0.035em; font-weight 640; color var(--lp-ink)
+     a section's heading   var(--lp-display) var(--site-h2) / 1.2, -0.02em, weight 620
+     a smaller heading     var(--font) var(--site-h3) / 1.3, -0.01em, weight 600
+     running text          var(--font) var(--site-text) / 1.65, color var(--text)
+     a quieter line        var(--site-small), color var(--text-2); the quietest var(--text-3)
+     code                  var(--lp-mono) at 0.9em on var(--lp-card-2) */
+  --site-h1: clamp(32px, 4.4vw, 46px);
+  --site-h2: 24px;
+  --site-h3: 18px;
+  --site-text: 16px;
+  --site-small: 13.5px;
+  /* how wide the header is at most, and the gutter beside a page's column */
+  --site-wide: 1240px;
+  --site-gutter: clamp(16px, 4vw, 32px);
+  /* the header's height with the space above it: what a sticky thing under it, or a link's target, keeps clear of */
+  --site-top: 80px;
+}
+
+:root[data-theme="light"] {
+  --lp-bg: #f3f3f1;
+  --lp-card: #ffffff;
+  --lp-card-2: #f8f8f6;
+  --lp-line: #e2e2de;
+  --lp-grid: rgba(16, 20, 30, 0.05);
+  --lp-grid-strong: rgba(16, 20, 30, 0.09);
+  --lp-glow: rgba(244, 102, 29, 0.28);
+  --lp-ink: #16181d;
+}
+
+/* ------------------------------------------------------------- header ---- */
+
+.site-skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 300;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--fw-medium) 14px/1 var(--font);
+  text-decoration: none;
+  box-shadow: var(--shadow-2);
+  transform: translateY(-200%);
+}
+
+.site-skip:focus {
+  transform: none;
+}
+
+/* the header: a rounded bar that stays at the top of the window, as on the landing page */
+.site-nav {
+  position: sticky;
+  top: 12px;
+  z-index: 50;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: min(calc(100% - 24px), var(--site-wide));
+  height: 56px;
+  margin: 12px auto 0;
+  padding: 0 10px 0 18px;
+  background: var(--chrome);
+  border: 1px solid var(--chrome-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font: var(--fw-regular) 14px/1.2 var(--font);
+  font-feature-settings: "ss01", "cv11", "calt";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.site-nav *,
+.site-nav *::before,
+.site-nav *::after {
+  box-sizing: border-box;
+}
+
+.site-nav a {
+  text-decoration: none;
+}
+
+.site-nav svg {
+  display: block;
+}
+
+.site-nav :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.site-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  color: var(--lp-ink);
+}
+
+.site-logo-mark {
+  width: 30px;
+  height: 30px;
+  color: var(--brand);
+  transition: transform 0.6s var(--ease-spring);
+}
+
+.site-logo:hover .site-logo-mark {
+  transform: rotate(-14deg) scale(1.08);
+}
+
+.site-logo-word {
+  height: 19px;
+  width: auto;
+}
+
+/* the site's sections; the one the page is in is marked */
+.site-links {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.site-links a {
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+  white-space: nowrap;
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.site-links a:hover {
+  color: var(--text);
+  background: var(--fill);
+}
+
+.site-links a[aria-current="page"] {
+  color: var(--text);
+  font-weight: var(--fw-semi);
+  background: var(--fill);
+}
+
+.site-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+/* a search a page puts in the header: a field with its glass icon inside */
+.site-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+}
+
+.site-search svg {
+  position: absolute;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.site-search input {
+  width: 200px;
+  max-width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px 0 33px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition:
+    background var(--dur-2) ease,
+    border-color var(--dur-2) ease;
+}
+
+.site-search input::placeholder {
+  color: var(--text-3);
+}
+
+.site-search input:hover {
+  background: var(--fill-hover);
+}
+
+.site-search input:focus {
+  background: var(--surface);
+  border-color: var(--accent-line);
+}
+
+/* a square button of the header: the theme switch, the phone menu */
+.site-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    color var(--dur-2) ease,
+    background var(--dur-2) ease;
+}
+
+.site-icon:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+.site-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+#theme svg {
+  grid-area: 1 / 1;
+  transition:
+    transform 0.5s var(--ease-spring),
+    opacity 0.25s ease;
+}
+
+:root[data-theme="dark"] .site-sun,
+:root[data-theme="light"] .site-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.4);
+}
+
+/* the way into the editor: the one ember button of the header */
+.site-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--brand);
+  color: var(--brand-text);
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 10px 28px -10px var(--lp-glow);
+  transition:
+    background var(--dur-2) ease,
+    transform var(--dur-2) var(--ease-out);
+}
+
+.site-btn:hover {
+  background: var(--brand-hover);
+}
+
+.site-btn:active {
+  transform: scale(0.97);
+}
+
+/* the sections as a menu, for a phone: shown where the row of links does not fit */
+.site-menu {
+  position: relative;
+  display: none;
+}
+
+.site-menu > summary {
+  list-style: none;
+}
+
+.site-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.site-menu[open] > summary {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+.site-menu-list {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-3);
+}
+
+.site-menu-list a {
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+
+.site-menu-list a:hover,
+.site-menu-list a[aria-current="page"] {
+  background: var(--fill);
+}
+
+.site-menu-list a[data-app] {
+  margin-top: 4px;
+  color: var(--brand);
+  font-weight: var(--fw-semi);
+}
+
+@media (max-width: 900px) {
+  .site-links,
+  .site-btn {
+    display: none;
+  }
+
+  .site-menu {
+    display: block;
+  }
+
+  .site-nav {
+    gap: 10px;
+    padding-left: 14px;
+  }
+
+  .site-search input {
+    width: 150px;
+  }
+}
+
+/* a narrow phone: the mark alone (named under .site-nav, so it outranks the header's rule for its pictures) */
+@media (max-width: 420px) {
+  .site-nav .site-logo-word {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------- footer ---- */
+
+/* the footer: the row of links every page has (chrome.ts), then the page's own lines in .site-foot-note.
+   --site-col is the width of the page's column, so the footer lines up with what is above it */
+.site-foot {
+  box-sizing: border-box;
+  margin-top: auto;
+  border-top: 1px solid var(--lp-line);
+  color: var(--text-2);
+  font: var(--fw-regular) 14px/1.5 var(--font);
+}
+
+.site-foot > * {
+  box-sizing: border-box;
+  max-width: var(--site-col, var(--site-wide));
+  margin: 0 auto;
+  padding-left: var(--site-gutter);
+  padding-right: var(--site-gutter);
+}
+
+.site-foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding-top: 26px;
+  padding-bottom: 6px;
+}
+
+.site-foot-links a {
+  color: var(--text-2);
+  text-decoration: none;
+  transition: color var(--dur-2) ease;
+}
+
+.site-foot-links a:hover {
+  color: var(--text);
+}
+
+.site-foot-note {
+  padding-top: 14px;
+  padding-bottom: 32px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.site-foot-note p {
+  margin: 0 0 6px;
+  max-width: 70ch;
+}
+
+.site-foot-note a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.site-foot-note a:hover {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-nav *,
+  .site-btn {
+    transition: none;
+  }
+}

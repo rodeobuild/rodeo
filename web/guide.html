@@ -11,31 +11,16 @@
     <!-- /guide:head -->
     <meta name="theme-color" content="#0e0f12" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <!-- the editor's theme, before the first paint (as convert.html does) -->
-    <script>
-      try {
-        document.documentElement.dataset.theme = localStorage.getItem("openvwx.theme") || "dark";
-      } catch {
-        document.documentElement.dataset.theme = "dark";
-      }
-    </script>
+    <!-- site:theme -->
     <link rel="stylesheet" href="./src/guide/guide.css" />
   </head>
   <body>
-    <header class="g-top">
-      <a class="g-brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />Rodeo</a>
-      <a class="g-where" href="/guide">User guide</a>
-      <nav class="g-top-links" aria-label="Rodeo">
-        <a href="/">Open the editor</a>
-        <a href="/learn">Tutorials</a>
-        <a href="/convert">Convert files</a>
-        <a href="/forum">Forum</a>
-      </nav>
-    </header>
+    <!-- the site's header (src/site/chrome.ts) -->
+    <!-- site:nav guide --><!-- /site:nav -->
     <div class="g-layout">
       <!-- guide:nav -->
       <!-- /guide:nav -->
-      <main class="g-main">
+      <main class="g-main" id="main">
         <!-- guide:body -->
         <!-- /guide:body -->
         <!-- guide:pager -->
@@ -44,9 +29,13 @@
       <!-- guide:toc -->
       <!-- /guide:toc -->
     </div>
-    <footer class="g-foot">
-      <!-- guide:foot -->
-      <!-- /guide:foot -->
+    <footer class="site-foot">
+      <!-- site:foot -->
+      <div class="site-foot-note">
+        <!-- guide:foot -->
+        <!-- /guide:foot -->
+      </div>
     </footer>
+    <script type="module" src="./src/site/site.ts"></script>
   </body>
 </html>

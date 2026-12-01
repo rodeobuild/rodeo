@@ -4,14 +4,13 @@
 // the gallery's sitemap, and the helpers galleryPublish.ts and galleryModeration.ts share
 // (rows, share links, hiding).
 
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Context, Hono } from "hono";
 import { allowed, clientIp, currentUser, isAdmin, type UserRow } from "./auth.ts";
 import { blobPath, blobSize } from "./blobs.ts";
 import { config } from "./config.ts";
 import { all, get, run, tx, type Param } from "./db.ts";
 import { serveVersion, VERSION_SQL, type VersionRow } from "./files.ts";
+import { loadTemplate } from "./template.ts";
 import { cleanLine, DAY, fail, fileStream, HOUR, inMs, newToken, nowIso } from "./util.ts";
 import {
   DEFAULT_LICENCE,
@@ -319,7 +318,7 @@ async function galleryPage(c: Context): Promise<Response> {
   }
   const route = parseGalleryPath(pathname);
   if (!route) return c.notFound();
-  const html = await readFile(join(config.webDist, "gallery.html"), "utf8").catch(() => null);
+  const html = await loadTemplate("gallery.html");
   if (html === null) return c.text("The gallery is not built on this server (web/dist/gallery.html is missing).", 404);
 
   const row = route.kind === "entry" ? visibleEntry(route.id) : undefined;

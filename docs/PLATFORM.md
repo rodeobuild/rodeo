@@ -396,6 +396,39 @@ before this was kept has none.
 | `POST /admin/system/mail-test` | admins; sends the admin a test email; `{ to, mail }`, or 422 with why it couldn't be sent |
 | `GET /admin/log?offset=N` | admins; `{ entries, total }`: the steps admins took, newest first, 50 a page |
 
+## The site's pages
+
+Besides the editor, the server sends the site's own pages: the landing page (`/`, when `APP_URL`
+gives the editor its own address), the user guide (`/guide`), the tutorials (`/learn`), the gallery
+(`/gallery`), the converter and file viewers (`/convert`, `/viewer`) and the forum (`/forum`). Each
+has a template in `web/` (`guide.html`, `learn.html`, `gallery.html`, `convert.html`, `forum.html`)
+that the build turns into `web/dist/<name>.html`, and that the server fills in for each page it
+sends.
+
+**One header, one footer.** `web/src/site/chrome.ts` holds the header (the logo, the links Guide,
+Tutorials, Gallery, Convert, Forum with the current one marked, the theme switch, "Open Rodeo", and
+the links as a menu on a phone), the footer's row of links and the script that sets the theme before
+the first paint. The build puts them into each template where it has the markers
+`<!-- site:theme -->`, `<!-- site:nav <section> -->...<!-- /site:nav -->` (what lies between goes
+into the header's end: the forum's search and account, the gallery's) and `<!-- site:foot -->`
+(`siteChrome` in `web/vite.config.ts`). A link added in `chrome.ts` is added on every page; the
+landing page keeps its own header, with the same links in the same order.
+`web/src/site/site.css` styles them and holds what the pages share: the two faces, the landing
+page's surface colours and the sizes of the site's type. Each page's own stylesheet imports it
+first. `web/src/site/site.ts` is the theme switch (light or dark, kept in the browser as
+`rodeo.site.theme`, the system's until one is chosen) and the phone menu.
+
+**Templates on the server.** `server/src/template.ts` reads each template once and points the
+header's "Open Rodeo" at this server's editor (`APP_URL`, else `PUBLIC_URL`). On a converter page in
+another language that link reads in that language; the rest of the header is in English.
+
+**Development.** With `WEB_DEV_URL` set, the server fetches the templates from the Vite dev server
+on each request, so styles and scripts reload as they are edited; with `RODEO_SERVER` set, the Vite
+dev server passes `/guide`, `/learn`, `/gallery`, `/convert`, `/viewer` and `/forum` on to the
+Rodeo server, so the pages opened at the Vite address are the real ones. Without `RODEO_SERVER` the
+dev server shows the bare templates, as before. `node scripts/site-chrome-test.ts` (in `server/`)
+checks the header and footer on every page.
+
 ## Forum
 
 The forum is at `/forum`: topics in fixed categories, replies in markdown, likes, pictures, and
@@ -471,12 +504,9 @@ post's date). The site's own sitemap index includes it.
 
 **Development**
 
-- Start the Rodeo server with `WEB_DEV_URL` set to the Vite dev server's address. The server then
-  fetches `forum.html` from there on each request, so the forum's styles and script reload as they
-  are edited.
-- Run the Vite dev server in `web/` with `npm run dev`. Its proxy (`web/vite.config.ts`) passes
-  `/api`, `/forum` and `/sitemap-forum.xml` to the Rodeo server at `RODEO_SERVER` (default
-  `http://localhost:8080`).
+- Start the Rodeo server with `WEB_DEV_URL` set to the Vite dev server's address, and the Vite dev
+  server (`npm run dev` in `web/`) with `RODEO_SERVER` set to the Rodeo server's. The site is then
+  opened at the Vite address: see "The site's pages" below.
 - To fill a development database with a forum to look at, run from `server/`:
   `DATA_DIR=<a scratch folder> ADMIN_EMAILS=admin@rodeo.test node scripts/forum-seed.ts`. It makes
   three accounts (a member, a supporter, and a team member) and topics in each state the pages

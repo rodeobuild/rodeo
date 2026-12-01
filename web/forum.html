@@ -13,62 +13,18 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- the theme before the first paint: the one chosen on the site before, or the system's (as landing.html does) -->
-    <script>
-      (function () {
-        var theme = null;
-        try {
-          theme = localStorage.getItem("rodeo.site.theme");
-        } catch (e) {
-          // storage blocked: the system's theme
-        }
-        if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-        document.documentElement.dataset.theme = theme;
-        document.documentElement.classList.add("js");
-      })();
-    </script>
+    <!-- site:theme -->
     <link rel="stylesheet" href="./src/forum/forum.css" />
   </head>
   <body>
-    <a class="skip" href="#main">Skip to the page</a>
-
-    <header class="nav" id="nav">
-      <a class="logo" href="/" aria-label="Rodeo, to the front page">
-        <svg class="logo-mark" viewBox="0 0 512 512" aria-hidden="true">
-          <ellipse cx="300" cy="212" rx="158" ry="122" transform="rotate(-12 300 212)" fill="none" stroke="currentColor" stroke-width="34" />
-          <rect x="260" y="172" width="80" height="80" rx="11" fill="currentColor" />
-          <path d="M147.2 197.8C87.2 267.8 170 360 104 400S36 440 40 472" fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round" />
-          <circle cx="147.2" cy="197.8" r="31" fill="currentColor" />
-        </svg>
-        <svg class="logo-word" viewBox="232 28 588 178" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M243 194V150A44 44 0 0 1 287 106" />
-          <circle cx="368" cy="150" r="44" />
-          <circle cx="500" cy="150" r="44" />
-          <path d="M544 40V194" />
-          <path d="M588 150H676A44 44 0 1 0 665.7 178.3" />
-          <circle cx="764" cy="150" r="44" />
-        </svg>
-      </a>
-      <a class="nav-where" href="/forum">Forum</a>
-      <nav class="nav-links" aria-label="Rodeo">
-        <a href="/guide">Guide</a>
-        <a href="/learn">Tutorials</a>
-        <a href="/gallery">Gallery</a>
-      </nav>
-      <div class="nav-end">
-        <form class="nav-search" action="/forum/search" method="get" role="search">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
-          <input type="search" name="q" placeholder="Search" aria-label="Search the forum" autocomplete="off" />
-        </form>
-        <button class="nav-icon" id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="theme-sun"><circle cx="12" cy="12" r="4.2" fill="currentColor" /><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" /></svg>
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="theme-moon"><path fill="currentColor" d="M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8a.6.6 0 0 0-.78-.72A9.4 9.4 0 1 0 20.92 15.4a.6.6 0 0 0-.72-.8Z" /></svg>
-        </button>
-        <!-- who is signed in: the page's script puts a Sign in button here, or the member's picture and menu -->
-        <div class="nav-account" id="account"></div>
-        <a class="btn primary nav-open" data-app href="https://app.rodeo.build/">Open Rodeo</a>
-      </div>
-    </header>
+    <!-- the site's header (src/site/chrome.ts), with the forum's search and, from the page's script, who is signed in -->
+    <!-- site:nav forum -->
+    <form class="site-search" action="/forum/search" method="get" role="search">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+      <input type="search" name="q" placeholder="Search" aria-label="Search the forum" autocomplete="off" />
+    </form>
+    <div class="f-account" id="account"></div>
+    <!-- /site:nav -->
 
     <main class="f-main" id="main">
       <!-- the server fills this block with the page (server/src/forumPages.ts) -->
@@ -76,16 +32,9 @@
       <!-- /forum:main -->
     </main>
 
-    <footer class="f-foot">
-      <nav class="f-foot-links" aria-label="Rodeo">
-        <a href="/">Rodeo</a>
-        <a href="/forum">Forum</a>
-        <a href="/guide">Guide</a>
-        <a href="/learn">Tutorials</a>
-        <a href="/gallery">Gallery</a>
-        <a href="https://github.com/rodeobuild/rodeo">GitHub</a>
-      </nav>
-      <p class="f-foot-note">Be kind, stay on topic, and post only what is yours to share.</p>
+    <footer class="site-foot">
+      <!-- site:foot -->
+      <p class="site-foot-note">Be kind, stay on topic, and post only what is yours to share.</p>
     </footer>
     <script type="module" src="./src/forum/main.ts"></script>
   </body>

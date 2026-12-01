@@ -233,14 +233,6 @@ function formatsBlock(say: Say): string {
   );
 }
 
-/** The header's links: the brand and the editor. */
-function topBlock(say: Say): string {
-  return (
-    `<a class="cv-brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />Rodeo</a>` +
-    `<a class="cv-top-link" href="/">${escapeHtml(say("Open the editor"))}</a>`
-  );
-}
-
 /** What shows without JavaScript. */
 function noscriptBlock(say: Say): string {
   return `<p class="cv-note">${escapeHtml(say("The converter needs JavaScript: it runs in your browser so your files stay on your computer."))}</p>`;
@@ -288,7 +280,6 @@ export function renderConvertPage(
   // English pages leave the converter in the visitor's language; another language's page keeps its own
   let html = lang.code === "en" ? template : template.replace(/<html lang="en">/, `<html lang="${escapeHtml(lang.code)}" data-page-lang="${escapeHtml(lang.code)}">`);
   html = fillBlock(html, "convert:head", headBlock(page, publicUrl, languages));
-  html = fillBlock(html, "convert:top", topBlock(say));
   html = fillBlock(html, "convert:intro", introBlock(page, say));
   html = fillBlock(html, "convert:noscript", noscriptBlock(say));
   html = fillBlock(html, "convert:about", aboutBlock(page, say));
@@ -296,6 +287,9 @@ export function renderConvertPage(
   html = fillBlock(html, "convert:faq", faqBlock(page, say));
   html = fillBlock(html, "convert:formats", formatsBlock(say));
   html = fillBlock(html, "convert:foot", footBlock(page, say, languages));
+  // the shared header (web/src/site/chrome.ts) is written in English; on another language's page its
+  // way into the editor reads in that language (the sections it links to are in English)
+  if (lang.code !== "en") html = html.replaceAll(">Open Rodeo</a>", `>${escapeHtml(say("Open the editor"))}</a>`);
   return html;
 }
 

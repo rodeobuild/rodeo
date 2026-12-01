@@ -11,14 +11,10 @@
     <!-- /convert:head -->
     <meta name="theme-color" content="#0e0f12" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <!-- the editor's theme, before the first paint; a language other than English hides the page until
+    <!-- site:theme -->
+    <!-- a language other than English hides the page until
          i18n.ts has translated it (tokens.css shows it after 3 s whatever happens) -->
     <script>
-      try {
-        document.documentElement.dataset.theme = localStorage.getItem("openvwx.theme") || "dark";
-      } catch {
-        document.documentElement.dataset.theme = "dark";
-      }
       try {
         // a page in another language (/de/convert) has its language, set by the server, and keeps it
         var lang = document.documentElement.getAttribute("data-page-lang") || localStorage.getItem("openvwx.language");
@@ -38,13 +34,9 @@
     <link rel="stylesheet" href="./src/convert/page/seo.css" />
   </head>
   <body>
-    <main class="cv">
-      <header class="cv-top">
-        <!-- convert:top -->
-        <a class="cv-brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />Rodeo</a>
-        <a class="cv-top-link" href="/">Open the editor</a>
-        <!-- /convert:top -->
-      </header>
+    <!-- the site's header (src/site/chrome.ts) -->
+    <!-- site:nav convert --><!-- /site:nav -->
+    <main class="cv" id="main">
       <section class="cv-hero">
         <!-- convert:intro -->
         <h1>Convert CAD and 3D files</h1>
@@ -90,14 +82,17 @@
         </details>
         <!-- /convert:faq -->
       </section>
-      <footer class="cv-foot">
+    </main>
+    <footer class="site-foot">
+      <!-- site:foot -->
+      <div class="site-foot-note cv-foot">
         <!-- convert:foot -->
         <p>On the command line: <code class="cv-cli">npx @rodeo.build/cli convert model.rvt model.ifc</code></p>
         <p>Rodeo is free and open source (AGPL-3.0): <a href="https://github.com/rodeobuild/rodeo">github.com/rodeobuild/rodeo</a>.</p>
         <p class="cv-note">Revit and AutoCAD are trademarks of Autodesk, Inc.; SketchUp of Trimble Inc.; Rhino of Robert McNeel &amp; Associates; Archicad of Graphisoft SE; Vectorworks of Vectorworks, Inc. Rodeo is not affiliated with any of them.</p>
         <!-- /convert:foot -->
-      </footer>
-    </main>
+      </div>
+    </footer>
     <script type="module" src="./src/convert/page/main.ts"></script>
   </body>
 </html>

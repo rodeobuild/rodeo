@@ -5,14 +5,11 @@
 // as they are; the script (web/src/forum/main.ts) asks who is signed in and then shows what that
 // person may do. Classes start f-; what the script acts on is marked with data- attributes.
 
-import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
 import type { Context, Hono } from "hono";
 import { categoryById, categoryPath, FORUM_CATEGORIES, topicPath, TOPICS_PER_PAGE, userPath } from "../../web/src/forum/rules.ts";
 import { allowed, clientIp } from "./auth.ts";
 import { config } from "./config.ts";
-import { env } from "./env.ts";
 import {
   excerptOf,
   listTopics,
@@ -33,6 +30,7 @@ import {
 import { unwatchByToken } from "./forumMail.ts";
 import { describe, fillBlock, scriptJson } from "./guide.ts";
 import { escapeHtml as esc } from "./markdown.ts";
+import { devUrl, loadTemplate } from "./template.ts";
 import { cleanLine, MINUTE } from "./util.ts";
 
 const FORUM_NAME = "Rodeo Forum";
@@ -445,35 +443,13 @@ function headBlock(page: Page): string {
   return lines.join("\n    ");
 }
 
-/**
- * In development the template comes from the Vite dev server (WEB_DEV_URL, such as
- * http://localhost:5173), which serves forum.html with its styles and script as source files that
- * reload as they are edited; open the forum at that address, which passes /forum on to this server.
- */
-const devUrl = env("WEB_DEV_URL")?.replace(/\/+$/, "") ?? null;
-let template: string | null = null;
-
-async function loadTemplate(): Promise<string | null> {
-  if (devUrl !== null) {
-    try {
-      const res = await fetch(`${devUrl}/forum.html`);
-      return res.ok ? await res.text() : null;
-    } catch {
-      return null;
-    }
-  }
-  if (template === null) template = await readFile(join(config.webDist, "forum.html"), "utf8").catch(() => null);
-  return template;
-}
-
 async function send(c: Context, page: Page): Promise<Response> {
-  const html = await loadTemplate();
+  const html = await loadTemplate("forum.html");
   if (html === null) {
     c.header("Cache-Control", "no-store");
     return c.text("The forum's page is not built on this server (web/dist/forum.html is missing).", 404);
   }
-  // the template's links to the editor name rodeo.build's; this server's editor is where its settings say
-  let frame = html.replaceAll('href="https://app.rodeo.build/"', `href="${esc(`${config.appUrl ?? config.publicUrl}/`)}"`);
+  let frame = html;
   let policy = "frame-ancestors 'self'";
   if (devUrl === null) {
     // Members' words are on these pages: only the build's own scripts run, whatever a post manages to

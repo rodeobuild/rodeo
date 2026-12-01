@@ -1,10 +1,15 @@
-/* The user guide (rodeo.build/guide): a sidebar of every page, the article, and an "On this page" list on
-   wide screens. It sits on the design system's base, as a readable document: solid surfaces, no glass,
-   blur or translucency. It is laid out for a phone first; the sidebar becomes a menu there, and the wider
-   layouts add the columns. */
+/* The user guide (/guide) on the site's look (site.css, the same as the forum): a sidebar of every page, the
+   article, and an "On this page" list on wide screens. The tutorials (learn.css) use this sheet too. Solid
+   surfaces, no glass or blur. The three columns sit centred under the floating header, at most as wide as
+   the header; a phone gets the sidebar as a menu, and the wider screens add the columns. */
 
-@import "../tokens.css";
+@import "../site/site.css";
 @import "../fields.css";
+
+/* the page's column is the header's width, so the footer lines up with the columns above it */
+:root {
+  --site-col: var(--site-wide);
+}
 
 *,
 *::before,
@@ -12,11 +17,12 @@
   box-sizing: border-box;
 }
 
+/* the hidden attribute wins over the display of the classes below */
 [hidden] {
   display: none !important;
 }
 
-/* the entrance of the phone menu's list (the names styles.css gives the editor's menus) */
+/* the entrance of the phone menu's list */
 @keyframes rd-pop {
   from {
     opacity: 0;
@@ -26,135 +32,105 @@
 
 html {
   -webkit-text-size-adjust: 100%;
-  scroll-padding-top: 72px;
+  background: var(--lp-bg);
+  /* a link's target lands below the floating header (site.css: --site-top) */
+  scroll-padding-top: 88px;
 }
 
+/* the body is a column, so the footer sits at the bottom of a short page */
 body {
-  background: var(--base);
-  color: var(--text);
-  font: var(--fw-regular) var(--fs-lg) / 1.6 var(--font);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   margin: 0;
+  background: var(--lp-bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--site-text);
+  font-weight: var(--fw-regular);
+  line-height: 1.65;
+  font-feature-settings: "ss01", "cv11", "calt";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 a {
   color: var(--accent);
-  text-decoration: none;
   cursor: pointer;
-}
-
-a:hover {
-  text-decoration: underline;
 }
 
 :focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
-/* the header: the brand, the guide's name, and the way back to the editor and the converter; it lies on
-   the backdrop, with a hairline under it */
-.g-top {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  height: 52px;
-  padding: 0 var(--sp-4);
-  background: var(--base);
-  border-bottom: 1px solid var(--divider);
-}
-
-.g-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--text);
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
-  text-decoration: none;
-}
-
-.g-brand:hover {
-  text-decoration: none;
-  color: var(--accent);
-}
-
-.g-brand img {
-  display: block;
-}
-
-.g-where {
-  color: var(--text-2);
-  font-size: var(--fs-md);
-  padding-left: var(--sp-3);
-  border-left: 1px solid var(--divider);
-  text-decoration: none;
-}
-
-.g-where:hover {
-  color: var(--text);
-  text-decoration: none;
-}
-
-.g-top-links {
-  display: flex;
-  gap: var(--sp-4);
-  margin-left: auto;
-  font-size: var(--fs-md);
-}
-
-.g-top-links a {
-  color: var(--text-2);
-}
-
-.g-top-links a:hover {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-/* the layout: one column on a phone (menu, article), then the sidebar and the article, then the contents */
+/* the layout: one column on a phone (the menu, then the article); the sidebar and the article from 900px,
+   the contents too from 1200px. The layout is as wide as the header at most, its gutters inside. */
 .g-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  max-width: 1320px;
+  width: 100%;
+  max-width: var(--site-wide);
   margin: 0 auto;
-  padding: 0 var(--sp-4);
+  padding: 0 var(--site-gutter);
 }
 
 .g-main {
   min-width: 0;
-  padding: var(--sp-5) 0 var(--sp-6);
+  padding: 16px 0 56px;
 }
 
 .g-article {
   max-width: 72ch;
-  overflow-wrap: break-word;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* the phone menu: a card with the sidebar's list inside it */
 .g-menu {
-  margin-top: var(--sp-4);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
+  margin-top: 24px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
 }
 
 .g-menu > summary {
-  padding: var(--sp-3) var(--sp-4);
-  cursor: default;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: var(--text);
+  font-size: 15px;
   font-weight: var(--fw-medium);
+  cursor: default;
   list-style: none;
-  border-radius: var(--r-lg);
+  border-radius: 14px;
 }
 
 .g-menu > summary::-webkit-details-marker {
   display: none;
 }
 
+.g-menu > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 12px;
+  border-right: 1.5px solid var(--text-2);
+  border-bottom: 1.5px solid var(--text-2);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.g-menu[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
 .g-menu > summary:hover {
-  background: var(--fill-hover);
+  background: var(--fill);
+  border-radius: 14px;
 }
 
 .g-menu[open] > nav {
@@ -170,29 +146,22 @@ a:hover {
 .g-menu nav {
   max-height: 60vh;
   overflow-y: auto;
-  padding: 0 var(--sp-4) var(--sp-4);
+  padding: 0 10px 12px;
 }
 
 .g-side {
   display: none;
 }
 
-/* the sidebar's pages: the current one is a fill, in the text colour */
-.g-nav-title {
-  margin: var(--sp-5) 0 6px;
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+/* the sticky columns scroll on their own inside the window, with a thin quiet scrollbar */
+.g-side,
+.g-toc,
+.g-menu nav {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
-.g-nav-home {
-  margin-top: var(--sp-3);
-}
-
-.g-nav-home + .g-nav-title {
-  margin-top: var(--sp-4);
-}
-
+/* the sidebar's and the menu's lists: quiet links, the current page marked by a fill */
 .g-side ul,
 .g-menu ul {
   list-style: none;
@@ -203,18 +172,25 @@ a:hover {
 .g-side a,
 .g-menu a {
   display: block;
-  padding: 5px 10px;
-  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  border-radius: 8px;
   color: var(--text-2);
-  font-size: var(--fs-md);
-  line-height: 1.35;
+  font-size: 14px;
+  line-height: 1.4;
   text-decoration: none;
-  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+  transition:
+    background-color var(--dur-1) ease,
+    color var(--dur-1) ease;
+}
+
+.g-menu a {
+  padding: 9px 10px;
+  font-size: 15px;
 }
 
 .g-side a:hover,
 .g-menu a:hover {
-  background: var(--fill-hover);
+  background: var(--fill);
   color: var(--text);
   text-decoration: none;
 }
@@ -223,42 +199,65 @@ a:hover {
 .g-menu a[aria-current="page"] {
   background: var(--fill-strong);
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: 560;
 }
 
-/* the article's type: headings on the document's own steps, the body at reading size */
+.g-nav-title {
+  margin: 24px 0 6px;
+  padding: 0 10px;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.g-nav-home + .g-nav-title {
+  margin-top: 20px;
+}
+
+/* the article's type: the page title as the landing page sets it; the sections and the smaller headings
+   below it; running text at 16px on 1.65 (the forum's posts read the same way) */
 .g-article h1 {
-  font-size: var(--fs-3xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-title);
-  line-height: 1.1;
-  margin: 0 0 var(--sp-4);
+  margin: 0 0 16px;
+  font-family: var(--lp-display);
+  font-size: var(--site-h1);
+  font-weight: 640;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--lp-ink);
+  text-wrap: pretty;
 }
 
 .g-article h2 {
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semi);
-  letter-spacing: var(--tracking-tight);
-  line-height: 1.3;
-  margin: 48px 0 var(--sp-3);
-  padding-top: var(--sp-5);
-  border-top: 1px solid var(--divider);
-  scroll-margin-top: 72px;
+  margin: 56px 0 14px;
+  padding-top: 28px;
+  border-top: 1px solid var(--lp-line);
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+  text-wrap: balance;
 }
 
 .g-article h3 {
-  font-size: var(--fs-lg);
-  font-weight: var(--fw-semi);
-  line-height: 1.35;
-  margin: 28px 0 var(--sp-2);
-  scroll-margin-top: 72px;
+  margin: 32px 0 10px;
+  font-family: var(--font);
+  font-size: var(--site-h3);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  text-wrap: balance;
 }
 
 .g-article h4 {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semi);
-  margin: var(--sp-5) 0 6px;
-  scroll-margin-top: 72px;
+  margin: 24px 0 8px;
+  font-family: var(--font);
+  font-size: var(--site-text);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
 }
 
 .g-article p,
@@ -267,82 +266,111 @@ a:hover {
 .g-article blockquote,
 .g-article pre,
 .g-article .table-wrap {
-  margin: 0 0 var(--sp-4);
+  margin: 0 0 16px;
 }
 
 .g-article p {
-  color: var(--text-soft);
+  color: var(--text);
 }
 
 .g-article ul,
 .g-article ol {
-  padding-left: 1.5em;
+  padding-left: 1.4em;
+}
+
+.g-article ol {
+  padding-left: 1.6em;
 }
 
 .g-article li {
-  margin: 4px 0;
+  margin: 0;
+}
+
+.g-article li + li {
+  margin-top: 6px;
 }
 
 .g-article li > ul,
 .g-article li > ol {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+}
+
+.g-article li > p {
+  margin: 0;
 }
 
 .g-article strong {
   color: var(--text);
-  font-weight: var(--fw-semi);
+  font-weight: 600;
 }
 
-/* inline code: mono on a fill */
+/* a link in running text: the accent, underlined */
+.g-article a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.g-article a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* inline code: mono on a card's inset, with a hairline so the light theme shows it */
 .g-article code {
-  background: var(--fill);
-  border-radius: var(--r-xs);
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--lp-card-2);
+  box-shadow: inset 0 0 0 1px var(--lp-line);
   color: var(--text);
-  font-family: var(--mono);
+  font-family: var(--lp-mono);
   font-size: 0.9em;
-  padding: 0.1em 0.35em;
 }
 
-/* code blocks: a surface, a hairline and a round corner */
+/* code blocks: a card's inset, a hairline and a round corner; a long line scrolls sideways */
 .g-article pre {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  padding: 14px 16px;
   overflow-x: auto;
-  padding: var(--sp-3) var(--sp-4);
+  background: var(--lp-card-2);
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre;
 }
 
 .g-article pre code {
-  background: none;
-  color: var(--text-soft);
-  font-size: var(--fs-md);
-  line-height: 1.5;
   padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-size: inherit;
 }
 
 /* a key on the keyboard: a key cap */
 .g-article kbd {
   display: inline-block;
-  min-width: 1.5em;
-  padding: 0 0.4em;
-  background: var(--fill-strong);
-  border: 1px solid var(--border);
+  padding: 0 6px;
+  background: var(--fill);
+  border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
-  border-radius: var(--r-xs);
+  border-radius: 5px;
   color: var(--text);
-  font-family: var(--font);
-  font-size: 0.8em;
+  font-family: var(--lp-mono);
+  font-size: 0.85em;
   line-height: 1.5;
-  text-align: center;
-  vertical-align: 0.1em;
   white-space: nowrap;
 }
 
 /* a quotation: a quiet rule down its side */
 .g-article blockquote {
-  border-left: 2px solid var(--border-strong);
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--border-strong);
   color: var(--text-2);
-  padding: 2px var(--sp-4);
+}
+
+.g-article blockquote > * + * {
+  margin-top: 0.6em;
 }
 
 .g-article blockquote p:last-child {
@@ -350,47 +378,66 @@ a:hover {
 }
 
 .g-article hr {
+  height: 1px;
+  margin: 40px 0;
   border: 0;
-  border-top: 1px solid var(--divider);
-  margin: var(--sp-6) 0;
+  background: var(--lp-line);
 }
 
-/* tables: a surface of their own; they scroll sideways on a phone rather than squeezing their cells */
+/* pictures: a hairline and round corners, never wider than the column */
+.g-article img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--lp-line);
+  border-radius: 12px;
+}
+
+.g-article figure.md-figure {
+  margin: 24px 0;
+}
+
+.g-article figure.md-figure figcaption {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* tables: a card of their own; a wide one scrolls sideways inside its box rather than squeezing its cells */
 .g-article .table-wrap {
   overflow-x: auto;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 12px;
   -webkit-overflow-scrolling: touch;
 }
 
 .g-article table {
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
-  font-size: var(--fs-md);
-  line-height: 1.45;
-  width: 100%;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .g-article th,
 .g-article td {
-  padding: var(--sp-2) var(--sp-3);
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--lp-line);
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid var(--divider);
-}
-
-.g-article th {
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.g-article td {
-  min-width: 7em;
 }
 
 .g-article tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.g-article th {
+  background: var(--lp-card-2);
+  color: var(--text-2);
+  font-weight: 600;
 }
 
 /* the "On this page" list, on wide screens only */
@@ -399,24 +446,24 @@ a:hover {
 }
 
 .g-toc-title {
-  margin: 0 0 var(--sp-2);
+  margin: 0 0 10px;
   color: var(--text-3);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-size: 13px;
+  font-weight: 560;
 }
 
 .g-toc ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-left: 1px solid var(--divider);
+  border-left: 1px solid var(--lp-line);
 }
 
 .g-toc a {
   display: block;
-  padding: 4px var(--sp-3);
+  padding: 4px 12px;
   color: var(--text-2);
-  font-size: var(--fs-sm);
+  font-size: 13.5px;
   line-height: 1.4;
   text-decoration: none;
   transition: color var(--dur-1) ease;
@@ -424,16 +471,15 @@ a:hover {
 
 .g-toc a:hover {
   color: var(--text);
+  text-decoration: none;
 }
 
-/* previous and next: two cards at the foot of the article */
+/* previous and next: two quiet cards at the foot of the article; on a phone they stack */
 .g-pager {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--sp-3);
+  gap: 12px;
   margin-top: 56px;
-  padding-top: var(--sp-5);
-  border-top: 1px solid var(--divider);
 }
 
 .g-pager a {
@@ -441,12 +487,12 @@ a:hover {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: var(--sp-4);
-  background: var(--chrome);
-  border: 1px solid var(--chrome-border);
-  border-radius: var(--r-lg);
+  padding: 16px 18px;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 14px;
   color: var(--text);
-  font-weight: var(--fw-medium);
+  font-weight: 560;
   line-height: 1.35;
   text-decoration: none;
   transition: border-color var(--dur-1) ease, color var(--dur-1) ease;
@@ -460,8 +506,8 @@ a:hover {
 
 .g-pager span {
   color: var(--text-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-regular);
+  font-size: 13.5px;
+  font-weight: 420;
 }
 
 .g-pager-next {
@@ -469,71 +515,46 @@ a:hover {
   text-align: right;
 }
 
-/* the foot: the edit link and the licence line */
-.g-foot {
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: var(--sp-5) var(--sp-4) var(--sp-6);
-  border-top: 1px solid var(--divider);
-  color: var(--text-2);
-  font-size: var(--fs-md);
-}
-
-.g-foot p {
-  margin: 0 0 var(--sp-2);
-}
-
-.g-foot a {
-  color: var(--accent);
-}
-
 .g-article h1 + p {
   color: var(--text-2);
 }
 
-@media (max-width: 600px) {
-  .g-where {
-    display: none;
+/* a phone: the menu above the article, the pager's cards one under the other */
+@media (max-width: 599px) {
+  .g-pager {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .g-article h1 {
-    font-size: var(--fs-3xl);
+  .g-pager-next {
+    grid-column: 1;
+    text-align: left;
   }
 }
 
-/* a wide screen: the sidebar beside the article, the headline larger */
+/* a wide screen: the sidebar beside the article, the menu gone */
 @media (min-width: 900px) {
-  .g-article h1 {
-    font-size: 40px;
-  }
-
   .g-layout {
     grid-template-columns: 220px minmax(0, 1fr);
     column-gap: 48px;
-    padding: 0 var(--sp-5);
+    padding: 0 var(--site-gutter);
   }
 
   .g-menu {
     display: none;
   }
 
+  .g-main {
+    padding: 32px 0 64px;
+  }
+
   .g-side {
     display: block;
     position: sticky;
-    top: 72px;
+    top: calc(var(--site-top) + 12px);
     align-self: start;
-    max-height: calc(100vh - 96px);
+    max-height: calc(100vh - var(--site-top) - 24px);
     overflow-y: auto;
-    padding: var(--sp-5) 0 var(--sp-6);
-  }
-
-  .g-main {
-    padding-top: var(--sp-6);
-  }
-
-  .g-foot {
-    padding-left: var(--sp-5);
-    padding-right: var(--sp-5);
+    padding: 32px 0 48px;
   }
 }
 
@@ -546,21 +567,28 @@ a:hover {
   .g-toc {
     display: block;
     position: sticky;
-    top: 72px;
+    top: calc(var(--site-top) + 12px);
     align-self: start;
-    max-height: calc(100vh - 96px);
+    max-height: calc(100vh - var(--site-top) - 24px);
     overflow-y: auto;
-    padding-top: var(--sp-6);
+    padding: 32px 0 48px;
   }
 }
 
 @media (pointer: coarse) {
   .g-side a,
   .g-menu a {
-    padding: 9px 10px;
+    padding-top: 9px;
+    padding-bottom: 9px;
   }
 
   .g-menu > summary {
-    min-height: 40px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-menu > summary::after {
+    transition: none;
   }
 }

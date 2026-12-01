@@ -6,10 +6,11 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatById, formatOfName, outputFormat } from "../../web/src/convert/formats.ts";
+import { fillSiteChrome } from "../../web/src/site/chrome.ts";
 import {
   convertPage,
   type ConvertPage,
@@ -20,7 +21,6 @@ import {
   type PageLanguage,
   pageFormat,
   pairSlug,
-  sayIn,
   VIEWER_PAGES,
   viewerPage,
 } from "../../web/src/convert/pages.ts";
@@ -29,7 +29,8 @@ import { checkedWords, englishOf, loadPageLanguages, wordsDir } from "../src/pag
 import { pageWords } from "./convert-words.ts";
 
 const PAGE_PATH = join(import.meta.dirname, "../../web/convert.html");
-const template = readFileSync(PAGE_PATH, "utf8");
+// the page as a visitor gets it: the shared header, footer and theme script filled in
+const template = fillSiteChrome(readFileSync(PAGE_PATH, "utf8"));
 const BASE_URL = "http://x.test";
 const MIN_WORDS = 250;
 
@@ -460,7 +461,7 @@ async function languagePart(): Promise<void> {
     }
   });
 
-  await check("the editor's translator leaves every block of a page's own text alone, and only the header and the converter follow the visitor", () => {
+  await check("the translator leaves every block of a page's own text alone: nothing else is left in main", () => {
     for (const lang of [ENGLISH, others[0]]) {
       const html = rendered.get(lang.code)!.get("/convert/dwg-to-pdf")!.html;
       // drop each kept block (they don't nest), then what is left of main's text is the header's and the tool's
@@ -484,7 +485,8 @@ async function languagePart(): Promise<void> {
         rest = rest.slice(0, at) + rest.slice(end);
       }
       const left = visibleText(rest.replace(/<noscript>[\s\S]*?<\/noscript>/, ""));
-      assert.equal(left, `Rodeo${sayIn(lang)("Open the editor")}`, `${lang.code}: only the header is left (the brand and the editor link)`);
+      // the header is no longer in main: it is the shared one (web/src/site/chrome.ts), outside the page's main element
+      assert.equal(left, "", `${lang.code}: main holds only the converter's own blocks, all of them kept`);
     }
   });
 
@@ -513,7 +515,7 @@ async function serverPart(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "rodeo-convert-"));
   const webDist = join(root, "dist");
   mkdirSync(webDist);
-  copyFileSync(PAGE_PATH, join(webDist, "convert.html"));
+  writeFileSync(join(webDist, "convert.html"), template);
   let log = "";
 
   const server: ChildProcess = spawn(process.execPath, ["src/index.ts"], {

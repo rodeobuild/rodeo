@@ -4,6 +4,7 @@
 // anonymous visit count, the same one the editor sends. Each file is a row with its status, its
 // downloads and its problems; the file picked also shows a preview and its facts.
 
+import "../../site/site.ts";
 import { h } from "../../app/dom.ts";
 import { language, startLanguage } from "../../app/i18n.ts";
 import { canvasBlob, MAX_PNG_SIDE, svgToPng } from "../../export/png.ts";
@@ -22,16 +23,16 @@ void startLanguage().then(offerOwnLanguage);
 
 /**
  * On an English page, for a visitor whose interface is in another language: a link to this page in that
- * language (rodeo.build/de/convert/…), beside the editor's. A page in another language already is one.
+ * language (rodeo.build/de/convert/…), above the page's title. A page in another language already is one.
  */
 function offerOwnLanguage(): void {
   const lang = language();
   if (lang.code === "en" || document.documentElement.dataset.pageLang) return;
   if (!/^\/(convert|viewer)(\/|$)/.test(location.pathname)) return;
-  const editor = document.querySelector(".cv-top .cv-top-link");
-  if (!editor) return;
+  const hero = document.querySelector(".cv-hero");
+  if (!hero) return;
   const href = `/${lang.code.toLowerCase()}${location.pathname}${location.search}`;
-  editor.before(h("a", { cls: "cv-top-link cv-own-lang", text: "This page in your language", attrs: { href, hreflang: lang.code } }));
+  hero.prepend(h("a", { cls: "cv-own-lang", text: "This page in your language", attrs: { href, hreflang: lang.code } }));
 }
 
 /** The localStorage key of the format picked last. */

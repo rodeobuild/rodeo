@@ -1,7 +1,8 @@
 // The forum's script (forum.html). The pages read without it; this adds what a signed-in member can do:
-// the account menu, sign-in, posting, editing, liking, reporting, watching, the team's tools, and the
-// theme switch. Member text is only ever put on the page as text (see dom.ts).
+// the account menu, sign-in, posting, editing, liking, reporting, watching, the team's tools. Member text is only ever put on the page as text (see dom.ts).
 
+// the site's shared header: the theme switch and the phone menu
+import "../site/site.ts";
 import { api } from "./api.ts";
 import { renderAccount, openRename, signOut } from "./account.ts";
 import { msg, toast } from "./dom.ts";
@@ -15,25 +16,6 @@ import type { ForumState } from "./protocol.ts";
 
 /** What a signed-out reader is sent to sign in for. */
 const SIGNED_IN_ONLY = new Set(["like", "quote", "report"]);
-
-// ---- theme: the switch in the header, remembered for the next visit ----
-
-function initTheme(): void {
-  const apply = (theme: "light" | "dark"): void => {
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f3f3f1" : "#0b0c0e");
-  };
-  apply(document.documentElement.dataset.theme === "light" ? "light" : "dark");
-  document.getElementById("theme")?.addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    apply(next);
-    try {
-      localStorage.setItem("rodeo.site.theme", next);
-    } catch {
-      // storage blocked: the theme lasts for this visit
-    }
-  });
-}
 
 // ---- the linked-to post: #p-<id> gets is-target ----
 
@@ -162,7 +144,6 @@ async function onClick(e: MouseEvent): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  initTheme();
   dropSignedInMark();
   markTarget();
   window.addEventListener("hashchange", markTarget);

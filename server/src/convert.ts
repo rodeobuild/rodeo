@@ -4,28 +4,18 @@
 // The converter itself runs in the visitor's browser (web/src/convert), so these routes read no file
 // and fetch nothing.
 
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Context, Hono } from "hono";
 import { convertPage, viewerPage, type ConvertPage, type PageLanguage } from "../../web/src/convert/pages.ts";
 import { config } from "./config.ts";
 import { renderConvertPage, sitemapXml } from "./convertPage.ts";
 import { pageLanguages } from "./pageLanguages.ts";
+import { loadTemplate } from "./template.ts";
 
-/** The converter page's template, kept after the first read; a build that lacks it is asked again next time. */
-let template: string | null = null;
-
-async function loadTemplate(): Promise<string | null> {
-  if (template === null) {
-    template = await readFile(join(config.webDist, "convert.html"), "utf8").catch(() => null);
-  }
-  return template;
-}
 
 /** Sends a page as HTML that browsers may not frame from other sites; `fallback` is where a missing page goes. */
 async function servePage(c: Context, page: ConvertPage | null, fallback: string, lang: PageLanguage): Promise<Response> {
   if (!page) return c.redirect(fallback, 301);
-  const html = await loadTemplate();
+  const html = await loadTemplate("convert.html");
   if (html === null) {
     c.header("Cache-Control", "no-store");
     return c.text("The converter page is not built on this server (web/dist/convert.html is missing).", 404);

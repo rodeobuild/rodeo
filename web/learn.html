@@ -11,32 +11,17 @@
     <!-- /learn:head -->
     <meta name="theme-color" content="#0e0f12" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <!-- the editor's theme, before the first paint (as guide.html does) -->
-    <script>
-      try {
-        document.documentElement.dataset.theme = localStorage.getItem("openvwx.theme") || "dark";
-      } catch {
-        document.documentElement.dataset.theme = "dark";
-      }
-    </script>
+    <!-- site:theme -->
     <link rel="stylesheet" href="./src/guide/guide.css" />
     <link rel="stylesheet" href="./src/guide/learn.css" />
   </head>
   <body>
-    <header class="g-top">
-      <a class="g-brand" href="/"><img src="/icon.svg" alt="" width="24" height="24" />Rodeo</a>
-      <a class="g-where" href="/learn">Tutorials</a>
-      <nav class="g-top-links" aria-label="Rodeo">
-        <a href="/">Open the editor</a>
-        <a href="/guide">User guide</a>
-        <a href="/convert">Convert files</a>
-        <a href="/forum">Forum</a>
-      </nav>
-    </header>
+    <!-- the site's header (src/site/chrome.ts) -->
+    <!-- site:nav learn --><!-- /site:nav -->
     <div class="g-layout">
       <!-- learn:nav -->
       <!-- /learn:nav -->
-      <main class="g-main">
+      <main class="g-main" id="main">
         <!-- learn:body -->
         <!-- /learn:body -->
         <!-- learn:pager -->
@@ -45,10 +30,14 @@
       <!-- learn:toc -->
       <!-- /learn:toc -->
     </div>
-    <footer class="g-foot">
-      <!-- learn:foot -->
-      <!-- /learn:foot -->
+    <footer class="site-foot">
+      <!-- site:foot -->
+      <div class="site-foot-note">
+        <!-- learn:foot -->
+        <!-- /learn:foot -->
+      </div>
     </footer>
+    <script type="module" src="./src/site/site.ts"></script>
     <!-- the index's filter box: shows the cards that have every word typed, opens the areas that have some, and hides an area left empty;
          areas are folded until opened (by a click, the sidebar's link, or the filter) so a long index stays light -->
     <script>

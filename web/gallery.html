@@ -9,14 +9,10 @@
     <meta name="theme-color" content="#0e0f12" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!-- the editor's theme, before the first paint; a language other than English hides the page until
+    <!-- site:theme -->
+    <!-- a language other than English hides the page until
          i18n.ts has translated it (tokens.css shows it after 3 s whatever happens) -->
     <script>
-      try {
-        document.documentElement.dataset.theme = localStorage.getItem("openvwx.theme") || "dark";
-      } catch {
-        document.documentElement.dataset.theme = "dark";
-      }
       try {
         var lang = localStorage.getItem("openvwx.language");
         var tags = navigator.languages || [navigator.language];
@@ -32,7 +28,16 @@
     <link rel="stylesheet" href="./src/features/gallery/page/page.css" />
   </head>
   <body>
-    <div class="gal" id="gallery"></div>
+    <!-- the site's header (src/site/chrome.ts); the page's script puts the gallery's search and who is signed in into #gallery-head -->
+    <!-- site:nav gallery -->
+    <div class="gal-head-slot" id="gallery-head"></div>
+    <!-- /site:nav -->
+    <!-- #main is where the header's "Skip to the page" link lands -->
+    <div id="main"><div class="gal" id="gallery"></div></div>
+    <footer class="site-foot">
+      <!-- site:foot -->
+      <p class="site-foot-note">Each drawing here is shared by the person who made it, under the licence on its page.</p>
+    </footer>
     <script type="module" src="./src/features/gallery/page/main.ts"></script>
   </body>
 </html>

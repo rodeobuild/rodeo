@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { fillSiteChrome } from "./src/site/chrome.ts";
 
 // Dev-only: GET /__sample.vwx serves ../samples/sample.vwx when present,
 // and GET /__samples/<path> any other file under ../samples (the multi-version
@@ -116,10 +117,21 @@ function devLearn(): Plugin {
   };
 }
 
-// Dev-only: the forum's template (forum.html) is filled in by the server (server/src/forumPages.ts), so
-// /forum and everything under it is passed on to the server, which is started with WEB_DEV_URL set to
-// this dev server's address and fetches forum.html from it. The server is the one /api goes to.
+// The Rodeo server that /api goes to in development. With RODEO_SERVER set, the site's pages (the
+// forum, the guide, the tutorials, the gallery, the converter and the viewers) are passed on to it
+// too: it is started with WEB_DEV_URL set to this dev server's address, fetches each page's template
+// from here and fills it in (server/src/template.ts), so the pages are the real ones and their styles
+// and scripts still reload as they are edited. Without it, the plug-ins above serve the bare
+// templates, and the forum (which is nothing without the server) still goes to the default address.
+const serverPages = process.env.RODEO_SERVER !== undefined;
 const serverUrl = process.env.RODEO_SERVER ?? "http://localhost:8080";
+const SERVER_PAGES = serverPages ? "^/(?:forum|guide|learn|gallery|convert|viewer)(?:/|\\?|$)" : "^/forum(?:/|\\?|$)";
+
+// The site's shared header, footer links and theme script (src/site/chrome.ts) are put into each
+// page's HTML where it has their markers, in development and in the build alike.
+function siteChrome(): Plugin {
+  return { name: "rodeo-site-chrome", transformIndexHtml: { order: "pre", handler: (html) => fillSiteChrome(html) } };
+}
 
 // The desktop app's version (desktop/package.json), for the landing page's download links. A build
 // made without that file beside it (web/ copied somewhere on its own) gets "", and the links then
@@ -156,9 +168,9 @@ const buildName = readBuild();
 export default defineConfig({
   base: "./",
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
-  plugins: [devSample(), devAdmin(), devGallery(), devConvert(), devGuide(), devLearn()],
+  plugins: [siteChrome(), devSample(), devAdmin(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn()])],
   // /api (and the collaboration socket) go to the openvwx server in development (docs/PLATFORM.md)
-  server: { port: 5173, strictPort: true, proxy: { "/api": { target: serverUrl, ws: true }, "^/forum(/|\\?|$)": { target: serverUrl }, "/sitemap-forum.xml": { target: serverUrl } } },
+  server: { port: 5173, strictPort: true, proxy: { "/api": { target: serverUrl, ws: true }, [SERVER_PAGES]: { target: serverUrl }, "/sitemap-forum.xml": { target: serverUrl } } },
   build: {
     target: "es2022",
     sourcemap: true,

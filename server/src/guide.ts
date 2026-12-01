@@ -9,6 +9,7 @@ import type { Context, Hono } from "hono";
 import { config } from "./config.ts";
 import { env } from "./env.ts";
 import { escapeHtml, type Heading, renderMarkdown } from "./markdown.ts";
+import { loadTemplate } from "./template.ts";
 
 /** The guide's index page: README.md, under this key (its lower-case name without .md). */
 const INDEX = "readme";
@@ -299,19 +300,10 @@ export async function loadGuide(): Promise<Guide | null> {
   }
 }
 
-/** The guide's template, kept after the first read; a build that lacks it is asked again next time. */
-let template: string | null = null;
-
-async function loadTemplate(): Promise<string | null> {
-  if (template === null) {
-    template = await readFile(join(config.webDist, "guide.html"), "utf8").catch(() => null);
-  }
-  return template;
-}
 
 /** Sends a guide page as HTML that browsers may not frame from other sites. */
 async function servePage(c: Context, guide: Guide, doc: GuideDoc | null): Promise<Response> {
-  const html = await loadTemplate();
+  const html = await loadTemplate("guide.html");
   if (html === null) {
     c.header("Cache-Control", "no-store");
     return c.text("The guide page is not built on this server (web/dist/guide.html is missing).", 404);

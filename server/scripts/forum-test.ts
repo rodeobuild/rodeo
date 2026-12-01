@@ -6,17 +6,19 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fillSiteChrome } from "../../web/src/site/chrome.ts";
 import type { ForumReport, ForumState, Liked, PostSource, Preview, Uploaded, Watching } from "../../web/src/forum/protocol.ts";
 
 const PORT = 17000 + Math.floor(Math.random() * 900);
 const BASE = `http://localhost:${PORT}`;
 const data = mkdtempSync(join(tmpdir(), "rodeo-forum-"));
 const webDist = mkdtempSync(join(tmpdir(), "rodeo-forum-web-"));
-copyFileSync(join(import.meta.dirname, "../../web/forum.html"), join(webDist, "forum.html"));
+// the forum's page as a visitor gets it: the shared header, footer and theme script filled in
+writeFileSync(join(webDist, "forum.html"), fillSiteChrome(readFileSync(join(import.meta.dirname, "../../web/forum.html"), "utf8")));
 let log = "";
 
 const env: NodeJS.ProcessEnv = {
@@ -703,7 +705,7 @@ try {
       const r = await served(path);
       assert.equal(r.status, 404, path);
       assert.ok(r.body.includes('name="robots" content="noindex"'), `${path}: noindex`);
-      assert.ok(r.body.includes('class="f-foot"') && r.body.includes('id="nav"'), `${path}: the frame`);
+      assert.ok(r.body.includes('class="site-foot-links"') && r.body.includes('id="nav"'), `${path}: the frame`);
     }
   });
   await check("a category page lists its own topics only; an empty one says Nothing here yet", async () => {

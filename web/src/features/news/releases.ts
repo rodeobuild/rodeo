@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:14:00Z",
+    "one-site",
+    "One header across the site",
+    `The guide, tutorials, gallery, converter and forum now share one header, one look and one light or dark setting.
+- Every page links to every section, with the one you are in marked.
+- The theme switch is in the header, and follows your system until you choose.
+- On a phone the sections are a menu.`,
+    "start",
+  ),
+  release(
     "2026-12-01T12:13:00Z",
     "forum",
     "Rodeo has a forum",

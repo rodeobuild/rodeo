@@ -11,6 +11,7 @@ import type { Context, Hono } from "hono";
 import { config } from "./config.ts";
 import { env } from "./env.ts";
 import { describe, fillBlock, scriptJson } from "./guide.ts";
+import { loadTemplate } from "./template.ts";
 import { escapeHtml, type Heading, renderMarkdown } from "./markdown.ts";
 
 const LEARN_NAME = "Rodeo tutorials";
@@ -446,15 +447,6 @@ export async function loadLearn(): Promise<Learn | null> {
   }
 }
 
-/** The page's template, kept after the first read; a build that lacks it is asked again next time. */
-let template: string | null = null;
-
-async function loadTemplate(): Promise<string | null> {
-  if (template === null) {
-    template = await readFile(join(config.webDist, "learn.html"), "utf8").catch(() => null);
-  }
-  return template;
-}
 
 /** The text of a meta tag's content, escaped. */
 function meta(name: string, value: string, attr = "name"): string {
@@ -657,7 +649,7 @@ export function renderMissingLearnPage(template: string, learn: Learn): string {
 
 /** Sends a tutorial page, the index, or the missing-page note (page null). */
 async function servePage(c: Context, learn: Learn, page: Tutorial | "index" | null): Promise<Response> {
-  const html = await loadTemplate();
+  const html = await loadTemplate("learn.html");
   if (html === null) {
     c.header("Cache-Control", "no-store");
     return c.text("The tutorial page is not built on this server (web/dist/learn.html is missing).", 404);

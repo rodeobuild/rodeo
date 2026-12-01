@@ -1,8 +1,9 @@
 // The gallery page (rodeo.build/gallery, gallery.html): a page of its own, without the editor, so
 // it opens fast on a phone and search engines and link previews read it. It routes between the
-// listing (list.ts) and one drawing (detail.ts) in the page, and holds the header, the sign-in box
-// and the dialogs both use.
+// listing (list.ts) and one drawing (detail.ts) in the page, and holds the search and the sign-in box
+// that the site's header carries, and the dialogs both use.
 
+import "../../../site/site.ts";
 import { h } from "../../../app/dom.ts";
 import { startLanguage } from "../../../app/i18n.ts";
 import { errorMessage } from "../../../app/toast.ts";
@@ -18,6 +19,9 @@ void startLanguage();
 /** Two branches meeting in a stem: static markup, so it may be set as HTML. */
 const FORK_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="4" cy="3.2" r="1.7"/><circle cx="12" cy="3.2" r="1.7"/><circle cx="8" cy="12.8" r="1.7"/><path d="M4 4.9v1.2c0 1.9 4 2.1 4 4.4M12 4.9v1.2c0 1.9-4 2.1-4 4.4"/></svg>`;
 
+/** The magnifier in the search field: the same glass as the forum's search (web/forum.html). */
+const SEARCH_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>`;
+
 const PROVIDER_NAME: Record<string, string> = { google: "Google", github: "GitHub", microsoft: "Microsoft" };
 
 /** A dialog over the page, as openPageModal returns it. */
@@ -29,6 +33,8 @@ export interface PageModal {
 }
 
 const root = document.getElementById("gallery") as HTMLElement;
+/** The part of the site's header the page fills: the search and the account. */
+const head = document.getElementById("gallery-head") as HTMLElement;
 /** Where the listing or a drawing is shown. */
 const main = h("main", { cls: "gal-wrap gal-main" });
 const searchInput = h("input", {
@@ -228,40 +234,23 @@ function onNavClick(e: MouseEvent): void {
   navigate(link.getAttribute("href") ?? "/gallery");
 }
 
+/** A piece of static SVG markup as an element, for putting inside a form or a button. */
+function svgOf(markup: string): SVGElement {
+  const template = document.createElement("template");
+  template.innerHTML = markup;
+  return template.content.firstElementChild as SVGElement;
+}
+
+/** The page's own part of the header (the search and the account) goes into the site's header; the page itself into #gallery. The header and footer are the site's (gallery.html). */
 function layout(): void {
-  const search = h("form", { cls: "gal-search", attrs: { role: "search" } }, searchInput);
+  const search = h("form", { cls: "site-search", attrs: { role: "search" } }, svgOf(SEARCH_ICON), searchInput);
   search.addEventListener("submit", (e) => {
     e.preventDefault();
     const q = searchInput.value.trim();
     navigate(q ? `/gallery?q=${encodeURIComponent(q)}` : "/gallery");
   });
-  const header = h(
-    "header",
-    { cls: "gal-head" },
-    h(
-      "div",
-      { cls: "gal-wrap gal-head-inner" },
-      h("a", { cls: "gal-brand", attrs: { href: "/gallery", "data-nav": "" } }, h("img", { attrs: { src: "/icon.svg", alt: "" } }), h("span", { text: "Gallery" })),
-      search,
-      h("div", { cls: "gal-head-end" }, h("a", { cls: "gal-btn", text: "Open Rodeo", attrs: { href: "/" } }), accountBox),
-    ),
-  );
-  const footer = h(
-    "footer",
-    { cls: "gal-foot" },
-    h(
-      "div",
-      { cls: "gal-wrap gal-foot-inner" },
-      h("p", { text: "Each drawing here is shared by the person who made it, under the licence on its page." }),
-      h(
-        "nav",
-        { cls: "gal-foot-links", attrs: { "aria-label": "More" } },
-        h("a", { text: "Open Rodeo", attrs: { href: "/" } }),
-        h("a", { text: "Source code", attrs: { href: "https://github.com/rodeobuild/rodeo", target: "_blank", rel: "noopener" } }),
-      ),
-    ),
-  );
-  root.replaceChildren(header, main, footer);
+  head.replaceChildren(search, accountBox);
+  root.replaceChildren(main);
 }
 
 async function boot(): Promise<void> {
