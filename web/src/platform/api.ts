@@ -491,6 +491,8 @@ export const billing = {
   credit: (): Promise<AiCreditInfo> => json<AiCreditInfo>("GET", "/ai/credit"),
   setFunding: async (f: Funding): Promise<void> => void (await request("PUT", "/admin/funding", f)),
   setSponsor: async (s: Sponsor | null): Promise<void> => void (await request("PUT", "/admin/sponsor", s)),
+  /** where sponsor enquiries go: an email or web address, or "" for none */
+  setSponsorContact: async (contact: string): Promise<void> => void (await request("PUT", "/admin/sponsor-contact", { contact })),
   setAnnouncements: async (list: readonly Announcement[]): Promise<void> => void (await request("PUT", "/admin/announcements", list)),
 };
 

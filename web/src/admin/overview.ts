@@ -116,6 +116,31 @@ function signInSection(o: AdminOverview): HTMLElement {
   );
 }
 
+/**
+ * The sponsor's places and how each fared: seen and followed on the start screen, as the line
+ * under the drawing and on the landing page, and what the open slot (no sponsor yet) brought in.
+ */
+function sponsorSection(o: AdminOverview): HTMLElement {
+  const of = (name: PromptTally["prompt"]): PromptTally => o.signIns.prompts.find((p) => p.prompt === name) ?? { prompt: name, shown: 0, taken: 0, refused: 0 };
+  const card = of("sponsor");
+  const strip = of("strip");
+  const site = of("site");
+  const slot = of("slot");
+  const siteSlot = of("siteslot");
+  const clicks = (t: PromptTally): string => `${count(t.taken)} followed (${share(t.taken, t.shown)})`;
+  const name = periodName(o.days);
+  return section(
+    "Sponsor",
+    "How often the sponsor was seen and followed in each place, to tell them. Counted by the browser, once each time the page is opened, so a blocker can leave the numbers a little short. Rodeo Plus members and admins are not counted.",
+    tiles(
+      tile({ label: "Seen on the start screen", value: count(card.shown), note: clicks(card) }, name),
+      tile({ label: "Seen under the drawing", value: count(strip.shown), note: `${clicks(strip)} · ${count(strip.refused)} closed it` }, name),
+      tile({ label: "Seen on the landing page", value: count(site.shown), note: clicks(site) }, name),
+      tile({ label: "Enquiries from the open slot", value: count(slot.taken + siteSlot.taken), note: `open slot views: ${count(slot.shown)} on the start screen, ${count(siteSlot.shown)} on the landing page` }, name),
+    ),
+  );
+}
+
 function points(o: AdminOverview, keys: readonly (keyof AdminOverview["series"][number])[]): Point[] {
   return o.series.map((d) => ({ day: d.day, values: Object.fromEntries(keys.map((k) => [k, Number(d[k])])) }));
 }
@@ -230,6 +255,7 @@ export function overviewView(o: AdminOverview): HTMLElement {
       columnChart("Sign-ups a day", null, points(o, ["signups"]), [{ key: "signups", label: "Sign-ups", color: "var(--series-1)" }], (n) => count(Math.round(n))),
     ),
     signInSection(o),
+    sponsorSection(o),
     h(
       "div",
       { cls: "adm-section" },

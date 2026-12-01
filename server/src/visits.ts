@@ -4,7 +4,9 @@
 // was answered ("check", with the answer and the file's kind), when one of its prompts comes on
 // screen, is taken up or is closed ("prompt"), and when the sign-in dialog is opened and a way in
 // chosen, with where in the editor that was ("signin") (web/src/app/visits.ts). Those last two are
-// counts a day and nothing more: what leads to accounts, for the admin page.
+// counts a day and nothing more: what leads to accounts, for the admin page. The sponsor's places
+// are counted the same way (shown, followed, closed), the landing page's row with event "site",
+// which makes no visit.
 //
 // No cookie, and nothing kept on the visitor's device: the server knows a visitor by a hash of
 // their address and browser with a salt that changes each day and is then forgotten, so the same
@@ -16,7 +18,7 @@
 // A signed-in visitor's row names the account, and the account's last_seen_at moves on.
 
 import type { Context, Hono } from "hono";
-import { PROMPT_STEPS, PROMPTS, SIGN_IN_SOURCES, type VisitEntry } from "../../web/src/platform/protocol.ts";
+import { PROMPT_STEPS, PROMPTS, SIGN_IN_SOURCES, SITE_PROMPTS, type VisitEntry } from "../../web/src/platform/protocol.ts";
 import { allowed, clientIp, currentUser, isAdmin } from "./auth.ts";
 import { bump } from "./counts.ts";
 import { run } from "./db.ts";
@@ -133,6 +135,14 @@ export function registerVisits(app: Hono): void {
     if (!ua || BOT.test(ua) || !allowed(`visit:${ip}`, 600, HOUR)) return c.body(null, 204);
     const body = await readJson(c, 4 * 1024);
     const event = body.event;
+    if (event === "site") {
+      // the landing page's sponsor row, shown or followed: a count, and no visit (visits are the editor's)
+      const prompt = oneOf(SITE_PROMPTS, body.prompt);
+      const step = oneOf(PROMPT_STEPS, body.step);
+      const asker = currentUser(c);
+      if (prompt && step && (!asker || !isAdmin(asker))) bump(nowIso().slice(0, 10), `prompt:${prompt}:${step}:`);
+      return c.body(null, 204);
+    }
     if (event !== "visit" && event !== "ping" && event !== "open" && event !== "check" && event !== "prompt" && event !== "signin") return c.body(null, 204);
 
     const now = nowIso();

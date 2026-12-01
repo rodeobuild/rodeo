@@ -5,12 +5,18 @@
 // Carbon's script loads the first time the slot has it to show, and the slot stays hidden until
 // Carbon fills it (no ad to show, or a blocker, leaves it hidden). Carbon refreshes an ad only
 // on a new page, so the one it gives stays until the page reloads.
+//
+// With neither, and an address for sponsor enquiries on the server (sponsorContact), the slot is
+// shown open: the same card with a dashed edge, "Your product here" and Enquire, which leads to
+// that address. The sponsor's card and the open slot are counted as they come on screen and when
+// they are followed (visits.ts countPrompt "sponsor" and "slot"); Carbon counts its own.
 
 import { h } from "../../app/dom.ts";
+import { countPrompt } from "../../app/visits.ts";
 import { currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import type { CarbonAd, Sponsor } from "../../platform/protocol.ts";
 import { config, onConfig } from "./config.ts";
-import { isWebUrl } from "./format.ts";
+import { enquiryHref, isWebUrl } from "./format.ts";
 import { openSupporterDialog } from "./supporter.ts";
 
 export function adCard(): HTMLElement {
@@ -28,14 +34,40 @@ export function adCard(): HTMLElement {
   let carbon: HTMLElement | null = null;
   let carbonFilled = false;
 
+  // which of the two counted cards is in the slot, and which have been counted as seen this visit
+  let showing: "sponsor" | "slot" | null = null;
+  const seen = new Set<"sponsor" | "slot">();
+  const count = (): void => {
+    if (!showing || seen.has(showing) || card.hidden) return;
+    seen.add(showing);
+    countPrompt(showing, "shown");
+  };
+  // the start screen is not always on show (a share link opens straight into a drawing)
+  let onScreen = false;
+  new IntersectionObserver((entries) => {
+    onScreen = entries.some((e) => e.isIntersecting);
+    if (onScreen) count();
+  }).observe(card);
+  card.addEventListener("click", (e) => {
+    if (showing && (e.target as Element).closest("a")) countPrompt(showing, "taken");
+  });
+
   const render = (): void => {
     const cfg = config();
     const shown = cfg !== null && userLoaded() && currentUser()?.plan !== "supporter";
     const sponsor = shown && cfg.sponsor && isWebUrl(cfg.sponsor.url) ? cfg.sponsor : null;
-    remove.hidden = !cfg?.billing;
+    const enquire = shown && !sponsor && !cfg.carbon ? enquiryHref(cfg.sponsorContact) : null;
+    remove.hidden = !cfg?.billing || enquire !== null;
+    card.classList.toggle("hub-ad-open", enquire !== null);
+    showing = sponsor ? "sponsor" : enquire ? "slot" : null;
     if (sponsor) {
       card.hidden = false;
       body.replaceChildren(sponsorRow(sponsor));
+      if (onScreen) count();
+    } else if (enquire) {
+      card.hidden = false;
+      body.replaceChildren(openSlot(enquire));
+      if (onScreen) count();
     } else if (shown && cfg.carbon) {
       if (!carbon) {
         carbon = carbonBlock(cfg.carbon, () => {
@@ -64,6 +96,19 @@ function sponsorRow(s: Sponsor): HTMLElement {
     picture,
     h("span", { cls: "hub-ad-text" }, h("strong", { text: s.name }), s.text ? h("span", { text: s.text }) : null),
     h("span", { cls: "btn small", text: s.cta || "Visit" }),
+  );
+}
+
+const SLOT_ART = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>`;
+
+/** The slot with no sponsor in it: where a sponsor's picture, name and line would be, and Enquire. */
+function openSlot(href: string): HTMLElement {
+  return h(
+    "a",
+    { cls: "hub-ad-sponsor", attrs: { href, target: "_blank", rel: "noopener" } },
+    h("span", { cls: "hub-ad-img hub-ad-blank", html: SLOT_ART }),
+    h("span", { cls: "hub-ad-text" }, h("strong", { text: "Your product here" }), h("span", { text: "Seen by architects and designers each time Rodeo opens." })),
+    h("span", { cls: "btn small", text: "Enquire" }),
   );
 }
 

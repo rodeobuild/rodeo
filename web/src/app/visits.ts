@@ -86,8 +86,9 @@ export function countCheck(answer: "asked" | "failed" | "ok" | "report" | "close
 
 /**
  * Counts a step of one of the editor's prompts: the start screen's free-account block ("join") and
- * Work Like picker ("picker"), the save-to-cloud prompt ("keep"), the Work Like offer ("look"). A
- * prompt about a layout names it in `detail` ("revit"); nothing else goes.
+ * Work Like picker ("picker"), the save-to-cloud prompt ("keep"), the Work Like offer ("look"), and
+ * the sponsor's places (the start screen's card "sponsor", or "slot" while it is open, and the line
+ * under the drawing "strip"). A prompt about a layout names it in `detail` ("revit"); nothing else goes.
  */
 export function countPrompt(prompt: Prompt, step: PromptStep, detail = ""): void {
   if (!testing()) send("prompt", { prompt, step, detail });

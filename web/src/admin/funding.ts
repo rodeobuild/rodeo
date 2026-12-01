@@ -1,12 +1,14 @@
 // The admin page's Funding and sponsor: the donation links (Help > Support Rodeo and the landing
-// page's support section) and the sponsor card on the start hub.
-// One Save writes both to the server. Each card shows how it will look to visitors, as it is typed.
+// page's support section) and the sponsor (the card on the start hub, the landing page's sponsors
+// row and, if ticked, a line under the drawing), with where enquiries about sponsoring go: while
+// there is no sponsor, the start hub and the landing page show an open slot that leads there.
+// One Save writes them all to the server. Each card shows how it will look to visitors, as it is typed.
 // A save that fails keeps what was typed.
 
 import "./manage.css";
 import { h } from "../app/dom.ts";
 import { errorMessage } from "../app/toast.ts";
-import { isWebUrl } from "../features/account/format.ts";
+import { enquiryHref, isWebUrl } from "../features/account/format.ts";
 import { billing } from "../platform/api.ts";
 import type { Funding, FundingLink, Sponsor } from "../platform/protocol.ts";
 import type { AdminContext } from "./context.ts";
@@ -22,6 +24,8 @@ interface Form {
   readonly url: HTMLInputElement;
   readonly image: HTMLInputElement;
   readonly cta: HTMLInputElement;
+  readonly strip: HTMLInputElement;
+  readonly contact: HTMLInputElement;
 }
 
 function textInput(value: string, attrs: Record<string, string> = {}): HTMLInputElement {
@@ -47,7 +51,7 @@ function linksTyped(text: string): FundingLink[] {
 }
 
 /** The settings typed, checked; or what is wrong with them. */
-function readForm(form: Form, previous: Sponsor | null): { funding: Funding; sponsor: Sponsor | null } | string {
+function readForm(form: Form, previous: Sponsor | null): { funding: Funding; sponsor: Sponsor | null; contact: string } | string {
   const currency = form.currency.value.trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return "Currency: enter a three-letter code, such as GBP.";
 
@@ -60,6 +64,9 @@ function readForm(form: Form, previous: Sponsor | null): { funding: Funding; spo
     if (!label || !isWebUrl(url)) return `Donation link ${i + 1}: write it as "Label | https://…".`;
     links.push({ label, url });
   }
+
+  const contact = form.contact.value.trim();
+  if (contact && enquiryHref(contact) === null) return "Sponsor enquiries: enter an email address or a web address, or leave it empty.";
 
   let sponsor: Sponsor | null = null;
   if (!form.noSponsor.checked) {
@@ -76,9 +83,10 @@ function readForm(form: Form, previous: Sponsor | null): { funding: Funding; spo
       url,
       image: image || null,
       cta: form.cta.value.trim() || "Visit",
+      strip: form.strip.checked,
     };
   }
-  return { funding: { currency, links }, sponsor };
+  return { funding: { currency, links }, sponsor, contact };
 }
 
 /**
@@ -101,7 +109,9 @@ function hostingPreview(form: Form): Node[] {
 /** The start hub's sponsor card as visitors see it, or what shows instead. */
 function sponsorPreview(form: Form, carbon: boolean): Node[] {
   if (form.noSponsor.checked) {
-    return [h("p", { cls: "adm-muted", text: carbon ? "No sponsor: Carbon's ad shows here instead." : "No sponsor: no ad shows here." })];
+    const open = enquiryHref(form.contact.value.trim()) !== null;
+    const none = open ? "No sponsor: the start hub and the landing page show an open slot, \"Your product here\", whose Enquire leads to the address above." : "No sponsor: no ad shows here.";
+    return [h("p", { cls: "adm-muted", text: carbon ? "No sponsor: Carbon's ad shows here instead." : none })];
   }
   const image = form.image.value.trim();
   const url = form.url.value.trim();
@@ -145,8 +155,10 @@ export function fundingView(ctx: AdminContext): HTMLElement {
     url: textInput(sponsor?.url ?? "", { type: "url", inputmode: "url", placeholder: "https://" }),
     image: textInput(sponsor?.image ?? "", { type: "url", inputmode: "url", placeholder: "https:// (optional)" }),
     cta: textInput(sponsor?.cta ?? "Visit", { maxlength: "24" }),
+    strip: h("input", { checked: sponsor ? sponsor.strip === true : true, attrs: { type: "checkbox" } }),
+    contact: textInput(ctx.config.sponsorContact ?? "", { maxlength: "200", placeholder: "sponsor@… or https://…" }),
   };
-  const sponsorInputs: (HTMLInputElement | HTMLTextAreaElement)[] = [form.name, form.text, form.url, form.image, form.cta];
+  const sponsorInputs: (HTMLInputElement | HTMLTextAreaElement)[] = [form.name, form.text, form.url, form.image, form.cta, form.strip];
 
   const hostingBox = h("div", { cls: "adm-fund-preview" });
   const sponsorBox = h("div", { cls: "adm-fund-preview" });
@@ -170,13 +182,15 @@ export function fundingView(ctx: AdminContext): HTMLElement {
   );
   const sponsorCard = card(
     "Sponsor",
-    h("p", { cls: "adm-card-note", text: "The card under Recent on the start hub. Carbon Ads run only while there is no sponsor." }),
+    h("p", { cls: "adm-card-note", text: "The card under Recent on the start hub and the landing page's sponsors row. Rodeo Plus members see no ad. Carbon Ads run only while there is no sponsor. The Overview tab counts how often each was seen and followed." }),
+    field("Enquiries about sponsoring go to (an email or web address; empty: no open slot is shown)", form.contact),
     h("label", { cls: "adm-check" }, form.noSponsor, "No sponsor"),
     field("Name", form.name),
     field("Text", form.text),
     field("Link", form.url),
     field("Image (optional)", form.image),
     field("Button text", form.cta),
+    h("label", { cls: "adm-check" }, form.strip, "Also a line under the drawing in the editor, which anyone can close"),
     sponsorBox,
   );
 
@@ -197,6 +211,7 @@ export function fundingView(ctx: AdminContext): HTMLElement {
     try {
       await billing.setFunding(next.funding);
       await billing.setSponsor(next.sponsor);
+      await billing.setSponsorContact(next.contact);
       saved = next.sponsor;
       status.textContent = "Saved";
     } catch (err) {
@@ -227,5 +242,5 @@ export function fundingView(ctx: AdminContext): HTMLElement {
   syncSponsor();
   drawPreviews();
 
-  return section("Funding and sponsor", "The donation links, and the sponsor card on the start hub. One Save writes both.", body);
+  return section("Funding and sponsor", "The donation links, and the sponsor. One Save writes both.", body);
 }

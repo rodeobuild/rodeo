@@ -1,0 +1,116 @@
+/* The sponsor's line (strip.ts): the last row of the window, under the drawing and every bar. */
+
+.sp-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 6px 0 12px;
+  border-top: 1px solid var(--divider);
+  background: var(--chrome);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  cursor: default;
+}
+
+.sp-strip-tag {
+  flex: none;
+  color: var(--text-3);
+}
+
+/* the sponsor: picture, name, line and the link's word; the whole run is the link */
+.sp-strip-link {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sp-strip-link strong {
+  flex: none;
+  color: var(--text);
+  font-weight: var(--fw-semi);
+}
+
+.sp-strip-img {
+  flex: none;
+  width: auto;
+  max-width: 48px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.sp-strip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-strip-cta {
+  flex: none;
+  color: var(--accent);
+}
+
+.sp-strip-link:hover .sp-strip-cta {
+  text-decoration: underline;
+}
+
+.sp-strip-link:focus-visible,
+.sp-strip-remove:focus-visible,
+.sp-strip-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+
+.sp-strip-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.sp-strip-remove,
+.sp-strip-close {
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  cursor: default;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.sp-strip-remove {
+  height: 20px;
+  padding: 0 6px;
+}
+
+.sp-strip-close {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+
+.sp-strip-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+.sp-strip-remove:hover,
+.sp-strip-close:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}

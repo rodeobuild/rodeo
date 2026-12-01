@@ -35,6 +35,7 @@ const ACTIONS: Record<string, string> = {
   "funding.save": "saved funding",
   "sponsor.save": "set the sponsor",
   "sponsor.clear": "removed the sponsor",
+  "sponsor.contact": "set where sponsor enquiries go",
   "gallery.hide": "hid",
   "gallery.restore": "restored",
   "gallery.dismiss": "dismissed reports on",

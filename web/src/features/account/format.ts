@@ -45,6 +45,16 @@ export function avatarColour(seed: string): string {
 }
 
 /** Whether `text` is a web address (http or https): the only kind of link the account UI follows. */
+/**
+ * The link an open sponsor slot's Enquire goes to: the server's address for enquiries, as a web
+ * address or as a mail to it with the subject filled in. null when there is none to go to.
+ */
+export function enquiryHref(contact: string | null | undefined): string | null {
+  if (!contact) return null;
+  if (isWebUrl(contact)) return contact;
+  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(contact) ? `mailto:${contact}?subject=${encodeURIComponent("Sponsoring Rodeo")}` : null;
+}
+
 export function isWebUrl(text: string): boolean {
   try {
     const u = new URL(text);

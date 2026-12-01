@@ -42,7 +42,10 @@ export interface FundingLink {
   readonly url: string;
 }
 
-/** The start hub's ad when it is a sponsor an admin set (it comes before Carbon's). */
+/**
+ * The sponsor an admin set: the start hub's ad (it comes before Carbon's), the landing page's
+ * sponsors row, and (with `strip`) a line under the drawing in the editor.
+ */
 export interface Sponsor {
   readonly id: string;
   readonly name: string;
@@ -52,6 +55,8 @@ export interface Sponsor {
   readonly image: string | null;
   /** the button's text, e.g. "Visit" */
   readonly cta: string;
+  /** shown in the editor too, as one line under the drawing that can be closed (missing: no) */
+  readonly strip?: boolean;
 }
 
 /** A Carbon Ads placement for the start hub's ad (carbonads.net): the codes Carbon gives a site. */
@@ -223,6 +228,11 @@ export interface ServerConfig {
   };
   readonly funding: Funding | null;
   readonly sponsor: Sponsor | null;
+  /**
+   * where to ask about sponsoring: an email address or a web address. While there is no sponsor,
+   * the start hub and the landing page show an open slot that leads here (null or missing: no slot)
+   */
+  readonly sponsorContact?: string | null;
   /** the start hub's ad from Carbon, when there is no sponsor (null or missing: none) */
   readonly carbon?: CarbonAd | null;
   /** the start screen's news, newest first (empty: none) */
@@ -646,8 +656,16 @@ export const SIGN_IN_SOURCES = [
 ] as const;
 export type SignInSource = (typeof SIGN_IN_SOURCES)[number];
 
-/** The editor's prompts whose steps are counted: the start screen's free-account block and its Work Like picker, the save-to-cloud prompt, the Work Like offer. */
-export const PROMPTS = ["join", "picker", "keep", "look"] as const;
+/**
+ * The prompts whose steps are counted: the start screen's free-account block and its Work Like
+ * picker, the save-to-cloud prompt, the Work Like offer; and the sponsor's places, each shown,
+ * followed ("taken") or closed: the start screen's card ("sponsor"; "slot" while it is open and
+ * asks for one), the line under the drawing ("strip"), the landing page's row ("site"; "siteslot"
+ * while it is open).
+ */
+export const PROMPTS = ["join", "picker", "keep", "look", "sponsor", "slot", "strip", "site", "siteslot"] as const;
+/** The sponsor's places on the landing page, which counts them without a visit (POST /api/visits, event "site"). */
+export const SITE_PROMPTS = ["site", "siteslot"] as const;
 export type Prompt = (typeof PROMPTS)[number];
 /** A prompt came on screen, was taken up, or was closed. */
 export const PROMPT_STEPS = ["shown", "taken", "refused"] as const;

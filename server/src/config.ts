@@ -111,6 +111,19 @@ function carbonFromEnv(): CarbonAd | null {
   return { serve, placement };
 }
 
+/** Where sponsor enquiries go (SPONSOR_CONTACT): an email address or a web address; an admin's setting comes first. */
+function sponsorContactFromEnv(): string | null {
+  const contact = env("SPONSOR_CONTACT");
+  if (!contact) return null;
+  if (!isContact(contact)) throw new Error("SPONSOR_CONTACT must be an email address or a web address (http or https)");
+  return contact;
+}
+
+/** An email address, or a web address. */
+export function isContact(v: string): boolean {
+  return v.length <= 200 && (/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(v) || /^https?:\/\/\S+$/.test(v));
+}
+
 /** Who may use the server's model key: anyone signed in, Rodeo Plus supporters, or ADMIN_EMAILS alone. */
 export type AiAccess = "all" | "supporters" | "admins";
 
@@ -420,6 +433,7 @@ export const config = {
     microsoft: msDrive ? { clientId: msDrive } : null,
   },
   carbon: carbonFromEnv(),
+  sponsorContact: sponsorContactFromEnv(),
   limits: { free, supporter },
   labels: {
     monthly: env("SUPPORTER_MONTHLY_LABEL") ?? "£2/month",

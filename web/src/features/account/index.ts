@@ -1,6 +1,7 @@
-// The account feature: optional sign-in, Rodeo Plus, donations and the start hub's ad. It
-// registers with app/ext.ts when imported. Everything shows only when the server answers
-// /api/config; with no server (a static host) nothing does.
+// The account feature: optional sign-in, Rodeo Plus, donations, the start hub's ad and the
+// sponsor's line under the drawing (strip.ts). It registers with app/ext.ts when imported.
+// Everything shows only when the server answers /api/config; with no server (a static host)
+// nothing does.
 
 import { onReady, registerBarEnd, registerMenu, registerTopBar, registerUrlHandler, registerWelcome } from "../../app/ext.ts";
 import type { Row } from "../../app/menu.ts";
@@ -14,6 +15,7 @@ import { announceSignIn, watchSignIn } from "./authSignal.ts";
 import { donateLink } from "./hub.ts";
 import { joinCard } from "./join.ts";
 import { accountSlot } from "./topbar.ts";
+import "./strip.ts";
 import "./account.css";
 
 /** Settles once the start-up config and sign-in check are in; the URL handlers wait for it. */

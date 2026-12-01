@@ -1,12 +1,12 @@
 // What this server offers (GET /api/config), and the admin-set funding, sponsor and
 // announcements (kept in the settings table; funding falls back to the FUNDING_* environment
-// variables).
+// variables, the address for sponsor enquiries to SPONSOR_CONTACT).
 
 import type { Hono } from "hono";
 import type { Announcement, Funding, FundingLink, ServerConfig, Sponsor } from "../../web/src/platform/protocol.ts";
 import { logAdmin } from "./adminLog.ts";
 import { isAdmin, requireUser, type UserRow } from "./auth.ts";
-import { config, type Provider } from "./config.ts";
+import { config, isContact, type Provider } from "./config.ts";
 import { creditTerms } from "./credit.ts";
 import { renderTerms } from "./render.ts";
 import { voiceTerms } from "./voice.ts";
@@ -33,6 +33,11 @@ export function fundingNow(): Funding | null {
 
 export function sponsorNow(): Sponsor | null {
   return setting<Sponsor>("sponsor");
+}
+
+/** Where to ask about sponsoring (an email or web address), or null: an admin's setting, else SPONSOR_CONTACT. An admin's empty one means none. */
+export function sponsorContactNow(): string | null {
+  return (setting<string>("sponsorContact") ?? config.sponsorContact) || null;
 }
 
 const newestFirst = (a: Announcement, b: Announcement): number => Date.parse(b.date) - Date.parse(a.date);
@@ -71,6 +76,7 @@ function parseSponsor(v: Record<string, unknown>): Sponsor {
     url: httpUrl(v.url, "The sponsor's link"),
     image,
     cta: cleanLine(v.cta, 24) || "Visit",
+    strip: v.strip === true,
   };
 }
 
@@ -140,6 +146,7 @@ export function registerSettings(app: Hono): void {
       drives: config.drives,
       funding: fundingNow(),
       sponsor: sponsorNow(),
+      sponsorContact: sponsorContactNow(),
       carbon: config.carbon,
       announcements: announcementsNow(),
       plans: {
@@ -181,6 +188,17 @@ export function registerSettings(app: Hono): void {
     saveSetting("sponsor", sponsor);
     logAdmin(user, "sponsor.save", sponsor.name);
     return c.json({ sponsor });
+  });
+
+  // Where sponsor enquiries go: { contact } an email or web address, or "" for none (no open slot is shown).
+  app.put("/api/admin/sponsor-contact", async (c) => {
+    const user = requireUser(c);
+    if (!isAdmin(user)) fail(403, "Only admins can change the sponsor", "forbidden");
+    const contact = cleanLine((await readJson(c)).contact, 200);
+    if (contact && !isContact(contact)) fail(400, "Sponsor enquiries need an email address or a web address");
+    saveSetting("sponsorContact", contact);
+    logAdmin(user, "sponsor.contact", contact || null);
+    return c.json({ sponsorContact: contact || null });
   });
 
   // The whole list: the editor sends it again after each post, edit or delete.

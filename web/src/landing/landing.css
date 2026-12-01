@@ -19,6 +19,7 @@
 @import "./sections/open.css";
 @import "./sections/feedback.css";
 @import "./sections/support.css";
+@import "./sections/sponsors.css";
 @import "./sections/lasso.css";
 @import "./sections/footer.css";
 
@@ -807,6 +808,17 @@ h3 {
 
 .fx-support {
   min-height: clamp(420px, 34vw, 480px);
+}
+
+/* the sponsors row: a band's width, close under the support section */
+.sponsors {
+  width: min(100%, calc(var(--page) + 2 * var(--gutter)));
+  margin: 0 auto;
+  padding: clamp(20px, 2.4vw, 32px) var(--gutter) 0;
+}
+
+.fx-sponsors {
+  min-height: 108px;
 }
 
 /* a card: the surface a picture or a group of controls sits on */

@@ -154,6 +154,15 @@ small Support dialog with the links. No goal or total is shown anywhere.
   accepted set `CARBON_SERVE` and `CARBON_PLACEMENT` to the codes in Carbon's embed
   snippet (`carbon.js?serve=…&placement=…`). Carbon allows only its own ads on a site,
   so leave the sponsor empty while Carbon runs. Rodeo Plus members see no ad.
+- The sponsor also has the landing page's sponsors row (under its support section) and,
+  if you tick it, one thin line under the drawing in the editor, which anyone can close
+  for 30 days and which never shows on a first visit, in an embed or on a phone.
+- To show that the slot is open while you have no sponsor, give an address for
+  enquiries (an email or a web address) under Funding and sponsor on the admin page, or
+  set `SPONSOR_CONTACT`. The start hub then shows the empty card ("Your product here")
+  and the landing page an empty logo tile, each with Enquire leading to that address.
+  With no address, nothing is shown. The admin Overview counts how often the sponsor
+  was seen and followed in each place.
 
 ## 6. Google Drive and OneDrive (optional)
 

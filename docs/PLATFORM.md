@@ -76,6 +76,7 @@ is tried again on the next start. It is never called from development or tests.
 | `MAX_UPLOAD_BYTES` | largest drawing or cloud render job accepted (default 1 GB). The editor sends anything over 8 MB in parts, since Cloudflare takes at most 100 MB a request |
 | `FUNDING_CURRENCY` | the currency of the landing page's suggested amounts, default `GBP` |
 | `FUNDING_LINKS` | donation links, comma-separated `Label\|https://…` pairs, e.g. `Ko-fi\|https://ko-fi.com/you,GitHub Sponsors\|https://github.com/sponsors/you`. The landing page's support section (with `APP_URL`) uses them too: the first link whose label does not say "month" takes its suggested one-off amounts (a Stripe pay-what-you-want payment link gets the amount filled in through `prefilled_amount`), links labelled with an amount a month (`£10 a month\|https://…`, up to four) become its monthly amounts, shown first, and a link whose label says "manage" or "cancel" (`Manage a monthly gift\|https://billing.stripe.com/p/login/…`, Stripe's customer portal sign-in page) is offered beside them as the way to stop one. With no link, the page has no support section. It shows no goal or total |
+| `SPONSOR_CONTACT` | where to ask about sponsoring: an email address or a web address. While there is no sponsor (and no Carbon ad), the start hub's ad slot and the landing page's sponsors row show as open, with Enquire leading here. An admin's setting on the Funding and sponsor tab comes first; with neither, no open slot is shown |
 | `CARBON_SERVE`, `CARBON_PLACEMENT` | the start hub's ad from Carbon Ads (carbonads.net): the two codes Carbon gives the site once it is accepted. A sponsor an admin sets takes the slot first; Rodeo Plus members see no ad |
 | `AI_API_KEY` (or `OPENROUTER_API_KEY`) | the server's key for the Agents panel's models; without it the panel says the agents aren't set up. It never leaves the server. Set a credit limit on the key at the provider |
 | `AI_BASE_URL` | an OpenAI-compatible endpoint, default `https://openrouter.ai/api/v1`. AI credit needs OpenRouter: it reports what each request cost |
@@ -104,9 +105,10 @@ is tried again on the next start. It is never called from development or tests.
 | `RENDER_JOBS_PER_USER` | jobs one user may have running at once, default `2` |
 | `RENDER_KEEP_DAYS` | days the pictures are kept on the server, default `7` |
 
-Funding (the donation links and their currency) and the sponsor (the start hub's ad) are set by an admin
-(`PUT /api/admin/funding`, `PUT /api/admin/sponsor`, or Help > Funding and Sponsor Settings
-in the editor) and kept in the database. Rodeo shows no goal or total and keeps no count of
+Funding (the donation links and their currency) and the sponsor (the start hub's ad, the landing
+page's sponsors row and, with `strip`, a line under the drawing that anyone can close) are set by an admin
+(`PUT /api/admin/funding`, `PUT /api/admin/sponsor`, `PUT /api/admin/sponsor-contact` for where
+enquiries go, or Help > Funding and Sponsor Settings in the editor) and kept in the database. Rodeo shows no goal or total and keeps no count of
 donations: Stripe has them. The webhook only logs paid checkouts with the metadata
 `kind=donation` (a donation Payment Link), so a monthly gift never grants Rodeo Plus.
 Admins also post, edit and delete the start hub's
@@ -263,6 +265,7 @@ Nothing a host sends can change the drawing, sign in, or navigate.
 | `POST /billing/webhook` | Stripe events (signature checked) |
 | `PUT /admin/funding` `Funding` | admins |
 | `PUT /admin/sponsor` `Sponsor \| null` | admins |
+| `PUT /admin/sponsor-contact` `{ contact }` | admins; an email or web address for sponsor enquiries, `""` for none; answers `{ sponsorContact }` |
 | `PUT /admin/announcements` `Announcement[]` | admins; the whole list (at most 20), newest first; answers `{ announcements }` |
 
 ### Cloud renders
@@ -352,7 +355,9 @@ is in front, when a drawing opens (its kind only), how the check after a file co
 answered, when one of its prompts comes on screen, is taken up or is closed (the start screen's
 free-account block and layout picker, the save-to-cloud prompt, the Work Like offer: the layout's
 name where there is one, nothing else), and when the sign-in dialog is opened and a way in chosen,
-with where in the editor that was. The last three are counts a day and nothing more. No cookie,
+with where in the editor that was. The last three are counts a day and nothing more, and so are
+the sponsor's places (the start screen's card, the line under the drawing, and the landing page's
+row, which sends event `"site"` and makes no visit): shown, followed, closed. No cookie,
 nothing kept on the device:
 the server knows a visitor by a hash of their address and browser with a salt that changes each
 day, so a person counts once a day and can't be followed across days. Where a visit came from
@@ -371,7 +376,7 @@ before this was kept has none.
 
 | | |
 | --- | --- |
-| `POST /visits` `{ event: "visit" \| "ping" \| "open" \| "check" \| "prompt" \| "signin", device, entry?, referrer?, campaign?, format?, answer?, prompt?, step?, detail?, from? }` | anyone; 204, whatever happens |
+| `POST /visits` `{ event: "visit" \| "ping" \| "open" \| "check" \| "prompt" \| "signin" \| "site", device, entry?, referrer?, campaign?, format?, answer?, prompt?, step?, detail?, from? }` | anyone; 204, whatever happens |
 | `GET /admin/overview?days=N` | admins; `AdminOverview` for the last N days (1 to 365) and the N before |
 | `GET /admin/users?q=&filter=&sort=&offset=` | admins; `{ users: AdminUser[], total, page }`, 50 a page |
 | `GET /admin/users.csv` | admins; every account as CSV |

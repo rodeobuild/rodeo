@@ -1,0 +1,116 @@
+/* The sponsors row (sponsors.ts): one line, and the sponsor's logo or an open slot beside it. */
+
+.spn-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+  padding: clamp(20px, 2.4vw, 28px) clamp(20px, 3vw, 36px);
+}
+
+.spn-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.spn-words p {
+  font-size: clamp(16px, 1.3vw, 18px);
+  line-height: 1.45;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+/* the sponsor, or the place for one: over the card's light so it takes the pointer */
+.spn-slot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.spn-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 148px;
+  height: 64px;
+  border-radius: 12px;
+}
+
+/* a logo keeps its own shape: as wide as it is, up to the tile's width */
+img.spn-logo {
+  width: auto;
+  max-width: 148px;
+  object-fit: contain;
+}
+
+.spn-initial {
+  width: 64px;
+  background: var(--lp-card-2);
+  border: 1px solid var(--lp-line);
+  font: 600 24px/1 var(--lp-display);
+}
+
+/* no sponsor yet: a dashed tile where the logo goes */
+.spn-blank {
+  border: 1px dashed var(--border-strong);
+  font: 500 12px/1 var(--lp-mono);
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+  transition:
+    border-color var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+
+.spn-open:hover .spn-blank {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.spn-open:hover .btn.quiet {
+  background: var(--fill-press);
+}
+
+.spn-who {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.spn-who strong {
+  font-weight: 620;
+}
+
+.spn-who span {
+  color: var(--text-2);
+}
+
+.spn-slot:not(.spn-open):hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .spn-logo {
+    width: 120px;
+    height: 56px;
+  }
+
+  img.spn-logo {
+    width: auto;
+    max-width: 120px;
+  }
+
+  .spn-initial {
+    width: 56px;
+  }
+}

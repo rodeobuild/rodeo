@@ -459,6 +459,26 @@
   align-items: center;
 }
 
+/* the slot with no sponsor in it: a dashed edge, and a plus where the picture would be */
+.hub-ad-open .hub-ad-body {
+  border-style: dashed;
+  border-color: var(--border);
+  background: transparent;
+}
+
+.hub-ad-blank {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-3);
+}
+
+.hub-ad-blank svg {
+  width: 18px;
+  height: 18px;
+}
+
 /* Carbon's ad (#carbonads, its own markup): its picture, its line, then "ads via Carbon" */
 .hub-ad-carbon #carbonads > span {
   display: flex;
