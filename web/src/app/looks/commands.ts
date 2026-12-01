@@ -247,17 +247,33 @@ export function buttonTip(b: LookButton): string {
 }
 
 /** The buttons whose tooltip names a key, re-titled when the language changes. */
-const titled = new Set<{ el: HTMLElement; b: LookButton }>();
+const titled = new Set<{ el: HTMLElement; b: () => LookButton }>();
 onLanguage(() => {
   for (const entry of titled) {
-    if (entry.el.isConnected) entry.el.title = buttonTip(entry.b);
+    if (entry.el.isConnected) entry.el.title = buttonTip(entry.b());
     else titled.delete(entry);
   }
 });
 
+/** Keeps `el`'s tooltip the tooltip of the button `b` returns, re-titled with the language (a slot's shown tool changes). */
+export function keepTitle(el: HTMLElement, b: () => LookButton): void {
+  titled.add({ el, b });
+}
+
 /** The buttons on screen, re-read as the tool, selection, snapping or view change. */
 const live = new Set<{ el: HTMLElement; c: Command }>();
 let watching = false;
+
+/** Things that read the buttons again with them (the toolbox's slots, which show the tool in use). */
+const refreshers = new Set<() => void>();
+
+/** Calls `fn` each time the buttons are read again; returns the call that stops it. */
+export function onButtonsRefresh(fn: () => void): () => void {
+  refreshers.add(fn);
+  return () => {
+    refreshers.delete(fn);
+  };
+}
 
 function refresh(): void {
   for (const entry of live) {
@@ -270,6 +286,7 @@ function refresh(): void {
     entry.el.classList.toggle("off", !enabled);
     entry.el.setAttribute("aria-disabled", String(!enabled));
   }
+  for (const fn of refreshers) fn();
 }
 
 function watch(): void {
@@ -307,7 +324,7 @@ export function lookButton(b: LookButton, opts: { iconOnly?: boolean; size?: "la
     title: buttonTip(b),
     attrs: { type: "button", "aria-label": b.label },
   });
-  if (b.keys) titled.add({ el: btn, b });
+  if (b.keys) keepTitle(btn, () => b);
   btn.append(h("span", { cls: "lk-btn-icon", html: commandIcon(b) }));
   if (!opts.iconOnly) btn.append(h("span", { cls: "lk-btn-label", text: b.label }));
   btn.addEventListener("click", () => {

@@ -1,0 +1,222 @@
+/* The Customize Toolbar dialog (toolbarLayout.ts): two lists side by side, the Show row and the buttons
+   under them. The colours are the look's own (--lk-*), so a look without them still reads. */
+
+.lk-cz-dialog {
+  width: min(640px, 92vw);
+}
+
+.lk-cz {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--lk-font);
+  font-size: 12px;
+  user-select: none;
+}
+
+.lk-cz-hint {
+  margin: 0;
+}
+
+.lk-cz-lists {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.lk-cz-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 340px;
+  max-height: 380px;
+  background: var(--lk-bar, #2b2b2b);
+  border: 1px solid var(--lk-bar-border, #1b1b1b);
+}
+
+.lk-cz-head {
+  flex: none;
+  padding: 5px 8px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--lk-bar-border, #1b1b1b);
+}
+
+.lk-cz-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 6px;
+}
+
+/* the thin strip between two boxes: a drop here puts a new box in the gap */
+.lk-cz-gap {
+  flex: none;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.lk-cz-gap.lk-cz-over {
+  height: 4px;
+  margin: 2px 0;
+  background: var(--lk-accent, #31a8ff);
+}
+
+/* the rule between two sections of the toolbar: Photoshop's parted groups */
+.lk-cz-rule {
+  flex: none;
+  height: 1px;
+  margin: 4px 2px;
+  background: #5a5a5a;
+}
+
+/* the empty space under the last box: a drop here makes a box at the end */
+.lk-cz-fill {
+  flex: 1 1 auto;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8a8a8a;
+  text-align: center;
+  border-radius: 2px;
+}
+
+.lk-cz-fill.lk-cz-over {
+  outline: 1px dashed var(--lk-accent, #31a8ff);
+  outline-offset: -2px;
+}
+
+.lk-cz-box {
+  flex: none;
+  box-sizing: border-box;
+  margin: 0 0 1px;
+  background: #3a3a3a;
+  border: 1px solid #555;
+  border-radius: 2px;
+}
+
+.lk-cz-box.lk-cz-over {
+  border-color: var(--lk-accent, #31a8ff);
+  box-shadow: inset 0 0 0 1px var(--lk-accent, #31a8ff);
+}
+
+/* the top of a box: drag it to move the whole slot */
+.lk-cz-grip {
+  height: 7px;
+  cursor: grab;
+  background-image: radial-gradient(circle, #8a8a8a 0.9px, transparent 1.1px);
+  background-size: 6px 6px;
+  background-position: center;
+  background-repeat: repeat-x;
+  border-bottom: 1px solid #4a4a4a;
+}
+
+.lk-cz-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 4px;
+  cursor: grab;
+  color: var(--lk-bar-text, #d4d4d4);
+}
+
+.lk-cz-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* the square at the left of the row of the face the slot shows */
+.lk-cz-sel {
+  flex: none;
+  width: 6px;
+  height: 6px;
+}
+
+.lk-cz-face .lk-cz-sel {
+  background: currentColor;
+}
+
+.lk-cz-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.lk-cz-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lk-cz-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lk-cz-key {
+  flex: none;
+  color: #9a9a9a;
+}
+
+.lk-cz-showrow,
+.lk-cz-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lk-cz-label {
+  margin-right: 4px;
+}
+
+.lk-cz-show {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid #555;
+  border-radius: 2px;
+  background: #3a3a3a;
+  color: #8a8a8a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lk-cz-show svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lk-cz-show.on {
+  color: var(--lk-bar-text, #d4d4d4);
+  border-color: var(--lk-accent, #31a8ff);
+  background: #2b3d50;
+}
+
+/* the floating copy of the thing dragged, under the pointer */
+.lk-cz-ghost {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  padding: 2px 8px;
+  background: var(--lk-accent, #31a8ff);
+  color: #ffffff;
+  font-family: var(--lk-font);
+  font-size: 12px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.lk-cz-dragging,
+.lk-cz-dragging * {
+  cursor: grabbing !important;
+}

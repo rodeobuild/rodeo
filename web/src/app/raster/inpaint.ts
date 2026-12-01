@@ -241,6 +241,8 @@ export function inpaint(r: Raster, hole: Mask, opts: InpaintOpts = {}): void {
     let by = -1;
     const tryAt = (cx: number, cy: number): void => {
       if (cx < half || cy < half || cx > w - 1 - half || cy > h - 1 - half) return;
+      // a source outside the work area has no detail (res) there: its colour would come out NaN, black
+      if (cx < rx0 || cy < ry0 || cx >= rx0 + rw || cy >= ry0 + rh) return;
       if (!known[cy * w + cx]) return;
       const c = cost(x, y, cx, cy);
       if (c < best) {

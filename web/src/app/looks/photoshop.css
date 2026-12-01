@@ -136,108 +136,177 @@
   color: #d4d4d4;
 }
 
-/* ---- the toolbox: two columns of 26 px cells, one even grid with no rules between its groups ---- */
+/* ---- the toolbox: a narrow dark column of 32 px tools (one column), or two columns (toolbox.ts) ---- */
 
 :root[data-look="photoshop"] .lk-toolbox {
-  width: 60px;
-  padding: 6px 3px 8px;
+  padding: 4px 4px 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
   background: #323232;
   border-right: 1px solid #1b1b1b;
   color: #d4d4d4;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
-/* the groups run on as one grid: no rule or band between the pairs, a little air between the groups */
-:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-grid {
-  grid-template-columns: repeat(2, 26px);
-  gap: 0;
-  justify-content: start;
+/* one column is 40 px wide; two columns hold the tools two a row */
+:root[data-look="photoshop"] .lk-toolbox.lk-cols-1 {
+  width: 40px;
 }
 
+:root[data-look="photoshop"] .lk-toolbox.lk-cols-2 {
+  width: 74px;
+}
+
+/* the « » strip at the top */
+:root[data-look="photoshop"] .lk-toolbox-strip {
+  height: 14px;
+  margin: 0 0 4px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox-cols {
+  width: 100%;
+  height: 14px;
+  color: #9a9a9a;
+}
+
+/* one column: the groups parted by a thin rule (bars.css), each tool a 32 px cell */
 :root[data-look="photoshop"] .lk-toolbox .lk-toolbox-group {
   border: 0;
   margin: 0;
-  padding: 0 0 3px;
+  padding: 0;
 }
 
 :root[data-look="photoshop"] .lk-toolbox .lk-toolbox-group + .lk-toolbox-group {
   margin: 0;
-  padding-top: 0;
+  padding: 0;
   border: 0;
 }
 
-:root[data-look="photoshop"] .lk-toolbox .lk-split {
-  position: relative;
+/* the rule between two groups of one column: a 1 px line inset 6 px each side, 4 px space above and below */
+:root[data-look="photoshop"] .lk-toolbox.lk-cols-1 .lk-toolbox-group + .lk-toolbox-group::before {
+  content: "";
   display: block;
-  width: 26px;
-  height: 26px;
+  height: 1px;
+  margin: 4px 6px;
+  background: #4a4a4a;
 }
 
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-grid {
+  grid-template-columns: 32px;
+  gap: 0;
+  justify-content: start;
+}
+
+/* two columns: every tool on one grid, two a row, and no rules */
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-grid.lk-flow {
+  grid-template-columns: repeat(2, 32px);
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-group:has(> .lk-flow) {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+/* a tool: a 32 px square with its 18 px icon, a lighter grey on hover and a clear lit grey while it is in use */
 :root[data-look="photoshop"] .lk-toolbox .lk-btn.lk-icon-only {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 28px;
   padding: 0;
   border-radius: 2px;
   color: #d4d4d4;
   justify-content: center;
 }
 
-/* the icon at 20 px in its 26 px cell */
+:root[data-look="photoshop"] .lk-toolbox .lk-btn-icon {
+  width: 18px;
+  height: 18px;
+}
+
 :root[data-look="photoshop"] .lk-toolbox .lk-btn-icon svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 :root[data-look="photoshop"] .lk-toolbox .lk-btn.lk-icon-only:hover:not(.off) {
-  background: #4a4a4a;
+  background: #484848;
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn.on {
+  background: #5a5a5a;
+  color: #ffffff;
 }
 
 :root[data-look="photoshop"] .lk-btn.on {
   color: #ffffff;
 }
 
-:root[data-look="photoshop"] .lk-toolbox .lk-btn.on {
-  background: #1f1f1f;
-  color: #ffffff;
+/* the slot's small triangle in the corner: white on the lit tool, grey otherwise */
+:root[data-look="photoshop"] .lk-toolbox .lk-slot-mark {
+  color: #d4d4d4;
 }
 
-/* the flyout's mark: Photoshop's small solid triangle in the button's bottom-right corner. The
-   button is the same as before, so a click or hover drops the flyout as it does in every look. */
-:root[data-look="photoshop"] .lk-toolbox .lk-btn-more {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 8px;
-  height: 8px;
-  padding: 0;
+/* the "…" under the tools: a plain dotted button, no field */
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-drawer {
+  display: block;
+  width: 32px;
+  height: 18px;
+  margin: 0 auto;
   border: 0;
   background: transparent;
-  color: #d4d4d4;
-  line-height: 0;
-}
-
-:root[data-look="photoshop"] .lk-toolbox .lk-btn-more svg {
-  display: none;
-}
-
-:root[data-look="photoshop"] .lk-toolbox .lk-btn-more::after {
-  content: "";
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  clip-path: polygon(100% 0, 100% 100%, 0 100%);
-}
-
-:root[data-look="photoshop"] .lk-toolbox .lk-btn-more:hover {
-  color: #ffffff;
-  background: transparent;
-}
-
-:root[data-look="photoshop"] .lk-toolbox-drawer {
   color: #9a9a9a;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-drawer:hover,
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-drawer.active {
+  background: #484848;
+  color: #ffffff;
+}
+
+/* the foot, as Photoshop's: the colour block 32 x 32 (fgBg.ts), its foreground square at the top left
+   over the background's at the bottom right, the swap arrow at the top right and the default colours
+   at the bottom left; then Quick Mask and Screen Mode, each on its own row, centred */
+:root[data-look="photoshop"] .lk-toolbox .lk-fgbg {
+  width: 32px;
+  height: 32px;
+  margin: 6px auto 4px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-fgbg-fg {
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-fgbg-bg {
+  left: 15px;
+  top: 15px;
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-fgbg-swap {
+  right: 0;
+  top: 0;
+  width: 11px;
+  height: 11px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-fgbg-default {
+  left: 0;
+  bottom: 0;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-foot {
+  margin-top: 2px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-foot .lk-btn.lk-icon-only {
+  width: 32px;
+  height: 28px;
 }
 
 /* ---- the status bar: 24 px high, the zoom box, the document sizes and the tool's hint ---------- */

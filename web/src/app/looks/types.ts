@@ -113,6 +113,27 @@ export interface ToolboxSpec {
    * name and key (Illustrator's Edit Toolbar, which opens its All Tools drawer)
    */
   readonly drawer?: { readonly title: string; readonly buttons: readonly LookButton[] };
+  /**
+   * Photoshop's toolbar slots (toolSlots.ts): each button with `more` shows the tool last picked from
+   * its group (the first until then), with a small triangle in its bottom right corner; a press held
+   * for 300 ms, or a right-click, opens the flyout of every tool of the group (a small square by the
+   * one shown, its icon, its name and its key); a plain click runs the tool shown.
+   */
+  readonly slots?: true;
+  /**
+   * A « » at the top that turns the toolbox from one column to two and back, kept per look. In one
+   * column the groups are parted by a thin rule; in two the tools run on two a row with no rules
+   * (Photoshop's toolbar). `columns` is the one it starts in.
+   */
+  readonly columnToggle?: true;
+  /** buttons under the colour squares, one a row (Photoshop's Quick Mask, then Screen Mode with its flyout) */
+  readonly footButtons?: readonly LookButton[];
+  /**
+   * The "…" is Photoshop's Edit Toolbar (in place of `drawer`): a click opens its flyout of
+   * "Edit Toolbar…" and the tools taken off the toolbar; Edit Toolbar… opens the Customize Toolbar
+   * dialog (toolbarLayout.ts), whose layout is kept per look and replaces `groups`.
+   */
+  readonly customize?: true;
 }
 
 /** A group of the toolbox's tools under its title. */
@@ -348,6 +369,8 @@ export interface LookSpec {
   readonly keys?: Readonly<Record<string, Command>>;
   /** keys typed one after the other within a second (Revit's two-letter shortcuts): "wa", "dr", "vv" */
   readonly sequences?: Readonly<Record<string, Command>>;
+  /** Escape with nothing in progress keeps the tool instead of going back to Select (Photoshop's) */
+  readonly escapeKeepsTool?: true;
   readonly mouse: MouseSpec;
   /** the colour the 2D drawing is drawn on ("#ffffff"); Rodeo's paper when absent */
   readonly paper?: string;

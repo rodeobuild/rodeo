@@ -8,6 +8,9 @@ import { toast } from "../toast.ts";
 import { buttonTip, commandIcon, commandWhy, lookButton, refreshButtons, runCommand, track } from "./commands.ts";
 import { mountFillStroke } from "./fillStroke.ts";
 import { mountFgBg } from "./fgBg.ts";
+import { customizeRows, closeFlyout, flyoutOpenAt, followSlots, openFlyout, slotFace, type SlotFace } from "./toolFlyout.ts";
+import { layoutOf, onToolbarLayout, openCustomizeToolbar } from "./toolbarLayout.ts";
+import { footShown } from "./toolbarLayoutMath.ts";
 import type { LookButton, ToolbarSpec, ToolboxGroup, ToolboxSpec } from "./types.ts";
 
 /** A button as a toolbar or toolbox draws it: the ribbon's large or small size never applies here. */
@@ -235,31 +238,180 @@ function drawerButton(d: NonNullable<ToolboxSpec["drawer"]>, side: ToolboxSpec["
   return { el: btn, close };
 }
 
+/** The key the toolbox's column count is kept under, per look (Photoshop's « » at its top). */
+function columnsKey(): string {
+  return `openvwx.look.toolboxColumns.${document.documentElement.dataset.look ?? "rodeo"}`;
+}
+
+/** The column count the toolbox was left on (1 or 2), else the one the look starts in. */
+function savedColumns(start: ToolboxSpec["columns"]): number {
+  try {
+    const n = Number(localStorage.getItem(columnsKey()));
+    if (n === 1 || n === 2) return n;
+  } catch {
+    // storage blocked: the look's own count
+  }
+  return start;
+}
+
+function keepColumns(n: number): void {
+  try {
+    localStorage.setItem(columnsKey(), String(n));
+  } catch {
+    // storage blocked: it lasts for this visit
+  }
+}
+
+// Photoshop's double chevron: » asks for two columns, « for one
+const CHEVRONS_RIGHT = `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 2.5 5.5 6l-3 3.5M6.5 2.5 9.5 6l-3 3.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CHEVRONS_LEFT = `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M9.5 2.5 6.5 6l3 3.5M5.5 2.5 2.5 6l3 3.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
 /** Builds the toolbox column into `into` (#lk-left or #lk-right); returns the call that takes it down. */
 export function mountToolbox(into: HTMLElement, spec: ToolboxSpec): () => void {
-  const classes = ["lk-toolbox", `lk-cols-${spec.columns}`, `lk-toolbox-${spec.side}`];
-  if (spec.labels) classes.push("lk-labels");
-  const box = h("div", { cls: classes.join(" ") });
-  if (spec.title) box.append(h("div", { cls: "lk-toolbox-title", text: spec.title }));
-  for (const g of spec.groups) {
-    const group = h("div", { cls: `lk-toolbox-group${g.fold ? " lk-foldable" : ""}` });
-    const title = groupTitle(g, group);
-    if (title) group.append(title);
-    // With labels each button shows its name beside the icon; otherwise the name lives in its tooltip only.
-    const grid = h("div", { cls: "lk-toolbox-grid" }, ...g.buttons.map((b) => lookButton(plain(b), { iconOnly: !spec.labels })));
-    group.append(grid);
-    box.append(group);
-  }
-  // Illustrator's Fill and Stroke, then the "…" that opens the All Tools drawer, at the column's foot
-  const fillStroke = spec.fillStroke ? mountFillStroke() : null;
-  if (fillStroke) box.append(fillStroke.el);
-  const drawer = spec.drawer ? drawerButton(spec.drawer, spec.side, box) : null;
-  if (drawer) box.append(drawer.el);
-  // Photoshop's foreground and background squares, under the "…" (fgBg.ts)
-  const fgBg = spec.fgBg ? mountFgBg() : null;
-  if (fgBg) box.append(fgBg.el);
+  const box = h("div", { cls: "lk-toolbox" });
+  // the « » turns the column count between one and two (Photoshop's toolbar); other looks keep theirs
+  let columns: number = spec.columnToggle ? savedColumns(spec.columns) : spec.columns;
+  let faces: SlotFace[] = [];
+  let stopFollow: (() => void) | null = null;
+  let fillStroke: ReturnType<typeof mountFillStroke> | null = null;
+  let drawer: ReturnType<typeof drawerButton> | null = null;
+  let fgBg: ReturnType<typeof mountFgBg> | null = null;
+
+  // Takes down what the last drawing set up, then draws the column again from the spec.
+  const draw = (): void => {
+    for (const f of faces) f.dispose();
+    faces = [];
+    stopFollow?.();
+    stopFollow = null;
+    fillStroke?.unmount();
+    fillStroke = null;
+    drawer?.close();
+    drawer = null;
+    fgBg?.unmount();
+    fgBg = null;
+    closeFlyout();
+
+    const classes = ["lk-toolbox", `lk-cols-${columns}`, `lk-toolbox-${spec.side}`];
+    if (spec.labels) classes.push("lk-labels");
+    if (spec.columnToggle) classes.push("lk-toggle");
+    box.className = classes.join(" ");
+
+    const slotButtons: LookButton[] = [];
+    // a button: a slot's face when the look has slots and the button has a flyout, else a plain look button
+    const buttonOf = (b: LookButton): HTMLElement => {
+      if (spec.slots && b.more) {
+        const face = slotFace(b, true);
+        faces.push(face);
+        slotButtons.push(b);
+        return face.el;
+      }
+      return lookButton(plain(b), { iconOnly: !spec.labels });
+    };
+
+    const kids: Node[] = [];
+    if (spec.columnToggle) kids.push(columnStrip());
+    if (spec.title) kids.push(h("div", { cls: "lk-toolbox-title", text: spec.title }));
+
+    // a customized toolbox shows its own layout, with the foot items its Show row keeps
+    const laid = spec.customize ? layoutOf(spec) : null;
+    const groups = laid ? laid.groups : spec.groups;
+    if (spec.columnToggle && columns === 2) {
+      // two columns: every tool runs on, two a row, with no rules between the groups
+      const all = groups.flatMap((g) => g.buttons.map(buttonOf));
+      kids.push(h("div", { cls: "lk-toolbox-group" }, h("div", { cls: "lk-toolbox-grid lk-flow" }, ...all)));
+    } else {
+      for (const g of groups) {
+        const group = h("div", { cls: `lk-toolbox-group${g.fold ? " lk-foldable" : ""}` });
+        const title = groupTitle(g, group);
+        if (title) group.append(title);
+        // With labels each button shows its name beside the icon; otherwise the name lives in its tooltip only.
+        const grid = h("div", { cls: "lk-toolbox-grid" }, ...g.buttons.map(buttonOf));
+        group.append(grid);
+        kids.push(group);
+      }
+    }
+
+    // Illustrator's Fill and Stroke, then the "…" at the column's foot: Photoshop's Edit Toolbar flyout, or
+    // the All Tools drawer of the other looks
+    fillStroke = spec.fillStroke ? mountFillStroke() : null;
+    if (fillStroke) kids.push(fillStroke.el);
+    if (spec.customize) {
+      const more = h("button", {
+        cls: "lk-toolbox-drawer",
+        text: "…",
+        title: "Edit Toolbar",
+        attrs: { type: "button", "aria-label": "Edit Toolbar", "aria-haspopup": "dialog", "aria-expanded": "false" },
+      });
+      more.addEventListener("click", () => {
+        const wasOpen = flyoutOpenAt(more);
+        closeFlyout();
+        if (wasOpen) return;
+        const { extras } = layoutOf(spec);
+        openFlyout({
+          anchor: more,
+          beside: spec.side === "left" ? "right" : "left",
+          title: "Edit Toolbar",
+          rows: customizeRows(
+            () => {
+              closeFlyout();
+              openCustomizeToolbar(spec);
+            },
+            extras,
+            (b) => {
+              closeFlyout();
+              runCommand(b.do);
+              refreshButtons();
+            },
+          ),
+          onClose: () => more.setAttribute("aria-expanded", "false"),
+        });
+        more.setAttribute("aria-expanded", "true");
+      });
+      if (laid?.show.more !== false) kids.push(h("div", { cls: "lk-toolbox-rule", attrs: { role: "separator" } }), more);
+    } else if (spec.drawer) {
+      drawer = drawerButton(spec.drawer, spec.side, box);
+      kids.push(drawer.el);
+    }
+    // Photoshop's foreground and background squares, under the "…" (fgBg.ts), then the foot's own buttons, a row each
+    fgBg = spec.fgBg && laid?.show.colours !== false ? mountFgBg() : null;
+    if (fgBg) kids.push(fgBg.el);
+    const foot = (spec.footButtons ?? []).filter((_, i) => laid === null || footShown(laid.show, i));
+    if (foot.length) {
+      kids.push(h("div", { cls: "lk-toolbox-foot" }, ...foot.map((b) => h("div", { cls: "lk-toolbox-foot-row" }, buttonOf(b)))));
+    }
+
+    box.replaceChildren(...kids);
+    // every slot shows the tool in use, from the look's own tool changes
+    if (slotButtons.length) stopFollow = followSlots(() => slotButtons);
+  };
+
+  // The « » at the top: one column to two, two to one (kept per look)
+  const columnStrip = (): HTMLElement => {
+    const label = columns === 1 ? "Expand Toolbar" : "Collapse Toolbar";
+    const toggle = h("button", {
+      cls: "lk-toolbox-cols",
+      html: columns === 1 ? CHEVRONS_RIGHT : CHEVRONS_LEFT,
+      title: label,
+      attrs: { type: "button", "aria-label": label },
+    });
+    toggle.addEventListener("click", () => {
+      columns = columns === 1 ? 2 : 1;
+      keepColumns(columns);
+      draw();
+    });
+    return h("div", { cls: "lk-toolbox-strip" }, toggle);
+  };
+
+  draw();
   into.append(box);
+  // Customize Toolbar's Done, from the "…" or Edit › Toolbar…, draws the new layout
+  const stopLayout = spec.customize ? onToolbarLayout(draw) : null;
   return () => {
+    stopLayout?.();
+    for (const f of faces) f.dispose();
+    faces = [];
+    stopFollow?.();
+    closeFlyout();
     drawer?.close();
     fillStroke?.unmount();
     fgBg?.unmount();

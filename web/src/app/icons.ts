@@ -64,6 +64,31 @@ export const TOOL_ICON: Record<ToolId, string> = {
   pxselect: svg('<rect x="4" y="5" width="16" height="14" stroke-dasharray="2.5 2"/><rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none"/>'),
   // pxcrop: two crop corners crossing
   pxcrop: svg('<path d="M7 3v14h14"/><path d="M3 7h14v14"/>'),
+  // Photoshop's toolbar tools (looks/photoshop.ts), drawn for Rodeo
+  // pxartboard: a board with its corner ticks
+  pxartboard: svg('<rect x="6" y="6" width="12" height="12"/><path d="M6 2.5v2M18 2.5v2M2.5 6h2M2.5 18h2M21.5 6h-2"/>'),
+  // pxpcrop: crop corners leaning in, over a perspective grid
+  pxpcrop: svg('<path d="M8.5 3 6.5 17h15"/><path d="M3 7h14.5l-2 14"/><path d="M9.5 11h6.5M9 14h6.5" stroke-dasharray="1.5 1.5"/>'),
+  // pxslice: a blade
+  pxslice: svg('<path d="M3.5 20.5 14 10l2.5 2.5L6 21z"/><path d="M14 10l5-5.2c.9-.9 2.3.4 1.4 1.4l-3.9 6.3"/>'),
+  // pxframe: an empty frame, crossed
+  pxframe: svg('<rect x="4" y="5" width="16" height="14"/><path d="M4 5l16 14M20 5 4 19"/>'),
+  // pxsample: a pipette over a target
+  pxsample: svg('<path d="M15 5.5l3.5 3.5M13.5 7l3.5 3.5-5.5 5.5"/><path d="M16 4.5a2 2 0 013 3l-1 1-3-3z"/><circle cx="6.5" cy="17.5" r="2.6"/><path d="M6.5 13v1.6M6.5 20.4V22M2 17.5h1.6M9.4 17.5H11"/>'),
+  // pxnote: a sheet with its corner turned
+  pxnote: svg('<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/><path d="M8 8.5h8M8 11.5h5"/>'),
+  // pxcount: 1 2 3
+  pxcount: svg('<path d="M3.5 9 6 7.5V16"/><path d="M9.5 9.5a2 2 0 014 0c0 1.8-4 3.2-4 6.5h4"/><path d="M16.5 7.5h3.5l-2 3a2.2 2.2 0 11-1.8 3.6"/>'),
+  // matpick: a pipette over a cube
+  matpick: svg('<path d="M15 5.5l3.5 3.5M13.5 7l3.5 3.5-5 5"/><path d="M16 4.5a2 2 0 013 3l-1 1-3-3z"/><path d="M3 15.2l3.5-2 3.5 2v4l-3.5 2-3.5-2z"/><path d="M3 15.2l3.5 2 3.5-2M6.5 17.2v4"/>'),
+  // pxcamove: a dotted patch and the move cross
+  pxcamove: svg('<rect x="3.5" y="3.5" width="8.5" height="8.5" stroke-dasharray="2 1.5"/><path d="M16.5 11v10M11.5 16h10M14.7 12.8l1.8-1.8 1.8 1.8M14.7 19.2l1.8 1.8 1.8-1.8M13.3 14.2 11.5 16l1.8 1.8M19.7 14.2l1.8 1.8-1.8 1.8"/>'),
+  // pxtypemask: a dotted T
+  pxtypemask: svg('<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" stroke-dasharray="2 1.6"/>'),
+  // vtype: a T and the way it runs, down
+  vtype: svg('<path d="M3.5 5V3.5h10V5M8.5 3.5v11M6.5 14.5h4"/><path d="M18.5 7v13M16 17.5l2.5 2.5 2.5-2.5"/>'),
+  // customshape: a heart
+  customshape: svg('<path d="M12 19.5s-7.5-4.6-7.5-9.6A4 4 0 0112 7.8a4 4 0 017.5 2.1c0 5-7.5 9.6-7.5 9.6z"/>'),
   // attrmap: a hatched cell skewed off its origin square
   attrmap: svg('<path d="M7 18l3-11h10l-3 11z"/><path d="M10.5 15l5-5M13.5 15l3.5-3.5" stroke-dasharray="1.5 1.5"/><rect x="4" y="16" width="4" height="4" fill="currentColor" stroke="none"/>'),
   // measure: tape with ticks

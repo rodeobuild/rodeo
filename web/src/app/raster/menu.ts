@@ -10,6 +10,7 @@ import { FILTER_ROWS } from "./filters/index.ts";
 import { IMAGE_ROWS } from "./image.ts";
 import { LAYER_ROWS } from "./layers.ts";
 import { PIXEL_EDIT_ROWS, SELECT_ROWS } from "./select/menu.ts";
+import { SLICE_ROWS } from "./sliceExport.ts";
 
 /** The rows of Modify › Bitmap. */
 export function bitmapMenuRows(): Row[] {
@@ -27,5 +28,7 @@ export function bitmapMenuRows(): Row[] {
     "-",
     { label: "Pixel Selection", items: sel },
     ...PIXEL_EDIT_ROWS(),
+    "-",
+    ...SLICE_ROWS(),
   ];
 }
