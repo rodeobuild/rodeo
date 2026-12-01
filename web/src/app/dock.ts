@@ -891,6 +891,27 @@ export class Palettes {
     for (const fn of this.showWatchers) fn(id);
   }
 
+  /**
+   * Shows palette `id` as a tab of `target`'s palette, in front (a look's panel container adds a
+   * panel back this way); a palette already showing elsewhere moves in. Without `target` showing,
+   * it shows where it is.
+   */
+  showAsTab(id: string, target: string): void {
+    const p = this.layout.palettes[id];
+    const host = this.layout.palettes[target];
+    if (!p || !host || this.phone || !host.shown || id === target) {
+      this.show(id);
+      return;
+    }
+    if (p.shown) this.detach(id);
+    this.layout.away = false;
+    p.shown = true;
+    this.join(id, target);
+    p.where = this.layout.palettes[host.group ?? target].where;
+    this.commit();
+    for (const fn of this.showWatchers) fn(id);
+  }
+
   get away(): boolean {
     return this.layout.away;
   }

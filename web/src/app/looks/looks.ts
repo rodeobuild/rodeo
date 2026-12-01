@@ -25,7 +25,7 @@ import { setLookMenus } from "../menuLayout.ts";
 import { setPaper } from "../renderer.ts";
 import { setGrid, store, type ToolId } from "../state.ts";
 import { setTheme, theme, type Theme } from "../theme.ts";
-import { paneArrangement, readPaneArrangement, setPaneArrangement, setPaneNames } from "../viewPanes.ts";
+import { paneArrangement, readPaneArrangement, setPaneArrangement, setPaneMenu, setPaneNames, setSingleChip } from "../viewPanes.ts";
 import { setLookCanvas } from "./canvasLook.ts";
 import { lookButton, refreshButtons, runCommand, setGlyphs, setLookDeps } from "./commands.ts";
 import { setLookView } from "./viewLook.ts";
@@ -366,6 +366,8 @@ async function putUp(chosen: LookSpec): Promise<void> {
   );
   const names = look.paneNames;
   setPaneNames(names ? (kind, view) => (kind === "plan" ? names.plan : view === null ? names.turned : (names.views[view] ?? view)) : null);
+  setPaneMenu(look.paneMenu ?? null);
+  setSingleChip(look.singleChip ?? null);
   if (look.titleBar) parts.push(mountTitle(s.title, look));
   const loaders: Promise<void>[] = [];
   if (look.ribbon) {
@@ -440,6 +442,11 @@ async function putUp(chosen: LookSpec): Promise<void> {
   if (look.paneTabs) loaders.push(import("./paneTabs.ts").then((m) => void parts.push(m.mountPaneTabs(s.foot))));
   // SketchUp's Default Tray: the right dock's palettes as rolled up or out sections (tray.ts)
   if (look.tray) parts.push(mountTray(h0.palettes));
+  // Rhino's panel container: the right dock's tabs as its strip of panel icons (panelStrip.ts)
+  if (look.panelStrip) {
+    const { panels, icons } = look.panelStrip;
+    loaders.push(import("./panelStrip.ts").then((m) => void parts.push(m.mountPanelStrip(h0.palettes, panels, icons))));
+  }
   await Promise.all(loaders);
   refreshButtons();
   store.emit("view");

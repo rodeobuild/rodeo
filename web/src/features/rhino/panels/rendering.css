@@ -1,0 +1,52 @@
+/* Rhino's Rendering panel (rendering.ts): the drop-downs, colour and number boxes in its props grid, and the
+   buttons at its foot. The grid's own styles are in panels.css; these only fill its cells and set the foot. */
+
+.rh-rendering .rh-rend-select,
+.rh-rendering .rh-props input[type="number"],
+.rh-rendering .rh-props input[type="text"] {
+  width: 100%;
+}
+
+.rh-rendering .rh-rend-colour {
+  width: 100%;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid #cfcfcf;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.rh-rendering .rh-props input[disabled] {
+  color: #9a9a9a;
+  background: #f2f2f2;
+}
+
+.rh-rend-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding: 8px;
+  border-top: 1px solid #dcdcdc;
+}
+
+.rh-rend-foot button {
+  padding: 3px 10px;
+  border: 1px solid #c8c8c8;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: default;
+}
+
+.rh-rend-foot button.is-primary {
+  border-color: #2c56a8;
+  background: #3b6fd8;
+  color: #fff;
+  font-weight: 600;
+}
+
+.rh-rend-foot button:disabled {
+  opacity: 0.45;
+}

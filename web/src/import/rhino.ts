@@ -23,7 +23,9 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
-import { MAX_FACES, placementOf, tooMany, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { MAX_FACES, placementOf, tooMany, type MeshFile, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
+import { fillFields, type FieldContext } from "./rhinoFields.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
 export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
@@ -155,6 +157,18 @@ interface Scan {
   /** the file's groups a top-level part, 2D shape or block instance is in */
   readonly grouped: Map<object, number[]>;
   faces: number;
+  /** millimetres per page unit: a layout's objects are drawn in the page's units */
+  readonly pageMm: number;
+  /** each layout's objects and details, by the layout's viewport id */
+  readonly pages: Map<string, PageSink>;
+  /** the details read so far, which pairs each with its record in the file's chunks (they come in the same order) */
+  details: number;
+}
+
+/** What one layout holds: its 2D objects in millimetres on the page, and its details' rectangles. */
+interface PageSink {
+  readonly sink: Sink;
+  readonly details: { readonly box: { x0: number; y0: number; x1: number; y1: number }; readonly index: number; readonly name: string }[];
 }
 
 const TOP: Ctx = { depth: 0, material: -1, xf: null, mirror: false };
@@ -189,20 +203,21 @@ const STEP_OBJECTS = 256;
  * steps: it yields once the file is open (none of its objects read yet), then every STEP_OBJECTS
  * objects, and returns what parse3dm does. A caller that stops early calls return(), which frees the file.
  */
-export function* read3dm(bytes: Uint8Array, rhino: Rhino): Generator<Read3dmStep, MeshFile, void> {
+export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null): Generator<Read3dmStep, MeshFile, void> {
   const file = rhino.File3dm.fromByteArray(bytes);
   if (!file) throw new Error("it isn't a Rhino 3DM file");
   try {
-    return yield* scan(file, rhino);
+    return yield* scan(file, rhino, bytes, name);
   } finally {
     free(file);
   }
 }
 
 /** Reads every top-level object of an open file, saying how far it has got. */
-function* scan(file: File3dm, rhino: Rhino): Generator<Read3dmStep, MeshFile, void> {
+function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null): Generator<Read3dmStep, MeshFile, void> {
   const settings = file.settings();
   const mm = mmPerUnit(rhino, settings.modelUnitSystem);
+  const pageMm = mmPerUnit(rhino, settings.pageUnitSystem);
   free(settings);
   const objects = file.objects();
   const definitions = file.instanceDefinitions();
@@ -228,6 +243,9 @@ function* scan(file: File3dm, rhino: Rhino): Generator<Read3dmStep, MeshFile, vo
     hiddenUsed: false,
     grouped: new Map(),
     faces: 0,
+    pageMm: pageMm > 0 ? pageMm : mm,
+    pages: new Map(),
+    details: 0,
   };
   try {
     const of = objects.count;
@@ -243,6 +261,11 @@ function* scan(file: File3dm, rhino: Rhino): Generator<Read3dmStep, MeshFile, vo
   } finally {
     free(definitions);
   }
+  // the layouts, details and views, read from the file's own records (rhinoPages.ts)
+  const chunks = readRhinoPages(bytes, s.details > 0);
+  const pages = pagesOf(s, chunks, name);
+  const named = (chunks?.named ?? []).flatMap((v) => (v.camera ? [meshView(s, v.name, v.camera)] : []));
+  const model = (chunks?.views ?? []).flatMap((v) => (v.kind === "model" && v.camera ? [meshView(s, v.name, v.camera)] : []));
   return {
     parts: [],
     skipped: s.skipped,
@@ -251,7 +274,125 @@ function* scan(file: File3dm, rhino: Rhino): Generator<Read3dmStep, MeshFile, vo
     ...(s.textures.length ? { textures: s.textures } : {}),
     ...(hiddenTagsOf(s).length ? { hiddenTags: hiddenTagsOf(s) } : {}),
     tags: tagsOf(s),
+    ...(pages.length ? { pages } : {}),
+    ...(named.length || model.length ? { views: { named, model } } : {}),
   };
+}
+
+/**
+ * The file's layouts in page order, each with its paper, its 2D objects and its details. rhino3dm names
+ * the layouts and gives their viewport ids; the file's records give the paper (a layout without one is
+ * as big as what is drawn on it) and the details' cameras, paired with the details by their order.
+ */
+function pagesOf(s: Scan, chunks: RhinoPages | null, fileName: string | null): MeshPage[] {
+  const out: { page: MeshPage; number: number; order: number }[] = [];
+  // the view table and its views belong to the file, which frees them
+  const views = s.file.views();
+  try {
+    for (let i = 0; i < views.count; i++) {
+      const v = views.get(i);
+      const vp = v.getViewport();
+      const id = String(vp.id);
+      const name = v.name;
+      // the view itself is the table's (deleting it crashes rhino3dm); its viewport is a copy
+      free(vp);
+      const record = chunks?.views.find((x) => x.id === id);
+      const held = s.pages.get(id);
+      if (record?.kind !== "page" && !held) continue;
+      const sink = held ?? { sink: { parts: [], shapes: [], instances: [] }, details: [] };
+      const paper = record?.page ?? extentOf(sink);
+      const details = sink.details.map((d) => {
+        const cam = chunks && chunks.details.length === s.details ? chunks.details[d.index]?.view.camera : null;
+        return { name: d.name || chunks?.details[d.index]?.view.name || "", box: d.box, view: cam ? meshView(s, d.name, cam) : null };
+      });
+      out.push({ page: { name: name || record?.name || `Layout ${out.length + 1}`, width: paper.width, height: paper.height, shapes: sink.sink.shapes, details }, number: record?.page?.number ?? i, order: i });
+    }
+  } catch {
+    // a file whose views can't be listed comes in without its layouts
+  }
+  const pages = out.sort((a, b) => a.number - b.number || a.order - b.order).map((p) => p.page);
+  if (!pages.some((p) => p.shapes.some((x) => x.shape.kind === "text" && x.shape.text.includes("%<")))) return pages;
+  // the page's text fields (a title block's project, date, sheet number) as Rhino shows them today (rhinoFields.ts)
+  const documentText = documentTextOf(s.file);
+  const now = new Date();
+  return pages.map((page, i) => {
+    const ctx: FieldContext = { documentText, pageName: page.name, pageNumber: i + 1, pages: pages.length, pageWidth: page.width, pageHeight: page.height, fileName, now };
+    const shapes = page.shapes.map((x) => (x.shape.kind === "text" && x.shape.text.includes("%<") ? { ...x, shape: { ...x.shape, text: fillFields(x.shape.text, ctx) } } : x));
+    return { ...page, shapes };
+  });
+}
+
+/** The file's document user text (Rhino's DocumentText), by key; Rhino's own settings strings (a key starting ".") left out. */
+function documentTextOf(file: File3dm): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    // the table belongs to the file, which frees it
+    const table = file.strings();
+    for (let i = 0; i < table.count; i++) {
+      const kv = table.get(i) as unknown;
+      if (Array.isArray(kv) && typeof kv[0] === "string" && typeof kv[1] === "string" && !kv[0].startsWith(".")) out.set(kv[0], kv[1]);
+    }
+  } catch {
+    // a file whose strings can't be read: its fields show as Rhino shows unknown ones
+  }
+  return out;
+}
+
+/** A layout's paper when the file gives none: what is drawn on it, from the page's corner, with a margin. */
+function extentOf(p: PageSink): { width: number; height: number } {
+  let x = 0;
+  let y = 0;
+  const grow = (pt: Pt): void => {
+    x = Math.max(x, pt.x);
+    y = Math.max(y, pt.y);
+  };
+  for (const d of p.details) grow({ x: d.box.x1, y: d.box.y1 });
+  for (const { shape } of p.sink.shapes) if ("at" in shape) grow(shape.at as Pt);
+  return { width: x > 0 ? x * 1.05 : 297, height: y > 0 ? y * 1.05 : 210 };
+}
+
+/** A camera of the file's, in millimetres. */
+function meshView(s: Scan, name: string, c: RhinoCamera): MeshView {
+  const mm = (v: readonly number[]): [number, number, number] => [v[0] * s.mm, v[1] * s.mm, v[2] * s.mm];
+  const f = c.frustum;
+  return {
+    name,
+    projection: c.projection,
+    location: mm(c.location),
+    direction: c.direction,
+    up: c.up,
+    right: c.right,
+    frustum: { left: f.left * s.mm, right: f.right * s.mm, bottom: f.bottom * s.mm, top: f.top * s.mm, near: f.near * s.mm },
+    target: c.target ? mm(c.target) : null,
+  };
+}
+
+/**
+ * An object in a layout's page space: a detail's rectangle, or a 2D object of the page, in the page's
+ * units. A block placed on the page (a title block) is drawn there as its objects.
+ */
+function readPageObject(s: Scan, attrs: ObjectAttributes, geo: GeometryBase, item: Item, ctx: Ctx, material: number): void {
+  const id = String(attrs.viewportId);
+  let page = s.pages.get(id);
+  if (!page) {
+    page = { sink: { parts: [], shapes: [], instances: [] }, details: [] };
+    s.pages.set(id, page);
+  }
+  if (geo.objectType === s.rhino.ObjectType.Detail) {
+    // a detail is a bare GeometryBase in rhino3dm, whose box is its rectangle on the page (its no-argument overload)
+    const bb = (geo as unknown as { getBoundingBox(): { min: number[]; max: number[] } }).getBoundingBox();
+    const [lo, hi] = [bb.min, bb.max];
+    free(bb);
+    page.details.push({ box: { x0: lo[0] * s.pageMm, y0: lo[1] * s.pageMm, x1: hi[0] * s.pageMm, y1: hi[1] * s.pageMm }, index: s.details++, name: attrs.name });
+    return;
+  }
+  // the page's objects are read as the model's are, in the page's units and into the page
+  const ps: Scan = { ...s, mm: s.pageMm, out: page.sink };
+  const pageItem: Item = { ...item, groups: NO_GROUPS };
+  delete pageItem.source;
+  if (geo instanceof s.rhino.InstanceReference) readBlock(ps, geo, ctx, item.colour, material);
+  else readGeometry(ps, geo, pageItem);
+  if (ps.hiddenUsed) s.hiddenUsed = true;
 }
 
 /** The layers that are off, each a class that comes in hidden, objects on it or not. */
@@ -484,6 +625,10 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
     if (tag === HIDDEN_TAG) s.hiddenUsed = true;
     const colour = colourOf(s, attrs, row, ctx);
     const material = materialOf(s, attrs, row, ctx);
+    // a layout's objects and details go on its page, not into the model
+    if (top && ctx.depth === 0 && attrs.activeSpace === rhino.ActiveSpace.PageSpace) {
+      return readPageObject(s, attrs, geo, { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: false, groups: NO_GROUPS }, ctx, material);
+    }
     const groups = top && ctx.depth === 0 ? ((attrs.getGroupList() as unknown as number[] | null) ?? NO_GROUPS) : NO_GROUPS;
     const source = top && ctx.depth === 0 ? attrs.id : undefined;
     if (geo instanceof rhino.InstanceReference) {
@@ -718,16 +863,42 @@ function readDot(s: Scan, dot: TextDot, item: Item): void {
   pushShape(s, { kind: "text", at: plan(s, dot.point), text: dot.text, height: points * MM_PER_PT }, item, points);
 }
 
+/** each file's dimension styles' indexes by id, read once */
+const styleIndexes = new WeakMap<File3dm, Map<string, number>>();
+
+/** The index of the dimension style with id `id` in `file`, or 0 (the first) when none has it. */
+function styleIndex(file: File3dm, id: string): number {
+  let ids = styleIndexes.get(file);
+  if (!ids) {
+    ids = new Map();
+    const styles = file.dimstyles();
+    for (let i = 0; i < styles.count; i++) {
+      const st = styles.get(i);
+      try {
+        ids.set(String(st.id), i);
+      } finally {
+        free(st);
+      }
+    }
+    styleIndexes.set(file, ids);
+  }
+  return ids.get(String(id)) ?? 0;
+}
+
 /**
- * A text entity: its plain text on its plane, sized by its text style (the file's first dimension style, which
- * gives its height). Left out and counted when the file has no dimension style to give it.
+ * A text entity: its plain text on its plane, sized by its own dimension style (the file's first when it names
+ * none the file has). Left out and counted when the file has no dimension style to give it.
  */
 function readText(s: Scan, t: Text, item: Item): void {
   const text = t.plainText;
   const styles = s.file.dimstyles();
   if (!text) return;
-  if (t.annotationType !== s.rhino.AnnotationType.Text || styles.count === 0) return count(s, "annotation");
-  const style = styles.get(0);
+  // rhino3dm's typings call the enum AnnotationType but the library exports it as AnnotationTypes:
+  // reading the typed name threw on every text object and the whole file failed to open
+  const kinds = (s.rhino as unknown as { AnnotationTypes?: typeof s.rhino.AnnotationType }).AnnotationTypes ?? s.rhino.AnnotationType;
+  if (t.annotationType !== kinds?.Text || styles.count === 0) return count(s, "annotation");
+  // its own style, which gives its height (a file's first style can be 8 times a title block's)
+  const style = styles.get(styleIndex(s.file, t.dimensionStyleId));
   let height: number;
   try {
     height = t.getTextHeight(style) * s.mm;

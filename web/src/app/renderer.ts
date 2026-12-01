@@ -1149,6 +1149,15 @@ export class Renderer {
         if (!boxTouches(boxes, k, 0, 0, lcull)) continue;
         const o = objects[i];
         const shape = o.shape;
+        // a mesh shows in a plan viewport as it does in Top/Plan: as its plan lines
+        if (!shape && o.planLines && !scene.isHidden(o)) {
+          const own = classes.get(o.classIndex) ?? scene.classVisibility(o.classIndex);
+          const cls = withContainers(own, o, (i) => classes.get(i) ?? scene.ownClassVisibility(i));
+          if (cls === "hidden") continue;
+          ctx.globalAlpha = layerAlpha * (cls === "grayed" ? GHOST_ALPHA : 1);
+          this.drawPlanLines(o, o.planLines, null, vp.scale);
+          continue;
+        }
         // loci are construction points and light objects are lit, not drawn: viewports don't show them,
         // nor hidden objects
         if (!shape || shape.kind === "locus" || shape.kind === "light" || scene.isHidden(o)) continue;

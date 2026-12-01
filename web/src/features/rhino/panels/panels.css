@@ -1,0 +1,211 @@
+/* Rhino's panels (features/rhino/panels): a row of small icon buttons, a search field, a list with
+   column headings, a properties grid and a status line at the foot. Drawn in Rhino for Mac's light
+   greys; the panels show only in the Rhino look, so these rules need no look prefix. */
+
+.rh-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: #1e1e1e;
+  font-size: 12px;
+  background: #fafafa;
+}
+
+.rh-tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 6px;
+}
+
+.rh-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #4a4a4a;
+  cursor: default;
+}
+
+.rh-tool svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rh-tool:hover:not(:disabled) {
+  background: #dcdcdc;
+}
+
+.rh-tool:disabled {
+  opacity: 0.35;
+}
+
+.rh-tools-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: #cfcfcf;
+}
+
+.rh-search {
+  flex: none;
+  margin: 2px 6px 6px;
+  padding: 3px 8px;
+  border: 1px solid #cfcfcf;
+  border-radius: 5px;
+  background: #fff;
+  font: inherit;
+}
+
+.rh-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 60px;
+  margin: 0 6px;
+  border: 1px solid #d6d6d6;
+  background: #fff;
+}
+
+.rh-list-head,
+.rh-row {
+  display: grid;
+  align-items: center;
+  column-gap: 6px;
+  padding: 0 6px;
+}
+
+.rh-list-head {
+  flex: none;
+  height: 22px;
+  border-bottom: 1px solid #e2e2e2;
+  color: #555;
+  font-weight: 600;
+  background: #f3f3f3;
+}
+
+.rh-list-body {
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.rh-row {
+  height: 22px;
+  cursor: default;
+}
+
+.rh-row:nth-child(even) {
+  background: #f6f6f6;
+}
+
+.rh-row.is-picked {
+  color: #fff;
+  background: #2f6fd6;
+}
+
+.rh-row.is-current {
+  font-weight: 600;
+}
+
+.rh-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rh-center {
+  text-align: center;
+}
+
+.rh-end {
+  text-align: end;
+}
+
+.rh-cell .inline-edit {
+  width: 100%;
+  font: inherit;
+}
+
+.rh-empty {
+  padding: 10px;
+  color: #8a8a8a;
+  text-align: center;
+}
+
+.rh-props {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(70px, auto) 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px;
+}
+
+.rh-props-head {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  color: #555;
+  font-weight: 600;
+}
+
+.rh-props-row {
+  display: contents;
+}
+
+.rh-props-label {
+  color: #444;
+  text-align: end;
+}
+
+.rh-props-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rh-props input[type="text"],
+.rh-props input[type="number"],
+.rh-props select {
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid #cfcfcf;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+}
+
+.rh-props button {
+  justify-self: start;
+  padding: 2px 10px;
+  border: 1px solid #c8c8c8;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+}
+
+.rh-status {
+  flex: none;
+  padding: 6px 8px;
+  color: #555;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rh-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+}

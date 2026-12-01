@@ -10,7 +10,7 @@
 // artwork are theirs and never copied.
 
 import type { ToolId } from "../state.ts";
-import type { PaneArrangement } from "../viewPanes.ts";
+import type { PaneArrangement, PaneMenu } from "../viewPanes.ts";
 
 export type LookId = "rodeo" | "rhino" | "sketchup" | "revit" | "archicad" | "autocad" | "illustrator" | "photoshop" | "vectorworks";
 
@@ -361,6 +361,10 @@ export interface LookSpec {
    * turned from them.
    */
   readonly paneNames?: { readonly plan: string; readonly views: Readonly<Record<string, string>>; readonly turned: string };
+  /** the panes' chip menu the application's way (Rhino's viewport title menu), built round Rodeo's rows for the pane */
+  readonly paneMenu?: PaneMenu;
+  /** whether a lone pane keeps its chip, so its menu can put the panes back (Rhino's maximized viewport keeps its title) */
+  readonly singleChip?: () => boolean;
   /**
    * Its buttons' icons: Rodeo's own line icons (Vectorworks, and any look leaving it out), or
    * Rodeo's coloured set (glyphs/), painted in the look's colours by its stylesheet's --g-* values.
@@ -409,6 +413,17 @@ export interface LookSpec {
   readonly tray?: boolean;
   /** Rhino's viewport tabs under the viewports, above the status bar: Perspective, Top, Front, Right and a "+" (paneTabs.ts) */
   readonly paneTabs?: boolean;
+  /**
+   * Rhino's panel container on the right (panelStrip.ts): the right dock's tabs as a column of icons
+   * down its edge ("Vertical", as Rhino for Mac starts) or across its top ("Horizontal", as Rhino for
+   * Windows does), the panel in front named over it, a gear with the container's menu at the strip's
+   * start and a "+" at its end. `panels` are the palettes Show Panels… lists, by id, in its order.
+   */
+  readonly panelStrip?: {
+    readonly panels: readonly string[];
+    /** the application's icon for a panel where Rodeo's palette icon means something else (Layers is Navigation's compass), by palette id */
+    readonly icons?: Readonly<Record<string, string>>;
+  };
   /**
    * AutoCAD's drawing-area chrome over the drawing: the viewport words at its top-left ("[-][Top][2D
    * Wireframe]", each a menu), the navigation bar under the view cube and the UCS icon at its bottom-left

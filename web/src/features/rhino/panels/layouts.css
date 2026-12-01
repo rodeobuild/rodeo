@@ -1,0 +1,36 @@
+/* The Layouts panel's own parts: its properties' fields and Edit button, and the New Layout dialog's
+   orientation choice. The list, toolbar and grid are styled by panels.css (rh-*). */
+
+.rh-layouts .rh-layouts-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rh-layouts .rh-layouts-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.rh-layouts .rh-layouts-unit {
+  flex: none;
+  opacity: 0.7;
+}
+
+.rh-layouts .rh-layouts-edit {
+  justify-self: start;
+}
+
+.rh-layout-dialog .rh-layout-orient {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.rh-layout-dialog .rh-layout-orient label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

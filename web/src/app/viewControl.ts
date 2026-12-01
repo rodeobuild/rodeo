@@ -145,6 +145,8 @@ function setSettings(next: Partial<Settings>): void {
     // storage blocked: the settings last for this visit
   }
   rerender?.();
+  // what reads them (the Rhino look's Display panel) follows
+  store.emit("display");
 }
 
 /** The control's settings, for its menu button and View > Onscreen View Control. */

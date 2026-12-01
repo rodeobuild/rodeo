@@ -185,9 +185,19 @@ async function deliver(files: readonly PublishedFile[]): Promise<void> {
 
 // ---- dialog -------------------------------------------------------------------
 
+/** the layers the next Publish dialog ticks, in place of every sheet layer: once, then forgotten */
+let nextPicks: ReadonlySet<string> | null = null;
+
+/** Has the next File > Publish… tick just these layers (the Rhino look's Layouts panel prints the layouts picked there). */
+export function publishPicking(layerIds: readonly string[]): void {
+  nextPicks = layerIds.length ? new Set(layerIds) : null;
+}
+
 /** File > Publish…: asks for the layers, saved views (`views`), format and options, then writes the files. */
 export async function publishDialog(doc: VwxDocument, fileName: string, base: string, activeLayerId: string | null, views: readonly PublishView[] = []): Promise<void> {
   const layers = listOrder(doc.layers());
+  const picks = nextPicks;
+  nextPicks = null;
   let sets = setsOf(fileName);
   const boxes = new Map<string, HTMLInputElement>();
   const count = h("span", { cls: "export-count" });
@@ -195,7 +205,7 @@ export async function publishDialog(doc: VwxDocument, fileName: string, base: st
     count.textContent = `${layers.filter((l) => boxes.get(l.id)?.checked).length} of ${layers.length} selected`;
   };
   const rows = layers.map((layer) => {
-    const box = h("input", { attrs: { type: "checkbox" }, checked: layer.kind === "sheet" || (!layers.some((l) => l.kind === "sheet") && layer.id === activeLayerId) });
+    const box = h("input", { attrs: { type: "checkbox" }, checked: picks ? picks.has(layer.id) : layer.kind === "sheet" || (!layers.some((l) => l.kind === "sheet") && layer.id === activeLayerId) });
     boxes.set(layer.id, box);
     box.addEventListener("change", updateCount);
     return h(

@@ -50,7 +50,7 @@ import { toast } from "../toast.ts";
 import { dimensionValue, measureShape } from "../dimension.ts";
 import { showTab, tabbed } from "../dock.ts";
 import { h } from "../dom.ts";
-import { infoSections, pluginDriver, type PluginDriver, type PluginWidget } from "../ext.ts";
+import { emptyInfoSections, infoSections, pluginDriver, type PluginDriver, type PluginWidget } from "../ext.ts";
 import { bboxOfPoints, clamp } from "../geom.ts";
 import { MONTHS, dayOfYear, hourLabel, readHour } from "../heliodon.ts";
 import { TAB_ICON } from "../icons.ts";
@@ -67,6 +67,7 @@ import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";
 import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
+import { onActivePane } from "../viewPanes.ts";
 
 const MIXED = "— mixed —";
 /** select value for "From template"; "" is reserved for MIXED */
@@ -105,6 +106,17 @@ export function mountObjectInfo(root: HTMLElement): void {
   // a Tab press that commits a field moves on from it, even though the commit repaints the panel
   root.addEventListener("keydown", noteTabKey);
   store.on(["session", "selection", "class", "layer", "attrs"], paint);
+  // with nothing selected the panel can describe the active view pane (the Rhino look's Viewport and Camera
+  // sections), so it follows the pane made active or maximized, once a frame
+  let queued = false;
+  onActivePane(() => {
+    if (store.selection.size > 0 || queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (store.selection.size === 0) paint();
+    });
+  });
   paint();
 }
 
@@ -328,6 +340,8 @@ function emptyPanel(doc: VwxDocument): HTMLElement {
         selectInput(classOptions(doc), String(store.activeClassIndex), (v) => setActiveClass(Number(v))),
       ),
     ),
+    // what features add with nothing selected (the Rhino look's Viewport and Layout properties)
+    ...emptyInfoSections(doc),
   );
 }
 
@@ -358,6 +372,8 @@ function singlePanel(doc: VwxDocument, o: ObjectInfo): { shape: HTMLElement; dat
     );
   const shape = h("div", { cls: "info" }, head(), section("Object", classField(doc, [o]), layerField(doc, [o]), nameField(o)));
   if (o.kind === "symbol") shape.append(symbolSection(doc, o));
+  // what features put first (the Rhino look's Detail section, above the viewport's own fields)
+  shape.append(...infoSections(doc, o, "first"));
   const geo = geometrySection(o) ?? extrudeSection(doc, o);
   if (geo) shape.append(geo);
   const measure = measurementSection(doc, o);

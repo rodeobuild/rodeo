@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:09:00Z",
+    "rhino-layouts-panels",
+    "Rhino look: layouts, details, named views and Rhino's panels",
+    `The Rhino look now has what Rhino 8 shows down its right-hand side, and a Rhino file brings its layouts with it.
+- A Rhino file's layouts come in as sheets on their paper, with their title blocks and their details: a plan detail as a live viewport at its scale, any other view as a drawing from its camera. Text fields in title blocks (project, date, page number) show their values, and named views come in as saved views.
+- The tabs under the views list each layout: a click shows its page alone, and a viewport tab brings the four views back.
+- New panels, as in Rhino: Layouts (new, copy, reorder, paper size, print several to one PDF), Named Views, Display, Rendering and Help, and a Layers table with sublayers and materials.
+- Properties shows the active viewport, its camera, a layout's paper and a detail's scale.
+- Each viewport's title opens Rhino's viewport menu: Set View, Set Display Mode, Maximize and Restore, Split and more.
+- Meshes now show in sheet viewports and print in PDFs, and Rhino text comes in at its own style's height.`,
+    "sheet",
+  ),
+  release(
     "2026-12-01T12:08:00Z",
     "any-format",
     "Save in any format, and files keep theirs",

@@ -1,0 +1,142 @@
+/* View › Work Like › Rhino's panel container (panelStrip.ts): the right dock's palette tabs as Rhino's
+   strip of panel icons down the container's edge (Vertical) or across its top (Horizontal), the gear
+   and "+" at the strip's ends, and the panel in front named over it. */
+
+/* ---- both ways: the strip's buttons, each panel's icon, the title over the panel ---------------- */
+
+:root[data-look="rhino"] .pal.lk-ps .pal-htab .tab-icon {
+  display: inline-flex;
+}
+
+:root[data-look="rhino"] .pal.lk-ps .pal-htab .tab-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+:root[data-look="rhino"] .pal.lk-ps > .pal-head > .pal-btn {
+  display: none;
+}
+
+:root[data-look="rhino"] .lk-ps-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #5a5a5a;
+  cursor: default;
+}
+
+:root[data-look="rhino"] .lk-ps-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+:root[data-look="rhino"] .lk-ps-btn:hover,
+:root[data-look="rhino"] .lk-ps-btn[aria-expanded="true"] {
+  background: #d4d4d4;
+  color: #1e1e1e;
+}
+
+:root[data-look="rhino"] .lk-ps-title {
+  flex: none;
+  padding: 7px 10px 3px;
+  color: #6b6b6b;
+  font-family: var(--lk-font);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #fafafa;
+}
+
+/* ---- Vertical: the strip down the container's right edge, icons only ------------------------- */
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps {
+  position: relative;
+  padding-right: 34px;
+}
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps > .pal-head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 34px;
+  height: auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: none;
+  border-left: 1px solid #c8c8c8;
+  background: #e8e8e8;
+}
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps > .pal-head > .pal-title {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps .pal-htab {
+  flex: none;
+  justify-content: center;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps .pal-htab .tab-label {
+  display: none;
+}
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps .pal-htab.active {
+  background: #fafafa;
+  box-shadow: inset 0 0 0 1px #c8c8c8;
+}
+
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps .pal-htab:hover:not(.active) {
+  background: #dadada;
+}
+
+/* a container with one panel: its name is the title row, the strip keeps the gear and "+" */
+:root[data-look="rhino"][data-lk-panels="vertical"] .pal.lk-ps:not(.tabbed) > .pal-head > .pal-title {
+  display: none;
+}
+
+/* ---- Horizontal: Windows' tabs across the top, icon and name, the gear at the row's end -------- */
+
+:root[data-look="rhino"][data-lk-panels="horizontal"] .pal.lk-ps > .lk-ps-title {
+  display: none;
+}
+
+:root[data-look="rhino"][data-lk-panels="horizontal"] .pal.lk-ps > .pal-head > .lk-ps-gear {
+  order: 3;
+}
+
+:root[data-look="rhino"][data-lk-panels="horizontal"] .pal.lk-ps .pal-htab .tab-label {
+  display: inline;
+}
+
+:root[data-look="rhino"][data-lk-panels="horizontal"] .pal.lk-ps .pal-htab .tab-icon svg {
+  width: 14px;
+  height: 14px;
+}

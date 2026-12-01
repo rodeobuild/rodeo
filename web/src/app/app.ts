@@ -285,6 +285,7 @@ import {
   onPanesReset,
   paneCount,
   paneKind,
+  paneMenuOf,
   pictureOf,
   relabelPanes,
   setLivePane,
@@ -2800,7 +2801,8 @@ export class App {
       rows.push("-", ...STANDARD_VIEWS.map(([preset, label]): Row => ({ label, i18n: `View › ${label}`, run: () => void this.showInPane(i, "3d", preset) })));
     }
     rows.push("-", { label: "Close Pane", enabled: () => canClosePane(i), run: () => closePane(i) });
-    return rows;
+    // a look may build its own menu round these rows (the Rhino look's viewport title menu)
+    return paneMenuOf(i, rows);
   }
 
   /**

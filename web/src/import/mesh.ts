@@ -84,6 +84,36 @@ export interface MeshFile {
   title?: string;
   /** what the reader could not convert or is unsure of, as the reader gives it; logged, not drawn */
   warnings?: string[];
+  /** a Rhino file's layouts, in page order: the importer makes each a sheet layer (rhinoLayouts.ts) */
+  pages?: MeshPage[];
+  /** a Rhino file's named views and its model viewports, which the importer saves as views */
+  views?: { readonly named: readonly MeshView[]; readonly model: readonly MeshView[] };
+}
+
+/** A camera read from a file, in millimetres, z up. */
+export interface MeshView {
+  readonly name: string;
+  readonly projection: "parallel" | "perspective";
+  readonly location: readonly [number, number, number];
+  /** unit vectors: the way it looks, its up and its right */
+  readonly direction: readonly [number, number, number];
+  readonly up: readonly [number, number, number];
+  readonly right: readonly [number, number, number];
+  /** the view's edges across and up from its axis on its near plane, and the near distance (a parallel view's are its extent) */
+  readonly frustum: { readonly left: number; readonly right: number; readonly bottom: number; readonly top: number; readonly near: number };
+  /** the point it looks at, when the file gives one */
+  readonly target: readonly [number, number, number] | null;
+}
+
+/** A layout: a page of paper with its own 2D objects and its details (views of the model), in millimetres. */
+export interface MeshPage {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  /** its 2D objects, on the page with its lower left corner at 0, 0 */
+  readonly shapes: NonNullable<MeshFile["shapes"]>;
+  /** its details: each a rectangle on the page and the camera it shows the model through */
+  readonly details: readonly { readonly name: string; readonly box: { x0: number; y0: number; x1: number; y1: number }; readonly view: MeshView | null }[];
 }
 
 /** What one container holds in a MeshTree: its own faces, by tag and colour, its groups and the symbols it places. */

@@ -16,10 +16,11 @@ import { drawsPen, fillPatternBits, mixByBits } from "../core/attrs.ts";
 import { isNarrowFont } from "../core/fonts.ts";
 import { textBaselines } from "../core/geometry.ts";
 import { type MarkerPath, markerPaths } from "../core/markers.ts";
-import { composeAffine } from "../core/encode.ts";
+import { applyAffine, composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
 import type {
+  Affine,
   Attributes,
   BBox,
   ClassInfo,
@@ -322,10 +323,15 @@ function collect(
       const shownObjects = doc.objects(shown.id);
       const kids = childrenByParent(shownObjects);
       for (const obj of shownObjects) {
-        if (!obj.shape) continue;
+        if (!obj.shape && !obj.planLines) continue;
         const own = vpClasses.get(obj.classIndex) ?? classes.get(obj.classIndex)?.visibility ?? "visible";
         const visibility = withContainers(own, obj, (i) => vpClasses.get(i) ?? classes.get(i)?.visibility);
         if (visibility === "hidden" && !includeHidden) continue;
+        if (!obj.shape) {
+          const grayed = visibility === "grayed" || shown.visibility === "grayed" || hostVisibility === "grayed";
+          planItems(obj, m, crop, grayed, items, boxes);
+          continue;
+        }
         const shape = mapShape(obj.shape, m);
         const geom = geometryOf(shape);
         const box = geom ? shownBounds(shape, crop) : null;
@@ -350,9 +356,13 @@ function collect(
   const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
   const kids = childrenByParent(doc.objects(layer.id));
   for (const obj of doc.objects(layer.id)) {
-    if (!obj.shape) continue;
+    if (!obj.shape && !obj.planLines) continue;
     const visibility = withContainers(classes.get(obj.classIndex)?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility);
     if (visibility === "hidden" && !includeHidden) continue;
+    if (!obj.shape) {
+      planItems(obj, null, obj.clip, visibility === "grayed", items, boxes);
+      continue;
+    }
     const geom = geometryOf(obj.shape);
     const box = geom ? shownBounds(obj.shape, obj.clip) : null;
     if (!geom || !box || !isFiniteBox(box)) continue;
@@ -370,6 +380,45 @@ function collect(
     boxes.push(box);
   }
   return { items, box: unionBounds(boxes) };
+}
+
+/**
+ * A mesh as Top/Plan draws it: its plan lines (ObjectInfo.planLines, four numbers a line) as open, unfilled
+ * paths in its pen, a line that starts where the last one ended carrying it on; mapped by `m` (a viewport's
+ * placing) when given, and cropped to `crop`.
+ */
+function planItems(obj: ObjectInfo, m: Affine | null, crop: Clip | undefined, grayed: boolean, items: Item[], boxes: BBox[]): void {
+  const lines = obj.planLines;
+  if (!lines) return;
+  const at = (x: number, y: number): Pt => (m ? applyAffine(m, { x, y }) : { x, y });
+  const attrs = drawnAttrs(obj, undefined);
+  let pts: Pt[] = [];
+  const flush = (): void => {
+    if (pts.length < 2) return;
+    // a loop, not Math.min(...), as a long chain would overflow the call's arguments
+    const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const p of pts) {
+      b.x0 = Math.min(b.x0, p.x);
+      b.y0 = Math.min(b.y0, p.y);
+      b.x1 = Math.max(b.x1, p.x);
+      b.y1 = Math.max(b.y1, p.y);
+    }
+    const box = crop ? { x0: Math.max(b.x0, crop.x0), y0: Math.max(b.y0, crop.y0), x1: Math.min(b.x1, crop.x1), y1: Math.min(b.y1, crop.y1) } : b;
+    if (!isFiniteBox(box) || box.x0 > box.x1 || box.y0 > box.y1) return;
+    items.push({ geom: { kind: "path", pts, closed: false, fills: false }, attrs, grayed, ...(crop ? { clip: crop } : {}) });
+    boxes.push(box);
+  };
+  for (let i = 0; i + 3 < lines.length; i += 4) {
+    const a = at(lines[i], lines[i + 1]);
+    const b = at(lines[i + 2], lines[i + 3]);
+    const last = pts[pts.length - 1];
+    if (last && last.x === a.x && last.y === a.y) pts.push(b);
+    else {
+      flush();
+      pts = [a, b];
+    }
+  }
+  flush();
 }
 
 /**

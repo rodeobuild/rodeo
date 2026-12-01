@@ -1,0 +1,19 @@
+/* Rhino's Properties pages (properties.ts): the Viewport, Camera, Layout and Detail sections that
+   Object Info shows in the Rhino look. Each one is a row of a label and its control, as Object Info's
+   own rows are; these rules only cover the unit words and the scale line. */
+
+.rh-prop-unit {
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.rh-prop-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.rh-prop-scale .num {
+  width: 5.5em;
+}

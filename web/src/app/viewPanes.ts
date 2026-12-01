@@ -592,6 +592,31 @@ export function setPaneNames(f: PaneNamer | null): void {
   relabel?.();
 }
 
+/**
+ * A look's own menu for a pane's chip (View › Work Like › Rhino's viewport title menu), given the pane and
+ * Rodeo's own rows for it; null for Rodeo's menu.
+ */
+export type PaneMenu = (i: number, rodeo: readonly Row[]) => Row[];
+let paneMenuOwn: PaneMenu | null = null;
+
+/** Sets the look's menu for the panes' chips (null: Rodeo's). */
+export function setPaneMenu(f: PaneMenu | null): void {
+  paneMenuOwn = f;
+}
+
+/** the look's say on whether a lone pane keeps its chip (Rhino's maximized viewport keeps its title); null: it doesn't */
+let singleChip: (() => boolean) | null = null;
+
+/** Sets whether a lone pane shows its chip, asked as the panes are laid out (null: never, Rodeo's way). */
+export function setSingleChip(f: (() => boolean) | null): void {
+  singleChip = f;
+}
+
+/** Pane `i`'s chip menu: the look's, built round Rodeo's rows, or Rodeo's rows. */
+export function paneMenuOf(i: number, rodeo: Row[]): Row[] {
+  return paneMenuOwn ? paneMenuOwn(i, rodeo) : rodeo;
+}
+
 /** Names the panes' chips again: called as the live 3D view moves, so a 3D pane's chip follows its view. */
 export function relabelPanes(): void {
   relabel?.();
@@ -690,7 +715,7 @@ export function mountPanes(wrap: HTMLElement, hooks: PaneHooks): void {
   // the chips: shown with several panes, saying "Plan", "3D" or "3D · Right Isometric", the active pane's in the accent
   const labelChips = (): void => {
     for (let i = 0; i <= 3; i++) {
-      const hide = !multiPane() || i >= paneCount();
+      const hide = (!multiPane() && !(i === 0 && (singleChip?.() ?? false))) || i >= paneCount();
       if (chips[i].hidden !== hide) chips[i].hidden = hide;
       if (hide) continue;
       chips[i].classList.toggle("active", i === activePane());

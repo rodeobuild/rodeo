@@ -1,0 +1,72 @@
+/* Rhino's Display and Help panels (display.ts, help.ts): the mode and setting controls of the
+   Display panel, and the command search, Dynamic Help and its link in the Help panel. Only the
+   Rhino look shows these panels, so the rules need no look prefix. */
+
+.rh-display,
+.rh-help {
+  font-size: 12px;
+}
+
+.rh-display-select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+
+.rh-display-select:disabled,
+.rh-display-check:disabled {
+  opacity: 0.45;
+}
+
+.rh-display-check {
+  margin: 0;
+}
+
+/* a background colour Rodeo doesn't keep: an empty, greyed swatch */
+.rh-display-swatch {
+  display: inline-block;
+  width: 34px;
+  height: 16px;
+  border: 1px solid #b5b5b5;
+  border-radius: 2px;
+  background: repeating-linear-gradient(45deg, #e4e4e4 0 4px, #f6f6f6 4px 8px);
+  opacity: 0.6;
+}
+
+.rh-help-hint {
+  padding: 4px 6px 2px;
+  color: #6a6a6a;
+}
+
+.rh-help-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  cursor: default;
+}
+
+.rh-help-dynamic {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-top: 1px solid #d6d6d6;
+}
+
+.rh-help-tool {
+  font-weight: 600;
+}
+
+.rh-help-prompt {
+  color: #444;
+}
+
+.rh-help-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2f63c9;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -39,7 +39,7 @@ import { h, nextPaint } from "./dom.ts";
 import { learnedSpeed, learnSpeed, openMs, placeMs, readSpeed, SPEED } from "./importPace.ts";
 import { showLoading, type Loading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
-import { note } from "./reports.ts";
+import { reportFailure, note } from "./reports.ts";
 import { previewPngs } from "./resourcePreview.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
@@ -354,7 +354,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "3dm": {
       const [{ read3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), rhinoLib()]);
       try {
-        return await stepThrough(read3dm(bytes, rhino), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined);
+        return await stepThrough(read3dm(bytes, rhino, name), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined);
       } finally {
         releaseRhino();
       }
@@ -702,6 +702,16 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
     const [{ keepRhinoSource }, { rhinoPrints }] = await Promise.all([import("./rhinoSource.ts"), import("../export/rhinoTrip.ts")]);
     keepRhinoSource(store.session, file, rhinoPrints(model, { shapesStay: loose.shapes > r.value.flat }));
   }
+  // a Rhino file's layouts as sheet layers with their details, its named views as saved views (rhinoLayouts.ts);
+  // the page objects aren't in the model, so the round trip leaves them as Rhino saved them
+  let layouts: { sheets: number; details: number; views: number; skipped: number } | null = null;
+  if (format === "3dm" && alone && (model.pages?.length || model.views?.named.length)) {
+    try {
+      layouts = await (await import("./rhinoLayouts.ts")).placeLayouts(model);
+    } catch (err) {
+      reportFailure("import", err, { step: "Rhino layouts" });
+    }
+  }
   // fitted in the window; a model opened on its own is left unselected, so a click picks one thing
   setEditGroup(null, r.value.ids);
   zoomToSelection(scene, view);
@@ -713,9 +723,12 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (flat) said.push(countOf("2D object", flat));
   if (symbols.length) said.push(`${countOf("symbol", symbols.length)} placed ${instances.toLocaleString("en")} ${instances === 1 ? "time" : "times"}`);
   if (textures) said.push(countOf("texture", textures));
+  if (layouts?.sheets) said.push(`${countOf("layout", layouts.sheets)} with ${countOf("detail", layouts.details)}`);
+  if (layouts?.views) said.push(countOf("named view", layouts.views));
   const unread = specs.filter((x) => !x).length;
   const skipped = { ...model.skipped };
   if (unread) skipped["texture image the browser couldn't open"] = unread;
+  if (layouts?.skipped) skipped["layout detail"] = layouts.skipped;
   // one the drawing has no template for
   if (loose.shapes > flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + loose.shapes - flat;
   toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}.`, "info");

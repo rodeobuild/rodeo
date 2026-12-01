@@ -30,6 +30,7 @@ import "./landmark/index.ts";
 import "./timelapse/index.ts";
 import "./render/index.ts";
 import "./photoshop/index.ts";
+import "./rhino/index.ts";
 import "./agents/index.ts";
 import "./voice/index.ts";
 import "./mcp/index.ts";

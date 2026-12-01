@@ -569,16 +569,37 @@ export function registerContextRows(rows: (under: string | null) => readonly Row
 /** A section a feature adds to Object Info's Shape tab for one selected object, or null when it has none for it. */
 export type InfoSection = (doc: VwxDocument, object: ObjectInfo) => HTMLElement | null;
 
-const infoSectionSources: InfoSection[] = [];
+/** where a feature's section goes: "first" under the Object section, above the geometry and viewport fields; "last" above the parameters */
+export type InfoSectionPlace = "first" | "last";
 
-/** Adds a section to Object Info's Shape tab, above the object's parameters, for the objects `section` answers for. */
-export function registerInfoSection(section: InfoSection): void {
-  infoSectionSources.push(section);
+const infoSectionSources: { section: InfoSection; place: InfoSectionPlace }[] = [];
+
+/** Adds a section to Object Info's Shape tab, above the object's parameters (or `place` "first", under its Object section), for the objects `section` answers for. */
+export function registerInfoSection(section: InfoSection, place: InfoSectionPlace = "last"): void {
+  infoSectionSources.push({ section, place });
+}
+
+/** A section Object Info shows with nothing selected, under the active layer and class; null for none now. */
+export type EmptyInfoSection = (doc: VwxDocument) => HTMLElement | null;
+
+const emptyInfoSources: EmptyInfoSection[] = [];
+
+/** Adds a section to Object Info's Shape tab with nothing selected (the Rhino look's Viewport and Layout properties). */
+export function registerEmptyInfoSection(section: EmptyInfoSection): void {
+  emptyInfoSources.push(section);
+}
+
+/** The sections features add to Object Info with nothing selected. */
+export function emptyInfoSections(doc: VwxDocument): HTMLElement[] {
+  return emptyInfoSources.map((s) => s(doc)).filter((e): e is HTMLElement => e !== null);
 }
 
 /** The sections features add to Object Info for `object`. */
-export function infoSections(doc: VwxDocument, object: ObjectInfo): HTMLElement[] {
-  return infoSectionSources.map((s) => s(doc, object)).filter((e): e is HTMLElement => e !== null);
+export function infoSections(doc: VwxDocument, object: ObjectInfo, place: InfoSectionPlace = "last"): HTMLElement[] {
+  return infoSectionSources
+    .filter((s) => s.place === place)
+    .map((s) => s.section(doc, object))
+    .filter((e): e is HTMLElement => e !== null);
 }
 
 /** Adds plug-in kinds the feature draws: `drivers` gives them as they are now (installed ones come and go). */

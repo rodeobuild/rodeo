@@ -364,3 +364,115 @@
   width: 24px;
   height: 24px;
 }
+
+/* Rhino: the toolbar's groups are split by thin rules; the buttons wrap on a narrow panel */
+.lk-layer-table[data-style="rhino"] .lt-rhino-tools {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-sep {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--lk-panel-sep);
+}
+
+.lk-layer-table[data-style="rhino"] .lt-tool:disabled {
+  opacity: 0.4;
+}
+
+/* Rhino: the search field takes the row under the buttons */
+.lk-layer-table[data-style="rhino"] .lt-search-row {
+  padding: 3px 6px;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-search-row .lt-search {
+  flex: 1 1 auto;
+  width: 100%;
+  margin-left: 0;
+}
+
+/* Rhino: a sublayer's indent, its disclosure triangle, then its name */
+.lk-layer-table[data-style="rhino"] .lt-indent {
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-twisty,
+.lk-layer-table[data-style="rhino"] .lt-twisty-gap {
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  margin-right: 3px;
+  padding: 0;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-twisty {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--lk-bar-text);
+  transform: none;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-twisty svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+  transition: transform 0.08s;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-twisty.open svg {
+  transform: rotate(90deg);
+}
+
+.lk-layer-table[data-style="rhino"] .lt-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-c-material {
+  color: var(--lk-bar-text);
+}
+
+/* Rhino: the status line under the list */
+.lk-layer-table[data-style="rhino"] .lt-status {
+  flex: 0 0 auto;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 2px 8px;
+  border-top: 1px solid var(--lk-panel-sep);
+  color: var(--lk-bar-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Rhino: the header and rows scroll sideways together when the palette is narrower than the table;
+   the list still scrolls down inside them */
+.lk-layer-table[data-style="rhino"] .lt-scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-inner {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: calc(var(--lt-fixed-w, 0px) + var(--lt-name-w, 130px));
+  min-height: 0;
+}
+
+.lk-layer-table[data-style="rhino"] .lt-inner .lt-body {
+  overflow-x: hidden;
+}

@@ -38,7 +38,7 @@ interface SavedView {
   camera?: SavedCamera;
 }
 
-interface SavedCamera {
+export interface SavedCamera {
   readonly position: Vec3;
   readonly target: Vec3;
   /** the angle up the view, degrees */
@@ -190,6 +190,10 @@ export interface SavedViews {
   pages(): { name: string; view: PdfView }[];
   /** the views saved in the 3D view in perspective, with their cameras, in their order */
   cameras(): ViewCamera[];
+  /** adds a view that opens in 3D through `camera` (a named view read from a file), at the end */
+  addCamera(name: string, camera: SavedCamera): void;
+  /** calls `fn` whenever the list changes (a view saved, renamed, deleted, or another drawing's list loaded); returns what stops it */
+  onChange(fn: () => void): () => void;
 }
 
 /** the Navigation palette's saved views, once it is mounted */
@@ -215,8 +219,13 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
   const list = h("div", { cls: "list" });
   root.replaceChildren(h("div", { cls: "toolbar" }, btnAdd), addRow, list);
 
+  const watchers = new Set<() => void>();
+  const changed = (): void => {
+    for (const fn of watchers) fn();
+  };
   const persist = (): void => {
     if (loaded) storeViews(loaded, views);
+    changed();
   };
 
   /** "View 1", "View 2", ...: the first number not already in use. */
@@ -396,6 +405,7 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
       loaded = name;
       views = name ? loadViews(name) : [];
       closeAdd();
+      changed();
     }
     render();
   };
@@ -440,6 +450,16 @@ export function mountViews(root: HTMLElement, view: View): SavedViews {
         const across = (2 * Math.atan(Math.tan((c.fov * Math.PI) / 360) * c.aspect) * 180) / Math.PI;
         return [{ name: v.name, eye: c.position, target: c.target, angle: across }];
       }),
+    addCamera: (name, cam) => {
+      if (!store.session) return;
+      views.push({ ...capture(name), camera: cam });
+      persist();
+      render();
+    },
+    onChange: (fn) => {
+      watchers.add(fn);
+      return () => watchers.delete(fn);
+    },
     rewrite: (keep) => {
       views = keep
         .filter((k) => k.index < 0 || views[k.index] !== undefined)

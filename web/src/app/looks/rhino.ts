@@ -7,6 +7,7 @@ import "./rhino.css";
 import { store, type ToolId } from "../state.ts";
 import { runCommand } from "./commands.ts";
 import { AREA, dim, LENGTH, LIST, LOCK, MAKE2D, ORTHO, REGEN, UNLOCK } from "./extra.ts";
+import { maximized, rhinoPaneMenu } from "./rhinoPaneMenu.ts";
 import type { Command, LookButton, LookSpec, StatusItem } from "./types.ts";
 
 /** A toolbar or sidebar button that picks one of Rodeo's tools. */
@@ -17,6 +18,12 @@ const menu = (label: string, path: string, keys?: string): LookButton => ({ labe
 
 /** A button that shows one of Rodeo's palettes. */
 const palette = (label: string, id: string, keys?: string): LookButton => ({ label, do: { palette: id }, keys });
+
+/** Rhino's Layout command: the New Layout dialog of the Layouts panel (loaded when first asked for). */
+const NEW_LAYOUT: Command = { run: () => void import("../../features/rhino/panels/layoutDialog.ts").then((m) => m.newLayoutDialog()) };
+
+/** A page with a "+", for New Layout (drawn for Rodeo). */
+const NEW_LAYOUT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M12 11v6M9 14h6" stroke-linecap="round"/></svg>`;
 
 /** Rhino's osnap modes all share Rodeo's one object snap, which the menu row turns on and off. */
 const SNAP: Command = { menu: "View › Snap to Objects" };
@@ -301,13 +308,19 @@ export const look: LookSpec = {
     "Fit to Window": "Zoom Extents",
     "Duplicate Array…": "Array…",
   },
-  // Properties is the docked palette; Layers, Lights and Libraries are its tabs, as Rhino stacks them.
-  // The rest are closed and kept out of the way.
+  // Rhino's panel container on the right: Properties in front, with Layers, Display, Help, Layouts,
+  // Rendering and Named Views as its tabs, as Rhino 8 starts. Lights, Libraries and Named CPlanes are
+  // closed but listed in the container's Show Panels; the rest are kept out of the way.
   palettes: {
     objectInfo: { where: "right", order: 0 },
     navigation: { where: "right", tabOf: "objectInfo" },
-    visualization: { where: "right", tabOf: "objectInfo" },
-    resources: { where: "right", tabOf: "objectInfo" },
+    rhDisplay: { where: "right", tabOf: "objectInfo" },
+    rhHelp: { where: "right", tabOf: "objectInfo" },
+    rhLayouts: { where: "right", tabOf: "objectInfo" },
+    rhRendering: { where: "right", tabOf: "objectInfo" },
+    rhNamedViews: { where: "right", tabOf: "objectInfo" },
+    visualization: { where: "hidden" },
+    resources: { where: "hidden" },
     basic: { where: "hidden" },
     toolsets: { where: "hidden" },
     attributes: { where: "hidden" },
@@ -315,7 +328,15 @@ export const look: LookSpec = {
     workingPlanes: { where: "hidden" },
     agents: { where: "hidden" },
   },
-  docks: { right: 300 },
+  // the container's tabs as Rhino's strip of panel icons, and what its Show Panels lists
+  panelStrip: {
+    panels: ["objectInfo", "navigation", "rhDisplay", "rhHelp", "rhLayouts", "rhRendering", "rhNamedViews", "visualization", "resources", "workingPlanes"],
+    // Layers as a stack of sheets, as Rhino draws it, where Rodeo's Navigation palette has a compass
+    icons: {
+      navigation: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 3 8.5l9 4.5 9-4.5z"/><path d="m3 12.5 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>`,
+    },
+  },
+  docks: { right: 330 },
   topBar: false,
   menuBar: true,
   // Rhino's Command line sits under the menus and the tool's prompts go in its history.
@@ -430,7 +451,15 @@ export const look: LookSpec = {
       Bottom: { menu: "View › Standard Views › Bottom" },
       Perspective: { menu: "View › 3D View" },
       "4View": { menu: "View › Multiple View Panes › Four Panes" },
-      NamedView: { menu: "View › Save View…" },
+      NamedView: { palette: "rhNamedViews" },
+      NamedViews: { palette: "rhNamedViews" },
+      Layout: NEW_LAYOUT,
+      Layouts: { palette: "rhLayouts" },
+      Detail: { menu: "View › Create Viewport…" },
+      Display: { palette: "rhDisplay" },
+      CommandHelp: { palette: "rhHelp" },
+      RenderSettings: { palette: "rhRendering" },
+      Rendering: { palette: "rhRendering" },
       ZoomExtents: { menu: "View › Fit to Window" },
       ZoomSelected: { menu: "View › Zoom to Selection" },
       Pan: { tool: "pan" },
@@ -643,6 +672,10 @@ export const look: LookSpec = {
           menu("New Floating Viewport", "View › Multiple View Panes › Create Floating View Pane"),
           menu("Close Viewport", "View › Multiple View Panes › Close Active View Pane"),
           menu("Reset Viewports", "View › Multiple View Panes › Reset Multiple View Panes"),
+          "-",
+          { label: "New Layout", do: NEW_LAYOUT, icon: NEW_LAYOUT_ICON },
+          palette("Layouts", "rhLayouts"),
+          palette("Named Views", "rhNamedViews"),
         ],
       },
       {
@@ -866,6 +899,7 @@ export const look: LookSpec = {
         { kind: "inert", label: "Planar", why: "Rodeo has no Planar" },
         { kind: "toggle", label: "Osnap", do: SNAP, style: "text" },
         { kind: "inert", label: "SmartTrack", why: "Rodeo has no SmartTrack" },
+        { kind: "inert", label: "Auto CPlane", why: "Rodeo has no Auto CPlane" },
         { kind: "inert", label: "Gumball", why: "Rodeo has no Gumball" },
         { kind: "inert", label: "Record History", why: "Rodeo has no Record History" },
         { kind: "inert", label: "Filter", why: "Rodeo has no Filter" },
@@ -926,4 +960,8 @@ export const look: LookSpec = {
   paneNames: { plan: "Top", views: { "Right Isometric": "Perspective", "Left Isometric": "Perspective" }, turned: "Perspective" },
   // Rhino's viewport tabs under the views, above the status bar
   paneTabs: true,
+  // Rhino's viewport title menu on each viewport's name
+  paneMenu: rhinoPaneMenu,
+  // a maximized viewport keeps its title, whose menu restores the four
+  singleChip: maximized,
 };
