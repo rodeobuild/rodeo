@@ -156,7 +156,9 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
   progress("Placing the objects");
   const placed = placeMesh(s, designLayer(s), model, settingsOf(id, model, options), model.title ?? base, id !== "skp");
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
-  return { session: s, name, from: id, skipped: placed.skipped, notes: model.warnings ?? [] };
+  // a Rhino file is written back over itself, keeping what the drawing hasn't changed as Rhino has it
+  const rhino = id === "3dm" ? { bytes, prints: (await import("../export/rhinoTrip.ts")).rhinoPrints(model, { shapesStay: !!placed.skipped["2D object"] }) } : undefined;
+  return { session: s, name, from: id, skipped: placed.skipped, notes: model.warnings ?? [], ...(rhino ? { rhino } : {}) };
 }
 
 /** The file read as `id` by the reader the editor uses for it (meshImport.ts readModel); the WebAssembly readers load when first needed. */

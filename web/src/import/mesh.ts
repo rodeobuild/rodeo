@@ -30,6 +30,8 @@ export interface MeshPart {
   uvs?: number[][];
   /** a glTF part's node's own extras, as the file gives them (rvt-rs puts its element's index there) */
   extras?: unknown;
+  /** the id of the file's object it is (a Rhino object's), for a writer that writes the file back over itself */
+  source?: string;
 }
 
 /** An image textured parts show. */
@@ -63,7 +65,7 @@ export interface MeshFile {
    * part's `group` and the tag it is on as a part's `tag`. `points` sizes a text in points on paper instead (a Rhino text dot, which has no size in
    * the model), so the layer it comes in on scales it as it does its own text; its `height` is then the 1:1 size.
    */
-  shapes?: { shape: NewShape; group?: string; tag?: string; color?: { r: number; g: number; b: number }; points?: number }[];
+  shapes?: { shape: NewShape; group?: string; tag?: string; color?: { r: number; g: number; b: number }; points?: number; source?: string }[];
   /**
    * the model as a tree whose repeated parts are symbols (a SketchUp file's components), in the
    * file's units, z up; its `parts` are then empty
@@ -117,11 +119,14 @@ export interface MeshTreeInstance {
   matrix: number[];
   name?: string;
   tag?: string;
+  /** the id of the file's object placing it (a Rhino block instance's) */
+  source?: string;
 }
 
 /** A model whose repeated parts are symbols, each placing only ones before it. */
 export interface MeshTree {
-  symbols: { name: string; content: MeshTreeNode }[];
+  /** each with the id of the file's definition it is, where it has one (a Rhino block's) */
+  symbols: { name: string; content: MeshTreeNode; source?: string }[];
   top: MeshTreeNode;
 }
 

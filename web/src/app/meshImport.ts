@@ -677,6 +677,12 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
     fileIn(file, file.name, "it could not be added to the drawing");
     return;
   }
+  // a Rhino file opened as a drawing of its own is exported back over itself, its objects kept as Rhino has them
+  // where the drawing doesn't change them; curves that couldn't come in never count as deleted
+  if (format === "3dm" && alone && store.session) {
+    const [{ keepRhinoSource }, { rhinoPrints }] = await Promise.all([import("./rhinoSource.ts"), import("../export/rhinoTrip.ts")]);
+    keepRhinoSource(store.session, file, rhinoPrints(model, { shapesStay: loose.shapes > r.value.flat }));
+  }
   // fitted in the window; a model opened on its own is left unselected, so a click picks one thing
   setEditGroup(null, r.value.ids);
   zoomToSelection(scene, view);

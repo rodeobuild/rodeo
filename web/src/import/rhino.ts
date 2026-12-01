@@ -112,6 +112,8 @@ interface Item {
   look: Look;
   mirror: boolean;
   groups: number[];
+  /** the file's object it is, for a top-level object (one a block places has none) */
+  source?: string;
 }
 
 /** What the objects being read go into: the file's top level, or a block definition's symbol. */
@@ -378,7 +380,7 @@ function placesBlocks(rhino: Rhino, objects: ReturnType<File3dm["objects"]>): bo
 }
 
 /** Millimetres per unit of each unit system a file may keep; None, custom and unset are taken as millimetres. */
-function mmPerUnit(rhino: Rhino, units: UnitSystem): number {
+export function mmPerUnit(rhino: Rhino, units: UnitSystem): number {
   const u = rhino.UnitSystem;
   switch (units) {
     case u.Angstroms:
@@ -483,12 +485,13 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
     const colour = colourOf(s, attrs, row, ctx);
     const material = materialOf(s, attrs, row, ctx);
     const groups = top && ctx.depth === 0 ? ((attrs.getGroupList() as unknown as number[] | null) ?? NO_GROUPS) : NO_GROUPS;
+    const source = top && ctx.depth === 0 ? attrs.id : undefined;
     if (geo instanceof rhino.InstanceReference) {
-      if (s.symbols) placeBlock(s, geo, ctx, colour, material, attrs.name, tag, groups);
+      if (s.symbols) placeBlock(s, geo, ctx, colour, material, attrs.name, tag, groups, source);
       else readBlock(s, geo, ctx, colour, material);
       return;
     }
-    const item: Item = { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: ctx.mirror, groups };
+    const item: Item = { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: ctx.mirror, groups, ...(source ? { source } : {}) };
     // a block's geometry is copied and moved, so the file's own copy stays as it is
     const g = ctx.xf ? placed(s, geo, ctx.xf) : geo;
     try {
@@ -543,6 +546,7 @@ function placeBlock(
   name: string,
   tag: string | undefined,
   groups: number[],
+  source?: string,
 ): void {
   if (ctx.depth >= MAX_NEST) return count(s, "nested block");
   const def = s.definitions.findId(ref.parentIdefId);
@@ -551,7 +555,7 @@ function placeBlock(
     const k = symbolOf(s, def, ctx.depth + 1, colour, material);
     if (k < 0) return;
     const own = name && name !== def.name ? { name } : {};
-    const instance: MeshTreeInstance = { symbol: k, matrix: placementOf(matrixOf(ref.xform)), ...own, ...(tag ? { tag } : {}) };
+    const instance: MeshTreeInstance = { symbol: k, matrix: placementOf(matrixOf(ref.xform)), ...own, ...(tag ? { tag } : {}), ...(source ? { source } : {}) };
     s.out.instances.push(instance);
     if (groups.length) s.grouped.set(instance, groups);
   } finally {
@@ -593,6 +597,7 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   s.symbols!.push({
     name: fromParent && colour ? `${name} (${hexOf(colour)})` : name,
     content: { parts: content.parts, groups: [], instances: content.instances, ...(content.shapes.length ? { shapes: content.shapes } : {}) },
+    source: def.id,
   });
   s.made.set(key, s.symbols!.length - 1);
   return s.symbols!.length - 1;
@@ -1099,6 +1104,7 @@ function addPart(s: Scan, item: Item, got: Faces): void {
     ...(colour ? { color: colour } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
     ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, uvs: got.uvs } : {}),
+    ...(item.source ? { source: item.source } : {}),
   };
   s.out.parts.push(part);
   if (item.groups.length) s.grouped.set(part, item.groups);
@@ -1112,6 +1118,7 @@ function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number)
     ...(item.tag ? { tag: item.tag } : {}),
     ...(item.colour ? { color: item.colour } : {}),
     ...(points !== undefined ? { points } : {}),
+    ...(item.source ? { source: item.source } : {}),
   };
   s.out.shapes.push(entry);
   if (item.groups.length) s.grouped.set(entry, item.groups);

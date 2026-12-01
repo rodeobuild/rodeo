@@ -198,7 +198,9 @@ async function model3dBytes(
       const rhinoVersion = version as import("../export/rhino.ts").RhinoVersion | undefined;
       // a Rhino older than 5 has no extrusions, so its file says so
       if (rhinoVersion !== undefined && Number(rhinoVersion) < 5) notes.push(`Rhino ${rhinoVersion} has no extrusion objects: extruded solids are written as meshes`);
-      return export3dm(scene3d.modelOf(doc, set, true), flat, layerNames, await libraries().rhino(), rhinoVersion);
+      // a drawing read from a Rhino file goes back over that file
+      const over = drawing.rhino ? { ...drawing.rhino, every: scene3d.flatOf(doc, set, true) } : undefined;
+      return export3dm(scene3d.modelOf(doc, set, true), flat, layerNames, await libraries().rhino(), rhinoVersion, over);
     }
     case "skp": {
       const { exportSkp } = await import("../export/skp.ts");

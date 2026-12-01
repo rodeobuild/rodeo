@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:05:00Z",
+    "rhino-round-trip",
+    "Rhino files go back to Rhino as they came",
+    `A drawing opened from a Rhino file now exports back over that file, so Rhino gets its own model with your changes in it.
+- Solids, extrusions, curves, blocks, materials, textures, layers and views come back as Rhino saved them, with their object ids.
+- What you deleted is taken out, what you moved, reshaped or drew is added, and an object put in another class or given another colour keeps its Rhino object.
+- Surfaces whose render mesh twists no longer come in with holes.`,
+    "solids",
+  ),
+  release(
     "2026-12-01T12:04:00Z",
     "recover-once-new-canvas",
     "Recover Drawing asks once, and Photoshop starts on a canvas",

@@ -9884,7 +9884,13 @@ function sweepFaces(ring: number[], path: number[][], closed: boolean, scale: nu
   return faces;
 }
 
-function meshPieces(face: number[]): number[][] {
+/**
+ * A face of an imported mesh as the pieces a mesh object holds: itself (or fans of MAX_FACE_CORNERS corners) when
+ * it is convex, else its triangles. A quad whose sides cross (a bow tie, as a Rhino render mesh can have where a
+ * surface twists) can't be filled by earcut, which keeps one of its lobes: it keeps both triangles of its
+ * 0-1-2, 0-2-3 split, as Rhino draws it, rather than leave a hole. Exported for its check.
+ */
+export function meshPieces(face: number[]): number[][] {
   const n = face.length / 3;
   if (n < 3) return [];
   const at = (i: number): number[] => face.slice(3 * (i % n), 3 * (i % n) + 3);
@@ -9896,7 +9902,8 @@ function meshPieces(face: number[]): number[][] {
     nrm[1] += (a[2] - b[2]) * (a[0] + b[0]);
     nrm[2] += (a[0] - b[0]) * (a[1] + b[1]);
   }
-  if (!(Math.hypot(...nrm) > 0)) return [];
+  // a quad twisted evenly, its two lobes cancelling out, faces no one way: its 0-1-2, 0-2-3 split, as Rhino draws it
+  if (!(Math.hypot(...nrm) > 0)) return n === 4 ? [[...at(0), ...at(1), ...at(2)], [...at(0), ...at(2), ...at(3)]].filter(hasArea) : [];
   const turn = (a: number[], b: number[], c: number[]): number => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
@@ -9921,12 +9928,21 @@ function meshPieces(face: number[]): number[][] {
   const flat: number[] = [];
   for (let i = 0; i < n; i++) flat.push(...at(i).filter((_, k) => k !== drop));
   const tris = earcut(flat);
+  // a bow tie: both triangles, each as wound as the quad is
+  if (n === 4 && tris.length < 6) return [[...at(0), ...at(1), ...at(2)], [...at(0), ...at(2), ...at(3)]];
   const out: number[][] = [];
   for (let t = 0; t + 2 < tris.length; t += 3) {
     const [a, b, c] = [at(tris[t]), at(tris[t + 1]), at(tris[t + 2])];
     out.push(turn(a, b, c) >= 0 ? [...a, ...b, ...c] : [...a, ...c, ...b]);
   }
   return out;
+}
+
+/** Whether a triangle (its corners as x, y, z each) has any area. */
+function hasArea(t: readonly number[]): boolean {
+  const u = [t[3] - t[0], t[4] - t[1], t[5] - t[2]];
+  const v = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
+  return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) > 0;
 }
 
 /** A texture's records as importTexture takes them, checked. */

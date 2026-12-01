@@ -192,6 +192,8 @@ Each object looks as Rhino renders it: the colour, transparency and texture imag
 
 Objects hidden in Rhino (with **Hide**) come in shown, in a class named **Hidden in Rhino**; hide that class to hide them again.
 
+A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3DM…**, keeping what Rodeo didn't change as Rhino saved it (see **Rhino 3DM** under [Exporting 3D models](#exporting-3d-models)).
+
 **Limits:** a file saved with Save Small has no render meshes, and its surfaces are left out and counted, as are SubDs and bare surfaces. A texture image is read only when it is saved inside the file; a material that only links to an image on the computer it was made on comes in as its colour, and the image is counted. Only a material's colour image is read, not its bump, transparency or reflection maps. A mapping set on an object itself (**Properties › Texture Mapping**: box, cylinder, sphere and the like) isn't read, so its faces use the render mesh's own mapping.
 
 ### STEP and IGES
@@ -334,6 +336,8 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 - Each symbol becomes a block, placed where the drawing places it.
 - A site model shown in 3D as a surface also goes out as its contour lines, at the heights its plan shows them, each line at its own height on the surface and named by it. Make2D draws only a smooth mesh's outline, so the contours are what gives a terrain lines in a Make2D drawing.
 - The 2D linework that stands for nothing in 3D (lines, rectangles, polygons, polylines, arcs, circles, and text as text dots sized in points by its layer's scale) goes at its layer's elevation. A fill with holes goes out as its outline and each hole, without the cuts between them. 2D drawn in a group beside a 3D object is that object's plan drawing and is left out.
+
+**A drawing opened from a Rhino file** (opened, or imported into an empty drawing) goes back over that file. Whatever wasn't changed in Rodeo is written as Rhino saved it: polysurfaces, extrusions and curves stay what they were, with their object ids, and the file's blocks, materials, textures, layers, groups, views and display modes stay. An object deleted in Rodeo is taken out of the file; one moved, reshaped or drawn in Rodeo is written as described above; one put in another class moves to that class's Rhino layer; one given another colour takes it as its object colour; and a symbol placed again places the file's own block. Rodeo keeps the link to the file while the drawing stays open. Once the drawing is saved and opened again, the page is reloaded, or the `.3dm` is moved or changed on disk, the export is Rodeo's own, as above. For Rhino 4 or older, the file's extrusions go as polysurfaces.
 
 **Limits:**
 

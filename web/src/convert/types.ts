@@ -2,6 +2,7 @@
 // a written file, a format, and the summary describe() gives. The command line (cli.ts), the
 // converter page (page/) and the MCP server's headless mode all speak these.
 
+import type { RhinoPrints } from "../export/rhinoTrip.ts";
 import type { EditSession } from "../core/index.ts";
 
 /** The units a file that doesn't say its own (OBJ, STL, PLY, 3DS) is read in. */
@@ -19,6 +20,8 @@ export interface HeadlessDrawing {
   readonly skipped: Readonly<Record<string, number>>;
   /** what was approximated or is worth knowing, plain sentences without a full stop */
   readonly notes: readonly string[];
+  /** a Rhino file's bytes and its objects as they came in, which a Rhino file is written back over (export/rhinoTrip.ts) */
+  readonly rhino?: { readonly bytes: Uint8Array; readonly prints: RhinoPrints };
 }
 
 export interface ReadOptions {

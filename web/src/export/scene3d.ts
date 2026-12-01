@@ -67,6 +67,8 @@ export interface Model3D {
 
 /** A 2D object for writers that keep linework: its geometry in world mm (x, y), flat at `z`. */
 export interface FlatObject {
+  /** the object's GUID, where it is an object of the drawing (a contour isn't) */
+  id?: string;
   layerId: string;
   className: string;
   /** mm, the layer's elevation */
@@ -214,12 +216,13 @@ function placed(t: Float32Array, m: readonly number[]): Float32Array {
 
 /**
  * The 2D objects of the design layers in `layerIds` that nothing in 3D stands for: lines, rectangles,
- * polygons, polylines, arcs and text, not inside an object that has a 3D form (a wall's plan
+ * polygons, polylines, arcs, text and loci, not inside an object that has a 3D form (a wall's plan
  * outline, a symbol's 2D), not the wireframe parts of a 3D solid, and not in a group that holds a
  * mesh or a symbol with a 3D form beside them, whose plan drawing they are (Top/Plan shows them in
- * its place, as with an imported site's roads, water and trees).
+ * its place, as with an imported site's roads, water and trees). With `every`, those plan drawings
+ * too: every 2D object a Rhino file could have brought in, for knowing which are still there.
  */
-export function flatOf(doc: VwxDocument, layerIds: ReadonlySet<string>): FlatObject[] {
+export function flatOf(doc: VwxDocument, layerIds: ReadonlySet<string>, every = false): FlatObject[] {
   const meshes = doc.model3d();
   const in3d = new Set(meshes.map((m) => m.objectId));
   // the groups holding a mesh or a placed symbol that shows in 3D, at any depth
@@ -234,9 +237,9 @@ export function flatOf(doc: VwxDocument, layerIds: ReadonlySet<string>): FlatObj
     if (layer.kind !== "design" || !layerIds.has(layer.id)) continue;
     for (const o of doc.objects(layer.id)) {
       const s = o.shape;
-      if (!s || o.wireframe || !["line", "rect", "polygon", "polyline", "arc", "text"].includes(s.kind)) continue;
+      if (!s || o.wireframe || !["line", "rect", "polygon", "polyline", "arc", "text", "locus"].includes(s.kind)) continue;
       // the plan drawing of the mesh or symbol in its group
-      if (o.parentId && plans.has(o.parentId)) continue;
+      if (!every && o.parentId && plans.has(o.parentId)) continue;
       // one that is part of a symbol or plug-in object stands for it, and is left out when the top-level
       // object holding it has a 3D form; one on its own or only in groups stands for itself
       let top = o;
@@ -247,7 +250,7 @@ export function flatOf(doc: VwxDocument, layerIds: ReadonlySet<string>): FlatObj
       }
       if ((top === o || inObject) && in3d.has(top.id)) continue;
       const pen = o.attrs ? doc.color(o.attrs.penFore) : "#000000";
-      out.push({ layerId: layer.id, className: o.className || "None", z: layer.elevation ?? 0, color: /^#[0-9a-f]{6}/i.test(pen) ? pen.slice(0, 7) : "#000000", scale: layer.scale || 1, shape: s });
+      out.push({ id: o.id, layerId: layer.id, className: o.className || "None", z: layer.elevation ?? 0, color: /^#[0-9a-f]{6}/i.test(pen) ? pen.slice(0, 7) : "#000000", scale: layer.scale || 1, shape: s });
     }
   }
   return out;

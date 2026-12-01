@@ -3489,9 +3489,11 @@ export class App {
       else if (format === "ifc") downloadBlob(`${name}.ifc`, new Blob([exportIfc(doc, layers, store.fileName, undefined, version as IfcVersion | undefined)], { type: "application/x-step" }));
       else if (format === "3ds") downloadBlob(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {
-        const [{ export3dm }, rhino] = await Promise.all([import("../export/rhino.ts"), rhinoLib()]);
+        const [{ export3dm }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
         const names = new Map(doc.layers().map((l) => [l.id, l.name]));
-        downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined) as BlobPart], { type: "model/vnd.3dm" }));
+        // a drawing opened from a Rhino file goes back over it, what Rodeo didn't change kept as Rhino saved it
+        const over = await rhinoOver(session, doc, layers);
+        downloadBlob(`${name}.3dm`, new Blob([export3dm(modelOf(doc, layers, true), flat, names, rhino, version as RhinoVersion | undefined, over) as BlobPart], { type: "model/vnd.3dm" }));
         if (version !== undefined && Number(version) < 5) toast(`Rhino ${version} has no extrusion objects, so extruded solids went as meshes.`, "info");
       } else if (format === "fbx") {
         const { exportFbx } = await import("../export/fbx.ts");

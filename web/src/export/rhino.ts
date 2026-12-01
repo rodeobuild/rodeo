@@ -24,7 +24,8 @@ import type { Pt, Shape } from "../core/types.ts";
 import type { FlatObject, Model3D, ModelObject, ModelPiece } from "./scene3d.ts";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
 import { prismOf, type Prism } from "./prism.ts";
-import type { Rhino } from "../import/rhino.ts";
+import { matchRhino, type RhinoPrints } from "./rhinoTrip.ts";
+import { HIDDEN_TAG, mmPerUnit, type Rhino } from "../import/rhino.ts";
 import type { Brep, Extrusion, File3dm, GeometryBase, InstanceReference, Mesh, ObjectAttributes, Plane, Transform } from "rhino3dm";
 
 /**
@@ -60,12 +61,24 @@ export const RHINO_DEFAULT: RhinoVersion = "8";
 const FIRST_EXTRUSIONS = 5;
 
 /**
+ * The Rhino file a drawing was opened from, for writing the drawing back over it (rhinoTrip.ts): its bytes, its
+ * objects as they came in, and every 2D object on the layers written (flatOf with `every`), for knowing which of
+ * the file's objects are still there.
+ */
+export interface RhinoOver {
+  readonly bytes: Uint8Array;
+  readonly prints: RhinoPrints;
+  readonly every: readonly FlatObject[];
+}
+
+/**
  * The drawing as a Rhino file (.3dm bytes), in millimetres, or in metres when it reaches more than METRES_BEYOND_MM
  * from the origin: `model`'s pieces as extrusions where they are upright prisms and meshes where not, and `flat`'s
  * 2D objects as linework and text, each on a layer named after its design layer (`layerNames` names the layers
  * that only have flat objects) under a sublayer for its class. The objects in a group are put in a Rhino group
  * named after it, and in the groups holding that one, as Rhino nests groups. The model's symbols are block
- * definitions, and an object placing one a block instance.
+ * definitions, and an object placing one a block instance. With `over`, the drawing is written over the Rhino
+ * file it was opened from instead (exportOver).
  */
 export function export3dm(
   model: Model3D,
@@ -73,8 +86,10 @@ export function export3dm(
   layerNames: ReadonlyMap<string, string>,
   rhino: Rhino,
   version: RhinoVersion = RHINO_DEFAULT,
+  over?: RhinoOver,
 ): Uint8Array {
   if (!RHINO_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write Rhino ${String(version)} (it writes ${RHINO_VERSIONS.join(", ")})`);
+  if (over) return exportOver(model, flat, rhino, version, over);
   const file = new rhino.File3dm();
   const metres = reach(model, flat) > METRES_BEYOND_MM;
   // the file's units for a millimetre
@@ -83,74 +98,223 @@ export function export3dm(
   settings.modelUnitSystem = metres ? rhino.UnitSystem.Meters : rhino.UnitSystem.Millimeters;
   settings.modelAbsoluteTolerance = TOLERANCE;
   free(settings);
-  const objects = file.objects();
   try {
     const placedOn = symbolLayers(model);
     const at = addLayers(file, rhino, model, flat, layerNames, placedOn);
-    const index = (layerId: string, className: string): number => at.get(keyOf(layerId, className)) ?? 0;
-    const blocks = addBlocks(file, rhino, model, k, (s, className) => index(placedOn[s], className), Number(version) >= FIRST_EXTRUSIONS);
-    const groups = new Map<string, number>();
-    const groupTable = file.groups();
-    const groupOf = (group: { id: string; name: string }): number => {
-      let i = groups.get(group.id);
-      if (i === undefined) {
-        const g = new rhino.Group();
-        g.name = group.name;
-        groupTable.add(g);
-        free(g);
-        i = groupTable.count - 1;
-        groups.set(group.id, i);
-      }
-      return i;
-    };
-    for (const layer of model.layers) {
-      for (const obj of layer.objects) {
-        if (obj.instance) {
-          const ref = blockOf(rhino, blocks, obj, k);
-          if (!ref) continue;
-          const attrs = attributes(rhino, index(layer.id, obj.className), undefined, obj.name);
-          for (const g of obj.groups ?? []) attrs.addToGroup(groupOf(g));
-          try {
-            objects.addInstanceObject(ref, attrs);
-          } finally {
-            free(ref);
-            free(attrs);
-          }
-          continue;
-        }
-        for (const piece of obj.pieces) {
-          const made = pieceGeometry(rhino, piece, k, Number(version) >= FIRST_EXTRUSIONS);
-          try {
-            for (const geometry of made) {
-              const attrs = attributes(rhino, index(layer.id, obj.className), piece.color, obj.name);
-              for (const g of obj.groups ?? []) attrs.addToGroup(groupOf(g));
-              try {
-                if (geometry instanceof rhino.Extrusion) objects.addExtrusion(geometry, attrs);
-                else if (geometry instanceof rhino.Brep) objects.addBrep(geometry, attrs);
-                else objects.addMesh(geometry as Mesh, attrs);
-              } finally {
-                free(attrs);
-              }
-            }
-          } finally {
-            for (const geometry of made) free(geometry);
-          }
-        }
-      }
-    }
-    for (const f of flat) writeFlat(rhino, objects, f, index(f.layerId, f.className), k);
-    if (version === RHINO_DEFAULT) return file.toByteArray();
-    // an older Rhino's archive: openNURBS writes each object as that version stored it
-    const options = new rhino.File3dmWriteOptions();
-    try {
-      options.version = Number(version);
-      return file.toByteArrayOptions(options);
-    } finally {
-      free(options);
-    }
+    writeModel(file, rhino, model, flat, k, version, (layerId, className) => at.get(keyOf(layerId, className)) ?? 0, placedOn, null);
+    return written(file, rhino, version);
   } finally {
     free(file);
   }
+}
+
+/**
+ * The drawing written over the Rhino file it was opened from, in that file's units: every object of the file the
+ * drawing still has unchanged stays as Rhino saved it (a polysurface, an extrusion, a NURBS curve, with its material,
+ * layer, groups and hidden state), moved to the layer of its class where that changed; those the drawing no longer
+ * has (deleted, changed, or hidden) are taken out; and the drawing's own objects, the changed ones among them, are
+ * written as export3dm writes them, each on the file's layer whose path is its class (None on Default), or a layer
+ * named after a class the file hasn't. A symbol that is still one of the file's blocks places that block. Whatever
+ * the file has that Rodeo doesn't read (hatches, dimensions, SubD, lights, views, render settings) is left as it is.
+ */
+function exportOver(model: Model3D, flat: readonly FlatObject[], rhino: Rhino, version: RhinoVersion, over: RhinoOver): Uint8Array {
+  const file = rhino.File3dm.fromByteArray(over.bytes);
+  if (!file) throw new Error("the Rhino file this drawing was opened from can't be read");
+  try {
+    const settings = file.settings();
+    const k = 1 / mmPerUnit(rhino, settings.modelUnitSystem);
+    free(settings);
+    const match = matchRhino(over.prints, model, over.every);
+    const objects = file.objects();
+    for (const id of match.gone) objects.delete(id);
+    const layerFor = fileLayers(file, rhino);
+    // the class each object of the drawing is in now, and the colour its faces show
+    const now = new Map<string, { className: string; color?: string }>();
+    for (const l of model.layers) for (const o of l.objects) now.set(o.id, { className: o.className, color: o.pieces[0]?.color });
+    for (const f of over.every) if (f.id) now.set(f.id, { className: f.className });
+    for (const [id, print] of match.kept) {
+      const o = now.get(id);
+      if (!o) continue;
+      const moved = o.className !== (print.tag ?? "None");
+      const recoloured = print.color !== undefined && o.color !== undefined && o.color !== print.color;
+      if (!moved && !recoloured) continue;
+      const obj = objects.findId(print.id);
+      if (!obj) continue;
+      const attrs = obj.attributes();
+      try {
+        if (moved) attrs.layerIndex = layerFor(o.className);
+        if (recoloured) {
+          attrs.colorSource = rhino.ObjectColorSource.ColorFromObject;
+          attrs.objectColor = rgbOf(o.color!);
+        }
+      } finally {
+        free(attrs);
+        free(obj);
+      }
+    }
+    const fresh: Model3D = {
+      layers: model.layers.map((l) => ({ ...l, objects: l.objects.filter((o) => !match.kept.has(o.id)) })),
+      ...(model.symbols ? { symbols: model.symbols } : {}),
+    };
+    // every 2D object the drawing has that the file hasn't, the plan drawings beside meshes too (each was a curve
+    // of the file's), and what the export adds of its own (a site model's contours)
+    const flatFresh = [...over.every.filter((f) => !f.id || !match.kept.has(f.id)), ...flat.filter((f) => !f.id)];
+    writeModel(file, rhino, fresh, flatFresh, k, version, (_, className) => layerFor(className), symbolLayers(fresh), match.blocks);
+    // Rhino 4 and older have no extrusions, and openNURBS leaves one out of their files: the file's own go as polysurfaces
+    if (Number(version) < FIRST_EXTRUSIONS) extrusionsAsBreps(file, rhino);
+    return written(file, rhino, version);
+  } finally {
+    free(file);
+  }
+}
+
+/**
+ * A file's layer for a class, by its index: the layer whose full path is the class's name (None and the class
+ * of objects hidden in Rhino on Default, else the first layer), or one made at the top level, named after it.
+ */
+function fileLayers(file: File3dm, rhino: Rhino): (className: string) => number {
+  const table = file.layers();
+  const byPath = new Map<string, number>();
+  const top = new Set<string>();
+  for (let i = 0; i < table.count; i++) {
+    const l = table.get(i);
+    try {
+      byPath.set(l.fullPath.toLowerCase(), i);
+      if (!l.fullPath.includes("::")) top.add(l.name.toLowerCase());
+    } finally {
+      free(l);
+    }
+  }
+  return (className) => {
+    const key = className === "None" || className === HIDDEN_TAG ? "default" : className.toLowerCase();
+    let i = byPath.get(key);
+    if (i === undefined && key === "default") i = table.count ? 0 : undefined;
+    if (i === undefined) {
+      i = addLayer(file, rhino, uniqueName(className, "Layer", top), null).index;
+      byPath.set(key, i);
+    }
+    return i;
+  };
+}
+
+/** Each of a file's extrusions (not those in its blocks) made a polysurface, keeping its attributes. */
+function extrusionsAsBreps(file: File3dm, rhino: Rhino): void {
+  const objects = file.objects();
+  const ids: string[] = [];
+  for (let i = 0; i < objects.count; i++) {
+    const o = objects.get(i);
+    const a = o.attributes();
+    const g = o.geometry();
+    try {
+      if (g instanceof rhino.Extrusion && !a.isInstanceDefinitionObject) ids.push(a.id);
+    } finally {
+      free(g);
+      free(a);
+      free(o);
+    }
+  }
+  for (const id of ids) {
+    const o = objects.findId(id);
+    if (!o) continue;
+    const a = o.attributes();
+    const g = o.geometry() as Extrusion;
+    const brep = g.toBrep(true);
+    try {
+      if (!brep) continue;
+      objects.delete(id);
+      objects.addBrep(brep, a);
+    } finally {
+      free(brep);
+      free(g);
+      free(a);
+      free(o);
+    }
+  }
+}
+
+/** The file's bytes, as the Rhino `version` asked for saves it. */
+function written(file: File3dm, rhino: Rhino, version: RhinoVersion): Uint8Array {
+  if (version === RHINO_DEFAULT) return file.toByteArray();
+  // an older Rhino's archive: openNURBS writes each object as that version stored it
+  const options = new rhino.File3dmWriteOptions();
+  try {
+    options.version = Number(version);
+    return file.toByteArrayOptions(options);
+  } finally {
+    free(options);
+  }
+}
+
+/**
+ * Writes the model's objects and 2D objects into `file`, `k` file units to the millimetre, each on the layer
+ * `index` gives for its design layer and class (`placedOn` the first layer placing each symbol): pieces as solids,
+ * flat surfaces and meshes, symbols as blocks (where `known` doesn't give a block of the file's that a symbol
+ * already is; only the symbols something written places, then), instances as block instances, groups as Rhino
+ * groups and 2D objects as curves, points and text dots.
+ */
+function writeModel(
+  file: File3dm,
+  rhino: Rhino,
+  model: Model3D,
+  flat: readonly FlatObject[],
+  k: number,
+  version: RhinoVersion,
+  index: (layerId: string, className: string) => number,
+  placedOn: readonly string[],
+  known: readonly (string | null)[] | null,
+): void {
+  const objects = file.objects();
+  const blocks = addBlocks(file, rhino, model, k, (s, className) => index(placedOn[s], className), Number(version) >= FIRST_EXTRUSIONS, known);
+  const groups = new Map<string, number>();
+  const groupTable = file.groups();
+  const groupOf = (group: { id: string; name: string }): number => {
+    let i = groups.get(group.id);
+    if (i === undefined) {
+      const g = new rhino.Group();
+      g.name = group.name;
+      groupTable.add(g);
+      free(g);
+      i = groupTable.count - 1;
+      groups.set(group.id, i);
+    }
+    return i;
+  };
+  for (const layer of model.layers) {
+    for (const obj of layer.objects) {
+      if (obj.instance) {
+        const ref = blockOf(rhino, blocks, obj, k);
+        if (!ref) continue;
+        const attrs = attributes(rhino, index(layer.id, obj.className), undefined, obj.name);
+        for (const g of obj.groups ?? []) attrs.addToGroup(groupOf(g));
+        try {
+          objects.addInstanceObject(ref, attrs);
+        } finally {
+          free(ref);
+          free(attrs);
+        }
+        continue;
+      }
+      for (const piece of obj.pieces) {
+        const made = pieceGeometry(rhino, piece, k, Number(version) >= FIRST_EXTRUSIONS);
+        try {
+          for (const geometry of made) {
+            const attrs = attributes(rhino, index(layer.id, obj.className), piece.color, obj.name);
+            for (const g of obj.groups ?? []) attrs.addToGroup(groupOf(g));
+            try {
+              if (geometry instanceof rhino.Extrusion) objects.addExtrusion(geometry, attrs);
+              else if (geometry instanceof rhino.Brep) objects.addBrep(geometry, attrs);
+              else objects.addMesh(geometry as Mesh, attrs);
+            } finally {
+              free(attrs);
+            }
+          }
+        } finally {
+          for (const geometry of made) free(geometry);
+        }
+      }
+    }
+  }
+  for (const f of flat) writeFlat(rhino, objects, f, index(f.layerId, f.className), k);
 }
 
 /**
@@ -201,14 +365,46 @@ function symbolLayers(model: Model3D): string[] {
 
 /**
  * The model's symbols as block definitions, each of its objects' solids and meshes and the blocks placed in it, named
- * after the symbol, its objects on `layerOf`'s layer for their class, `k` file units to the millimetre. Each one's
- * id, by symbol; null for one left with nothing to hold.
+ * after the symbol (and unlike the file's other blocks), its objects on `layerOf`'s layer for their class, `k` file
+ * units to the millimetre. Each one's id, by symbol; null for one left with nothing to hold. With `known`, a symbol
+ * it gives a block for is that block, and only the other symbols the model's objects place are written.
  */
-function addBlocks(file: File3dm, rhino: Rhino, model: Model3D, k: number, layerOf: (symbol: number, className: string) => number, extrusions = true): (string | null)[] {
+function addBlocks(
+  file: File3dm,
+  rhino: Rhino,
+  model: Model3D,
+  k: number,
+  layerOf: (symbol: number, className: string) => number,
+  extrusions = true,
+  known: readonly (string | null)[] | null = null,
+): (string | null)[] {
   const ids: (string | null)[] = [];
   const table = file.instanceDefinitions();
   const taken = new Set<string>();
+  for (let i = 0; i < table.count; i++) {
+    const def = table.get(i);
+    try {
+      taken.add((def.name ?? "").toLowerCase());
+    } finally {
+      free(def);
+    }
+  }
+  // the symbols to write: all, or those placed by what is written and not a block of the file's already
+  const wanted = new Set<number>();
+  const want = (list: readonly ModelObject[]): void => {
+    for (const o of list) {
+      const s = o.instance?.symbol;
+      if (s === undefined || wanted.has(s)) continue;
+      wanted.add(s);
+      if (!known?.[s]) want(model.symbols?.[s]?.objects ?? []);
+    }
+  };
+  if (known) for (const l of model.layers) want(l.objects);
   for (const [at, symbol] of (model.symbols ?? []).entries()) {
+    if (known && (known[at] || !wanted.has(at))) {
+      ids.push(known[at] ?? null);
+      continue;
+    }
     const geometry: GeometryBase[] = [];
     const attrs: ObjectAttributes[] = [];
     try {
