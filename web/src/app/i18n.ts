@@ -12,7 +12,8 @@
 // what stands in for each {n} is looked up too. Text ending in "…" or ":" that the file lacks is
 // looked up without it, and a menu path ("File › Export › Export PDF…") a step at a time. Where the English alone could mean two things, the element holding it
 // carries a data-i18n key naming which ("Menu › Window", the menu, against "Window", the tool), looked
-// up before its text.
+// up before its text; a part of the page whose words mean something else there carries
+// data-i18n-sense ("Bitmap": "Bitmap › Levels", a picture's tones, not a building's storeys).
 
 import { h } from "./dom.ts";
 
@@ -351,6 +352,27 @@ function kept(el: Element | null): boolean {
   return el === null || el.closest(KEEP) !== null;
 }
 
+/** A key's word: the look's own for it first, then the language's. */
+function keyedWord(key: string): string | undefined {
+  return (termsName !== null ? words.get(`${termsName} › ${key}`) : undefined) ?? words.get(key);
+}
+
+/**
+ * A text's word in the part of the page it is in, where its English means something else there:
+ * inside data-i18n-sense="Bitmap" (the picture tools' dialogs, palettes and options), "Levels" is
+ * looked up as "Bitmap › Levels", tonal levels and not a building's. A label's colon is kept.
+ * Undefined when the language has no word for that sense, and the text is translated as anywhere.
+ */
+function sensedWord(el: Element | null, en: string): string | undefined {
+  if (current.code === "en" || !el) return undefined;
+  const sense = el.closest("[data-i18n-sense]")?.getAttribute("data-i18n-sense");
+  if (!sense) return undefined;
+  const text = en.trim();
+  const colon = text.endsWith(":");
+  const word = keyedWord(`${sense} › ${colon ? text.slice(0, -1) : text}`);
+  return word === undefined ? undefined : colon ? word + current.colon : word;
+}
+
 /** Translates a text node; `inside` when a walk that skips a person's own text reached it. */
 function translateText(node: Text, inside = false): void {
   const seen = textShown.get(node);
@@ -360,7 +382,7 @@ function translateText(node: Text, inside = false): void {
   const en = node.data;
   const key = node.parentElement?.getAttribute("data-i18n");
   // a look's own word for that sense first ("AutoCAD › Ribbon tab › View"), then Rodeo's ("Menu › View")
-  const keyed = key && current.code !== "en" ? ((termsName !== null ? words.get(`${termsName} › ${key}`) : undefined) ?? words.get(key)) : undefined;
+  const keyed = key && current.code !== "en" ? keyedWord(key) : sensedWord(node.parentElement, en);
   const to = keyed !== undefined && en.trim() ? en.replace(en.trim(), keyed) : translated(en);
   if (to === null || to === en) {
     textShown.delete(node);

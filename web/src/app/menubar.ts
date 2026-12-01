@@ -5,6 +5,7 @@
 // rows as built, wherever Menus… put them. Also holds the in-page dialog shell (showDialog)
 // that Move, Scale and the export dialog share.
 
+import { bitmapMenuRows } from "./raster/menu.ts";
 import { canLock, canUnlock, lockSelected, unlockAll } from "./lockedObjects.ts";
 import { canMake2D, make2D } from "./make2d.ts";
 import { orthoOn, toggleOrtho } from "./ortho.ts";
@@ -915,6 +916,8 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Working Plane", enabled: hasDoc, items: workingPlaneMenuRows },
         { label: "Edit Crop…", why: whyIn("Select an image or a site model first"), enabled: () => canEditCrop() || siteModelSelected(), run: () => (siteModelSelected() ? editSiteCrop() : void editCropDialog()) },
         { label: "Trace Bitmap…", why: whyIn("Select one image first"), enabled: canTraceBitmap, run: () => void traceBitmapDialog() },
+        // painting, adjusting, filtering and selecting an image's pixels (raster/): what the Photoshop look's Image, Layer, Select and Filter menus hold
+        { label: "Bitmap", enabled: hasDoc, items: bitmapMenuRows() },
         {
           label: "Poly Smoothing",
           why: need.polyline,
@@ -1396,6 +1399,8 @@ export interface DialogSpec<T> {
   readonly check: () => DialogCheck<T>;
   /** extra class for the dialog box, e.g. a wider one */
   readonly cls?: string;
+  /** the sense its words are translated in where they mean something else elsewhere (i18n.ts): "Bitmap" */
+  readonly sense?: string;
   /** the label of the button that cancels; "Cancel" when not given */
   readonly cancelLabel?: string;
 }
@@ -1456,7 +1461,7 @@ export function showDialog<T>(spec: DialogSpec<T>): Promise<T | null> {
       "form",
       {
         cls: spec.cls ? `menu-dialog ${spec.cls}` : "menu-dialog",
-        attrs: { role: "dialog", "aria-modal": "true", "aria-labelledby": titleId },
+        attrs: { role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, ...(spec.sense ? { "data-i18n-sense": spec.sense } : {}) },
       },
       h("h2", { cls: "menu-dialog-title", text: spec.title, attrs: { id: titleId } }),
       ...spec.body,

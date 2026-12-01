@@ -30,6 +30,11 @@ export function pictureKindOf(head: Uint8Array): PictureKind | null {
   return null;
 }
 
+/** True when the header is a Photoshop document's ("8BPS", version 1 PSD or 2 PSB). */
+export function isPsdHead(head: Uint8Array): boolean {
+  return head.length >= 6 && head[0] === 0x38 && head[1] === 0x42 && head[2] === 0x50 && head[3] === 0x53 && head[4] === 0 && (head[5] === 1 || head[5] === 2);
+}
+
 /** The name a picture kind goes by in a message. */
 export const PICTURE_NAME: Record<PictureKind, string> = {
   jpeg: "JPEG",

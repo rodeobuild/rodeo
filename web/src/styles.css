@@ -1150,6 +1150,58 @@ code {
   color: var(--text-3);
 }
 
+/* a tool's settings after its modes (ToolSetting): "Size: [ 30 ] px", a check box, a drop-down, a swatch */
+.mb-settings {
+  gap: 10px;
+}
+
+.mb-setting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.mb-setting-scrub {
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.mb-setting-input {
+  width: 44px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mb-setting-unit {
+  color: var(--text-3);
+}
+
+.mb-setting-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.mb-setting-color {
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: 3px;
+  background: none;
+}
+
 .mode-hint {
   display: flex;
   align-items: center;

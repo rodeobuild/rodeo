@@ -22,6 +22,20 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:02:00Z",
+    "work-like-photoshop",
+    "Work Like Photoshop: paint, retouch and edit pictures",
+    `View › Work Like › Photoshop lays Rodeo out as Photoshop, and pictures in a drawing can now be edited pixel by pixel in every look.
+- Photoshop's dark window and menus (File, Edit, Image, Layer, Type, Select, Filter, View, Window), its two-column toolbox with more tools behind each triangle, the foreground and background colours, and Color, Swatches, Properties, Adjustments, Layers and Channels on the right.
+- Painting and retouching: Brush, Pencil, Mixer Brush, Eraser, Paint Bucket, Gradient, Spot Healing, Healing Brush, Patch, Red Eye, Clone Stamp, History Brush, Blur, Sharpen, Smudge, Dodge, Burn and Sponge.
+- Selecting pixels: marquees, lassos, Magic Wand, Quick Selection, Object Selection and Select Subject, with Color Range, Grow, Feather and saved selections.
+- Adjustments (Levels, Curves, Hue/Saturation, Color Balance and 15 more, with live previews), filters (Gaussian Blur, Unsharp Mask, Twirl, Lens Flare, Clouds, Oil Paint and 45 more), Image Size, Canvas Size, rotating and cropping.
+- Layers: each picture is a layer with opacity, fill and Photoshop's blend modes; New Layer, Layer via Copy, Merge Down and Flatten Image.
+- Open Photoshop documents (.psd and .psb) with their layers, and save pictures as a .psd from File › Export.
+- Photoshop's keys: B, M, L, W, J, S, E, G, ⌘J, ⌘L, ⌘M, ⌘U, ⌘E and the rest.`,
+    "workspace",
+  ),
+  release(
     "2026-12-01T12:01:00Z",
     "big-model-time-left",
     "Big models show how long they have left",

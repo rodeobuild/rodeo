@@ -1,0 +1,67 @@
+/* The Adjustments dialogs' own controls: the grouped sliders, the Levels and Curves graphs and the
+   Threshold histogram. Colours come from Rodeo's theme variables so light and dark both read. */
+
+.rs-grouped {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.rs-choice {
+  width: 168px;
+}
+
+.rs-graph-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.rs-graph {
+  width: 100%;
+  max-width: 256px;
+  aspect-ratio: 1 / 1;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.rs-hist {
+  width: 100%;
+  max-width: 256px;
+  height: 96px;
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.rs-nums {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.rs-nums .rs-slider .menu-dialog-label {
+  flex: 0 0 104px;
+}
+
+.rs-nums .rs-number {
+  width: 64px;
+}
+
+.rs-row-end {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}

@@ -1,0 +1,260 @@
+/* The Photoshop palettes (Color, Swatches, History, Channels, Histogram, Adjustments): small and dense,
+   in Rodeo's own variables so both themes follow. Every rule is scoped to its palette's class. */
+
+.ps-col,
+.ps-sw-pal,
+.ps-hist,
+.ps-ch,
+.ps-hg,
+.ps-adj {
+  box-sizing: border-box;
+  padding: 6px;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+}
+
+/* Color */
+.ps-col-top {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 6px;
+}
+.ps-col-pair {
+  position: relative;
+  width: 46px;
+  height: 40px;
+}
+.ps-col-sq {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--chrome-border);
+  box-shadow: 0 0 0 1px var(--fill);
+}
+.ps-col-bg {
+  right: 0;
+  bottom: 0;
+}
+.ps-col-fg {
+  left: 0;
+  top: 0;
+}
+.ps-col-stage,
+.ps-col-hue-stage {
+  position: relative;
+  width: 100%;
+  touch-action: none;
+}
+.ps-col-sv,
+.ps-col-hue {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  border: 1px solid var(--chrome-border);
+  box-sizing: border-box;
+}
+.ps-col-hue {
+  height: 14px;
+  margin-top: 6px;
+}
+.ps-col-hue-stage {
+  margin-top: 0;
+}
+.ps-col-mark,
+.ps-col-hue-mark {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  border: 1px solid #fff;
+  box-shadow: 0 0 0 1px #000;
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+}
+.ps-col-hue-mark {
+  top: 0;
+  border-radius: 1px;
+  width: 4px;
+  height: 14px;
+  transform: none;
+  margin-top: 6px;
+  box-sizing: border-box;
+  background: transparent;
+}
+.ps-col-boxes {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 4px;
+  margin-top: 8px;
+}
+.ps-col-box {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-2);
+}
+.ps-col-num,
+.ps-col-hex {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 22px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xs);
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  padding: 0 4px;
+}
+.ps-col-hexrow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 6px;
+  color: var(--text-2);
+}
+.ps-col-hex {
+  flex: 1 1 auto;
+}
+
+/* Swatches */
+.ps-sw-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 18px;
+  margin-bottom: 6px;
+}
+.ps-sw-grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 2px;
+}
+.ps-sw {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: 1px;
+  cursor: pointer;
+}
+.ps-sw-recent .ps-sw {
+  width: 16px;
+  height: 16px;
+  aspect-ratio: auto;
+}
+.ps-sw:hover {
+  outline: 1px solid var(--accent);
+}
+
+/* History */
+.ps-hist-top {
+  margin-bottom: 4px;
+}
+.ps-hist-list,
+.ps-ch-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.ps-hist-row,
+.ps-ch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ps-hist-row:hover,
+.ps-ch-row:hover {
+  background: var(--fill-hover);
+}
+.ps-hist-row.is-current,
+.ps-ch-row.is-active {
+  background: var(--accent-soft);
+}
+.ps-hist-row.is-undone {
+  color: var(--text-3);
+}
+.ps-hist-open {
+  font-weight: 600;
+}
+
+/* Channels */
+.ps-ch-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.ps-ch-thumb {
+  width: 40px;
+  height: 30px;
+  flex: 0 0 40px;
+  border: 1px solid var(--chrome-border);
+  background: var(--fill);
+}
+.ps-ch-name {
+  color: var(--text);
+}
+
+/* Histogram */
+.ps-hg-top {
+  margin-bottom: 6px;
+}
+.ps-hg-select {
+  width: 100%;
+  height: 22px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xs);
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+}
+.ps-hg-canvas {
+  display: block;
+  width: 100%;
+  height: 110px;
+  color: var(--text-2);
+  border: 1px solid var(--chrome-border);
+  box-sizing: border-box;
+}
+
+/* Adjustments */
+.ps-adj-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.ps-adj-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xs);
+  background: var(--fill);
+  color: var(--text);
+  cursor: pointer;
+}
+.ps-adj-btn:hover:not(:disabled) {
+  background: var(--fill-hover);
+  border-color: var(--accent);
+}
+.ps-adj-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

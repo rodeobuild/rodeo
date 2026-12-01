@@ -58,6 +58,12 @@ export const TOOL_ICON: Record<ToolId, string> = {
   symbol: svg('<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M12 9v6M9 12h6"/>'),
   // eyedropper: pipette
   eyedropper: svg('<path d="M14.5 5.5l4 4M13 7l4 4-8.5 8.5H4.5v-4z"/><path d="M15.5 4.5a2 2 0 013 3l-1 1-3-3z"/>'),
+  // paint: a round brush, its ferrule and a stroke of paint (the Bitmap tools' painting and retouching)
+  paint: svg('<path d="M14.5 4.5l5 5-7 7-5-5z"/><path d="M7.5 11.5c-2 0-3.5 1.6-3.5 3.6 0 1.6-.8 2.9-2 3.4 3 .9 6.9-.1 8-2.5"/>'),
+  // pxselect: a dashed marquee round a pixel square (the Bitmap tools' pixel selections)
+  pxselect: svg('<rect x="4" y="5" width="16" height="14" stroke-dasharray="2.5 2"/><rect x="10" y="10" width="4" height="4" fill="currentColor" stroke="none"/>'),
+  // pxcrop: two crop corners crossing
+  pxcrop: svg('<path d="M7 3v14h14"/><path d="M3 7h14v14"/>'),
   // attrmap: a hatched cell skewed off its origin square
   attrmap: svg('<path d="M7 18l3-11h10l-3 11z"/><path d="M10.5 15l5-5M13.5 15l3.5-3.5" stroke-dasharray="1.5 1.5"/><rect x="4" y="16" width="4" height="4" fill="currentColor" stroke="none"/>'),
   // measure: tape with ticks

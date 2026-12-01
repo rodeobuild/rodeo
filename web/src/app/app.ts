@@ -48,7 +48,7 @@ import { showLoading, slowLoading } from "./loading.ts";
 import { exportImageFile } from "./pngExport.ts";
 import { publishDialog } from "./publish.ts";
 import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
-import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
+import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
 import { exportAdvice, importMesh, importMeshFile, meshFormat } from "./meshImport.ts";
@@ -151,6 +151,9 @@ import { PolygonTool, PolylineTool } from "./tools/poly.ts";
 import { TextEditor, TextTool } from "./tools/text.ts";
 import { ArcTool } from "./tools/arc.ts";
 import { EyedropperTool } from "./tools/eyedropper.ts";
+import { PaintTool } from "./raster/paint/tool.ts";
+import { PixelSelectTool } from "./raster/select/tool.ts";
+import { PixelCropTool } from "./raster/cropTool.ts";
 import { AttributeMappingTool } from "./tools/attrmap.ts";
 import { FilletTool } from "./tools/fillet.ts";
 import { MeasureTool } from "./tools/measure.ts";
@@ -517,6 +520,9 @@ export class App {
       new WallInsertTool(env, "door", "Door"),
       new WallInsertTool(env, "window", "Window"),
       new EyedropperTool(env),
+      new PaintTool(env),
+      new PixelSelectTool(env),
+      new PixelCropTool(env),
       new AttributeMappingTool(env),
       new MeasureTool(env),
       new DimensionTapeTool(env),
@@ -1737,6 +1743,11 @@ export class App {
   /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .fbx, .dae, .kmz, .blend, .ply, .3mf, .skp) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
   private async openFile(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[] = []): Promise<void> {
     if (refuseTooSmall(file, file.name)) return;
+    // a Photoshop document, by its signature: a new drawing of its layers (features/photoshop)
+    if (isPsdHead(await headOf(file))) {
+      await this.openPsd(file, file.name);
+      return;
+    }
     // a picture is known by its bytes, whatever its name says
     if (pictureKindOf(await headOf(file))) {
       await this.openPicture(file, file.name);
@@ -1822,6 +1833,27 @@ export class App {
    * with the picture placed in it, as Import Image File(s) places it (imageImport.ts). A picture the
    * browser can't decode is said so before a drawing is made.
    */
+  /**
+   * A Photoshop document (PSD or PSB) opened or dropped: a new drawing with its layers placed in it
+   * as image objects (features/photoshop/open.ts). One that can't be read is said so, and the new
+   * drawing goes again.
+   */
+  private async openPsd(file: Blob, name: string): Promise<void> {
+    const before = store.session;
+    await this.newDrawing();
+    if (store.session === before) return;
+    try {
+      const { importPsd } = await import("../features/photoshop/open.ts");
+      await importPsd(file instanceof File ? file : new File([file], name), this.view);
+      this.fit();
+      tellFileIn(file, name, "open");
+    } catch (err) {
+      const why = `Could not read ${name} as a Photoshop document: ${errorMessage(err)}`;
+      toast(why);
+      tellFileIn(file, name, { error: why });
+    }
+  }
+
   private async openPicture(file: Blob, name: string): Promise<void> {
     const kind = pictureKindOf(await headOf(file));
     try {
@@ -1836,6 +1868,8 @@ export class App {
     await this.newDrawing();
     if (store.session === before) return;
     await importImages([file instanceof File ? file : new File([file], name, { type: file.type })], this.view);
+    // a picture opened on its own fills the window, as an image editor opens it
+    this.fit();
     tellFileIn(file, name, "open");
   }
 

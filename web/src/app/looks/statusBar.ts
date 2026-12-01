@@ -16,6 +16,7 @@ import { toast } from "../toast.ts";
 import { toolDef } from "../toolbar.ts";
 import { planOnScreen } from "../viewTargets.ts";
 import { setZoomPercent } from "../viewbar.ts";
+import { onPhotoshopDocInfo, photoshopDocInfo, photoshopZoom, photoshopZoomText, viewZoomFor } from "../docTabs.ts";
 import { formatLength } from "../units.ts";
 import { commandChecked, commandEnabled, commandIcon, commandWhy, lookIcon, refreshButtons, runCommand, track } from "./commands.ts";
 import { currentSpec } from "./looks.ts";
@@ -190,6 +191,8 @@ export function item(it: StatusItem, offs: (() => void)[]): HTMLElement {
       return rotationItem(offs);
     case "artboards":
       return artboardsItem(offs);
+    case "docSize":
+      return docSizeItem(offs);
     case "tool":
       return toolItem(offs);
   }
@@ -244,7 +247,9 @@ function zoomItem(offs: (() => void)[]): HTMLElement {
     field.readOnly = !on;
     const title = on ? "Zoom of the 2D plan, as a percentage: type one to set it" : "Zoom of the 2D plan: show the plan to set it";
     if (field.title !== title) field.title = title;
-    if (force || document.activeElement !== field) field.value = on && view ? percentText(view.scale) : "";
+    // Photoshop's look shows the canvas's per cent (docTabs.ts), the other looks the view's own
+    const ps = on ? photoshopZoom() : null;
+    if (force || document.activeElement !== field) field.value = on && view ? (ps !== null ? photoshopZoomText(ps) : percentText(view.scale)) : "";
   };
   show(true);
   field.addEventListener("focus", () => field.select());
@@ -252,7 +257,7 @@ function zoomItem(offs: (() => void)[]): HTMLElement {
   field.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       const pct = parseFloat(field.value);
-      if (Number.isFinite(pct) && pct > 0) setZoomPercent(pct);
+      if (Number.isFinite(pct) && pct > 0) setZoomPercent(viewZoomFor(pct));
       field.blur();
     } else if (e.key === "Escape") {
       show(true);
@@ -262,11 +267,35 @@ function zoomItem(offs: (() => void)[]): HTMLElement {
   });
   drop.addEventListener("click", () => {
     const r = drop.getBoundingClientRect();
-    const steps: Row[] = ZOOM_STEPS.map((p) => ({ label: `${p}%`, enabled: () => store.session !== null, run: () => setZoomPercent(Number(p)) }));
+    const steps: Row[] = ZOOM_STEPS.map((p) => ({ label: `${p}%`, enabled: () => store.session !== null, run: () => setZoomPercent(viewZoomFor(Number(p))) }));
     openContextMenu([...steps, "-", menuRow("Fit Artboard on Screen", "View › Fit to Page Area"), menuRow("Fit All on Screen", "View › Fit to Window")], r.left, r.bottom);
   });
   offs.push(store.on(["view", "session", "view3d", "layer"], () => show()));
+  offs.push(onPhotoshopDocInfo(() => show()));
   return el;
+}
+
+/** A byte count as Photoshop's document sizes write it: "512K" under a megabyte, else "1.83M". */
+function sizeText(bytes: number): string {
+  return bytes < 1048576 ? `${Math.round(bytes / 1024)}K` : `${(bytes / 1048576).toFixed(2)}M`;
+}
+
+/** Photoshop's document sizes, "Doc: 1.83M/2.44M": the flattened size, then the size with its layers (docTabs.ts reads them). */
+function docSizeItem(offs: (() => void)[]): HTMLElement {
+  const el = h("span", { cls: "lk-st-docsize" });
+  const show = (): void => {
+    const info = photoshopDocInfo();
+    el.textContent = info ? `${info.width} px x ${info.height} px (${ppiText(info.ppi)} ppi)` : "";
+    el.title = info ? `Document sizes: flattened ${sizeText(info.flat)}, with its layers ${sizeText(info.layered)}` : "";
+  };
+  show();
+  offs.push(onPhotoshopDocInfo(show));
+  return el;
+}
+
+/** A resolution as the status bar writes it: a whole number, or two decimals when it is not whole. */
+function ppiText(ppi: number): string {
+  return Math.abs(ppi - Math.round(ppi)) < 0.005 ? String(Math.round(ppi)) : ppi.toFixed(2);
 }
 
 /** The plan's rotation in a box, typed then Enter, or picked from its drop-down; greyed where the plan can't turn. */

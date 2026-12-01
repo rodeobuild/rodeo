@@ -605,6 +605,17 @@ const TOOL_SETS: readonly ToolSet[] = [
       { id: "alignplane", label: "Align Plane" },
     ],
   },
+  {
+    // painting, retouching and selecting the pixels of images (raster/): Photoshop's tools, in Rodeo's own look too
+    id: "bitmap",
+    label: "Bitmap",
+    icon: TOOL_ICON.paint,
+    tools: [
+      { id: "pxselect", label: "Pixel Selection" },
+      { id: "paint", label: "Paint" },
+      { id: "pxcrop", label: "Crop Image" },
+    ],
+  },
 ];
 
 const SET_KEY = "openvwx.toolset";

@@ -7,6 +7,7 @@ import { h } from "../dom.ts";
 import { toast } from "../toast.ts";
 import { buttonTip, commandIcon, commandWhy, lookButton, refreshButtons, runCommand, track } from "./commands.ts";
 import { mountFillStroke } from "./fillStroke.ts";
+import { mountFgBg } from "./fgBg.ts";
 import type { LookButton, ToolbarSpec, ToolboxGroup, ToolboxSpec } from "./types.ts";
 
 /** A button as a toolbar or toolbox draws it: the ribbon's large or small size never applies here. */
@@ -254,10 +255,14 @@ export function mountToolbox(into: HTMLElement, spec: ToolboxSpec): () => void {
   if (fillStroke) box.append(fillStroke.el);
   const drawer = spec.drawer ? drawerButton(spec.drawer, spec.side, box) : null;
   if (drawer) box.append(drawer.el);
+  // Photoshop's foreground and background squares, under the "…" (fgBg.ts)
+  const fgBg = spec.fgBg ? mountFgBg() : null;
+  if (fgBg) box.append(fgBg.el);
   into.append(box);
   return () => {
     drawer?.close();
     fillStroke?.unmount();
+    fgBg?.unmount();
     box.remove();
   };
 }

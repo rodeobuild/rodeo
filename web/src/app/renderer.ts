@@ -40,6 +40,9 @@ import { buildGeom, fillsShape, outlineOf, type Geom } from "./shapes.ts";
 import { FONT, paintText } from "./textPaint.ts";
 import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
+import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";
+import { layerPropsOf } from "./raster/layerProps.ts";
+import { blendInfo } from "./raster/blend.ts";
 
 /**
  * The selection's colour, its handles' and the tools' previews; with PRESELECT and SNAP_COLOR set by
@@ -369,6 +372,8 @@ export class Renderer {
     this.resize();
     // a look's grid colours or axes changed (View › Work Like): draw the grid again
     onLookCanvas(() => this.requestDraw());
+    // a picture being painted or previewed (raster/live.ts) draws from its live canvas
+    onLiveChange(() => this.requestDraw());
   }
 
   /** Re-reads the canvas size (CSS pixels) and backing store size (device pixels). */
@@ -523,6 +528,7 @@ export class Renderer {
       this.dpr,
       this.view.rotation,
       lookCanvas()?.artboard,
+      liveVersion(),
     ];
   }
 
@@ -1464,16 +1470,28 @@ export class Renderer {
     ctx.stroke();
   }
 
+  /**
+   * An image object's picture, upright in its box: its live canvas while it is being painted or
+   * previewed (raster/live.ts), else its decoded picture; at its Photoshop layer opacity and fill,
+   * in its blending mode where the canvas has one (raster/layerProps.ts).
+   */
   private drawImage(obj: ObjectInfo, shape: Shape, geom: Geom): void {
     const b = geom.bbox;
     if (!b) return;
     const bmp = this.scene.bitmap(obj, shape, () => this.requestDraw());
-    if (!bmp) return;
+    const src = liveSource(obj.id, bmp !== null) ?? bmp;
+    if (!src) return;
     const { ctx } = this;
+    const doc = this.scene.document;
+    const props = doc ? layerPropsOf(doc, obj, this.scene.revision) : null;
     ctx.save();
+    if (props) {
+      ctx.globalAlpha *= (props.opacity / 100) * (props.fill / 100);
+      if (props.blend !== "normal") ctx.globalCompositeOperation = blendInfo(props.blend).canvas ?? "source-over";
+    }
     ctx.translate(b.x0, b.y1);
     ctx.scale(1, -1);
-    ctx.drawImage(bmp, 0, 0, b.x1 - b.x0, b.y1 - b.y0);
+    ctx.drawImage(src, 0, 0, b.x1 - b.x0, b.y1 - b.y0);
     ctx.restore();
   }
 

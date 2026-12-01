@@ -1,0 +1,35 @@
+/* A pixel command's dialog (run.ts): wider than a plain dialog for its sliders. */
+.menu-dialog.rs-dialog {
+  width: min(400px, 100%);
+}
+
+.rs-slider .menu-dialog-label {
+  flex: 0 0 120px;
+}
+
+.rs-range {
+  flex: 1 1 auto;
+  min-width: 80px;
+}
+
+.rs-slider .rs-number {
+  width: 64px;
+}
+
+.rs-custom {
+  width: 100%;
+}
+
+.rs-custom-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.rs-preview {
+  margin-top: 12px;
+}
+
+/* drop-downs wide enough for their longest choice ("Canvas extension color: Background") */
+.menu-dialog.rs-dialog select.menu-dialog-input {
+  width: 168px;
+}

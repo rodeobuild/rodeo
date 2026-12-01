@@ -88,6 +88,44 @@ export interface ToolModes {
 }
 
 /**
+ * One of a tool's settings as the Mode bar shows it after its modes (Photoshop's options bar: Size,
+ * Hardness, Opacity, Tolerance, Contiguous, Anti-alias): a number in a box (typed, or dragged on its
+ * label), a check box, a drop-down of choices, or a colour swatch. Ids are unique within the tool.
+ */
+export type ToolSetting = (
+  | {
+      readonly kind: "number";
+      readonly id: string;
+      readonly label: string;
+      readonly value: number;
+      readonly min: number;
+      readonly max: number;
+      /** what the value counts: pixels ("px"), percent ("%"), degrees ("°"), or nothing */
+      readonly unit?: "px" | "%" | "°";
+      /** decimal places shown; whole numbers by default */
+      readonly decimals?: number;
+    }
+  | { readonly kind: "toggle"; readonly id: string; readonly label: string; readonly value: boolean }
+  | {
+      readonly kind: "choice";
+      readonly id: string;
+      readonly label: string;
+      readonly value: string;
+      readonly options: readonly { readonly id: string; readonly label: string }[];
+    }
+  /** a colour as "#rrggbb", picked with the browser's colour picker */
+  | { readonly kind: "color"; readonly id: string; readonly label: string; readonly value: string }
+  /** a button that runs something now (Photoshop's "Select Subject", "Clear") */
+  | { readonly kind: "action"; readonly id: string; readonly label: string }
+) & {
+  /** the sense its words are translated in where they mean something else elsewhere (i18n.ts): "Bitmap" */
+  readonly sense?: string;
+};
+
+/** A setting's new value: a number, on/off, a choice's id or a colour; nothing for an action. */
+export type ToolSettingValue = number | boolean | string | null;
+
+/**
  * The mode a key press chooses among a tool's mode groups (each option's `key`), or null. Keys
  * held with Cmd, Ctrl or Option never choose one.
  */
@@ -122,6 +160,10 @@ export interface Tool {
   modes?(): ToolModes | readonly ToolModes[];
   /** chooses one of the modes by its id (ids are unique across a tool's groups) */
   setMode?(id: string): void;
+  /** its settings, which the Mode bar shows after its modes (ToolSetting), for a tool that has them */
+  toolOptions?(): readonly ToolSetting[];
+  /** sets one of its settings by its id (an action's value is null) */
+  setToolOption?(id: string, value: ToolSettingValue): void;
   /** opens the tool's preferences (the mode bar's Preferences button), for a tool that has them */
   preferences?(): void | Promise<void>;
   /** the point the tool draws from now (a line's start), for tangent and perpendicular snaps */
@@ -628,6 +670,19 @@ export class ToolController implements ToolOverlay {
   modes(): readonly ToolModes[] {
     const m = this.active.modes?.();
     return !m ? [] : "options" in m ? [m] : m;
+  }
+
+  /** The active tool's settings (ToolSetting); empty when it has none. */
+  toolOptions(): readonly ToolSetting[] {
+    return this.active.toolOptions?.() ?? [];
+  }
+
+  /** Sets one of the active tool's settings (the Mode bar's fields). */
+  setToolOption(id: string, value: ToolSettingValue): void {
+    this.active.setToolOption?.(id, value);
+    this.afterEvent();
+    this.syncCursor();
+    store.emit("modes");
   }
 
   /** True when the active tool has preferences to open. */

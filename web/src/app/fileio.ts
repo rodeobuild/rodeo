@@ -37,6 +37,8 @@ const DWG_TYPES: FilePickerType[] = [{ description: "AutoCAD drawing", accept: {
 /** File > Open takes pictures too: each opens as a new drawing with the picture placed (app.ts openPicture). */
 const PICTURE_TYPES: FilePickerType[] = [
   { description: "Picture", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/gif": [".gif"], "image/webp": [".webp"], "image/bmp": [".bmp"], "image/tiff": [".tif", ".tiff"], "image/heic": [".heic", ".heif"] } },
+  // a Photoshop document opens as a drawing of its layers (features/photoshop)
+  { description: "Photoshop document", accept: { "image/vnd.adobe.photoshop": [".psd", ".psb"] } },
 ];
 /** File > Open also takes Revit files (revitFile.ts) and Archicad projects (plnImport.ts). */
 const REVIT_TYPES: FilePickerType[] = [

@@ -482,7 +482,56 @@ function illustrator(): string {
   );
 }
 
-const DRAW: Record<LookId, () => string> = { rodeo, archicad, autocad, illustrator, revit, rhino, sketchup, vectorworks };
+function photoshop(): string {
+  const text = "rgba(255,255,255,0.75)";
+  const dim = "rgba(255,255,255,0.38)";
+  return (
+    box(0, 0, 160, 100, "#2b2b2b") +
+    // the menu bar
+    box(0, 0, 160, 5, "#323232") +
+    words(3, 1.8, [4, 4, 6, 7, 4, 5, 7, 6, 8], text, 2.6) +
+    box(0, 5, 160, 0.4, "#1b1b1b") +
+    // the options bar: fields and drop-downs
+    box(0, 5.4, 160, 6, "#3c3c3c") +
+    box(2, 6.6, 6, 3.6, "#1f1f1f", 0.6) + box(10, 6.6, 14, 3.6, "#1f1f1f", 0.6) + box(26, 6.6, 12, 3.6, "#1f1f1f", 0.6) +
+    words(42, 7.6, [10, 14], dim, 3) +
+    box(0, 11.4, 160, 0.4, "#1b1b1b") +
+    // the document tab, lifted in the panel grey
+    box(0, 11.8, 160, 3.4, "#282828") +
+    box(1, 12, 22, 3, "#3c3c3c", 0.6) +
+    words(3, 12.9, [16], text) +
+    // the toolbox: two columns down the left, the foot's colour squares
+    box(0, 15.2, 9, 79, "#323232") +
+    box(8.6, 15.2, 0.4, 79, "#1b1b1b") +
+    icons(1.2, 16.2, 2, 20, text, 2.2, 3.6, { 0: "#ffffff" }) +
+    box(1.2, 55.6, 6, 1.2, dim) +
+    box(1.2, 72.2, 4.6, 4.6, "#000000", 0.3) + box(4.6, 75.4, 4.6, 4.6, "#ffffff", 0.3) +
+    // the pasteboard with the picture and its marching selection
+    box(30, 22, 62, 50, "#4d7fb8") +
+    `<path d="M30 62q15-10 30-2t32 2V72H30z" fill="#d9894f"/>` +
+    `<circle cx="78" cy="34" r="5" fill="#ffd27a"/>` +
+    `<rect x="27.5" y="19.5" width="67" height="55" fill="none" stroke="#ffffff" stroke-width="0.5" stroke-dasharray="2 1.5"/>` +
+    // the docked palettes: Color, Properties, Layers
+    box(122, 12.2, 38, 82.4, "#3c3c3c") +
+    box(122, 12.2, 0.4, 82.4, "#1b1b1b") +
+    box(123, 13, 37, 5.6, "#2c2c2c") + words(125, 14.6, [12], text) +
+    rows(125, 21, [30, 22], dim, 3.6) +
+    box(123, 31, 37, 5.6, "#2c2c2c") + words(125, 32.6, [18], text) +
+    rows(125, 39, [14, 24], dim, 3.8) +
+    box(123, 53, 37, 5.6, "#2c2c2c") + words(125, 54.6, [14], text) +
+    box(123, 60.4, 37, 5.2, "#5a5a5a") +
+    box(125, 61.2, 3.6, 3.6, "#4d7fb8", 0.5) + box(131, 61.8, 16, 1.4, text, 0.7) +
+    box(125, 67.4, 3.6, 3.6, "#d9894f", 0.5) + box(131, 68, 22, 1.4, dim, 0.7) +
+    box(125, 73.4, 3.6, 3.6, "#555555", 0.5) + box(131, 74, 14, 1.4, dim, 0.7) +
+    // the document's foot
+    box(0, 94.6, 160, 5.4, "#323232") +
+    words(2.5, 96.4, [9], text, 0, 1.6) +
+    words(18, 96.4, [26], dim, 0, 1.4) +
+    words(72, 96.4, [46], dim, 0, 1.4)
+  );
+}
+
+const DRAW: Record<LookId, () => string> = { rodeo, archicad, autocad, illustrator, photoshop, revit, rhino, sketchup, vectorworks };
 
 /** The picture of a look, as SVG markup that fills its box. */
 export function lookThumb(id: LookId): string {

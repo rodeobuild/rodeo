@@ -1,0 +1,391 @@
+/* View › Work Like › Photoshop: its dark Essentials chrome, in the dark theme. Every rule sits under
+   :root[data-look="photoshop"], so Rodeo's own look and the other applications are untouched. The
+   greys are Photoshop's dark workspace: the menu bar and options bar #323232, panels #3c3c3c with
+   their headers #2c2c2c, the tab strip #282828, borders #1b1b1b, hover #4a4a4a, fields #1f1f1f with a
+   #555 border, and Photoshop's blue #31a8ff for focus and the lit parts. */
+
+:root[data-look="photoshop"] {
+  --lk-font: "Segoe UI", system-ui, sans-serif;
+  --lk-font-size: 11px;
+  --lk-bar: #323232;
+  --lk-bar-text: #d4d4d4;
+  --lk-bar-border: #1b1b1b;
+  --lk-title: #2c2c2c;
+  --lk-title-text: #d4d4d4;
+  --lk-tabs: #282828;
+  --lk-tab-text: #9a9a9a;
+  --lk-tab-active: #3c3c3c;
+  --lk-tab-active-text: #ffffff;
+  --lk-panel: #3c3c3c;
+  --lk-panel-title: #9a9a9a;
+  --lk-panel-title-bar: #2c2c2c;
+  --lk-panel-sep: #1b1b1b;
+  --lk-accent: #31a8ff;
+  --lk-accent-text: #ffffff;
+  --lk-btn-hover: #4a4a4a;
+  --lk-btn-hover-border: transparent;
+  --lk-btn-on: #1f1f1f;
+  --lk-btn-on-border: transparent;
+  --lk-btn-text: #d4d4d4;
+  --lk-icon-size: 18px;
+  --lk-icon-large: 30px;
+  --lk-radius: 2px;
+  --lk-field: #1f1f1f;
+  --lk-field-text: #d4d4d4;
+  --lk-field-border: #555555;
+  --lk-status: #323232;
+  --lk-status-text: #9a9a9a;
+  --lk-status-on: #ffffff;
+  --lk-status-on-bg: #1f1f1f;
+  --lk-toolbox: #323232;
+  --lk-toolbox-border: #1b1b1b;
+}
+
+/* ---- the menu bar and its drop-downs ---------------------------------------------------------- */
+
+:root[data-look="photoshop"] .menu-strip {
+  background: #323232;
+  border-bottom: 1px solid #1b1b1b;
+  color: #d4d4d4;
+}
+
+:root[data-look="photoshop"] .menu-strip-title {
+  color: #d4d4d4;
+  cursor: default;
+}
+
+:root[data-look="photoshop"] .menu-strip-title:hover,
+:root[data-look="photoshop"] .menu-strip-title.open {
+  background: #4a4a4a;
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .menu-panel {
+  background: #3c3c3c;
+  border: 1px solid #1b1b1b;
+  color: #d4d4d4;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+}
+
+:root[data-look="photoshop"] .menu-item {
+  color: #d4d4d4;
+  cursor: default;
+}
+
+:root[data-look="photoshop"] .menu-item:hover:not([aria-disabled="true"]) {
+  background: #31a8ff;
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .menu-item.checked:not(:hover) {
+  background: #4a4a4a;
+}
+
+:root[data-look="photoshop"] .menu-item[aria-disabled="true"] {
+  color: #6e6e6e;
+}
+
+:root[data-look="photoshop"] .menu-keys,
+:root[data-look="photoshop"] .menu-why {
+  color: #9a9a9a;
+}
+
+:root[data-look="photoshop"] .menu-sep {
+  border-color: #1b1b1b;
+}
+
+/* ---- the options bar under the menus: Photoshop's row of fields and drop-downs --------------- */
+
+:root[data-look="photoshop"] .lk-options-slot {
+  height: 30px;
+  background: #323232;
+  border-bottom: 1px solid #1b1b1b;
+  color: #d4d4d4;
+}
+
+:root[data-look="photoshop"][data-lk-mode-fields="menus"] .lk-options-slot #modebar {
+  height: 28px;
+  min-height: 28px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
+}
+
+:root[data-look="photoshop"][data-lk-mode-fields="menus"] #modebar .mb-field-label {
+  color: #d4d4d4;
+  font-size: 11px;
+}
+
+:root[data-look="photoshop"][data-lk-mode-fields="menus"] #modebar .mb-field .mb-menu {
+  height: 20px;
+  min-width: 96px;
+  border: 1px solid #555555;
+  border-radius: 2px;
+  background: #1f1f1f;
+  color: #d4d4d4;
+  font-size: 11px;
+  cursor: default;
+}
+
+:root[data-look="photoshop"][data-lk-mode-fields="menus"] #modebar .mb-field .mb-menu:hover {
+  border-color: #7a7a7a;
+  background: #1f1f1f;
+}
+
+:root[data-look="photoshop"] .lk-options-slot .lk-btn {
+  color: #d4d4d4;
+}
+
+/* ---- the toolbox: two columns of 26 px cells, one even grid with no rules between its groups ---- */
+
+:root[data-look="photoshop"] .lk-toolbox {
+  width: 60px;
+  padding: 6px 3px 8px;
+  background: #323232;
+  border-right: 1px solid #1b1b1b;
+  color: #d4d4d4;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+/* the groups run on as one grid: no rule or band between the pairs, a little air between the groups */
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-grid {
+  grid-template-columns: repeat(2, 26px);
+  gap: 0;
+  justify-content: start;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-group {
+  border: 0;
+  margin: 0;
+  padding: 0 0 3px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-toolbox-group + .lk-toolbox-group {
+  margin: 0;
+  padding-top: 0;
+  border: 0;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-split {
+  position: relative;
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn.lk-icon-only {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 2px;
+  color: #d4d4d4;
+  justify-content: center;
+}
+
+/* the icon at 20 px in its 26 px cell */
+:root[data-look="photoshop"] .lk-toolbox .lk-btn-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn.lk-icon-only:hover:not(.off) {
+  background: #4a4a4a;
+}
+
+:root[data-look="photoshop"] .lk-btn.on {
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn.on {
+  background: #1f1f1f;
+  color: #ffffff;
+}
+
+/* the flyout's mark: Photoshop's small solid triangle in the button's bottom-right corner. The
+   button is the same as before, so a click or hover drops the flyout as it does in every look. */
+:root[data-look="photoshop"] .lk-toolbox .lk-btn-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d4d4d4;
+  line-height: 0;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn-more svg {
+  display: none;
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn-more::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+:root[data-look="photoshop"] .lk-toolbox .lk-btn-more:hover {
+  color: #ffffff;
+  background: transparent;
+}
+
+:root[data-look="photoshop"] .lk-toolbox-drawer {
+  color: #9a9a9a;
+}
+
+/* ---- the status bar: 24 px high, the zoom box, the document sizes and the tool's hint ---------- */
+
+:root[data-look="photoshop"] .lk-statusbar {
+  height: 24px;
+  min-height: 24px;
+  background: #323232;
+  border-top: 1px solid #1b1b1b;
+  color: #9a9a9a;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
+}
+
+:root[data-look="photoshop"] .lk-st-text,
+:root[data-look="photoshop"] .lk-st-hint,
+:root[data-look="photoshop"] .lk-st-docsize {
+  color: #b4b4b4;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+:root[data-look="photoshop"] .lk-st-docsize {
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-look="photoshop"] .lk-st-zoom {
+  color: #d4d4d4;
+}
+
+:root[data-look="photoshop"] .lk-st-zoom input {
+  height: 18px;
+  width: 58px;
+  background: transparent;
+  border: 0;
+  color: #d4d4d4;
+  font: inherit;
+  text-align: left;
+}
+
+:root[data-look="photoshop"] .lk-st-zoom input:focus {
+  outline: 1px solid #31a8ff;
+  outline-offset: -1px;
+  background: #1f1f1f;
+}
+
+:root[data-look="photoshop"] .lk-st-drop {
+  color: #9a9a9a;
+}
+
+:root[data-look="photoshop"] .lk-st-toggle.on,
+:root[data-look="photoshop"] .lk-st-button:hover {
+  color: #ffffff;
+  background: #1f1f1f;
+}
+
+/* ---- the palettes docked right: Color, Properties and Layers in Photoshop's panel greys ---- */
+
+:root[data-look="photoshop"] .dock {
+  background: #3c3c3c;
+  color: #d4d4d4;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
+}
+
+:root[data-look="photoshop"] .dock-right {
+  border-left: 1px solid #1b1b1b;
+}
+
+:root[data-look="photoshop"] .pal-head {
+  background: #2c2c2c;
+  color: #d4d4d4;
+}
+
+:root[data-look="photoshop"] .pal.tabbed .pal-head {
+  background: #2c2c2c;
+}
+
+:root[data-look="photoshop"] .pal-title {
+  color: #d4d4d4;
+  font-weight: 600;
+}
+
+:root[data-look="photoshop"] .pal-htab {
+  color: #9a9a9a;
+}
+
+:root[data-look="photoshop"] .pal-htab:hover {
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .pal-htab.active {
+  background: #3c3c3c;
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .dock .btn {
+  background: #4a4a4a;
+  border-color: #555555;
+  color: #d4d4d4;
+}
+
+:root[data-look="photoshop"] .dock input,
+:root[data-look="photoshop"] .dock select {
+  background: #1f1f1f;
+  border: 1px solid #555555;
+  color: #d4d4d4;
+}
+
+:root[data-look="photoshop"] .dock input:focus,
+:root[data-look="photoshop"] .dock select:focus {
+  outline: 1px solid #31a8ff;
+  outline-offset: -1px;
+}
+
+/* ---- the document tabs: "name @ 25% (Layer 1, RGB/8) *" on a dark strip ------------------------ */
+
+:root[data-look="photoshop"] .doc-tabs {
+  background: #282828;
+  border-bottom: 1px solid #1b1b1b;
+}
+
+:root[data-look="photoshop"] .doc-tab {
+  color: #9a9a9a;
+}
+
+:root[data-look="photoshop"] .doc-tab.front {
+  background: #3c3c3c;
+  color: #ffffff;
+}
+
+/* Photoshop marks an unsaved document with the "*" in its title, not a dot */
+:root[data-look="photoshop"] .doc-tab-dot {
+  display: none;
+}
+
+/* the Mode bar's options row and the Layers panel share Photoshop's field greys */
+:root[data-look="photoshop"] .lk-panel-host {
+  color: #d4d4d4;
+}
+
+/* the palettes' bodies take the panel grey, and a document's whole title shows on its tab */
+:root[data-look="photoshop"] .pal,
+:root[data-look="photoshop"] .pal-body {
+  background: #3c3c3c;
+}
+
+:root[data-look="photoshop"] .doc-tab {
+  max-width: none;
+}

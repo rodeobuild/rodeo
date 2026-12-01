@@ -105,6 +105,10 @@ Several pictures go in a row across the middle of the view, all selected, and on
 
 Each copies its settings from an image the drawing already has.
 
+### Photoshop documents (.psd, .psb)
+
+**File › Open**, **File › Import** and dropping a file take Photoshop documents and large documents. Each layer comes in as a picture in its place on the active layer, with its name, opacity, fill, blend mode and visibility, and layer groups as groups; opened on its own, the document fills the window. **File › Export › Export Photoshop (PSD)…** saves the active layer's pictures as a document, each a layer, or as a large document (.psb). See [Pictures](pictures.md#photoshop-documents) for editing them and what doesn't come through.
+
 ### Import PDF…
 
 **File › Import › Import PDF…** (or dropping a `.pdf`) places a page of a PDF as vector objects, grouped and centred in the view.

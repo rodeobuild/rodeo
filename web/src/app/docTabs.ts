@@ -4,12 +4,15 @@
 // that drawing, ext.ts registerTabMark). Window > Drawings lists them too. The App (app.ts) keeps
 // the drawings and what each was left at; this draws them.
 
-import type { TabMark } from "./ext.ts";
+import { appContext, type TabMark } from "./ext.ts";
+import type { ObjectInfo } from "../core/index.ts";
 import { openContextMenu, type Row } from "./menu.ts";
 import { roving } from "./a11y.ts";
 import { h } from "./dom.ts";
 import { store } from "./state.ts";
 import { runCommand } from "./looks/commands.ts";
+import { currentSpec } from "./looks/looks.ts";
+import { density as pixelsPerUnit, imageBox, layerImages, ppiOf, readRaster, targetImage } from "./raster/pixels.ts";
 import "./docTabs.css";
 
 /** Whether the look shows a Start tab first in the strip (AutoCAD: its data-lk-start-tab is "on"). */
@@ -55,6 +58,141 @@ let wanted = ((): boolean => {
   }
 })();
 let redraw: () => void = () => undefined;
+
+// ---- Photoshop's document titles and sizes (the look's docTitle, and its docSize status item) ----
+
+/** A Photoshop document's canvas and sizes: the bottom picture is the Background, at its pixel size. */
+export interface PsDocInfo {
+  /** the canvas in pixels */
+  readonly width: number;
+  readonly height: number;
+  /** pixels per drawing unit across the canvas */
+  readonly perUnit: number;
+  /** the resolution in pixels per inch of paper */
+  readonly ppi: number;
+  /** the flattened size in bytes (3 per pixel), and the size with every layer (4 per pixel) */
+  readonly flat: number;
+  readonly layered: number;
+}
+
+let psInfo: PsDocInfo | null = null;
+let psKey = "";
+let psRun = 0;
+let psCount = 0;
+const psIds = new WeakMap<object, number>();
+const psListeners = new Set<() => void>();
+
+/** Whether the look on is Photoshop, whose titles and document sizes this reads. */
+function photoshopOn(): boolean {
+  return currentSpec().docTitle === "photoshop";
+}
+
+/** A picture's shape as a number, so that a changed picture is a new key. */
+function shapeId(shape: object): number {
+  let id = psIds.get(shape);
+  if (id === undefined) {
+    id = ++psCount;
+    psIds.set(shape, id);
+  }
+  return id;
+}
+
+/** The canvas and the sizes of the image layers, read once (the pictures decode as they are read). */
+async function measurePs(images: readonly ObjectInfo[]): Promise<PsDocInfo | null> {
+  const bottom = images[0];
+  const first = await readRaster(bottom).catch(() => null);
+  if (!first) return null;
+  let layered = 0;
+  for (const o of images) {
+    const r = o === bottom ? first : await readRaster(o).catch(() => null);
+    if (r) layered += r.width * r.height * 4;
+  }
+  return {
+    width: first.width,
+    height: first.height,
+    perUnit: pixelsPerUnit(imageBox(bottom), first.width),
+    ppi: ppiOf(imageBox(bottom), first.width),
+    flat: first.width * first.height * 3,
+    layered,
+  };
+}
+
+function notifyPs(): void {
+  for (const fn of psListeners) fn();
+  redraw();
+}
+
+/** Reads the sizes again when the image layers changed; the newest reading is the one kept. */
+function refreshPs(): void {
+  const images = photoshopOn() && store.session ? layerImages() : [];
+  const key = images.map((o) => `${o.id}:${o.shape ? shapeId(o.shape) : 0}`).join("|");
+  if (key === psKey) return;
+  psKey = key;
+  const run = ++psRun;
+  if (images.length === 0) {
+    psInfo = null;
+    notifyPs();
+    return;
+  }
+  void measurePs(images).then((info) => {
+    if (run !== psRun) return;
+    psInfo = info;
+    notifyPs();
+  });
+}
+
+/** Photoshop's document sizes, or null (not the Photoshop look, or no picture on the layer). */
+export function photoshopDocInfo(): PsDocInfo | null {
+  return photoshopOn() ? psInfo : null;
+}
+
+/** Calls `fn` when the document's sizes are read again; returns the call that stops it. */
+export function onPhotoshopDocInfo(fn: () => void): () => void {
+  psListeners.add(fn);
+  return () => void psListeners.delete(fn);
+}
+
+/** Photoshop's zoom in per cent: the 2D view's scale over the canvas's pixels per drawing unit; null while the 3D view shows or there is no canvas. */
+export function photoshopZoom(): number | null {
+  const info = photoshopDocInfo();
+  const view = appContext()?.view;
+  if (!info || !view || store.view3d) return null;
+  return (view.scale / info.perUnit) * 100;
+}
+
+/** Photoshop's zoom as text: whole per cents, and one decimal under 100 when it isn't whole ("25%", "33.3%"). */
+export function photoshopZoomText(pct: number): string {
+  const r = pct >= 100 ? Math.round(pct) : Math.round(pct * 10) / 10;
+  return `${r}%`;
+}
+
+/**
+ * The view's own zoom per cent for a Photoshop per cent typed or picked: the view takes its scale
+ * over 100 %, which is the Photoshop per cent times the canvas's pixels per drawing unit. The
+ * identity for every other look.
+ */
+export function viewZoomFor(pct: number): number {
+  const info = photoshopDocInfo();
+  return info ? pct * info.perUnit : pct;
+}
+
+/** The front drawing's tab name the Photoshop way, "name @ 25% (Layer 1, RGB/8) *"; null keeps the plain name. */
+function photoshopName(t: DocTab): string | null {
+  if (!t.front) return null;
+  const zoom = photoshopZoom();
+  if (zoom === null) return null;
+  // an unnamed picture is the Background at the bottom, else a Layer, as the Layers panel names it
+  const target = targetImage();
+  const layer = target?.name || (target && layerImages()[0]?.id !== target.id ? "Layer" : "Background");
+  return `${t.name} @ ${photoshopZoomText(zoom)} (${layer}, RGB/8)${t.dirty ? " *" : ""}`;
+}
+
+// the sizes and the zoom follow the drawing: an edit, a new layer, a selection or a view change
+store.on(["session", "layer", "selection", "view"], () => {
+  if (!photoshopOn()) return;
+  refreshPs();
+  redraw();
+});
 
 export function docTabsShown(): boolean {
   return wanted;
@@ -112,7 +250,8 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
     const tabs = actions.tabs();
     // redrawn only when what it shows changes: every edit says "session"
     const start = startShown();
-    const key = JSON.stringify([wanted, tabs, start]);
+    const names = tabs.map((t) => photoshopName(t));
+    const key = JSON.stringify([wanted, tabs, start, names]);
     if (key === drawn) return;
     drawn = key;
     const shown = wanted && tabs.length >= 1;
@@ -144,7 +283,7 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
         "div",
         { cls: `doc-tab${t.front ? " front" : ""}${t.dirty ? " dirty" : ""}`, attrs: { role: "tab", "aria-selected": String(t.front), tabindex: t.front ? "0" : "-1", title } },
         ...marks,
-        h("span", { cls: "doc-tab-name", text: t.name, attrs: { translate: "no" } }),
+        h("span", { cls: "doc-tab-name", text: names[i] ?? t.name, attrs: { translate: "no" } }),
         h("span", { cls: "doc-tab-dot", attrs: { title: "Unsaved changes" } }),
         close,
       );
@@ -167,8 +306,8 @@ export function mountDocTabs(stage: HTMLElement, actions: DocTabActions): () => 
   };
 
   store.on(["session", "file"], render);
-  // the look turns its Start tab on or off while the strip is up
-  new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lk-start-tab"] });
+  // the look turns its Start tab on or off, and changes its titles, while the strip is up
+  new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lk-start-tab", "data-look"] });
   redraw = render;
   render();
   return render;

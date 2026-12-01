@@ -12,7 +12,7 @@
 import type { ToolId } from "../state.ts";
 import type { PaneArrangement } from "../viewPanes.ts";
 
-export type LookId = "rodeo" | "rhino" | "sketchup" | "revit" | "archicad" | "autocad" | "illustrator" | "vectorworks";
+export type LookId = "rodeo" | "rhino" | "sketchup" | "revit" | "archicad" | "autocad" | "illustrator" | "photoshop" | "vectorworks";
 
 /**
  * What a button, a key or a typed command does: picks one of Rodeo's tools, runs one of Rodeo's
@@ -103,6 +103,11 @@ export interface ToolboxSpec {
    * squares, and the Color, Gradient and None buttons under them (fillStroke.ts does the work).
    */
   readonly fillStroke?: true;
+  /**
+   * Photoshop's foot of the toolbox: the foreground colour's square over the background's, the
+   * swap arrow and the default squares (raster/colors.ts: D, X), then Quick Mask and Screen Mode
+   */
+  readonly fgBg?: true;
   /**
    * A "…" button at the column's foot that drops a drawer of more tools beside it, each with its
    * name and key (Illustrator's Edit Toolbar, which opens its All Tools drawer)
@@ -242,7 +247,9 @@ export type StatusItem =
    */
   | { readonly kind: "artboards" }
   /** the active tool's name in the look's own words (its toolbox, drawer or toolbar button for that tool and mode), else Rodeo's */
-  | { readonly kind: "tool" };
+  | { readonly kind: "tool" }
+  /** the document's size in pixels and its resolution, Photoshop's "2100 px x 1500 px (300 ppi)" (raster/pixels.ts docCanvas) */
+  | { readonly kind: "docSize" };
 
 export interface StatusBarSpec {
   /** one row, or more stacked (Rhino's Osnap row above its status bar) */
@@ -406,6 +413,11 @@ export interface LookSpec {
    * canvas); the page's inside keeps the paper colour. Design layers have no page and keep the paper.
    */
   readonly artboard?: string;
+  /**
+   * The document tabs' titles the application's way: "photoshop" writes Photoshop's "name @ 25%
+   * (Layer 1, RGB/8) *", with the zoom and the target layer's name (docTabs.ts)
+   */
+  readonly docTitle?: "photoshop";
 }
 
 /** One column of a layer table: what each layer's row shows there. */
@@ -433,4 +445,10 @@ export type LookPanel =
    */
   | { readonly kind: "layerTable"; readonly style: "rhino" | "autocad" | "sketchup" | "illustrator"; readonly columns: readonly LayerColumn[]; readonly none: string }
   /** a tree of the project's views, sheets and resources: Revit's Project Browser, Archicad's Navigator Project Map */
-  | { readonly kind: "browser"; readonly style: "revit" | "archicad" };
+  | { readonly kind: "browser"; readonly style: "revit" | "archicad" }
+  /**
+   * Photoshop's Layers panel: the active layer's objects as a stack of layers, top first, each with
+   * its eye, thumbnail and name, groups as folders; the blending mode, Opacity, Fill and locks over
+   * them and the link, fx, mask, adjustment, group, new and delete buttons under them (panels/psLayers.ts)
+   */
+  | { readonly kind: "psLayers" };

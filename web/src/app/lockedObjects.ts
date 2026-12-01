@@ -57,6 +57,12 @@ function changeLocked(lock: Iterable<string>, unlock: Iterable<string>): void {
   store.emit("display");
 }
 
+/** Locks or unlocks some objects, whether or not they are selected (a lock in a Layers panel's row). */
+export function setObjectsLocked(ids: Iterable<string>, locked: boolean): void {
+  if (locked) changeLocked(ids, []);
+  else changeLocked([], ids);
+}
+
 /** Edit > Lock Selection can run: something is selected, and no symbol is being edited. */
 export function canLock(): boolean {
   return store.session !== null && store.symbolEdit === null && store.selection.size > 0;

@@ -38,6 +38,7 @@ export const LOOKS: readonly { readonly id: LookId; readonly name: string; reado
   { id: "archicad", name: "Archicad", load: () => import("./archicad.ts").then((m) => m.look) },
   { id: "autocad", name: "AutoCAD", load: () => import("./autocad.ts").then((m) => m.look) },
   { id: "illustrator", name: "Illustrator", load: () => import("./illustrator.ts").then((m) => m.look) },
+  { id: "photoshop", name: "Photoshop", load: () => import("./photoshop.ts").then((m) => m.look) },
   { id: "revit", name: "Revit", load: () => import("./revit.ts").then((m) => m.look) },
   { id: "rhino", name: "Rhino", load: () => import("./rhino.ts").then((m) => m.look) },
   { id: "sketchup", name: "SketchUp", load: () => import("./sketchup.ts").then((m) => m.look) },
@@ -420,7 +421,9 @@ async function putUp(chosen: LookSpec): Promise<void> {
     loaders.push(
       panel.kind === "layerTable"
         ? import("./panels/layerTable.ts").then((m) => void (off = m.mountLayerTable(holder, panel)))
-        : import("./panels/browserTree.ts").then((m) => void (off = m.mountBrowserTree(holder, panel.style))),
+        : panel.kind === "psLayers"
+          ? import("./panels/psLayers.ts").then((m) => void (off = m.mountPsLayers(holder)))
+          : import("./panels/browserTree.ts").then((m) => void (off = m.mountBrowserTree(holder, panel.style))),
     );
   }
   if (look.viewControl) {

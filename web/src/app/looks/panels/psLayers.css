@@ -1,0 +1,262 @@
+/* Photoshop's Layers panel (panels/psLayers.ts): a dense list with a thumbnail and an eye per row,
+   a blend mode and Opacity and Fill over it, and a footer of four icon buttons. Rodeo's own variables
+   so it follows the theme; every rule is scoped to .ps-lay so no other panel is touched. */
+
+.ps-lay {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  background: var(--chrome-panel, transparent);
+}
+
+.ps-lay-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 6px 4px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.ps-lay-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ps-lay-select,
+.ps-lay-num {
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xs);
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  padding: 0 4px;
+}
+
+.ps-lay-select {
+  flex: 1 1 auto;
+}
+
+/* Lock at the start of its row, Fill at the end, as Photoshop's */
+.ps-lay-row-lock {
+  justify-content: space-between;
+}
+
+.ps-lay-blend {
+  flex: 1 1 auto;
+}
+
+.ps-lay-num {
+  width: 46px;
+  text-align: right;
+}
+
+.ps-lay-select:disabled,
+.ps-lay-num:disabled {
+  opacity: 0.5;
+}
+
+.ps-lay-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.ps-lay-name {
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.ps-lay-pct {
+  color: var(--text-3);
+}
+
+.ps-lay-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0;
+}
+
+.ps-lay-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 6px 0 4px;
+  box-sizing: border-box;
+  cursor: default;
+  user-select: none;
+  border: 1px solid transparent;
+}
+
+.ps-lay-item:hover {
+  background: var(--fill-hover);
+}
+
+.ps-lay-item.is-sel {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.ps-lay-item.is-hidden .ps-lay-thumb,
+.ps-lay-item.is-hidden .ps-lay-label {
+  opacity: 0.45;
+}
+
+.ps-lay-item.is-drag {
+  opacity: 0.5;
+}
+
+.ps-lay-indent {
+  flex: 0 0 auto;
+}
+
+.ps-lay-twist,
+.ps-lay-twist-gap {
+  flex: 0 0 12px;
+  width: 12px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+}
+
+.ps-lay-eye {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.ps-lay-eye:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+
+.ps-lay-thumb {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 30px;
+  box-sizing: border-box;
+  object-fit: contain;
+  border: 1px solid var(--chrome-border);
+  background:
+    conic-gradient(#c9c9c9 25%, #ffffff 0 50%, #c9c9c9 0 75%, #ffffff 0) 0 0 / 8px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+}
+
+.ps-lay-thumb.is-folder,
+.ps-lay-thumb.is-other,
+.ps-lay-thumb.is-empty {
+  background: none;
+  border-color: transparent;
+}
+
+.ps-lay-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.ps-lay-label .inline-edit {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.ps-lay-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-top: 1px solid var(--divider);
+}
+
+.ps-lay-btn {
+  width: 26px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.ps-lay-btn:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.ps-lay-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* the line that shows where a dragged row will land */
+.ps-lay-drop {
+  position: fixed;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 50;
+}
+
+/* the lock-all toggle in the second row, and the padlock at the end of a locked row */
+.ps-lay-lockrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+.ps-lay-lockbtn.is-on {
+  color: var(--accent);
+}
+
+.ps-lay-padlock {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-2);
+}
+
+/* the Kind filter alone on its row takes half of it */
+.ps-lay-row > .ps-lay-select:only-child {
+  flex: 0 1 50%;
+}

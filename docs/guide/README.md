@@ -6,7 +6,7 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 
 - [Files: opening, saving and tabs](files.md): the start screen, opening and saving drawings, autosave, accounts and signing in, tabs, new drawings and templates, units and file information, sharing and embedding drawings, the Gallery, and the desktop app for macOS, Windows and Linux.
 - [Branches, compare and merge](branches.md): branches of cloud drawings, comparing versions, merge requests and blame.
-- [The workspace](workspace.md): the window's layout, the Agents panel, zooming and panning, snapping, the grid and rulers, preferences, palettes and workspaces, Work Like (Rodeo laid out as Archicad, AutoCAD, Illustrator, Revit, Rhino, SketchUp or Vectorworks), view panes, the menus at a glance and utilities.
+- [The workspace](workspace.md): the window's layout, the Agents panel, zooming and panning, snapping, the grid and rulers, preferences, palettes and workspaces, Work Like (Rodeo laid out as Archicad, AutoCAD, Illustrator, Photoshop, Revit, Rhino, SketchUp or Vectorworks), view panes, the menus at a glance and utilities.
 - [Layers and classes](layers-classes.md): design and sheet layers, classes, visibility, the Organization dialog, saved views, and class and layer mapping.
 - [Importing, exporting and printing](import-export.md): printing and PDF; DXF, DWG, PDF and images in and out; 3D models in and out (Rhino, SketchUp, Archicad, Revit, IFC, STEP, SolidWorks, Inventor, FreeCAD, Fusion 360, NX, Creo and mesh formats); shapefiles and worksheets; picking the version an export is written in.
 
@@ -15,6 +15,7 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 - [Drawing, text and attributes](drawing.md): lines, shapes and curves, text and notes, attributes, fills and hatches, line types and markers.
 - [Dimensions and measuring](dimensions.md): dimensions, GD&T and welding symbols, and measuring with the tape measure and protractor.
 - [Selecting and editing](editing.md): selecting, moving and reshaping, copy and paste, duplicating, groups, arranging and aligning, trimming and clipping, composing and converting, and right-click commands.
+- [Pictures: painting, selecting, adjusting and layers](pictures.md): editing the pixels of pictures with Photoshop's painting, retouching and selection tools, adjustments, filters, image size and canvas commands, layers with blend modes, and opening and saving Photoshop documents (.psd, .psb).
 - [Symbols and plug-in objects](symbols-plugins.md): symbols, the Resource Manager, plug-in objects, Vectorworks plug-ins (.vsm, .vst, .vso), data records and textures on objects.
 
 ## 3D

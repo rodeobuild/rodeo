@@ -40,7 +40,10 @@ export function attempt<T>(label: string, fn: (s: EditSession) => T): { readonly
   const s = store.session;
   if (!s) return null;
   try {
+    const since = s.recordedSteps;
     const value = fn(s);
+    // its steps carry its name, for the History palette
+    s.nameSteps(since, label);
     // a door or window whose wall couldn't be wholly rebuilt in 3D: the edit stands, and says what it left
     const left = s.takeWallNote();
     if (left)

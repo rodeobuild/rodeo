@@ -264,6 +264,10 @@ interface Step {
   added: Uint8Array[];
   kind: ChangeKind;
   ids: string[];
+  /** the order it was recorded in, from 1 (nameSteps names the steps an edit made) */
+  serial?: number;
+  /** the command that made it ("Levels"), when one named it */
+  name?: string;
   /** header bytes at `at` the step changed from `before` to `after` (document settings) */
   header?: { at: number; before: Uint8Array; after: Uint8Array };
 }
@@ -904,6 +908,8 @@ export class Session implements EditSession {
   readonly doc: Model;
   private undoStack: Step[] = [];
   private redoStack: Step[] = [];
+  /** how many steps have been recorded: the last one's serial */
+  private recorded = 0;
   private savedTop: Step | null | undefined = null;
   private listeners = new Set<(e: ChangeEvent) => void>();
   private templates = new Map<number, Template>();
@@ -1200,7 +1206,7 @@ export class Session implements EditSession {
       ea--;
     }
     if (s === eb && s === ea) return false;
-    this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids });
+    this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids, serial: ++this.recorded });
     this.redoStack = [];
     return true;
   }
@@ -1239,7 +1245,8 @@ export class Session implements EditSession {
     const joined = this.undoStack.at(-1);
     if (joined && joined !== top && !joined.header) {
       this.undoStack.splice(-2, 2);
-      this.record(before, this.doc.datas, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]);
+      // the joined step is the first one's, under its name
+      if (this.record(before, this.doc.datas, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
     }
     return out;
   }
@@ -1258,7 +1265,24 @@ export class Session implements EditSession {
     // peers and step listeners already have each step; only this session's undo changes, as in followOn
     this.undoStack.splice(depth);
     const kind = steps.every((s) => s.kind === steps[0].kind) ? steps[0].kind : "all";
-    this.record(before, this.doc.datas, kind, steps.flatMap((s) => s.ids));
+    const name = steps.find((s) => s.name)?.name;
+    if (this.record(before, this.doc.datas, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
+  }
+
+  get recordedSteps(): number {
+    return this.recorded;
+  }
+
+  nameSteps(since: number, name: string): void {
+    for (let i = this.undoStack.length - 1; i >= 0; i--) {
+      const s = this.undoStack[i];
+      if ((s.serial ?? 0) <= since) break;
+      s.name ??= name;
+    }
+  }
+
+  stepNames(): { readonly undo: readonly (string | null)[]; readonly redo: readonly (string | null)[] } {
+    return { undo: this.undoStack.map((s) => s.name ?? null), redo: this.redoStack.map((s) => s.name ?? null).reverse() };
   }
 
   // ---- document settings ---------------------------------------------------------
@@ -1270,7 +1294,7 @@ export class Session implements EditSession {
     if (now.every((b, i) => b === bytes[i])) return;
     const before = this.doc.patchHeader(at, bytes);
     // a step of no records: the header alone changes, and lengths show in the new unit everywhere
-    this.undoStack.push({ start: 0, removed: [], added: [], kind: "all", ids: [], header: { at, before, after: bytes } });
+    this.undoStack.push({ start: 0, removed: [], added: [], kind: "all", ids: [], header: { at, before, after: bytes }, serial: ++this.recorded });
     this.redoStack = [];
     this.announceTop();
     this.emit("all", []);

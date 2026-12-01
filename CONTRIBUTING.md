@@ -166,6 +166,12 @@ the English to the language:
   keep each one, in whatever order reads well.
 - A key like `Menu › Window` is for an English word with two meanings: the
   menu called Window, against the plain `"Window"` (the window tool).
+- A key like `Bitmap › Levels` is the word inside the picture tools (their
+  dialogs, palettes and options, marked `data-i18n-sense="Bitmap"`): Photoshop's
+  Levels, against the plain `"Levels"` (a building's storeys). Add one only
+  where the plain word is wrong there.
+- Text starting with a number (`90° Clockwise`) isn't listed as missing: add it
+  by hand.
 - Text a person wrote (names, worksheet cells, chat) is never translated:
   mark its element `translate="no"` when you add one.
 

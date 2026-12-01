@@ -1,0 +1,79 @@
+/* Photoshop's foreground and background squares at the toolbox's foot (fgBg.ts): the foreground over
+   the background, offset, with the swap arrow at the top right and the default squares at the bottom
+   left. Scoped to the Photoshop look. */
+
+:root[data-look="photoshop"] .lk-fgbg {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  margin: 8px auto 2px;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-square {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #1b1b1b;
+  box-shadow: 0 0 0 1px #6a6a6a;
+  cursor: default;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-fg {
+  left: 0;
+  top: 2px;
+  z-index: 1;
+  background: #000000;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-bg {
+  left: 16px;
+  top: 14px;
+  background: #ffffff;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-square:focus-visible {
+  outline: 1px solid #31a8ff;
+  outline-offset: 2px;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-swap {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d4d4d4;
+  cursor: default;
+  line-height: 0;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-swap:hover {
+  color: #ffffff;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-default {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+  line-height: 0;
+}
+
+:root[data-look="photoshop"] .lk-fgbg-picker {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}

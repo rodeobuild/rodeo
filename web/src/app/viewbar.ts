@@ -22,7 +22,7 @@ import { setViz, store } from "./state.ts";
 import { lineRenderOptionsDialog, shadedOptionsDialog } from "./renderOptions.ts";
 import { toolDef } from "./toolbar.ts";
 import { screenTip } from "./screenTips.ts";
-import type { ToolController, ToolModes } from "./tools.ts";
+import type { ToolController, ToolModes, ToolSetting } from "./tools.ts";
 import type { View } from "./view.ts";
 import type { RenderMode, ViewPreset } from "./view3d.ts";
 import { visibilityListButton } from "./visibilityList.ts";
@@ -559,8 +559,10 @@ export function mountModeBar(controller: ToolController): void {
   const tool = h("span", { cls: "mode-tool" });
   const modes = h("div", { cls: "mb-group" });
   const prefs = h("div", { cls: "mb-group" }, barButton(UI_ICON.prefs, "Tool preferences", () => void controller.preferences()));
+  // the tool's settings after its modes (Photoshop's options bar: Size, Opacity, Tolerance …)
+  const settings = h("div", { cls: "mb-group mb-settings" });
   const hint = h("span", { cls: "mode-hint" });
-  bar.append(tool, modes, prefs, hint);
+  bar.append(tool, modes, settings, prefs, hint);
 
   const syncTool = (): void => {
     const def = toolDef(store.tool);
@@ -629,7 +631,128 @@ export function mountModeBar(controller: ToolController): void {
     settings.disabled = !controller.hasPreferences();
     return panelOf("Main", "Info Box › Main:", text, settings);
   };
+  /** The settings' fields by id, kept while the tool's list of settings stays the same (a value typed keeps its focus). */
+  let settingKeys = "";
+  const settingFields = new Map<string, { readonly el: HTMLElement; readonly set: (v: ToolSetting) => void }>();
+  /** A number's text as its box shows it. */
+  const numberText = (v: Extract<ToolSetting, { kind: "number" }>): string => v.value.toFixed(v.decimals ?? 0);
+  /** One setting as a field: its label then its box, check box, drop-down, swatch or button. */
+  const settingField = (first: ToolSetting): { readonly el: HTMLElement; readonly set: (v: ToolSetting) => void } => {
+    let cur = first;
+    const label = h("span", { cls: "mb-setting-label", text: first.kind === "action" ? "" : `${first.label}:` });
+    const el = h("span", { cls: `mb-setting mb-setting-${first.kind}`, attrs: { "data-setting": first.id, ...(first.sense ? { "data-i18n-sense": first.sense } : {}) } });
+    if (first.kind === "number") {
+      const input = h("input", { cls: "mb-setting-input", attrs: { type: "text", inputmode: "decimal", "aria-label": first.label, spellcheck: "false" } });
+      const unit = h("span", { cls: "mb-setting-unit", text: first.unit ?? "" });
+      const commit = (n: number): void => {
+        if (cur.kind !== "number" || !Number.isFinite(n)) return;
+        const v = Math.min(cur.max, Math.max(cur.min, n));
+        input.value = numberText({ ...cur, value: v });
+        if (v !== cur.value) controller.setToolOption(cur.id, v);
+      };
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (cur.kind !== "number") return;
+        if (e.key === "Enter") {
+          commit(Number.parseFloat(input.value));
+          input.blur();
+        } else if (e.key === "Escape") {
+          input.value = numberText(cur);
+          input.blur();
+        } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          commit(cur.value + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        }
+      });
+      input.addEventListener("change", () => commit(Number.parseFloat(input.value)));
+      // dragging across the label scrubs the value, as Photoshop's scrubby sliders do
+      label.classList.add("mb-setting-scrub");
+      label.addEventListener("pointerdown", (e) => {
+        if (cur.kind !== "number") return;
+        e.preventDefault();
+        const x0 = e.clientX;
+        const v0 = cur.value;
+        const span = cur.max - cur.min;
+        const per = span > 200 ? 1 : span > 20 ? 0.25 : span / 100;
+        label.setPointerCapture(e.pointerId);
+        const move = (m: PointerEvent): void => commit(v0 + Math.round((m.clientX - x0) * (m.shiftKey ? 10 : 1) * per * 10 ** (cur.kind === "number" ? (cur.decimals ?? 0) : 0)) / 10 ** (cur.kind === "number" ? (cur.decimals ?? 0) : 0));
+        const up = (): void => {
+          label.removeEventListener("pointermove", move);
+          label.removeEventListener("pointerup", up);
+          label.removeEventListener("pointercancel", up);
+        };
+        label.addEventListener("pointermove", move);
+        label.addEventListener("pointerup", up);
+        label.addEventListener("pointercancel", up);
+      });
+      el.append(label, input, unit);
+      const set = (v: ToolSetting): void => {
+        cur = v;
+        if (v.kind === "number" && document.activeElement !== input) input.value = numberText(v);
+      };
+      set(first);
+      return { el, set };
+    }
+    if (first.kind === "toggle") {
+      const box = h("input", { attrs: { type: "checkbox", "aria-label": first.label } });
+      box.addEventListener("change", () => controller.setToolOption(cur.id, box.checked));
+      el.append(h("label", { cls: "mb-setting-check" }, box, h("span", { text: first.label })));
+      const set = (v: ToolSetting): void => {
+        cur = v;
+        if (v.kind === "toggle") box.checked = v.value;
+      };
+      set(first);
+      return { el, set };
+    }
+    if (first.kind === "choice") {
+      const btn = h("button", { cls: "seg-btn mb-menu", attrs: { type: "button", "aria-label": first.label } });
+      const text = h("span");
+      btn.append(text);
+      btn.insertAdjacentHTML("beforeend", UI_ICON.caret);
+      const menu = menuButton(btn, () =>
+        cur.kind === "choice" ? cur.options.map((o): Row => ({ label: o.label, i18n: cur.sense ? `${cur.sense} › ${o.label}` : undefined, checked: () => cur.kind === "choice" && cur.value === o.id, run: () => controller.setToolOption(cur.id, o.id) })) : [],
+      );
+      el.append(label, menu);
+      const set = (v: ToolSetting): void => {
+        cur = v;
+        if (v.kind === "choice") text.textContent = v.options.find((o) => o.id === v.value)?.label ?? v.value;
+      };
+      set(first);
+      return { el, set };
+    }
+    if (first.kind === "color") {
+      const swatch = h("input", { cls: "mb-setting-color", attrs: { type: "color", "aria-label": first.label } });
+      swatch.addEventListener("input", () => controller.setToolOption(cur.id, swatch.value));
+      el.append(label, swatch);
+      const set = (v: ToolSetting): void => {
+        cur = v;
+        if (v.kind === "color") swatch.value = v.value;
+      };
+      set(first);
+      return { el, set };
+    }
+    const button = h("button", { cls: "seg-btn mb-setting-action", text: first.label, attrs: { type: "button" } });
+    button.addEventListener("click", () => {
+      button.blur();
+      controller.setToolOption(cur.id, null);
+    });
+    el.append(button);
+    return { el, set: (v) => void (cur = v) };
+  };
+  const syncSettings = (): void => {
+    const list = controller.toolOptions();
+    const keys = list.map((v) => `${v.kind}:${v.id}`).join(",");
+    if (keys !== settingKeys) {
+      settingKeys = keys;
+      settingFields.clear();
+      for (const v of list) settingFields.set(v.id, settingField(v));
+      settings.replaceChildren(...[...settingFields.values()].map((f) => f.el));
+    }
+    for (const v of list) settingFields.get(v.id)?.set(v);
+    settings.hidden = list.length === 0;
+  };
   const syncModes = (): void => {
+    syncSettings();
     const groups = controller.modes();
     const fields = document.documentElement.dataset.lkModeFields;
     prefs.hidden = !controller.hasPreferences();

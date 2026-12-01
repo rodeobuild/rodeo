@@ -1569,6 +1569,12 @@ export interface EditSession {
    * batch runs, or when one of them changed the document's settings.
    */
   joinSince(depth: number): void;
+  /** How many steps have been recorded so far: a mark for nameSteps. */
+  readonly recordedSteps: number;
+  /** Names the steps recorded since `since` (recordedSteps then) after the command that made them, where they have no name yet. */
+  nameSteps(since: number, name: string): void;
+  /** The names of the steps undo turns back (oldest first) and of those redo makes again (next first); null for a step no command named. */
+  stepNames(): { readonly undo: readonly (string | null)[]; readonly redo: readonly (string | null)[] };
   onChange(listener: (e: ChangeEvent) => void): () => void;
   markSaved(): void;
   /** A recovered copy has no saved state until explicitly saved. */
