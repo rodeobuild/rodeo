@@ -22,6 +22,13 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:10:00Z",
+    "model-opens-in-perspective",
+    "A model you open shows in Perspective",
+    `A Rhino file, or any other 3D model opened as a drawing of its own, now fills the Perspective view as it comes in, where the four views showed only an empty grid there until it was fitted by hand.`,
+    "panes",
+  ),
+  release(
     "2026-12-01T12:09:00Z",
     "rhino-layouts-panels",
     "Rhino look: layouts, details, named views and Rhino's panels",

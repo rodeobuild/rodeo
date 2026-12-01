@@ -34,7 +34,7 @@ import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
-import { fileIn } from "./ext.ts";
+import { appContext, fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
 import { learnedSpeed, learnSpeed, openMs, placeMs, readSpeed, SPEED } from "./importPace.ts";
 import { showLoading, type Loading } from "./loading.ts";
@@ -632,6 +632,8 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   // a model opened as a drawing of its own (nothing drawn yet) keeps its objects apart, each picked on its
   // own as in the program it came from; into a drawing with things in it, it comes as one group
   const alone = !!store.session && drawingIsEmpty(store.session);
+  // its 3D views (the panes' Perspective) framed the drawing while it was empty: the model is framed when it comes in
+  if (alone) appContext()?.view3d()?.frameNextModel();
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes stay unnamed
   const meshParts = treeNodes(tree).reduce((k, n) => k + n.parts.length, 0);
   const named = format !== "skp" && meshParts <= MAX_NAMED;

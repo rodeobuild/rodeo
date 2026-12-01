@@ -530,6 +530,8 @@ export class View3D {
   private shown = false;
   private disposed = false;
   private framed = false;
+  /** the next model set is framed, as the first is (frameNextModel) */
+  private frameNext = false;
   /** bumped on every rebuild and on dispose, so late texture decodes are dropped */
   private serial = 0;
   private frameId = 0;
@@ -753,6 +755,8 @@ export class View3D {
       this.applyClip();
       this.updateClipping();
       if (!this.framed && meshes.length > 0) this.setView("iso");
+      else if (this.frameNext && meshes.length > 0) this.fit();
+      if (meshes.length > 0) this.frameNext = false;
       this.applyVisibility();
       for (const idx of this.textures.keys()) this.showTexture(idx);
       this.loadTextures();
@@ -967,9 +971,12 @@ export class View3D {
   /** Where the camera would stand looking along `toward` (from the model to the eye), framing the visible model in a picture `width` × `height`; the view stays as it is. */
   framedState(toward: Vec3, width: number, height: number): CameraState {
     const was = this.cameraState();
+    const wasFramed = this.framed;
     const aspect = this.aspect;
     this.aspect = width > 0 && height > 0 ? width / height : aspect;
     this.frameView(new THREE.Vector3(...toward));
+    // the view itself is left as it was, framed or not
+    this.framed = wasFramed;
     const framed = this.cameraState();
     // the ortho size that frames it too, as frameView gives it, whichever projection the view has
     const distance = Math.hypot(...framed.position.map((v, i) => v - framed.target[i]));
@@ -1236,6 +1243,14 @@ export class View3D {
   setInsets(insets: { left: number; right: number }): void {
     this.insets = { left: insets.left, right: insets.right };
     this.resize();
+  }
+
+  /**
+   * The next model set with something in it is framed from the way the view looks: a file opened into
+   * a drawing of its own, which the 3D views (the panes' Perspective) showed empty while it came in.
+   */
+  frameNextModel(): void {
+    this.frameNext = true;
   }
 
   /** Frames the visible geometry from the current direction. */

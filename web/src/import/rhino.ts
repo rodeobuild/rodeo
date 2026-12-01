@@ -47,6 +47,9 @@ const NO_IMAGE = "texture image not saved in the file";
 const BAD_IMAGE = "texture image the browser couldn't open";
 /** The tag (class) objects Rhino hides on their own come in with, shown. */
 export const HIDDEN_TAG = "Hidden in Rhino";
+
+/** the id no layout has: an object drawn in page space without one belongs to none */
+const NIL_ID = "00000000-0000-0000-0000-000000000000";
 /** The layer a new Rhino file draws on, whose objects come in on None. */
 const DEFAULT_LAYER = "Default";
 /** The colour of a face Rhino would draw black: a light grey, as its default material shades. */
@@ -280,36 +283,51 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
 }
 
 /**
- * The file's layouts in page order, each with its paper, its 2D objects and its details. rhino3dm names
- * the layouts and gives their viewport ids; the file's records give the paper (a layout without one is
- * as big as what is drawn on it) and the details' cameras, paired with the details by their order.
+ * The file's layouts in page order, each with its paper, its 2D objects and its details. A layout is
+ * known by its viewport id in three places, any one of which is enough, so a reader that misses it (a
+ * newer Rhino's records, a view rhino3dm can't give) doesn't lose it: rhino3dm's list of views, which
+ * names it; the file's own view records, which give its paper (a layout without one is as big as what
+ * is drawn on it) and page number; and the objects drawn on its page. The details' cameras come from
+ * the file's records, paired with the details by their order.
  */
 function pagesOf(s: Scan, chunks: RhinoPages | null, fileName: string | null): MeshPage[] {
-  const out: { page: MeshPage; number: number; order: number }[] = [];
-  // the view table and its views belong to the file, which frees them
-  const views = s.file.views();
+  const names = new Map<string, string>();
+  const add = (id: string, name: string): void => {
+    if (id !== NIL_ID && !names.get(id)) names.set(id, name);
+  };
   try {
+    // the view table and its views belong to the file, which frees them
+    const views = s.file.views();
     for (let i = 0; i < views.count; i++) {
-      const v = views.get(i);
-      const vp = v.getViewport();
-      const id = String(vp.id);
-      const name = v.name;
-      // the view itself is the table's (deleting it crashes rhino3dm); its viewport is a copy
-      free(vp);
-      const record = chunks?.views.find((x) => x.id === id);
-      const held = s.pages.get(id);
-      if (record?.kind !== "page" && !held) continue;
-      const sink = held ?? { sink: { parts: [], shapes: [], instances: [] }, details: [] };
-      const paper = record?.page ?? extentOf(sink);
-      const details = sink.details.map((d) => {
-        const cam = chunks && chunks.details.length === s.details ? chunks.details[d.index]?.view.camera : null;
-        return { name: d.name || chunks?.details[d.index]?.view.name || "", box: d.box, view: cam ? meshView(s, d.name, cam) : null };
-      });
-      out.push({ page: { name: name || record?.name || `Layout ${out.length + 1}`, width: paper.width, height: paper.height, shapes: sink.sink.shapes, details }, number: record?.page?.number ?? i, order: i });
+      try {
+        const v = views.get(i);
+        const vp = v.getViewport();
+        const id = String(vp.id);
+        // the view itself is the table's (deleting it crashes rhino3dm); its viewport is a copy
+        free(vp);
+        add(id, v.name);
+      } catch {
+        // a view rhino3dm can't give: the file's records may still have it
+      }
     }
   } catch {
-    // a file whose views can't be listed comes in without its layouts
+    // views rhino3dm can't list: the file's records and the pages' objects still give the layouts
   }
+  for (const r of chunks?.views ?? []) if (r.kind === "page" && r.id) add(r.id, r.name);
+  for (const id of s.pages.keys()) add(id, "");
+  const out: { page: MeshPage; number: number; order: number }[] = [];
+  [...names].forEach(([id, name], i) => {
+    const record = chunks?.views.find((x) => x.id === id);
+    const held = s.pages.get(id);
+    if (record?.kind !== "page" && !held) return;
+    const sink = held ?? { sink: { parts: [], shapes: [], instances: [] }, details: [] };
+    const paper = record?.page ?? extentOf(sink);
+    const details = sink.details.map((d) => {
+      const cam = chunks && chunks.details.length === s.details ? chunks.details[d.index]?.view.camera : null;
+      return { name: d.name || chunks?.details[d.index]?.view.name || "", box: d.box, view: cam ? meshView(s, d.name, cam) : null };
+    });
+    out.push({ page: { name: name || record?.name || `Layout ${out.length + 1}`, width: paper.width, height: paper.height, shapes: sink.sink.shapes, details }, number: record?.page?.number ?? i, order: i });
+  });
   const pages = out.sort((a, b) => a.number - b.number || a.order - b.order).map((p) => p.page);
   if (!pages.some((p) => p.shapes.some((x) => x.shape.kind === "text" && x.shape.text.includes("%<")))) return pages;
   // the page's text fields (a title block's project, date, sheet number) as Rhino shows them today (rhinoFields.ts)
