@@ -31,11 +31,13 @@ import { ifcReader, parseIfc } from "../import/ifc.ts";
 import { countOf, MAX_FACES, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib } from "../import/occt.ts";
 import { rhinoLib } from "../import/rhino3dm.ts";
+import type { Read3dmStep } from "../import/rhino.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
-import { showLoading } from "./loading.ts";
+import { learnedSpeed, learnSpeed, openMs, placeMs, readSpeed, SPEED } from "./importPace.ts";
+import { showLoading, type Loading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
 import { note } from "./reports.ts";
 import { previewPngs } from "./resourcePreview.ts";
@@ -51,8 +53,29 @@ export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | 
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
-/** faces and 2D objects from which placing a model shows the loading card */
+/** faces and 2D objects from which placing a model shows the loading card, its bar running for as long as placing should take */
 const BIG_PLACE = 100_000;
+/** how long a reader's steps run between the frames that let the card show how far it has got (ms) */
+const STEP_MS = 120;
+/** how far along the bar opening a Rhino file in rhino3dm, before any object is read, takes it, and reading its objects */
+const OPENED_AT = 0.1;
+const READ_AT = 0.35;
+/**
+ * the share of a Rhino file's objects read before the card says how long is left. The faces still to
+ * come are reckoned from those read so far, and a file's meshes often come before its curves (one of
+ * 653,268 faces and 141,854 objects had read most of its faces in its first 11% of objects), so the
+ * objects to come are taken to hold faces at the rate so far times the share read (see facesIn).
+ */
+const SAY_LEFT_FROM = 0.5;
+
+/**
+ * The faces a file holds, reckoned from `faces` in the `share` of its objects read: the objects still
+ * to come taken to hold faces at the rate so far, times the share read. Half read, that is 1.5 times
+ * the faces read (an even spread would have 2, all faces first 1); nine tenths read, 1.1 times.
+ */
+function facesIn(faces: number, share: number): number {
+  return share >= 1 ? faces : faces * (2 - share);
+}
 /** the formats whose units and up axis the user gives before the file is read */
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
@@ -212,8 +235,101 @@ export interface MeshUnits {
   readonly offset?: readonly [number, number, number];
 }
 
-/** The file read as `format`, each reader of the newer formats loaded as it is first needed. */
-async function readModel(format: Format, name: string, bytes: Uint8Array): Promise<MeshFile> {
+/**
+ * The loading card a model's import shows: from the start while a slow format is read, else from when
+ * a big model is placed; one card throughout, its bar and time left running across both (importPace.ts).
+ */
+interface ImportCard {
+  /** the card, once one shows */
+  card: Loading | null;
+  /** when the import started */
+  readonly start: number;
+  /** how much slower than importPace's reckoning reading the file showed this machine to be; null when reading couldn't say */
+  readSpeed: number | null;
+}
+
+/** how much slower than importPace's reckoning this machine is: as its last big placings showed, else as reading this file did */
+function speedOf(c: ImportCard): number {
+  return learnedSpeed() ?? c.readSpeed ?? SPEED;
+}
+
+/**
+ * A reader's steps run to its result, the page let draw every STEP_MS so `watch` can show how far it
+ * has got. The first step runs after a frame, so a card set just before shows first.
+ */
+async function stepThrough<S, R>(steps: Generator<S, R, void>, watch?: (step: S) => void): Promise<R> {
+  try {
+    await nextPaint();
+    let drawn = performance.now();
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+      watch?.(step.value);
+      if (performance.now() - drawn >= STEP_MS) {
+        await nextPaint();
+        drawn = performance.now();
+      }
+    }
+  } finally {
+    // a step that threw (or a watch) leaves the reader to free what it holds
+    steps.return(undefined as never);
+  }
+}
+
+/**
+ * What a Rhino file's reading shows on the card: the bar running to OPENED_AT while rhino3dm opens the
+ * file, then on to READ_AT as its objects are read, saying how many of how many and, from SAY_LEFT_FROM
+ * of them, the time left for the rest of the reading and for placing what the objects read so far say
+ * the whole file holds. The bar goes by objects, not time: what the file holds is known only once read.
+ */
+function rhinoWatch(c: ImportCard, card: Loading, bytes: number): (step: Read3dmStep) => void {
+  card.expect(openMs(bytes, speedOf(c)), OPENED_AT, null);
+  let readFrom = 0;
+  return (step) => {
+    const now = performance.now();
+    card.detail(`${step.objects.toLocaleString("en")} of ${step.of.toLocaleString("en")} objects`);
+    if (step.objects === 0) {
+      readFrom = now;
+      card.progress(Math.max(card.at(), OPENED_AT), null);
+      return;
+    }
+    const spent = now - readFrom;
+    const share = step.objects / step.of;
+    c.readSpeed = readSpeed(spent, step.faces, step.objects);
+    const left = (spent * (1 - share)) / share + placeMs(facesIn(step.faces, share), step.of, speedOf(c));
+    card.progress(Math.max(card.at(), OPENED_AT + (READ_AT - OPENED_AT) * share), share >= SAY_LEFT_FROM && c.readSpeed !== null ? left : null);
+  };
+}
+
+/**
+ * The card while a model of `faces` faces and `objects` other objects (meshes, lines, 2D objects) is
+ * placed: shown for a big model or kept from its reading, saying how many faces, its bar and time left
+ * running for as long as placing should take, as the page is still meanwhile. Resolves once the card
+ * is drawn, with the time placing starts.
+ */
+async function placingCard(c: ImportCard, file: File, faces: number, objects: number): Promise<number> {
+  const big = faces + objects >= BIG_PLACE;
+  if (!c.card && !big) return performance.now();
+  c.card ??= showLoading(`Placing ${file.name}…`);
+  c.card.label(`Placing ${file.name}…`);
+  if (big) {
+    c.card.detail(countOf("face", faces));
+    const ms = placeMs(faces, objects, speedOf(c));
+    const spent = performance.now() - c.start;
+    c.card.progress(Math.max(c.card.at(), spent / (spent + ms)), null);
+    c.card.expect(ms);
+  }
+  await nextPaint();
+  return performance.now();
+}
+
+/** Learns this machine's speed from a big placing that started at `from`. */
+function placed(from: number, faces: number, objects: number): void {
+  if (faces + objects >= BIG_PLACE) learnSpeed(performance.now() - from, faces, objects);
+}
+
+/** The file read as `format`, each reader of the newer formats loaded as it is first needed; a Rhino file's reading shows on `c`'s card. */
+async function readModel(format: Format, name: string, bytes: Uint8Array, c?: ImportCard): Promise<MeshFile> {
   const base = name.replace(/\.[^.]+$/, "");
   switch (format) {
     case "obj":
@@ -229,8 +345,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array): Promi
     case "usd":
       return parseUsd(bytes);
     case "3dm": {
-      const [{ parse3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), rhinoLib()]);
-      return parse3dm(bytes, rhino);
+      const [{ read3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), rhinoLib()]);
+      return stepThrough(read3dm(bytes, rhino), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined);
     }
     case "fbx":
       return (await import("../import/fbx.ts")).parseFbx(bytes);
@@ -299,30 +415,42 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
     asked = units ?? (await askUnits(format as Asks));
     if (!asked) return;
   }
+  // a WebAssembly reader's first load and a large model's geometry take a while; the card stays while it is placed
+  const c: ImportCard = { card: SLOW.has(format) ? showLoading(`Reading ${file.name}…`) : null, start: performance.now(), readSpeed: null };
+  try {
+    await importRead(file, format, asked, c, scene, view, units);
+  } finally {
+    c.card?.();
+  }
+}
+
+/** importMesh once the units are asked: the file read, then placed, with `c`'s card showing how far it has got. */
+async function importRead(file: File, format: Format, given: MeshUnits | null, c: ImportCard, scene: Scene, view: View, units?: MeshUnits): Promise<void> {
+  let asked = given;
   let model: MeshFile;
-  // a WebAssembly reader's first load and a large model's geometry take a while
-  const done = SLOW.has(format) ? showLoading(`Reading ${file.name}…`) : () => {};
   try {
     await nextPaint();
-    model = await readModel(format, file.name, new Uint8Array(await file.arrayBuffer()));
+    model = await readModel(format, file.name, new Uint8Array(await file.arrayBuffer()), c);
     // what a converter could not convert: kept with the error reports, not drawn
     for (const w of model.warnings ?? []) note(`${file.name}: ${w}`);
   } catch (err) {
+    c.card?.();
+    c.card = null;
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);
     fileIn(file, file.name, errorMessage(err));
     return;
-  } finally {
-    done();
   }
   if (format === "usd") {
     // a USD file says its units and up axis, so the options are asked once it has been read
+    c.card?.();
+    c.card = null;
     asked = units ?? (await askUsd(model as UsdFile));
     if (!asked) return;
   }
   const layerId = store.activeLayerId;
   if (!layerId) return;
   if (model.tree) {
-    await importTree(file, format, model, model.tree, layerId, scene, view);
+    await importTree(file, format, model, model.tree, layerId, scene, view, c);
     return;
   }
 
@@ -369,8 +497,7 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
   const symbol = settings.symbol ? symbolName(base, `${FORMAT_NAME[format]} model`) : null;
   let flat = 0;
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
-  const placing = faces + shapes.length >= BIG_PLACE ? showLoading(`Placing ${file.name}…`) : null;
-  if (placing) await nextPaint();
+  const placing = await placingCard(c, file, faces, model.parts.length + shapes.length);
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
@@ -452,7 +579,7 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
       return symbol ? { count: made.count, top: s.createSymbol([made.top], symbol, { x: 0, y: 0 }) } : made;
     }),
   );
-  placing?.();
+  if (r) placed(placing, faces, model.parts.length + shapes.length);
   if (!r) {
     fileIn(file, file.name, "it could not be added to the drawing");
     return;
@@ -474,7 +601,7 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
  * its symbols made and placed, all in one group named after the file, selected and zoomed to, as
  * one undo step. The tree is z up, in the units its frame says.
  */
-async function importTree(file: File, format: Format, model: MeshFile, tree: MeshTree, layerId: string, scene: Scene, view: View): Promise<void> {
+async function importTree(file: File, format: Format, model: MeshFile, tree: MeshTree, layerId: string, scene: Scene, view: View, c: ImportCard): Promise<void> {
   const mm = model.frame?.mm ?? 1;
   const faces = treeFaces(tree);
   const loose = treeLines(tree);
@@ -487,14 +614,15 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   // own as in the program it came from; into a drawing with things in it, it comes as one group
   const alone = !!store.session && drawingIsEmpty(store.session);
   // a SketchUp part is a tag's and material's faces, not an object of the file's, so its meshes stay unnamed
-  const named = format !== "skp" && treeNodes(tree).reduce((k, n) => k + n.parts.length, 0) <= MAX_NAMED;
+  const meshParts = treeNodes(tree).reduce((k, n) => k + n.parts.length, 0);
+  const named = format !== "skp" && meshParts <= MAX_NAMED;
   const drawAttrs = Object.keys(store.drawAttrs).length > 0 ? store.drawAttrs : undefined;
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];
   const specs = await textureSpecs(model.textures ?? [], mm);
   let textures = 0;
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
-  const placing = faces + loose.lines + loose.shapes >= BIG_PLACE ? showLoading(`Placing ${file.name}…`) : null;
-  if (placing) await nextPaint();
+  const objects = meshParts + loose.lines + loose.points + loose.shapes;
+  const placing = await placingCard(c, file, faces, objects);
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
     s.batch(() => {
       const classOf = tagClasses(s);
@@ -544,7 +672,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       return made;
     }),
   );
-  placing?.();
+  if (r) placed(placing, faces, objects);
   if (!r) {
     fileIn(file, file.name, "it could not be added to the drawing");
     return;

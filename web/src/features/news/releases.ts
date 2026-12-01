@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:01:00Z",
+    "big-model-time-left",
+    "Big models show how long they have left",
+    `Opening or importing a big 3D model now shows how far along it is.
+- A Rhino file counts its objects as they are read.
+- Placing a big model says how many faces it has and counts down the seconds left, while the page is busy.
+- The estimate learns how fast your computer is, so it gets closer each time.
+- Opening a big drawing and saving one say how long is left too.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-01T12:00:00Z",
     "rhino-texture-size",
     "Rhino textures at Rhino's size",

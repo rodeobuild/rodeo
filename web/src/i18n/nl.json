@@ -20198,5 +20198,10 @@
   "Studies": "Studies",
   "Tutorials": "Tutorials",
   "What's New": "Wat is er nieuw",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Bijna klaar",
+  "{0} s left": "nog {0} s",
+  "{0} min left": "nog {0} min",
+  "{0} of {1} objects": "{0} van {1} objecten",
+  "Placing {0}…": "{0} wordt geplaatst…"
 }

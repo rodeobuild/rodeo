@@ -20176,5 +20176,10 @@
   "Studies": "Estudos",
   "Tutorials": "Tutoriais",
   "What's New": "Novidades",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Quase pronto",
+  "{0} s left": "Faltam {0} s",
+  "{0} min left": "Faltam {0} min",
+  "{0} of {1} objects": "{0} de {1} objetos",
+  "Placing {0}…": "Posicionando {0}…"
 }

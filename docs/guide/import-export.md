@@ -127,6 +127,8 @@ Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies
 
 ## Importing 3D models
 
+A big model (100,000 faces and objects or more) shows a card while it comes in: a Rhino file counts its objects as they are read, then the card says how many faces are being placed and counts down the seconds left. Placing holds the page still until it is done, so the count is a reckoning: the first big import reckons from how fast the file was read, and later ones from how long the last big one took on the same computer.
+
 ### OBJ, glTF and 3DS
 
 **File › Import › Import OBJ…**, **Import glTF…** and **Import 3DS…** (or dropping a `.obj`, `.glb`, `.gltf` or `.3ds`) bring a 3D model in as meshes on the active layer, grouped and at the model's own coordinates, so a model exported from here comes back where it was. Each part is a mesh:

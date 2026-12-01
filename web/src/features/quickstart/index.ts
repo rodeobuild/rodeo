@@ -1,12 +1,13 @@
 // Quick start: a row of tool chips centred over an empty drawing, so a newcomer has somewhere to
 // start. It shows only on the 2D drawing with no objects in it, in Rodeo's own layout and a window
-// wider than 760 px. Once a drawing has an object, a tool is picked from the row or the bar, or the
+// wider than 760 px, and steps aside while a loading card shows (a model opening into a new drawing). Once a drawing has an object, a tool is picked from the row or the bar, or the
 // canvas is pressed, it goes away for that drawing; a new empty drawing brings it back. Registers
 // with app/ext.ts when imported. Every label and key is the app's own (its tools, Search Everything).
 
 import type { EditSession } from "../../core/index.ts";
 import { byId, h } from "../../app/dom.ts";
 import { appContext, onDocument, onReady } from "../../app/ext.ts";
+import { isLoading, onLoading } from "../../app/loading.ts";
 import { TOOL_ICON } from "../../app/icons.ts";
 import { shortcutText } from "../../app/menu.ts";
 import { onToolKeys, toolKeyLabel } from "../../app/toolKeys.ts";
@@ -39,7 +40,7 @@ function hasObjects(session: EditSession): boolean {
   return session.doc.layers().some((l) => l.objectCount > 0);
 }
 
-/** Shows the row when it should be: a drawing open and empty, not dismissed, 2D, Rodeo's layout, wide enough. */
+/** Shows the row when it should be: a drawing open and empty, not dismissed, 2D, Rodeo's layout, wide enough, nothing loading. */
 function refresh(): void {
   if (!root) return;
   const session = store.session;
@@ -49,7 +50,8 @@ function refresh(): void {
     !dismissed.has(session) &&
     !store.view3d &&
     document.documentElement.dataset.look === undefined &&
-    wide.matches;
+    wide.matches &&
+    !isLoading();
   root.hidden = !show;
 }
 
@@ -116,6 +118,7 @@ store.on("tool", () => {
 store.on(["session", "file", "view3d"], () => refresh());
 
 wide.addEventListener("change", () => refresh());
+onLoading(() => refresh());
 new MutationObserver(() => refresh()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-look"] });
 
 onToolKeys(() => build());

@@ -20092,5 +20092,10 @@
   "Studies": "Studia",
   "Tutorials": "Samouczki",
   "What's New": "Co nowego",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Prawie gotowe",
+  "{0} s left": "Zostało {0} s",
+  "{0} min left": "Zostało {0} min",
+  "{0} of {1} objects": "{0} z {1} obiektów",
+  "Placing {0}…": "Umieszczanie {0}…"
 }

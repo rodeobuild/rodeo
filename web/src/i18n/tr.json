@@ -20281,5 +20281,10 @@
   "Studies": "Etütler",
   "Tutorials": "Eğitimler",
   "What's New": "Yenilikler",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Neredeyse bitti",
+  "{0} s left": "{0} sn kaldı",
+  "{0} min left": "{0} dk kaldı",
+  "{0} of {1} objects": "{1} nesnenin {0} tanesi",
+  "Placing {0}…": "{0} yerleştiriliyor…"
 }

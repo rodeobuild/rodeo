@@ -20218,5 +20218,10 @@
   "Studies": "Studi",
   "Tutorials": "Tutorial",
   "What's New": "Novità",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Quasi finito",
+  "{0} s left": "{0} s rimanenti",
+  "{0} min left": "{0} min rimanenti",
+  "{0} of {1} objects": "{0} di {1} oggetti",
+  "Placing {0}…": "Posizionamento di {0}…"
 }

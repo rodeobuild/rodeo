@@ -20252,5 +20252,10 @@
   "Studies": "Studien",
   "Tutorials": "Tutorials",
   "What's New": "Neuigkeiten",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Fast fertig",
+  "{0} s left": "noch {0} s",
+  "{0} min left": "noch {0} min",
+  "{0} of {1} objects": "{0} von {1} Objekten",
+  "Placing {0}…": "{0} wird platziert…"
 }

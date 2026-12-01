@@ -20308,5 +20308,10 @@
   "Studies": "Estudios",
   "Tutorials": "Tutoriales",
   "What's New": "Novedades",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Casi listo",
+  "{0} s left": "Quedan {0} s",
+  "{0} min left": "Quedan {0} min",
+  "{0} of {1} objects": "{0} de {1} objetos",
+  "Placing {0}…": "Colocando {0}…"
 }

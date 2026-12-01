@@ -20224,5 +20224,10 @@
   "Studies": "研究",
   "Tutorials": "教學",
   "What's New": "新功能",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "即將完成",
+  "{0} s left": "還剩 {0} 秒",
+  "{0} min left": "還剩 {0} 分鐘",
+  "{0} of {1} objects": "{0} / {1} 個物件",
+  "Placing {0}…": "正在放置 {0}…"
 }

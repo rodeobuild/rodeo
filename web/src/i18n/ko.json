@@ -20229,5 +20229,10 @@
   "Studies": "스터디",
   "Tutorials": "튜토리얼",
   "What's New": "새로운 기능",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "거의 완료",
+  "{0} s left": "{0}초 남음",
+  "{0} min left": "{0}분 남음",
+  "{0} of {1} objects": "객체 {1}개 중 {0}개",
+  "Placing {0}…": "{0} 배치 중…"
 }

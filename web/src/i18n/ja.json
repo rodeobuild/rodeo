@@ -20249,5 +20249,10 @@
   "Studies": "スタディ",
   "Tutorials": "チュートリアル",
   "What's New": "新機能",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "まもなく完了",
+  "{0} s left": "残り{0}秒",
+  "{0} min left": "残り{0}分",
+  "{0} of {1} objects": "{0} / {1}個のオブジェクト",
+  "Placing {0}…": "{0}を配置中…"
 }

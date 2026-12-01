@@ -20363,5 +20363,10 @@
   "Studies": "Studi",
   "Tutorials": "Tutorial",
   "What's New": "Yang Baru",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Hampir selesai",
+  "{0} s left": "{0} dtk lagi",
+  "{0} min left": "{0} mnt lagi",
+  "{0} of {1} objects": "{0} dari {1} objek",
+  "Placing {0}…": "Menempatkan {0}…"
 }

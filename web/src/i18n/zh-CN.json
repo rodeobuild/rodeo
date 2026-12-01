@@ -20117,5 +20117,10 @@
   "Studies": "研究",
   "Tutorials": "教程",
   "What's New": "新功能",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "即将完成",
+  "{0} s left": "还剩 {0} 秒",
+  "{0} min left": "还剩 {0} 分钟",
+  "{0} of {1} objects": "{0} / {1} 个对象",
+  "Placing {0}…": "正在放置 {0}…"
 }

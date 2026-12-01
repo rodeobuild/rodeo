@@ -13,7 +13,8 @@
 // HIDDEN_TAG, so a model's hidden parts (a building's shell, hidden to work inside it) are there and can be
 // turned off together. The file's units go in the frame. Left out and counted: subdivision surfaces, bare
 // surfaces, Breps and extrusions saved without a render mesh (Rhino's "Save Small"), hatches, lights,
-// dimensions, point clouds, and text entities whose height can't be had.
+// dimensions, point clouds, and text entities whose height can't be had. read3dm reads the same a step
+// at a time, saying how many of the file's objects it has read, for a caller that shows it.
 // It reads what export/rhino.ts writes.
 
 import type {
@@ -164,17 +165,40 @@ const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1 };
  * aren't a 3DM file or it has too many faces.
  */
 export function parse3dm(bytes: Uint8Array, rhino: Rhino): MeshFile {
+  const steps = read3dm(bytes, rhino);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** How far read3dm has got: the file's top-level objects read, of how many, and the faces they had. */
+export interface Read3dmStep {
+  readonly objects: number;
+  readonly of: number;
+  readonly faces: number;
+}
+
+/** how many objects read3dm reads between the steps it yields */
+const STEP_OBJECTS = 256;
+
+/**
+ * parse3dm a step at a time, for a caller that shows how far it has got and lets the page draw between
+ * steps: it yields once the file is open (none of its objects read yet), then every STEP_OBJECTS
+ * objects, and returns what parse3dm does. A caller that stops early calls return(), which frees the file.
+ */
+export function* read3dm(bytes: Uint8Array, rhino: Rhino): Generator<Read3dmStep, MeshFile, void> {
   const file = rhino.File3dm.fromByteArray(bytes);
   if (!file) throw new Error("it isn't a Rhino 3DM file");
   try {
-    return scan(file, rhino);
+    return yield* scan(file, rhino);
   } finally {
     free(file);
   }
 }
 
-/** Reads every top-level object of an open file. */
-function scan(file: File3dm, rhino: Rhino): MeshFile {
+/** Reads every top-level object of an open file, saying how far it has got. */
+function* scan(file: File3dm, rhino: Rhino): Generator<Read3dmStep, MeshFile, void> {
   const settings = file.settings();
   const mm = mmPerUnit(rhino, settings.modelUnitSystem);
   free(settings);
@@ -204,7 +228,9 @@ function scan(file: File3dm, rhino: Rhino): MeshFile {
     faces: 0,
   };
   try {
-    for (let i = 0; i < objects.count; i++) {
+    const of = objects.count;
+    for (let i = 0; i < of; i++) {
+      if (i % STEP_OBJECTS === 0) yield { objects: i, of, faces: s.faces };
       const o = objects.get(i);
       try {
         readObject(s, o, TOP, true);

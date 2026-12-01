@@ -20358,5 +20358,10 @@
   "Studies": "Nghiên cứu",
   "Tutorials": "Hướng dẫn",
   "What's New": "Có gì mới",
-  "Rodeo": "Rodeo"
+  "Rodeo": "Rodeo",
+  "Almost done": "Sắp xong",
+  "{0} s left": "Còn {0} giây",
+  "{0} min left": "Còn {0} phút",
+  "{0} of {1} objects": "{0}/{1} đối tượng",
+  "Placing {0}…": "Đang đặt {0}…"
 }

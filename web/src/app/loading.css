@@ -75,10 +75,49 @@
   animation: loading-slide 1.2s ease-in-out infinite;
 }
 
-/* work that knows how far along it is: the bar fills */
+/* work that knows how far along it is: the bar fills, slid in from the left (loading.ts sets
+   the transform), so the compositor can run it while the page is busy and its end stays round */
 .loading-bar-fill.known {
+  width: 100%;
+  transform: translateX(-100%);
   animation: none;
-  transition: width 0.2s ease-out;
+  transition: transform 0.2s ease-out;
+}
+
+/* what is being counted, and how long is left */
+.loading-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+}
+
+.loading-foot[hidden] {
+  display: none;
+}
+
+.loading-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* one line of the countdown shows; it steps up through the rest */
+.loading-left {
+  flex: none;
+  height: 16px;
+  margin-left: auto;
+  overflow: hidden;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.loading-roll > div {
+  height: 16px;
 }
 
 @keyframes loading-slide {
@@ -95,5 +134,10 @@
     width: 100%;
     opacity: 0.35;
     animation: none;
+  }
+
+  .loading-bar-fill.known {
+    opacity: 1;
+    transition: none;
   }
 }
