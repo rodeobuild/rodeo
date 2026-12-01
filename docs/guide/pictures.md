@@ -90,6 +90,16 @@ Under **Modify › Bitmap**:
 
 **Limits:** Merge Down bakes the lower layer's opacity into its pixels and gives the result Normal blending. Flatten puts the Background at the bottom of the layer, under any drawn objects.
 
+## Agents and pictures
+
+The agents can paint too. Ask in the Agents panel: "put a figure on the canvas and draw a Victorian bodice on her", "fill the skirt deep red", "soften the shading", "make the background warmer".
+
+For costumes, an agent can place a figure: an adult's outline in everyday proportions, from the front, the back or the side, standing or mid-stride, a woman or a man, with dashed centre, bust, waist and hip lines. It goes on its own locked layer named Figure, with a clear layer above it; on a drawing with no picture yet, a white canvas 2400 × 3600 pixels comes first. The agent reads where the figure's shoulders, bust, waist, hips, knees and ankles fall and paints the clothes to fit on the layer above.
+
+Besides figures, an agent paints strokes with the brush, pencil, eraser, smudge, dodge, burn and the other painting tools, selects pixels (rectangles, ellipses, outlines, the Magic Wand, the subject), fills and clears selections, adds, names, hides, locks and reorders layers, sets their opacity and blend mode, and runs adjustments and filters with their settings filled in. It looks at the picture before and after each change. Each change is one undo step with its name, as if you had made it.
+
+**Limits:** commands that open a dialog of their own (Image Size, Canvas Size and the like) need you to fill them in. An agent paints in the drawing in front.
+
 ## Layers, Color and the other palettes
 
 The Photoshop look's **Layers** panel lists the pictures and other objects on the active layer, top first: an eye to show or hide each, a thumbnail, and its name (double-click to rename). Click to select, Shift or ⌘ to add; drag a row up or down to move the layer, as one undo step. A group shows as a folder with a triangle to open it. Above the list, **Kind** filters the rows (All, Pixel, Group, Other), the blend mode, **Opacity** and **Fill** change the selected layers (drag a label to scrub), and **Lock** locks them. The buttons at the foot run an adjustment, group the selection, add a layer and delete. An unnamed picture shows as Background at the bottom and Layer above it.

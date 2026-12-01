@@ -15,7 +15,7 @@ How to use Rodeo, the drawing and 3D modelling app at [rodeo.build](https://rode
 - [Drawing, text and attributes](drawing.md): lines, shapes and curves, text and notes, attributes, fills and hatches, line types and markers.
 - [Dimensions and measuring](dimensions.md): dimensions, GD&T and welding symbols, and measuring with the tape measure and protractor.
 - [Selecting and editing](editing.md): selecting, moving and reshaping, copy and paste, duplicating, groups, arranging and aligning, trimming and clipping, composing and converting, and right-click commands.
-- [Pictures: painting, selecting, adjusting and layers](pictures.md): editing the pixels of pictures with Photoshop's painting, retouching and selection tools, adjustments, filters, image size and canvas commands, layers with blend modes, and opening and saving Photoshop documents (.psd, .psb).
+- [Pictures: painting, selecting, adjusting and layers](pictures.md): editing the pixels of pictures with Photoshop's painting, retouching and selection tools, adjustments, filters, image size and canvas commands, layers with blend modes, opening and saving Photoshop documents (.psd, .psb), figures to design costumes on, and agents that paint.
 - [Symbols and plug-in objects](symbols-plugins.md): symbols, the Resource Manager, plug-in objects, Vectorworks plug-ins (.vsm, .vst, .vso), data records and textures on objects.
 
 ## 3D

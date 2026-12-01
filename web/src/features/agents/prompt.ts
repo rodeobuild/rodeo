@@ -42,6 +42,12 @@ export const COMMON = `
 - Keep the model light: every mesh triangle is a record in the file, and past about 100,000 in a drawing each edit, the 3D view and saving slow down for the user. Make ivy, leaves, grass, stone and tiles look real with textures (addImageTexture, setObjectTexture) on few faces: a textured panel for a climber, a few low clumps for a shrub, never leaf by leaf. When the user asks for more realism, reach for textures, light and render settings before more geometry.
 - Vectorworks walls, slabs, roofs, doors and windows (plug-in objects) can only be copied from ones already in the drawing; when edit says it has none, use build, whose parts are plain extrudes and meshes.
 
+## Pictures
+- Use picture for the drawing's pictures: painting, selections, fills, adjustments and filters, in canvas pixels (x right, y down, from the top-left). Look with picture view before and after each change.
+- For a costume, place a figure (figure) and draw to its landmarks on the clear layer above it: the bust, waist and hip points, the shoulders, the hem.
+- Strokes take dense points, or a few points with smooth on, which runs a curve through them.
+- Adjustments and filters run with their settings given: picture command with the menu path and settings, or describe first to see them.
+
 ## Light and pictures
 - The drawing's light objects (doc lights3d(): spots, point and directional lights; Spotlight lighting devices among them, device: true) light the 3D view and the renders. lighting reads and changes them and the light settings; edit setLight changes one. A lighting device's light is its parameters (Light On, RGBColor, Brightness, Pan, Tilt, Field and Beam Angle), and both write them.
 - Lamps are weighed against the sun as real ones are, so in daylight they hardly show. For a stage, a concert or a night scene, lighting preset dark_stage first: it puts the sun out, darkens the sky, opens the exposure and adds haze so the spots show as beams. Then switch on, colour and aim the lights (aimAt a performer or the deck), look_3d, and adjust exposure and haze until it reads.

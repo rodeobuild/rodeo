@@ -6,6 +6,7 @@
 
 import { imageBytes, type BBox, type ObjectInfo, type Pt } from "../../core/index.ts";
 import { attempt, setSelection } from "../commands.ts";
+import { appContext } from "../ext.ts";
 import { layerInfo, store } from "../state.ts";
 import { endLive, showLive } from "./live.ts";
 import { newRaster, type Raster } from "./types.ts";
@@ -197,6 +198,41 @@ export async function newPixelLayer(name?: string, within?: DocCanvas): Promise<
   if (!r) return null;
   setSelection([r.value]);
   return r.value;
+}
+
+/**
+ * A new canvas where the active layer has no picture yet: a picture `width` × `height` pixels of
+ * `color` (null: clear) at 72 ppi, centred on the drawing's origin, named "Background", selected and shown whole, as
+ * one undo step. Its id, or null when no drawing is open.
+ */
+export async function newCanvas(width: number, height: number, color: { r: number; g: number; b: number } | null = { r: 255, g: 255, b: 255 }): Promise<string | null> {
+  const layerId = store.activeLayerId;
+  if (!layerId || !store.session) return null;
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const r = newRaster(w, h);
+  if (color) {
+    for (let i = 0; i < r.data.length; i += 4) {
+      r.data[i] = color.r;
+      r.data[i + 1] = color.g;
+      r.data[i + 2] = color.b;
+      r.data[i + 3] = 255;
+    }
+  }
+  const bytes = await pngOf(r);
+  const mm = mmPerPixel(72);
+  const hw = (w * mm) / 2;
+  const hh = (h * mm) / 2;
+  const made = attempt("New Canvas", (s) => {
+    const id = s.addObject(layerId, { kind: "image", x0: -hw, y0: -hh, x1: hw, y1: hh, bytes, mime: "image/png", width: w, height: h }, store.activeClassIndex);
+    s.setObjectName(id, "Background");
+    return id;
+  });
+  if (!made) return null;
+  setSelection([made.value]);
+  // shown whole, as a new document opens
+  appContext()?.frontDrawing()?.zoomTo({ x0: -hw, y0: -hh, x1: hw, y1: hh });
+  return made.value;
 }
 
 /** "Layer n", one more than the highest such name on the active layer. */

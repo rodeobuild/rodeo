@@ -146,6 +146,8 @@ The chat follows the newest message as it streams. Scroll up to read back and it
 
 Agents model buildings and gardens from parts, and products and machine parts (housings, brackets, lids) as one closed solid each, with their holes, slots and pockets cut, ready to export as STL.
 
+Agents paint pictures too: they place a figure and draw a costume on it, paint, select and fill pixels, and run adjustments and filters (see [Agents and pictures](pictures.md#agents-and-pictures)).
+
 Each open drawing has its own chat, so agents can work in several drawings at once. The panel shows the one for the drawing in front. The line under the chat's title names its drawing, and lists the agents at work in your other tabs: click one to bring its drawing to the front. Start an agent in one drawing, switch to another tab and start a second, and both keep going.
 
 An agent behind another tab goes on reading, editing, building, running scripts, looking at the plan and exporting in its own drawing. What needs the window (looking in 3D, rendering, changing the view, running a menu command, importing a file) waits until you bring its drawing to the front; its tab shows an amber pause and a note says so. While an agent is looking in 3D or rendering, its drawing stays in front until it is done (or you stop it). When an agent finishes in a drawing you aren't looking at, a note says so and its tab keeps a spark until you open it. Closing a drawing whose agent is at work asks first, and stops the agent.

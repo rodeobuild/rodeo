@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:03:00Z",
+    "costume-figures",
+    "Agents that paint, and figures to design costumes on",
+    `The agents can now paint pictures, and place a person's outline to draw clothes over.
+- Ask an agent to put a figure on and draw a costume on it: a woman or a man in everyday proportions, from the front, back or side, standing or walking, on a locked layer with a clear one above. It reads where the shoulders, waist and knees fall and paints to fit.
+- Agents paint strokes, select and fill pixels, manage layers, and run adjustments and filters with their settings, each change one undo step.`,
+    "paint",
+  ),
+  release(
     "2026-12-01T12:02:00Z",
     "work-like-photoshop",
     "Work Like Photoshop: paint, retouch and edit pictures",

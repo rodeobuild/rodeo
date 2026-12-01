@@ -25,6 +25,7 @@ import { HANDLE_LENGTH, UUID } from "./history.ts";
 import { findAxes, readDrawn, unprojectIso, type IsoModel, type IsoSegment } from "./iso.ts";
 import type { ToolSpec } from "./llm.ts";
 import { blobPicture, lookModel, lookPlan, renderLook, type Picture } from "./look.ts";
+import { pictureTool } from "./pictureTool.ts";
 import { placeParts } from "./place.ts";
 import { readPlan, wallPaths, type PlanInput } from "./plan.ts";
 
@@ -1500,6 +1501,7 @@ const TOOLS: Tool[] = [
       }
     },
   },
+  pictureTool,
 ];
 
 const DELEGATE: Tool = {

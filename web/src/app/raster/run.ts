@@ -10,6 +10,7 @@ import { h } from "../dom.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { endLive } from "./live.ts";
 import { commitRaster, imageBox, preview, readRaster, targetImage } from "./pixels.ts";
+import { describeParams, settleValues, type ParamInfo } from "./scripted.ts";
 import { maskFor } from "./selection.ts";
 import { cloneRaster, type Mask, type Raster } from "./types.ts";
 import "./run.css";
@@ -95,6 +96,136 @@ export async function runLastCommand(): Promise<void> {
   if (last) await runNow(last.title, last.fn, last.ownsSelection);
 }
 
+/** What a scripted run (runScripted) gives back: the command's title (null when nothing took the request) and what happened. */
+export interface ScriptedResult {
+  readonly title: string | null;
+  readonly ran: boolean;
+  /** the settings the command ran with */
+  readonly values?: Values;
+  /** a describe run's settings */
+  readonly params?: readonly ParamInfo[];
+}
+
+/** A scripted request, taken by the next dialog or command that runs. */
+interface Scripted {
+  readonly describe: boolean;
+  readonly values: Values;
+  readonly done: (r: ScriptedResult) => void;
+  readonly fail: (e: Error) => void;
+}
+
+let pending: Scripted | null = null;
+let pendingTimer = 0;
+
+/** Takes the pending request, if there is one: the dialog or command running now is the one it was for. */
+function takeScripted(): Scripted | null {
+  const r = pending;
+  pending = null;
+  clearTimeout(pendingTimer);
+  return r;
+}
+
+/**
+ * Runs a menu command (`run`, a row's run) with its settings given in advance, and no dialog: the
+ * command's dialog takes the request and applies `values` as its OK would, as one undo step. With
+ * `describe` nothing runs and the settings come back. When nothing takes the request within 15 s
+ * (a command that opens a dialog of its own), the result has a null title.
+ */
+export function runScripted(run: () => void, values: Values, describe: boolean): Promise<ScriptedResult> {
+  return new Promise((resolve, reject) => {
+    takeScripted()?.done({ title: null, ran: false });
+    const req: Scripted = { describe, values, done: resolve, fail: reject };
+    pending = req;
+    pendingTimer = window.setTimeout(() => {
+      if (pending !== req) return;
+      pending = null;
+      resolve({ title: null, ran: false });
+    }, 15_000);
+    try {
+      run();
+    } catch (err) {
+      if (pending === req) takeScripted();
+      reject(err);
+    }
+  });
+}
+
+/** Keeps a command's values for its next dialog, when it remembers them (its `remember` key). */
+function rememberValues(spec: CommandSpec, values: Values): void {
+  if (!spec.remember) return;
+  try {
+    localStorage.setItem(`openvwx.raster.${spec.remember}`, JSON.stringify(Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== "object"))));
+  } catch {
+    // kept for this run only
+  }
+}
+
+/** Keeps a filter's values for Filter › Last Filter (Ctrl+Alt+F), when the command is one. */
+function keepLast(spec: CommandSpec, values: Values): void {
+  if (!spec.filter) return;
+  const kept = { ...values };
+  last = { title: spec.title, fn: (src, out, mask) => spec.apply(src, out, kept, mask), ownsSelection: spec.ownsSelection };
+}
+
+/** A command's dialog, taken by a scripted request: its settings as OK would apply them, with no dialog. */
+async function scriptedDialog(spec: CommandSpec, req: Scripted): Promise<boolean> {
+  if (req.describe) {
+    req.done({ title: spec.title, ran: false, params: describeParams(spec.params) });
+    return false;
+  }
+  const obj = targetImage();
+  if (!obj) {
+    req.fail(new Error("select an image first"));
+    return false;
+  }
+  try {
+    const values = settleValues(spec.params, req.values, spec.remember ? stored(spec.remember) : {});
+    const src = await readRaster(obj);
+    const mask = maskFor(imageBox(obj), src.width, src.height);
+    const dst = cloneRaster(src);
+    spec.apply(src, dst, values, mask);
+    if (!spec.ownsSelection) keepUnselected(src, dst, mask);
+    rememberValues(spec, values);
+    keepLast(spec, values);
+    const ran = await commitRaster(obj.id, dst, spec.title);
+    req.done({ title: spec.title, ran, values });
+    return ran;
+  } catch (err) {
+    req.fail(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
+/** A command with no dialog, taken by a scripted request: it runs as now, and takes no settings. */
+async function scriptedNow(title: string, fn: (src: Raster, dst: Raster, mask: Mask | null) => void, ownsSelection: boolean | undefined, req: Scripted): Promise<boolean> {
+  if (req.describe) {
+    req.done({ title, ran: false, params: [] });
+    return false;
+  }
+  const obj = targetImage();
+  if (!obj) {
+    req.fail(new Error("select an image first"));
+    return false;
+  }
+  if (Object.keys(req.values).length) {
+    req.fail(new Error(`${title} has no settings`));
+    return false;
+  }
+  try {
+    const src = await readRaster(obj);
+    const mask = maskFor(imageBox(obj), src.width, src.height);
+    const dst = cloneRaster(src);
+    fn(src, dst, mask);
+    if (!ownsSelection) keepUnselected(src, dst, mask);
+    const ran = await commitRaster(obj.id, dst, title);
+    req.done({ title, ran, values: {} });
+    return ran;
+  } catch (err) {
+    req.fail(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
 /** `dst` laid over `src` by the selection: selected pixels take `dst`, unselected keep `src`, part-selected mix. In place on `dst`. */
 export function keepUnselected(src: Raster, dst: Raster, mask: Mask | null): void {
   if (!mask) return;
@@ -137,6 +268,8 @@ async function target(title: string): Promise<{ readonly id: string; readonly sr
  * `ownsSelection` it is given the selection and works with it itself.
  */
 export async function runNow(title: string, fn: (src: Raster, dst: Raster, mask: Mask | null) => void, ownsSelection?: boolean): Promise<boolean> {
+  const req = takeScripted();
+  if (req) return scriptedNow(title, fn, ownsSelection, req);
   const t = await target(title);
   if (!t) return false;
   const dst = cloneRaster(t.src);
@@ -160,6 +293,8 @@ const stored = (key: string): Values => {
  * Cancel puts the picture back. True when it was applied.
  */
 export async function runDialog(spec: CommandSpec): Promise<boolean> {
+  const req = takeScripted();
+  if (req) return scriptedDialog(spec, req);
   const t = await target(spec.title);
   if (!t) return false;
   const { id, src, mask } = t;
@@ -209,17 +344,8 @@ export async function runDialog(spec: CommandSpec): Promise<boolean> {
     return false;
   }
   if (!fresh) compute();
-  if (spec.remember) {
-    try {
-      localStorage.setItem(`openvwx.raster.${spec.remember}`, JSON.stringify(Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== "object"))));
-    } catch {
-      // kept for this run only
-    }
-  }
-  if (spec.filter) {
-    const kept = { ...values };
-    last = { title: spec.title, fn: (src, out, mask) => spec.apply(src, out, kept, mask), ownsSelection: spec.ownsSelection };
-  }
+  rememberValues(spec, values);
+  keepLast(spec, values);
   return commitRaster(id, dst, spec.title);
 }
 
