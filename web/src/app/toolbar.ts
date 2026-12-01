@@ -700,6 +700,19 @@ const COMMAND_TOOLS: readonly ToolDef[] = [
   { id: "sitelabels", label: "Contour Labels" },
   { id: "spotnumber", label: "Spotlight Numbering" },
   { id: "rotateplan", label: "Rotate Plan" },
+  // Photoshop's toolbar tools (looks/photoshop.ts), reached from its toolbar and keys
+  { id: "pxartboard", label: "Artboard" },
+  { id: "pxpcrop", label: "Perspective Crop" },
+  { id: "pxslice", label: "Slice" },
+  { id: "pxframe", label: "Frame" },
+  { id: "pxsample", label: "Color Sampler" },
+  { id: "pxnote", label: "Note" },
+  { id: "pxcount", label: "Count" },
+  { id: "matpick", label: "Material Eyedropper" },
+  { id: "pxcamove", label: "Content-Aware Move" },
+  { id: "pxtypemask", label: "Type Mask" },
+  { id: "vtype", label: "Vertical Text" },
+  { id: "customshape", label: "Custom Shape" },
 ];
 
 /** Every tool with its name, for the mode bar. */

@@ -640,7 +640,9 @@ export function mountModeBar(controller: ToolController): void {
   const settingField = (first: ToolSetting): { readonly el: HTMLElement; readonly set: (v: ToolSetting) => void } => {
     let cur = first;
     const label = h("span", { cls: "mb-setting-label", text: first.kind === "action" ? "" : `${first.label}:` });
-    const el = h("span", { cls: `mb-setting mb-setting-${first.kind}`, attrs: { "data-setting": first.id, ...(first.sense ? { "data-i18n-sense": first.sense } : {}) } });
+    // a colour setting's row is not the swatch: the swatch's own rule (styles.css) would size the row too
+    const rowKind = first.kind === "color" ? "colour" : first.kind;
+    const el = h("span", { cls: `mb-setting mb-setting-${rowKind}`, attrs: { "data-setting": first.id, ...(first.sense ? { "data-i18n-sense": first.sense } : {}) } });
     if (first.kind === "number") {
       const input = h("input", { cls: "mb-setting-input", attrs: { type: "text", inputmode: "decimal", "aria-label": first.label, spellcheck: "false" } });
       const unit = h("span", { cls: "mb-setting-unit", text: first.unit ?? "" });
@@ -737,7 +739,14 @@ export function mountModeBar(controller: ToolController): void {
       controller.setToolOption(cur.id, null);
     });
     el.append(button);
-    return { el, set: (v) => void (cur = v) };
+    // an action's words can change with the drawing (Count: n), so they are set again each time
+    return {
+      el,
+      set: (v) => {
+        cur = v;
+        if (v.label !== button.textContent) button.textContent = v.label;
+      },
+    };
   };
   const syncSettings = (): void => {
     const list = controller.toolOptions();

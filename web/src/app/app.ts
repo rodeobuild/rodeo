@@ -154,6 +154,18 @@ import { EyedropperTool } from "./tools/eyedropper.ts";
 import { PaintTool } from "./raster/paint/tool.ts";
 import { PixelSelectTool } from "./raster/select/tool.ts";
 import { PixelCropTool } from "./raster/cropTool.ts";
+import { ArtboardTool } from "./raster/artboardTool.ts";
+import { PerspectiveCropTool } from "./raster/perspectiveCrop.ts";
+import { SliceTool } from "./raster/sliceTool.ts";
+import { FrameTool } from "./raster/frameTool.ts";
+import { ColorSamplerTool } from "./raster/measure/sampler.ts";
+import { NoteTool } from "./raster/measure/note.ts";
+import { CountTool } from "./raster/measure/count.ts";
+import { MaterialTool } from "./raster/materialTool.ts";
+import { ContentMoveTool } from "./raster/contentMove.ts";
+import { TypeMaskTool } from "./raster/typeMask.ts";
+import { VerticalTypeTool } from "./tools/verticalType.ts";
+import { CustomShapeTool } from "./tools/customShape.ts";
 import { AttributeMappingTool } from "./tools/attrmap.ts";
 import { FilletTool } from "./tools/fillet.ts";
 import { MeasureTool } from "./tools/measure.ts";
@@ -523,6 +535,18 @@ export class App {
       new PaintTool(env),
       new PixelSelectTool(env),
       new PixelCropTool(env),
+      new ArtboardTool(env),
+      new PerspectiveCropTool(env),
+      new SliceTool(env),
+      new FrameTool(env),
+      new ColorSamplerTool(env),
+      new NoteTool(env),
+      new CountTool(env),
+      new MaterialTool(env),
+      new ContentMoveTool(env),
+      new TypeMaskTool(env),
+      new VerticalTypeTool(env),
+      new CustomShapeTool(env),
       new AttributeMappingTool(env),
       new MeasureTool(env),
       new DimensionTapeTool(env),

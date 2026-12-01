@@ -14,6 +14,7 @@ import { runCommand } from "./looks/commands.ts";
 import { currentSpec } from "./looks/looks.ts";
 import { density as pixelsPerUnit, imageBox, layerImages, ppiOf, readRaster, targetImage } from "./raster/pixels.ts";
 import "./docTabs.css";
+import { quickMaskPicture } from "./raster/quickMask.ts";
 
 /** Whether the look shows a Start tab first in the strip (AutoCAD: its data-lk-start-tab is "on"). */
 function startShown(): boolean {
@@ -184,7 +185,9 @@ function photoshopName(t: DocTab): string | null {
   // an unnamed picture is the Background at the bottom, else a Layer, as the Layers panel names it
   const target = targetImage();
   const layer = target?.name || (target && layerImages()[0]?.id !== target.id ? "Layer" : "Background");
-  return `${t.name} @ ${photoshopZoomText(zoom)} (${layer}, RGB/8)${t.dirty ? " *" : ""}`;
+  // Quick Mask on: the title names the mask's channel instead, as Photoshop's does
+  const where = quickMaskPicture() ? "Quick Mask/8" : `${layer}, RGB/8`;
+  return `${t.name} @ ${photoshopZoomText(zoom)} (${where})${t.dirty ? " *" : ""}`;
 }
 
 // the sizes and the zoom follow the drawing: an edit, a new layer, a selection or a view change

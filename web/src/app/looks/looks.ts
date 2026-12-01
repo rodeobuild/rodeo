@@ -579,6 +579,8 @@ export const WORK_LIKE: Command = { run: () => openContextMenu(workLikeRows(), p
 /** The name a key goes by in a look's `keys`: "l", "⇧z", "F8", "Delete". */
 function keyName(e: KeyboardEvent): string {
   if (/^F\d{1,2}$/.test(e.key)) return e.key;
+  // Shift+Tab apart from Tab (Photoshop's Tab hides every panel, Shift+Tab the right ones)
+  if (e.key === "Tab") return e.shiftKey ? "⇧Tab" : "Tab";
   if (e.key.length === 1) return (e.shiftKey && /[a-z]/i.test(e.key) ? "⇧" : "") + e.key.toLowerCase();
   return e.key;
 }
@@ -645,6 +647,11 @@ export function lookSpace(): boolean {
 /** Escape over the drawing: ends a typed command waiting for a selection or an option. True when it did. */
 export function lookEscape(): boolean {
   return lineOn() && commandLine!.escape();
+}
+
+/** Whether Escape with nothing in progress and nothing selected keeps the tool in use (LookSpec.escapeKeepsTool). */
+export function lookKeepsTool(): boolean {
+  return spec.escapeKeepsTool === true;
 }
 
 /**

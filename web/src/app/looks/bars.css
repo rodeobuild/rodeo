@@ -520,3 +520,63 @@
   flex: none;
   color: var(--lk-panel-title);
 }
+
+/* ---- the toolbox's « » strip, its rule above the "…", the foot's rows, and two columns that flow (bars.ts) ---- */
+
+.lk-toolbox-strip {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 2px;
+}
+
+.lk-toolbox-cols {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lk-panel-title);
+  cursor: default;
+}
+
+.lk-toolbox-cols:hover {
+  color: var(--lk-bar-text);
+}
+
+.lk-toolbox-rule {
+  height: 1px;
+  margin: 4px 0 3px;
+  background: var(--lk-panel-sep);
+}
+
+.lk-toolbox-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.lk-toolbox-foot-row {
+  display: flex;
+  justify-content: center;
+}
+
+/* a slot's triangle: the flyout's mark in the corner, drawn as a small filled triangle */
+.lk-slot {
+  position: relative;
+}
+
+.lk-slot-mark {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  cursor: default;
+}

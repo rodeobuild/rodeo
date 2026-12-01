@@ -1,0 +1,63 @@
+/* Screen modes (screenMode.ts): what each one takes off the window. The drawing's canvas follows its size,
+   and the docks' space (--dock-*, set inline by app.ts) is given up too, so the drawing takes it. */
+
+/* With Menu Bar: the window without the document tabs row; the drawing takes the row's place */
+html[data-screen="menu"] .doc-tabs {
+  display: none;
+}
+
+/* the drawing takes the tabs row's place (its top is set inline while the tabs show) */
+html[data-screen="menu"] .stage .canvas-wrap,
+html[data-screen="full"] .stage .canvas-wrap {
+  top: 0 !important;
+}
+
+/* Full Screen: only the drawing, on black: no menu bar, toolbar, options bar, panels, tabs or status bar */
+html[data-screen="full"] .app > :not(.lk-row),
+html[data-screen="full"] .lk-row > :not(#workspace),
+html[data-screen="full"] .workspace > :not(.stage),
+html[data-screen="full"] .stage > :not(.canvas-wrap) {
+  display: none !important;
+}
+
+html[data-screen="full"] {
+  --dock-left: 0px !important;
+  --dock-right: 0px !important;
+  --dock-top: 0px !important;
+  --dock-bottom: 0px !important;
+}
+
+html[data-screen="full"],
+html[data-screen="full"] body,
+html[data-screen="full"] .app,
+html[data-screen="full"] .workspace,
+html[data-screen="full"] .stage,
+html[data-screen="full"] .canvas-wrap {
+  background: #000;
+}
+
+/* Tab: the toolbar, the options bar and every panel go; the menu bar and the drawing stay */
+html[data-hide-panels] #lk-top,
+html[data-hide-panels] #lk-left,
+html[data-hide-panels] .workspace > .dock,
+html[data-hide-panels] .workspace > .shelf,
+html[data-hide-panels] .workspace > .dock-float,
+html[data-hide-panels] .stage > .fpanes {
+  display: none !important;
+}
+
+html[data-hide-panels] {
+  --dock-left: 0px !important;
+  --dock-right: 0px !important;
+  --dock-top: 0px !important;
+  --dock-bottom: 0px !important;
+}
+
+/* Shift+Tab: only the panels on the right go */
+html[data-hide-right] .dock-right {
+  display: none !important;
+}
+
+html[data-hide-right] {
+  --dock-right: 0px !important;
+}

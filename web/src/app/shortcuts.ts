@@ -14,7 +14,7 @@ import { gridStep } from "./snap.ts";
 import { toggleSmartOptions } from "./smartOptions.ts";
 import { dataBar } from "./databar.ts";
 import { runMenuCommand } from "./menubar.ts";
-import { flipLookKey, lookEscape, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
+import { flipLookKey, lookEscape, lookKeepsTool, lookKey, lookModifiedKey, lookSpace, lookTypeKey } from "./looks/looks.ts";
 
 export interface ShortcutActions {
   fit(): void;
@@ -211,8 +211,9 @@ export function installShortcuts(deps: ShortcutDeps): void {
         setSelection([]);
         return;
       }
-      // nothing in progress and nothing selected: Esc ends the tool, back to Select (what it drew stays)
-      if (deps.controller.activeId !== "select") {
+      // nothing in progress and nothing selected: Esc ends the tool, back to Select (what it drew stays),
+      // unless the look keeps it as Photoshop does
+      if (deps.controller.activeId !== "select" && !lookKeepsTool()) {
         deps.controller.setTool("select");
         e.preventDefault();
       }

@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:07:00Z",
+    "photoshop-toolbar",
+    "Photoshop's toolbar, every tool of it",
+    `With View › Work Like › Photoshop on, the toolbar is Photoshop's: its tools in its order, a button for each group showing the one last used, and the rest of the group behind it.
+- Hold a button or right-click it for its group; a key picks the tool its button shows, and Shift with the key goes round the group.
+- New tools: Artboard, Perspective Crop, Slice and Slice Select (with Export Slices), Frame, Color Sampler with the Info panel, Note with the Notes panel, Count, Content-Aware Move, 3D Material Eyedropper and Drop, Vertical Type, the two Type Masks and Custom Shape.
+- Quick Mask (Q) paints the selection as a red tint, and Screen Mode (F) goes full screen. Tab hides the panels.
+- The » at the top makes the toolbar two columns, and the … at its foot opens Customize Toolbar, to move tools around or put them away.`,
+    "paint",
+  ),
+  release(
     "2026-12-01T12:06:00Z",
     "big-models-smoother",
     "Big models: no more freezes, less than half the memory, quicker picking, moving and turning",
