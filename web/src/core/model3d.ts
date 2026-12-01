@@ -112,7 +112,7 @@ import { subtractMeshes, unionMeshes } from "./csg.ts";
 import { simplifyMesh } from "./decimate.ts";
 import { BODY_IN_PARENT, LOCUS, bodySections, instanceScale, translateRecord } from "./encode.ts";
 import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightAim, rectFrameIn } from "./geometry.ts";
-import { axisOf, isLightingDevice, readDeviceLight } from "./lightingDevice.ts";
+import { axisOf, isLightingDevice, pluginLightReader, readDeviceLight, type PluginLightReader } from "./lightingDevice.ts";
 import { guidOf, layerElevationOf, layerKindAt, objectChildren, type Model } from "./model.ts";
 import { type Box, facesArea, onXtFaces, queueXt, xtFaces } from "./parasolid.ts";
 import type { RecChange } from "./recChange.ts";
@@ -2801,6 +2801,8 @@ export function buildLights3d(doc: Model, kept: ReadonlyMap<Rec, Light3D[]> = ne
     holds.set(r, false);
     v = r.children.some((c) => {
       if (c.type === LIGHT) return true;
+      // a plug-in whose parameters make its light (a Rodeo Instrument) holds no light object
+      if (c.type === PLUGIN && pluginLightReader(doc.pluginName(c))) return true;
       if (c.type === SYMBOL_INSTANCE) {
         const def = doc.symbols.get(u16(c.data, 0x8e));
         return !!def && depth < MAX_SYMBOL_DEPTH && lit(def, depth + 1);
@@ -2824,6 +2826,12 @@ export function buildLights3d(doc: Model, kept: ReadonlyMap<Rec, Light3D[]> = ne
         if (def && inst && depth < MAX_SYMBOL_DEPTH && lit(def, depth + 1)) visit(def, compose(m, inst), top, layerId, depth + 1, by === "plugin" ? by : "symbol", ground);
       } else if (c.type === PLUGIN) {
         const name = doc.pluginName(c);
+        const read = pluginLightReader(name);
+        if (read) {
+          const light = pluginLight(doc, c, m, read, top, layerId, ground);
+          if (light) out.push(light);
+          continue;
+        }
         if (name === HELIODON || !lit(c, depth)) continue;
         const from = out.length;
         const frame = compose(m, pluginXf(c));
@@ -2849,6 +2857,63 @@ export function buildLights3d(doc: Model, kept: ReadonlyMap<Rec, Light3D[]> = ne
 }
 
 /**
+ * The lens of a fixture shining along `direction` from `origin`: as far along the beam as its body's faces
+ * reach (in `parent`'s frame, which places it) and a little past, so its own body doesn't stand in the beam.
+ */
+function lensPast(doc: Model, fixture: Rec, parent: Xf, origin: ArrayLike<number>, direction: Vec3): Vec3 {
+  let reach = 0;
+  const at = new Float64Array(3);
+  for (const { triangles } of objectTriangles(doc, fixture)) {
+    for (let i = 0; i + 2 < triangles.length; i += 3) {
+      apply(parent, [triangles[i], triangles[i + 1], triangles[i + 2]], at);
+      reach = Math.max(reach, (at[0] - origin[0]) * direction[0] + (at[1] - origin[1]) * direction[1] + (at[2] - origin[2]) * direction[2]);
+    }
+  }
+  const by = reach > 0 ? reach + LENS_GAP : 0;
+  return [origin[0] + direction[0] * by, origin[1] + direction[1] * by, origin[2] + direction[2] * by];
+}
+
+/**
+ * The spot light a plug-in object's parameters make (lightingDevice.ts PluginLight), for one that holds no
+ * light object: from its lens, over its own origin as `parent` places it, at its target in `parent`'s frame.
+ * It is the plug-in's to change, through its parameters; null when they give no light.
+ */
+function pluginLight(doc: Model, plugin: Rec, parent: Xf, read: PluginLightReader, objectId: string, layerId: string, ground: number): Light3D | null {
+  // its own records, not those its GUID finds: one in a symbol isn't indexed, and GUIDs can repeat
+  const rec = doc.recordsOf(plugin).find((r) => r.parametric);
+  const p = rec ? read(rec.fields) : null;
+  if (!p) return null;
+  // its frame adds its layer's elevation, which its lens height already has
+  const origin = new Float64Array(3);
+  apply(compose(parent, pluginXf(plugin)), [0, 0, p.lensHeight - ground], origin);
+  const target = new Float64Array(3);
+  apply(parent, p.target, target);
+  const to = [target[0] - origin[0], target[1] - origin[1], target[2] - origin[2]];
+  const length = Math.hypot(...to);
+  const direction: Vec3 = length > 0 ? [to[0] / length, to[1] / length, to[2] / length] : [0, 0, -1];
+  const position: Vec3 = p.on ? lensPast(doc, plugin, parent, origin, direction) : [origin[0], origin[1], origin[2]];
+  const name = doc.names.get(plugin.nameIndex);
+  return {
+    // not the object's own id, which is the plug-in object and not a light
+    id: `${guidOf(plugin)}/light`,
+    objectId,
+    layerId,
+    classIndex: plugin.classIndex,
+    ...(name ? { name } : {}),
+    kind: "spot",
+    on: p.on,
+    position,
+    direction,
+    own: { position: [origin[0], origin[1], origin[2] - ground], direction },
+    color: p.color,
+    brightness: Math.max(0, p.brightness),
+    spread: Math.max(0, p.spread),
+    beam: Math.max(0, Math.min(p.beam, p.spread)),
+    placedBy: "plugin",
+  };
+}
+
+/**
  * A lighting device's lights as its parameters make them (lightingDevice.ts): on, coloured, bright and
  * spread as they say, shining along its pan and tilt in its `frame` (as `parent` places it), from just
  * past the fixture's body that way, so its own body doesn't stand in the beam.
@@ -2867,18 +2932,8 @@ function deviceLights(doc: Model, device: Rec, parent: Xf, frame: Xf, lights: re
   const origin = new Float64Array(3);
   apply(frame, [0, 0, 0], origin);
   const on = d.on ?? lights.some((l) => l.on);
-  // the lens: as far along the beam as the fixture's body reaches (worked out only for a light that shows)
-  let reach = 0;
-  if (on) {
-    const at = new Float64Array(3);
-    for (const { triangles } of objectTriangles(doc, device)) {
-      for (let i = 0; i + 2 < triangles.length; i += 3) {
-        apply(parent, [triangles[i], triangles[i + 1], triangles[i + 2]], at);
-        reach = Math.max(reach, (at[0] - origin[0]) * direction[0] + (at[1] - origin[1]) * direction[1] + (at[2] - origin[2]) * direction[2]);
-      }
-    }
-  }
-  const lens: Vec3 = reach > 0 ? [origin[0] + direction[0] * (reach + LENS_GAP), origin[1] + direction[1] * (reach + LENS_GAP), origin[2] + direction[2] * (reach + LENS_GAP)] : [origin[0], origin[1], origin[2]];
+  // worked out only for a light that shows
+  const lens: Vec3 = on ? lensPast(doc, device, parent, origin, direction) : [origin[0], origin[1], origin[2]];
   return lights.map((l) => {
     const spread = d.spread ?? l.spread;
     return {

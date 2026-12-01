@@ -69,6 +69,7 @@ import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, isPath
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
+import { pluginLightGeneration } from "./lightingDevice.ts";
 import { parasolidGeneration } from "./parasolid.ts";
 import { RecChange } from "./recChange.ts";
 import { RESOURCE_TYPES, readResources } from "./resources.ts";
@@ -921,6 +922,8 @@ export class Model implements VwxDocument {
   /** the 3D conversion resolution and Parasolid generation the lights were read at */
   private lightsAt = 0;
   private lightsXt = 0;
+  /** the plug-in light generation the lights were read at (pluginLightGeneration) */
+  private lightsPlugin = 0;
   /** what layers() reads from a layer's record, by its data */
   private layerReads = new WeakMap<Uint8Array, { id: string; name: string | null; title: string; kind: LayerInfo["kind"]; scale: number; visibility: Visibility; rest: Partial<LayerInfo> }>();
   nameTable: Rec | null = null;
@@ -2298,12 +2301,14 @@ export class Model implements VwxDocument {
 
   lights3d(): Light3D[] {
     // a lighting device's lens sits past its body's faces, which follow the 3D conversion resolution and Parasolid faces arriving
-    if (this.lightsAt !== turnStepsGeneration() || this.lightsXt !== parasolidGeneration()) {
+    // and a plug-in's own light (a Rodeo Instrument's) follows what its reader reads, the levels shown among them
+    if (this.lightsAt !== turnStepsGeneration() || this.lightsXt !== parasolidGeneration() || this.lightsPlugin !== pluginLightGeneration()) {
       this.lights = null;
       this.layerLights = null;
     }
     this.lightsAt = turnStepsGeneration();
     this.lightsXt = parasolidGeneration();
+    this.lightsPlugin = pluginLightGeneration();
     if (!this.lights) {
       this.layerLights = buildLights3d(this, this.layerLights ?? undefined);
       this.lights = [...this.layerLights.values()].flat();

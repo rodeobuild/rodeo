@@ -3,7 +3,7 @@
 //   npx tsx src/core/lightingDevice.check.ts
 
 import type { Vec3 } from "./types.ts";
-import { axisOf, colorOfRgb, deviceAxis, deviceLightValues, isLightingDevice, panTiltFor, readDeviceLight, rgbOfColor } from "./lightingDevice.ts";
+import { axisOf, colorOfRgb, deviceAxis, deviceLightValues, isLightingDevice, panTiltFor, pluginLightGeneration, pluginLightReader, pluginLightsChanged, readDeviceLight, registerPluginLight, rgbOfColor } from "./lightingDevice.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -14,6 +14,19 @@ const near = (a: Vec3, b: Vec3): boolean => a.every((v, i) => Math.abs(v - b[i])
 
 console.log("plug-in names");
 check(isLightingDevice("Lighting Device") && isLightingDevice("Light Instrument") && !isLightingDevice("Door") && !isLightingDevice(null), "Spotlight's device formats, in any case, and nothing else");
+
+console.log("plug-in lights");
+{
+  const before = pluginLightGeneration();
+  check(pluginLightReader("Check Instrument") === undefined && pluginLightReader(null) === undefined, "no reader for a plug-in none was registered for");
+  registerPluginLight("Check Instrument", (fields) => (fields.some((f) => f.name === "Focused" && f.value === true) ? { on: true, color: "#ff0000", brightness: 1, spread: 0.5, beam: 0.3, lensHeight: 6000, target: [0, 0, 0] } : null));
+  const read = pluginLightReader("Check Instrument");
+  check(pluginLightGeneration() > before, "registering one makes lights worked out before stale");
+  check(read?.([{ name: "Focused", value: true }])?.color === "#ff0000" && read?.([{ name: "Focused", value: false }]) === null, "its reader gives the light its parameters make, or none");
+  const then = pluginLightGeneration();
+  pluginLightsChanged();
+  check(pluginLightGeneration() > then, "a change outside the parameters (the levels shown) makes them stale too");
+}
 
 console.log("reading");
 {

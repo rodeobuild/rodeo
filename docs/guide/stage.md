@@ -146,6 +146,10 @@ With the **Lighting Device** tool, click where one of 22 generic instruments han
 
 It shows generic outlines in plan, and a generic body in 3D: a yoke and can, or a moving head on its yoke, hung by its yoke from its Height (a pipe's or position's height when you place it on one), turned as its beam is and tilted to its focus. Below 1 m it stands on its yoke instead, as on a floor stand. Either, or any symbol in the drawing (Symbol in Object Info), rather than library symbols. It's a plug-in object that Object Info edits and the Stage menu reads.
 
+Once it has a focus it lights the 3D view and the renders: a spot from its lens at its focus, in its Color's gel colour, as wide as its Field Angle and Beam Angle, and as bright as its channel's level in the look being shown (full when no look is). **Stage › Lighting › Dark Stage** puts the sun out and fills the air with haze, so the beams show.
+
+**Limits:** an instrument with no focus gives no light. Its light is switched and coloured through its channel and Color, not from the Visualization palette.
+
 ### Convert To Lighting Device and Replace Lighting Devices
 
 - **Stage › Lighting › Convert To Lighting Device** turns selected symbols into lighting devices that show them, aimed as they were turned.

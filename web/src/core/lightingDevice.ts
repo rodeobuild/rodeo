@@ -27,6 +27,51 @@ export const DEVICE_FIELD = {
 
 const DEG = Math.PI / 180;
 
+/**
+ * A light a plug-in object's parameters make when it holds no light object of its own: a Rodeo Instrument's
+ * (features/theatre). Angles are full angles in radians, as Light3D has them.
+ */
+export interface PluginLight {
+  readonly on: boolean;
+  /** #rrggbb */
+  readonly color: string;
+  /** 1 = 100 % */
+  readonly brightness: number;
+  readonly spread: number;
+  readonly beam: number;
+  /** how high its lens is over the object's own origin, in the drawing's z (as the object's 3D body is drawn) */
+  readonly lensHeight: number;
+  /** what it shines at, in the frame that places the object (its layer's, for one on a layer) */
+  readonly target: Vec3;
+}
+
+/** Reads a plug-in object's light from its parameters; null when it gives none (an instrument not yet focused). */
+export type PluginLightReader = (fields: readonly { readonly name: string; readonly value: RecordValue }[]) => PluginLight | null;
+
+const pluginLights = new Map<string, PluginLightReader>();
+let pluginLightSerial = 0;
+
+/** Makes plug-in objects named `pluginName` light the 3D view and the renders as `read` says. */
+export function registerPluginLight(pluginName: string, read: PluginLightReader): void {
+  pluginLights.set(pluginName, read);
+  pluginLightSerial++;
+}
+
+/** The reader of a plug-in's light, when one is registered for its name. */
+export function pluginLightReader(pluginName: string | null | undefined): PluginLightReader | undefined {
+  return pluginName ? pluginLights.get(pluginName) : undefined;
+}
+
+/** Call when what a reader reads besides the parameters changed (the lighting levels shown), so drawings read their lights again. */
+export function pluginLightsChanged(): void {
+  pluginLightSerial++;
+}
+
+/** Changes whenever plug-in lights may read differently: lights worked out before aren't current after. */
+export function pluginLightGeneration(): number {
+  return pluginLightSerial;
+}
+
 export function isLightingDevice(pluginName: string | null | undefined): boolean {
   return !!pluginName && DEVICE_PLUGINS.has(pluginName.toLowerCase());
 }

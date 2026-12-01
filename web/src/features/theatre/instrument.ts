@@ -4,7 +4,7 @@
 // way they write back.
 
 import { attempt } from "../../app/commands.ts";
-import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../app/ext.ts";
+import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../app/ext.ts";
 import { accessoryNames, lightingDevice, symbolBody } from "../../app/lightingDeviceShapes.ts";
 import { colorMatcher } from "../../app/pdfImport.ts";
 import { lensHeight, scaledBody } from "../../app/lightingDeviceSolids.ts";
@@ -12,11 +12,13 @@ import { store } from "../../app/state.ts";
 import { markerParts } from "../../app/tools/markers.ts";
 import { errorMessage } from "../../app/toast.ts";
 import type { EditSession, Pt, RecordValue } from "../../core/index.ts";
+import { pluginLightsChanged, registerPluginLight } from "../../core/lightingDevice.ts";
 import { mapSolid } from "../../app/solids3d.ts";
 import { DEFAULT_TYPE, editValues, FIELD, FIXTURE_TYPES, fixtureType, foreignValues, INSTRUMENT, instrumentFields, patchText, readFixtures, type Fixture, type FixtureEdit } from "./fixture.ts";
 import type { LegendField } from "./devices/legendBook.ts";
 import { legendNamed, readLegends } from "./devices/legendData.ts";
-import { colorOf } from "./gels.ts";
+import { colorOf, hexOf } from "./gels.ts";
+import { levelOf, onLevels } from "./levels.ts";
 
 /** The drawing's instruments, read once per change of it. */
 let memo: { session: EditSession; list: readonly Fixture[] } | null = null;
@@ -296,3 +298,36 @@ const driver: PluginDriver = {
   },
 };
 registerPluginDrivers(() => [driver]);
+
+const DEG = Math.PI / 180;
+
+// A focused instrument lights the 3D view and the renders: a spot from its lens at its focus, in its gel's
+// colour, as wide as its field and beam angles, as bright as its channel's level in the look being shown
+// (levels.ts; full with none). One not yet focused gives no light, as it has no beam or pool either.
+registerPluginLight(INSTRUMENT, (fields) => {
+  const value = (name: string): RecordValue | undefined => fields.find((f) => f.name === name)?.value;
+  if (value(FIELD.focused) !== true) return null;
+  const type = fixtureType(String(value(FIELD.type) ?? ""));
+  const angle = (name: string, typical: number): number => {
+    const read = Number(value(name));
+    return Math.min(read > 0 ? read : typical, 179) * DEG;
+  };
+  const spread = angle(FIELD.field, type?.fieldDeg ?? 26);
+  const level = levelOf(String(value(FIELD.channel) ?? "").trim());
+  return {
+    on: level > 0,
+    color: hexOf(colorOf(String(value(FIELD.color) ?? ""))),
+    brightness: level,
+    spread,
+    beam: Math.min(angle(FIELD.beam, type?.beamDeg ?? 18), spread),
+    lensHeight: lensHeight(type?.glyph ?? "ellipsoidal", Number(value(FIELD.factor)) || 1, Number(value(FIELD.height)) || 0).lens,
+    target: [Number(value(FIELD.focusX)) || 0, Number(value(FIELD.focusY)) || 0, Number(value(FIELD.focusZ)) || 0],
+  };
+});
+
+// a look dims and puts out the instruments' lights with their beams
+onLevels(() => {
+  pluginLightsChanged();
+  const doc = store.session?.doc;
+  if (doc) appContext()?.view3d()?.setLights(doc.lights3d());
+});
