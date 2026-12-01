@@ -28,7 +28,7 @@ import { inflater } from "./inflate.ts";
 import { documentBlob, documentBytes, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
-import { installAutosave } from "./autosave.ts";
+import { installAutosave, recoverDrawings } from "./autosave.ts";
 import { installShellWindow } from "./shellWindow.ts";
 import { type RecentEntry, loadRecent, openRecentEntry, recentRows, rememberRecent } from "./recent.ts";
 import { note, reportFailure } from "./reports.ts";
@@ -996,7 +996,7 @@ export class App {
         if (d) this.switchDrawing(d);
       },
       close: (i) => void this.closeDrawing(this.drawings[i] ?? null),
-      newDrawing: () => void this.newDrawing(),
+      newDrawing: () => void this.newDrawing(true),
       newFromTemplate: () => void this.newFromTemplate(),
       open: () => void this.openPicker(),
       recentRows: () => recentRows((entry) => void this.openRecent(entry)),
@@ -1008,7 +1008,7 @@ export class App {
       view: this.view,
       palettes,
       actions: {
-        newDrawing: () => void this.newDrawing(),
+        newDrawing: () => void this.newDrawing(true),
         newFromTemplate: () => void this.newFromTemplate(),
         open: () => void this.openPicker(),
         close: () => void this.closeDrawing(),
@@ -1065,6 +1065,7 @@ export class App {
           requestAnimationFrame(() => panels.objectInfo.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)")?.focus());
         },
         openRecent: (entry) => void this.openRecent(entry),
+        recoverDrawings: () => recoverDrawings(),
         revert: () => void this.revert(),
         fileInfo: () => void import("./fileInfo.ts").then((m) => m.fileInfoDialog(this.untitled)),
       },
@@ -1187,7 +1188,7 @@ export class App {
     onShow3d(() => void steer(true));
     mountWelcome(byId("welcome"), {
       openPicker: () => void this.openPicker(),
-      newDrawing: () => void this.newDrawing(),
+      newDrawing: () => void this.newDrawing(true),
       newFromTemplate: () => void this.newFromTemplate(),
       openBytes: (bytes, name) => void this.openDocument(bytes, name, null),
       openRecent: (entry) => void this.openRecent(entry),
@@ -1579,11 +1580,15 @@ export class App {
   /**
    * File > New and the hub's New drawing: a blank drawing (blank.ts), in feet and inches where this
    * browser's region measures in them and millimetres elsewhere, opens as "Untitled n" as a
-   * template does.
+   * template does. Asked for by the person (`asked`: not a drawing made to import a file into), it
+   * comes with a white canvas in a look whose new documents have one (Photoshop: raster/newDocument.ts).
    */
-  private async newDrawing(): Promise<void> {
+  private async newDrawing(asked = false): Promise<void> {
     try {
-      await this.openUntitled(blankDrawing(imperialRegion() ? "ftin" : "mm"));
+      const blank = blankDrawing(imperialRegion() ? "ftin" : "mm");
+      const canvas = asked ? lookCanvas()?.newCanvas : undefined;
+      const data = canvas ? await import("./raster/newDocument.ts").then((m) => m.withNewCanvas(blank, canvas)) : blank;
+      await this.openUntitled(data);
       // a new drawing starts in plan, not in the 3D view the last one was left in (unless the look shows only 3D)
       if (store.view3d && !multiPane() && !lookCanvas()?.start3d) this.topPlan();
     } catch (err) {

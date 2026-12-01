@@ -93,6 +93,50 @@ export async function withRecovery(key: IDBValidKey, use: (b: AnyBackup, exclusi
   });
 }
 
+/** A kept copy as the Recover Drawing dialog lists it: its key, its drawing's name, when it was copied and its size. */
+export interface CopyInfo {
+  readonly key: IDBValidKey;
+  readonly name: string;
+  readonly savedAt: number;
+  readonly size: number;
+}
+
+/**
+ * Calls use with every kept copy that no open window is keeping (each one's lock held until use
+ * returns). They are read one at a time and only their names and times are kept, so many big copies
+ * never sit in memory together. Copies another window keeps are left out.
+ */
+export async function withFreeCopies(use: (copies: CopyInfo[]) => Promise<void>): Promise<void> {
+  const keys = await store.keys();
+  const free: CopyInfo[] = [];
+  const from = async (i: number): Promise<void> => {
+    if (i === keys.length) return use(free);
+    const key = keys[i];
+    let held = false;
+    await locked(key, async () => {
+      held = true;
+      const b = await store.read(key);
+      if (b) free.push({ key, name: b.name, savedAt: b.savedAt, size: "file" in b ? b.size : b.bytes.length });
+      await from(i + 1);
+    });
+    // another window keeps this one: go on without it
+    if (!held) await from(i + 1);
+  };
+  await from(0);
+}
+
+/** The copy `info` lists, or null when it has gone or changed since. Call it with the copy's lock held (withFreeCopies). */
+export async function readCopy(info: CopyInfo): Promise<AnyBackup | null> {
+  const b = await store.read(info.key);
+  return b && b.name === info.name && b.savedAt === info.savedAt ? b : null;
+}
+
+/** Deletes the copy `info` lists, unless it has changed since. Call it with the copy's lock held (withFreeCopies). */
+export async function deleteCopy(info: CopyInfo): Promise<void> {
+  const b = await readCopy(info);
+  if (b) await store.removeIfUnchanged(info.key, b);
+}
+
 /**
  * A Web Lock on a copy's key, held until released. `ready` resolves once it is held; where the
  * browser denies Web Locks it resolves at once, and nothing waits on the lock.

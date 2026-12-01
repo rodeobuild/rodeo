@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-01T12:04:00Z",
+    "recover-once-new-canvas",
+    "Recover Drawing asks once, and Photoshop starts on a canvas",
+    `Recover Drawing no longer opens one box after another, and a new document in the Photoshop layout has a canvas to paint on.
+- Copies of drawings left with unsaved changes are offered in one dialog, newest first: tick the ones to open.
+- Each copy is offered once. One you close the dialog on stays in File › Recover Drawings… for up to 7 days.
+- With Work Like Photoshop on, File › New starts on a white canvas, as Photoshop's new document does, instead of an empty pasteboard.`,
+    "start",
+  ),
+  release(
     "2026-12-01T12:03:00Z",
     "costume-figures",
     "Agents that paint, and figures to design costumes on",

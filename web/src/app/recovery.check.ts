@@ -3,7 +3,7 @@
 // Refuses to run if the origin already has backups; never run on a production origin.
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
-import { type Backup, backupKeys, deleteBackup, deleteBackupIfUnchanged, expireBackups, RECOVERY_MAX_AGE, readBackup, Recovery, withRecovery, writeBackup } from "./recovery.ts";
+import { type Backup, backupKeys, deleteBackup, deleteBackupIfUnchanged, deleteCopy, expireBackups, readCopy, RECOVERY_MAX_AGE, readBackup, Recovery, withFreeCopies, withRecovery, writeBackup } from "./recovery.ts";
 
 function check(ok: boolean, why: string): void { if (!ok) throw new Error(why); }
 export async function checkRecovery(): Promise<void> {
@@ -111,6 +111,35 @@ export async function checkRecovery(): Promise<void> {
     check(await readBackup("expired") === null, "abandoned copies expire after seven days");
     check(await readBackup("recent") !== null, "recent copies survive expiry");
     await deleteBackup("recent");
+
+    // The Recover Drawing dialog's list: every copy no window keeps, as names and times, each locked while listed.
+    const live = openVwx(blankDrawing("mm")); live.markUnsaved();
+    recovery.track(live, () => ({ name: "live.vwx", size: 6000 }));
+    check(await recovery.copy(live), "a live drawing keeps a copy");
+    await writeBackup("left-1", { ...old, name: "one.vwx", savedAt: 10 });
+    await writeBackup("left-2", { ...old, name: "two.vwx", savedAt: 20 });
+    let listed: string[] = [];
+    await withFreeCopies(async (copies) => {
+      listed = copies.map((c) => c.name).sort();
+      check(copies.every((c) => !("bytes" in c)), "the list holds no drawings' bytes");
+      let blocked = 0;
+      await withRecovery("left-1", async () => { blocked++; });
+      check(blocked === 0, "a listed copy stays locked while the dialog shows");
+      const one = copies.find((c) => c.name === "one.vwx")!;
+      check((await readCopy(one))?.name === "one.vwx", "a listed copy reads as listed");
+      await deleteCopy(one);
+      const two = copies.find((c) => c.name === "two.vwx")!;
+      await writeBackup("left-2", { ...old, name: "two.vwx", savedAt: 21 });
+      check(await readCopy(two) === null, "a copy changed since it was listed is not read as it");
+      await deleteCopy(two);
+    });
+    check(listed.join() === "one.vwx,two.vwx", "the list leaves out copies an open drawing keeps");
+    check(await readBackup("left-1") === null, "a listed copy can be deleted");
+    check((await readBackup("left-2"))?.savedAt === 21, "a copy changed since it was listed survives deleting");
+    await deleteBackup("left-2");
+    await recovery.forget(live);
+    check((await backupKeys()).length === 0, "closing the live drawing removes its copy");
+
     const locks = Object.getOwnPropertyDescriptor(navigator, "locks");
     Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
     try {

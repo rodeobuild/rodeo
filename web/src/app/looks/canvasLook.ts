@@ -3,6 +3,8 @@
 // the 2D grid's minor and major lines and of the X and Y axes through the origin (Rhino's grey grid
 // with a red X axis and a green Y axis), and whether Rodeo's view cube, the TOP / 3D box, shows.
 
+import type { NewCanvas } from "./types.ts";
+
 export interface LookCanvas {
   readonly gridColors?: { readonly minor: string; readonly major: string; readonly xAxis?: string; readonly yAxis?: string };
   readonly viewCube: boolean;
@@ -18,6 +20,8 @@ export interface LookCanvas {
   readonly start3d?: boolean;
   /** the colour round a sheet layer's page, so the page shows as a white artboard on it (Illustrator); absent for the others */
   readonly artboard?: string;
+  /** File › New's drawing comes with a white canvas this size (Photoshop); absent for the others */
+  readonly newCanvas?: NewCanvas;
 }
 
 let canvas: LookCanvas | null = null;

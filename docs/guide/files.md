@@ -52,9 +52,9 @@ If opening or saving stops partway, try the command again. A save that fails lea
 
 ### Autosave
 
-While a drawing has unsaved changes, a copy of it is kept in the browser every 5 minutes, one for each open drawing, those in background tabs too. The copies are offered back when Rodeo starts after a crash or a closed tab, and a recovered drawing opens with its changes unsaved: save it to keep them. **Edit › Preferences…** sets how often, or turns it off.
+While a drawing has unsaved changes, a copy of it is kept in the browser every 5 minutes, one for each open drawing, those in background tabs too. When Rodeo starts after a crash or a closed tab, one Recover Drawing dialog lists the copies, newest first: tick the ones to open, and a recovered drawing opens with its changes unsaved: save it to keep them. **Edit › Preferences…** sets how often, or turns it off.
 
-Saving or closing a drawing removes its copy, and a copy no one recovers is deleted after seven days. Another Rodeo window that is still open keeps its own copies.
+Each copy is offered at startup once. One you close the dialog on stays in **File › Recover Drawings…**, which lists every copy kept; tick **Delete the copy** (or **Delete the copies not opened**) to remove them instead. Saving or closing a drawing removes its copy, and a copy no one recovers is deleted after seven days. Another Rodeo window that is still open keeps its own copies.
 
 **Limits:** in the browser, drawings over 150 MB are not copied, since writing one out takes as much memory again. The desktop app copies drawings of any size; see [The desktop app](#the-desktop-app).
 
@@ -186,7 +186,7 @@ Each drawing has an agent of its own in the Agents panel, and they work at the s
 
 ### New
 
-**File › New** (New drawing on the start screen) starts a blank drawing, "Untitled 1": one design layer and the class None, in feet and inches where the browser's region measures in them and millimetres elsewhere (**File › Document Settings › Units** changes that).
+**File › New** (New drawing on the start screen) starts a blank drawing, "Untitled 1": one design layer and the class None, in feet and inches where the browser's region measures in them and millimetres elsewhere (**File › Document Settings › Units** changes that). With **View › Work Like › Photoshop** on, the new drawing comes with a white canvas to paint on, as Photoshop's does (see [Work Like Photoshop](pictures.md#work-like-photoshop)).
 
 Its lines, rectangles, polygons, polylines, arcs, text and groups are written from Rodeo's own records rather than copied from the drawing.
 

@@ -291,6 +291,8 @@ export interface MenuActions extends View3dActions {
   drawingRows(): Row[];
   /** File > Open Recent: opens a listed drawing, read through its handle */
   openRecent(entry: RecentEntry): void;
+  /** File > Recover Drawings…: the copies autosave kept of drawings left with unsaved changes (autosave.ts) */
+  recoverDrawings(): void;
   /** File > Revert: reopens the saved file, dropping the changes since */
   revert(): void;
   /** File > File Info…: what the active file is and holds */
@@ -577,6 +579,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "New from Template…", run: () => actions.newFromTemplate() },
         { label: "Open…", keys: "⌘O", run: () => actions.open() },
         { label: "Open Recent", items: () => recentRows(actions.openRecent) },
+        { label: "Recover Drawings…", run: () => actions.recoverDrawings() },
         { label: "Close", enabled: hasDoc, run: () => actions.close() },
         { label: "Close All", enabled: hasDoc, run: () => actions.closeAll() },
         "-",

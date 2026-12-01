@@ -129,4 +129,6 @@ The other palettes, also in **Window › Palettes**:
 
 Its keys are Photoshop's: V Move, M Marquee, L Lasso, W Object Selection, C Crop, I Eyedropper, J Spot Healing Brush, B Brush, S Clone Stamp, Y History Brush, E Eraser, G Gradient, O Dodge, P Pen, T Type, A Path Selection, U Rectangle, H Hand, R Rotate View and Z Zoom, with Shift and the letter going to the next tool behind the same button; D and X for the colours; ⌘J Layer via Copy, ⌘E Merge Down, ⌘G Group, ⌘L Levels, ⌘M Curves, ⌘U Hue/Saturation, ⌘B Color Balance, ⌘I Invert, ⌘A and ⌘D to select all and deselect, ⌘⌥I Image Size, ⌘⌥C Canvas Size, ⌘⌥F the last filter again, and ⌘0 and ⌘1 to fit and show actual pixels. The tab shows the document as Photoshop titles it: its name, the zoom, the target layer and RGB/8.
 
+**File › New** (and New drawing on the start screen) starts a document as Photoshop's default one: a white Background picture 2100 × 1500 pixels (7 × 5 inches at 300 ppi), shown whole. **Image › Canvas Size…** and **Image › Image Size…** change it. A drawing opened, imported or started from a template has no canvas added.
+
 **Limits:** Quick Mask, the Screen Modes, artboards, smart objects, layer styles and the 3D and video features have no counterpart, so the look leaves them out.

@@ -464,6 +464,8 @@ export const look: LookSpec = {
   viewCube: false,
   // the pasteboard around the picture, and the 3D view's ground behind it
   paper: "#2b2b2b",
+  // File › New: Photoshop's default document, 7 × 5 inches at 300 ppi on white
+  newCanvas: { width: 2100, height: 1500, ppi: 300 },
   background3d: "#2b2b2b",
   // the Layers palette with Photoshop's own stack of layers (panels/psLayers.ts)
   panels: {

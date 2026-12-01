@@ -362,7 +362,7 @@ async function putUp(chosen: LookSpec): Promise<void> {
   setLookView(look.id === "rodeo" ? null : look.mouse, look.background3d ?? null, look.id === "rodeo" ? null : ownsKey);
   setPaper(look.paper ?? null);
   setLookCanvas(
-    look.id === "rodeo" ? null : { gridColors: look.gridColors, viewCube: look.viewCube ?? true, grid3d: look.grid3d ?? false, axes3d: look.axes3d, start3d: look.start3d ?? false, artboard: look.artboard },
+    look.id === "rodeo" ? null : { gridColors: look.gridColors, viewCube: look.viewCube ?? true, grid3d: look.grid3d ?? false, axes3d: look.axes3d, start3d: look.start3d ?? false, artboard: look.artboard, newCanvas: look.newCanvas },
   );
   const names = look.paneNames;
   setPaneNames(names ? (kind, view) => (kind === "plan" ? names.plan : view === null ? names.turned : (names.views[view] ?? view)) : null);

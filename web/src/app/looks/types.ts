@@ -399,6 +399,12 @@ export interface LookSpec {
    * as in SketchUp, which has no plan view (the 2D tools draw in the 3D view in every look).
    */
   readonly start3d?: boolean;
+  /**
+   * File › New's drawing comes with a white picture this many pixels at this resolution (pixels per
+   * inch of paper) as its Background, as Photoshop's new document is a white canvas; a blank
+   * drawing in the others.
+   */
+  readonly newCanvas?: NewCanvas;
   /** the docks' palettes stacked as a tray of sections each rolled up or out by its title (SketchUp's Default Tray), not tabs */
   readonly tray?: boolean;
   /** Rhino's viewport tabs under the viewports, above the status bar: Perspective, Top, Front, Right and a "+" (paneTabs.ts) */
@@ -452,3 +458,10 @@ export type LookPanel =
    * them and the link, fx, mask, adjustment, group, new and delete buttons under them (panels/psLayers.ts)
    */
   | { readonly kind: "psLayers" };
+
+/** A new document's canvas: its size in pixels and its resolution in pixels per inch of paper. */
+export interface NewCanvas {
+  readonly width: number;
+  readonly height: number;
+  readonly ppi: number;
+}

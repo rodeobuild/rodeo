@@ -491,6 +491,32 @@
   color: var(--text-2);
 }
 
+/* Recover Drawing with several kept copies: each a tick, its name and when it was kept, newest first */
+.recover-copies {
+  max-height: min(40vh, 260px);
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.recover-copies .menu-dialog-check {
+  margin: 6px 0;
+}
+
+.recover-name {
+  overflow-wrap: anywhere;
+}
+
+.recover-when {
+  margin-left: auto;
+  padding-left: 16px;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
 .menu-dialog-error {
   margin: 4px 0 0;
   font-size: var(--fs-sm);
@@ -876,3 +902,8 @@
 html:root[data-look] .prefs-pane > .menu-dialog-check:first-child { margin-top: 0; }
 html:root[data-look] .org-input:disabled { color: var(--text-2); }
 html:root[data-look] .org-input:focus { border-color: var(--border); }
+
+/* Recover Drawing's list keeps its rows' spacing in Work Like layouts (looks/restate.check.ts) */
+html:root[data-look] .recover-copies .menu-dialog-check {
+  margin: 6px 0;
+}
