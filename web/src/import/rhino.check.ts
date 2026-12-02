@@ -12,7 +12,9 @@
 // comes back as its two rings, without the cut. Files built in metres and inches read in millimetres. A Brep
 // made in code has no render mesh and is counted without a mesher; with one (OpenCascade) it, an extrusion and a
 // surface with no mesh, and a brep's faces without one beside one with, are meshed, a solid facing outwards at
-// its volume, in a mirrored block too, and a file whose breps all have meshes never asks for one; a
+// its volume, in a mirrored block too, and a file whose breps all have meshes never asks for one; a SubD's
+// net subdivides round a cube to near its smooth surface, stays a cube with its edges creased, keeps an open
+// net's corners, and a real Rhino SubD comes in as quads facing out, its points near Rhino's own surface; a
 // block is placed by its transform and coloured by its instance; a mirrored block turns over; blocks nested past
 // eight deep are left out; objects on hidden layers and hidden objects are counted, not read; bytes that aren't
 // a 3DM file are refused.
@@ -27,6 +29,8 @@ import { HIDDEN_TAG, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.t
 import { bodyMesher } from "./brepStep.ts";
 import { loadOcct } from "./occt.ts";
 import { RHINO_MESHING } from "./rhinoBrep.ts";
+import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
+import { SUBD_BLOB } from "./subd.fixture.ts";
 import { MAX_FACES, tooMany, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
@@ -662,6 +666,48 @@ check(ball.length === 1 && near(Math.abs(volumeOf(ball[0].faces)) / ((4 / 3) * M
   const out = parse3dm(bytes, rhino, mesher);
   const boxed = partNamed(out, "boxed");
   check(boxed.length === 2 && boxed.every((p) => near(volumeOf(p.faces), 1, 1e-6)), `a bare brep in a block, meshed: placed and mirrored, each facing out (${boxed.map((p) => volumeOf(p.faces).toFixed(3))})`);
+}
+
+// ---- SubDs -----------------------------------------------------------------------------------------------
+
+{
+  // a cube's net, 2 across, each face counter-clockwise seen from outside
+  const points = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
+  const faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const smooth = subdivide({ points, faces, creases: [], corners: new Set() }, 3);
+  const v = volumeOf(smooth.faces.map((f) => f.flatMap((i) => [...smooth.points[i]])));
+  check(smooth.faces.length === 6 * 64 && v > (4 / 3) * Math.PI * 0.5 && v < 8, `a cube's net, 3 levels: 384 quads facing out round a rounded volume inside the cube (${v.toFixed(3)})`);
+  const edges: [number, number][] = [];
+  for (const f of faces) for (let i = 0; i < 4; i++) if (f[i] < f[(i + 1) % 4]) edges.push([f[i], f[(i + 1) % 4]]);
+  const sharp = subdivide({ points, faces, creases: edges, corners: new Set([0, 1, 2, 3, 4, 5, 6, 7]) }, 2);
+  const vs = volumeOf(sharp.faces.map((f) => f.flatMap((i) => [...sharp.points[i]])));
+  check(near(vs, 8, 1e-9), `a cube's net with every edge creased and every point a corner stays the cube (${vs})`);
+  // one open quad: its border is a crease, and its corners (border points with no edge inside) stay put
+  const open: SubDNet = { points: [[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]], faces: [[0, 1, 2, 3]], creases: [], corners: new Set() };
+  const flat = subdivide(open, 2);
+  check(samePts(flat.points.slice(0, 4).flat(), [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0]) && flat.faces.length === 16, "an open net: its corners stay where they are, 16 quads at 2 levels");
+  check(subdLevels(24 * 4, 24) === 3 && subdLevels(400_000, 100_000) === 0 && subdLevels(60_000, 15_000) === 1, "a net's levels: 3 for a small one, fewer as it grows");
+}
+
+{
+  // a real Rhino SubD, written into a file and read back
+  const subd = rhino.CommonObject.decode(SUBD_BLOB) as unknown as import("rhino3dm").SubD;
+  // Rhino's own surface at each control point, to measure against
+  const walk = (subd as unknown as { vertices(): { count: number; first(): { id: number; surfacePoint: number[] } | null; next(): { id: number; surfacePoint: number[] } | null } }).vertices();
+  const limit: number[][] = [];
+  let x = walk.first();
+  for (let k = 0; k < walk.count && x; k++, x = walk.next()) limit.push([...x.surfacePoint]);
+  const box = subd.getBoundingBox(true);
+  const size = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
+  const bytes = fileWith((f) => f.objects().add(subd, attrs({ name: "Blob" })));
+  const read = parse3dm(bytes, rhino);
+  const blob = partNamed(read, "Blob");
+  check(blob.length === 1 && blob[0].faces.length === 24 * 64 && blob[0].faces.every((q) => q.length === 12) && skipped(read, "subdivision surface") === 0, `a Rhino SubD: one part of 24 × 64 quads, nothing left out (${blob[0]?.faces.length})`);
+  check(!!blob[0] && volumeOf(blob[0].faces) > 0, `a Rhino SubD: its quads face out (${blob[0] ? volumeOf(blob[0].faces).toFixed(1) : "no part"})`);
+  // the subdivided net's corners nearest each of Rhino's surface points: within half a per cent of its size
+  const corners = blob[0]?.faces.flatMap((q) => [q.slice(0, 3), q.slice(3, 6), q.slice(6, 9), q.slice(9, 12)]) ?? [];
+  const worst = Math.max(...limit.map((p) => Math.min(...corners.map((c) => Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2])))));
+  check(worst / size < 0.005, `a Rhino SubD: its points near Rhino's own surface (${((100 * worst) / size).toFixed(3)}% of its size at worst)`);
 }
 
 {

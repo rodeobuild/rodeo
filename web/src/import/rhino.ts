@@ -14,21 +14,22 @@
 // turned off together. The file's units go in the frame. Breps, extrusions and surfaces the file keeps no
 // render mesh for (Rhino saves one only for what has been shaded, none with "Save Small", and a Rhino 9 file often none rhino3dm can read) are
 // meshed by the caller's mesher (OpenCascade, through rhinoBrep.ts), which read3dm asks for once it has read
-// the objects, only when there are such; without one they are left out and counted. Also left out and
-// counted: subdivision surfaces, hatches, lights, dimensions, point clouds, and text entities whose height
-// can't be had. read3dm reads the same a step at a time, saying how many of the file's objects it has read
+// the objects, only when there are such; without one they are left out and counted. A SubD comes in smooth,
+// its control net subdivided here (subd.ts), since rhino3dm can't. Left out and counted: hatches, lights,
+// dimensions, point clouds, and text entities whose height can't be had. read3dm reads the same a step at a time, saying how many of the file's objects it has read
 // and then how many of those breps it has meshed, for a caller that shows it.
 // It reads what export/rhino.ts writes.
 
 import type {
   Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
-  Material, Mesh, ObjectAttributes, Polyline, RenderContent, Surface, Text, TextDot, Texture, Transform, UnitSystem,
+  Material, Mesh, ObjectAttributes, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
 import { MAX_FACES, placementOf, tooMany, type MeshFile, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import type { BrepBody } from "./brep.ts";
 import { rhinoBody } from "./rhinoBrep.ts";
+import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
 
@@ -862,7 +863,7 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   if (g instanceof r.Mesh) return readMesh(s, g, item);
   if (g instanceof r.Brep) return readBrep(s, g, item);
   if (g instanceof r.Extrusion) return readExtrusion(s, g, item);
-  if (g instanceof r.SubD) return count(s, "subdivision surface");
+  if (g instanceof r.SubD) return readSubD(s, g, item);
   if (g instanceof r.Curve) return pushShape(s, curveShape(s, g), item);
   if (g instanceof r.TextDot) return readDot(s, g, item);
   if (g instanceof r.Point) return pushShape(s, { kind: "locus", at: plan(s, g.location) }, item);
@@ -935,6 +936,105 @@ function readSurface(s: Scan, surface: Surface, item: Item): void {
   } finally {
     free(brep);
   }
+}
+
+/**
+ * A SubD as Rhino shows it: its control net subdivided (subd.ts), up to three times, its creases and corners
+ * kept sharp, as one part of quads. Its texture shows only where Rhino lays it by the model's own coordinates.
+ */
+function readSubD(s: Scan, subd: SubD, item: Item): void {
+  const net = subdNet(subd);
+  if (!net) return count(s, "subdivision surface");
+  const sides = net.faces.reduce((k, f) => k + f.length, 0);
+  const fine = subdivide(net, subdLevels(sides, net.faces.length));
+  const { uvw, projection } = item.look;
+  const out: Faces = { faces: [], uvs: uvw && projection ? [] : null };
+  for (const f of fine.faces) {
+    if (++s.faces > MAX_FACES) throw tooMany();
+    const corners = f.map((i) => [...fine.points[i]]);
+    if (item.mirror) corners.reverse();
+    out.faces.push(corners.flat());
+    if (out.uvs) out.uvs.push(projectedUvs(corners, projection === "wcsBox", uvw!));
+  }
+  addPart(s, item, out);
+}
+
+/** A SubD's parts as rhino3dm gives them at runtime (its typings leave them out). */
+interface SubDWalk<T> {
+  count: number;
+  first(): T | null;
+  next(): T | null;
+}
+interface SubDVertexPart {
+  id: number;
+  isCorner: boolean;
+  controlNetPoint: number[];
+}
+interface SubDFacePart {
+  vertexCount: number;
+  vertex(i: number): { id: number } | null;
+}
+interface SubDEdgePart {
+  isCrease: boolean;
+  isSharp: boolean;
+  vertex(i: number): { id: number } | null;
+}
+interface SubDParts {
+  vertices(): SubDWalk<SubDVertexPart>;
+  faces(): SubDWalk<SubDFacePart>;
+  edges(): SubDWalk<SubDEdgePart>;
+}
+
+/**
+ * A SubD's control net: its vertices, faces, creases (Rhino's sharp edges taken as creases) and corners;
+ * null for one without faces. Its components are walked with first() and next(), as many as each count says
+ * (rhino3dm's next() past the last one doesn't end), since get() takes an id and ids can have gaps.
+ */
+function subdNet(geo: SubD): SubDNet | null {
+  const subd = geo as unknown as SubDParts;
+  const index = new Map<number, number>();
+  const points: number[][] = [];
+  const corners = new Set<number>();
+  const faces: number[][] = [];
+  const creases: [number, number][] = [];
+  const walk = <T extends object>(it: SubDWalk<T>, each: (x: T) => void): void => {
+    try {
+      let x = it.first();
+      for (let k = 0; k < it.count && x; k++) {
+        try {
+          each(x);
+        } finally {
+          free(x);
+        }
+        x = it.next();
+      }
+      free(x);
+    } finally {
+      free(it);
+    }
+  };
+  const idOf = (v: { id: number } | null | undefined): number => {
+    const id = v?.id ?? -1;
+    free(v);
+    return index.get(id) ?? -1;
+  };
+  walk(subd.vertices(), (v) => {
+    index.set(v.id, points.length);
+    if (v.isCorner) corners.add(points.length);
+    const p = v.controlNetPoint;
+    points.push([p[0], p[1], p[2]]);
+  });
+  walk(subd.faces(), (f) => {
+    const ring = Array.from({ length: f.vertexCount }, (_, j) => idOf(f.vertex(j)));
+    if (ring.length >= 3 && ring.every((i) => i >= 0)) faces.push(ring);
+  });
+  walk(subd.edges(), (e) => {
+    if (!e.isCrease && !e.isSharp) return;
+    const a = idOf(e.vertex(0));
+    const b = idOf(e.vertex(1));
+    if (a >= 0 && b >= 0) creases.push([a, b]);
+  });
+  return faces.length ? { points, faces, creases, corners } : null;
 }
 
 /**

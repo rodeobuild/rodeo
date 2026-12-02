@@ -22,6 +22,14 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-02T12:01:00Z",
+    "rhino-subd",
+    "Rhino SubDs come in",
+    `SubD objects in Rhino files now open smooth, as Rhino shows them, where before they were left out.
+- Creased edges and corners stay sharp.`,
+    "solids",
+  ),
+  release(
     "2026-12-02T12:00:00Z",
     "rhino-unmeshed",
     "Rhino files show every solid",
