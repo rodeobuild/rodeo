@@ -336,8 +336,8 @@ function gridOf(face: BrepFace, out: number[]): void {
   }
 }
 
-/** Each solid's triangles: flat x, y, z per corner, counter-clockwise seen from outside, in the bodies' units; null where nothing could be meshed. */
-export function meshBreps(occt: Occt, solids: readonly (readonly BrepBody[])[]): (Float32Array | null)[] {
+/** Each solid's triangles: flat x, y, z per corner, counter-clockwise seen from outside, in the bodies' units; null where nothing could be meshed. `params` are how finely (a STEP import's per mille when not given). */
+export function meshBreps(occt: Occt, solids: readonly (readonly BrepBody[])[], params: OcctParams = DEFLECTION): (Float32Array | null)[] {
   const encoder = new TextEncoder();
   return solids.map((bodies) => {
     const out: number[] = [];
@@ -347,7 +347,7 @@ export function meshBreps(occt: Occt, solids: readonly (readonly BrepBody[])[]):
       // OpenCascade throws, rather than saying so, on a file it can't make sense of: that solid has no triangles from it
       let result: OcctResult | null = null;
       try {
-        result = occt.ReadStepFile(encoder.encode(text), DEFLECTION);
+        result = occt.ReadStepFile(encoder.encode(text), params);
       } catch {
         result = null;
       }
@@ -361,4 +361,9 @@ export function meshBreps(occt: Occt, solids: readonly (readonly BrepBody[])[]):
     for (const body of bodies) for (const shell of body.shells) for (const face of shell.faces) if (!face.loops.length) gridOf(face, out);
     return out.length ? Float32Array.from(out) : null;
   });
+}
+
+/** meshBreps one body at a time, for a reader that meshes as it goes (import/rhino.ts). */
+export function bodyMesher(occt: Occt, params: OcctParams): (body: BrepBody) => Float32Array | null {
+  return (body) => meshBreps(occt, [[body]], params)[0];
 }

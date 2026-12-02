@@ -182,7 +182,7 @@ Models from other design and 3D apps come in the same way, each file saying its 
 
 **File › Import › Import Rhino 3DM…** reads Rhino files with McNeel's [rhino3dm](https://github.com/mcneel/rhino3dm) (openNURBS as WebAssembly, MIT, loaded only when a `.3dm` is first imported or exported).
 
-- Meshes come in, and polysurfaces and extrusions through the render meshes Rhino saves with them.
+- Meshes come in, and polysurfaces, extrusions and surfaces through the render meshes Rhino saves with them. Rhino saves those only for what has been shown shaded, a file saved with **Save Small** has none, and a Rhino 9 file often has none Rodeo can read, so whatever has none is meshed when the file opens, with [OpenCascade](https://dev.opencascade.org) (the STEP reader's, loaded only for such a file), about as finely as Rhino meshes it.
 - Blocks come in as symbols, placed where Rhino places them.
 - Curves, text and points come in as 2D objects in plan: lines, polylines, arcs and circles, other curves as polylines, and a text dot's size taken as points, scaled by the layer.
 
@@ -196,7 +196,7 @@ A Rhino file's layouts come in as sheet layers, in Rhino's page order, each on i
 
 A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3DM…**, keeping what Rodeo didn't change as Rhino saved it (see **Rhino 3DM** under [Exporting 3D models](#exporting-3d-models)).
 
-**Limits:** a file saved with Save Small has no render meshes, and its surfaces are left out and counted, as are SubDs and bare surfaces. A texture image is read only when it is saved inside the file; a material that only links to an image on the computer it was made on comes in as its colour, and the image is counted. Only a material's colour image is read, not its bump, transparency or reflection maps. A mapping set on an object itself (**Properties › Texture Mapping**: box, cylinder, sphere and the like) isn't read, so its faces use the render mesh's own mapping.
+**Limits:** SubDs are left out and counted. A surface Rodeo meshes has no texture coordinates of its own, so its texture shows only with a **Planar (WCS)** or **Planar (WCS box)** projection, and otherwise it comes in in its material's colour. A texture image is read only when it is saved inside the file; a material that only links to an image on the computer it was made on comes in as its colour, and the image is counted. Only a material's colour image is read, not its bump, transparency or reflection maps. A mapping set on an object itself (**Properties › Texture Mapping**: box, cylinder, sphere and the like) isn't read, so its faces use the render mesh's own mapping.
 
 ### STEP and IGES
 

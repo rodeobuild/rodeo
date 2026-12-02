@@ -179,8 +179,13 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return parseUsd(bytes);
     case "3dm": {
       progress("Loading the Rhino reader");
-      const [{ parse3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), libraries().rhino()]);
-      return parse3dm(bytes, rhino);
+      const [{ read3dmAll }, rhino] = await Promise.all([import("../import/rhino.ts"), libraries().rhino()]);
+      // OpenCascade only for a file with breps saved without their render meshes (a Rhino 9 file's)
+      return read3dmAll(bytes, rhino, name, async () => {
+        progress("Meshing the 3D solids");
+        const [{ bodyMesher }, { RHINO_MESHING }, occt] = await Promise.all([import("../import/brepStep.ts"), import("../import/rhinoBrep.ts"), libraries().occt()]);
+        return bodyMesher(occt, RHINO_MESHING);
+      });
     }
     case "fbx":
       return (await import("../import/fbx.ts")).parseFbx(bytes);

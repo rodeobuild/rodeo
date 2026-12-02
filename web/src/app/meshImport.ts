@@ -60,6 +60,8 @@ const STEP_MS = 120;
 /** how far along the bar opening a Rhino file in rhino3dm, before any object is read, takes it, and reading its objects */
 const OPENED_AT = 0.1;
 const READ_AT = 0.35;
+/** how far along the bar meshing the breps a Rhino file keeps no render mesh for takes it, after reading its objects */
+const MESHED_AT = 0.6;
 /**
  * the share of a Rhino file's objects read before the card says how long is left. The faces still to
  * come are reckoned from those read so far, and a file's meshes often come before its curves (one of
@@ -255,16 +257,19 @@ function speedOf(c: ImportCard): number {
 
 /**
  * A reader's steps run to its result, the page let draw every STEP_MS so `watch` can show how far it
- * has got. The first step runs after a frame, so a card set just before shows first.
+ * has got. The first step runs after a frame, so a card set just before shows first. `answer` gives the
+ * reader what a step asks for (Rhino's reader, a mesher), passed to the next step.
  */
-async function stepThrough<S, R>(steps: Generator<S, R, void>, watch?: (step: S) => void): Promise<R> {
+async function stepThrough<S, R, N = undefined>(steps: Generator<S, R, N | undefined>, watch?: (step: S) => void, answer?: (step: S) => Promise<N | undefined> | undefined): Promise<R> {
   try {
     await nextPaint();
     let drawn = performance.now();
+    let reply: N | undefined;
     for (;;) {
-      const step = steps.next();
+      const step = steps.next(reply);
       if (step.done) return step.value;
       watch?.(step.value);
+      reply = await answer?.(step.value);
       if (performance.now() - drawn >= STEP_MS) {
         await nextPaint();
         drawn = performance.now();
@@ -285,8 +290,20 @@ async function stepThrough<S, R>(steps: Generator<S, R, void>, watch?: (step: S)
 function rhinoWatch(c: ImportCard, card: Loading, bytes: number): (step: Read3dmStep) => void {
   card.expect(openMs(bytes, speedOf(c)), OPENED_AT, null);
   let readFrom = 0;
+  let meshFrom = 0;
   return (step) => {
     const now = performance.now();
+    if (step.meshing) {
+      // the breps saved without their render meshes, meshed one by one: the bar runs on to MESHED_AT
+      const { done, of } = step.meshing;
+      if (done === 0) {
+        meshFrom = now;
+        card.detail("Meshing the 3D solids");
+      }
+      const share = done / of;
+      card.progress(Math.max(card.at(), READ_AT + (MESHED_AT - READ_AT) * share), share >= SAY_LEFT_FROM ? ((now - meshFrom) * (1 - share)) / share : null);
+      return;
+    }
     card.detail(`${step.objects.toLocaleString("en")} of ${step.of.toLocaleString("en")} objects`);
     if (step.objects === 0) {
       readFrom = now;
@@ -353,10 +370,18 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return parseUsd(bytes);
     case "3dm": {
       const [{ read3dm }, rhino] = await Promise.all([import("../import/rhino.ts"), rhinoLib()]);
+      let meshing = false;
       try {
-        return await stepThrough(read3dm(bytes, rhino, name), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined);
+        return await stepThrough(read3dm(bytes, rhino, name), c?.card ? rhinoWatch(c, c.card, bytes.length) : undefined, async (step) => {
+          // OpenCascade only for a file with breps saved without their render meshes (a Rhino 9 file's)
+          if (step.meshing?.done !== 0) return undefined;
+          meshing = true;
+          const [{ bodyMesher }, { RHINO_MESHING }, occt] = await Promise.all([import("../import/brepStep.ts"), import("../import/rhinoBrep.ts"), occtLib()]);
+          return bodyMesher(occt, RHINO_MESHING);
+        });
       } finally {
         releaseRhino();
+        if (meshing) releaseOcct();
       }
     }
     case "fbx":

@@ -11,24 +11,32 @@
 // colour) is grey, as Rhino's default material is. A 2D shape takes its display colour. Objects on a layer
 // that is off come in, their layer's tag listed as hidden; objects hidden on their own come in shown, tagged
 // HIDDEN_TAG, so a model's hidden parts (a building's shell, hidden to work inside it) are there and can be
-// turned off together. The file's units go in the frame. Left out and counted: subdivision surfaces, bare
-// surfaces, Breps and extrusions saved without a render mesh (Rhino's "Save Small"), hatches, lights,
-// dimensions, point clouds, and text entities whose height can't be had. read3dm reads the same a step
-// at a time, saying how many of the file's objects it has read, for a caller that shows it.
+// turned off together. The file's units go in the frame. Breps, extrusions and surfaces the file keeps no
+// render mesh for (Rhino saves one only for what has been shaded, none with "Save Small", and a Rhino 9 file often none rhino3dm can read) are
+// meshed by the caller's mesher (OpenCascade, through rhinoBrep.ts), which read3dm asks for once it has read
+// the objects, only when there are such; without one they are left out and counted. Also left out and
+// counted: subdivision surfaces, hatches, lights, dimensions, point clouds, and text entities whose height
+// can't be had. read3dm reads the same a step at a time, saying how many of the file's objects it has read
+// and then how many of those breps it has meshed, for a caller that shows it.
 // It reads what export/rhino.ts writes.
 
 import type {
   Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
-  Material, Mesh, ObjectAttributes, Polyline, RenderContent, Text, TextDot, Texture, Transform, UnitSystem,
+  Material, Mesh, ObjectAttributes, Polyline, RenderContent, Surface, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
 import { MAX_FACES, placementOf, tooMany, type MeshFile, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import type { BrepBody } from "./brep.ts";
+import { rhinoBody } from "./rhinoBrep.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
 export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
+
+/** Triangles for a brep (flat x, y, z per corner, counter-clockwise seen from outside, in its units), or null when it can't be meshed. */
+export type BrepMesher = (body: BrepBody) => Float32Array | null;
 
 /** Block instances nested deeper than this are left out. */
 const MAX_NEST = 8;
@@ -166,6 +174,16 @@ interface Scan {
   readonly pages: Map<string, PageSink>;
   /** the details read so far, which pairs each with its record in the file's chunks (they come in the same order) */
   details: number;
+  /** the parts whose faces, or some of them, wait for the caller's mesher */
+  readonly unmeshed: Unmeshed[];
+}
+
+/** A part made of a brep's faces the file keeps no render mesh for, as `body`, which go in once meshed; `parts` holds it. */
+interface Unmeshed {
+  readonly body: BrepBody;
+  readonly part: MeshPart;
+  readonly parts: MeshPart[];
+  readonly item: Item;
 }
 
 /** What one layout holds: its 2D objects in millimetres on the page, and its details' rectangles. */
@@ -180,22 +198,46 @@ const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1 };
 
 /**
  * A Rhino .3dm file: its objects as parts and 2D shapes, in the file's own units and axes (frame.mm says
- * how many millimetres a unit is; z up), or as a tree of them when it places blocks. Throws when the bytes
- * aren't a 3DM file or it has too many faces.
+ * how many millimetres a unit is; z up), or as a tree of them when it places blocks. Breps without a render
+ * mesh are meshed by `mesher`, or left out without one. Throws when the bytes aren't a 3DM file or it has too
+ * many faces.
  */
-export function parse3dm(bytes: Uint8Array, rhino: Rhino): MeshFile {
+export function parse3dm(bytes: Uint8Array, rhino: Rhino, mesher?: BrepMesher): MeshFile {
   const steps = read3dm(bytes, rhino);
   for (;;) {
-    const step = steps.next();
+    const step = steps.next(mesher);
     if (step.done) return step.value;
   }
 }
 
-/** How far read3dm has got: the file's top-level objects read, of how many, and the faces they had. */
+/**
+ * read3dm driven to its end, `mesher` called (to load OpenCascade, say) only when the file has breps that
+ * need it. For a caller that shows no progress (the converter).
+ */
+export async function read3dmAll(bytes: Uint8Array, rhino: Rhino, name: string | null, mesher: () => Promise<BrepMesher>): Promise<MeshFile> {
+  const steps = read3dm(bytes, rhino, name);
+  try {
+    let reply: BrepMesher | undefined;
+    for (;;) {
+      const step = steps.next(reply);
+      if (step.done) return step.value;
+      reply = step.value.meshing?.done === 0 ? await mesher() : undefined;
+    }
+  } finally {
+    steps.return(undefined as never);
+  }
+}
+
+/**
+ * How far read3dm has got: the file's top-level objects read, of how many, and the faces they had; then,
+ * for a file with breps saved without a render mesh, how many of them are meshed. The step with
+ * `meshing.done` 0 asks for the mesher: the caller passes it to next(), or nothing to leave them out.
+ */
 export interface Read3dmStep {
   readonly objects: number;
   readonly of: number;
   readonly faces: number;
+  readonly meshing?: { readonly done: number; readonly of: number };
 }
 
 /** how many objects read3dm reads between the steps it yields */
@@ -206,7 +248,7 @@ const STEP_OBJECTS = 256;
  * steps: it yields once the file is open (none of its objects read yet), then every STEP_OBJECTS
  * objects, and returns what parse3dm does. A caller that stops early calls return(), which frees the file.
  */
-export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null): Generator<Read3dmStep, MeshFile, void> {
+export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = null): Generator<Read3dmStep, MeshFile, BrepMesher | undefined> {
   const file = rhino.File3dm.fromByteArray(bytes);
   if (!file) throw new Error("it isn't a Rhino 3DM file");
   try {
@@ -217,7 +259,7 @@ export function* read3dm(bytes: Uint8Array, rhino: Rhino, name: string | null = 
 }
 
 /** Reads every top-level object of an open file, saying how far it has got. */
-function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null): Generator<Read3dmStep, MeshFile, void> {
+function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | null): Generator<Read3dmStep, MeshFile, BrepMesher | undefined> {
   const settings = file.settings();
   const mm = mmPerUnit(rhino, settings.modelUnitSystem);
   const pageMm = mmPerUnit(rhino, settings.pageUnitSystem);
@@ -249,9 +291,10 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     pageMm: pageMm > 0 ? pageMm : mm,
     pages: new Map(),
     details: 0,
+    unmeshed: [],
   };
+  const of = objects.count;
   try {
-    const of = objects.count;
     for (let i = 0; i < of; i++) {
       if (i % STEP_OBJECTS === 0) yield { objects: i, of, faces: s.faces };
       const o = objects.get(i);
@@ -263,6 +306,14 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     }
   } finally {
     free(definitions);
+  }
+  // the breps the file keeps no render mesh for, once the caller has given a mesher, one at a time
+  if (s.unmeshed.length) {
+    const mesher = yield { objects: of, of, faces: s.faces, meshing: { done: 0, of: s.unmeshed.length } };
+    for (let i = 0; i < s.unmeshed.length; i++) {
+      if (i > 0) yield { objects: of, of, faces: s.faces, meshing: { done: i, of: s.unmeshed.length } };
+      fillUnmeshed(s, s.unmeshed[i], mesher);
+    }
   }
   // the layouts, details and views, read from the file's own records (rhinoPages.ts)
   const chunks = readRhinoPages(bytes, s.details > 0);
@@ -816,7 +867,7 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   if (g instanceof r.TextDot) return readDot(s, g, item);
   if (g instanceof r.Point) return pushShape(s, { kind: "locus", at: plan(s, g.location) }, item);
   if (g instanceof r.Text) return readText(s, g, item);
-  if (g instanceof r.Surface) return count(s, "curve or surface");
+  if (g instanceof r.Surface) return readSurface(s, g, item);
   if (g instanceof r.Hatch) return count(s, "hatch pattern");
   if (g instanceof r.Light) return count(s, "light");
   if (g instanceof r.PointCloud) return count(s, "point cloud");
@@ -835,10 +886,10 @@ function readMesh(s: Scan, mesh: Mesh, item: Item): void {
   addPart(s, item, meshFaces(s, mesh, item));
 }
 
-/** A Brep's render mesh, face by face, as one part; a Brep with a face missing its mesh is counted once. */
+/** A Brep's render mesh, face by face, as one part; the faces missing theirs wait for the mesher (see Unmeshed). */
 function readBrep(s: Scan, brep: Brep, item: Item): void {
   const out: Faces = { faces: [], uvs: item.look.uvw ? [] : null };
-  let bare = false;
+  const bare: number[] = [];
   const list = brep.faces();
   try {
     for (let i = 0; i < list.count; i++) {
@@ -846,7 +897,7 @@ function readBrep(s: Scan, brep: Brep, item: Item): void {
       try {
         const got = renderFaces(s, face.getMesh(s.rhino.MeshType.Any), item);
         if (!got) {
-          bare = true;
+          bare.push(i);
           continue;
         }
         for (const f of got.faces) out.faces.push(f);
@@ -860,15 +911,84 @@ function readBrep(s: Scan, brep: Brep, item: Item): void {
   } finally {
     free(list);
   }
-  if (bare) count(s, NO_MESH);
-  addPart(s, item, out);
+  if (bare.length) addUnmeshed(s, item, out, rhinoBody(brep, bare));
+  else addPart(s, item, out);
 }
 
-/** An extrusion's render mesh as one part; with none saved it is counted. */
+/** An extrusion's render mesh as one part; with none saved, its brep waits for the mesher. */
 function readExtrusion(s: Scan, ext: Extrusion, item: Item): void {
   const got = renderFaces(s, ext.getMesh(s.rhino.MeshType.Any), item);
-  if (!got) count(s, NO_MESH);
-  addPart(s, item, got ?? { faces: [], uvs: null });
+  if (got) return addPart(s, item, got);
+  const brep = ext.toBrep(true);
+  try {
+    addUnmeshed(s, item, { faces: [], uvs: item.look.uvw ? [] : null }, brep ? rhinoBody(brep) : null);
+  } finally {
+    free(brep);
+  }
+}
+
+/** A surface on its own (Rhino keeps no render mesh for one outside a brep): its brep waits for the mesher. */
+function readSurface(s: Scan, surface: Surface, item: Item): void {
+  const brep = s.rhino.Brep.createFromSurface(surface);
+  try {
+    addUnmeshed(s, item, { faces: [], uvs: item.look.uvw ? [] : null }, brep ? rhinoBody(brep) : null);
+  } finally {
+    free(brep);
+  }
+}
+
+/**
+ * The part of an object whose faces in `body` wait for the mesher, made now so it keeps its place among the
+ * file's objects (its saved faces in `got`, if any); without a body it is the saved faces alone, and counted.
+ */
+function addUnmeshed(s: Scan, item: Item, got: Faces, body: BrepBody | null): void {
+  if (!body) {
+    count(s, NO_MESH);
+    return addPart(s, item, got);
+  }
+  const part = partOf(item, got);
+  s.out.parts.push(part);
+  if (item.groups.length) s.grouped.set(part, item.groups);
+  s.unmeshed.push({ body, part, parts: s.out.parts, item });
+}
+
+/**
+ * A waiting part's faces from `mesher`, as triangles. They have no texture coordinates of the file's, so the
+ * part shows its image only where Rhino lays it by the model's own coordinates. Faces left out (no mesher, or
+ * one that can't mesh them) are counted, and a part left with none is taken out again.
+ */
+function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): void {
+  const { part, item } = u;
+  let tris: Float32Array | null = null;
+  try {
+    tris = mesher?.(u.body) ?? null;
+  } catch {
+    tris = null;
+  }
+  // its faces left out, so it is counted, though it keeps any the file has meshes for
+  if (!tris?.length) count(s, NO_MESH);
+  const { uvw, projection } = item.look;
+  const uvs: number[][] | null = part.texture !== undefined && uvw && projection ? [] : null;
+  if (tris) {
+    for (let i = 0; i + 8 < tris.length; i += 9) {
+      if (++s.faces > MAX_FACES) throw tooMany();
+      const corners = [Array.from(tris.subarray(i, i + 3)), Array.from(tris.subarray(i + 3, i + 6)), Array.from(tris.subarray(i + 6, i + 9))];
+      if (item.mirror) corners.reverse();
+      part.faces.push(corners.flat());
+      uvs?.push(projectedUvs(corners, projection === "wcsBox", uvw!));
+    }
+    if (part.texture !== undefined) {
+      if (uvs && part.uvs) part.uvs.push(...uvs);
+      else {
+        delete part.texture;
+        delete part.uvs;
+      }
+    }
+  }
+  if (part.faces.length) return;
+  const at = u.parts.indexOf(part);
+  if (at >= 0) u.parts.splice(at, 1);
+  s.grouped.delete(part);
 }
 
 /**
@@ -1285,8 +1405,15 @@ function rgbOf(c: unknown): Rgb | undefined {
  */
 function addPart(s: Scan, item: Item, got: Faces): void {
   if (got.faces.length === 0) return;
+  const part = partOf(item, got);
+  s.out.parts.push(part);
+  if (item.groups.length) s.grouped.set(part, item.groups);
+}
+
+/** An object's faces as a part, in its look. */
+function partOf(item: Item, got: Faces): MeshPart {
   const { colour, opacity, texture } = item.look;
-  const part: MeshPart = {
+  return {
     name: item.name,
     faces: got.faces,
     ...(item.tag ? { tag: item.tag } : {}),
@@ -1295,8 +1422,6 @@ function addPart(s: Scan, item: Item, got: Faces): void {
     ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, uvs: got.uvs } : {}),
     ...(item.source ? { source: item.source } : {}),
   };
-  s.out.parts.push(part);
-  if (item.groups.length) s.grouped.set(part, item.groups);
 }
 
 /** Adds a 2D shape for an object, when it has one; `points` sizes a text in points (see MeshFile.shapes). */

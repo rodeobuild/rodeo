@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-02T12:00:00Z",
+    "rhino-unmeshed",
+    "Rhino files show every solid",
+    `Rhino files whose solids and surfaces were saved without render meshes now open with them in 3D.
+- Rhino saves render meshes only for what has been shown shaded, none with Save Small, and Rhino 9 often none Rodeo could read, so these files opened with an empty 3D view.
+- Rodeo now meshes those polysurfaces, extrusions and surfaces itself as the file opens, about as finely as Rhino does.`,
+    "solids",
+  ),
+  release(
     "2026-12-01T12:14:00Z",
     "one-site",
     "One header across the site",

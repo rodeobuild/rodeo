@@ -10,7 +10,9 @@
 // union where triangles overlap, read back from their render meshes at their areas; other pieces stay meshes,
 // coplanar triangle pairs joined into quads and corners split at creases only; a fill's outline round a hole
 // comes back as its two rings, without the cut. Files built in metres and inches read in millimetres. A Brep
-// made in code has no render mesh and is counted; a meshed face reads; an extrusion with no mesh is counted; a
+// made in code has no render mesh and is counted without a mesher; with one (OpenCascade) it, an extrusion and a
+// surface with no mesh, and a brep's faces without one beside one with, are meshed, a solid facing outwards at
+// its volume, in a mirrored block too, and a file whose breps all have meshes never asks for one; a
 // block is placed by its transform and coloured by its instance; a mirrored block turns over; blocks nested past
 // eight deep are left out; objects on hidden layers and hidden objects are counted, not read; bytes that aren't
 // a 3DM file are refused.
@@ -21,7 +23,10 @@
 
 import rhino3dm from "rhino3dm";
 import type { File3dm, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
-import { HIDDEN_TAG, parse3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
+import { HIDDEN_TAG, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
+import { bodyMesher } from "./brepStep.ts";
+import { loadOcct } from "./occt.ts";
+import { RHINO_MESHING } from "./rhinoBrep.ts";
 import { MAX_FACES, tooMany, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
@@ -602,8 +607,85 @@ check(
 
 const extrusion = rhino.Extrusion.create(rhino.ArcCurve.createFromCircle(new rhino.Circle([0, 0, 0], 5)), 10, true);
 check(!!extrusion && !extrusion.getMesh(rhino.MeshType.Any), "premise: a fresh extrusion has no render mesh");
-const ext = parse3dm(fileWith((f) => f.objects().addExtrusion(extrusion, attrs({ name: "Cyl" }))), rhino);
+const extBytes = fileWith((f) => f.objects().addExtrusion(extrusion, attrs({ name: "Cyl" })));
+const ext = parse3dm(extBytes, rhino);
 check(partNamed(ext, "Cyl").length === 0 && skipped(ext, SKIP_NO_MESH) === 1, "an extrusion with no render mesh: counted, no part");
+
+// ---- breps without render meshes, meshed by OpenCascade ------------------------------------------------
+
+/** The signed volume a part's faces close round, positive when they face outwards. */
+function volumeOf(faces: readonly number[][]): number {
+  let v = 0;
+  for (const f of faces) {
+    for (let k = 3; k + 5 < f.length; k += 3) {
+      const [ax, ay, az] = f;
+      const [bx, by, bz, cx, cy, cz] = f.slice(k, k + 6);
+      v += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
+    }
+  }
+  return v;
+}
+
+const mesher = bodyMesher(await loadOcct(), RHINO_MESHING);
+const solidBox = partNamed(parse3dm(fileWith((f) => f.objects().addBrep(boxBrep(), attrs({ name: "Solid" }))), rhino, mesher), "Solid");
+check(solidBox.length === 1 && solidBox[0].faces.every((q) => q.length === 9) && near(volumeOf(solidBox[0].faces), 1, 1e-6), `a Brep with no render mesh, meshed: triangles facing out round its volume (${solidBox[0] ? volumeOf(solidBox[0].faces) : "no part"})`);
+
+const partialMeshed = parse3dm(
+  fileWith((f) => {
+    const b = boxBrep();
+    (b.faces().get(0) as unknown as { setMesh(mesh: Mesh, type: unknown): boolean }).setMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), rhino.MeshType.Render);
+    f.objects().addBrep(b, attrs({ name: "Partial" }));
+  }),
+  rhino,
+  mesher,
+);
+const partialPart = partNamed(partialMeshed, "Partial");
+check(partialPart.length === 1 && partialPart[0].faces.length > 5 && samePts(partialPart[0].faces[0], [0, 0, 0, 1, 0, 0, 0, 1, 0]) && skipped(partialMeshed, SKIP_NO_MESH) === 0, "a Brep with one face meshed: that face as saved, the other five meshed, one part");
+
+const cyl = partNamed(parse3dm(extBytes, rhino, mesher), "Cyl");
+check(cyl.length === 1 && near(volumeOf(cyl[0].faces) / (Math.PI * 25 * 10), 1, 0.01), `an extrusion with no render mesh, meshed: a capped cylinder at its volume (${cyl[0] ? volumeOf(cyl[0].faces).toFixed(1) : "no part"} of ${(Math.PI * 250).toFixed(1)})`);
+
+const ballBytes = fileWith((f) => f.objects().addSurface(rhino.NurbsSurface.createFromSphere(new rhino.Sphere([0, 0, 0], 2)), attrs({ name: "Ball" })));
+const ballNone = parse3dm(ballBytes, rhino);
+check(partNamed(ballNone, "Ball").length === 0 && skipped(ballNone, SKIP_NO_MESH) === 1, "a surface on its own without a mesher: counted, no part");
+const ball = partNamed(parse3dm(ballBytes, rhino, mesher), "Ball");
+check(ball.length === 1 && near(Math.abs(volumeOf(ball[0].faces)) / ((4 / 3) * Math.PI * 8), 1, 0.02), `a surface on its own (a sphere), meshed round its volume (${ball[0] ? volumeOf(ball[0].faces).toFixed(2) : "no part"} of ${((4 / 3) * Math.PI * 8).toFixed(2)})`);
+
+{
+  // a block of a bare box, placed as it is and mirrored in x: both face outwards
+  const bytes = fileWith((f) => {
+    const idx = f.instanceDefinitions().add("Box", "", "", "", [0, 0, 0], [boxBrep()], [attrs({ name: "boxed" })]);
+    const id = f.instanceDefinitions().get(idx).id;
+    f.objects().addInstanceObject(instanceOf(id, rhino.Transform.translationXYZ(5, 0, 0)), new rhino.ObjectAttributes());
+    f.objects().addInstanceObject(instanceOf(id, rhino.Transform.mirror([0, 0, 0], [1, 0, 0])), new rhino.ObjectAttributes());
+  });
+  const out = parse3dm(bytes, rhino, mesher);
+  const boxed = partNamed(out, "boxed");
+  check(boxed.length === 2 && boxed.every((p) => near(volumeOf(p.faces), 1, 1e-6)), `a bare brep in a block, meshed: placed and mirrored, each facing out (${boxed.map((p) => volumeOf(p.faces).toFixed(3))})`);
+}
+
+{
+  // the mesher is asked for only by a file with breps that need it, once, before any is meshed
+  const asked = (bytes: Uint8Array): number[] => {
+    const steps = read3dm(bytes, rhino);
+    const done: number[] = [];
+    for (let step = steps.next(); !step.done; step = steps.next(step.value.meshing?.done === 0 ? mesher : undefined)) {
+      if (step.value.meshing) done.push(step.value.meshing.done);
+    }
+    return done;
+  };
+  const meshed = fileWith((f) => {
+    const b = boxBrep();
+    for (let i = 0; i < b.faces().count; i++) (b.faces().get(i) as unknown as { setMesh(mesh: Mesh, type: unknown): boolean }).setMesh(meshOf([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]]), rhino.MeshType.Render);
+    f.objects().addBrep(b, attrs({ name: "Meshed" }));
+  });
+  check(asked(meshed).length === 0, "a file whose breps all have render meshes never asks for a mesher");
+  const two = fileWith((f) => {
+    f.objects().addBrep(boxBrep(), attrs({ name: "A" }));
+    f.objects().addBrep(boxBrep(), attrs({ name: "B" }));
+  });
+  check(asked(two).join() === "0,1", `two bare breps: the mesher asked for once, then each meshed in turn (${asked(two)})`);
+}
 
 // ---- symbols as blocks ----------------------------------------------------------------------------------
 
