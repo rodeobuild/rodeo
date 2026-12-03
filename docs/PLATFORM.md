@@ -431,8 +431,8 @@ checks the header and footer on every page.
 
 ## Forum
 
-The forum is at `/forum`: topics in fixed categories, replies in markdown, likes, pictures, and
-email to people following a topic. It uses the editor's accounts (`auth.ts`), so anyone signed in
+The forum is at `/forum`: topics in fixed categories, replies in markdown, likes, pictures, files
+(attached for everyone, or sent to the team only), and email to people following a topic. It uses the editor's accounts (`auth.ts`), so anyone signed in
 can post, and a signed-out reader sees everything. The Rodeo team is the accounts in `ADMIN_EMAILS`.
 
 **Files**
@@ -445,9 +445,11 @@ can post, and a signed-out reader sees everything. The Rodeo team is the account
 - `web/forum.html`: the template the server fills in; `web/src/forum/` holds the page's styles
   (`forum.css`) and script (`main.ts`); `web/src/forum/rules.ts` holds the categories and limits,
   shared by the server and the script.
-- `server/scripts/forum-mail-test.ts`: tests for the emails and the unsubscribe links.
+- `server/scripts/forum-test.ts`: tests of the API and the pages against a real server;
+  `server/scripts/forum-mail-test.ts`: tests for the emails, the unsubscribe links and the clean-up
+  of files left in no post.
 
-**Tables** (`SCHEMA_V15` in `server/src/db.ts`)
+**Tables** (`SCHEMA_V15` and `SCHEMA_V16` in `server/src/db.ts`)
 
 - `forum_topics`: one row per topic, with its category, title, address slug, the last post,
   reply count, and the flags pinned, locked and `solved_post_id` (the reply that answered it).
@@ -458,6 +460,9 @@ can post, and a signed-out reader sees everything. The Rodeo team is the account
   the last time they were emailed about it.
 - `forum_reports`: reports of a post, with `resolved_at` once the team has dealt with them.
 - `forum_images`: the pictures added to posts (see Pictures).
+- `forum_files`: the files added to posts (see Files in posts), with `private` for one sent to the
+  team only, `told_at` (when the team was emailed of it) and `opened_at` (when one of the team first
+  downloaded it). `forum_post_files`: which posts link to which files.
 
 **Categories** are fixed in `web/src/forum/rules.ts`: adding one is adding a row there. Only the
 team starts topics in `news` (Announcements); anyone signed in replies everywhere.
@@ -469,15 +474,15 @@ team starts topics in `news` (Announcements); anyone signed in replies everywher
 - A topic's first post deletes the topic with it. A member may not delete that post while the
   topic has replies; the team may.
 - The team (`ADMIN_EMAILS`) can pin, lock, retitle, move, edit and delete anything, remove every
-  post of one member (`DELETE /api/forum/members/:id/posts`), and read and resolve the reports at
-  `/forum/reports`. Pinning, locking and any change the team makes to someone else's topic or post
+  post of one member (`DELETE /api/forum/members/:id/posts`), read and resolve the reports at
+  `/forum/reports`, and see and delete the files members sent at `/forum/files`. Pinning, locking and any change the team makes to someone else's topic or post
   is written to the admin log.
 - A locked topic takes no new posts and no edits from members.
 
 **Limits** (each per account, per hour, unless stated; the team is not limited)
 
-- Topics: 5. Posts: 30. Edits: 60. Likes: 300. Reports: 10. Previews: 240. Pictures: 30.
-- Search: 40 per 5 minutes per address.
+- Topics: 5. Posts: 30. Edits: 60. Likes: 300. Reports: 10. Previews: 240. Pictures: 30. Files: 20.
+- Search: 40 per 5 minutes per address. Downloads of a file: 120 an hour per address.
 - A topic's title is 4 to 120 characters; a post is up to 20,000 characters. A report's reason is
   3 to 500 characters.
 - An account in its first day may put at most 2 links in a post.
@@ -489,6 +494,31 @@ picture is kept as a blob on disk, with a row in `forum_images`; its address is
 `/forum/img/<id>.<ext>`, and it is served as a picture only, cached for a year. An account's
 pictures together may take 200 MB (the team's are not counted).
 
+**Files in posts.** The writing box's File button (and a file dropped or pasted into it) asks who
+the file is for: **Attach a file** (anyone can download it) or **Send to Rodeo only** (only its
+sender and the team can). Either way the file becomes a link in the post, shown as its name and
+size, with a lock and "Rodeo team only" on one sent to the team.
+
+- The bytes go to `POST /api/forum/files` (`?private=1` for the team only) with the name
+  percent-encoded in `X-File-Name`: as the request's body, or for anything over 8 MB sent in parts
+  first (`/api/uploads`, see uploads.ts) and named by `X-Upload-Id`, so a large file shows its
+  progress and passes a proxy that caps one request. The answer has the link to write into the post.
+- A file is up to 500 MB (`FILE_MAX_BYTES` in rules.ts); an account's files together may take 2 GB
+  (the team's are not counted), and all of the forum's `FORUM_FILES_MAX` (20 GB by default), past
+  which no more are taken. Programs and installers are refused by their extension (`FILE_REFUSED`).
+- A file is downloaded from `/forum/file/<id>/<name>` (forumPages.ts; the rules are `fileFor` in
+  forum.ts), always as a download (`application/octet-stream`, `Content-Disposition: attachment`,
+  no sniffing, never cached). Who may have it: its sender always; everyone once a post links to it,
+  unless it was sent to the team only, which is then its sender's and the team's. Anyone else gets
+  a page saying so (403). A link to a team-only file in someone else's post opens nothing.
+- A file that is in no post (its post was never sent, its link was taken out, or its post was
+  deleted) is deleted a day after it was sent (`sweepForumFiles`, housekeeping). So a member takes
+  a file back by taking its link out of the post or deleting the post; `DELETE /api/forum/files/:id`
+  (its sender or the team) deletes it at once, and the post then shows it as removed.
+- The team's page `/forum/files` lists the files that are in posts, newest first, with who sent
+  each and the post it is in, a "Rodeo only" mark, and "New" until one of the team has downloaded
+  it; the account menu shows how many are new.
+
 **Emails** (`server/src/forumMail.ts`; a failure is logged and never fails the post)
 
 - A reply goes to everyone watching its topic except its author and suspended accounts, at most
@@ -496,6 +526,9 @@ pictures together may take 200 MB (the team's are not counted).
   has that person's own unsubscribe link: `/forum/unwatch?t=<token>`, which removes the watch.
 - A new topic and a report go to each address in `ADMIN_EMAILS`. A new topic is not sent to its
   own author.
+- A file sent to the team only goes to each address in `ADMIN_EMAILS` (not to its own sender) with
+  its address and its post's, once: in the new topic's email when it came with one, or in an email
+  of its own when it came in a reply or an edit. The team signs in on the forum to open it.
 - Watching starts when someone starts a topic or replies to it, or follows it with
   `PUT /api/forum/topics/:id/watch`; it stops with `DELETE` on the same address or the link.
 

@@ -1,13 +1,14 @@
-// Tests for the forum's emails and unsubscribe links (src/forumMail.ts): node scripts/forum-mail-test.ts
+// Tests for the forum's emails and unsubscribe links (src/forumMail.ts), and the clean-up of files left
+// in no post (src/forum.ts sweepForumFiles): node scripts/forum-mail-test.ts
 // In-process, with its own empty database. Cloudflare's mail API is a fake HTTP server here that
 // records each email and refuses one address, so the tests can read who was sent what.
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const dataDir = mkdtempSync(join(tmpdir(), "rodeo-forum-mail-"));
 
@@ -52,7 +53,9 @@ const { config } = await import("../src/config.ts");
 const { setMailApiBaseForTests } = await import("../src/mail.ts");
 setMailApiBaseForTests(`http://127.0.0.1:${apiPort}`);
 const { openDatabase, run, get, all } = await import("../src/db.ts");
-const { notifyReply, notifyTopic, notifyReport, unwatchByToken } = await import("../src/forumMail.ts");
+const { notifyReply, notifyTopic, notifyReport, notifyFiles, unwatchByToken } = await import("../src/forumMail.ts");
+const { sweepForumFiles } = await import("../src/forum.ts");
+const { blobPath } = await import("../src/blobs.ts");
 const { inMs, nowIso } = await import("../src/util.ts");
 
 const db = openDatabase();
@@ -200,6 +203,79 @@ check("the same token a second time answers null", () => {
 
 check("the other watchers are still watching", () => {
   assert.equal(get<{ n: number }>("SELECT COUNT(*) AS n FROM forum_watches WHERE user_id = 'u-bob'")!.n, 1);
+});
+
+// ---- files sent to the team only ----------------------------------------------------------------
+sent.length = 0;
+await notifyFiles({
+  title: "Wall thickness",
+  path: "/forum/t/3/wall-thickness#p-9",
+  authorId: "u-bob",
+  authorName: "Bob",
+  files: [{ name: "plan.vwx", size: "12.4 MB", path: "/forum/file/AAAAAAAAAAAAAAAAAAAAAA/plan.vwx" }],
+});
+check("a file sent to the team only is emailed to each of the team, with its address and its post's", () => {
+  assert.deepEqual(sent.map((m) => m.to).sort(), ["admin1@rodeo.test", "admin2@rodeo.test"]);
+  const mail = sent[0]!;
+  assert.equal(mail.subject, "File for the team: Wall thickness");
+  assert.ok(mail.text.includes("Bob sent a file to the team only"), mail.text);
+  assert.ok(mail.text.includes("plan.vwx (12.4 MB): https://rodeo.test/forum/file/AAAAAAAAAAAAAAAAAAAAAA/plan.vwx"), mail.text);
+  assert.ok(mail.text.includes("The post: https://rodeo.test/forum/t/3/wall-thickness#p-9"), mail.text);
+});
+
+sent.length = 0;
+await notifyFiles({ title: "Wall thickness", path: "/forum/t/3/wall-thickness", authorId: "u-admin1", authorName: "Admin One", files: [{ name: "a.dwg", size: "1 KB", path: "/forum/file/x/a.dwg" }] });
+check("a file one of the team sent is not emailed back to them", () => {
+  assert.deepEqual(sent.map((m) => m.to), ["admin2@rodeo.test"]);
+});
+
+sent.length = 0;
+await notifyTopic({
+  topicId: 3,
+  title: "Wall thickness",
+  category: "Help",
+  path: "/forum/t/3/wall-thickness",
+  authorId: "u-alice",
+  authorName: "Alice",
+  excerpt: "It will not open.",
+  files: [{ name: "plan.vwx", size: "12.4 MB", path: "/forum/file/AAAAAAAAAAAAAAAAAAAAAA/plan.vwx" }],
+});
+check("a new topic's email lists the files it sent to the team only", () => {
+  assert.equal(sent.length, 2);
+  assert.ok(sent[0]!.text.includes("Sent to the team only"), sent[0]!.text);
+  assert.ok(sent[0]!.text.includes("plan.vwx (12.4 MB): https://rodeo.test/forum/file/AAAAAAAAAAAAAAAAAAAAAA/plan.vwx"), sent[0]!.text);
+});
+
+// ---- files left in no post ----------------------------------------------------------------------
+run("INSERT INTO forum_posts (id, topic_id, author_id, seq, body, created_at) VALUES (9, 3, 'u-bob', 1, 'x', ?)", nowIso());
+const blobOf = (id: string): string => {
+  const path = blobPath(id);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "bytes");
+  return path;
+};
+// [file id, blob id, sent how long ago in hours, in a post]
+const kept: [string, string, number, boolean][] = [
+  ["file-old-loose", "blob-old-loose", 25, false],
+  ["file-old-posted", "blob-old-posted", 25, true],
+  ["file-new-loose", "blob-new-loose", 1, false],
+];
+for (const [id, blob, hours, posted] of kept) {
+  blobOf(blob);
+  run("INSERT INTO forum_files (id, user_id, blob, name, size, private, created_at) VALUES (?, 'u-bob', ?, 'a.vwx', 5, 0, ?)", id, blob, inMs(-hours * 3_600_000));
+  if (posted) run("INSERT INTO forum_post_files (post_id, file_id) VALUES (9, ?)", id);
+}
+const swept = await sweepForumFiles();
+check("a file in no post goes a day after it was sent, with its bytes; a posted one and a new one stay", () => {
+  assert.equal(swept, 1);
+  assert.deepEqual(all<{ id: string }>("SELECT id FROM forum_files ORDER BY id").map((r) => r.id), ["file-new-loose", "file-old-posted"]);
+  assert.equal(existsSync(blobPath("blob-old-loose")), false);
+  assert.equal(existsSync(blobPath("blob-old-posted")), true);
+  assert.equal(existsSync(blobPath("blob-new-loose")), true);
+});
+run("DELETE FROM forum_posts WHERE id = 9");
+check("a post that is deleted lets go of its files", () => {
+  assert.equal(get<{ n: number }>("SELECT COUNT(*) AS n FROM forum_post_files")!.n, 0);
 });
 
 api.close();

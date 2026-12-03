@@ -1,5 +1,6 @@
 // The forum's emails (forum.ts calls these after a change is saved; a failure here never fails the
-// post): a reply goes to those watching its topic, a new topic and a report go to the Rodeo team.
+// post): a reply goes to those watching its topic; a new topic, a report and a file sent to the team
+// only go to the Rodeo team.
 
 import { config } from "./config.ts";
 import { all, get, run } from "./db.ts";
@@ -28,6 +29,27 @@ export interface TopicNotice {
   readonly authorId: string;
   readonly authorName: string;
   readonly excerpt: string;
+  /** files in its first post that were sent to the team only */
+  readonly files?: readonly FileNotice[];
+}
+
+/** A file sent to the team only. */
+export interface FileNotice {
+  readonly name: string;
+  /** its size as words: "12.4 MB" */
+  readonly size: string;
+  /** its address on the site, from its root: the team's to open once signed in */
+  readonly path: string;
+}
+
+/** A reply or an edit that brought files sent to the team only. */
+export interface FilesNotice {
+  readonly title: string;
+  /** the post's address on the site, from its root */
+  readonly path: string;
+  readonly authorId: string;
+  readonly authorName: string;
+  readonly files: readonly FileNotice[];
 }
 
 /** A post someone reported to the team. */
@@ -88,7 +110,8 @@ export async function notifyReply(n: ReplyNotice): Promise<void> {
 export async function notifyTopic(n: TopicNotice): Promise<void> {
   try {
     const author = authorEmail(n.authorId);
-    const text = [`${n.authorName} started "${n.title}":`, "", n.excerpt, "", `${config.publicUrl}${n.path}`].join("\n");
+    const files = n.files && n.files.length > 0 ? ["", "Sent to the team only (sign in on the forum to open):", ...fileLines(n.files)] : [];
+    const text = [`${n.authorName} started "${n.title}":`, "", n.excerpt, "", `${config.publicUrl}${n.path}`, ...files].join("\n");
     for (const to of config.admins) {
       if (to === author) continue;
       await sendOne(to, `New topic in ${n.category}: ${n.title}`, text);
@@ -96,6 +119,34 @@ export async function notifyTopic(n: TopicNotice): Promise<void> {
   } catch (err) {
     console.error("[forum] could not email the team about a topic:", err);
   }
+}
+
+/** Tells the Rodeo team of files a member sent to them alone, in a reply or an edited post. */
+export async function notifyFiles(n: FilesNotice): Promise<void> {
+  try {
+    const author = authorEmail(n.authorId);
+    const one = n.files.length === 1;
+    const text = [
+      `${n.authorName} sent ${one ? "a file" : `${n.files.length} files`} to the team only, in "${n.title}":`,
+      "",
+      ...fileLines(n.files),
+      "",
+      `The post: ${config.publicUrl}${n.path}`,
+      `All files: ${config.publicUrl}/forum/files`,
+      "",
+      "Sign in on the forum to open them.",
+    ].join("\n");
+    for (const to of config.admins) {
+      if (to === author) continue;
+      await sendOne(to, `${one ? "File" : "Files"} for the team: ${n.title}`, text);
+    }
+  } catch (err) {
+    console.error("[forum] could not email the team about a file:", err);
+  }
+}
+
+function fileLines(files: readonly FileNotice[]): string[] {
+  return files.map((f) => `${f.name} (${f.size}): ${config.publicUrl}${f.path}`);
 }
 
 /** Tells the Rodeo team of a reported post. */

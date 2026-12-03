@@ -684,6 +684,34 @@ CREATE TABLE forum_images (
 CREATE INDEX forum_images_user ON forum_images(user_id);
 `;
 
+// Files added to forum posts (forum.ts): one a row, its bytes a blob the forum keeps itself, as it
+// keeps its pictures. private = 1: sent to the Rodeo team only, so only its sender and the team may
+// download it; told_at is when the team was emailed of it, opened_at when one of them first took it.
+// forum_post_files says which posts hold which files: a file in no post is not given to anyone but its
+// sender and the team, and is deleted a day after it was sent (sweepForumFiles).
+const SCHEMA_V16 = `
+CREATE TABLE forum_files (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  blob TEXT NOT NULL,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  private INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  told_at TEXT,
+  opened_at TEXT
+);
+CREATE INDEX forum_files_user ON forum_files(user_id);
+CREATE INDEX forum_files_created ON forum_files(created_at);
+
+CREATE TABLE forum_post_files (
+  post_id INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+  file_id TEXT NOT NULL REFERENCES forum_files(id) ON DELETE CASCADE,
+  PRIMARY KEY (post_id, file_id)
+);
+CREATE INDEX forum_post_files_file ON forum_post_files(file_id);
+`;
+
 const MIGRATIONS: readonly string[] = [
   SCHEMA_V1,
   SCHEMA_V2,
@@ -700,6 +728,7 @@ const MIGRATIONS: readonly string[] = [
   SCHEMA_V13,
   SCHEMA_V14,
   SCHEMA_V15,
+  SCHEMA_V16,
 ];
 
 let conn: DatabaseSync | null = null;

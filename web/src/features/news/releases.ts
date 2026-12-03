@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-03T12:00:00Z",
+    "forum-files",
+    "Files on the forum",
+    `Forum posts can now carry files, so a question can come with the drawing that shows it.
+- The File button in the writing box attaches a file for everyone to download, up to 500 MB.
+- Send to Rodeo only keeps it private: only you and the Rodeo team can open it.`,
+    "announce",
+  ),
+  release(
     "2026-12-02T12:01:00Z",
     "rhino-subd",
     "Rhino SubDs come in",

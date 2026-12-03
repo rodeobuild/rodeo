@@ -31,6 +31,11 @@ export interface RenderOptions {
    * member's (nofollow ugc), and a picture `imageSrc` answers "" for is shown as a link, not loaded.
    */
   readonly user?: boolean;
+  /**
+   * A link written out by the caller instead: given where it goes and its words as HTML, it answers the
+   * whole element, or null to leave the link as it would be (the forum's attached files).
+   */
+  readonly linkHtml?: (href: string, inner: string) => string | null;
 }
 
 /** Inline content: text, code, an HTML entity kept as it is, a span with children, a picture, or a line break. */
@@ -47,6 +52,7 @@ type Inline =
 interface Ctx {
   readonly pagePath: string;
   readonly imageSrc: ((src: string) => string) | null;
+  readonly linkHtml: ((href: string, inner: string) => string | null) | null;
   readonly user: boolean;
   readonly ids: Set<string>;
   readonly headings: Heading[];
@@ -100,7 +106,7 @@ export function linkTarget(href: string, pagePath: string): string {
 
 /** Renders one page's markdown. `options.pagePath` is the page's own address, such as /guide/files. */
 export function renderMarkdown(source: string, options: RenderOptions): RenderedMarkdown {
-  const ctx: Ctx = { pagePath: options.pagePath, imageSrc: options.imageSrc ?? null, user: options.user === true, ids: new Set(), headings: [], depth: 0, firstParagraph: null };
+  const ctx: Ctx = { pagePath: options.pagePath, imageSrc: options.imageSrc ?? null, linkHtml: options.linkHtml ?? null, user: options.user === true, ids: new Set(), headings: [], depth: 0, firstParagraph: null };
   const lines = source.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
   // a member who starts a line with a year ("2018. I can try an older one") is not starting a list
   orderedDigits = ctx.user ? 3 : 9;
@@ -631,7 +637,8 @@ function inlineHtml(nodes: readonly Inline[], ctx: Ctx, inLink = false): string 
         case "link": {
           const target = linkTarget(n.href, ctx.pagePath);
           const rel = /^https?:\/\//i.test(target) ? (ctx.user ? USER_REL : ' rel="noopener"') : "";
-          return `<a href="${escapeHtml(target)}"${rel}>${inlineHtml(n.children, ctx, true)}</a>`;
+          const inner = inlineHtml(n.children, ctx, true);
+          return ctx.linkHtml?.(target, inner) ?? `<a href="${escapeHtml(target)}"${rel}>${inner}</a>`;
         }
         case "image":
           return imageHtml(n.src, n.alt, ctx);

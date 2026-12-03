@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fillSiteChrome } from "../../web/src/site/chrome.ts";
-import type { ForumReport, ForumState, Liked, PostSource, Preview, Uploaded, Watching } from "../../web/src/forum/protocol.ts";
+import type { Attached, ForumFile, ForumReport, ForumState, Liked, PostSource, Preview, Uploaded, Watching } from "../../web/src/forum/protocol.ts";
+import { FILE_PATH } from "../../web/src/forum/rules.ts";
 
 const PORT = 17000 + Math.floor(Math.random() * 900);
 const BASE = `http://localhost:${PORT}`;
@@ -604,6 +605,142 @@ try {
   await check("a real picture under the wrong extension: 404", async () => {
     const res = await call(null, "GET", pngUrl.replace(/\.png$/, ".gif"));
     assert.equal(res.status, 404);
+  });
+
+  // ---- 12b. files ------------------------------------------------------------------
+  const named = (name: string): Record<string, string> => ({ "X-File-Name": encodeURIComponent(name) });
+  const drawing = Buffer.from("a drawing's bytes, with <script>alert(1)</script> in them");
+  const openRes = await answer(ann, "POST", "/api/forum/files", drawing, named("site plan (v2).vwx"));
+  const openFile = openRes.data as Attached;
+  await check("a file: 201, at an address with its id and a plain name, and a link to write into the post", () => {
+    assert.equal(openRes.status, 201, openRes.raw);
+    assert.match(openFile.url, /^\/forum\/file\/[A-Za-z0-9_-]{22}\/site-plan-v2-\.vwx$/);
+    assert.match(openFile.url, FILE_PATH);
+    assert.equal(openFile.markdown, `[site plan (v2).vwx](${openFile.url})`);
+    assert.equal(openFile.private, false);
+  });
+  await check("a file in no post yet is its sender's alone: 404 for a guest, another member and the team", async () => {
+    assert.equal((await call(null, "GET", openFile.url)).status, 404);
+    assert.equal((await call(ben, "GET", openFile.url)).status, 404);
+    assert.equal((await call(admin, "GET", openFile.url)).status, 404);
+    assert.equal((await call(ann, "GET", openFile.url)).status, 200);
+  });
+  const withFile = await answer(ann, "POST", `/api/forum/topics/${T1}/posts`, { body: `Here is the drawing:\n\n${openFile.markdown}` });
+  const withFileId: number = withFile.data.postId;
+  await check("once a post links to it, anyone downloads it: the same bytes, as a download and nothing else, never cached", async () => {
+    assert.equal(withFile.status, 201, withFile.raw);
+    const res = await call(null, "GET", openFile.url);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "application/octet-stream");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    assert.equal(res.headers.get("content-security-policy"), "default-src 'none'; sandbox");
+    const disposition = res.headers.get("content-disposition") ?? "";
+    assert.ok(disposition.startsWith('attachment; filename="site plan (v2).vwx"'), disposition);
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(drawing), "the same bytes");
+  });
+  await check("the post shows the file by its name and size", async () => {
+    const page = (await served(bare(String(withFile.data.path)))).body;
+    assert.ok(page.includes(`<a class="f-file" href="${openFile.url}" rel="nofollow">`), "the file's link");
+    assert.ok(page.includes('<span class="f-file-name">site plan (v2).vwx</span>'), "its name");
+    assert.ok(page.includes(`<span class="f-file-meta">${drawing.length} bytes</span>`), "its size");
+  });
+
+  // the topic was given a new title by an earlier check: what it is called now
+  const t1Title = (await json<PostSource>(null, "GET", `/api/forum/posts/${T1_OP}/source`)).title ?? "";
+  const mailsBefore = log.length;
+  const secretBytes = Buffer.from("a client's drawing, not for everyone");
+  const secretRes = await answer(ann, "POST", "/api/forum/files?private=1", secretBytes, named("Kundenplän.dwg"));
+  const secretFile = secretRes.data as Attached;
+  const withSecret = await answer(ann, "POST", `/api/forum/topics/${T1}/posts`, { body: `For the team:\n\n${secretFile.markdown}` });
+  await check("a file sent to the team only: its sender and the team download it, nobody else", async () => {
+    assert.equal(secretRes.status, 201, secretRes.raw);
+    assert.equal(secretFile.private, true);
+    assert.equal(withSecret.status, 201, withSecret.raw);
+    const guest = await served(secretFile.url);
+    assert.equal(guest.status, 403);
+    assert.ok(guest.body.includes("Sent to the Rodeo team only"), "the page says why");
+    assert.ok(!guest.body.includes("not for everyone"), "none of its bytes");
+    assert.equal((await call(ben, "GET", secretFile.url)).status, 403);
+    assert.equal((await call(ann, "GET", secretFile.url)).status, 200);
+  });
+  await check("the post marks it as the team's only, and names it for everyone", async () => {
+    const page = (await served(bare(String(withSecret.data.path)))).body;
+    assert.ok(page.includes(`<a class="f-file is-private" href="${secretFile.url}" rel="nofollow">`), "marked private");
+    assert.ok(page.includes("Rodeo team only"), "says who can open it");
+  });
+  await check("the team is emailed the file's address, once", async () => {
+    await until(() => log.slice(mailsBefore).includes("File for the team:"), "the team's email");
+    const mail = log.slice(mailsBefore);
+    assert.ok(mail.includes(`[mail] to admin@example.com: File for the team: ${t1Title}`), "to the team, with the topic's title");
+    assert.ok(mail.includes(`${BASE}${secretFile.url}`), "the file's address");
+    const again = log.length;
+    const edit = await answer(ann, "PATCH", `/api/forum/posts/${withSecret.data.postId}`, { body: `For the team, again:\n\n${secretFile.markdown}` });
+    assert.equal(edit.status, 200, edit.raw);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(!log.slice(again).includes("File for the team:"), "no second email for the same file");
+  });
+  await check("the team sees it as new until one of them downloads it", async () => {
+    assert.equal((await json<ForumState>(admin, "GET", "/api/forum/state")).newFiles, 1);
+    assert.equal((await json<ForumState>(ben, "GET", "/api/forum/state")).newFiles, 0);
+    const res = await call(admin, "GET", secretFile.url);
+    assert.equal(res.status, 200);
+    assert.ok((res.headers.get("content-disposition") ?? "").includes("filename*=UTF-8''Kundenpl%C3%A4n.dwg"), "its own name, whatever its letters");
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(secretBytes), "the same bytes");
+    assert.equal((await json<ForumState>(admin, "GET", "/api/forum/state")).newFiles, 0);
+  });
+  await check("the team's list has both files with their posts; a member's request is refused", async () => {
+    const { files } = await json<{ files: ForumFile[] }>(admin, "GET", "/api/forum/files");
+    const secret = files.find((f) => f.url === secretFile.url);
+    const open = files.find((f) => f.url === openFile.url);
+    assert.ok(secret && open, "both listed");
+    assert.equal(secret.private, true);
+    assert.equal(secret.opened, true);
+    assert.equal(secret.name, "Kundenplän.dwg");
+    assert.equal(secret.senderId, annId);
+    assert.equal(secret.topicTitle, t1Title);
+    assert.equal(open.private, false);
+    assert.equal((await answer(ben, "GET", "/api/forum/files")).status, 403);
+  });
+  await check("another member's link to a team-only file opens nothing", async () => {
+    const copy = await answer(ben, "POST", `/api/forum/topics/${T1}/posts`, { body: `I'd like that too: ${secretFile.markdown}` });
+    assert.equal(copy.status, 201, copy.raw);
+    assert.equal((await call(ben, "GET", secretFile.url)).status, 403);
+    assert.equal((await call(null, "GET", secretFile.url)).status, 403);
+    await answer(ben, "DELETE", `/api/forum/posts/${copy.data.postId}`);
+  });
+  await check("a program is refused by its name: 415", async () => {
+    assert.equal((await answer(ann, "POST", "/api/forum/files", drawing, named("setup.EXE"))).status, 415);
+    assert.equal((await answer(ann, "POST", "/api/forum/files", drawing, named("C:\\tools\\setup.exe. "))).status, 415);
+  });
+  await check("a file signed out: 401", async () => {
+    assert.equal((await answer(null, "POST", "/api/forum/files", drawing, named("a.vwx"))).status, 401);
+  });
+  await check("a file sent in parts arrives whole", async () => {
+    const whole = Buffer.concat([Buffer.alloc(70_000, 1), Buffer.alloc(50_000, 2)]);
+    const started = await answer(ann, "POST", "/api/uploads", undefined, { "X-Upload-Size": String(whole.length) });
+    assert.equal(started.status, 201, started.raw);
+    const id = String(started.data.id);
+    assert.equal((await answer(ann, "PUT", `/api/uploads/${id}?offset=0`, whole.subarray(0, 70_000))).status, 200);
+    assert.equal((await answer(ann, "PUT", `/api/uploads/${id}?offset=70000`, whole.subarray(70_000))).status, 200);
+    const made = await answer(ann, "POST", "/api/forum/files", undefined, { ...named("model.3dm"), "X-Upload-Id": id });
+    assert.equal(made.status, 201, made.raw);
+    const res = await call(ann, "GET", String(made.data.url));
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(whole), "the same bytes");
+  });
+  await check("a post that goes takes its file from everyone but its sender", async () => {
+    assert.equal((await answer(ann, "DELETE", `/api/forum/posts/${withFileId}`)).status, 200);
+    assert.equal((await call(null, "GET", openFile.url)).status, 404);
+    assert.equal((await call(ann, "GET", openFile.url)).status, 200);
+  });
+  await check("a file is deleted by its sender, not by another member; its post shows it as removed", async () => {
+    const id = FILE_PATH.exec(secretFile.url)?.[1] ?? "";
+    assert.equal((await answer(ben, "DELETE", `/api/forum/files/${id}`)).status, 404);
+    assert.equal((await answer(ann, "DELETE", `/api/forum/files/${id}`)).status, 200);
+    assert.equal((await call(ann, "GET", secretFile.url)).status, 404);
+    const page = (await served(bare(String(withSecret.data.path)))).body;
+    assert.ok(page.includes('<span class="f-file is-gone">'), "shown as removed");
+    await answer(ann, "DELETE", `/api/forum/posts/${withSecret.data.postId}`);
   });
 
   // ---- 13. an account that is deleted ---------------------------------------------

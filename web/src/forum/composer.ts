@@ -1,14 +1,18 @@
 // The writing box: one form for a reply, a new topic, and an edit in place. It has a toolbar of
-// markdown buttons, pictures (the button, a paste or a drop), a preview from the server, drafts kept
-// for the tab's visit, and it sends the post to where the server says.
+// markdown buttons, pictures (the button, a paste or a drop), files (attached for everyone, or sent to
+// the Rodeo team only), a preview from the server, drafts kept for the tab's visit, and it sends the
+// post to where the server says.
 
 import { api } from "./api.ts";
 import { el, icon, msg, navigateTo } from "./dom.ts";
+import { uploadFile } from "./files.ts";
 import { isAdmin } from "./session.ts";
-import { BODY_MAX, FORUM_CATEGORIES, IMAGE_MAX_BYTES, IMAGE_TYPES, TITLE_MAX, TITLE_MIN } from "./rules.ts";
+import { BODY_MAX, FILE_MAX_BYTES, FILE_REFUSED, fileExt, FORUM_CATEGORIES, IMAGE_MAX_BYTES, IMAGE_TYPES, sizeLabel, TITLE_MAX, TITLE_MIN } from "./rules.ts";
 import type { Created, Preview, Uploaded } from "./protocol.ts";
 
-type ToolKind = "bold" | "italic" | "link" | "quote" | "code" | "list" | "image";
+type ToolKind = "bold" | "italic" | "link" | "quote" | "code" | "list" | "image" | "file";
+/** the tools that write markdown around the selection */
+type TextTool = Exclude<ToolKind, "image" | "file">;
 
 const TOOLS: readonly { kind: ToolKind; label: string; svg: string }[] = [
   { kind: "bold", label: "Bold", svg: `<svg viewBox="0 0 16 16" aria-hidden="true"><text x="8" y="12.2" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">B</text></svg>` },
@@ -18,6 +22,7 @@ const TOOLS: readonly { kind: ToolKind; label: string; svg: string }[] = [
   { kind: "code", label: "Code", svg: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 4.5-3 3.5 3 3.5M10.5 4.5l3 3.5-3 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
   { kind: "list", label: "List", svg: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4.5h7.5M6 8h7.5M6 11.5h7.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="3.2" cy="4.5" r="1" fill="currentColor"/><circle cx="3.2" cy="8" r="1" fill="currentColor"/><circle cx="3.2" cy="11.5" r="1" fill="currentColor"/></svg>` },
   { kind: "image", label: "Picture", svg: `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="6.5" r="1.2" fill="currentColor"/><path d="m3.5 11.5 3-3 2 2 1.5-1.5 2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>` },
+  { kind: "file", label: "File", svg: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 7.6 8.3 12.5a3.1 3.1 0 0 1-4.4-4.4l5.2-5.2a2.1 2.1 0 0 1 3 3L7 11a1.1 1.1 0 0 1-1.6-1.6l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` },
 ];
 
 /** The draft kept for the new-topic form (one at a time). */
@@ -119,7 +124,7 @@ function prefixLines(ta: HTMLTextAreaElement, prefix: string): void {
   ta.setRangeText(block, from, to, "end");
 }
 
-function applyTool(ta: HTMLTextAreaElement, kind: Exclude<ToolKind, "image">): void {
+function applyTool(ta: HTMLTextAreaElement, kind: TextTool): void {
   switch (kind) {
     case "bold":
       wrapSelection(ta, "**", "**", "bold text");
@@ -210,20 +215,39 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
 
   const preview = el("div", { class: "f-editor-preview f-body", hidden: true });
   const previewButton = el("button", { class: "f-tool f-preview-toggle", type: "button", "aria-pressed": "false" }, "Preview");
+  // a file goes to everyone or to the team alone: the File button asks which, and so does a dropped file
+  const attachChoice = (to: "everyone" | "team", title: string, line: string): HTMLElement =>
+    el("button", { type: "button", role: "menuitem", "data-attach": to }, el("span", { class: "f-attach-title" }, title), el("span", { class: "f-attach-line" }, line));
+  const attachMenu = el(
+    "div",
+    { class: "f-attach-menu", role: "menu", hidden: true },
+    attachChoice("everyone", "Attach a file", "Anyone can download it"),
+    attachChoice("team", "Send to Rodeo only", "Only the Rodeo team can open it"),
+  );
+  let fileTool: HTMLElement | null = null;
   const toolbar = el(
     "div",
     { class: "f-editor-bar", role: "toolbar", "aria-label": "Formatting" },
-    ...TOOLS.map((t) => el("button", { class: "f-tool", type: "button", "data-md": t.kind, "aria-label": t.label, title: t.label }, icon(t.svg))),
+    ...TOOLS.map((t) => {
+      const button = el("button", { class: "f-tool", type: "button", "data-md": t.kind, "aria-label": t.label, title: t.label }, icon(t.svg));
+      if (t.kind !== "file") return button;
+      button.setAttribute("aria-haspopup", "menu");
+      button.setAttribute("aria-expanded", "false");
+      fileTool = button;
+      return el("span", { class: "f-attach" }, button, attachMenu);
+    }),
     el("span", { class: "f-editor-gap" }),
     previewButton,
   );
-  const editor = el("div", { class: "f-editor" }, toolbar, text, preview);
+  const uploading = el("div", { class: "f-uploads", hidden: true, "aria-live": "polite" });
+  const editor = el("div", { class: "f-editor" }, toolbar, text, preview, uploading);
   const picker = el("input", { type: "file", accept: IMAGE_TYPES.join(","), hidden: true });
+  const filePicker = el("input", { type: "file", multiple: true, hidden: true });
   const error = el("p", { class: "f-note f-composer-error", role: "alert", hidden: true });
   const submit = el("button", { class: "btn primary", type: "submit" }, o.kind === "reply" ? "Post reply" : o.kind === "topic" ? "Post topic" : "Save");
   const cancel = isEdit ? el("button", { class: "btn quiet", type: "button", "data-action": "cancel" }, "Cancel") : null;
   const actions = el("div", { class: "f-composer-actions" }, cancel, submit);
-  const form = el("form", { class: "f-composer" }, titleInput, catGroup, editor, error, actions, picker);
+  const form = el("form", { class: "f-composer" }, titleInput, catGroup, editor, error, actions, picker, filePicker);
 
   const showError = (message: string): void => {
     error.textContent = message;
@@ -249,8 +273,23 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
     save();
   };
 
-  // pictures: the button, a paste or a drop all come here
+  /** Puts a picture or a file on a line of its own, so it is shown by itself and not inside a sentence. */
+  const insertBlock = (markdown: string): void => {
+    const before = text.value.slice(0, text.selectionStart);
+    const lead = before === "" || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    insertText(`${lead}${markdown}\n`);
+  };
+
+  // the post waits for what is still on its way up
   let uploads = 0;
+  let pictures = 0;
+  let sending = false;
+  const busy = (by: 1 | -1): void => {
+    uploads += by;
+    submit.disabled = sending || uploads > 0;
+  };
+
+  // pictures: the button, a paste or a drop all come here
   const upload = async (file: File): Promise<void> => {
     hideError();
     if (!IMAGE_TYPES.includes(file.type)) {
@@ -261,20 +300,113 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
       showError(`Pictures can be up to ${Math.round(IMAGE_MAX_BYTES / (1024 * 1024))} MB`);
       return;
     }
-    uploads += 1;
+    busy(1);
+    pictures += 1;
     editor.classList.add("is-uploading");
     try {
       const { url } = await api<Uploaded>("POST", "/api/forum/images", undefined, { bytes: file, contentType: file.type });
-      // a picture stands on a line of its own, so it is shown as a figure and not inside a sentence
-      const before = text.value.slice(0, text.selectionStart);
-      const lead = before === "" || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-      insertText(`${lead}![](${url})\n`);
+      insertBlock(`![](${url})`);
     } catch (e) {
       showError(msg(e));
     } finally {
-      uploads -= 1;
-      if (uploads === 0) editor.classList.remove("is-uploading");
+      busy(-1);
+      pictures -= 1;
+      if (pictures === 0) editor.classList.remove("is-uploading");
     }
+  };
+
+  // files: each shows its name and how far it has got while it goes up, then becomes a link in the post
+  const attach = async (file: File, toTeam: boolean): Promise<void> => {
+    hideError();
+    if (FILE_REFUSED.includes(fileExt(file.name))) {
+      showError("Programs and installers can't be attached");
+      return;
+    }
+    if (file.size === 0) {
+      showError(`${file.name} is empty`);
+      return;
+    }
+    if (file.size > FILE_MAX_BYTES) {
+      showError(`Files can be up to ${sizeLabel(FILE_MAX_BYTES)}`);
+      return;
+    }
+    const done = el("span", { class: "f-upload-done" }, "0%");
+    const bar = el("span", { class: "f-upload-bar" });
+    const row = el("p", { class: "f-upload" }, el("span", { class: "f-upload-name" }, file.name), done, bar);
+    uploading.append(row);
+    uploading.hidden = false;
+    busy(1);
+    try {
+      const made = await uploadFile(file, toTeam, (fraction) => {
+        const percent = Math.round(fraction * 100);
+        done.textContent = `${percent}%`;
+        bar.style.setProperty("--done", `${percent}%`);
+      });
+      insertBlock(made.markdown);
+    } catch (e) {
+      showError(msg(e));
+    } finally {
+      row.remove();
+      uploading.hidden = uploading.childElementCount === 0;
+      busy(-1);
+    }
+  };
+
+  /** dropped or pasted files waiting to be told who they are for */
+  let waiting: File[] = [];
+  const setAttachMenu = (open: boolean, files: File[] = []): void => {
+    waiting = open ? files : [];
+    attachMenu.hidden = !open;
+    fileTool?.setAttribute("aria-expanded", String(open));
+    if (open) attachMenu.querySelector<HTMLElement>("button")?.focus();
+  };
+  let pickedForTeam = false;
+  attachMenu.addEventListener("click", (e) => {
+    const choice = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-attach]") : null;
+    if (!choice) return;
+    const toTeam = choice.dataset.attach === "team";
+    const files = waiting;
+    setAttachMenu(false);
+    if (files.length > 0) {
+      for (const file of files) void attach(file, toTeam);
+      return;
+    }
+    pickedForTeam = toTeam;
+    filePicker.click();
+  });
+  attachMenu.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setAttachMenu(false);
+      fileTool?.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = Array.from(attachMenu.querySelectorAll<HTMLElement>("button"));
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  });
+  // a click anywhere else puts the menu away (the form may have gone by then: an edit that was cancelled)
+  document.addEventListener("mousedown", (e) => {
+    if (attachMenu.hidden || !form.isConnected) return;
+    if (e.target instanceof Node && (attachMenu.contains(e.target) || fileTool?.contains(e.target))) return;
+    setAttachMenu(false);
+  });
+  filePicker.addEventListener("change", () => {
+    const files = Array.from(filePicker.files ?? []);
+    filePicker.value = "";
+    for (const file of files) void attach(file, pickedForTeam);
+  });
+
+  /** Pictures go into the post as pictures; anything else is a file, and asks who it is for. */
+  const takeFiles = (files: readonly File[]): void => {
+    const others: File[] = [];
+    for (const file of files) {
+      if (IMAGE_TYPES.includes(file.type)) void upload(file);
+      else others.push(file);
+    }
+    if (others.length > 0) setAttachMenu(true, others);
   };
   picker.addEventListener("change", () => {
     const file = picker.files?.[0];
@@ -284,14 +416,14 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
   text.addEventListener("paste", (e) => {
     const files: File[] = [];
     for (const item of Array.from(e.clipboardData?.items ?? [])) {
-      if (item.kind === "file" && item.type.startsWith("image/")) {
+      if (item.kind === "file") {
         const file = item.getAsFile();
         if (file) files.push(file);
       }
     }
     if (files.length === 0) return;
     e.preventDefault();
-    for (const file of files) void upload(file);
+    takeFiles(files);
   });
   editor.addEventListener("dragover", (e) => {
     if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) e.preventDefault();
@@ -300,7 +432,7 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
     const files = Array.from(e.dataTransfer?.files ?? []);
     if (files.length === 0) return;
     e.preventDefault();
-    for (const file of files) void upload(file);
+    takeFiles(files);
   });
 
   // the preview: the server renders it, so it is safe to show as it comes
@@ -337,14 +469,20 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
       picker.click();
       return;
     }
+    if (tool.dataset.md === "file") {
+      setAttachMenu(attachMenu.hidden === true);
+      return;
+    }
     text.focus();
-    applyTool(text, tool.dataset.md as Exclude<ToolKind, "image">);
+    applyTool(text, tool.dataset.md as TextTool);
     grow();
     save();
   });
 
   const send = async (): Promise<void> => {
+    if (uploads > 0) return;
     hideError();
+    sending = true;
     submit.disabled = true;
     const body = text.value;
     const title = (titleInput?.value ?? "").trim();
@@ -357,7 +495,8 @@ export function buildComposer(o: ComposerOptions): HTMLFormElement {
       navigateTo(made.path);
     } catch (e) {
       showError(msg(e));
-      submit.disabled = false;
+      sending = false;
+      submit.disabled = uploads > 0;
     }
   };
   form.addEventListener("submit", (e) => {

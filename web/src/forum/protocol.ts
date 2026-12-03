@@ -14,6 +14,9 @@
 //   POST   /api/forum/posts/:id/report        {reason} -> {ok:true}
 //   POST   /api/forum/preview                 {body} -> Preview
 //   POST   /api/forum/images                  the picture's bytes, Content-Type image/png|jpeg|webp|gif -> Uploaded
+//   POST   /api/forum/files?private=1         the file's bytes (or X-Upload-Id, see server/src/uploads.ts), X-File-Name -> Attached
+//   GET    /api/forum/files                   -> {files: ForumFile[]}         admins: the files members sent
+//   DELETE /api/forum/files/:id               -> {ok:true}                     its sender, or an admin
 //   DELETE /api/forum/members/:id/posts       -> {topics, replies}            admins: every post of one member
 //   GET    /api/forum/reports                 -> {reports: ForumReport[]}     admins
 //   POST   /api/forum/reports/:id/resolve     -> {ok:true}                     admins
@@ -41,6 +44,8 @@ export interface ForumState {
   readonly watching: boolean;
   /** reports waiting for the team (0 for everyone else) */
   readonly openReports: number;
+  /** files sent to the team only that nobody on the team has opened yet (0 for everyone else) */
+  readonly newFiles: number;
 }
 
 /** A topic or post that was made or changed: where to go to see it. */
@@ -80,6 +85,32 @@ export interface Preview {
 export interface Uploaded {
   /** the picture's address, to write into the post as ![](url) */
   readonly url: string;
+}
+
+export interface Attached {
+  /** the file's address: everyone's to download once it is in a post, or the sender's and the team's alone */
+  readonly url: string;
+  /** the link to write into the post */
+  readonly markdown: string;
+  readonly private: boolean;
+}
+
+/** A file a member attached or sent to the team, as the team's list shows it. */
+export interface ForumFile {
+  readonly id: string;
+  readonly name: string;
+  readonly size: number;
+  readonly url: string;
+  /** only its sender and the Rodeo team can open it */
+  readonly private: boolean;
+  /** someone on the team has downloaded it */
+  readonly opened: boolean;
+  readonly sender: string;
+  readonly senderId: string | null;
+  /** the post it is in: its topic's title and its address */
+  readonly topicTitle: string;
+  readonly path: string;
+  readonly createdAt: string;
 }
 
 export interface ForumReport {

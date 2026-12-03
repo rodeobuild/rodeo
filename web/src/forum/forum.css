@@ -1043,6 +1043,66 @@ a.f-post-author:hover {
   border-radius: 10px;
 }
 
+/* a file in a post: its name, its size, and a lock when it went to the team only */
+.f-body .f-file {
+  display: inline-flex;
+  align-items: center;
+  /* on a narrow screen the size goes under the name before the name is cut short */
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.4;
+  text-decoration: none;
+  vertical-align: middle;
+  transition:
+    border-color var(--dur-1) ease,
+    background var(--dur-1) ease;
+}
+
+.f-body a.f-file:hover {
+  border-color: var(--text-3);
+  background: var(--fill-hover);
+}
+
+.f-file svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.f-file.is-private svg {
+  color: var(--accent);
+}
+
+.f-file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.f-file-meta {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.f-file.is-gone .f-file-name {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
 .f-body figure.md-figure {
   margin: 1.2em 0;
 }
@@ -1297,6 +1357,98 @@ a.f-post-author:hover {
   color: var(--accent);
 }
 
+/* the File button's two choices: for everyone, or for the team alone */
+.f-attach {
+  position: relative;
+  display: inline-flex;
+}
+
+.f-attach-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 48px));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  animation: rd-pop var(--dur-2) var(--ease-out);
+}
+
+.f-attach-menu[hidden] {
+  display: none;
+}
+
+.f-attach-menu button {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) ease;
+}
+
+.f-attach-menu button:hover,
+.f-attach-menu button:focus-visible {
+  background: var(--fill-hover);
+}
+
+.f-attach-title {
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+
+.f-attach-line {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* files on their way up: a name, how far, and a line that fills */
+.f-uploads {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 20px 14px;
+}
+
+.f-uploads[hidden] {
+  display: none;
+}
+
+.f-upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.f-upload-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.f-upload-done {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.f-upload-bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: var(--r-full);
+  background: linear-gradient(to right, var(--accent) var(--done, 0%), var(--fill-strong) var(--done, 0%));
+}
+
 .f-editor-gap {
   flex: 1;
 }
@@ -1545,6 +1697,20 @@ li.f-report {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
+}
+
+/* the team's files: a file's name with what marks it */
+.f-file-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.f-file-row .f-report-meta a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ----------------------------------------------------------- dialog ---- */

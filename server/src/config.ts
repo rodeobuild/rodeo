@@ -442,6 +442,8 @@ export const config = {
   maxUploadBytes: envBytes("MAX_UPLOAD_BYTES", GB),
   /** what the files and screenshots sent with feedback may take on disk in all; past it, reports go without them */
   feedbackFilesMax: envBytes("FEEDBACK_FILES_MAX", 10 * GB),
+  /** what the files attached to forum posts may take on disk in all; past it, no more are taken */
+  forumFilesMax: envBytes("FORUM_FILES_MAX", 20 * GB),
   /** a bearer token that may read and clear error reports without an admin's sign-in (scripts) */
   reportsToken: env("REPORTS_TOKEN") ?? null,
   fundingEnv: fundingFromEnv(),

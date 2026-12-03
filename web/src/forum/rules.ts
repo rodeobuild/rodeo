@@ -39,6 +39,28 @@ export const IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image
 /** the address a post's uploaded picture is served at: only these are shown as pictures */
 export const IMAGE_PATH = /^\/forum\/img\/[A-Za-z0-9_-]{22}\.(?:png|jpg|webp|gif)$/;
 
+/** a file attached to a post, or sent to the Rodeo team only */
+export const FILE_MAX_BYTES = 500 * 1024 * 1024;
+/** the address a post's file is downloaded from; the name after the id is only for reading */
+export const FILE_PATH = /^\/forum\/file\/([A-Za-z0-9_-]{22})\/[A-Za-z0-9._-]{1,120}$/;
+/** programs and installers, which the forum does not pass on (scripts and plug-ins are welcome) */
+export const FILE_REFUSED: readonly string[] = ["exe", "msi", "scr", "com", "pif", "bat", "cmd", "vbs", "vbe", "jse", "wsf", "ps1", "lnk", "dll", "apk", "dmg", "pkg", "jar", "deb", "rpm", "iso"];
+
+/** A file name's extension in lower case, without its dot ("" when it has none). */
+export function fileExt(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+/** A size as a reader takes it in: 840 KB, 12.4 MB. */
+export function sizeLabel(bytes: number): string {
+  const mb = 1024 * 1024;
+  if (bytes >= 1024 * mb) return `${+(bytes / (1024 * mb)).toFixed(1)} GB`;
+  if (bytes >= mb) return `${+(bytes / mb).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} bytes`;
+}
+
 /** A title as the words of an address: lower case, letters and digits, hyphens between, at most 60 characters. */
 export function slugOf(title: string): string {
   const s = title

@@ -43,6 +43,9 @@ export function renderAccount(state: ForumState): void {
     const reports: (string | HTMLElement)[] = ["Reports"];
     if (state.openReports > 0) reports.push(" ", el("span", { class: "f-pill" }, String(state.openReports)));
     items.push(el("a", { role: "menuitem", href: "/forum/reports" }, ...reports));
+    const files: (string | HTMLElement)[] = ["Files"];
+    if (state.newFiles > 0) files.push(" ", el("span", { class: "f-pill" }, String(state.newFiles)));
+    items.push(el("a", { role: "menuitem", href: "/forum/files" }, ...files));
   }
   items.push(el("button", { role: "menuitem", type: "button", "data-action": "signout" }, "Sign out"));
   const menu = el("div", { class: "f-menu", role: "menu", hidden: true }, el("p", { class: "f-menu-name" }, user.name), ...items);

@@ -9,6 +9,7 @@ import { msg, toast } from "./dom.ts";
 import { mountReply, mountTopic } from "./composer.ts";
 import { openSignIn } from "./signin.ts";
 import { postAction, setWatch } from "./posts.ts";
+import { deleteFile, loadFiles } from "./files.ts";
 import { loadReports, resolveReport } from "./reports.ts";
 import { session, topicOnPage } from "./session.ts";
 import { refreshTimes } from "./time.ts";
@@ -129,6 +130,10 @@ async function onClick(e: MouseEvent): Promise<void> {
       e.preventDefault();
       void resolveReport(control);
       return;
+    case "delete-file":
+      e.preventDefault();
+      deleteFile(control);
+      return;
     case "cancel":
       // the composer's own Cancel handles it
       return;
@@ -164,6 +169,8 @@ async function start(): Promise<void> {
   }
   const reports = document.querySelector<HTMLElement>("[data-reports]");
   if (reports) void loadReports(reports);
+  const files = document.querySelector<HTMLElement>("[data-files]");
+  if (files) void loadFiles(files);
 }
 
 void start();

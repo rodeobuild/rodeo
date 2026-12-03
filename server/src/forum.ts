@@ -1,5 +1,6 @@
 // The forum: topics in fixed categories (web/src/forum/rules.ts), posts written in markdown, likes,
-// emails to those watching a topic, reports to the team, and pictures added to posts. This file holds
+// emails to those watching a topic, reports to the team, and the pictures and files added to posts (a
+// file is everyone's to download, or sent to the Rodeo team only). This file holds
 // the data and the API (/api/forum/..., listed in web/src/forum/protocol.ts); the pages themselves are
 // written as HTML by forumPages.ts, and the emails are sent by forumMail.ts.
 //
@@ -12,30 +13,40 @@ import type { Context, Hono } from "hono";
 import {
   BODY_MAX,
   categoryById,
+  FILE_MAX_BYTES,
+  FILE_PATH,
+  FILE_REFUSED,
+  fileExt,
   IMAGE_MAX_BYTES,
   IMAGE_PATH,
   IMAGE_TYPES,
   POSTS_PER_PAGE,
   REPORT_MAX,
+  sizeLabel,
   slugOf,
   TITLE_MAX,
   TITLE_MIN,
   topicPath,
   TOPICS_PER_PAGE,
 } from "../../web/src/forum/rules.ts";
-import type { Created, Deleted, ForumReport, ForumState, ForumUser, Liked, PostSource, Preview, Uploaded, Watching } from "../../web/src/forum/protocol.ts";
+import type { Attached, Created, Deleted, ForumFile, ForumReport, ForumState, ForumUser, Liked, PostSource, Preview, Uploaded, Watching } from "../../web/src/forum/protocol.ts";
 import { logAdmin } from "./adminLog.ts";
-import { allowed, currentUser, isAdmin, planOf, requireUser, type UserRow } from "./auth.ts";
+import { allowed, clientIp, currentUser, isAdmin, planOf, requireUser, type UserRow } from "./auth.ts";
 import { blobPath, blobSize, commitBlob, headBytes, receiveBody } from "./blobs.ts";
 import { config } from "./config.ts";
 import { all, get, run, tx, type Param } from "./db.ts";
-import { notifyReply, notifyReport, notifyTopic } from "./forumMail.ts";
+import { notifyFiles, notifyReply, notifyReport, notifyTopic, type FileNotice } from "./forumMail.ts";
 import { readJson } from "./http.ts";
-import { renderMarkdown } from "./markdown.ts";
-import { cleanBody, cleanLine, DAY, fail, fileStream, HOUR, MB, newId, newToken, nowIso } from "./util.ts";
+import { escapeHtml as esc, renderMarkdown } from "./markdown.ts";
+import { receiveUpload } from "./uploads.ts";
+import { cleanBody, cleanLine, DAY, fail, fileStream, GB, HOUR, inMs, MB, newId, newToken, nowIso } from "./util.ts";
 
 /** what one account's pictures may take in all (the team's are not counted) */
 const IMAGES_PER_USER = 200 * MB;
+/** what one account's files may take in all (the team's are not counted) */
+const FILES_PER_USER = 2 * GB;
+/** a file that is in no post is deleted this long after it was sent */
+const LOOSE_FILE_FOR = DAY;
 /** links a post may carry from an account in its first day: what a spam account posts first */
 const NEW_ACCOUNT_LINKS = 2;
 const FORMER = "Former member";
@@ -206,9 +217,169 @@ export function nameOf(name: string | null): string {
 
 // ---- text ---------------------------------------------------------------------------------------
 
-/** A post's markdown as HTML. Only the forum's own pictures are loaded; any other picture is a link. */
+/**
+ * A post's markdown as HTML. Only the forum's own pictures are loaded; any other picture is a link. A
+ * link to one of the forum's files is shown as that file: its name as it was sent, its size, and whether
+ * it went to the team only.
+ */
 export function renderPost(body: string, pagePath: string): string {
-  return renderMarkdown(body, { pagePath, user: true, imageSrc: (src) => (IMAGE_PATH.test(src) ? src : "") }).html;
+  return renderMarkdown(body, { pagePath, user: true, imageSrc: (src) => (IMAGE_PATH.test(src) ? src : ""), linkHtml: fileLinkHtml }).html;
+}
+
+// ---- files --------------------------------------------------------------------------------------
+
+/** A forum_files row. */
+export interface FileRow {
+  id: string;
+  user_id: string | null;
+  blob: string;
+  name: string;
+  size: number;
+  private: number;
+  created_at: string;
+  told_at: string | null;
+  opened_at: string | null;
+}
+
+const FILE_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.3 2H4.8c-.7 0-1.3.6-1.3 1.3v9.4c0 .7.6 1.3 1.3 1.3h6.4c.7 0 1.3-.6 1.3-1.3V5.2zM9.2 2.2v3.1h3.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+const FILE_LOCK = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="3" y="7" width="10" height="7" rx="2" fill="currentColor"/></svg>`;
+const FILE_ID = /^[A-Za-z0-9_-]{22}$/;
+
+function fileById(id: string): FileRow | undefined {
+  return get<FileRow>("SELECT * FROM forum_files WHERE id = ?", id);
+}
+
+/** `name` cut to `max` characters with its extension kept. */
+function shortName(name: string, max: number): string {
+  const chars = Array.from(name);
+  if (chars.length <= max) return name;
+  const ext = fileExt(name);
+  const tail = ext && ext.length <= 12 ? `.${ext}` : "";
+  return `${chars.slice(0, max - tail.length).join("")}${tail}`;
+}
+
+/** A file's name as its sender's computer gave it (X-File-Name, percent-encoded), without folders or control characters. */
+function fileNameOf(raw: string | undefined): string {
+  let name = "";
+  try {
+    name = decodeURIComponent(raw ?? "");
+  } catch {
+    name = "";
+  }
+  name = name
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/^.*[\\/]/, "")
+    // a dot or a space at the end is dropped by Windows, which would turn "setup.exe." back into a program
+    .replace(/[. ]+$/, "")
+    .trim();
+  return shortName(name, 120) || "file";
+}
+
+/** A file's address. The name after its id is for whoever reads the link; the id alone finds it. */
+export function fileUrl(file: Pick<FileRow, "id" | "name">): string {
+  const plain = file.name
+    .normalize("NFKD")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[-.]+|-+$/g, "");
+  return `/forum/file/${file.id}/${shortName(plain, 80) || "file"}`;
+}
+
+/** A link to one of the forum's files as a post shows it; null for any other link. */
+function fileLinkHtml(href: string, inner: string): string | null {
+  const m = FILE_PATH.exec(href);
+  if (!m) return null;
+  const file = fileById(m[1] ?? "");
+  if (!file) return `<span class="f-file is-gone">${FILE_ICON}<span class="f-file-name">${inner}</span><span class="f-file-meta">Removed</span></span>`;
+  const secret = file.private === 1;
+  return (
+    `<a class="f-file${secret ? " is-private" : ""}" href="${esc(fileUrl(file))}" rel="nofollow">${secret ? FILE_LOCK : FILE_ICON}` +
+    `<span class="f-file-name">${esc(file.name)}</span><span class="f-file-meta">${esc(sizeLabel(file.size))}${secret ? " · Rodeo team only" : ""}</span></a>`
+  );
+}
+
+/** The ids of the forum's files a post's words link to. */
+function fileIdsIn(body: string): string[] {
+  const ids = new Set<string>();
+  for (const m of body.matchAll(/\/forum\/file\/([A-Za-z0-9_-]{22})\//g)) if (m[1] && ids.size < 40) ids.add(m[1]);
+  return [...ids];
+}
+
+/**
+ * Records which files a post holds, from the links in its words (call inside the post's transaction).
+ * A file sent to the team only counts in its sender's posts alone: a link to it in someone else's
+ * neither keeps it nor opens it.
+ */
+function linkFiles(postId: number, body: string, authorId: string | null): void {
+  run("DELETE FROM forum_post_files WHERE post_id = ?", postId);
+  for (const id of fileIdsIn(body)) {
+    const file = fileById(id);
+    if (!file || (file.private === 1 && file.user_id !== authorId)) continue;
+    run("INSERT OR IGNORE INTO forum_post_files (post_id, file_id) VALUES (?, ?)", postId, id);
+  }
+}
+
+/** The files in a post that went to the team only and that the team has not been emailed of; marks them told. */
+function untoldFiles(postId: number): FileNotice[] {
+  const rows = all<FileRow>(
+    "SELECT f.* FROM forum_files f JOIN forum_post_files l ON l.file_id = f.id WHERE l.post_id = ? AND f.private = 1 AND f.told_at IS NULL",
+    postId,
+  );
+  const now = nowIso();
+  for (const f of rows) run("UPDATE forum_files SET told_at = ? WHERE id = ?", now, f.id);
+  return rows.map((f) => ({ name: f.name, size: sizeLabel(f.size), path: fileUrl(f) }));
+}
+
+/** Whether a request may have a file, and the file if so. */
+export type FileAnswer = { readonly file: FileRow } | { readonly refused: 403 | 404 | 429 };
+
+/**
+ * The file a download asks for. A file in a post is anyone's, unless it went to the team only: then it
+ * is its sender's and the team's. A file in no post yet (its post is still being written) is its sender's.
+ */
+export function fileFor(c: Context, id: string): FileAnswer {
+  const file = FILE_ID.test(id) ? fileById(id) : undefined;
+  if (!file) return { refused: 404 };
+  const user = currentUser(c);
+  const own = user !== null && file.user_id === user.id;
+  const posted = get("SELECT 1 AS x FROM forum_post_files WHERE file_id = ? LIMIT 1", file.id) !== undefined;
+  const team = user !== null && isAdmin(user);
+  if (!own) {
+    if (!posted) return { refused: 404 };
+    if (file.private === 1 && !team) return { refused: 403 };
+    if (!team && !allowed(`forum:download:${clientIp(c)}`, 120, HOUR)) return { refused: 429 };
+  }
+  if (team && !own && file.opened_at === null) run("UPDATE forum_files SET opened_at = ? WHERE id = ?", nowIso(), file.id);
+  return { file };
+}
+
+/**
+ * A file's bytes, as a download and nothing else: never shown in the page, never read as a page or a
+ * script whatever it holds, and never kept by a cache (who may have it can change).
+ */
+export async function fileResponse(c: Context, file: FileRow): Promise<Response | null> {
+  const size = await blobSize(file.blob);
+  if (size === null) return null;
+  c.header("Content-Type", "application/octet-stream");
+  c.header("Content-Length", String(size));
+  c.header("Content-Disposition", `attachment; filename="${file.name.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  c.header("Cache-Control", "private, no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Robots-Tag", "noindex");
+  c.header("Content-Security-Policy", "default-src 'none'; sandbox");
+  return c.body(fileStream(blobPath(file.blob)));
+}
+
+/** Deletes the files that are in no post a day after they were sent: a post never sent, a link taken out, a post deleted (housekeeping). */
+export async function sweepForumFiles(): Promise<number> {
+  const loose = all<{ id: string; blob: string }>(
+    "SELECT id, blob FROM forum_files WHERE created_at <= ? AND id NOT IN (SELECT file_id FROM forum_post_files)",
+    inMs(-LOOSE_FILE_FOR),
+  );
+  for (const f of loose) {
+    run("DELETE FROM forum_files WHERE id = ?", f.id);
+    await rm(blobPath(f.blob), { force: true });
+  }
+  return loose.length;
 }
 
 /** The start of a post as plain words, for a list, a description or an email. */
@@ -349,6 +520,13 @@ export function registerForum(app: Hono): void {
           : [],
       watching: user && topicId !== null ? get("SELECT 1 AS x FROM forum_watches WHERE topic_id = ? AND user_id = ?", topicId, user.id) !== undefined : false,
       openReports: user && isAdmin(user) ? (get<{ n: number }>("SELECT COUNT(*) AS n FROM forum_reports WHERE resolved_at IS NULL")?.n ?? 0) : 0,
+      newFiles:
+        user && isAdmin(user)
+          ? (get<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM forum_files WHERE private = 1 AND opened_at IS NULL AND user_id IS NOT ? AND id IN (SELECT file_id FROM forum_post_files)",
+              user.id,
+            )?.n ?? 0)
+          : 0,
     };
     return c.json(state);
   });
@@ -379,11 +557,12 @@ export function registerForum(app: Hono): void {
       const post = get<{ id: number }>("INSERT INTO forum_posts (topic_id, author_id, seq, body, created_at) VALUES (?, ?, 1, ?, ?) RETURNING id", topic.id, user.id, text, now);
       if (!post) fail(500, "The topic could not be saved");
       watch(topic.id, user.id, now);
-      return { topicId: topic.id, postId: post.id };
+      linkFiles(post.id, text, user.id);
+      return { topicId: topic.id, postId: post.id, files: untoldFiles(post.id) };
     });
     const path = topicPath(made.topicId, slug);
-    quietly(notifyTopic({ topicId: made.topicId, title, category: category.name, path, authorId: user.id, authorName: user.name, excerpt: excerptOf(text, 600) }));
-    return c.json<Created>({ ...made, path }, 201);
+    quietly(notifyTopic({ topicId: made.topicId, title, category: category.name, path, authorId: user.id, authorName: user.name, excerpt: excerptOf(text, 600), files: made.files }));
+    return c.json<Created>({ topicId: made.topicId, postId: made.postId, path }, 201);
   });
 
   // The title and category are the author's (and the team's); pinning and locking are the team's; the
@@ -442,10 +621,12 @@ export function registerForum(app: Hono): void {
       if (!row) fail(500, "The reply could not be saved");
       run("UPDATE forum_topics SET replies = replies + 1, last_post_at = ?, last_post_by = ? WHERE id = ?", now, user.id, topic.id);
       watch(topic.id, user.id, now);
-      return row;
+      linkFiles(row.id, text, user.id);
+      return { ...row, files: untoldFiles(row.id) };
     });
     const path = postPath(topic, { id: post.id, topic_id: topic.id, seq: post.seq });
     quietly(notifyReply({ topicId: topic.id, title: topic.title, path, authorId: user.id, authorName: user.name, excerpt: excerptOf(text, 600) }));
+    if (post.files.length > 0) quietly(notifyFiles({ title: topic.title, path, authorId: user.id, authorName: user.name, files: post.files }));
     return c.json<Created>({ topicId: topic.id, postId: post.id, path }, 201);
   });
 
@@ -482,12 +663,18 @@ export function registerForum(app: Hono): void {
     const body = await readJson(c, MB);
     const text = bodyOf(body.body, user);
     limit(user, "edit", 60);
-    const slug = tx(() => {
+    const saved = tx(() => {
       if (text !== post.body) run("UPDATE forum_posts SET body = ?, edited_at = ? WHERE id = ?", text, nowIso(), post.id);
-      return post.seq === 1 ? retitle(topic, user, body) : topic.slug;
+      // the files are the post's author's, whoever edits it
+      linkFiles(post.id, text, post.author_id);
+      return { slug: post.seq === 1 ? retitle(topic, user, body) : topic.slug, files: untoldFiles(post.id) };
     });
     logTeam(user, post.author_id, "forum:edit", `${topic.id}#${post.id}`, topic.title);
-    return c.json<Created>({ topicId: topic.id, postId: post.id, path: postPath({ id: topic.id, slug }, post) });
+    const path = postPath({ id: topic.id, slug: saved.slug }, post);
+    if (saved.files.length > 0 && post.author_id !== null) {
+      quietly(notifyFiles({ title: topic.title, path, authorId: post.author_id, authorName: nameOf(post.author_name), files: saved.files }));
+    }
+    return c.json<Created>({ topicId: topic.id, postId: post.id, path });
   });
 
   // A reply goes for good. A topic's first post takes the topic with it: its author may do that
@@ -594,6 +781,77 @@ export function registerForum(app: Hono): void {
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Content-Security-Policy", "default-src 'none'; sandbox");
     return c.body(fileStream(blobPath(row.blob)));
+  });
+
+  // A file for a post: its bytes as the request's body, or sent in parts first (uploads.ts) and named
+  // by X-Upload-Id, with its name in X-File-Name. ?private=1 sends it to the Rodeo team only. It is
+  // given to nobody else until a post links to it (GET /forum/file/..., forumPages.ts).
+  app.post("/api/forum/files", async (c) => {
+    const user = requireUser(c);
+    const name = fileNameOf(c.req.header("x-file-name"));
+    if (FILE_REFUSED.includes(fileExt(name))) fail(415, "Programs and installers can't be attached", "invalid");
+    const secret = c.req.query("private") === "1";
+    limit(user, "file", 20);
+    const used = isAdmin(user) ? 0 : (get<{ n: number }>("SELECT COALESCE(SUM(size), 0) AS n FROM forum_files WHERE user_id = ?", user.id)?.n ?? 0);
+    if (used >= FILES_PER_USER) fail(413, "Your files on the forum have reached their limit", "too_large");
+    const stored = get<{ n: number }>("SELECT COALESCE(SUM(size), 0) AS n FROM forum_files")?.n ?? 0;
+    if (stored >= config.forumFilesMax) fail(413, "The forum can't take more files just now", "too_large");
+    const received = await receiveUpload(c.req.raw, user.id, FILE_MAX_BYTES, "The file");
+    if (used + received.size > FILES_PER_USER) {
+      await rm(received.tmp, { force: true });
+      fail(413, "Your files on the forum have reached their limit", "too_large");
+    }
+    const blob = await commitBlob(received);
+    const file = { id: newId(), name };
+    try {
+      run("INSERT INTO forum_files (id, user_id, blob, name, size, private, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", file.id, user.id, blob, name, received.size, secret ? 1 : 0, nowIso());
+    } catch (e) {
+      await rm(blobPath(blob), { force: true });
+      throw e;
+    }
+    const url = fileUrl(file);
+    return c.json<Attached>({ url, markdown: `[${name.replace(/[[\]\\`*_~<>]/g, " ").replace(/\s+/g, " ").trim() || "file"}](${url})`, private: secret }, 201);
+  });
+
+  // The files in posts, newest first, for the team: what was sent to them alone, and what is public.
+  app.get("/api/forum/files", (c) => {
+    const user = requireUser(c);
+    if (!isAdmin(user)) fail(403, "Only the Rodeo team can see this", "forbidden");
+    const rows = all<FileRow & { sender: string | null; post_id: number; seq: number; topic_id: number; title: string; slug: string }>(
+      `SELECT f.*, u.name AS sender, p.id AS post_id, p.seq, p.topic_id, t.title, t.slug
+       FROM forum_files f
+         JOIN forum_posts p ON p.id = (SELECT MIN(post_id) FROM forum_post_files WHERE file_id = f.id)
+         JOIN forum_topics t ON t.id = p.topic_id
+         LEFT JOIN users u ON u.id = f.user_id
+       ORDER BY f.created_at DESC LIMIT 300`,
+    );
+    const files: ForumFile[] = rows.map((f) => ({
+      id: f.id,
+      name: f.name,
+      size: f.size,
+      url: fileUrl(f),
+      private: f.private === 1,
+      opened: f.opened_at !== null,
+      sender: nameOf(f.sender),
+      senderId: f.user_id,
+      topicTitle: f.title,
+      path: postPath({ id: f.topic_id, slug: f.slug }, { id: f.post_id, topic_id: f.topic_id, seq: f.seq }),
+      createdAt: f.created_at,
+    }));
+    return c.json({ files });
+  });
+
+  // A file goes for good: its sender's to take back, or the team's to remove. The post that linked to
+  // it shows it as removed.
+  app.delete("/api/forum/files/:id", async (c) => {
+    const user = requireUser(c);
+    const id = c.req.param("id");
+    const file = FILE_ID.test(id) ? fileById(id) : undefined;
+    if (!file || (file.user_id !== user.id && !isAdmin(user))) fail(404, "That file is no longer here", "not_found");
+    run("DELETE FROM forum_files WHERE id = ?", file.id);
+    await rm(blobPath(file.blob), { force: true });
+    logTeam(user, file.user_id, "forum:delete-file", file.id, file.name);
+    return c.json({ ok: true });
   });
 
   // Every topic and reply of one member, gone: what a spam account leaves behind. The account itself

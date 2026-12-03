@@ -1,7 +1,7 @@
 // The forum's pages on the site (rodeo.build/forum), written here as HTML into the forum's template
 // (web/forum.html, whose header, footer, styles and script are the build's): the list of topics, a
 // category, a topic with its posts, a search, a member's page, and the frames the page's script fills
-// (a new topic, the team's reports). The pages are the same for everyone, so search engines read them
+// (a new topic, the team's reports and files). A post's file is downloaded from here too. The pages are the same for everyone, so search engines read them
 // as they are; the script (web/src/forum/main.ts) asks who is signed in and then shows what that
 // person may do. Classes start f-; what the script acts on is marked with data- attributes.
 
@@ -12,6 +12,8 @@ import { allowed, clientIp } from "./auth.ts";
 import { config } from "./config.ts";
 import {
   excerptOf,
+  fileFor,
+  fileResponse,
   listTopics,
   memberById,
   nameOf,
@@ -47,7 +49,7 @@ interface Page {
   /** kept out of search engines: a search, a form, a page that is one person's */
   readonly noindex?: boolean;
   readonly jsonLd?: unknown;
-  readonly status?: 200 | 404 | 429;
+  readonly status?: 200 | 403 | 404 | 429;
 }
 
 // ---- small pieces -------------------------------------------------------------------------------
@@ -383,8 +385,8 @@ function memberPage(c: Context, id: string): Page {
   };
 }
 
-/** A page the script fills: the form for a new topic, or the team's reports. */
-function shellPage(kind: "new" | "reports", c: Context): Page {
+/** A page the script fills: the form for a new topic, or the team's reports or files. */
+function shellPage(kind: "new" | "reports" | "files", c: Context): Page {
   if (kind === "new") {
     const cat = categoryById(c.req.query("c") ?? "");
     return {
@@ -397,6 +399,15 @@ function shellPage(kind: "new" | "reports", c: Context): Page {
         `<h1 class="f-title">New topic</h1><div data-composer="topic"><button type="button" class="btn primary" data-action="signin">Sign in to post</button></div></div>`,
     };
   }
+  if (kind === "files") {
+    return {
+      title: "Files",
+      description: "",
+      path: "/forum/files",
+      noindex: true,
+      main: `<div class="f-page" data-page="files"><nav class="f-crumbs" aria-label="You are in"><a href="/forum">Forum</a></nav><h1 class="f-title">Files</h1><div class="f-reports" data-files></div></div>`,
+    };
+  }
   return {
     title: "Reports",
     description: "",
@@ -406,7 +417,7 @@ function shellPage(kind: "new" | "reports", c: Context): Page {
   };
 }
 
-function messagePage(title: string, line: string, path: string, status: 200 | 404 = 200): Page {
+function messagePage(title: string, line: string, path: string, status: 200 | 403 | 404 | 429 = 200): Page {
   return {
     title,
     description: "",
@@ -493,6 +504,17 @@ export function registerForumPages(app: Hono): void {
   app.get("/forum/c/:category", (c) => send(c, listPage(c, c.req.param("category"))));
   app.get("/forum/new", (c) => send(c, shellPage("new", c)));
   app.get("/forum/reports", (c) => send(c, shellPage("reports", c)));
+  app.get("/forum/files", (c) => send(c, shellPage("files", c)));
+
+  // a post's file: a download for whoever may have it (forum.ts fileFor), a page saying why not for the rest
+  app.get("/forum/file/:id/:name", async (c) => {
+    const path = `/forum/file/${c.req.param("id")}`;
+    const answer = fileFor(c, c.req.param("id"));
+    if ("file" in answer) return (await fileResponse(c, answer.file)) ?? send(c, missingPage());
+    if (answer.refused === 403) return send(c, messagePage("Sent to the Rodeo team only", "Only the team and whoever sent this file can open it. If it is yours, sign in first.", path, 403));
+    if (answer.refused === 429) return send(c, messagePage("Too many downloads", "Try again in a few minutes.", path, 429));
+    return send(c, missingPage());
+  });
   app.get("/forum/search", (c) => send(c, searchPage(c)));
   app.get("/forum/u/:id", (c) => send(c, memberPage(c, c.req.param("id"))));
 
