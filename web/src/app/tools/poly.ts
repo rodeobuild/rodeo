@@ -29,9 +29,12 @@ import {
   type BarValues,
 } from "../databar.ts";
 import { ANGLE_STEP_DEG, dist, pointInPolygon, polar, polarOf, snapAngle } from "../geom.ts";
+import type { SnapResult } from "../snap.ts";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
+import type { View } from "../view.ts";
+import { CLOSE_MIN_VERTICES, clickCloses, polylineArgs, snapsToFirst } from "./polyClose.ts";
 
 const FIRST_VERTEX: BarStage = { key: "poly-first", caption: "Vertex", fields: [FIELD_X, FIELD_Y] };
 const NEXT_VERTEX: BarStage = { key: "poly-next", caption: "Segment", fields: [FIELD_LENGTH, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y], secondary: ["dx", "dy"] };
@@ -42,24 +45,27 @@ abstract class PolyTool extends BaseTool {
   protected kinds: VertexKind[] = [];
   /** last pointer event; the preview and the data bar follow it */
   private pointer: PointerInfo | null = null;
+  /** set by a click that closed the shape, so the second press of its double-click adds nothing */
+  private closedNow = false;
   private readonly barHandlers = {
     commit: (values: BarValues) => this.onBarCommit(values),
     edit: () => this.env.requestDraw(),
   };
 
   protected abstract readonly minPoints: number;
-  /** whether the preview shows the closing edge back to the first vertex */
+  /** whether the preview always shows the closing edge back to the first vertex (otherwise only once the cursor is on it) */
   protected abstract readonly closes: boolean;
 
-  protected abstract commit(points: Pt[], kinds: VertexKind[]): void;
+  /** adds the shape; `closed` when a click on the first vertex closed it (its points then have no repeat of the first) */
+  protected abstract commit(points: Pt[], kinds: VertexKind[], closed: boolean): void;
 
   /** the kind a vertex placed now takes */
   protected vertexKind(): VertexKind {
     return "corner";
   }
 
-  /** the line drawn through `pts` while placing them */
-  protected outline(pts: readonly Pt[], _kinds: readonly VertexKind[]): readonly Pt[] {
+  /** the line drawn through `pts` while placing them; `closed` when it shows back to the first vertex */
+  protected outline(pts: readonly Pt[], _kinds: readonly VertexKind[], _closed: boolean): readonly Pt[] {
     return pts;
   }
 
@@ -67,17 +73,39 @@ abstract class PolyTool extends BaseTool {
     return this.points.at(-1) ?? null;
   }
 
+  /** the first vertex, offered as a snap of its own once three are placed (see snapsToFirst) */
+  ownSnap(raw: Pt, view: View, snapped: SnapResult): Pt | null {
+    const first = this.points[0];
+    if (!first) return null;
+    // an object snap's point counts too, so the nearer of the two wins; grid is only the fallback
+    const objectPx = snapped.kind !== null && snapped.kind !== "grid" ? view.toScreen(snapped.pos) : null;
+    const offered = snapsToFirst(this.points.length, view.toScreen(raw), view.toScreen(first), store.snapSettings.radiusPx, objectPx);
+    return offered ? first : null;
+  }
+
   hint(): string {
-    return this.points.length === 0
-      ? "Click the first point · Tab X, Y"
-      : `Click the next point · Tab length, angle · Enter finishes · Backspace undo point · Shift ${ANGLE_STEP_DEG}°`;
+    if (this.points.length === 0) return "Click the first point · Tab X, Y";
+    const close = this.points.length >= CLOSE_MIN_VERTICES ? " · Click the first point to close" : "";
+    return `Click the next point${close} · Tab length, angle · Enter finishes · Backspace undo point · Shift ${ANGLE_STEP_DEG}°`;
   }
 
   down(p: PointerInfo): void {
     this.pointer = p;
     dataBar.show();
-    this.place(this.placement(p));
-    if (p.detail >= 2) this.finish();
+    // the second press of a double-click on the first vertex comes after the shape has closed: nothing to add
+    const afterClose = this.closedNow && p.detail >= 2;
+    this.closedNow = false;
+    if (afterClose) {
+      this.syncBar();
+      return;
+    }
+    // a click on the first vertex closes the shape; typed values in the data bar place a point instead
+    if (!dataBar.hasLocks() && this.closesAt(p)) {
+      this.close();
+    } else {
+      this.place(this.placement(p));
+      if (p.detail >= 2) this.finish(false);
+    }
     this.syncBar();
   }
 
@@ -97,7 +125,7 @@ abstract class PolyTool extends BaseTool {
     if (this.points.length === 0) return false;
     switch (e.key) {
       case "Enter":
-        this.finish();
+        this.finish(false);
         break;
       case "Escape":
         this.reset();
@@ -116,13 +144,14 @@ abstract class PolyTool extends BaseTool {
   overlay(g: Painter): void {
     const p = this.pointer;
     if (p) dataBar.position(g.toScreen(this.cursorPoint(p)), g);
-    const pts = p ? [...this.points, this.placement(p)] : this.points;
+    // on the first vertex a click closes the shape, so the outline shows back to it
+    const over = p !== null && this.closesAt(p);
+    const pts = p && !over ? [...this.points, this.placement(p)] : this.points;
     if (pts.length === 0) return;
-    const line = this.outline(pts, [...this.kinds, this.vertexKind()]);
-    withPreview(g, () => {
-      strokeScreen(g, line, false);
-      if (this.closes && pts.length >= 3) strokeScreen(g, [pts[pts.length - 1], pts[0]], false);
-    });
+    const kinds = p && !over ? [...this.kinds, this.vertexKind()] : this.kinds;
+    const closed = pts.length >= CLOSE_MIN_VERTICES && (this.closes || over);
+    const line = this.outline(pts, kinds, closed);
+    withPreview(g, () => strokeScreen(g, line, closed));
   }
 
   /** Adds a vertex unless it repeats the last one (a double-click's second press lands on the first). */
@@ -140,7 +169,7 @@ abstract class PolyTool extends BaseTool {
     if (!dataBar.hasLocks() && this.points.length >= this.minPoints) {
       // Enter with nothing typed finishes the shape, as it does on the canvas
       dataBar.release();
-      this.finish();
+      this.finish(false);
       this.syncBar();
       return;
     }
@@ -160,7 +189,28 @@ abstract class PolyTool extends BaseTool {
   /** The cursor point: snapped, and constrained by Shift once there is a previous vertex. */
   private cursorPoint(p: PointerInfo): Pt {
     const last = this.points.at(-1);
+    // the first vertex is kept exactly, so Shift does not pull a click on it off the point
+    if (this.onFirst(p)) return p.pos;
     return last && p.shift ? snapAngle(last, p.pos, ANGLE_STEP_DEG) : p.pos;
+  }
+
+  /** Whether the snapped cursor point is the first vertex (ownSnap put it there). */
+  private onFirst(p: PointerInfo): boolean {
+    const first = this.points[0];
+    return first !== undefined && p.pos.x === first.x && p.pos.y === first.y;
+  }
+
+  /** Whether a click on this pointer closes the shape. */
+  private closesAt(p: PointerInfo): boolean {
+    const first = this.points[0];
+    if (!first) return false;
+    return clickCloses(this.points.length, this.env.view.toScreen(p.pos), this.env.view.toScreen(first));
+  }
+
+  /** Closes the shape on its first vertex: the points placed so far are the shape, with no repeat of the first. */
+  private close(): void {
+    this.finish(true);
+    this.closedNow = true;
   }
 
   private valuesAt(cursor: Pt): BarValues {
@@ -197,12 +247,12 @@ abstract class PolyTool extends BaseTool {
     return 2 / this.env.view.scale;
   }
 
-  private finish(): void {
+  private finish(closed: boolean): void {
     if (this.points.length < this.minPoints) return;
     const pts = this.points;
     const kinds = this.kinds;
     this.reset();
-    this.commit(pts, kinds);
+    this.commit(pts, kinds, closed);
   }
 
   private reset(): void {
@@ -382,12 +432,11 @@ export class PolylineTool extends PolyTool {
     return this.mode;
   }
 
-  protected outline(pts: readonly Pt[], kinds: readonly VertexKind[]): readonly Pt[] {
-    return kinds.every((k) => k === "corner") ? pts : polylineOutline(pts, kinds, false);
+  protected outline(pts: readonly Pt[], kinds: readonly VertexKind[], closed: boolean): readonly Pt[] {
+    return kinds.every((k) => k === "corner") ? pts : polylineOutline(pts, kinds, closed);
   }
 
-  protected commit(points: Pt[], kinds: VertexKind[]): void {
-    const curved = kinds.some((k) => k !== "corner");
-    addAndSelect({ kind: "polyline", points, closed: false, ...(curved ? { vertices: kinds } : {}) });
+  protected commit(points: Pt[], kinds: VertexKind[], closed: boolean): void {
+    addAndSelect(polylineArgs(points, kinds, closed));
   }
 }

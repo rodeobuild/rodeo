@@ -19,6 +19,7 @@ import { cancelXt, stopsAfterTrap } from "../../core/parasolid.ts";
 import { occtLib } from "../../import/occt.ts";
 import { rhinoLib } from "../../import/rhino3dm.ts";
 import type { PreviewMesh } from "./preview3d.ts";
+import { browserRevit, browserRevitAgain } from "../../import/rvtBrowser.ts";
 
 /**
  * What the page sends the worker. `id` is a read's id (the drawing it makes), or the drawing a write or drop is for.
@@ -66,11 +67,8 @@ useLibraries({
     await xt.default({ module_or_path: new URL("../../../vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm", import.meta.url) });
     return stopsAfterTrap({ mesh: xt.xt_mesh, report: xt.xt_last_report });
   }),
-  revit: once(async () => {
-    const rvt = await import("../../../vendor/rvt-rs/rvt.js");
-    await rvt.default({ module_or_path: new URL("../../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) });
-    return rvt;
-  }),
+  revit: browserRevit,
+  revitAgain: browserRevitAgain,
 });
 
 const drawings = new Map<number, HeadlessDrawing>();

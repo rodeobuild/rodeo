@@ -14,6 +14,7 @@ import { type EditSession, openVwx } from "../core/index.ts";
 import { readAny } from "../convert/read.ts";
 import { type Libraries, useLibraries } from "../convert/libs.ts";
 import { convertInWorker } from "./nativeImport.ts";
+import { browserRevit, browserRevitAgain } from "../import/rvtBrowser.ts";
 
 /** Loads once and hands back the same thing after; a failed load is tried again next time. */
 function once<T>(load: () => Promise<T>): () => Promise<T> {
@@ -46,11 +47,8 @@ export function ensureConvertLibraries(): void {
       await xt.default({ module_or_path: new URL("../../vendor/cadmpeg-xt/cadmpeg_xt_bg.wasm", import.meta.url) });
       return stopsAfterTrap({ mesh: xt.xt_mesh, report: xt.xt_last_report });
     }),
-    revit: once(async () => {
-      const rvt = await import("../../vendor/rvt-rs/rvt.js");
-      await rvt.default({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) });
-      return rvt;
-    }),
+    revit: browserRevit,
+    revitAgain: browserRevitAgain,
   };
   useLibraries(libraries);
 }

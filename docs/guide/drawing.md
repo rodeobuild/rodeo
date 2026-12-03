@@ -6,7 +6,9 @@ Drawing tools come first on this page: lines, shapes and curves, and the tools t
 
 ### Basic shapes
 
-The **Line**, **Rectangle**, **Circle**, **Oval** (<kbd>B</kbd>) and **Regular Polygon** (<kbd>⇧G</kbd>) tools draw those shapes. **Rounded Rectangle** (<kbd>⇧R</kbd>) rounds the corners by a share of the shorter side, or by fixed radii set in its preferences.
+The **Line**, **Rectangle**, **Circle**, **Oval** (<kbd>B</kbd>) and **Regular Polygon** (<kbd>⇧G</kbd>) tools draw those shapes. **Rounded Rectangle** (<kbd>⇧R</kbd>) rounds the corners by a share of the shorter side, or by fixed radii set in its preferences. Selected, its Object Info has a **Corner Type** and the corners' **Diam X** and **Diam Y**: Symmetrical keeps the two equal, Unconstrained sets each, and Proportional keeps them as a share of the sides as the rectangle is resized. A diameter is at most the side it runs along.
+
+**Limits:** the file keeps the diameters and no corner type, so Proportional lasts only while Rodeo stays open: reopened, a rounded rectangle reads as Symmetrical or Unconstrained by its diameters.
 
 **Esc** gives up what a drawing tool is part-way through (a corner placed, a polygon's vertices), and keeps what is already drawn. Pressed again with nothing selected and nothing under way, it ends the tool and returns to Select.
 
@@ -60,6 +62,8 @@ The **Polyline** tool (<kbd>Y</kbd>) places each vertex as one of five kinds (ke
 - a cubic spline point the curve passes through
 - an arc rounding the corner
 - a point an arc passes through
+
+Once three points are down, the first one snaps, and a click on it closes the shape and finishes it, as with the **Polygon** tool. Double-click or <kbd>Enter</kbd> finishes it open.
 
 A polyline from Vectorworks can have holes (Clip Surface makes them): its fill runs round them, so what is under it shows through, on screen and in PDF exports.
 

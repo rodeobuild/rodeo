@@ -197,6 +197,8 @@ Rotate the selection 90°, or flip it. Rotated rectangles stay rectangles, and r
 
 Scale and move objects by typed values. **Modify › Move 3D…** raises or lowers 3D objects too.
 
+**Modify › Scale Objects…** scales the selection one of three ways: **Symmetric by Factor**, **Asymmetric by Factor** (an X and a Y factor) or **Symmetric by Distance**, where the factor is a New Distance over a Current Distance. **Pick** measures the Current Distance in the drawing with two clicks, for example a wall you know the real length of. **Scale Text** sizes text by the factor too (with it off, text only moves), and **Entire Drawing** scales everything on the design layers instead of the selection. The whole scale is one undo step, and the dialog keeps its last choices while Rodeo stays open.
+
 ### Align to Grid
 
 **Align to Grid** puts each selected object's upper-left corner on the nearest point of the snap grid, in one undo step.

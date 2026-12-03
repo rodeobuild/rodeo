@@ -169,6 +169,12 @@ export interface Tool {
   /** the point the tool draws from now (a line's start), for tangent and perpendicular snaps */
   snapFrom?(): Pt | null;
   /**
+   * A point the tool offers as a snap of its own, given the snapper's result for `raw` (a polyline's
+   * first vertex, once three are placed). It wins over the snapper's point when it is in the snap radius
+   * and no object snap is nearer, and then shows the end-point cue.
+   */
+  ownSnap?(raw: Pt, view: View, snapped: SnapResult): Pt | null;
+  /**
    * Create Similar Object: takes the settings `obj` was drawn with (the wall or symbol it copies, a
    * light's kind); false when the tool can't copy that object and keeps what it had
    */
@@ -759,6 +765,9 @@ export class ToolController implements ToolOverlay {
   private snapAt(raw: Pt, view: View, shift: boolean): Pick<PointerInfo, "raw" | "pos" | "snap" | "guides"> {
     const anchor = this.active.snapFrom?.() ?? null;
     const s = this.env.snap.snap(raw, view, undefined, anchor);
+    // a point the tool offers itself (a polyline's first vertex) takes the cue an end snap shows
+    const own = this.active.ownSnap?.(raw, view, s) ?? null;
+    if (own) return { raw, pos: own, snap: "end", guides: undefined };
     // Ortho: from the tool's last point the point runs level or upright. An object snap still wins,
     // and Shift held turns Ortho off for that moment.
     if (anchor && !shift && orthoOn() && (s.kind === null || s.kind === "grid")) {

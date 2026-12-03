@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-03T12:10:00Z",
+    "feedback-scale-corners-revit",
+    "Scale Objects, rounded corners and big Revit models",
+    `Fixes and additions from your reports.
+- Modify › Scale Objects asks how: by one factor, by an X and a Y factor, or by distance, picking a length in the drawing and typing what it should be. Scale Text and Entire Drawing are there too.
+- A rounded rectangle's Object Info has its Corner Type and the corners' Diam X and Diam Y.
+- The Polyline and Polygon tools close the shape when you click the first point again.
+- A Vectorworks file saved with every layer hidden opens on the layer with the drawing, not a blank one.
+- A Revit model too big for the reader's memory opens instead of failing, with some elements drawn as boxes.
+- The Revit reader's download is tried again when the connection drops partway.`,
+    "shapes",
+  ),
+  release(
     "2026-12-03T12:00:00Z",
     "forum-files",
     "Files on the forum",

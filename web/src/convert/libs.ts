@@ -20,6 +20,11 @@ export interface Libraries {
   /** converts a CAD part with its format's reader: in Node directly, in a page through a worker */
   convertCad: CadConvert;
   revit(): Promise<RvtModule>;
+  /**
+   * another instance of the Revit reader, for the plain read once revit()'s has trapped (run out of
+   * memory: it is spent then, and revit() hands this one out after); absent where none can be made
+   */
+  revitAgain?(): Promise<RvtModule>;
   /** cadmpeg, which meshes the Parasolid data of solids whose edges don't make their faces; absent where it can't run */
   xt?(): Promise<XtMesher>;
 }

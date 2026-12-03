@@ -28,28 +28,38 @@ export function revitModelDrawing(
   detail?: (drawing: RevitDrawing, count: number) => void,
 ): Promise<RevitDrawing> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./revitImport.worker.ts", import.meta.url), { type: "module" });
+    let worker: Worker | null = null;
     signal?.addEventListener("abort", () => {
-      worker.terminate();
+      worker?.terminate();
       reject(new Error("stopped"));
     });
-    worker.onmessage = (e: MessageEvent<RevitReply>) => {
-      const m = e.data;
-      if (m.type === "progress") return progress?.(m.step);
-      if (m.type === "done") {
-        resolve(m.drawing);
-        if (detail) return;
-      } else if (m.type === "detail") {
-        if (m.drawing) detail?.(m.drawing, m.count);
-      } else reject(new Error(readerMessage("Revit", m.message)));
-      worker.terminate();
+    const start = (plain: boolean): void => {
+      const w = new Worker(new URL("./revitImport.worker.ts", import.meta.url), { type: "module" });
+      worker = w;
+      w.onmessage = (e: MessageEvent<RevitReply>) => {
+        const m = e.data;
+        if (m.type === "progress") return progress?.(m.step);
+        if (m.type === "done") {
+          resolve(m.drawing);
+          if (detail) return;
+        } else if (m.type === "detail") {
+          if (m.drawing) detail?.(m.drawing, m.count);
+        } else if (m.trapped && !signal?.aborted) {
+          // the reader ran out of memory: a new worker, whose memory is its own, reads the model plain
+          w.terminate();
+          start(true);
+          return;
+        } else reject(new Error(readerMessage("Revit", m.message)));
+        w.terminate();
+      };
+      w.onerror = (e) => {
+        w.terminate();
+        reject(new Error(readerMessage("Revit", e.message)));
+      };
+      // a copy goes, so the caller keeps its bytes
+      w.postMessage({ bytes, name, plain } satisfies RevitRequest);
     };
-    worker.onerror = (e) => {
-      worker.terminate();
-      reject(new Error(readerMessage("Revit", e.message)));
-    };
-    // a copy goes, so the caller keeps its bytes
-    worker.postMessage({ bytes, name } satisfies RevitRequest);
+    start(false);
   });
 }
 

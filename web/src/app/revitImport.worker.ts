@@ -5,7 +5,8 @@
 // when there are any, answers with the drawing made again with them.
 
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { readDetailWith, readWith } from "../import/rvtModel.ts";
+import { withRetries } from "../import/rvtBrowser.ts";
+import { readDetailWith, readerTrapped, readPlainWith, readWith } from "../import/rvtModel.ts";
 import { revitDrawing, type RevitReply, type RevitRequest } from "./revitImport.ts";
 
 const post = (m: RevitReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });
@@ -15,12 +16,18 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
   let read;
   try {
     say("Loading the Revit reader");
-    await init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) });
-    read = readWith(rvt, e.data.bytes, say);
+    await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
+    read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
     const drawing = revitDrawing(read, e.data.name, say);
     post({ type: "done", drawing }, [drawing.bytes.buffer]);
   } catch (err) {
-    post({ type: "error", message: err instanceof Error ? err.message : String(err) });
+    // a trapped reader is spent, and its memory stays taken while this worker lives: the caller starts another for the plain read
+    post({ type: "error", message: err instanceof Error ? err.message : String(err), trapped: readerTrapped(err) && !e.data.plain });
+    return;
+  }
+  // a model read plain was too big for the full read, so the slower one would fail the same way
+  if (read.plain) {
+    post({ type: "detail", drawing: null, count: 0 });
     return;
   }
   try {

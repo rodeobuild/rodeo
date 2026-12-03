@@ -5328,6 +5328,27 @@ export class Session implements EditSession {
     this.commit(p, "objects", [id]);
   }
 
+  /**
+   * Sets a rounded rectangle's corner diameters (Diam X and Diam Y in Object Info) and nothing else:
+   * the frame stays as it is, so a turned rectangle stays turned, which setGeometry would not keep.
+   * Each diameter is kept between 0 and the side it spans, as the drawing does.
+   */
+  setRoundRectDiameters(id: string, diamX: number, diamY: number): void {
+    const r = this.object(id);
+    if (r.type !== ROUNDED_RECT) throw new Error(`${r.typeName} is not a rounded rectangle`);
+    if (!Number.isFinite(diamX) || !Number.isFinite(diamY)) throw new Error("a corner diameter must be a number");
+    // the frame's own width and height (at +0xac and +0xb4), which a turned frame keeps its sides in
+    const w = f64(r.data, 0xac);
+    const h = f64(r.data, 0xb4);
+    const d = r.data.slice();
+    setF64(d, 0xc4, Math.min(Math.max(diamX, 0), Math.max(w, 0)));
+    setF64(d, 0xbc, Math.min(Math.max(diamY, 0), Math.max(h, 0)));
+    const p = this.plan();
+    p.set(r.index, d);
+    this.refitGroups(p, [r]);
+    this.commit(p, "objects", [id]);
+  }
+
   setText(id: string, text: string): void {
     const r = this.object(id);
     if (r.type !== 10) throw new Error(`${r.typeName} is not a text object`);

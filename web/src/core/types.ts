@@ -2030,6 +2030,8 @@ export interface EditSession {
   duplicateObjects(ids: string[], dx: number, dy: number): string[];
   /** replace geometry; shape.kind must match the object's kind */
   setGeometry(id: string, shape: NewShape): void;
+  /** a rounded rectangle's corner diameters (Diam X, Diam Y), each kept to its side; its frame stays, turned or not. One undo step */
+  setRoundRectDiameters(id: string, diamX: number, diamY: number): void;
   setText(id: string, text: string): void;
   /** size, justification or angle of text objects */
   setTextStyle(ids: string[], style: TextStyle): void;

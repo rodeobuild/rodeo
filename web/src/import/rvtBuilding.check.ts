@@ -313,6 +313,14 @@ for (const [what, bodies, [w, d, h]] of [
   const s = revitBuilding({ model: stairs, diagnostics: {}, glb: rvt.modelToGlb(stairs) }, "Stairs.rvt");
   const note = s.notes.find((n) => n.includes("bounding box"));
   check(note?.startsWith("1 element is drawn as its bounding box") === true, `a stair drawn by its flight isn't counted as a box, a chest known by its box is (${note})`);
+  check(note?.endsWith("Revit's geometry for it isn't decoded yet") === true, "a box from the full read says Revit's geometry for it isn't decoded");
+  // read plain after the full read ran out of memory: the same box says why it is one
+  const plain = revitBuilding({ model: stairs, diagnostics: {}, glb: rvt.modelToGlb(stairs), plain: true }, "Stairs.rvt");
+  const plainNote = plain.notes.find((n) => n.includes("bounding box"));
+  check(
+    plainNote?.endsWith("the model is too big to draw it from the meshes Revit saved in the 4 GB of memory the reader can use") === true,
+    `a box from the plain read says the model was too big for the reader's memory (${plainNote})`,
+  );
 }
 
 // a window drawn as its box, in a wall: drawn as a plain panel in its wall (as wide and tall as the

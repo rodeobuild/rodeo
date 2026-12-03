@@ -349,7 +349,12 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
     (wall.cutOuts ??= []).push(e.outline_feet.map(([a, z]) => ({ x: from + Math.sign(way) * a * FT, y: z * FT })));
   }
 
-  if (boxes) notes.push(`${boxes.toLocaleString()} element${boxes === 1 ? " is" : "s are"} drawn as ${boxes === 1 ? "its" : "their"} bounding box${boxes === 1 ? "" : "es"}, see-through: Revit's geometry for ${boxes === 1 ? "it" : "them"} isn't decoded yet`);
+  if (boxes) {
+    const why = read.plain
+      ? `the model is too big to draw ${boxes === 1 ? "it" : "them"} from the meshes Revit saved in the 4 GB of memory the reader can use`
+      : `Revit's geometry for ${boxes === 1 ? "it" : "them"} isn't decoded yet`;
+    notes.push(`${boxes.toLocaleString()} element${boxes === 1 ? " is" : "s are"} drawn as ${boxes === 1 ? "its" : "their"} bounding box${boxes === 1 ? "" : "es"}, see-through: ${why}`);
+  }
   const { tree: trees, person: people, vehicle: vehicles, panel: panels } = standIns;
   if (trees) notes.push(`${trees.toLocaleString()} RPC tree${trees === 1 ? " is" : "s are"} drawn as a plain trunk and crown, their size: Revit keeps no model of ${trees === 1 ? "it" : "them"}`);
   if (people) notes.push(`${people.toLocaleString()} RPC ${people === 1 ? "person is" : "people are"} drawn as a plain figure, ${people === 1 ? "its" : "their"} size: Revit keeps no model of ${people === 1 ? "it" : "them"}`);

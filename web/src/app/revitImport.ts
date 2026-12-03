@@ -22,14 +22,18 @@ export interface RevitDrawing {
   notes: string[];
 }
 
-/** What the worker is sent and answers. */
-export type RevitRequest = { bytes: Uint8Array; name: string };
+/**
+ * What the worker is sent and answers. `plain` asks for the read without drawing every boxed element
+ * from its saved mesh (readPlainWith), after a full read trapped.
+ */
+export type RevitRequest = { bytes: Uint8Array; name: string; plain?: boolean };
 export type RevitReply =
   | { type: "progress"; step: string }
   | { type: "done"; drawing: RevitDrawing }
   /** after "done": the drawing again with `count` more elements drawn in full, or null when none were */
   | { type: "detail"; drawing: RevitDrawing | null; count: number }
-  | { type: "error"; message: string };
+  /** `trapped`: the reader stopped on a fault (out of memory), so a plain read in a new worker may still work */
+  | { type: "error"; message: string; trapped?: boolean };
 
 /** The drawing of the Revit model `read` from the file `fileName`; `progress` hears each step. */
 export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void): RevitDrawing {

@@ -216,11 +216,19 @@ export function setActiveClass(index: number): void {
   store.emit("class");
 }
 
-/** The first visible design layer with objects, so a fresh document is editable. */
-function defaultLayer(layers: readonly LayerInfo[]): LayerInfo | undefined {
+/**
+ * The layer a drawing opens on: the first visible design layer with objects, so a fresh document is
+ * editable. A file can keep every design layer hidden (a template saved while a sheet layer was
+ * active: a Vectorworks 2015 file in a report had all 23 hidden, and opened on an empty one, showing
+ * nothing). The active layer is drawn whatever its visibility, so a hidden layer that holds objects
+ * then comes before an empty one that is shown.
+ */
+export function defaultLayer(layers: readonly LayerInfo[]): LayerInfo | undefined {
   const design = layers.filter((l) => l.kind === "design");
   return (
     design.find((l) => l.visibility === "visible" && l.objectCount > 0) ??
+    design.find((l) => l.visibility !== "hidden" && l.objectCount > 0) ??
+    design.find((l) => l.objectCount > 0) ??
     design.find((l) => l.visibility !== "hidden") ??
     design[0] ??
     layers[0]

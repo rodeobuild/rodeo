@@ -71,6 +71,8 @@ The second asks a name for a new class (with Edit properties after creation to c
 
 The View bar's layer and class visibility lists show each design layer or class as visible, grayed or hidden. They are searchable, a column head sets every listed row, and each change is one undo step.
 
+A drawing opens on its first visible design layer that holds objects. A file can be saved with every design layer hidden, which Vectorworks allows because it always shows the active layer: such a drawing opens on the first layer that holds objects, so it never opens blank.
+
 ### The Visibility tool
 
 The **Visibility** tool (Basic tool set): click an object to show, gray or hide its class (1) or its layer (2): Show 3, Gray 4, Hide 5.

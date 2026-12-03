@@ -48,7 +48,6 @@ import {
   rotateBy,
   rotateEachBy,
   invertSelection,
-  scaleBy,
   selectAll,
   selectedGroup,
   setActiveLayer,
@@ -225,6 +224,7 @@ import { isTitleBlock } from "./titleBlockData.ts";
 import { titleBlockManager } from "./titleBlockManager.ts";
 import { canCreateRecordFormat, editRecordFormatRows, newRecordFormat } from "./recordFormatEditor.ts";
 import { alignDistributeDialog, alignDistributeRows } from "./alignDistribute.ts";
+import { canScaleObjects, scaleDialog } from "./scaleObjects.ts";
 import { alignDistribute3dDialog } from "./alignDistribute3d.ts";
 import { alignByIncrementCommand } from "./alignIncrement.ts";
 import { canCreateSheetList, createSheetList } from "./sheetList.ts";
@@ -1002,7 +1002,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
           ],
         },
         "-",
-        { label: "Scale Objects…", why: need.selection, enabled: hasSelection, run: () => void scaleDialog(scene) },
+        { label: "Scale Objects…", why: need.selection, enabled: () => hasSelection() || canScaleObjects(scene), run: () => void scaleDialog(scene) },
         { label: "Move…", why: need.selection, enabled: hasSelection, run: () => void moveDialog() },
         { label: "Move 3D…", why: need.selection, enabled: hasSelection, run: () => void moveDialog(true) },
         { label: "Move Geographic…", why: need.selection, enabled: () => canMoveGeographic(scene), run: () => void moveGeographicDialog(scene) },
@@ -1518,60 +1518,6 @@ export async function confirmDialog(title: string, message: string, okLabel: str
     check: () => ({ value: true }),
   });
   return ok === true;
-}
-
-// ---- number dialog -------------------------------------------------------
-
-interface NumberField {
-  readonly label: string;
-  readonly value: number;
-  /** shown after the field; "" for none */
-  readonly unit: string;
-  /** smallest accepted value */
-  readonly min?: number;
-}
-
-/** In-page modal with labelled number fields. Resolves with the values in field order, or null when cancelled. */
-function askNumbers(title: string, fields: readonly NumberField[], okLabel: string): Promise<number[] | null> {
-  const inputs = fields.map((f) =>
-    h("input", {
-      cls: "menu-dialog-input",
-      value: String(f.value),
-      attrs: { type: "text", inputmode: "decimal", "aria-label": f.label },
-    }),
-  );
-  return showDialog<number[]>({
-    title,
-    okLabel,
-    body: fields.map((f, i) =>
-      h(
-        "label",
-        { cls: "menu-dialog-field" },
-        h("span", { cls: "menu-dialog-label", text: f.label }),
-        inputs[i],
-        f.unit ? h("span", { cls: "menu-dialog-unit", text: f.unit }) : null,
-      ),
-    ),
-    check: () => {
-      const values: number[] = [];
-      for (let i = 0; i < fields.length; i++) {
-        const field = fields[i];
-        const text = inputs[i].value.trim().replace(",", ".");
-        const n = Number(text);
-        if (text === "" || !Number.isFinite(n)) return { error: `${field.label}: enter a number.`, focus: inputs[i] };
-        if (field.min !== undefined && n < field.min) {
-          return { error: `${field.label}: must be at least ${field.min}.`, focus: inputs[i] };
-        }
-        values.push(n);
-      }
-      return { value: values };
-    },
-  });
-}
-
-async function scaleDialog(scene: Scene): Promise<void> {
-  const v = await askNumbers("Scale Objects", [{ label: "Scale", value: 100, unit: "%", min: 0.01 }], "Scale");
-  if (v) scaleBy(scene, v[0] / 100);
 }
 
 /** The extrusion Model > Extrude or Multiple Extrude last used, in millimetres; until then about a metre in whole document units. */

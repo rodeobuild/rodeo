@@ -78,6 +78,8 @@ export interface RvtRead {
   diagnostics: RvtDiagnostics;
   /** every element's body, a node per element carrying its entity index in `extras` */
   glb: Uint8Array;
+  /** read by readPlainWith: the elements only the meshes Revit saved would draw are boxes */
+  plain?: boolean;
 }
 
 type Rvt = typeof import("../../vendor/rvt-rs/rvt.js");
@@ -87,13 +89,38 @@ export function readWith(rvt: Rvt, bytes: Uint8Array, progress?: (step: string) 
   progress?.("Reading the Revit model");
   // every element rvt-rs knows only by its box drawn from the mesh Revit saved for display (Revit 2023
   // to 2027: roofs, stair flights, furniture, mullions and the rest), else that box
-  const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes: "all", largeModel: bytes.length > 256 * 1024 * 1024 }) as {
+  return open(rvt, bytes, "all", progress);
+}
+
+/**
+ * readWith with only the doors and windows drawn from the meshes Revit saved (rvt-rs's own choice),
+ * every other element it knows only by its box left as that box: the read that is left when
+ * readWith traps. A Revit 2026 model under 200 MB filled the WebAssembly's whole 4 GB drawing
+ * its boxed elements from their saved meshes and stopped after two minutes; read this way it took
+ * 25 seconds. `rvt` must not be the instance that trapped: a trapped one is spent.
+ */
+export function readPlainWith(rvt: Rvt, bytes: Uint8Array, progress?: (step: string) => void): RvtRead {
+  progress?.("Reading the Revit model again, with fewer of its meshes");
+  return { ...open(rvt, bytes, true, progress), plain: true };
+}
+
+function open(rvt: Rvt, bytes: Uint8Array, savedMeshes: "all" | true, progress?: (step: string) => void): RvtRead {
+  const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes, largeModel: bytes.length > 256 * 1024 * 1024 }) as {
     model: RvtModel;
     diagnostics: RvtDiagnostics;
   };
   progress?.("Building the elements' geometry");
   const glb = rvt.modelToGlb(result.model);
   return { model: result.model, diagnostics: result.diagnostics, glb };
+}
+
+/**
+ * Whether `err` is rvt-rs stopping on a fault in its WebAssembly (its 4 GB of memory ran out, which it
+ * can't report as an error): the instance that threw it is spent, and readPlainWith on another one
+ * may still read the file.
+ */
+export function readerTrapped(err: unknown): boolean {
+  return typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError;
 }
 
 /**

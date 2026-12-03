@@ -58,6 +58,7 @@ import { canAimLight, setLightToView, setViewToLight } from "../lightView.ts";
 import { lineTypePreviews } from "../lineTypeEditor.ts";
 import { openContextMenu } from "../menu.ts";
 import { isDerivedId } from "../scene.ts";
+import { CORNER_TYPES, type CornerType, chooseCornerType, clampDiameter, cornerTypeOf, diametersAfterResize, diametersForEdit, sameDiameters } from "./roundRectCorners.ts";
 import { layerInfo, setViz, store } from "../state.ts";
 import { H_ALIGN, MM_PER_PT, V_ALIGN, followClassStyle, followStyle, fontChoices, fontOf, textStyles } from "../textMenu.ts";
 import { textureRows } from "../textureMapping.ts";
@@ -962,6 +963,8 @@ function geometrySection(o: ObjectInfo): HTMLElement | null {
   const apply = (label: string, next: NewShape): void => {
     attempt(label, (s) => s.setGeometry(id, next));
   };
+  // a rounded rectangle is a rectangle with its corners: its outline is the arcs, so it takes the rectangle's section
+  if (shape.roundRect) return rectSection(id, shape, apply);
   switch (shape.kind) {
     case "line":
       return lineSection(shape, apply);
@@ -1182,7 +1185,9 @@ function locusSection(shape: Shape, apply: (label: string, next: NewShape) => vo
 
 function rectSection(id: string, shape: Shape, apply: (label: string, next: NewShape) => void): HTMLElement | null {
   const bb = shape.bbox ?? bboxOfPoints(shape.points);
-  const [p0, p1, , p3] = shape.points;
+  // a rounded rectangle's points are its outline, so its frame's corners come from roundRect
+  const rr = shape.roundRect ?? null;
+  const [p0, p1, , p3] = rr ? rr.corners : shape.points;
   if (!bb || !p0 || !p1 || !p3) return null;
   // the frame: corners run counter-clockwise from the rectangle's own origin
   const w = Math.hypot(p1.x - p0.x, p1.y - p0.y);
@@ -1190,8 +1195,15 @@ function rectSection(id: string, shape: Shape, apply: (label: string, next: NewS
   const angle = (Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180) / Math.PI;
   const turned = Math.abs(angle) > 1e-9;
   const centre = { x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2 };
-  const set = (x0: number, y0: number, x1: number, y1: number): void =>
-    apply("Edit rectangle", { kind: "rect", x0, y0, x1, y1 });
+  const set = (x0: number, y0: number, x1: number, y1: number): void => {
+    if (!rr) {
+      apply("Edit rectangle", { kind: "rect", x0, y0, x1, y1 });
+      return;
+    }
+    // the new size takes the diameters its corner type gives it; the file keeps them as radii
+    const d = diametersAfterResize(id, 2 * rr.rx, 2 * rr.ry, x1 - x0, y1 - y0);
+    apply("Edit rectangle", { kind: "roundrect", x0, y0, x1, y1, rx: d.x / 2, ry: d.y / 2 });
+  };
   const transform = (label: string, m: Affine): void => {
     attempt(label, (s) => s.transformObjects([id], m));
   };
@@ -1228,8 +1240,45 @@ function rectSection(id: string, shape: Shape, apply: (label: string, next: NewS
         ),
       ),
       field("Rotation °",numberInput(angle, (deg) => transform("Rotate rectangle", rotationAbout(centre, deg - angle)))),
+      ...(rr ? cornerFields(id, rr, w, hgt) : []),
     ),
   );
+}
+
+/**
+ * Corner Type, Diam X and Diam Y of a rounded rectangle, as Vectorworks shows them. Symmetrical
+ * keeps the two diameters equal (Diam Y is then disabled), Proportional keeps them as fractions of the
+ * sides, Unconstrained lets them differ. Each change is one undo step; the corner type itself is
+ * kept for this session only (roundRectCorners.ts).
+ */
+function cornerFields(id: string, rr: { rx: number; ry: number }, w: number, h: number): HTMLElement[] {
+  const dx = 2 * rr.rx;
+  const dy = 2 * rr.ry;
+  const type = cornerTypeOf(id, dx, dy);
+  const write = (x: number, y: number): boolean => tryEdit("Change corner diameter", (s) => s.setRoundRectDiameters(id, x, y));
+  const pick = (value: CornerType): void => {
+    if (value === type) return;
+    // Symmetrical makes the diameters one value, which the file keeps as it is; a choice of the other two is kept for this session only
+    const symmetrical = value === "symmetrical";
+    const needsWrite = symmetrical && !sameDiameters(dx, dy);
+    chooseCornerType(id, value, dx, dy, w, h);
+    if (needsWrite) {
+      const d = clampDiameter(dx, Math.min(w, h));
+      tryEdit("Change corner type", (s) => s.setRoundRectDiameters(id, d, d));
+    }
+    store.emit("attrs");
+  };
+  const xInput = committedLength(dx, (v) => {
+    const d = diametersForEdit(id, "x", v, dx, dy, w, h);
+    return write(d.x, d.y);
+  });
+  const yInput = committedLength(dy, (v) => {
+    const d = diametersForEdit(id, "y", v, dx, dy, w, h);
+    return write(d.x, d.y);
+  });
+  yInput.disabled = type === "symmetrical";
+  const select = selectInput(CORNER_TYPES, type, (v) => pick(v as CornerType));
+  return [wide(field("Corner Type", select)), field("Diam X", xInput), field("Diam Y", yInput)];
 }
 
 /** Counter-clockwise rotation by `deg` about `c`. */

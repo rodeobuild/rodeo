@@ -15,7 +15,7 @@ import { readEmf } from "../import/emf.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { type MeshFile, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
-import { readWith } from "../import/rvtModel.ts";
+import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
 import { meshSolids } from "../import/solids.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { formatById, formatInfo, formatOfName } from "./formats.ts";
@@ -79,7 +79,16 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
   if (!isCompoundFile(bytes)) throw new Error("this isn't a Revit file");
   progress("Loading the Revit reader");
   const rvt = await libraries().revit();
-  const d = revitDrawing(readWith(rvt, bytes, progress), name, progress);
+  let read: RvtRead;
+  try {
+    read = readWith(rvt, bytes, progress);
+  } catch (err) {
+    if (!readerTrapped(err)) throw err;
+    const again = libraries().revitAgain;
+    if (!again) throw new Error("the Revit reader ran out of memory drawing this model's elements from the meshes Revit saved");
+    read = readPlainWith(await again(), bytes, progress);
+  }
+  const d = revitDrawing(read, name, progress);
   return { session: openVwx(d.bytes, name), name, from: "rvt", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
 }
 
