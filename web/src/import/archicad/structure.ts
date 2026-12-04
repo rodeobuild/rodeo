@@ -376,6 +376,14 @@ export interface Railing extends ElementBase {
   readonly parts: Readonly<Record<string, readonly string[]>>;
   /** the index in `segments` of the segment each component is owned through (directly or by its pattern), by component GUID */
   readonly componentSegment: Readonly<Record<string, number>>;
+  /** for each node in `nodes`, what an attached node follows (null for a node with its own point, or an attachment not decoded) */
+  readonly attached?: readonly (RailingAttachment | null)[];
+}
+
+/** A railing node attached to a slab's edge: the slab and the id of the outline vertex it sits on (Polygon.vertexIds). */
+export interface RailingAttachment {
+  readonly slab: string;
+  readonly vertex: number;
 }
 
 export interface Structure {
@@ -1233,12 +1241,29 @@ function treadThicknesses(treads: readonly string[], byGuid: ReadonlyMap<string,
   return out;
 }
 
-/** A railing node's point; "attached" for a vertex that follows another element (it stores no point). */
-function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Point3 | "attached" | null {
+/**
+ * What an attached railing vertex follows. Its first section (35 bytes) names the kind of host at +10
+ * and, for a slab edge (SLAB_EDGE_HOST), the outline vertex's id as a u32 at +30; its links name the host
+ * (HOST_LINK). A vertex attached to a wall or a stair, or one whose host link is gone (most of a sample's
+ * stair railings: the vertex names only its node), is not decoded.
+ */
+function attachmentOf(v: Uint8Array): RailingAttachment | null {
+  if (v.length < 39 + 35 || u32(v, 35) !== 35 || hex(v, 49, 16) !== SLAB_EDGE_HOST) return null;
+  const slab = linked(linksOf(v), HOST_LINK, true)[0];
+  return slab ? { slab, vertex: u32(v, 69) } : null;
+}
+
+/** the kind of host an attached railing vertex names for a slab's edge */
+const SLAB_EDGE_HOST = "bc0b2250a47b154cbb2f7d96de1493bd";
+/** the link from an attached railing vertex to its host element */
+const HOST_LINK = "a42f639bac6b174296aa2683051cfb6f";
+
+/** A railing node's point; the attachment (or "attached" when not decoded) for a vertex that follows another element (it stores no point). */
+function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Point3 | RailingAttachment | "attached" | null {
   const n = byGuid.get(node);
   const vg = n && linked(linksOf(n.data), LINK.nodeVertex)[0];
   const v = vg ? byGuid.get(vg) : undefined;
-  if (v && hex(v.data, 0, 16) === CLASS.attachedVertex) return "attached";
+  if (v && hex(v.data, 0, 16) === CLASS.attachedVertex) return attachmentOf(v.data) ?? "attached";
   if (!v || hex(v.data, 0, 16) !== CLASS.railingVertex || v.data.length < 43) return null;
   const end = 39 + u32(v.data, 35);
   if (end - 24 < 39 || end > v.data.length) return null;
@@ -1294,10 +1319,13 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
   let placement: Placement | null = null;
   if (h.end + 5 + 96 <= f.end && d[h.end + 1] === 1 && d[h.end + 3] === 4) placement = placementAfter(d, h.end + 5, h.end + 5 + 96);
   const nodes: (Point3 | null)[] = [];
+  const attached: (RailingAttachment | null)[] = [];
   const nodeGuids = [...linked(links, LINK.railingFirstNode), ...linked(links, LINK.railingNodes)];
   for (const g of nodeGuids) {
     const v = vertexOf(g, byGuid);
-    nodes.push(v === "attached" ? null : v);
+    const point = v && v !== "attached" && "x" in v ? v : null;
+    nodes.push(point);
+    attached.push(v && v !== "attached" && "slab" in v ? v : null);
     if (!v) bump(problems, CLASS.railingNode);
   }
   const parts = partsOf(links, byGuid, RAILING_PARTS);
@@ -1314,7 +1342,41 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     segments: parts.get(CLASS.railingSegment) ?? [],
     parts: named,
     componentSegment: componentSegments(parts.get(CLASS.railingSegment) ?? [], nodeGuids, byGuid),
+    ...(attached.some((a) => a) ? { attached } : {}),
   };
+}
+
+/** A slab as placeAttachedNodes needs it. */
+interface HostSlab {
+  readonly guid: string;
+  readonly story: number;
+  readonly top: number;
+  readonly outline: { readonly contours: readonly (readonly { readonly x: number; readonly y: number }[])[]; readonly vertexIds: readonly (readonly number[])[] };
+}
+
+/**
+ * The railings with each node attached to a slab's edge given its point: the slab outline's vertex it names,
+ * at the slab's top (relative to the railing's story, as the other nodes are), when both are on one story.
+ */
+export function placeAttachedNodes(structure: Structure, slabs: readonly HostSlab[]): Structure {
+  if (!structure.railings.some((r) => r.attached)) return structure;
+  const byGuid = new Map(slabs.map((s) => [s.guid, s]));
+  const pointOf = (a: RailingAttachment, story: number): Point3 | null => {
+    const s = byGuid.get(a.slab);
+    if (!s || s.story !== story) return null;
+    for (let c = 0; c < s.outline.vertexIds.length; c++) {
+      const i = s.outline.vertexIds[c].indexOf(a.vertex);
+      const p = i >= 0 ? s.outline.contours[c]?.[i] : undefined;
+      if (p) return { x: p.x, y: p.y, z: s.top };
+    }
+    return null;
+  };
+  const railings = structure.railings.map((r) => {
+    const at = r.attached;
+    if (!at) return r;
+    return { ...r, nodes: r.nodes.map((n, k) => n ?? (at[k] ? pointOf(at[k]!, r.story) : null)) };
+  });
+  return { ...structure, railings };
 }
 
 // ---- all ---------------------------------------------------------------------------------------
@@ -1354,4 +1416,4 @@ export function readStructure(objects: ObjectsByClass): Structure {
 }
 
 /** For checks: link reading, link types and class GUIDs. */
-export const internals = { linksOf, linked, LINK, CLASS };
+export const internals = { linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, HOST_LINK };

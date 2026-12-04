@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
-import { internals, readStructure, STRUCTURE_CLASSES, type Structure } from "./structure.ts";
+import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, type Structure } from "./structure.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -20,7 +20,7 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, e = 1e-9): boolean => Math.abs(a - b) <= e;
-const { CLASS, LINK } = internals;
+const { CLASS, LINK, SLAB_EDGE_HOST, HOST_LINK } = internals;
 
 // ---- building payloads ---------------------------------------------------------------------------
 
@@ -266,12 +266,13 @@ const treads = [g(), g()];
   );
 }
 
-// ---- a railing: placement, two stored nodes and one attached to another element ----------------------------
+// ---- a railing: placement, two stored nodes, one attached to another element and one to a slab's edge ----------
 
 const RAILING = g();
+const HOST_SLAB = g();
 {
-  const nodes = [g(), g(), g()];
-  const vertices = [g(), g(), g()];
+  const nodes = [g(), g(), g(), g()];
+  const vertices = [g(), g(), g(), g()];
   add(
     CLASS.railing,
     RAILING,
@@ -285,6 +286,8 @@ const RAILING = g();
   add(CLASS.railingVertex, vertices[0], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(1, 2, 0)));
   add(CLASS.railingVertex, vertices[1], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(5, 2, 0.1)));
   add(CLASS.attachedVertex, vertices[2], payload(CLASS.attachedVertex, null, (o) => o.zeros(26)));
+  // on the slab's edge: the host kind at +10 and the outline vertex's id at +30 of a 35-byte section, the slab linked
+  add(CLASS.attachedVertex, vertices[3], payload(CLASS.attachedVertex, null, (o) => o.zeros(10).guid(SLAB_EDGE_HOST).zeros(4).u32(9).zeros(1), [[0x12, HOST_LINK, [HOST_SLAB]]]));
 }
 
 // ---- and an object that is cut short -------------------------------------------------------------------
@@ -367,9 +370,14 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
   );
   const rl = r.railings[0];
   check(
-    !!rl && rl.id === "R-1" && !!rl.placement && near(rl.placement.origin.x, 1) && rl.nodes.length === 3 && near(rl.nodes[1]?.x ?? 0, 5) && rl.nodes[2] === null && !r.problems["VBElem::RailingNode"],
-    "railing: placement, nodes in order, the attached one without a point",
+    !!rl && rl.id === "R-1" && !!rl.placement && near(rl.placement.origin.x, 1) && rl.nodes.length === 4 && near(rl.nodes[1]?.x ?? 0, 5) && rl.nodes[2] === null && rl.nodes[3] === null && !r.problems["VBElem::RailingNode"],
+    "railing: placement, nodes in order, the attached ones without a point",
   );
+  check(rl?.attached?.[3]?.slab === HOST_SLAB && rl.attached[3].vertex === 9 && rl.attached[2] === null, "railing: the node on a slab's edge names the slab and its outline vertex");
+  const slab = (story: number) => ({ guid: HOST_SLAB, story, top: 0.25, outline: { contours: [[{ x: 0, y: 0 }, { x: 7, y: 3 }]], vertexIds: [[4, 9]] } });
+  const placed = placeAttachedNodes(r, [slab(0)]).railings[0];
+  check(near(placed.nodes[3]?.x ?? 0, 7) && near(placed.nodes[3]?.y ?? 0, 3) && near(placed.nodes[3]?.z ?? 0, 0.25) && placed.nodes[2] === null && near(placed.nodes[1]?.x ?? 0, 5), "railing: the node on a slab's edge stands on that vertex at the slab's top");
+  check(placeAttachedNodes(r, [slab(1)]).railings[0].nodes[3] === null, "railing: not when the slab is on another story");
 }
 
 // ---- the samples ---------------------------------------------------------------------------------------
