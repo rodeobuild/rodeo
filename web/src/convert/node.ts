@@ -86,6 +86,8 @@ if (globalThis.FileReader === undefined) {
 }
 
 /** A loader that loads once and hands back the same thing after; a failed load is tried again next time. */
+let rhinoLoading: Promise<Rhino> | null = null;
+
 function once<T>(load: () => Promise<T>): () => Promise<T> {
   let loading: Promise<T> | null = null;
   return () => {
@@ -105,12 +107,22 @@ useLibraries({
     await api.Init();
     return { lib, api };
   }),
-  rhino: once(async (): Promise<Rhino> => {
-    const { default: rhino3dm } = await import("rhino3dm");
-    return (await rhino3dm()) as Rhino;
-  }),
+  rhino: () => {
+    rhinoLoading ??= (async () => {
+      const { default: rhino3dm } = await import("rhino3dm");
+      return (await rhino3dm()) as Rhino;
+    })().catch((err: unknown) => {
+      rhinoLoading = null;
+      throw err;
+    });
+    return rhinoLoading;
+  },
+  releaseRhino: () => {
+    rhinoLoading = null;
+  },
   // occt-import-js's Node build finds its WebAssembly beside its script (the command line copies it there)
   occt: once(() => loadOcct()),
+  occtFresh: () => loadOcct(),
   // the CAD parts' readers, format by format (see convertCad)
   convertCad,
   revit: once(async (): Promise<RvtModule> => {

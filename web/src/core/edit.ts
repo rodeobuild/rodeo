@@ -7733,7 +7733,7 @@ export class Session implements EditSession {
         );
         if (!faces.length) continue;
         const recsOut = this.instantiate(meshRecords(shell, r.classIndex, r.data, faces), this.slot(layer).owner);
-        block.push(...recsOut);
+        for (const r of recsOut) block.push(r);
         roots.push(recsOut[0]);
         const dict = textureDict(r);
         const whole = dict ? readTextureParts(dict.data, r.type).find((t) => t.part === OVERALL) : undefined;
@@ -8050,7 +8050,7 @@ export class Session implements EditSession {
         const made = this.meshBlock(shell, n.classes ?? cls, owner, n.parts, n.attrs, elevation, n, partNames && ((i) => nameOf(partNames[i] ?? "")));
         // not a spread: a big mesh has more records than a call can take
         for (const r of made.block) recs.push(r);
-        roots.push(...made.roots);
+        for (const r of made.roots) roots.push(r);
         meshes += made.roots.length;
         for (const part of n.parts) for (const f of part) box = growBox3(box, f);
       }

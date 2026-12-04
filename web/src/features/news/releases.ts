@@ -22,6 +22,26 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-04T12:01:00Z",
+    "archicad-gdl",
+    "Archicad doors, windows and objects come in as themselves",
+    `Archicad projects now open with their doors, windows, furniture, lamps, plants and cars as their real shapes, where before they were boxes.
+- Rodeo runs each library part's GDL script from the project's own library, in 3D and on the plan.
+- Stairs come in with their treads, risers and stringers, and railings with their rails, posts, balusters and panels, from libraries in any language.
+- Labels, zone stamps and drawing titles come in as their plan symbols.`,
+    "furniture",
+  ),
+  release(
+    "2026-12-04T12:00:00Z",
+    "no-caps",
+    "Big files open whole",
+    `Rodeo no longer cuts big imports short: your computer does the work, so the only limit is what it can hold.
+- Meshes, SketchUp, Rhino, glTF, DXF, DWG, PDF and Blender files of any size come in whole, where before they stopped at a set number of faces or objects.
+- Big STEP files are read in parts, so a model of a gigabyte or more opens, and STEP and IGES exports of a whole building take far less memory.
+- A DXF too big for the browser to read in one go is read a slice at a time.`,
+    "solids",
+  ),
+  release(
     "2026-12-03T12:10:00Z",
     "feedback-scale-corners-revit",
     "Scale Objects, rounded corners and big Revit models",

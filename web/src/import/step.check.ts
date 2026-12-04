@@ -109,12 +109,14 @@ function topOf(f: MeshFile): MeshTreeNode {
 }
 
 const occt = await occtLib();
+// the readers load the same instance for a file; a big file's batches each get a fresh one (stepSplit.check.ts)
+const load = async () => occt;
 
 // a STEP file of a box alone: one part, twelve triangles, the colour the file gives
 {
   const r = exportStep(model([{ name: "Box", pieces: [{ color: "#00ff00", triangles: box(0, 0, 0, 1000, 1000, 1000) }] }]), false, "Box.vwx", new Date("2026-11-08T12:00:00Z"));
   const t0 = performance.now();
-  const f = readStep(bytesOf(r.text), occt);
+  const f = await readStep(bytesOf(r.text), load);
   console.log(`  STEP box read in ${Math.round(performance.now() - t0)} ms`);
   const parts = partsOf(topOf(f));
   check(f.frame?.mm === 1 && f.frame.yUp === false, "STEP: the frame is millimetres, z up");
@@ -128,7 +130,7 @@ const occt = await occtLib();
 {
   const r = exportStep(twoObjects(), false, "Test.vwx", new Date("2026-11-08T12:00:00Z"));
   const t0 = performance.now();
-  const f = readStep(bytesOf(r.text), occt);
+  const f = await readStep(bytesOf(r.text), load);
   console.log(`  STEP two objects read in ${Math.round(performance.now() - t0)} ms`);
   const parts = partsOf(topOf(f));
   check(parts.length === 3, `STEP two objects: three parts, the blue top its own (${parts.length})`);
@@ -144,7 +146,7 @@ const occt = await occtLib();
 {
   const r = exportIges(twoObjects(), false, "Test.vwx");
   const t0 = performance.now();
-  const f = readIges(bytesOf(r.text), occt);
+  const f = await readIges(bytesOf(r.text), load);
   console.log(`  IGES two objects read in ${Math.round(performance.now() - t0)} ms`);
   const parts = partsOf(topOf(f));
   check(parts.length === 3, `IGES two objects: three parts (${parts.length})`);
@@ -170,18 +172,18 @@ const occt = await occtLib();
 
 // bytes that aren't a STEP or IGES file, and a STEP file with no shapes in it, are refused with a plain reason
 {
-  const refused = (f: () => unknown, what: string): void => {
+  const refused = async (f: () => unknown, what: string): Promise<void> => {
     try {
-      f();
+      await f();
       check(false, `${what}: refused`);
     } catch (e) {
       check(e instanceof Error && e.message === what, `${what}: refused (${e instanceof Error ? e.message : String(e)})`);
     }
   };
-  refused(() => readStep(bytesOf("hello, this is not a step file\n"), occt), "no shapes could be read from this STEP file");
-  refused(() => readIges(bytesOf("hello, this is not an iges file\n"), occt), "no shapes could be read from this IGES file");
-  refused(
-    () => readStep(bytesOf("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('check'),'2;1');\nFILE_NAME('bare.stp','2026-11-08T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"), occt),
+  await refused(() => readStep(bytesOf("hello, this is not a step file\n"), load), "no shapes could be read from this STEP file");
+  await refused(() => readIges(bytesOf("hello, this is not an iges file\n"), load), "no shapes could be read from this IGES file");
+  await refused(
+    () => readStep(bytesOf("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('check'),'2;1');\nFILE_NAME('bare.stp','2026-11-08T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"), load),
     "no shapes could be read from this STEP file",
   );
 }
@@ -191,7 +193,7 @@ const samples = process.env.DWG_SAMPLES;
 if (samples) {
   const file = join(samples.replace(/^~(?=\/)/, homedir()), "libredwg/test/test-data/r11/ACEB10.stp");
   const t0 = performance.now();
-  const f = readStep(new Uint8Array(readFileSync(file)), occt);
+  const f = await readStep(new Uint8Array(readFileSync(file)), load);
   console.log(`  ACEB10.stp read in ${Math.round(performance.now() - t0)} ms`);
   const top = topOf(f);
   check(top.parts.length === 0 && top.groups.length === 1, `ACEB10: one assembly group under the file (${top.groups.length} groups)`);

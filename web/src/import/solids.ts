@@ -6,7 +6,7 @@
 
 import { parseAcis } from "./acis.ts";
 import { meshBreps } from "./brepStep.ts";
-import { MAX_MESH_FACES, placeFlat, surfaceFill, type DxfDrawing, type DxfMesh } from "./dxf.ts";
+import { placeFlat, surfaceFill, type DxfDrawing, type DxfMesh } from "./dxf.ts";
 import type { Occt } from "./occt.ts";
 
 /** How long meshing runs before it lets the page draw (and a progress bar move), in milliseconds. */
@@ -21,7 +21,6 @@ export async function meshSolids<T extends DxfDrawing>(d: T, occt: () => Promise
   const lib = await occt();
   const meshes: DxfMesh[] = [...d.meshes];
   const skipped: Record<string, number> = { ...d.skipped };
-  let faces = meshes.reduce((n, m) => n + m.faces.length, 0);
   const meshed = new Map<Uint8Array, Float32Array | null>();
   let slice = performance.now();
   for (const [i, solid] of d.solids.entries()) {
@@ -31,10 +30,9 @@ export async function meshSolids<T extends DxfDrawing>(d: T, occt: () => Promise
       meshed.set(solid.data, triangles);
     }
     const count = triangles ? triangles.length / 9 : 0;
-    if (!triangles || count === 0 || faces + count > MAX_MESH_FACES) {
+    if (!triangles || count === 0) {
       skipped[solid.type] = (skipped[solid.type] ?? 0) + 1;
     } else {
-      faces += count;
       meshes.push({ type: solid.type, layer: solid.layer, style: solid.style, faces: placed(triangles, solid.m3), fill: surfaceFill(solid.style) });
     }
     if (performance.now() - slice > SLICE_MS) {

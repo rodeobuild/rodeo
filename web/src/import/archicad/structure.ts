@@ -115,6 +115,8 @@ const CLASS = {
   cwAccessory: "e535c29ba97b154db825d0a898b5c21b",
   stair: "157f0ffab429054980fac6769109847b",
   stairScheme: "9c2b80871011ba4dbf9c9eb8278960b0",
+  /** the stair's structure objects (its flight and landing stringers, stepped stringers, beams): the owners of the stringer Symbs */
+  stairStructure: "9db37a3173e252488ab31223970e418f",
   tread: "af5e42b03c166c41b030050e538b85e0",
   riser: "81aed3bfc0d25f4dbadaa005458c7c3e",
   railing: "1ae65a4c17af854b93e0005c987d5f5b",
@@ -151,6 +153,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.cwAccessory]: "CWAccessory",
   [CLASS.stair]: "VBElem::Stair",
   [CLASS.stairScheme]: "VBElem::StairSchemeGeometry",
+  [CLASS.stairStructure]: "stair structure (class name not stored in any sample)",
   [CLASS.tread]: "VBElem::Tread",
   [CLASS.riser]: "VBElem::Riser",
   [CLASS.railing]: "VBElem::Railing",
@@ -355,6 +358,13 @@ export interface Stair extends ElementBase {
   readonly placement: Placement | null;
   /** the Symb objects the stair owns (its library-part representation; read by libparts.ts) */
   readonly symbols: readonly string[];
+  /** the stair's structure objects (stringers, beams), which own its stringer Symbs: the stair links them (see readStair) */
+  readonly structures: readonly string[];
+  /** TREAD_THICKNESS of each tread that stores a plausible one, by tread GUID (see treadThicknesses) */
+  readonly treadThickness: Readonly<Record<string, number>>;
+  /** RISER_THICKNESS and RISER_SLANT_ANGLE of each riser that stores them, by riser GUID (see riserFields) */
+  readonly riserThickness: Readonly<Record<string, number>>;
+  readonly riserSlant: Readonly<Record<string, number>>;
 }
 
 export interface Railing extends ElementBase {
@@ -364,6 +374,8 @@ export interface Railing extends ElementBase {
   readonly segments: readonly string[];
   /** owned components (posts, panels, rails, balusters, …) by class name */
   readonly parts: Readonly<Record<string, readonly string[]>>;
+  /** the index in `segments` of the segment each component is owned through (directly or by its pattern), by component GUID */
+  readonly componentSegment: Readonly<Record<string, number>>;
 }
 
 export interface Structure {
@@ -1175,7 +1187,50 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
     walkingLine: steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 })),
     placement: placementAfter(d, h.end, f.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
+    treadThickness: treadThicknesses(parts.get(CLASS.tread) ?? [], byGuid),
+    structures: ownedOfClass(links, byGuid, CLASS.stairStructure),
+    riserThickness: riserFields(parts.get(CLASS.riser) ?? [], byGuid, 163, 0.2),
+    riserSlant: riserFields(parts.get(CLASS.riser) ?? [], byGuid, 179, Math.PI / 2),
   };
+}
+
+/** The objects a payload owns (01/11 links) that are of one class, in stored order. */
+function ownedOfClass(links: readonly Link[], byGuid: ReadonlyMap<string, ArchicadObject>, cls: string): string[] {
+  const out: string[] = [];
+  for (const l of links) if (l.tag === 0x01 || l.tag === 0x11) for (const t of l.targets) if (byGuid.get(t)?.data && hex(byGuid.get(t)!.data, 0, 16) === cls) out.push(t);
+  return out;
+}
+
+/**
+ * RISER_THICKNESS (f64 at byte 163 of a riser's payload, 0.01 in all five Hillside risers) and
+ * RISER_SLANT_ANGLE (f64 at byte 179, 1.309 rad = 75 degrees in all five): the same two values in
+ * every riser of the sample, so they are the riser's own settings. Kept only when between 0 and `max`.
+ */
+function riserFields(risers: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>, at: number, max: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const g of risers) {
+    const o = byGuid.get(g);
+    if (!o || o.data.length < at + 8) continue;
+    const v = f64(o.data, at);
+    if (Number.isFinite(v) && v > 0 && v <= max) out[g] = v;
+  }
+  return out;
+}
+
+/**
+ * Each tread's thickness: an f64 at byte 159 of its payload, 0.05 in every tread of the samples
+ * (Hillside and Grow). Only a value between 0 and 1 metre is kept, since the offset is read from
+ * one Archicad version's layout and may not hold in another.
+ */
+function treadThicknesses(treads: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const g of treads) {
+    const o = byGuid.get(g);
+    if (!o || o.data.length < 167) continue;
+    const v = f64(o.data, 159);
+    if (Number.isFinite(v) && v > 0 && v < 1) out[g] = v;
+  }
+  return out;
 }
 
 /** A railing node's point; "attached" for a vertex that follows another element (it stores no point). */
@@ -1191,6 +1246,43 @@ function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Po
   return finite(p.x, p.y, p.z) ? p : null;
 }
 
+/**
+ * Each railing component's segment: walking the owned (01/11) links down from each segment, through its
+ * patterns and baluster sets, reaches the posts, panels, rails and balusters it owns. Each is given the segment's index.
+ */
+function componentSegments(segments: readonly string[], nodes: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): Record<string, number> {
+  const out: Record<string, number> = {};
+  // a node's own posts belong to the segment that starts there (the last node's, to the segment that ends there)
+  const roots: [string, number][] = [...segments.map((seg, k): [string, number] => [seg, k]), ...nodes.map((node, k): [string, number] => [node, Math.max(0, Math.min(k, segments.length - 1))])];
+  roots.forEach(([seg, k]) => {
+    const seen = new Set<string>([seg]);
+    const queue = [seg];
+    while (queue.length) {
+      const g = queue.shift()!;
+      const o = byGuid.get(g);
+      if (!o) continue;
+      for (const l of linksOf(o.data)) {
+        if (l.tag !== 0x01 && l.tag !== 0x11) continue;
+        for (const t of l.targets) {
+          if (seen.has(t)) continue;
+          seen.add(t);
+          const c = byGuid.get(t);
+          if (!c) continue;
+          const cls = hex(c.data, 0, 16);
+          if (!RAILING_PARTS.has(cls)) continue;
+          // a pattern and a baluster set hold the posts, balusters and panels in them
+          if (cls === CLASS.railingPattern) queue.push(t);
+          else {
+            if (out[t] === undefined) out[t] = k;
+            if (cls === CLASS.balusterSet) queue.push(t);
+          }
+        }
+      }
+    }
+  });
+  return out;
+}
+
 function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): Railing | null {
   const d = o.data;
   const f = frameOf(d);
@@ -1202,7 +1294,8 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
   let placement: Placement | null = null;
   if (h.end + 5 + 96 <= f.end && d[h.end + 1] === 1 && d[h.end + 3] === 4) placement = placementAfter(d, h.end + 5, h.end + 5 + 96);
   const nodes: (Point3 | null)[] = [];
-  for (const g of [...linked(links, LINK.railingFirstNode), ...linked(links, LINK.railingNodes)]) {
+  const nodeGuids = [...linked(links, LINK.railingFirstNode), ...linked(links, LINK.railingNodes)];
+  for (const g of nodeGuids) {
     const v = vertexOf(g, byGuid);
     nodes.push(v === "attached" ? null : v);
     if (!v) bump(problems, CLASS.railingNode);
@@ -1220,6 +1313,7 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     nodes,
     segments: parts.get(CLASS.railingSegment) ?? [],
     parts: named,
+    componentSegment: componentSegments(parts.get(CLASS.railingSegment) ?? [], nodeGuids, byGuid),
   };
 }
 

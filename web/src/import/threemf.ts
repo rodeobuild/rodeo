@@ -10,7 +10,6 @@
 
 import { unzip } from "./zip.ts";
 import { parseXml, type XmlNode } from "./xml.ts";
-import { MAX_FACES, tooMany } from "./mesh.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 
 /** How many components deep an object may nest before the rest are left out. */
@@ -259,7 +258,6 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
 
   const skipped: Record<string, number> = {};
   const acc = new Map<string, { group: string | undefined; name: string; color: Rgba | null; faces: number[][] }>();
-  let faces = 0;
 
   // the build's items; without any, the objects that no other object places
   let items = rootModel.build;
@@ -292,7 +290,6 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
         skipped["bad face"] = (skipped["bad face"] ?? 0) + 1;
         continue;
       }
-      if (++faces > MAX_FACES) throw tooMany();
       const corners = [a, b, c].map((v) => apply(m, obj.xyz[3 * v], obj.xyz[3 * v + 1], obj.xyz[3 * v + 2]));
       // a mirrored placement turns the triangle inside out: its winding is put back
       const order = flip ? [corners[0], corners[2], corners[1]] : corners;
@@ -316,7 +313,7 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     const group = item.label ?? obj?.name ?? `Object ${item.objectId}`;
     emit(next, part, item.objectId, item.matrix, null, group, 0, []);
   }
-  if (faces === 0) throw new Error("no meshes in this 3MF file");
+  if (acc.size === 0) throw new Error("no meshes in this 3MF file");
 
   // an object split into several colours names its parts "name 1", "name 2"…
   const keyOf = (e: { group: string | undefined; name: string }): string => `${e.group ?? ""}\u0001${e.name}`;

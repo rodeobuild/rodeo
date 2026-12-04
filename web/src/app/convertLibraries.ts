@@ -7,8 +7,8 @@
 
 import type { CadConvert } from "../import/native.ts";
 import { ifcReader } from "../import/ifc.ts";
-import { occtLib } from "../import/occt.ts";
-import { rhinoLib } from "../import/rhino3dm.ts";
+import { occtLib, releaseOcct } from "../import/occt.ts";
+import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import { stopsAfterTrap } from "../core/parasolid.ts";
 import { type EditSession, openVwx } from "../core/index.ts";
 import { readAny } from "../convert/read.ts";
@@ -40,7 +40,12 @@ export function ensureConvertLibraries(): void {
   const libraries: Libraries = {
     ifc: ifcReader,
     rhino: rhinoLib,
+    releaseRhino,
     occt: occtLib,
+    occtFresh: () => {
+      releaseOcct();
+      return occtLib();
+    },
     convertCad,
     xt: once(async () => {
       const xt = await import("../../vendor/cadmpeg-xt/cadmpeg_xt.js");

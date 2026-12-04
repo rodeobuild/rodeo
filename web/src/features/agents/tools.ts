@@ -440,9 +440,10 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
     }
     case "svg":
     case "png": {
-      const { exportSvg } = await import("../../export/svg.ts");
+      const { exportSvg, exportSvgParts } = await import("../../export/svg.ts");
+      const { partsBlob } = await import("../../export/parts.ts");
+      if (format === "svg") return { name: file, blob: partsBlob(exportSvgParts(doc, exportLayers(d, layerIds, ["design", "sheet"])), "image/svg+xml") };
       const svg = exportSvg(doc, exportLayers(d, layerIds, ["design", "sheet"]));
-      if (format === "svg") return { name: file, blob: new Blob([svg], { type: "image/svg+xml" }) };
       const { svgToPng } = await import("../../export/png.ts");
       const m = /viewBox="[-\d.e]+ [-\d.e]+ ([\d.e]+) ([\d.e]+)"/.exec(svg);
       const aspect = m ? Number(m[2]) / Number(m[1]) : 0.7;
@@ -450,16 +451,19 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: await svgToPng(svg, w, Math.max(1, Math.round(w * (Number.isFinite(aspect) && aspect > 0 ? aspect : 0.7)))) };
     }
     case "dxf": {
-      const { exportDxf } = await import("../../export/dxf.ts");
-      return { name: file, blob: new Blob([exportDxf(doc, layerIds.length ? { layerIds } : {})], { type: "application/dxf" }) };
+      const { exportDxfParts } = await import("../../export/dxf.ts");
+      const { partsBlob } = await import("../../export/parts.ts");
+      return { name: file, blob: partsBlob(exportDxfParts(doc, layerIds.length ? { layerIds } : {}), "application/dxf") };
     }
     case "ifc": {
-      const { exportIfc } = await import("../../export/ifc.ts");
-      return { name: file, blob: new Blob([exportIfc(doc, new Set(exportLayers(d, layerIds, ["design"])), file)], { type: "application/x-step" }) };
+      const { exportIfcParts } = await import("../../export/ifc.ts");
+      const { partsBlob } = await import("../../export/parts.ts");
+      return { name: file, blob: partsBlob(exportIfcParts(doc, new Set(exportLayers(d, layerIds, ["design"])), file), "application/x-step") };
     }
     case "obj": {
-      const { exportObj } = await import("../../export/model3d.ts");
-      return { name: file, blob: new Blob([exportObj(doc, new Set(exportLayers(d, layerIds, ["design"])))], { type: "text/plain" }) };
+      const { exportObjParts } = await import("../../export/model3d.ts");
+      const { partsBlob } = await import("../../export/parts.ts");
+      return { name: file, blob: partsBlob(exportObjParts(doc, new Set(exportLayers(d, layerIds, ["design"]))), "text/plain") };
     }
     case "glb": {
       const { exportGlb } = await import("../../export/model3d.ts");
@@ -500,8 +504,8 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "dae": {
-      const [{ exportCollada }, { modelOf }] = await Promise.all([import("../../export/collada.ts"), import("../../export/scene3d.ts")]);
-      return { name: file, blob: new Blob([exportCollada(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true))], { type: "model/vnd.collada+xml" }) };
+      const [{ exportColladaParts }, { modelOf }, { partsBlob }] = await Promise.all([import("../../export/collada.ts"), import("../../export/scene3d.ts"), import("../../export/parts.ts")]);
+      return { name: file, blob: partsBlob(exportColladaParts(modelOf(doc, new Set(exportLayers(d, layerIds, ["design"])), true)), "model/vnd.collada+xml") };
     }
     case "ply": {
       const [{ exportPly }, { modelOf }] = await Promise.all([import("../../export/ply.ts"), import("../../export/scene3d.ts")]);

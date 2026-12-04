@@ -83,12 +83,11 @@ export interface PdfFile {
   page(n: number): Promise<PdfPage>;
 }
 
-/** most paths and texts one page may have */
-const MAX_ITEMS = 200_000;
-/** most pictures one page may have */
-const MAX_PICTURES = 200;
-/** a picture with more pixels than this is left out */
-const MAX_PICTURE_PIXELS = 40_000_000;
+/**
+ * The most pixels a picture may have: past this no browser canvas holds it to draw it (16,384 px a side,
+ * 268 million px in all), so the picture is left out and counted.
+ */
+const MAX_PICTURE_PIXELS = 16_384 * 16_384;
 /** deepest Form XObject nesting that is followed */
 const MAX_FORM_DEPTH = 12;
 /** a path with more subpaths than this isn't searched for holes: each subpath is its own shape */
@@ -1089,10 +1088,6 @@ class Painter {
     }
     // a picture with no width or height on the page has nothing to show
     if (Math.abs(a) < 1e-9 || Math.abs(d) < 1e-9) return;
-    if (this.pictures.length >= MAX_PICTURES) {
-      this.skip("over the limit");
-      return;
-    }
     const width = num(r.get(s.dict.get("Width")));
     const height = num(r.get(s.dict.get("Height")));
     if (!(width >= 1 && height >= 1)) {
@@ -1326,11 +1321,8 @@ class Painter {
       if (closeFirst) close();
       const kept = subpaths.filter((s) => s.points.length >= 2);
       if (kept.length > 0 && (stroke || fill)) {
-        if (this.paths.length + this.texts.length >= MAX_ITEMS) this.skip("over the limit");
-        else {
-          const k = Math.sqrt(Math.abs(st.ctm[0] * st.ctm[3] - st.ctm[1] * st.ctm[2]));
-          this.paths.push({ subpaths: kept, stroke: stroke ? st.stroke : null, fill: fill ? st.fill : null, width: st.lineWidth * k });
-        }
+        const k = Math.sqrt(Math.abs(st.ctm[0] * st.ctm[3] - st.ctm[1] * st.ctm[2]));
+        this.paths.push({ subpaths: kept, stroke: stroke ? st.stroke : null, fill: fill ? st.fill : null, width: st.lineWidth * k });
       }
       subpaths = [];
       cur = null;
@@ -1385,10 +1377,6 @@ class Painter {
           last.end = end;
           return;
         }
-      }
-      if (this.paths.length + this.texts.length >= MAX_ITEMS) {
-        this.skip("over the limit");
-        return;
       }
       const t: PdfText = { at: start, angle, size, text: str, color };
       this.texts.push(t);

@@ -12,7 +12,7 @@
 // back for the importer to apply. Other files' layers, curves, points and instancers are left out,
 // and counted.
 
-import { MAX_FACES, type MeshFile, type MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart } from "./mesh.ts";
 import { readCrate } from "./usdc.ts";
 import { unzip } from "./zip.ts";
 
@@ -492,7 +492,6 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
-  let faces = 0;
   const defaultPrim = typeof meta.get("defaultPrim") === "string" ? `/${meta.get("defaultPrim")}` : null;
 
   /** The diffuse colour of the material at `path`, through its surface output. */
@@ -518,8 +517,6 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
 
   const addPart = (name: string, polys: number[][], m: Mat, color: MeshPart["color"] | undefined, group: string, flip: boolean): void => {
     if (polys.length === 0) return;
-    faces += polys.length;
-    if (faces > MAX_FACES) throw new Error(`it has more than ${MAX_FACES.toLocaleString("en")} faces, more than can come in at once`);
     const out = polys.map((f) => {
       const pts: number[] = [];
       for (let i = 0; i < f.length; i += 3) pts.push(...apply(m, f[i], f[i + 1], f[i + 2]));

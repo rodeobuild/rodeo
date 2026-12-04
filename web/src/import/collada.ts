@@ -12,7 +12,7 @@
 // is turned to y up here. parseKmz reads the model a KMZ's doc.kml names, placement in KML ignored.
 // It reads what export/collada.ts writes.
 
-import { MAX_FACES, placementOf, tooMany, treeTop, type MeshFile, type MeshPart, type MeshTree, type MeshTreeInstance } from "./mesh.ts";
+import { placementOf, treeTop, type MeshFile, type MeshPart, type MeshTree, type MeshTreeInstance } from "./mesh.ts";
 import { attr, child, childrenNamed, findAll, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
 
@@ -200,9 +200,7 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
   };
 
   const out = new Map<string, number[][]>();
-  let count = 0;
   const add = (symbol: string, face: number[]): void => {
-    if (++count > MAX_FACES) throw tooMany();
     const list = out.get(symbol);
     if (list) list.push(face);
     else out.set(symbol, [face]);
@@ -372,7 +370,6 @@ export function parseCollada(text: string): MeshFile {
   };
 
   let parts: MeshPart[] = [];
-  let faces = 0;
   // the tree's symbols, when the scene instances nodes, and its instances being gathered
   const tree = findAll(scene, "instance_node").length > 0;
   const symbols: MeshTree["symbols"] = [];
@@ -399,7 +396,6 @@ export function parseCollada(text: string): MeshFile {
         parts.push(part);
       }
       for (const face of local.faces) {
-        if (++faces > MAX_FACES) throw tooMany();
         part.faces.push(placeFace(face, m, flip));
       }
     }

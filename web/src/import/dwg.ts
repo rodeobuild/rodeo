@@ -84,8 +84,6 @@ const LTYPE = 57;
 const LINE_WEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 /** Class-defined entities that are dimensions, drawn through their block like the fixed ones. */
 const CLASS_DIMENSIONS = new Set(["ARC_DIMENSION", "LARGE_RADIAL_DIMENSION"]);
-/** Most objects one drawing may hold; a larger object map is taken for a damaged file. */
-const MAX_OBJECTS = 2_000_000;
 
 export interface DwgDrawing extends DxfDrawing {
   /** the AutoCAD release that wrote the file, e.g. "2018" */
@@ -1030,7 +1028,6 @@ function objectMap(sec: Uint8Array): [number, number][] {
       at += move;
       if (step > 0) out.push([handle, at]);
     }
-    if (out.length > MAX_OBJECTS) throw new Error(`the drawing has more than ${MAX_OBJECTS} objects`);
     p += size + 2;
   }
   return out;

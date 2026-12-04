@@ -11,6 +11,7 @@
 // .usdz packages the text and the images, stored and 64-byte aligned as the format asks.
 
 import { crc32 } from "../core/bytes.ts";
+import { joinParts } from "./parts.ts";
 import type { Mesh3D, RecordValue, ResourceInfo, VwxDocument } from "../core/types.ts";
 
 const M_PER_MM = 0.001;
@@ -31,6 +32,8 @@ export interface UsdOptions {
 }
 
 export interface UsdScene {
+  /** the usda text in pieces, which join to `text`; a big scene is written from these */
+  readonly parts: string[];
   /** the usda text */
   readonly text: string;
   /** the images it refers to, by their path from it */
@@ -331,7 +334,7 @@ export function usdScene(doc: VwxDocument, meshes: readonly Mesh3D[], options: U
     }
   }
 
-  const text = [
+  const parts = joinParts([
     "#usda 1.0",
     "(",
     '    defaultPrim = "Model"',
@@ -351,8 +354,8 @@ export function usdScene(doc: VwxDocument, meshes: readonly Mesh3D[], options: U
     "    }",
     "}",
     "",
-  ].join("\n");
-  return { text, files, texturesLeftOut: leftOut.size };
+  ], "\n");
+  return { parts, get text() { return parts.join(""); }, files, texturesLeftOut: leftOut.size };
 }
 
 /**

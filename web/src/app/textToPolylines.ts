@@ -23,8 +23,6 @@ const MAX_SIDE = 16384;
 const TOLERANCE = 0.4;
 /** pieces of ink smaller than this many square pixels are dropped */
 const MIN_AREA = 2;
-/** a conversion that would make more polylines than this is refused */
-const MAX_OBJECTS = 4000;
 
 /** The selected texts Convert Text to Polylines converts: those not inside a group. */
 function convertible(): ObjectInfo[] {
@@ -94,10 +92,6 @@ export function convertTextToPolylines(): void {
   const count = traced.reduce((n, t) => n + t.shapes.length, 0);
   if (count === 0) {
     toast("The selected text draws nothing to convert.", "info");
-    return;
-  }
-  if (count > MAX_OBJECTS) {
-    toast(`Converting would make ${count} polylines (at most ${MAX_OBJECTS}): convert fewer texts at a time.`);
     return;
   }
   const r = attempt("Convert Text to Polylines", (s) =>

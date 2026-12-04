@@ -10,11 +10,15 @@
 // - slabs are slabs (outline, holes, foot and thickness); roofs, terrain meshes and morphs are
 //   bodies built from what they store; shells, whose shape isn't decoded, are left out;
 // - beams and columns are bodies of their section along their axis; curtain walls are their
-//   frames and panels; stairs and railings, whose 3D parts Archicad generates, are their step
-//   lines and reference lines in plan;
-// - doors and windows sit in their walls at their size, sill and height, and placed objects and
-//   lamps stand at their A × B × height: their real shapes are GDL scripts, which aren't run, so
-//   each is drawn see-through, with its plan footprint, and keeps its GDL parameters as records;
+//   frames and panels; stairs and railings are their step lines and reference lines in plan, and
+//   the parts Archicad generates for them (treads, risers, stringers, rails, posts, panels) are
+//   run as GDL with what their stair or railing gives them (componentGlobals.ts,
+//   railingGlobals.ts); a tread, riser or stringer whose macro is in Archicad's own library is
+//   drawn from its stair's data instead (stairParts.ts);
+// - doors, windows, placed objects and lamps are their library parts' GDL scripts run (../gdl):
+//   their 3D bodies where they stand and their plan symbols, parts alike made into one symbol;
+//   a part not in the project, or whose scripts drew nothing, is a box of its size with its
+//   footprint; each keeps its GDL parameters as records;
 // - drafting (lines, arcs, polylines, splines, fills, texts, dimensions, level dimensions,
 //   hotspots and zones) is 2D with its pens' colours and weights: a floor plan's on its storey,
 //   a section's, elevation's, detail's, worksheet's or layout's in a view of its own (`views`).
@@ -28,8 +32,13 @@ import type { ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts"
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import { wallTop, type Polygon as ConstructionPolygon, type Wall as ArchicadWall } from "./construction.ts";
 import type { Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
-import type { GdlParam, WallOpening } from "./libparts.ts";
+import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "../gdl/host.ts";
+import "../gdl/commands.ts";
+import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
+import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
+import { railingPartBodies } from "./railingParts.ts";
+import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
 
 /** Millimetres in a metre. */
 const M = 1000;
@@ -82,6 +91,12 @@ export type PaletteOf = (c: Rgb255) => number;
  * The building model of the Archicad file `fileName` as `r` read it; `palette` picks the drawing's
  * colour for a pen's.
  */
+/** Whether a part's scripts ran without a warning beyond a REQUEST they asked (an unknown command, a missing macro, the budget, a bad body…), so what they drew is what Archicad draws. */
+function ranClean(run: PartRun): boolean {
+  for (const w of run.warnings.keys()) if (!w.startsWith("request ")) return false;
+  return true;
+}
+
 export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf): ArchicadModel {
   const a = r.attributes;
   const skipped: Record<string, number> = {};
@@ -491,7 +506,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (s.walkingLine.length >= 2) draw(storey, category, { kind: "polygon", points: s.walkingLine.map(place), closed: false }, outlineAttrs);
     stairsDrawn++;
   }
-  if (stairsDrawn) approx("stairs are their outline, step lines and walking line in plan, with no 3D");
+
 
   let railingsDrawn = 0;
   for (const rl of st.railings) {
@@ -506,10 +521,53 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     draw(storey, categoryOf(rl.layer), { kind: "polygon", points: nodes.map(place), closed: false });
     railingsDrawn++;
   }
-  if (railingsDrawn) approx("railings are their reference lines in plan, with no 3D");
+  if (railingsDrawn) approx("railings are their reference lines in plan, their rails, posts and panels at a 1 m rail height (the file's own heights aren't read yet)");
 
   // ---- doors, windows, skylights, objects, lamps ---------------------------------------------------
   const lp = r.libparts;
+  // Each placed part is drawn by its own GDL scripts when the project carries its library part; a part
+  // whose scripts draw nothing, or that isn't in the project, is the see-through box of its size.
+  const lib: Library | null = r.library ? makeLibrary(r, r.library) : null;
+  const look: SurfaceLook = (material) => {
+    const i = materialOfSurface(material);
+    if (i === undefined) return {};
+    const m = materials[i];
+    return { color: m.color, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
+  };
+  const fillKinds = new Map(a.fills.map((f) => [f.index, f.kind]));
+  const planLook: PlanLook = {
+    pen: penOf,
+    // a hatch is drawn as its background, a solid fill in its pen, as the drafting's fills are
+    fill: (pattern, pen, background) => {
+      const kind = fillKinds.get(pattern) ?? "solid";
+      const c = kind === "solid" ? colorOfPen(pen) : background >= 0 ? colorOfPen(background) : undefined;
+      return c === undefined ? null : { fillPattern: 1, fillFore: c, fillBack: c };
+    },
+    textHeight: 2 * PLAN_SCALE,
+  };
+  // parts alike in their library part and parameters draw alike: each such part is run once
+  const runs = new Map<string, PartRun | null>();
+  let boxed = 0;
+  const runOf = (part: Placeable, key: string | null): PartRun | null => {
+    if (!lib) return null;
+    if (key !== null && runs.has(key)) return runs.get(key)!;
+    let run: PartRun | null = null;
+    try {
+      run = runPart(lib, part);
+    } catch {
+      run = null;
+    }
+    if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
+    if (key !== null) runs.set(key, run);
+    return run;
+  };
+  const objectFrame = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null): PartFrame => {
+    // the run's own placement turns a stair part by its stair's step line; otherwise the part's angle
+    const m = run?.place;
+    const x: [number, number] = m ? [m[0], m[4]] : [Math.cos(o.angle) * (o.mirrored ? -1 : 1), Math.sin(o.angle) * (o.mirrored ? -1 : 1)];
+    const y: [number, number] = m ? [m[1], m[5]] : [-Math.sin(o.angle), Math.cos(o.angle)];
+    return { o: origin, x, y };
+  };
   const gdlSet = (name: string | undefined, params: readonly GdlParam[]): PropertySets => {
     const props = params.map(gdlProperty).filter((p) => p !== null);
     return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
@@ -537,6 +595,15 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const t = Math.max(host.thickness, 1);
       const corner: Vec = [at.x - (dir.x * width) / 2 - (n.x * t) / 2, at.y - (dir.y * width) / 2 - (n.y * t) / 2, sill];
       const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
+      // its scripts' frame: x along the wall (reversed when mirrored), y out of the face it opens to, z up,
+      // the origin on that face at the middle of its foot
+      const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null);
+      const out = o.otherSide ? { x: -n.x, y: -n.y } : n;
+      const frame: PartFrame = { o: [at.x + (out.x * t) / 2, at.y + (out.y * t) / 2, sill], x: [dir.x * (o.mirrored ? -1 : 1), dir.y * (o.mirrored ? -1 : 1)], y: [out.x, out.y] };
+      const bodies = run ? partBodies(run, frame, look) : [];
+      // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
+      const empty = !!run && !bodies.length && ranClean(run);
+      if (!bodies.length && !empty) boxed++;
       openings.push({
         kind,
         storey: host.storey,
@@ -549,10 +616,13 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         width: round(width),
         height: round(height),
         sill: round(sill),
-        bodies: [{ faces: boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height]), box: true }],
+        bodies: bodies.length || empty ? bodies : [{ faces: boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height]), box: true }],
+        ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
       });
-      // its footprint across the wall in plan
-      draw(host.storey, category, { kind: "polygon", points: footprint(corner, dir, n, width, t), closed: true }, outlineAttrs);
+      // its plan symbol, or its footprint across the wall
+      const symbol = run ? partPlan(run, frame, planLook) : [];
+      if (symbol.length) for (const it of symbol) draw(host.storey, category, it.shape, it.attrs);
+      else draw(host.storey, category, { kind: "polygon", points: footprint(corner, dir, n, width, t), closed: true }, outlineAttrs);
     }
   }
 
@@ -586,8 +656,34 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
 
   const owned = new Map<string, number>();
+  let stairPartsDrawn = 0;
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner) {
+      // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
+      // its stair or railing draws the plan
+      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && lib) {
+        const storey = storeyOf(o.floor);
+        const run = storey === null ? null : runOf(o, null);
+        if (storey !== null) {
+          const origin: Vec = [o.position.x * M, o.position.y * M, elevation(storey) + o.position.z * M];
+          let bodies = run ? partBodies(run, objectFrame(o, origin, run), look) : [];
+          if (!bodies.length) {
+            // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its
+            // script can't draw: drawn from its stair's or railing's data
+            const stairPart = stairPartBodies(r, o);
+            const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
+            const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
+            if (drawn.length) {
+              bodies = partBodies({ bodies: drawn }, { o: origin, x: [Math.cos(turn), Math.sin(turn)], y: [-Math.sin(turn), Math.cos(turn)] }, look);
+              if (bodies.length && stairPart.length) stairPartsDrawn++;
+            }
+          }
+          if (bodies.length) {
+            objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: gdlSet(o.libPart?.name, o.params), bodies });
+            continue;
+          }
+        }
+      }
       owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
       continue;
     }
@@ -609,24 +705,41 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const u: Vec = [dir.x * a2 * sx, dir.y * a2 * sx, 0];
     const v: Vec = [n.x * b2, n.y * b2, 0];
     const category = categoryOf(o.layer);
+    const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    const frame = objectFrame(o, corner, run);
+    const bodies = run ? partBodies(run, frame, look) : [];
+    // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
+    // symbol, with nothing in 3D
+    const subtype = o.libPart?.subtype?.toUpperCase();
+    const modelPart = !subtype || subtype === SUBTYPE.generalObject || subtype === SUBTYPE.modelElement || subtype === SUBTYPE.lamp;
+    if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run))) {
+      for (const it of partPlan(run, frame, planLook)) draw(storey, category, it.shape, it.attrs);
+      continue;
+    }
+    if (!bodies.length) boxed++;
     objects.push({
       storey,
       category,
       name: o.id,
       type: o.libPart?.name ?? "",
       properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params) },
-      bodies: [{ faces: boxFaces(corner, u, v, [0, 0, Math.max(h, 10)]), box: true }],
+      bodies: bodies.length ? bodies : [{ faces: boxFaces(corner, u, v, [0, 0, Math.max(h, 10)]), box: true }],
+      ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
     });
-    draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
+    const symbol = run ? partPlan(run, frame, planLook) : [];
+    if (symbol.length) for (const it of symbol) draw(storey, category, it.shape, it.attrs);
+    else draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
   }
   // parts Archicad generates for stairs and railings are placed by their element's scripts, not where they stand
   let parts = 0;
   for (const [kind, n] of owned)
-    if (/stair|rail/.test(kind)) parts += n;
+    // a stair's own plan symbols (grid, numbering, walking line, description) are drawn from its lines
+    if (kind === "stair") continue;
+    else if (/stair|rail/.test(kind)) parts += n;
     else if (kind === "section segment") skip("section markers", n);
-  skip("stair and railing parts (Archicad makes them from scripts)", parts);
-  if (lp.doors.length + lp.windows.length + lp.skylights.length + lp.objects.length + lp.lamps.length)
-    approx("doors, windows and objects are boxes of their size, as their shapes are GDL scripts");
+  skip("stair and railing parts whose scripts drew nothing", parts);
+  if (stairsDrawn) approx(stairPartsDrawn ? "stairs are their outline, step lines and walking line in plan; their treads, risers and stringers are drawn plainly from the stair's data where their scripts are in Archicad's own library" : "stairs are their outline, step lines and walking line in plan, with no 3D");
+  if (boxed) approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are boxes of their size");
 
   // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
   const d = r.drafting;

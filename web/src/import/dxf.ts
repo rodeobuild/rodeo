@@ -12,7 +12,11 @@ import { clipEntities, clipOf } from "./xclip.ts";
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
  * places in about 2 s and holds about 1.4 GB, so this keeps a drawing well inside a tab's memory.
  */
-const MAX_OBJECTS = 500_000;
+/**
+ * Most block copies one drawing may make: a block that inserts itself through several levels grows
+ * without bound, so past this the copies stop (a drawing with this many is a damaged one or a bomb).
+ */
+const MAX_COPIES = 10_000_000;
 /** Deepest block nesting that is expanded; deeper inserts are skipped. */
 const MAX_DEPTH = 8;
 /** Angle step when a bulge or an ellipse is sampled into a polyline, in degrees. */
@@ -32,9 +36,7 @@ const DOT = 0.01;
 /** Most dash and gap pairs a Rodeo line type holds (see writeLineType). */
 const MAX_PAIRS = 5;
 /** Most dashes one hatch's pattern may be cut into; a denser one is skipped. */
-const MAX_STROKES = 50_000;
 /** Most faces the meshes of one drawing may hold; a mesh that would pass it is skipped. */
-export const MAX_MESH_FACES = 2_000_000;
 const BLACK = 0x000000;
 
 /** Millimetres per unit for each $INSUNITS code. Unset (0) and unknown codes count as millimetres. */
@@ -336,7 +338,6 @@ export interface Walk {
   readonly meshes: DxfMesh[];
   readonly solids: DxfSolid[];
   /** faces held by the meshes so far */
-  meshFaces: number;
   /** the last mesh when it is a run of 3DFACEs, which the next 3DFACE on its layer in its colour joins */
   faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
 }
@@ -350,7 +351,7 @@ const IDENTITY3: Affine3 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
  * Reads an ASCII DXF drawing. Throws when the text is not a DXF drawing at all. `xrefs` gives the
  * files of its external references by upper-case name (see dxfSource); one not given is left out.
  */
-export function parseDxf(text: string, xrefs: ReadonlyMap<string, XrefSource> = new Map()): DxfDrawing {
+export function parseDxf(text: string | Iterable<string>, xrefs: ReadonlyMap<string, XrefSource> = new Map()): DxfDrawing {
   const file = dxfSource(text);
   return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs);
 }
@@ -359,7 +360,7 @@ export function parseDxf(text: string, xrefs: ReadonlyMap<string, XrefSource> = 
  * Reads a DXF file as a drawing of its own or as the file of an external reference: its model space,
  * blocks, tables, units and the xrefs it defines. Throws when the text is not a DXF drawing at all.
  */
-export function dxfSource(text: string): XrefSource {
+export function dxfSource(text: string | Iterable<string>): XrefSource {
   const sections = sectionsOf(readPairs(text));
   if (sections.size === 0) throw new Error("no SECTION found, so this is not a DXF drawing");
   const header = sections.get("HEADER");
@@ -389,7 +390,7 @@ export function drawingOf(
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
 ): DxfDrawing {
-  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], meshFaces: 0, faceRun: null };
+  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], faceRun: null };
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
   const hiddenLayers = new Set([...tables.layers].filter(([, l]) => !l.shown).map(([name]) => name));
   for (const name of w.hidden) hiddenLayers.add(name);
@@ -410,19 +411,42 @@ function xrefsByName(defs: readonly XrefDef[]): Map<string, XrefDef> {
 }
 
 /** Group code / value pairs: the lines alternate, a code line then its value. */
-function readPairs(text: string): Pair[] {
-  const lines = text.replace(/^﻿/, "").split(/\r\n|\r|\n/);
+function readPairs(text: string | Iterable<string>): Pair[] {
   const pairs: Pair[] = [];
-  for (let i = 0; i + 1 < lines.length; i += 2) {
-    const code = lines[i].trim();
-    if (!/^-?\d+$/.test(code)) throw new Error(`not an ASCII DXF file (line ${i + 1} should hold a group code)`);
-    const n = Number(code);
-    const value = lines[i + 1];
-    // a name (of a table entry or block, a line type, a text style, a layer) written before AutoCAD 2007 holds
-    // any character past ASCII as \U+XXXX; decoded here so an entity finds the layer its name spells
-    pairs.push({ code: n, value: NAME_CODES.has(n) && value.includes("\\U+") ? unicodeEscapes(value) : value });
+  let code = "";
+  let index = 0;
+  for (const line of linesOf(typeof text === "string" ? [text.replace(/^﻿/, "")] : text)) {
+    if (index % 2 === 0) {
+      code = line;
+    } else {
+      // a line that ends the file with no value after it is left out, as before pieces were read
+      const word = code.trim();
+      if (!/^-?\d+$/.test(word)) throw new Error(`not an ASCII DXF file (line ${index} should hold a group code)`);
+      const n = Number(word);
+      // a name (of a table entry or block, a line type, a text style, a layer) written before AutoCAD 2007 holds
+      // any character past ASCII as \U+XXXX; decoded here so an entity finds the layer its name spells
+      pairs.push({ code: n, value: NAME_CODES.has(n) && line.includes("\\U+") ? unicodeEscapes(line) : line });
+    }
+    index++;
   }
   return pairs;
+}
+
+/**
+ * The lines of a text given whole or in pieces, split at each \r\n, \r or \n as String.split splits it. A
+ * piece may end between the \r and \n of one break, so the lines are made as the pieces come.
+ */
+function* linesOf(parts: Iterable<string>): Generator<string> {
+  let carry = "";
+  let afterCr = false;
+  for (let part of parts) {
+    if (afterCr && part.startsWith("\n")) part = part.slice(1);
+    afterCr = part.endsWith("\r");
+    const pieces = (carry + part).split(/\r\n|\r|\n/);
+    carry = pieces.pop() ?? "";
+    yield* pieces;
+  }
+  yield carry;
 }
 
 /** The group codes that hold names: 2 a table entry's or block's, 6 a line type, 7 a text style, 8 a layer. */
@@ -907,7 +931,6 @@ function push(w: Walk, type: string, layer: string, shape: DxfShape | null, styl
     skip(w, type);
     return;
   }
-  if (w.entities.length >= MAX_OBJECTS) throw new Error(`the drawing has more than ${MAX_OBJECTS} objects`);
   w.entities.push({ type, layer, shape, style });
 }
 
@@ -1003,7 +1026,7 @@ function insert(w: Walk, place: Place, m: Affine, e: Entry, layer: string, attri
       // the same copy in 3D: its plan is `local`, and z scales by 43 about the block's base z, at the insert's elevation
       const local3: Affine3 = [a, c, 0, local.e, b, d, 0, local.f, 0, 0, sz, numOf(e, 30) - sz * baseZ];
       w.copies++;
-      if (w.copies > MAX_OBJECTS) throw new Error(`the drawing has more than ${MAX_OBJECTS} block copies`);
+      if (w.copies > MAX_COPIES) throw new Error(`the drawing has more than ${MAX_COPIES} block copies`);
       clipTo = compose(m, local);
       readEntries(entries, w, { m: clipTo, m3: compose3(outer3, local3), layer, prefix, depth: place.depth + 1, byBlock: style });
     }
@@ -1085,7 +1108,7 @@ function dimension(w: Walk, place: Place, m: Affine, e: Entry, layer: string, st
   }
   const at = pointOf(e, 12) ?? { x: 0, y: 0 };
   w.copies++;
-  if (w.copies > MAX_OBJECTS) throw new Error(`the drawing has more than ${MAX_OBJECTS} block copies`);
+  if (w.copies > MAX_COPIES) throw new Error(`the drawing has more than ${MAX_COPIES} block copies`);
   const local: Affine = { a: 1, b: 0, c: 0, d: 1, e: at.x - block.base.x, f: at.y - block.base.y };
   // in 3D, the clone point's elevation (12's z) stands against the block's base z
   const local3 = translate3(local.e, local.f, numOf(e, 32) - block.baseZ);
@@ -1124,7 +1147,7 @@ function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): vo
     push(w, e.type, layer, { kind: "fill", rings: rings.map((r) => r.map((p) => applyPt(m, p))) }, { ...style, color: color ?? style.color, lineType: null });
     return;
   }
-  const segments = patternStrokes(rings, read.lines, MAX_STROKES);
+  const segments = patternStrokes(rings, read.lines);
   const shape: DxfShape | null =
     segments && segments.length > 0 ? { kind: "strokes", segments: segments.map(([a, b]): [Pt, Pt] => [applyPt(m, a), applyPt(m, b)]) } : null;
   push(w, e.type, layer, shape, { ...style, lineType: null });
@@ -1294,7 +1317,7 @@ function chain(pieces: readonly Pt[][]): Pt[] {
  * through its base point at its angle, the next line one offset on, and its dashes repeat from
  * where each line starts. A dot (a 0 dash) is a short dash. Null when there would be more than `max`.
  */
-function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[], max: number): [Pt, Pt][] | null {
+function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[]): [Pt, Pt][] | null {
   const out: [Pt, Pt][] = [];
   for (const fam of lines) {
     const u = { x: Math.cos(fam.angle * DEG), y: Math.sin(fam.angle * DEG) };
@@ -1311,7 +1334,6 @@ function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[], m
         hi = Math.max(hi, k);
       }
     }
-    if (Math.floor(hi) - Math.ceil(lo) > max) return null;
     const period = fam.dashes.reduce((sum, d) => sum + Math.abs(d), 0);
     const dot = period / 50;
     for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) {
@@ -1349,11 +1371,9 @@ function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[], m
               }
               d0 += Math.abs(d);
             }
-            if (out.length > max) return null;
           }
         }
       }
-      if (out.length > max) return null;
     }
   }
   return out;
@@ -1560,17 +1580,15 @@ export function placeFlat(m: Affine3, f: ArrayLike<number>): number[] {
 
 /**
  * Adds a mesh to the walk: its faces, each a flat x, y, z list of corners (a face needs three) in the
- * entity's own frame, moved into the drawing by the place's 3D transform. A mesh with no face, or one
- * that would take the drawing past MAX_MESH_FACES faces, is skipped. 3DFACEs one after another on the
+ * entity's own frame, moved into the drawing by the place's 3D transform. A mesh with no face is skipped. 3DFACEs one after another on the
  * same layer in the same colour make one mesh. The solids reader adds its meshes through here too.
  */
 export function pushMesh(w: Walk, place: Place, type: string, layer: string, faces: readonly (readonly number[])[], style: DxfStyle): void {
   const kept = faces.filter((f) => f.length >= 9 && f.length % 3 === 0 && f.every(Number.isFinite));
-  if (kept.length === 0 || w.meshFaces + kept.length > MAX_MESH_FACES) {
+  if (kept.length === 0) {
     skip(w, type);
     return;
   }
-  w.meshFaces += kept.length;
   const placed = kept.map((f) => placeFlat(place.m3, f));
   // a run of 3DFACEs on one layer in one colour is one mesh: a terrain of thousands of them is one surface
   const run = w.faceRun;

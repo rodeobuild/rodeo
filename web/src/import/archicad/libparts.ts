@@ -184,6 +184,10 @@ export const SUBTYPE = {
   window: "4ABD0A6E-634B-4931-B3AA-9BEE01F35CDF",
   skylight: "5921D56A-82F2-4253-BD84-6091E5717DC4",
   lamp: "51A838E5-0F40-4F6D-A658-CF2845581749",
+  /** a stair's tread, riser, and structure (stringers, beams), whatever the library's language names them */
+  stairTread: "67D5BED0-B0D1-4A6B-8B1A-F96539D4715D",
+  stairRiser: "0E7556FF-E931-4E29-A31B-0FF0DFA71CDF",
+  stairStructure: "C49562BE-4476-4E27-972E-43873A9CC930",
 } as const;
 
 // ---- types ----------------------------------------------------------------------------------------

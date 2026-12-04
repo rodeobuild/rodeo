@@ -89,7 +89,21 @@ export function export3dm(
   over?: RhinoOver,
 ): Uint8Array {
   if (!RHINO_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write Rhino ${String(version)} (it writes ${RHINO_VERSIONS.join(", ")})`);
-  if (over) return exportOver(model, flat, rhino, version, over);
+  try {
+    return over ? exportOver(model, flat, rhino, version, over) : exportNew(model, flat, layerNames, rhino, version);
+  } catch (err) {
+    // rhino3dm's memory stops at 2 GB (how it is built), and past that it aborts rather than throwing; it is no use
+    // after that, and the caller lets go of it
+    if (err instanceof WebAssembly.RuntimeError || /\bAborted\(/.test(String(err))) {
+      const objects = model.layers.reduce((n, l) => n + l.objects.length, 0) + flat.length;
+      throw new Error(`this drawing (${objects.toLocaleString("en")} objects) needs more than the 2 GB the Rhino writer (rhino3dm) can hold; export fewer layers at a time`);
+    }
+    throw err;
+  }
+}
+
+/** export3dm for a new file. */
+function exportNew(model: Model3D, flat: readonly FlatObject[], layerNames: ReadonlyMap<string, string>, rhino: Rhino, version: RhinoVersion): Uint8Array {
   const file = new rhino.File3dm();
   const metres = reach(model, flat) > METRES_BEYOND_MM;
   // the file's units for a millimetre
@@ -104,7 +118,11 @@ export function export3dm(
     writeModel(file, rhino, model, flat, k, version, (layerId, className) => at.get(keyOf(layerId, className)) ?? 0, placedOn, null);
     return written(file, rhino, version);
   } finally {
-    free(file);
+    try {
+      free(file);
+    } catch {
+      // an aborted rhino3dm can't free anything; it goes as a whole
+    }
   }
 }
 

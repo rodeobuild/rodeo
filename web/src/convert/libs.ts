@@ -16,7 +16,11 @@ export type RvtModule = typeof import("../../vendor/rvt-rs/rvt.js");
 export interface Libraries {
   ifc(): Promise<IfcReader>;
   rhino(): Promise<Rhino>;
+  /** lets go of rhino3dm once a file is read or written: its memory is never given back while it lives, and after an abort it is no use */
+  releaseRhino(): void;
   occt(): Promise<Occt>;
+  /** a new occt-import-js instance each call, for each batch of a big STEP file: an instance's memory is never given back while it lives */
+  occtFresh(): Promise<Occt>;
   /** converts a CAD part with its format's reader: in Node directly, in a page through a worker */
   convertCad: CadConvert;
   revit(): Promise<RvtModule>;

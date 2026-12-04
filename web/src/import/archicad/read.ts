@@ -4,14 +4,14 @@
 // columns, curtain walls, stairs and railings (structure.ts), floor plan and view drafting and
 // zones (drafting.ts), and doors, windows, skylights, objects and lamps with their GDL parameters
 // (libparts.ts). building.ts makes a building model of the result. The library parts' packed GDL
-// files and the views' generated drawings (geometry.ts) aren't gathered: they run to hundreds of
-// megabytes and the model doesn't use them yet.
+// files are gathered too, so doors, windows, objects and the parts of stairs and railings are drawn
+// by their own scripts (../gdl/host.ts); the views' generated drawings (geometry.ts) aren't.
 
 import type { ReadRange } from "../pln.ts";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadAttributes } from "./attributes.ts";
 import { CONSTRUCTION_CLASSES, readConstruction, type Construction } from "./construction.ts";
 import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
-import { LIBPART_CLASSES, readLibParts, type LibParts } from "./libparts.ts";
+import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { STRUCTURE_CLASSES, readStructure, type Structure } from "./structure.ts";
 
@@ -25,6 +25,8 @@ export interface ArchicadRead {
   readonly structure: Structure;
   readonly drafting: Drafting;
   readonly libparts: LibParts;
+  /** the project's packed library files (each library part's .gsm), when they were gathered */
+  readonly library?: readonly LibraryFile[];
 }
 
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
@@ -39,11 +41,12 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   const libparts = readLibParts(objects);
   step?.("Reading the drafting");
   const drafting = readDrafting(objects);
-  return { attributes, construction, structure, drafting, libparts };
+  const library = objects.has(LIBPART_CONTENT_CLASS) ? readLibraryFiles(objects).files : undefined;
+  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}) };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */
 export async function readArchicad(read: ReadRange, size: number, progress?: (fraction: number) => void, step?: (what: string) => void): Promise<ArchicadRead> {
-  const objects = await readObjects(read, size, ARCHICAD_CLASSES, progress);
+  const objects = await readObjects(read, size, new Set([...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS]), progress);
   return decodeArchicad(objects, step);
 }

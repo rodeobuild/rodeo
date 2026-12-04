@@ -28,7 +28,7 @@
 
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
-import { countOf, MAX_FACES, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "../import/mesh.ts";
+import { countOf, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -400,17 +400,27 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/skp.ts")).parseSkp(bytes);
     case "step":
     case "iges": {
-      const [{ readStep, readIges }, occt] = await Promise.all([import("../import/step.ts"), occtLib()]);
+      const { readStep, readIges } = await import("../import/step.ts");
+      // each batch of a big STEP file is read by a fresh instance: the last one's memory stays while it lives
+      const load = () => {
+        releaseOcct();
+        return occtLib();
+      };
+      const progress = (text: string): void => c?.card?.detail(text);
       try {
-        return format === "step" ? readStep(bytes, occt) : readIges(bytes, occt);
+        return format === "step" ? await readStep(bytes, load, { progress }) : await readIges(bytes, load);
       } finally {
         releaseOcct();
       }
     }
     case "native": {
-      const [{ readNative }, { convertInWorker }, occt] = await Promise.all([import("../import/native.ts"), import("./nativeImport.ts"), occtLib()]);
+      const [{ readNative }, { convertInWorker }] = await Promise.all([import("../import/native.ts"), import("./nativeImport.ts")]);
+      const load = () => {
+        releaseOcct();
+        return occtLib();
+      };
       try {
-        return await readNative(bytes, name, convertInWorker, occt);
+        return await readNative(bytes, name, convertInWorker, load);
       } finally {
         releaseOcct();
       }
@@ -1055,12 +1065,12 @@ function askUnits(format: Asks): Promise<MeshUnits | null> {
         cls: "muted",
         text:
           format === "obj"
-            ? `Each object or group becomes a mesh on the active layer, at the model's own coordinates; several are grouped. Lines, points, textures and materials are left out (vertex colours are kept); at most ${MAX_FACES.toLocaleString("en")} faces.`
+            ? `Each object or group becomes a mesh on the active layer, at the model's own coordinates; several are grouped. Lines, points, textures and materials are left out (vertex colours are kept).`
             : format === "stl"
-              ? `Each solid becomes a mesh on the active layer, at the model's own coordinates; several are grouped. As a symbol, the definition holds them and an instance at the origin shows them where they were. At most ${MAX_FACES.toLocaleString("en")} faces.`
+              ? `Each solid becomes a mesh on the active layer, at the model's own coordinates; several are grouped. As a symbol, the definition holds them and an instance at the origin shows them where they were. `
               : format === "ply"
-                ? `The model becomes a mesh on the active layer (one per vertex colour, coloured so), at its own coordinates; several are grouped. A point cloud, with no faces, is left out. At most ${MAX_FACES.toLocaleString("en")} faces.`
-                : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Textures are left out (diffuse colours are kept); at most ${MAX_FACES.toLocaleString("en")} faces.`,
+                ? `The model becomes a mesh on the active layer (one per vertex colour, coloured so), at its own coordinates; several are grouped. A point cloud, with no faces, is left out. `
+                : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Textures are left out (diffuse colours are kept).`,
       }),
     ],
     check: () => {
@@ -1116,7 +1126,7 @@ function askUsd(usd: UsdFile): Promise<MeshUnits | null> {
       field("Up axis", up),
       h("p", {
         cls: "muted",
-        text: `The file says ${fileUnits} units per metre, ${usd.upAxis} up. Each mesh comes in on the active layer and class, grouped by the prims that hold them; diffuse colours are kept, textures left out. At most ${MAX_FACES.toLocaleString("en")} faces.`,
+        text: `The file says ${fileUnits} units per metre, ${usd.upAxis} up. Each mesh comes in on the active layer and class, grouped by the prims that hold them; diffuse colours are kept, textures left out. `,
       }),
     ],
     check: () => {

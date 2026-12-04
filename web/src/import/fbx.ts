@@ -15,7 +15,7 @@
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // export/fbx.ts writes.
 
-import { MAX_FACES, placementOf, tooMany, treeTop, type MeshFile, type MeshPart, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { placementOf, treeTop, type MeshFile, type MeshPart, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 import { inflate } from "../export/flate.ts";
 
 /**
@@ -548,7 +548,6 @@ function meshesOf(top: Node[]): MeshFile {
     else if (kind === "NurbsCurve" || kind === "NurbsSurface" || kind === "Nurbs" || kind === "Patch") skip("curve or surface");
   }
 
-  let faces = 0;
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
   const readModel = (m: Node, place: M4, turn: readonly V3[], name: string, out: MeshPart[]): void => {
     const id = idOf(m);
@@ -587,7 +586,6 @@ function meshesOf(top: Node[]): MeshFile {
           byMaterial.set(key, part);
           out.push(part);
         }
-        if (++faces > MAX_FACES) throw tooMany();
         const order = flip ? idx.slice().reverse() : idx;
         const face: number[] = [];
         for (const c of order) face.push(pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]);

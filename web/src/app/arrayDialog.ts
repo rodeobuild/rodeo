@@ -14,7 +14,6 @@ import { formatLengthValue, lengthSuffix, parseLength } from "./units.ts";
 import "./arrayDialog.css";
 
 /** Most copies one Duplicate Array makes. */
-const MAX_COPIES = 1000;
 
 /** Where each copy goes: rotated by `turn` degrees about `pivot`, then moved by `move`. */
 export interface CopyPlan {
@@ -287,7 +286,7 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
     const mode = select.value as Mode;
     if (mode === "linear") {
       const r = gather([
-        read(lin.copies.input, "Copies", { integer: true, min: 1, max: MAX_COPIES }),
+        read(lin.copies.input, "Copies", { integer: true, min: 1 }),
         readLength(lin.dx.input, "X offset", units),
         readLength(lin.dy.input, "Y offset", units),
         read(lin.turn.input, "Rotation per copy"),
@@ -298,24 +297,18 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
     }
     if (mode === "grid") {
       const r = gather([
-        read(grid.rows.input, "Rows", { integer: true, min: 1, max: MAX_COPIES + 1 }),
-        read(grid.cols.input, "Columns", { integer: true, min: 1, max: MAX_COPIES + 1 }),
+        read(grid.rows.input, "Rows", { integer: true, min: 1 }),
+        read(grid.cols.input, "Columns", { integer: true, min: 1 }),
         readLength(grid.rowGap.input, "Row spacing", units),
         readLength(grid.colGap.input, "Column spacing", units),
       ]);
       if ("error" in r) return r;
       const [rows, cols, rowGap, colGap] = r.value;
       if (rows * cols < 2) return { error: "The array needs at least two objects.", focus: grid.rows.input };
-      if (rows * cols - 1 > MAX_COPIES) {
-        return {
-          error: `At most ${MAX_COPIES} copies: rows times columns minus one is ${rows * cols - 1}.`,
-          focus: grid.rows.input,
-        };
-      }
       return { value: { mode, rows, cols, rowGap, colGap } };
     }
     const r = gather([
-      read(circ.copies.input, "Copies", { integer: true, min: 1, max: MAX_COPIES }),
+      read(circ.copies.input, "Copies", { integer: true, min: 1 }),
       read(circ.angle.input, "Total angle", { nonZero: true }),
       readLength(circ.cx.input, "Centre X", units),
       readLength(circ.cy.input, "Centre Y", units),

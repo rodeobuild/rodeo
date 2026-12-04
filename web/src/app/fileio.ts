@@ -90,10 +90,6 @@ function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
-async function readBytes(file: Blob): Promise<Uint8Array> {
-  return new Uint8Array(await file.arrayBuffer());
-}
-
 function pickWithInput(accept: string): Promise<PickedFile | null> {
   return new Promise((resolve) => {
     const input = h("input", { attrs: { type: "file", accept }, hidden: true });
@@ -165,23 +161,40 @@ export async function pickDwg(): Promise<PickedFile | null> {
   }
 }
 
-/** A DXF file read as text. */
+/** A DXF file read as text, in pieces (see readDxfText). */
 export interface PickedDxf {
   readonly name: string;
-  readonly text: string;
+  readonly text: string[];
   readonly file: Blob;
 }
 
 const DXF_TYPES: FilePickerType[] = [{ description: "AutoCAD DXF drawing", accept: { "application/dxf": [".dxf"] } }];
 
-/** Reads a DXF file as UTF-8, or as Windows-1252 when it is not UTF-8 (older files often are). */
-export async function readDxfText(file: Blob): Promise<string> {
-  const bytes = await readBytes(file);
+/** How much of a DXF file is read and decoded at a time, in bytes. */
+const DXF_PIECE = 8 * 1024 * 1024;
+
+/**
+ * A DXF file's text in pieces, as UTF-8 when its bytes are valid UTF-8, else as Windows-1252 (older files
+ * often are). Each piece is decoded from a slice of the file, so a file bigger than a string can hold
+ * still opens: the DXF reader takes the pieces one after another (parseDxf, dxfSource).
+ */
+export async function readDxfText(file: Blob): Promise<string[]> {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return await decodeDxfPieces(file, "utf-8");
   } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
+    return decodeDxfPieces(file, "windows-1252");
   }
+}
+
+async function decodeDxfPieces(file: Blob, encoding: "utf-8" | "windows-1252"): Promise<string[]> {
+  const decoder = new TextDecoder(encoding, encoding === "utf-8" ? { fatal: true } : undefined);
+  const pieces: string[] = [];
+  for (let at = 0; at < file.size; at += DXF_PIECE) {
+    const bytes = new Uint8Array(await file.slice(at, at + DXF_PIECE).arrayBuffer());
+    pieces.push(decoder.decode(bytes, { stream: true }));
+  }
+  pieces.push(decoder.decode());
+  return pieces;
 }
 
 function pickDxfWithInput(): Promise<PickedDxf | null> {

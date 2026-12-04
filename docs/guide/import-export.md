@@ -87,7 +87,7 @@ Several exports ask for a **Version**: DXF, PDF, IFC, STEP, FBX, Collada, Rhino 
 - A block or xref clipped with XCLIP shows only what is inside its boundary, as in AutoCAD: lines, arcs and outlines are cut where they cross it, fills are cut to it, and a text or point stays when its insertion point is inside. An inverted clip (one that hides what is inside) is drawn whole.
 - External references (xrefs) are drawn from their own files, their layers coming in as classes named like AutoCAD's, `SITEPLAN|WALLS`. Drop the files with the drawing to use them straight away; otherwise the import lists the ones it needs and asks for them, and **Import Without Them** leaves them out. An overlay isn't drawn inside another xref, as in AutoCAD.
 
-**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out, and the import says how many. A drawing that comes to more than 500,000 objects, counting every copy of a block, isn't read. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
+**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
 
 ### Import Image File(s)… and Paste as Bitmap
 
@@ -147,7 +147,7 @@ A part's colour (an OBJ vertex colour, a glTF material's base colour, a 3DS mate
 
 New meshes copy their settings from a mesh in the drawing, or, in a drawing that has none (a new one), a built-in mesh.
 
-**Limits:** lines, points, textures, Draco-compressed glTF and a `.gltf` whose buffers are in separate files are left out; at most 1,000,000 faces.
+**Limits:** lines, points, textures, Draco-compressed glTF and a `.gltf` whose buffers are in separate files are left out.
 
 ### STL
 
@@ -207,8 +207,9 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - A part's faces keep the colour the file gives them, so a part with coloured faces comes in as one mesh per colour.
 - Curves are triangulated to within 0.1% of a part's size and 14° of its surface, so a large or finely curved part makes many triangles.
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
+- A big STEP file, a whole building's of a gigabyte or more included, is read in batches of its solids, each by a fresh OpenCascade, with the card saying which part of the file it is on. OpenCascade's memory stops at 2 GB and runs out past about 25 MB of STEP at once, so each batch is kept to about 12 MB.
 
-**Limits:** at most 250,000 triangles come in at once, so a model that would make more is triangulated coarser to fit; a file with no shapes in it (wires only) is refused with that said.
+**Limits:** a file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing.
 
 ### SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts
 
@@ -259,7 +260,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Textures become Rodeo textures, laid on each face as SketchUp lays them, and colorized ones keep their colour. Colours and see-through materials come in too.
 - Edges that aren't part of a face come in as 3D polygons, guides go in a Guides class, and images come in as faces showing their picture.
 
-**Limits:** a model of up to 250,000 faces comes in at once. Hidden geometry, text, dimensions, section planes and scenes are left out, and Rodeo says what it left out.
+**Limits:** hidden geometry, text, dimensions, section planes and scenes are left out, and Rodeo says what it left out.
 
 ### Archicad projects
 
@@ -269,11 +270,18 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Straight walls come in as walls you can edit, on their centreline with their thickness and heights. Slabs come in at their outline and thickness.
 - Roofs, meshes, morphs, beams, columns, curtain walls and curved or slanted walls come in as 3D, in their surfaces' colours.
 - Floor plan lines, arcs, polylines, splines, fills, text, dimensions and zones come in as 2D in their pens' colours and weights.
-- Doors, windows and objects come in at their size as see-through boxes, with their library part's parameters as records. Doors and windows cut their walls.
+- Doors, windows, objects and lamps come in as their real shapes: Rodeo runs each library part's GDL script from the project's own library, so a window comes in with its frame, sashes and glass, a chair as the chair, and each draws its plan symbol on its story's plan. Parts alike in their library part and settings become one symbol. Each keeps its library part's parameters as records, and doors and windows cut their walls.
+- Labels, zone stamps, drawing titles and other 2D-only parts come in as their plan symbols.
+- Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
 - Hotlinked modules come in wherever they're placed.
 - Lines, text, fills and dimensions drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers.
 
-**Limits:** Archicad keeps objects' shapes as GDL scripts, which Rodeo doesn't run yet. Shells, stairs' and railings' 3D and cameras aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
+**Limits:**
+- A part whose library part isn't packed in the project, or whose script stops on something Rodeo's GDL doesn't do yet, comes in as a see-through box of its size.
+- Pictures that paint a part (a picture tree's leaves, a poster) aren't brought in: a picture tree is a see-through card, and other textured surfaces show their colour.
+- Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data.
+- Railing heights aren't read from the file yet: rails sit 1 m above the floor. Where a railing starts at a point fixed to another element (the edge of a stair or slab), the file keeps no position for that point, so the rails and panels of the segment from it are left out, and so are its posts that have no position of their own; rail ends are left out too.
+- Shells and cameras aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
 
 ### Formats that aren't read
 
@@ -340,6 +348,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 - Each symbol becomes a block, placed where the drawing places it.
 - A site model shown in 3D as a surface also goes out as its contour lines, at the heights its plan shows them, each line at its own height on the surface and named by it. Make2D draws only a smooth mesh's outline, so the contours are what gives a terrain lines in a Make2D drawing.
 - The 2D linework that stands for nothing in 3D (lines, rectangles, polygons, polylines, arcs, circles, and text as text dots sized in points by its layer's scale) goes at its layer's elevation. A fill with holes goes out as its outline and each hole, without the cuts between them. 2D drawn in a group beside a 3D object is that object's plan drawing and is left out.
+- rhino3dm, which writes the file, holds at most 2 GB, so a drawing of a million or more objects (a whole building's plans with every storey) may not fit; Rodeo then says so, and exporting fewer layers at a time does.
 
 **A drawing opened from a Rhino file** (opened, or imported into an empty drawing) goes back over that file. Whatever wasn't changed in Rodeo is written as Rhino saved it: polysurfaces, extrusions and curves stay what they were, with their object ids, and the file's blocks, materials, textures, layers, groups, views and display modes stay. An object deleted in Rodeo is taken out of the file; one moved, reshaped or drawn in Rodeo is written as described above; one put in another class moves to that class's Rhino layer; one given another colour takes it as its object colour; and a symbol placed again places the file's own block. Rodeo keeps the link to the file while the drawing stays open. Once the drawing is saved and opened again, the page is reloaded, or the `.3dm` is moved or changed on disk, the export is Rodeo's own, as above. For Rhino 4 or older, the file's extrusions go as polysurfaces.
 

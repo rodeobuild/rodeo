@@ -7,67 +7,111 @@
 // more triangles than an import holds is triangulated coarser, to fit. occt gives millimetres whatever the
 // file's units; STEP and IGES are z up, so the frame says so and nothing is asked. It reads what
 // export/step.ts and export/iges.ts write.
+//
+// OpenCascade's WebAssembly memory is capped at 2 GB and gives back nothing while it lives, and past roughly
+// 25 MB of STEP text it runs out while meshing and returns every mesh empty. So a STEP file over BATCH_BYTES
+// is cut into batches of its solids (stepSplit.ts), each read by a fresh instance, and the batches' trees are
+// merged by name: a part split across batches lands in one group.
 
-import { MAX_FACES, tooMany, type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
-import type { Occt, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
+import { type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
+import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
+import { splitStepBytes } from "./stepSplit.ts";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box. */
 const DEFLECTION = 0.001;
 /** The most a triangle may turn from its surface, in radians (about 14 degrees). */
 const ANGULAR = 0.25;
 
-/** The coarsest a model is triangulated to fit MAX_FACES: 2% of a shape's size and 45 degrees. */
-const COARSEST = 0.02;
+/** A STEP file of more bytes than this is read in batches: well under the text OpenCascade reads at once. */
+export const BATCH_BYTES = 12_000_000;
 
 /** The settings for triangles straying at most `deflection` of a shape's size from it. */
 const settings = (deflection: number): OcctParams => ({
   linearUnit: "millimeter",
   linearDeflectionType: "bounding_box_ratio",
   linearDeflection: deflection,
-  angularDeflection: Math.min(0.8, (ANGULAR * deflection) / DEFLECTION),
+  angularDeflection: ANGULAR,
 });
 
-/** A STEP file's shapes as a tree of parts, in millimetres, z up. Throws with a plain reason when none can be read. */
-export function readStep(bytes: Uint8Array, occt: Occt): MeshFile {
-  return fromOcct((p) => occt.ReadStepFile(bytes, p), "STEP");
+/** Options for reading: where progress is reported ("Reading part 3 of 9 of the STEP file") and the batch size in bytes. */
+export interface ReadOptions {
+  progress?: (text: string) => void;
+  batch?: number;
 }
 
-/** An IGES file's shapes as a tree of parts, as readStep reads a STEP file's. */
-export function readIges(bytes: Uint8Array, occt: Occt): MeshFile {
-  return fromOcct((p) => occt.ReadIgesFile(bytes, p), "IGES");
+/**
+ * A STEP file's shapes as a tree of parts, in millimetres, z up. `load` gives an occt-import-js instance, a
+ * fresh one for each batch of a big file. Throws with a plain reason when none can be read.
+ */
+export async function readStep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
+  return readShapes("STEP", pieces(bytes, options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
 }
 
-/** The state of one read: the file's meshes, the faces kept so far (for MAX_FACES) and what was left out. */
+/** An IGES file's shapes as a tree of parts, as readStep reads a STEP file's (an IGES file is read whole). */
+export async function readIges(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
+  return readShapes("IGES", [bytes], (occt, b, p) => occt.ReadIgesFile(b, p), load, options.progress);
+}
+
+/** The file as the pieces to read: the file itself, or a big STEP file's batches (each as bytes). */
+function pieces(bytes: Uint8Array, batch: number): Uint8Array[] {
+  if (bytes.length <= batch) return [bytes];
+  return splitStepBytes(bytes, batch) ?? [bytes];
+}
+
+/** The meshes of the piece being read, and what was left out. */
 interface Walk {
-  readonly meshes: readonly OcctMesh[];
-  faces: number;
+  meshes: readonly OcctMesh[];
   readonly skipped: Record<string, number>;
 }
 
 type Rgb = NonNullable<MeshPart["color"]>;
 
 /**
- * occt's result as a tree of parts. occt throws, rather than saying so, on bytes it can't read: that is
- * the same refusal. A model that comes out in more triangles than an import holds is read again coarser,
- * about as much coarser as it is over (triangles grow as the deflection shrinks), down to COARSEST.
+ * The file's pieces read and made into one tree of parts. occt throws, rather than saying so, on bytes it can't
+ * read: that is the same refusal for a file, and for a batch it is counted as left out.
  */
-function fromOcct(read: (p: OcctParams) => OcctResult, format: string): MeshFile {
+async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void): Promise<MeshFile> {
   const refusal = new Error(`no shapes could be read from this ${format} file`);
-  let r: OcctResult;
-  try {
-    r = read(settings(DEFLECTION));
-    for (let deflection = DEFLECTION, n = triangles(r); n > MAX_FACES && deflection < COARSEST; n = triangles(r)) {
-      deflection = Math.min(COARSEST, (deflection * n * 1.3) / MAX_FACES);
-      r = read(settings(deflection));
-    }
-  } catch {
-    throw refusal;
-  }
-  if (!r.success || r.meshes.length === 0) throw refusal;
-  const walk: Walk = { meshes: r.meshes, faces: 0, skipped: {} };
+  const walk: Walk = { meshes: [], skipped: {} };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
-  collect(r.root, top, walk);
+  let meshCount = 0;
+  for (let i = 0; i < all.length; i++) {
+    const bytes = all[i] as Uint8Array;
+    if (all.length > 1) progress?.(`Reading part ${i + 1} of ${all.length} of the ${format} file`);
+    const occt = await load();
+    let r: OcctResult | null = null;
+    try {
+      r = read(occt, bytes, settings(DEFLECTION));
+    } catch {
+      r = null;
+    }
+    if (!r || !r.success) {
+      if (all.length === 1) throw refusal;
+      walk.skipped["unread part"] = (walk.skipped["unread part"] ?? 0) + 1;
+      continue;
+    }
+    walk.meshes = r.meshes;
+    meshCount += r.meshes.length;
+    const piece: MeshTreeNode = { parts: [], groups: [], instances: [] };
+    collect(r.root, piece, walk);
+    mergeInto(top, piece);
+  }
+  if (meshCount === 0) throw refusal;
   return { parts: [], skipped: walk.skipped, frame: { mm: 1, yUp: false }, tree: { symbols: [], top } };
+}
+
+/**
+ * Adds a piece's tree to `into`: its parts to its parts, and each of its groups to the group of the same name
+ * `into` already holds (a group named as one an earlier piece had is the same group), else as it is.
+ */
+function mergeInto(into: MeshTreeNode, from: MeshTreeNode): void {
+  const before = [...into.groups];
+  into.parts.push(...from.parts);
+  for (const group of from.groups) {
+    const same = before.find((g) => g.name === group.name);
+    if (same) mergeInto(same, group);
+    else into.groups.push(group);
+  }
 }
 
 /**
@@ -88,11 +132,6 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     collect(child, group, walk);
     if (holdsParts(group)) into.groups.push(group);
   }
-}
-
-/** How many triangles a read gave. */
-function triangles(r: OcctResult): number {
-  return r.success ? r.meshes.reduce((n, m) => n + Math.floor(m.index.array.length / 3), 0) : 0;
 }
 
 /** Whether a container holds a part, its own or in a group under it. */
@@ -121,7 +160,6 @@ function partsOf(mesh: OcctMesh, name: string, walk: Walk): MeshPart[] {
       walk.skipped["bad face"] = (walk.skipped["bad face"] ?? 0) + 1;
       continue;
     }
-    if (++walk.faces > MAX_FACES) throw tooMany();
     const k = colour[t];
     const key = k ? `${k.r},${k.g},${k.b}` : "";
     let part = parts.get(key);

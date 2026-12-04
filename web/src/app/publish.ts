@@ -7,9 +7,10 @@
 
 import { withHeldImages } from "../core/index.ts";
 import type { LayerInfo, VwxDocument } from "../core/types.ts";
-import { exportDxf } from "../export/dxf.ts";
+import { exportDxfParts } from "../export/dxf.ts";
+import { partsBlob } from "../export/parts.ts";
 import { exportPdf, PAPER_SIZES, type PdfOptions, type PdfView } from "../export/pdf.ts";
-import { exportSvg } from "../export/svg.ts";
+import { exportSvgParts } from "../export/svg.ts";
 import { h } from "./dom.ts";
 import { layerLabel, layerMeta, listOrder } from "./exportDialog.ts";
 import { downloadBlob } from "./fileio.ts";
@@ -91,8 +92,8 @@ export function publishFiles(doc: VwxDocument, base: string, o: PublishOptions, 
         o.format === "pdf-each"
           ? pdf([layer.id], [])
           : o.format === "svg-each"
-            ? new Blob([exportSvg(doc, [layer.id])], { type: "image/svg+xml" })
-            : new Blob([exportDxf(doc, { layerIds: [layer.id] })], { type: "application/dxf" });
+            ? partsBlob(exportSvgParts(doc, [layer.id]), "image/svg+xml")
+            : partsBlob(exportDxfParts(doc, { layerIds: [layer.id] }), "application/dxf");
       return { name: `${stem}.${ext}`, blob };
     }),
     ...pickedViews.map((v) => ({ name: `${stemOf(v.name)}.pdf`, blob: pdf([], [v]) })),

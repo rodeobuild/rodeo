@@ -32,7 +32,7 @@ Vectorworks saves a solid's faces as Parasolid data beside its edges. Most solid
 **Limits:**
 - A solid's faces are used only when they fill the same box as its edges, so a face cadmpeg reads wrong never moves the solid; such a solid keeps its edges' faces.
 - They are used only where they cover more than the faces its edges make. Where they cover the same, they are those faces made finer; where they cover less, cadmpeg left faces out. Either way the solid keeps its edges' faces.
-- A solid with more than 50,000 triangles of faces keeps its edges' faces.
+- A solid with more than 5,000,000 triangles of faces keeps its edges' faces.
 - Solids in the symbol library are read only when a symbol is placed.
 - If cadmpeg stops on a solid, or takes more than two minutes over a batch, the solids sent with it keep their edges' faces until the drawing is opened again.
 - The real faces take more triangles: Dover Dam's 3D grows from 2.3 to 3.8 million.

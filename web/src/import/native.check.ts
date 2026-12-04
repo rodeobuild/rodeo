@@ -143,6 +143,7 @@ function moduleResult(step: Uint8Array, format: string, warnings: string, level 
 }
 
 const occt = await occtLib();
+const load = async () => occt;
 const box3 = bytesOf(exportStep(greenBox(), false, "Box.vwx", new Date("2026-11-08T12:00:00Z")).text);
 const bare = bytesOf(
   "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('check'),'2;1');\nFILE_NAME('bare.stp','2026-11-08T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n",
@@ -152,7 +153,7 @@ const bare = bytesOf(
 {
   const { convert, asked } = standIn(() => converted(box3, "sldprt", ['colour lost on one feature', '2 features not converted'], 7));
   const t0 = performance.now();
-  const f = await readNative(box3, "Bracket.SLDPRT", convert, occt);
+  const f = await readNative(box3, "Bracket.SLDPRT", convert, load);
   console.log(`  SolidWorks box read in ${Math.round(performance.now() - t0)} ms`);
   const parts = partsOf(topOf(f));
   check(f.title === "Bracket (SolidWorks part)", `CAD: the top is titled after the file and its app (${f.title})`);
@@ -177,21 +178,21 @@ const bare = bytesOf(
   ];
   for (const [id, name, app] of apps) {
     // a .prt tries NX first, so Creo's row refuses NX to reach Creo
-    const f = await readNative(box3, name, standIn((fmt) => (id === "creo" && fmt === "nx" ? refuse("not NX") : converted(box3, fmt))).convert, occt);
+    const f = await readNative(box3, name, standIn((fmt) => (id === "creo" && fmt === "nx" ? refuse("not NX") : converted(box3, fmt))).convert, load);
     check(f.title === `Part (${app} part)`, `CAD: format ${id} is titled "${f.title}"`);
   }
-  const f = await readNative(box3, "Part.prt", standIn(() => converted(box3, "zzz")).convert, occt);
+  const f = await readNative(box3, "Part.prt", standIn(() => converted(box3, "zzz")).convert, load);
   check(f.title === "Part (NX or Creo part)", `CAD: a .prt whose reader names no known app is titled by its extension (${f.title})`);
 }
 
 // a .prt tries NX first and loads Creo only when NX throws; NX converting keeps Creo unloaded
 {
   const creoOnly = standIn((fmt) => (fmt === "nx" ? refuse("not an NX file") : converted(box3, "creo")));
-  const f = await readNative(box3, "Part.prt", creoOnly.convert, occt);
+  const f = await readNative(box3, "Part.prt", creoOnly.convert, load);
   check(f.title === "Part (Creo part)", `CAD .prt: Creo reads what NX refuses (${f.title})`);
   check(JSON.stringify(creoOnly.asked) === '["nx","creo"]', `CAD .prt: NX asked first, then Creo (${JSON.stringify(creoOnly.asked)})`);
   const nxFirst = standIn((fmt) => converted(box3, fmt === "nx" ? "nx" : "creo"));
-  const g = await readNative(box3, "Part.prt", nxFirst.convert, occt);
+  const g = await readNative(box3, "Part.prt", nxFirst.convert, load);
   check(g.title === "Part (NX part)" && JSON.stringify(nxFirst.asked) === '["nx"]', `CAD .prt: NX reads it, Creo is never loaded (${g.title}, asked ${JSON.stringify(nxFirst.asked)})`);
 }
 
@@ -222,22 +223,22 @@ const bare = bytesOf(
 
 // refusals: a reader's failure (with its reason, or without one), a missing build, both .prt readers failing, a file with no shapes
 {
-  await refused(() => readNative(box3, "Bracket.SLDPRT", standIn(() => refuse("unsupported file version")).convert, occt), "the reader can't open this SolidWorks part (unsupported file version)", "CAD: the reader's reason is given");
-  await refused(() => readNative(box3, "Bracket.SLDPRT", standIn(() => refuse("")).convert, occt), "the reader can't open this SolidWorks part", "CAD: a failure with no reason");
-  await refused(() => readNative(box3, "Part.ipt", standIn(() => refuse("x")).convert, occt), "the reader can't open this Inventor part (x)", "CAD: an Inventor failure names Inventor");
-  await refused(() => readNative(box3, "Bracket.SLDPRT", standIn(missing).convert, occt), "SolidWorks parts need the full Rodeo build", "CAD: a SolidWorks part with no reader here needs the full build");
-  await refused(() => readNative(box3, "Part.prt", standIn(missing).convert, occt), "NX or Creo parts need the full Rodeo build", "CAD: a .prt with neither reader here needs the full build");
+  await refused(() => readNative(box3, "Bracket.SLDPRT", standIn(() => refuse("unsupported file version")).convert, load), "the reader can't open this SolidWorks part (unsupported file version)", "CAD: the reader's reason is given");
+  await refused(() => readNative(box3, "Bracket.SLDPRT", standIn(() => refuse("")).convert, load), "the reader can't open this SolidWorks part", "CAD: a failure with no reason");
+  await refused(() => readNative(box3, "Part.ipt", standIn(() => refuse("x")).convert, load), "the reader can't open this Inventor part (x)", "CAD: an Inventor failure names Inventor");
+  await refused(() => readNative(box3, "Bracket.SLDPRT", standIn(missing).convert, load), "SolidWorks parts need the full Rodeo build", "CAD: a SolidWorks part with no reader here needs the full build");
+  await refused(() => readNative(box3, "Part.prt", standIn(missing).convert, load), "NX or Creo parts need the full Rodeo build", "CAD: a .prt with neither reader here needs the full build");
   await refused(
-    () => readNative(box3, "Part.prt", standIn((fmt) => refuse(fmt === "nx" ? "nx reason" : "creo reason")).convert, occt),
+    () => readNative(box3, "Part.prt", standIn((fmt) => refuse(fmt === "nx" ? "nx reason" : "creo reason")).convert, load),
     "the reader can't open this NX or Creo part (NX: nx reason; Creo: creo reason)",
     "CAD .prt: both readers refuse, and the error names both",
   );
   await refused(
-    () => readNative(box3, "Part.prt", standIn((fmt) => (fmt === "nx" ? missing() : refuse("creo reason"))).convert, occt),
+    () => readNative(box3, "Part.prt", standIn((fmt) => (fmt === "nx" ? missing() : refuse("creo reason"))).convert, load),
     "the reader can't open this NX or Creo part (NX: needs the full Rodeo build; Creo: creo reason)",
     "CAD .prt: a missing NX reader is named with Creo's refusal",
   );
-  await refused(() => readNative(bare, "Sketch.SLDPRT", standIn((fmt) => converted(bare, fmt)).convert, occt), "no solid bodies could be read from this SolidWorks part, which may hold only sketches or drawings", "CAD: a file of sketches has nothing to import");
+  await refused(() => readNative(bare, "Sketch.SLDPRT", standIn((fmt) => converted(bare, fmt)).convert, load), "no solid bodies could be read from this SolidWorks part, which may hold only sketches or drawings", "CAD: a file of sketches has nothing to import");
 }
 
 // the converter reads the same part by its name, through the stand-in handed over in place of the readers
@@ -273,7 +274,7 @@ if (!corpus) {
     const bytes = new Uint8Array(readFileSync(join(dir, rel)));
     const t0 = performance.now();
     try {
-      const f = await readNative(bytes, basename(rel), convert, occt);
+      const f = await readNative(bytes, basename(rel), convert, load);
       const ms = Math.round(performance.now() - t0);
       const parts = partsOf(topOf(f));
       const e = extentOf(parts);

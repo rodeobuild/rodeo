@@ -22,7 +22,7 @@ import { deflateSync } from "node:zlib";
 import { buildScene, create, type Matrix3x3 } from "openskp";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type MeshNode } from "../core/index.ts";
-import { MAX_FACES, type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode } from "./mesh.ts";
+import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode } from "./mesh.ts";
 import { parseSkp } from "./skp.ts";
 
 let failures = 0;
@@ -483,21 +483,22 @@ function png(w: number, h: number, alpha: boolean): Uint8Array {
 }
 
 {
-  // more guide points than MAX_FACES and a face: the file comes in, the points past the cap left out and counted
+  // a great many guide points and a face: every point comes in, none left out
   const t = create();
   t.addGroup((d) => d.addFace([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]]), { name: "Plate" });
-  for (let i = 0; i < MAX_FACES + 10; i++) t.addConstructionPoint([i, 0, 0]);
+  const many = 100_000;
+  for (let i = 0; i < many; i++) t.addConstructionPoint([i, 0, 0]);
   let file: MeshFile | null = null;
   try {
     file = parseSkp(t.toBytes());
   } catch (err) {
-    check(false, `more loose points than the face cap still come in (${(err as Error).message})`);
+    check(false, `the guide points still come in (${(err as Error).message})`);
   }
   if (file) {
     const points = file.tree!.top.points?.length ?? 0;
     check(
-      points === MAX_FACES && file.skipped["guide point"] === 10 && file.tree!.top.groups[0]?.parts[0]?.faces.length === 1,
-      `more loose points than the face cap come in, ${MAX_FACES.toLocaleString("en")} kept and the rest counted (${points}, ${JSON.stringify(file.skipped)})`,
+      points === many && !file.skipped["guide point"] && file.tree!.top.groups[0]?.parts[0]?.faces.length === 1,
+      `all ` + `${many.toLocaleString("en")} guide points come in and none is left out (${points}, ${JSON.stringify(file.skipped)})`,
     );
   }
 }

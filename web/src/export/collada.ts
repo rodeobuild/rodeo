@@ -15,6 +15,7 @@
 // Textures, edges and normals are left out. It is read back by import/collada.ts.
 
 import type { Model3D, ModelObject } from "./scene3d.ts";
+import { joinParts } from "./parts.ts";
 
 const HEADER = '<?xml version="1.0" encoding="utf-8"?>\n';
 
@@ -64,6 +65,11 @@ function esc(s: string): string {
  * holding a node per object. `now` dates the file's asset; `version` picks the Collada version.
  */
 export function exportCollada(model: Model3D, now = new Date(), version: ColladaVersion = COLLADA_DEFAULT): string {
+  return exportColladaParts(model, now, version).join("");
+}
+
+/** The Collada document in pieces, which join to the text exportCollada gives. */
+export function exportColladaParts(model: Model3D, now = new Date(), version: ColladaVersion = COLLADA_DEFAULT): string[] {
   if (!COLLADA_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write COLLADA ${version} (it writes ${COLLADA_VERSIONS.join(", ")})`);
   const stamp = now.toISOString().replace(/\.\d{3}Z$/, "Z");
   const effects: string[] = [];
@@ -181,17 +187,24 @@ export function exportCollada(model: Model3D, now = new Date(), version: Collada
     layerNodes.push(`<node id="layer${li + 1}" name="${esc(layer.name)}">${nodesOf(layer.objects)}</node>`);
   });
 
-  return [
-    `${HEADER}<COLLADA xmlns="${NAMESPACE[version]}" version="${version}">`,
+  return joinParts([
+    `${HEADER}<COLLADA xmlns="${NAMESPACE[version]}" version="${version}">\n`,
     `<asset><contributor><authoring_tool>Rodeo</authoring_tool></contributor><created>${stamp}</created><modified>${stamp}</modified>` +
-      `<unit meter="1" name="meter"/><up_axis>Z_UP</up_axis></asset>`,
-    `<library_effects>${effects.join("")}</library_effects>`,
-    `<library_materials>${materials.join("")}</library_materials>`,
-    `<library_geometries>${geometries.join("")}</library_geometries>`,
-    ...(symbolNodes.length ? [`<library_nodes>${symbolNodes.join("")}</library_nodes>`] : []),
-    `<library_visual_scenes><visual_scene id="Scene" name="Scene">${layerNodes.join("")}</visual_scene></library_visual_scenes>`,
-    `<scene><instance_visual_scene url="#Scene"/></scene>`,
-    `</COLLADA>`,
-    ``,
-  ].join("\n");
+      `<unit meter="1" name="meter"/><up_axis>Z_UP</up_axis></asset>\n`,
+    `<library_effects>`,
+    ...effects,
+    `</library_effects>\n`,
+    `<library_materials>`,
+    ...materials,
+    `</library_materials>\n`,
+    `<library_geometries>`,
+    ...geometries,
+    `</library_geometries>\n`,
+    ...(symbolNodes.length ? [`<library_nodes>`, ...symbolNodes, `</library_nodes>\n`] : []),
+    `<library_visual_scenes><visual_scene id="Scene" name="Scene">`,
+    ...layerNodes,
+    `</visual_scene></library_visual_scenes>\n`,
+    `<scene><instance_visual_scene url="#Scene"/></scene>\n`,
+    `</COLLADA>\n`,
+  ], "");
 }

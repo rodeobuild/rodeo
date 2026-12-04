@@ -17,7 +17,7 @@
 
 import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
-import { MAX_FACES, tooMany, type MeshFile, type MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart } from "./mesh.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -56,9 +56,8 @@ const EULER_ORDER: ReadonlyArray<readonly [number, number, number]> = [
   [2, 1, 0],
 ];
 const PRINCIPLED = "ShaderNodeBsdfPrincipled";
-/** deepest object parent chain, and longest list, followed */
+/** deepest object parent chain followed */
 const MAX_DEPTH = 64;
-const MAX_LIST = 1_000_000;
 
 interface Header {
   ptrSize: number;
@@ -226,7 +225,6 @@ class Reader {
   private readonly skipped: Record<string, number> = {};
   private readonly colours = new Map<number, RGB | undefined>();
   private readonly worlds = new Map<number, Mat>();
-  private faces = 0;
 
   constructor(private readonly bytes: Uint8Array) {
     this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -492,7 +490,7 @@ class Reader {
     let addr = this.ptr(this.sub(r, names), ["first"]);
     for (;;) {
       const it = this.refOf(addr, item);
-      if (!it || seen.has(it.at) || out.length >= MAX_LIST) break;
+      if (!it || seen.has(it.at)) break;
       seen.add(it.at);
       out.push(it);
       addr = this.ptr(it, ["next"]);
@@ -620,7 +618,6 @@ class Reader {
         corners.push(wv[3 * v], wv[3 * v + 1], wv[3 * v + 2]);
       }
       if (!ok) continue;
-      if (++this.faces > MAX_FACES) throw tooMany();
       let part = byKey.get(key);
       if (!part) {
         const color = this.colour(key);

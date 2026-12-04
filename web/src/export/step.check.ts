@@ -381,7 +381,7 @@ for (const version of STEP_VERSIONS) {
     assert.equal(raw.meshes.length, c.shapes, `${what}: shapes read back`);
     assert.equal(raw.meshes.reduce((n, m) => n + m.brep_faces.length, 0), c.faces, `${what}: faces read back`);
     assert.equal(raw.meshes.reduce((n, m) => n + m.index.array.length / 3, 0), c.triangles, `${what}: triangles read back`);
-    const parts = partsOf(topOf(readStep(bytesText(r.text), occt)));
+    const parts = partsOf(topOf(await readStep(bytesText(r.text), async () => occt)));
     assert.equal(triangles(parts), c.triangles, `${what}: Rodeo reads the same triangles`);
     const colours = [...new Set(parts.map(hexOf).filter((h) => h !== ""))].sort();
     if (version === "ap203") assert.deepEqual(colours, [], `${what}: no colours, AP203 has none`);

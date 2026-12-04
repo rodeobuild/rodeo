@@ -9,9 +9,6 @@
 
 import type { NewShape } from "../core/types.ts";
 
-/** Most faces one file may bring in. */
-export const MAX_FACES = 1_000_000;
-
 export interface MeshPart {
   name: string;
   /** each face's corners, x, y, z triples, in the file's units and axes */
@@ -274,10 +271,6 @@ export function countOf(kind: string, n: number): string {
   return `${n.toLocaleString("en")} ${n === 1 ? kind : (PLURALS[kind] ?? `${kind}s`)}`;
 }
 
-/** The error a file with more than MAX_FACES faces is refused with. */
-export function tooMany(): Error {
-  return new Error(`it has more than ${MAX_FACES.toLocaleString("en")} faces, more than can come in at once`);
-}
 
 /** OBJ text: `v` vertices and `f` faces, a part for each `o` or `g` that has faces, coloured as its first corner when vertices carry colours. */
 export function parseObj(text: string): MeshFile {
@@ -288,7 +281,6 @@ export function parseObj(text: string): MeshFile {
   const skipped: Record<string, number> = {};
   let part: MeshPart | null = null;
   let name = "";
-  let faces = 0;
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
@@ -325,7 +317,6 @@ export function parseObj(text: string): MeshFile {
         skip("bad face");
         continue;
       }
-      if (++faces > MAX_FACES) throw tooMany();
       if (!part) {
         const color = colours[first];
         part = { name, faces: [], ...(color ? { color } : {}) };
@@ -408,8 +399,8 @@ const TRIANGLE_FAN = 6;
 /** deepest node nesting followed */
 const MAX_DEPTH = 64;
 
-/** A .glb, or a .gltf whose buffers are data: URIs; more than `maxFaces` faces is refused. */
-export function parseGltf(bytes: Uint8Array, maxFaces = MAX_FACES): MeshFile {
+/** A .glb, or a .gltf whose buffers are data: URIs. */
+export function parseGltf(bytes: Uint8Array): MeshFile {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let json: Gltf;
   let bin: Uint8Array | null = null;
@@ -487,7 +478,6 @@ export function parseGltf(bytes: Uint8Array, maxFaces = MAX_FACES): MeshFile {
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
-  let faces = 0;
 
   const place = (node: GltfNode, parent: number[], depth: number): void => {
     if (depth > MAX_DEPTH) return;
@@ -539,7 +529,6 @@ export function parseGltf(bytes: Uint8Array, maxFaces = MAX_FACES): MeshFile {
         for (let t = 0; t + 2 < tris.length; t += 3) {
           const [a, b, c] = flip ? [tris[t], tris[t + 2], tris[t + 1]] : [tris[t], tris[t + 1], tris[t + 2]];
           if (a === b || b === c || a === c || Math.max(a, b, c) >= p.length / 3) continue;
-          if (++faces > maxFaces) throw tooMany();
           part.faces.push([...corner(a), ...corner(b), ...corner(c)]);
         }
       }
@@ -685,7 +674,6 @@ export function parse3ds(bytes: Uint8Array): MeshFile {
     if (colour) colours.set(name, colour);
   }
 
-  let faces = 0;
   for (const o of inEditor.filter((c) => c.id === OBJECT)) {
     const { text: name, next } = cstring(o.body, o.end);
     for (const mesh of chunks(next, o.end).filter((c) => c.id === TRIMESH)) {
@@ -716,7 +704,6 @@ export function parse3ds(bytes: Uint8Array): MeshFile {
           skipped["bad face"] = (skipped["bad face"] ?? 0) + 1;
           continue;
         }
-        if (++faces > MAX_FACES) throw tooMany();
         const key = material[f] ?? "";
         let part = byMaterial.get(key);
         if (!part) {
@@ -758,7 +745,6 @@ export function parseStl(bytes: Uint8Array, name: string): MeshFile {
   const skipped: Record<string, number> = {};
   const bad = (): void => void (skipped["bad face"] = (skipped["bad face"] ?? 0) + 1);
   if (binary) {
-    if (count > MAX_FACES) throw tooMany();
     const part: MeshPart = { name, faces: [] };
     for (let f = 0, at = 84 + 12; f < count; f++, at += 50) {
       const face = new Array<number>(9);
@@ -772,7 +758,6 @@ export function parseStl(bytes: Uint8Array, name: string): MeshFile {
   const parts: MeshPart[] = [];
   let part: MeshPart | null = null;
   let loop: number[] | null = null;
-  let faces = 0;
   for (const raw of new TextDecoder().decode(bytes).split(/\r?\n|\r/)) {
     const line = raw.trim();
     const word = line.slice(0, line.search(/\s|$/)).toLowerCase();
@@ -789,7 +774,6 @@ export function parseStl(bytes: Uint8Array, name: string): MeshFile {
         parts.push(part);
       }
       if (loop.length >= 9 && loop.every(Number.isFinite) && apart(loop)) {
-        if (++faces > MAX_FACES) throw tooMany();
         part.faces.push(loop);
       } else bad();
       loop = null;

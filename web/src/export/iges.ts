@@ -10,8 +10,11 @@
 import { baseOf } from "../app/saveFormats.ts";
 import { closes, facePlane, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
 import type { Model3D } from "./scene3d.ts";
+import { PartsWriter } from "./parts.ts";
 
 export interface IgesExport {
+  /** The file in pieces, which join to `text`; a big model's file is written from these. */
+  readonly parts: string[];
   readonly text: string;
   readonly solids: number;
   readonly surfaces: number;
@@ -194,25 +197,25 @@ export function exportIges(model: Model3D, trimmed: boolean, fileName: string, n
     ["1H,", "1H;", holl(title), holl(`${title}.igs`), holl("Rodeo"), holl("Rodeo IGES 5.3"), "32", "38", "6", "308", "15", holl(title), "1.0", "2", "2HMM", "1", "1.0", holl(stamp), "1.0E-4", real(extent || 1), "", "", "11", "0", holl(stamp)],
     72,
   );
-  // the parameter lines first, as the directory points into them
-  const pLines: string[] = [];
-  const pointers = ents.map((e, i) => {
-    const first = pLines.length + 1;
-    for (const line of wrap([String(e.type), ...e.params], 64)) pLines.push(line.padEnd(64) + " " + String(2 * i + 1).padStart(7) + seq("P", pLines.length + 1));
-    return { first, count: pLines.length + 1 - first };
-  });
+  // how many parameter lines each entity takes, as the directory points into them; the file is then written as it
+  // goes, into pieces (a building's file can be gigabytes), each entity's parameters wrapped again for its lines
+  const pCount = new Int32Array(ents.length);
+  ents.forEach((e, i) => (pCount[i] = wrap([String(e.type), ...e.params], 64).length));
+  const out = new PartsWriter();
+  start.forEach((l, i) => out.line(l.padEnd(72) + seq("S", i + 1)));
+  global.forEach((l, i) => out.line(l.padEnd(72) + seq("G", i + 1)));
   const field = (v: string | number): string => String(v).padStart(8);
-  const dLines = ents.flatMap((e, i) => [
-    [e.type, pointers[i].first, 0, 0, e.level, 0, 0, 0, e.status].map(field).join("") + seq("D", 2 * i + 1),
-    [e.type, 0, e.color, pointers[i].count, e.form, "", "", "", 0].map(field).join("") + seq("D", 2 * i + 2),
-  ]);
-  const text = [
-    ...start.map((l, i) => l.padEnd(72) + seq("S", i + 1)),
-    ...global.map((l, i) => l.padEnd(72) + seq("G", i + 1)),
-    ...dLines,
-    ...pLines,
-    (seq("S", start.length) + seq("G", global.length) + seq("D", dLines.length) + seq("P", pLines.length)).padEnd(72) + seq("T", 1),
-    "",
-  ].join("\n");
-  return { text, solids, surfaces, faces: faceCount };
+  let first = 1;
+  ents.forEach((e, i) => {
+    out.line([e.type, first, 0, 0, e.level, 0, 0, 0, e.status].map(field).join("") + seq("D", 2 * i + 1));
+    out.line([e.type, 0, e.color, pCount[i], e.form, "", "", "", 0].map(field).join("") + seq("D", 2 * i + 2));
+    first += pCount[i];
+  });
+  let p = 0;
+  ents.forEach((e, i) => {
+    for (const line of wrap([String(e.type), ...e.params], 64)) out.line(line.padEnd(64) + " " + String(2 * i + 1).padStart(7) + seq("P", ++p));
+  });
+  out.line((seq("S", start.length) + seq("G", global.length) + seq("D", 2 * ents.length) + seq("P", p)).padEnd(72) + seq("T", 1));
+  const parts = out.done();
+  return { parts, get text() { return parts.join(""); }, solids, surfaces, faces: faceCount };
 }

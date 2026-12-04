@@ -4,6 +4,7 @@
 // carry over (OBJ as vertex colours, glTF as materials), textures and edges do not.
 
 import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import { joinParts } from "./parts.ts";
 
 const M_PER_MM = 0.001;
 
@@ -55,6 +56,11 @@ const num = (v: number): string => (Math.abs(v) < 5e-10 ? "0" : String(Math.roun
  * object's colour after the position (the "v x y z r g b" form Blender and MeshLab read).
  */
 export function exportObj(doc: VwxDocument, layerIds: ReadonlySet<string>): string {
+  return exportObjParts(doc, layerIds).join("");
+}
+
+/** The OBJ text in pieces, which join to the text exportObj gives; a big model's file is written from these. */
+export function exportObjParts(doc: VwxDocument, layerIds: ReadonlySet<string>): string[] {
   const out: string[] = ["# Rodeo 3D model", "# units: metres, y up", ""];
   let base = 1;
   let layer = "";
@@ -85,10 +91,11 @@ export function exportObj(doc: VwxDocument, layerIds: ReadonlySet<string>): stri
       if (corner[0] !== corner[1] && corner[1] !== corner[2] && corner[0] !== corner[2]) faces.push(`f ${corner.join(" ")}`);
     }
     base += index.size;
-    out.push(...faces);
+    // a loop, not a spread: a spread argument list is refused past a few hundred thousand faces
+    for (const face of faces) out.push(face);
   }
   out.push("");
-  return out.join("\n");
+  return joinParts(out, "\n");
 }
 
 /** A binary glTF: a node per layer holding a mesh per object, one material per colour and opacity. */

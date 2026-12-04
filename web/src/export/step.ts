@@ -16,9 +16,12 @@ import { baseOf } from "../app/saveFormats.ts";
 import { closes, facePlane, objectBodies, sub, len, type Face } from "./bodies.ts";
 import { stepString } from "./ifc.ts";
 import type { Model3D } from "./scene3d.ts";
+import { PartsWriter } from "./parts.ts";
 
 
 export interface StepExport {
+  /** The file in pieces, which join to `text`; a big model's file is written from these. */
+  readonly parts: string[];
   readonly text: string;
   readonly solids: number;
   readonly surfaces: number;
@@ -83,12 +86,26 @@ const PROTOCOL: Record<StepVersion, { context: string; name: string; year: numbe
 /** The model as a STEP file named `fileName`; `trimmed` makes each face a body of its own; `version` picks the AP. */
 export function exportStep(model: Model3D, trimmed: boolean, fileName: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
   if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
-  const lines: string[] = [];
-  const add = (entity: string): string => {
-    lines.push(`#${lines.length + 1}=${entity};`);
-    return `#${lines.length}`;
-  };
   const title = baseOf(fileName) || "drawing";
+  // written as it goes, into pieces (a building's file can be gigabytes)
+  const out = new PartsWriter();
+  const stamp = now.toISOString().slice(0, 19);
+  for (const line of [
+    "ISO-10303-21;",
+    "HEADER;",
+    "FILE_DESCRIPTION(('Rodeo 3D model'),'2;1');",
+    `FILE_NAME(${stepString(`${title}.stp`)},'${stamp}',(''),(''),'Rodeo','Rodeo','');`,
+    `FILE_SCHEMA(('${SCHEMA[version]}'));`,
+    "ENDSEC;",
+    "DATA;",
+  ])
+    out.line(line);
+  let count = 0;
+  const add = (entity: string): string => {
+    count++;
+    out.line(`#${count}=${entity};`);
+    return `#${count}`;
+  };
   // AP203 has no colours or layers; it is a configuration-controlled part, so it carries the configuration entities
   const config = version === "ap203";
   const styling = !config;
@@ -216,19 +233,8 @@ export function exportStep(model: Model3D, trimmed: boolean, fileName: string, n
   if (surfaces.length) add(`SHAPE_REPRESENTATION_RELATIONSHIP('','',${root},${add(`MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(${[frame, ...surfaces].join(",")}),${ctx})`)})`);
   if (styled.length) add(`MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${styled.join(",")}),${ctx})`);
 
-  const stamp = now.toISOString().slice(0, 19);
-  const text = [
-    "ISO-10303-21;",
-    "HEADER;",
-    "FILE_DESCRIPTION(('Rodeo 3D model'),'2;1');",
-    `FILE_NAME(${stepString(`${title}.stp`)},'${stamp}',(''),(''),'Rodeo','Rodeo','');`,
-    `FILE_SCHEMA(('${SCHEMA[version]}'));`,
-    "ENDSEC;",
-    "DATA;",
-    ...lines,
-    "ENDSEC;",
-    "END-ISO-10303-21;",
-    "",
-  ].join("\n");
-  return { text, solids: solids.length, surfaces: surfaces.length, faces: faceCount };
+  out.line("ENDSEC;");
+  out.line("END-ISO-10303-21;");
+  const parts = out.done();
+  return { parts, get text() { return parts.join(""); }, solids: solids.length, surfaces: surfaces.length, faces: faceCount };
 }

@@ -11,7 +11,7 @@
 // (app/nativeImport.worker.ts) that the page ends after such a trap; Node calls the modules directly.
 
 import type { MeshFile } from "./mesh.ts";
-import type { Occt } from "./occt.ts";
+import type { OcctLoader } from "./occt.ts";
 import { readStep } from "./step.ts";
 
 /** The formats cadmpeg reads, each with its own module and WebAssembly. */
@@ -107,7 +107,7 @@ export function candidatesOf(name: string): readonly CadFormat[] {
  * A part's file read as a model: its format's reader turns it into a STEP file, which readStep reads.
  * A .prt tries NX, then Creo when NX throws. Throws with a plain reason when no reader can read it.
  */
-export async function readNative(bytes: Uint8Array, name: string, convert: CadConvert, occt: Occt): Promise<NativeFile> {
+export async function readNative(bytes: Uint8Array, name: string, convert: CadConvert, occt: OcctLoader): Promise<NativeFile> {
   const guess = BY_EXTENSION.find(({ test }) => test.test(name))?.app ?? "CAD";
   const tried: Attempt[] = [];
   let out: Converted | null = null;
@@ -123,7 +123,7 @@ export async function readNative(bytes: Uint8Array, name: string, convert: CadCo
   const app = APPS[out.format as CadFormat] ?? guess;
   let file: MeshFile;
   try {
-    file = readStep(out.step, occt);
+    file = await readStep(out.step, occt);
   } catch {
     throw new Error(`no solid bodies could be read from this ${app} part, which may hold only sketches or drawings`);
   }

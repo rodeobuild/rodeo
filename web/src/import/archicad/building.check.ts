@@ -288,7 +288,7 @@ const cz = column?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2
 check(near(Math.max(...cz), 3000) && model.drawing.some((d) => d.shape.kind === "polygon" && d.shape.points.length === 4 && near(d.shape.points[0].x, 1850)), "a column linked to the story above reaches it, its section drawn in plan");
 
 const chair = model.objects.find((o) => o.name === "C1");
-check(chair?.bodies[0].box === true && model.skipped["stair and railing parts (Archicad makes them from scripts)"] === 1, "an object is the see-through box of its size; generated parts are counted");
+check(chair?.bodies[0].box === true && model.skipped["stair and railing parts whose scripts drew nothing"] === 1, "an object with no library part in the file is the see-through box of its size; a generated part that drew nothing is counted");
 
 const line = model.drawing.find((d) => d.shape.kind === "line" && d.attrs?.penFore === 255);
 check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its pen's colour and weight");

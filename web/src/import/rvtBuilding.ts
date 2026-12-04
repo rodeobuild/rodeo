@@ -135,7 +135,7 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
 
   // each element's body as rvt-rs draws it: glTF metres, y up, into mm, z up
   const bodies = new Map<number, Body[]>();
-  for (const part of parseGltf(read.glb, Number.MAX_SAFE_INTEGER).parts) {
+  for (const part of parseGltf(read.glb).parts) {
     const index = (part.extras as { entityIndex?: number } | undefined)?.entityIndex;
     if (index === undefined || !part.faces.length) continue;
     const faces = part.faces.map((f) => {

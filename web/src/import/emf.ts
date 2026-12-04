@@ -13,8 +13,6 @@ import { helveticaWidth } from "../export/pdf.ts";
 import type { PdfColor, PdfPage, PdfPath, PdfSubpath, PdfText } from "./pdf.ts";
 
 const PT_PER_MM = 72 / 25.4;
-/** most paths and texts one picture may have, as a PDF page */
-const MAX_ITEMS = 200_000;
 /** straight pieces a Bézier curve becomes */
 const BEZIER_STEPS = 12;
 /** straight pieces a whole ellipse becomes */
@@ -279,12 +277,6 @@ class Player {
     this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
   }
 
-  full(): boolean {
-    if (this.paths.length + this.texts.length < MAX_ITEMS) return false;
-    this.skip("over the limit");
-    return true;
-  }
-
   // ---- mapping ---------------------------------------------------------------------------
 
   /** Device pixels per page-space unit along x and y, as the mapping mode has them. */
@@ -428,7 +420,7 @@ class Player {
   }
 
   private paint(subpaths: PdfSubpath[], fill: boolean, stroke: boolean): void {
-    if (subpaths.length === 0 || this.full()) return;
+    if (subpaths.length === 0) return;
     const pen = stroke ? this.dc.pen : null;
     const fillColor = fill ? this.dc.brush.color : null;
     const strokeColor = pen?.color ?? null;
@@ -646,7 +638,7 @@ class Player {
 
   /** ExtTextOut: `text` at the logical `ref` (or the current position), as the text alignment places it. */
   text(ref: Pt, text: string, advance: number | null): void {
-    if (!text || this.full()) return;
+    if (!text) return;
     const dc = this.dc;
     const at = dc.textAlign & TA_UPDATECP ? dc.at : ref;
     const h = dc.font.height;

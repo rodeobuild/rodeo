@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { parseBlend } from "./blend.ts";
-import { MAX_FACES, tooMany, type MeshFile } from "./mesh.ts";
+import { type MeshFile } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -80,8 +80,8 @@ interface Truth {
 }
 
 /** Blender's script: builds the fixtures in the folder it is given, and prints their ground truth as one JSON line. */
-/** the side of the square grid that is one mesh over the face limit */
-const BIG_SIDE = Math.ceil(Math.sqrt(MAX_FACES)) + 10;
+/** the side of a square grid of just over a million faces, where imports used to refuse a file */
+const BIG_SIDE = 1010;
 
 const GEN_PY = String.raw`import bpy, bmesh, gzip, json, math, os, sys
 
@@ -411,11 +411,8 @@ if (!blender) {
     const whole = new Uint8Array(readFileSync(join(out, "scene.blend")));
     const half = thrown(() => parseBlend(whole.subarray(0, whole.length >> 1)));
     check(half !== null && /^its? /.test(half), `half of scene.blend is refused: ${half}`);
-    const bigTooMany = thrown(() => parseBlend(new Uint8Array(readFileSync(join(out, "big.blend")))));
-    check(
-      bigTooMany === tooMany().message,
-      `a mesh of ${truth.big_faces ?? "?"} faces is refused past the limit: ${bigTooMany}`,
-    );
+    const bigError = thrown(() => parseBlend(new Uint8Array(readFileSync(join(out, "big.blend")))));
+    check(bigError === null, `a mesh of ${truth.big_faces ?? "?"} faces comes in whole: ${bigError ?? "read"}`);
     const zWhole = new Uint8Array(readFileSync(join(out, "scene_z.blend")));
     const zHalf = thrown(() => parseBlend(zWhole.subarray(0, zWhole.length >> 1)));
     check(zHalf !== null && /^its? /.test(zHalf), `half of scene_z.blend is refused: ${zHalf}`);

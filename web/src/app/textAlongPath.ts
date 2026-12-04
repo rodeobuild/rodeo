@@ -23,9 +23,6 @@ import { traceDrawn } from "./textToPolylines.ts";
 import { toast } from "./toast.ts";
 import { formatLength } from "./units.ts";
 
-/** a text that would make more polylines than this is refused */
-const MAX_OBJECTS = 4000;
-
 type TextSize = "preserve" | "width" | "both";
 
 interface Choice {
@@ -170,10 +167,6 @@ export function setAlongPath(choice: Choice): void {
   }
   if (shapes.length === 0) {
     toast("The text draws nothing to set along the path.", "info");
-    return;
-  }
-  if (shapes.length > MAX_OBJECTS) {
-    toast(`The letters would make ${shapes.length} polylines (at most ${MAX_OBJECTS}): set a shorter text along the path.`);
     return;
   }
   // filled as the text is drawn, in its pen colour, with no pen (as Convert Text to Polylines makes them)

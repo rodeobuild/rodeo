@@ -51,6 +51,9 @@ export interface Occt {
   ReadIgesFile(content: Uint8Array, params: OcctParams | null): OcctResult;
 }
 
+/** Gives an occt-import-js instance: the same one each time where it can, or a fresh one (STEP batches, step.ts). */
+export type OcctLoader = () => Promise<Occt>;
+
 /**
  * occt-import-js, initialised; `wasm` is where its WebAssembly file is (a URL or a path), else the one beside its
  * script. Its "entities loaded" lines are left out; what it cannot read it reports on the console.

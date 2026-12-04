@@ -13,7 +13,7 @@ import { pathOf } from "./cutting.ts";
 import { h } from "./dom.ts";
 import { degToRad } from "./geom.ts";
 import { showDialog } from "./menubar.ts";
-import { MAX_COPIES, spotsAlong, walkOf, type Spacing, type Spot } from "./pathWalk.ts";
+import { spotsAlong, walkOf, type Spacing, type Spot } from "./pathWalk.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
@@ -103,7 +103,7 @@ export async function duplicateAlongPathDialog(scene: Scene): Promise<void> {
       if (start === null || start < 0) return { error: "Start offset: enter a length of 0 or more.", focus: offset };
       if (by.value === "number") {
         const n = Number(count.value.trim());
-        if (!Number.isInteger(n) || n < 1 || n > MAX_COPIES) return { error: `Duplicates: enter a whole number from 1 to ${MAX_COPIES}.`, focus: count };
+        if (!Number.isInteger(n) || n < 1) return { error: "Duplicates: enter a whole number of 1 or more.", focus: count };
         return { value: { path: pathSelect.value, spacing: { by: "number", value: n, offset: start }, tangent: tangent.checked } };
       }
       const d = parseLength(distance.value, units);
@@ -119,7 +119,6 @@ export async function duplicateAlongPathDialog(scene: Scene): Promise<void> {
   if (result.spacing.offset > walk.length) return showError("The start offset is past the end of the path.");
   const spots = spotsAlong(walk.length, walk.closed, result.spacing);
   if (spots.length === 0) return showError("No copy fits on the path.");
-  if (spots.length > MAX_COPIES) return showError(`That would make more than ${MAX_COPIES} copies.`);
   const ids = [...store.selection].filter((id) => id !== result.path);
   let box: BBox | null = null;
   for (const e of scene.topLevelEntries(layerId, store.editGroupId)) {

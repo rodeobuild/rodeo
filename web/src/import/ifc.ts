@@ -7,7 +7,7 @@
 // what export/ifc.ts writes.
 
 import type { IfcAPI } from "web-ifc";
-import { MAX_FACES, type MeshFile, type MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart } from "./mesh.ts";
 
 type WebIfc = typeof import("web-ifc");
 
@@ -114,26 +114,19 @@ export function parseIfc(bytes: Uint8Array, { lib, api }: IfcReader): MeshFile {
     };
 
     const parts: MeshPart[] = [];
-    let faces = 0;
-    let over = false;
     api.StreamAllMeshes(model, (mesh) => {
-      if (over) return;
       const line = api.GetLine(model, mesh.expressID);
       const name = text(line?.Name) || api.GetNameFromTypeCode(api.GetLineType(model, mesh.expressID));
       const group = storeyOf(mesh.expressID);
       const byColour = new Map<string, MeshPart>();
       const placed = mesh.geometries;
-      for (let i = 0; i < placed.size() && !over; i++) {
+      for (let i = 0; i < placed.size(); i++) {
         const pg = placed.get(i);
         const geo = api.GetGeometry(model, pg.geometryExpressID);
         try {
           const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize());
           const index = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
           if (index.length < 3) continue;
-          if (faces + index.length / 3 > MAX_FACES) {
-            over = true;
-            break;
-          }
           const c = pg.color;
           const key = [c.x, c.y, c.z].map((n) => Math.round(n * 255)).join(",");
           let part = byColour.get(key);
@@ -157,7 +150,6 @@ export function parseIfc(bytes: Uint8Array, { lib, api }: IfcReader): MeshFile {
             at(index[t + 2], f);
             if (!flat(f)) part.faces.push(f);
           }
-          faces += Math.floor(index.length / 3);
         } finally {
           geo.delete();
         }
@@ -167,7 +159,6 @@ export function parseIfc(bytes: Uint8Array, { lib, api }: IfcReader): MeshFile {
     // whose triangles were all slivers goes
     const rank = new Map([...storeys.values()].map((name, i) => [name, i]));
     const kept = parts.filter((p) => p.faces.length).sort((a, b) => (rank.get(a.group ?? "") ?? rank.size) - (rank.get(b.group ?? "") ?? rank.size));
-    if (over) throw new Error(`it has more than ${MAX_FACES.toLocaleString("en")} faces, more than can come in at once`);
     const skipped: Record<string, number> = {};
     const spaces = ids(lib.IFCSPACE).length;
     if (spaces) skipped.space = spaces;

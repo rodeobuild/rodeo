@@ -26,7 +26,7 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
-import { MAX_FACES, placementOf, tooMany, type MeshFile, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { placementOf, type MeshFile, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import type { BrepBody } from "./brep.ts";
 import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
@@ -950,7 +950,6 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const { uvw, projection } = item.look;
   const out: Faces = { faces: [], uvs: uvw && projection ? [] : null };
   for (const f of fine.faces) {
-    if (++s.faces > MAX_FACES) throw tooMany();
     const corners = f.map((i) => [...fine.points[i]]);
     if (item.mirror) corners.reverse();
     out.faces.push(corners.flat());
@@ -1071,7 +1070,6 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
   const uvs: number[][] | null = part.texture !== undefined && uvw && projection ? [] : null;
   if (tris) {
     for (let i = 0; i + 8 < tris.length; i += 9) {
-      if (++s.faces > MAX_FACES) throw tooMany();
       const corners = [Array.from(tris.subarray(i, i + 3)), Array.from(tris.subarray(i + 3, i + 6)), Array.from(tris.subarray(i + 6, i + 9))];
       if (item.mirror) corners.reverse();
       part.faces.push(corners.flat());
@@ -1256,7 +1254,6 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
         continue;
       }
       if (item.mirror) idx.reverse();
-      if (++s.faces > MAX_FACES) throw tooMany();
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
       else if (projected) out.uvs!.push(projectedUvs(idx.map((i) => p[i]), projected.box, projected.uvw));

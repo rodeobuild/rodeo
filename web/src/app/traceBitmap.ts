@@ -16,8 +16,6 @@ import { traceCentrelines, traceOutlines, type Mask } from "./trace.ts";
 
 /** pictures are traced at up to this many pixels on their longer side */
 const MAX_SIDE = 2000;
-/** a trace that would make more objects than this is refused */
-const MAX_OBJECTS = 4000;
 const PREFS_KEY = "openvwx.traceBitmap.v1";
 
 interface TracePrefs {
@@ -203,10 +201,6 @@ export async function traceBitmapDialog(): Promise<void> {
           .map((path) => ({ kind: "polygon", points: path.points.map(world), closed: path.closed }));
   if (shapes.length === 0) {
     toast("Trace Bitmap found nothing to trace at that threshold.", "info");
-    return;
-  }
-  if (shapes.length > MAX_OBJECTS) {
-    toast(`Trace Bitmap would make ${shapes.length} objects (at most ${MAX_OBJECTS}): raise the speck size or change the threshold.`);
     return;
   }
   const layerId = obj.layerId;

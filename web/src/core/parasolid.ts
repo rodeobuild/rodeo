@@ -17,8 +17,12 @@ import type { Vec3 } from "./types.ts";
 /** Mesh settings: chord tolerance as a share of the body's diagonal, and the largest angle between facets, degrees. */
 export const XT_CHORD_REL = 0.002;
 export const XT_ANGLE_DEG = 20;
-/** A body that meshes to more triangles than this keeps its edges' faces: the mesher stops once the total passes it. */
-export const XT_MAX_TRIANGLES = 50_000;
+/**
+ * A body that meshes to more triangles than this keeps its edges' faces: the mesher stops once the total
+ * passes it. It bounds the WebAssembly memory one body takes, not the file (a judgment, not measured:
+ * raise it if bodies this size turn out to fit).
+ */
+export const XT_MAX_TRIANGLES = 5_000_000;
 /** The error cadmpeg gives once a body passes XT_MAX_TRIANGLES; a body that gives it is too big. */
 const OVER_CAP = /more than \d+ triangles/;
 /** Bodies sent to the worker at a time. */

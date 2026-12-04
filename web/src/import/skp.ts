@@ -12,9 +12,8 @@
 // it holds and an instance's tag is its class (a face's own tag isn't read). A face with holes is
 // cut into triangles, others stay whole. Components nested deeper than a symbol can be drawn are
 // placed as groups instead. Shown edges no face uses are lines, joined end to end; guide lines are
-// lines and guide points points, tagged Guides. Faces past MAX_FACES refuse the file; lines and
-// guide points have a cap of their own, the same, past which the rest are left out and counted (a
-// detailed model's loose edges once outnumbered its faces). An image is a group holding its one textured face,
+// lines and guide points points, tagged Guides. Lines and guide points are all kept, however many a detailed model
+// holds (its loose edges once outnumbered its faces). An image is a group holding its one textured face,
 // lifted a millimetre off its plane so it shows over a face it is glued to (SketchUp draws it so).
 // Hidden faces and instances are left out as SketchUp leaves them out of view, and counted; things
 // on a hidden tag come in, and the file names the tag hidden. Texts (openskp doesn't read where
@@ -26,7 +25,7 @@
 
 import earcut from "earcut";
 import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type Definition, type Edge, type Face, type Material, type SkpModel, type Vertex } from "openskp";
-import { MAX_FACES, tooMany, type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 
 /** SketchUp's own name for Untagged */
 const UNTAGGED = "Layer0";
@@ -67,9 +66,6 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
   const count = (kind: string, n = 1): void => {
     if (n > 0) skipped[kind] = (skipped[kind] ?? 0) + n;
   };
-  let faces = 0;
-  // lines and guide points, held to a cap of their own
-  let loose = 0;
 
   const geometryOf = (d: Definition): Geometry => {
     let g = geometry.get(d);
@@ -149,16 +145,12 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     return p;
   };
   const addFace = (p: MeshPart, corners: number[]): void => {
-    if (++faces > MAX_FACES) throw tooMany();
     p.faces.push(corners);
   };
-  // a line or point past its cap is left out and counted, where a face past its cap refuses the file
-  const addLine = (n: MeshTreeNode, line: MeshLine, skip: typeof count): void => {
-    if (++loose > MAX_FACES) return skip(line.tag === GUIDES ? "guide line" : "line");
+  const addLine = (n: MeshTreeNode, line: MeshLine): void => {
     (n.lines ??= []).push(line);
   };
-  const addPoint = (n: MeshTreeNode, at: number[], skip: typeof count): void => {
-    if (++loose > MAX_FACES) return skip("guide point");
+  const addPoint = (n: MeshTreeNode, at: number[]): void => {
     (n.points ??= []).push({ at, tag: GUIDES });
   };
 
@@ -261,12 +253,12 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
       }
     }
     // a loop of edges is no face, so it isn't closed (a closed 3D polygon shows filled): it runs back to its start
-    for (const line of g.lines) addLine(n, { points: placed(line, m, false), closed: false, ...(tag ? { tag } : {}) }, skip);
+    for (const line of g.lines) addLine(n, { points: placed(line, m, false), closed: false, ...(tag ? { tag } : {}) });
     for (const c of d.constructionLines) {
-      if (c.start && c.end) addLine(n, { points: placed([...c.start, ...c.end], m, false), closed: false, tag: GUIDES }, skip);
+      if (c.start && c.end) addLine(n, { points: placed([...c.start, ...c.end], m, false), closed: false, tag: GUIDES });
       else skip("endless guide line");
     }
-    for (const c of d.constructionPoints) addPoint(n, placed(c.position, m, false), skip);
+    for (const c of d.constructionPoints) addPoint(n, placed(c.position, m, false));
     skip("text", d.texts.length);
     skip("dimension", d.dimensions.length);
     skip("section plane", d.sectionPlanes.length);

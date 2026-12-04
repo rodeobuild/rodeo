@@ -3,8 +3,12 @@
 // Intersect Solids. Each mesh is a closed triangle soup, 9 numbers a triangle; the result is one
 // too, with the edges where its faces meet at a crease.
 
-/** Most triangles a subtraction takes on; past this the tree's depth and time grow too far. */
-export const MAX_CSG_TRIANGLES = 4000;
+/**
+ * Most triangles a boolean takes on. Measured on a wall with a window cut in it: 43,000 triangles take
+ * under a second, 270,000 about 7 seconds, and 1,080,000 about 84 seconds, which freezes the tab. The
+ * cost grows faster than the mesh, so this is where it stops being sane to run on the page.
+ */
+export const MAX_CSG_TRIANGLES = 300_000;
 /** Points this close, as a share of the meshes' size, are one point. */
 const EPSILON = 1e-7;
 

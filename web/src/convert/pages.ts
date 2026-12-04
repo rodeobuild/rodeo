@@ -144,7 +144,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     writes: "",
     versions: "Every release from R13 to the 2018 format, which AutoCAD still saves. Rodeo reads a DWG without saving it as DXF first.",
     readLimits:
-      "Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out. A drawing of more than 500,000 objects, counting every copy of a block, isn't read. In the converter's output, line types draw solid.",
+      "Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out. In the converter's output, line types draw solid.",
   },
   {
     id: "dxf",
@@ -276,7 +276,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     writes: "A SketchUp model that every SketchUp since 2013 opens, symbols as components and classes as tags.",
     versions: "Models saved by SketchUp 6 to SketchUp 2025.",
     readLimits:
-      "Hidden geometry, text, dimensions, section planes and scenes are left out. A model of up to 250,000 faces comes in at once.",
+      "Hidden geometry, text, dimensions, section planes and scenes are left out.",
     keeps: "each class becomes a tag",
     writeLimits: "Lights, text, dimensions and 2D objects are left out.",
   },
@@ -307,7 +307,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     reads: "Rodeo reads glTF and GLB models with their colours, in metres.",
     writes: "A binary glTF in metres: each object a named mesh under its layer, with its colours.",
     readLimits:
-      "Lines, points, textures and Draco-compressed files are left out. A .gltf whose buffers are in separate files is left out too, and at most 100,000 faces come in.",
+      "Lines, points, textures and Draco-compressed files are left out. A .gltf whose buffers are in separate files is left out too, .",
     keeps: "each object is a named mesh under its layer",
   },
   {
@@ -321,7 +321,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     kind: "3d",
     reads: "Rodeo reads OBJ meshes with their vertex colours; you choose the units and the up axis.",
     writes: "An OBJ in metres with vertex colours, an object per mesh.",
-    readLimits: "Lines, points and textures are left out, and at most 100,000 faces come in.",
+    readLimits: "Lines, points and textures are left out, .",
     keeps: "each mesh is an object of its own",
   },
   {
@@ -402,7 +402,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     kind: "3d",
     reads: "Rodeo reads 3D Studio meshes with their material colours.",
     writes: "A 3D Studio file for older renderers.",
-    readLimits: "Lines, points and textures are left out, and at most 100,000 faces come in.",
+    readLimits: "Lines, points and textures are left out, .",
     keeps: "the objects are numbered",
     writeLimits: "Each object is split at the format's limit of 65,535 vertices.",
   },
@@ -447,7 +447,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     reads: "Rodeo reads STEP files' parts, grouped as their assemblies group them, each in the colour its faces have.",
     writes: "A STEP file for mechanical CAD such as SolidWorks and Fusion: closed objects as solids, the rest as surfaces.",
     readLimits:
-      "At most 250,000 triangles come in at once, so a bigger model is triangulated coarser to fit. A file with only wires in it is refused.",
+      "A file with only wires in it is refused.",
     keeps: "the parts are grouped by layer",
     writeLimits: "Curved surfaces come out flat-faceted.",
     openNote: "It has been checked with Rodeo's own STEP reader, but not yet opened in a CAD program.",
@@ -464,7 +464,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     reads: "Rodeo reads IGES files' parts, each in the colour its faces have.",
     writes: "An IGES file for CAD: closed objects as solids, the rest as trimmed surfaces.",
     readLimits:
-      "At most 250,000 triangles come in at once, so a bigger model is triangulated coarser to fit. A file with only wires in it is refused.",
+      "A file with only wires in it is refused.",
     keeps: "each layer is a numbered level",
     writeLimits: "Curved surfaces come out flat-faceted, and levels are numbered rather than named.",
     openNote: "It has been checked with Rodeo's own IGES reader, but not yet opened in a CAD program.",

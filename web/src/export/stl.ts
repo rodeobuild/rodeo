@@ -5,6 +5,7 @@
 // Triangles squashed to a line or a point are left out.
 
 import type { Mesh3D, VwxDocument } from "../core/types.ts";
+import { joinParts } from "./parts.ts";
 
 /** The meshes of `layerIds` with faces, in model order; only those of `objectIds` when given. */
 export function stlMeshes(doc: VwxDocument, layerIds: ReadonlySet<string>, objectIds?: ReadonlySet<string>): Mesh3D[] {
@@ -62,8 +63,13 @@ export function exportStlBinary(meshes: readonly Mesh3D[]): Uint8Array {
 
 const num = (v: number): string => (Math.abs(v) < 5e-10 ? "0" : String(Math.round(v * 1e4) / 1e4));
 
-/** ASCII STL: one solid named `name`, a facet per triangle, corners to a ten-thousandth of a millimetre. */
+/** ASCII STL as one string; a big model's file is written with exportStlAsciiParts. */
 export function exportStlAscii(meshes: readonly Mesh3D[], name: string): string {
+  return exportStlAsciiParts(meshes, name).join("");
+}
+
+/** ASCII STL: one solid named `name`, a facet per triangle, corners to a ten-thousandth of a millimetre; in pieces. */
+export function exportStlAsciiParts(meshes: readonly Mesh3D[], name: string): string[] {
   const solid = name.replace(/\s+/g, "_") || "Rodeo";
   const out: string[] = [`solid ${solid}`];
   for (const [nx, ny, nz, t, i] of facets(meshes)) {
@@ -72,5 +78,5 @@ export function exportStlAscii(meshes: readonly Mesh3D[], name: string): string 
     out.push("    endloop", "  endfacet");
   }
   out.push(`endsolid ${solid}`, "");
-  return out.join("\n");
+  return joinParts(out, "\n");
 }

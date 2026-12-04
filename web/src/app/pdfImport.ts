@@ -24,8 +24,6 @@ const MM_PER_POINT = 25.4 / 72;
 const MILS_PER_POINT = 1000 / 72;
 /** the thinnest pen a PDF line gets, mils (a width of 0 is the device's thinnest line) */
 const MIN_WEIGHT = 2;
-/** a page that would make more objects than this is refused */
-const MAX_OBJECTS = 100_000;
 
 /** True when there is a drawing and an active layer to import a `noun` ("PDF") into; otherwise says why. */
 export function ready(noun = "PDF"): boolean {
@@ -343,10 +341,6 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const leftOut = left.length ? `; left out ${left.map(([kind, n]) => `${n} ${kind}`).join(", ")}` : "";
   if (shapes.length === 0) {
     toast(`Nothing to import in ${source}${leftOut}.`, "info");
-    return;
-  }
-  if (shapes.length > MAX_OBJECTS) {
-    toast(`Too many objects: ${source} would make ${shapes.length} (at most ${MAX_OBJECTS}); import its line work or its text alone.`);
     return;
   }
   const r = attempt(command, (s) =>

@@ -111,7 +111,7 @@ async function cad(id: "dwg" | "dxf", bytes: Uint8Array, name: string, progress:
     for (const [type, n] of Object.entries(dwg.unreadable)) unreadable[`unreadable ${type}`] = n;
     drawing = dwg;
   } else {
-    drawing = parseDxf(utf8OrWindows1252(bytes));
+    drawing = parseDxf(dxfPieces(bytes));
   }
   if (drawing.solids.length > 0) {
     progress("Meshing the 3D solids");
@@ -190,11 +190,15 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       progress("Loading the Rhino reader");
       const [{ read3dmAll }, rhino] = await Promise.all([import("../import/rhino.ts"), libraries().rhino()]);
       // OpenCascade only for a file with breps saved without their render meshes (a Rhino 9 file's)
-      return read3dmAll(bytes, rhino, name, async () => {
-        progress("Meshing the 3D solids");
-        const [{ bodyMesher }, { RHINO_MESHING }, occt] = await Promise.all([import("../import/brepStep.ts"), import("../import/rhinoBrep.ts"), libraries().occt()]);
-        return bodyMesher(occt, RHINO_MESHING);
-      });
+      try {
+        return await read3dmAll(bytes, rhino, name, async () => {
+          progress("Meshing the 3D solids");
+          const [{ bodyMesher }, { RHINO_MESHING }, occt] = await Promise.all([import("../import/brepStep.ts"), import("../import/rhinoBrep.ts"), libraries().occt()]);
+          return bodyMesher(occt, RHINO_MESHING);
+        });
+      } finally {
+        libraries().releaseRhino();
+      }
     }
     case "fbx":
       return (await import("../import/fbx.ts")).parseFbx(bytes);
@@ -213,13 +217,14 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "step":
     case "iges": {
       progress("Loading the STEP and IGES reader");
-      const [{ readStep, readIges }, occt] = await Promise.all([import("../import/step.ts"), libraries().occt()]);
-      return id === "step" ? readStep(bytes, occt) : readIges(bytes, occt);
+      const { readStep, readIges } = await import("../import/step.ts");
+      const load = () => libraries().occtFresh();
+      return id === "step" ? readStep(bytes, load) : readIges(bytes, load);
     }
     case "cad": {
       progress("Loading the CAD reader");
-      const [{ readNative }, occt] = await Promise.all([import("../import/native.ts"), libraries().occt()]);
-      return readNative(bytes, name, libraries().convertCad, occt);
+      const { readNative } = await import("../import/native.ts");
+      return readNative(bytes, name, libraries().convertCad, () => libraries().occtFresh());
     }
     default:
       throw new Error(`Rodeo doesn't read ${id}`);
@@ -256,13 +261,31 @@ function designLayer(s: EditSession): string {
   return layer.id;
 }
 
-/** A DXF file's text: UTF-8, else Windows-1252, as the editor reads it (app/fileio.ts). */
-function utf8OrWindows1252(bytes: Uint8Array): string {
+/**
+ * A DXF file's text in pieces: UTF-8 when the bytes are valid UTF-8, else Windows-1252, as the editor reads
+ * it (app/fileio.ts). Each piece is decoded from a slice of the bytes, so a file bigger than a string can
+ * hold is read without its text ever being one string.
+ */
+function dxfPieces(bytes: Uint8Array): Generator<string> {
+  return decodePieces(bytes, isUtf8(bytes) ? "utf-8" : "windows-1252");
+}
+
+/** True when the bytes are valid UTF-8, read a slice at a time. */
+function isUtf8(bytes: Uint8Array): boolean {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    for (const _piece of decodePieces(bytes, "utf-8")) void _piece;
+    return true;
   } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
+    return false;
   }
+}
+
+/** The bytes decoded a slice at a time, in one encoding. */
+function* decodePieces(bytes: Uint8Array, encoding: "utf-8" | "windows-1252"): Generator<string> {
+  const decoder = new TextDecoder(encoding, encoding === "utf-8" ? { fatal: true } : undefined);
+  const SLICE = 8 * 1024 * 1024;
+  for (let at = 0; at < bytes.length; at += SLICE) yield decoder.decode(bytes.subarray(at, at + SLICE), { stream: true });
+  yield decoder.decode();
 }
 
 /** A reader's skipped counts with what the writer couldn't make, each as "couldn't make <kind>". */

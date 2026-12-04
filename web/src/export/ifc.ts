@@ -24,6 +24,7 @@
 
 import earcut from "earcut";
 import type { Mesh3D, RecordField, VwxDocument } from "../core/types.ts";
+import { joinParts } from "./parts.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
 
@@ -117,6 +118,7 @@ function prismTriangles(ring: readonly { x: number; y: number }[], z0: number, z
 }
 
 /** The IFC file of the meshes on `layerIds`, as text, in the given IFC version (IFC4 when none is asked for). */
+/** The IFC file as text, joined into one string; a big model's file is written with exportIfcParts. */
 export function exportIfc(
   doc: VwxDocument,
   layerIds: ReadonlySet<string>,
@@ -124,6 +126,17 @@ export function exportIfc(
   now = new Date(),
   version: IfcVersion = IFC_DEFAULT,
 ): string {
+  return exportIfcParts(doc, layerIds, fileName, now, version).join("");
+}
+
+/** The IFC file in pieces, which join to the text exportIfc gives. */
+export function exportIfcParts(
+  doc: VwxDocument,
+  layerIds: ReadonlySet<string>,
+  fileName: string,
+  now = new Date(),
+  version: IfcVersion = IFC_DEFAULT,
+): string[] {
   if (!(IFC_VERSIONS as readonly string[]).includes(version)) {
     throw new Error(`Rodeo doesn't write IFC ${version} (it writes ${IFC_VERSIONS.join(", ")})`);
   }
@@ -435,7 +448,7 @@ export function exportIfc(
   if (storeys.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${building},(${storeys.join(",")}))`);
 
   const stamp = now.toISOString().slice(0, 19);
-  return [
+  return joinParts([
     "ISO-10303-21;",
     "HEADER;",
     // the model view the file follows: IFC 2x3 has the Coordination View; the Reference View came with IFC 4
@@ -448,5 +461,5 @@ export function exportIfc(
     "ENDSEC;",
     "END-ISO-10303-21;",
     "",
-  ].join("\n");
+  ], "\n");
 }

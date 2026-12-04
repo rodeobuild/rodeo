@@ -70,7 +70,7 @@ export async function importDxfFile(scene: Scene, view: View): Promise<void> {
 /** A .dxf file dropped on the window: imported into the active layer like File > Import DXF…. */
 export async function importDroppedDxf(file: File, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
   if (!readyToImport("DXF")) return;
-  let text: string;
+  let text: string[];
   try {
     text = await readDxfText(file);
   } catch (err) {
@@ -184,7 +184,7 @@ function readyToImport(kind: "DXF" | "DWG"): boolean {
 }
 
 /** Imports DXF text (read from `file`) into the active layer, with the external references it needs; the outcome is shown in the selection and a toast. */
-async function importDxfText(file: Blob, text: string, name: string, scene: Scene, view: View, options: ImportOptions): Promise<void> {
+async function importDxfText(file: Blob, text: string[], name: string, scene: Scene, view: View, options: ImportOptions): Promise<void> {
   let drawing: DxfDrawing;
   try {
     drawing = await whileShown(name, file.size, () => parseDxf(text));

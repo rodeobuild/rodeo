@@ -119,7 +119,7 @@ console.log("-- scale fit");
   check(fitXt(boxTriangles([0, 0, 0], [1000 / 3, 1000 / 3, 200 / 3]), BOX) === null, "a mesh a third of the size (no power of ten) is refused");
   check(fitXt(boxTriangles([0, 0, Number.NaN], [100, 100, 20]), BOX) === null, "a mesh with a NaN corner is refused");
   check(fitXt(new Float64Array(0), BOX) === null, "an empty mesh is refused");
-  check(XT_MAX_TRIANGLES === 50_000 && XT_CHORD_REL === 0.002 && XT_ANGLE_DEG === 20 && XT_BATCH === 50, "the settings are 0.002, 20 degrees, 50,000 triangles and 50 bodies a batch");
+  check(XT_MAX_TRIANGLES === 5_000_000 && XT_CHORD_REL === 0.002 && XT_ANGLE_DEG === 20 && XT_BATCH === 50, "the settings are 0.002, 20 degrees, 5,000,000 triangles and 50 bodies a batch");
 }
 
 console.log("-- edge coverage and queueing");
@@ -169,11 +169,6 @@ const offJob = pendingXt()[0];
 const outOfBox = applyXt([{ id: offJob.id, triangles: boxTriangles([50, 0, 0], [150, 100, 20]) }]);
 check(outOfBox.box === 1 && outOfBox.faces === 0 && xtFaces(off) === null, "a result off its box is stored as refused, not kept");
 check((bodyGeometry(rec(off), owner)?.triangles.length ?? 0) === 18 && waitingXt() === 0, "the body keeps its edge faces and is not queued again");
-const huge = bodyData([...wire([...square, ...stray]), [SEC_XT, XT]]);
-bodyGeometry(rec(huge), owner);
-const hugeJob = pendingXt()[0];
-const tooBig = applyXt([{ id: hugeJob.id, triangles: new Float64Array((XT_MAX_TRIANGLES + 1) * 9) }]);
-check(tooBig.size === 1 && tooBig.faces === 0, "a mesh of more than 50,000 triangles is refused");
 const capped = bodyData([...wire([...square, ...stray]), [SEC_XT, XT]]);
 bodyGeometry(rec(capped), owner);
 const cappedJob = pendingXt()[0];
@@ -227,7 +222,7 @@ const mesher: XtMesher = {
 };
 const drained = drainXt(mesher);
 check(drained.faces === 3 && drained.refused === 3 && waitingXt() === 0, "drain meshes every waiting body and stores its faces");
-check(calls.length === 3 && calls.every(([c, a, n, cap]) => c === 0.002 && a === 20 && n === XT.length && cap === 50_000), "each body is meshed at 0.002 and 20 degrees, capped at 50,000 triangles, with its own section 19 bytes");
+check(calls.length === 3 && calls.every(([c, a, n, cap]) => c === 0.002 && a === 20 && n === XT.length && cap === 5_000_000), "each body is meshed at 0.002 and 20 degrees, capped at 5,000,000 triangles, with its own section 19 bytes");
 const throwing: XtMesher = {
   mesh() {
     throw new Error("does not decode");

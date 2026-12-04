@@ -4,7 +4,8 @@
 // (binary or ASCII). The triangles are the 3D view's, so curved surfaces go as finely as it draws
 // them (Vectorworks' Quality setting has no counterpart). Millimetres, z up; see export/stl.ts.
 
-import { exportStlAscii, exportStlBinary, stlMeshes } from "../export/stl.ts";
+import { exportStlAsciiParts, exportStlBinary, stlMeshes } from "../export/stl.ts";
+import { partsBlob } from "../export/parts.ts";
 import type { Mesh3D } from "../core/types.ts";
 import { h } from "./dom.ts";
 import { download } from "./fileio.ts";
@@ -93,7 +94,7 @@ export async function exportStlDialog(layers3d: ReadonlySet<string>, out: FileOu
   try {
     const blob =
       v.type === "ascii"
-        ? new Blob([exportStlAscii(v.meshes, name)], { type: "model/stl" })
+        ? partsBlob(exportStlAsciiParts(v.meshes, name), "model/stl")
         : new Blob([exportStlBinary(v.meshes) as BlobPart], { type: "model/stl" });
     await out(`${name}.stl`, blob);
     return true;

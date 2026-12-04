@@ -120,6 +120,8 @@ export interface Slab extends Element {
 export interface Body {
   faces: number[][];
   color?: Rgb;
+  /** how much of what is behind it is hidden, 0..100 (glass is less than 100); solid when left out */
+  opacity?: number;
   /** only the box round the element: its own shape wasn't read, so it is drawn see-through */
   box?: boolean;
 }

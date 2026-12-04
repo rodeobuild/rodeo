@@ -16,8 +16,8 @@ import {
 import { ifcReader } from "../../import/ifc.ts";
 import { convertInWorker } from "../../app/nativeImport.ts";
 import { cancelXt, stopsAfterTrap } from "../../core/parasolid.ts";
-import { occtLib } from "../../import/occt.ts";
-import { rhinoLib } from "../../import/rhino3dm.ts";
+import { occtLib, releaseOcct } from "../../import/occt.ts";
+import { releaseRhino, rhinoLib } from "../../import/rhino3dm.ts";
 import type { PreviewMesh } from "./preview3d.ts";
 import { browserRevit, browserRevitAgain } from "../../import/rvtBrowser.ts";
 
@@ -60,7 +60,12 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 useLibraries({
   ifc: ifcReader,
   rhino: rhinoLib,
+  releaseRhino,
   occt: occtLib,
+  occtFresh: () => {
+    releaseOcct();
+    return occtLib();
+  },
   convertCad: convertInWorker,
   xt: once(async () => {
     const xt = await import("../../../vendor/cadmpeg-xt/cadmpeg_xt.js");

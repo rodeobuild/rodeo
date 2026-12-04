@@ -14,8 +14,6 @@ const MILS_PER_MM = 1000 / 25.4;
 const MILS_PER_PT = 1000 / 72;
 /** The thinnest pen a PDF line gets, in mils; a width of 0 is the device's thinnest line. */
 const MIN_WEIGHT = 2;
-/** A page that would make more objects than this is refused. */
-const MAX_OBJECTS = 100_000;
 /** Most meshes named after the file's objects; past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
 /** Coordinates and cross products closer to zero than this are zero. */
@@ -361,7 +359,6 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
 
   const skipped: Record<string, number> = { ...page.skipped };
   if (shapes.length === 0) return { count: 0, skipped };
-  if (shapes.length > MAX_OBJECTS) throw new Error(`the page would make ${shapes.length.toLocaleString("en")} objects (at most ${MAX_OBJECTS.toLocaleString("en")})`);
   s.batch(() => s.addObjects(layerId, shapes, noneClass(s), attrs));
   return { count: shapes.length, skipped };
 }

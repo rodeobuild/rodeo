@@ -7,6 +7,7 @@
 // export/usd.ts.
 
 import { usdScene, usdzPackage, type UsdOrganization } from "../export/usd.ts";
+import { encodeParts } from "../export/parts.ts";
 import { zipFiles } from "../export/zip.ts";
 import { checkRow } from "./engineeringProperties.ts";
 import { h } from "./dom.ts";
@@ -89,7 +90,7 @@ export async function exportUsdDialog(layers3d: ReadonlySet<string>, out: FileOu
     const doc = withoutHidden(session.doc);
     const meshes = doc.model3d().filter((m) => layers3d.has(m.layerId));
     const scene = usdScene(doc, meshes, { organization: v.organization, combine: v.combine, records: v.records, textures: true }, name);
-    const text = new TextEncoder().encode(scene.text);
+    const text = encodeParts(scene.parts);
     if (v.format === "usdz") await out(`${name}.usdz`, new Blob([usdzPackage([[`${name}.usda`, text], ...scene.files]) as BlobPart], { type: "model/vnd.usdz+zip" }));
     else if (scene.files.length === 0) await out(`${name}.${v.format}`, new Blob([text as BlobPart], { type: "text/plain" }));
     // the scene and its images, in a folder, zipped to download as one file

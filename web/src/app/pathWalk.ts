@@ -6,9 +6,6 @@ import type { Pt } from "../core/index.ts";
 import type { CutPath } from "./cutting.ts";
 import { degToRad, dist } from "./geom.ts";
 
-/** More copies than this in one go are refused. */
-export const MAX_COPIES = 1000;
-
 /** Where a distance along a path lands, and the path's direction there (degrees from +x). */
 export interface Spot {
   readonly p: Pt;
@@ -80,6 +77,6 @@ export function spotsAlong(length: number, closed: boolean, s: Spacing): number[
   }
   // a closed path goes round once, stopping short of the first spot again (which it always has)
   const end = closed ? s.offset + length - s.value / 2 : length + 1e-9;
-  for (let d = s.offset; (d <= end || out.length === 0) && out.length <= MAX_COPIES; d += s.value) out.push(closed ? d % length : d);
+  for (let d = s.offset; d <= end || out.length === 0; d += s.value) out.push(closed ? d % length : d);
   return out;
 }

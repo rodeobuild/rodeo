@@ -29,8 +29,6 @@ import { drawLabel, drawMarker, mapOutlines, selectionOutlines, selectionUnchang
 const MIN_WORLD = 1e-9;
 const DEFAULT_COPIES = 1;
 const DEFAULT_SPREAD = 2;
-/** the most duplicates one action makes */
-const MAX_COPIES = 500;
 /** copies drawn as outlines while the pointer moves; past this only the last is drawn */
 const PREVIEW_COPIES = 50;
 
@@ -68,9 +66,9 @@ interface Plan {
   readonly offset: Pt;
 }
 
-/** Whether `n` is a number of copies the tool makes: a whole number from 1 to MAX_COPIES. */
+/** Whether `n` is a number of copies the tool makes: a whole number of 1 or more. */
 function isCount(n: number): boolean {
-  return Number.isInteger(n) && n >= 1 && n <= MAX_COPIES;
+  return Number.isInteger(n) && n >= 1;
 }
 
 export class MoveByPointsTool extends BaseTool {
@@ -326,7 +324,7 @@ export class MoveByPointsTool extends BaseTool {
     }
     const counted = this.mode === "copy" || this.mode === "distribute";
     if (counted && !isCount(plan.copies)) {
-      toast(`Enter a whole number of copies from 1 to ${MAX_COPIES}.`, "info");
+      toast("Enter a whole number of copies, 1 or more.", "info");
       return;
     }
     if (this.mode === "copy" || this.mode === "distribute") this.counts[this.mode] = plan.copies;

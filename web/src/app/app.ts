@@ -4,7 +4,7 @@
 import { PLAN_VIEW, blobSource, bytesSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type VwxDocument } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { inShell } from "../platform/shell.ts";
-import { exportDxf as toDxf, type DxfVersion } from "../export/dxf.ts";
+import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
 import type { ColladaVersion } from "../export/collada.ts";
 import type { FbxVersion } from "../export/fbx.ts";
 import type { PlyVersion } from "../export/ply.ts";
@@ -14,9 +14,10 @@ import { askVersion, askVwxYear, lastVersion } from "./exportVersion.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
-import { exportSvg as toSvg } from "../export/svg.ts";
-import { exportIfc, type IfcVersion } from "../export/ifc.ts";
-import { exportGlb, exportObj, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
+import { exportSvgParts } from "../export/svg.ts";
+import { exportIfcParts, type IfcVersion } from "../export/ifc.ts";
+import { exportGlb, exportObjParts, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
+import { partsBlob } from "../export/parts.ts";
 import { export3ds } from "../export/threeds.ts";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
 import { flatOf, modelOf } from "../export/scene3d.ts";
@@ -3636,8 +3637,8 @@ export class App {
     if (version === null || store.session !== session) return false;
     try {
       // a big drawing's pictures are read back from its file for the export (withHeldImages)
-      const text = await withHeldImages(session.doc, () => toDxf(withoutHidden(session.doc), { version: version as DxfVersion | undefined }));
-      await out(`${baseOf(store.fileName)}.dxf`, new Blob([text], { type: "application/dxf" }));
+      const parts = await withHeldImages(session.doc, () => exportDxfParts(withoutHidden(session.doc), { version: version as DxfVersion | undefined }));
+      await out(`${baseOf(store.fileName)}.dxf`, partsBlob(parts, "application/dxf"));
       return true;
     } catch (err) {
       toast(`DXF export failed: ${errorMessage(err)}`);
@@ -3673,8 +3674,8 @@ export class App {
     if (!session) return false;
     const layerIds = this.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
     try {
-      const text = await withHeldImages(session.doc, () => toSvg(withoutHidden(session.doc), layerIds));
-      await out(`${baseOf(store.fileName)}.svg`, new Blob([text], { type: "image/svg+xml" }));
+      const parts = await withHeldImages(session.doc, () => exportSvgParts(withoutHidden(session.doc), layerIds));
+      await out(`${baseOf(store.fileName)}.svg`, partsBlob(parts, "image/svg+xml"));
       return true;
     } catch (err) {
       toast(`SVG export failed: ${errorMessage(err)}`);
@@ -3708,7 +3709,7 @@ export class App {
       if (!page) return false;
       const name = baseOf(store.fileName);
       const eps = pageEps(page, name);
-      await out(`${name}.eps`, new Blob([eps.text], { type: "application/postscript" }));
+      await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
       this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut);
       return true;
     } catch (err) {
@@ -3758,8 +3759,8 @@ export class App {
     try {
       await nextPaint();
       const name = baseOf(store.fileName);
-      if (format === "obj") await out(`${name}.obj`, new Blob([exportObj(doc, layers)], { type: "model/obj" }));
-      else if (format === "ifc") await out(`${name}.ifc`, new Blob([exportIfc(doc, layers, store.fileName, undefined, version as IfcVersion | undefined)], { type: "application/x-step" }));
+      if (format === "obj") await out(`${name}.obj`, partsBlob(exportObjParts(doc, layers), "model/obj"));
+      else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
       else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {
         const [{ export3dm }, { rhinoOver }, rhino] = await Promise.all([import("../export/rhino.ts"), import("./rhinoSource.ts"), rhinoLib()]);
@@ -3776,8 +3777,8 @@ export class App {
         const { exportFbx } = await import("../export/fbx.ts");
         await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
-        const { exportCollada } = await import("../export/collada.ts");
-        await out(`${name}.dae`, new Blob([exportCollada(modelOf(doc, layers, true), undefined, version as ColladaVersion | undefined)], { type: "model/vnd.collada+xml" }));
+        const { exportColladaParts } = await import("../export/collada.ts");
+        await out(`${name}.dae`, partsBlob(exportColladaParts(modelOf(doc, layers, true), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
         const { exportPly } = await import("../export/ply.ts");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));

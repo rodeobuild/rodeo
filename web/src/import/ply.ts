@@ -7,7 +7,6 @@
 // nothing and is counted as points. PLY keeps no units or up axis, so the file has no frame. It reads
 // what export/ply.ts writes.
 
-import { MAX_FACES, tooMany } from "./mesh.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 
 /** Most parts a file's faces are split into by colour; the faces of the rest join the nearest part. */
@@ -223,7 +222,6 @@ function readFaces(el: Element, values: Values, index: number, polys: number[][]
       const n = listLength(values, prop.count);
       const corners: number[] = [];
       for (let k = 0; k < n; k++) corners.push(values.next(prop.type));
-      if (polys.length >= MAX_FACES) throw tooMany();
       polys.push(corners);
     }
   }

@@ -240,10 +240,11 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
 
     progress?.("Making the other elements");
     type Item = (BuildingModel["openings"][number] | BuildingModel["objects"][number]) & { opening: boolean };
-    const items: Item[] = [...model.openings.map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
+    // an opening with no body (an empty one) is only its hole in the wall
+    const items: Item[] = [...model.openings.filter((o) => o.bodies.some((b) => b.faces.length)).map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
     const partsOf = (bodies: readonly Body[]) => ({
       parts: bodies.map((b) => b.faces),
-      attrs: bodies.map((b) => (b.color ? solid(colorOf(b.color), b.box) : b.box ? { fillOpacity: SEE_THROUGH } : undefined)),
+      attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
     });
     // elements of one type whose bodies are alike in their own frames: a symbol for two or more. A
     // reader doesn't always know how an instance is turned, that it is flipped, or quite where its
@@ -429,7 +430,7 @@ function ownBodies(bodies: readonly Body[], { at, turn, mirror }: Frame): Body[]
 
 /** Bodies' faces counted, and their colours: those alike share it. */
 function shapeOf(bodies: readonly Body[]): string {
-  return bodies.map((b) => `${b.faces.length}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}`).join("|");
+  return bodies.map((b) => `${b.faces.length}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}${b.opacity !== undefined ? `@${b.opacity}` : ""}`).join("|");
 }
 
 /** A body's area (mm²): its faces' summed, each by its corners (Newell's). */

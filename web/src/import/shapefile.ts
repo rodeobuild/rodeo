@@ -49,9 +49,6 @@ export interface Shapefile {
   bbox: { x0: number; y0: number; x1: number; y1: number } | null;
 }
 
-/** a feature count past which a file is refused */
-export const MAX_FEATURES = 100_000;
-const MAX_POINTS = 5_000_000;
 
 // ---- .shp ------------------------------------------------------------------------------
 
@@ -62,14 +59,12 @@ export function parseShp(bytes: Uint8Array): { features: (ShapeGeometry | null)[
   const end = Math.min(bytes.length, v.getInt32(24, false) * 2 || bytes.length);
   const features: (ShapeGeometry | null)[] = [];
   let skipped = 0;
-  let points = 0;
   const pt = (at: number): Pt => ({ x: v.getFloat64(at, true), y: v.getFloat64(at + 8, true) });
   for (let at = 100; at + 12 <= end; ) {
     const length = v.getInt32(at + 4, false) * 2;
     const c = at + 8;
     at = c + length;
     if (length < 4 || at > bytes.length) break;
-    if (features.length >= MAX_FEATURES) throw new Error(`it holds more than ${MAX_FEATURES.toLocaleString()} features`);
     const type = v.getInt32(c, true);
     switch (type) {
       case 0:
@@ -79,7 +74,6 @@ export function parseShp(bytes: Uint8Array): { features: (ShapeGeometry | null)[
       case 11:
       case 21:
         features.push({ kind: "point", points: [pt(c + 4)] });
-        points++;
         break;
       case 8:
       case 18:
@@ -87,7 +81,6 @@ export function parseShp(bytes: Uint8Array): { features: (ShapeGeometry | null)[
         const n = v.getInt32(c + 36, true);
         if (n < 0 || c + 40 + n * 16 > at) throw new Error("a multipoint runs past its record");
         features.push({ kind: "point", points: Array.from({ length: n }, (_, i) => pt(c + 40 + i * 16)) });
-        points += n;
         break;
       }
       case 3:
@@ -100,8 +93,6 @@ export function parseShp(bytes: Uint8Array): { features: (ShapeGeometry | null)[
         const nPoints = v.getInt32(c + 40, true);
         const first = c + 44 + nParts * 4;
         if (nParts < 0 || nPoints < 0 || first + nPoints * 16 > at) throw new Error("a shape runs past its record");
-        points += nPoints;
-        if (points > MAX_POINTS) throw new Error(`it holds more than ${MAX_POINTS.toLocaleString()} points`);
         const parts: Pt[][] = [];
         for (let p = 0; p < nParts; p++) {
           const from = v.getInt32(c + 44 + p * 4, true);

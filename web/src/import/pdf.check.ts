@@ -5,7 +5,7 @@
 // page; a mask of another size is stretched over it. A JPEG (bytes that start FF D8) goes through
 // untouched at its dictionary's size, and its soft mask comes back as an alpha plane. A mirrored
 // raw picture has its rows and columns turned to match; a mirrored JPEG is left out. A turned
-// picture, CMYK, JPEG 2000, a stencil mask, an inline picture and one of more than 40 million pixels
+// picture, CMYK, JPEG 2000, a stencil mask, an inline picture and one of more than 268 million pixels
 // are counted and not read. A picture in a Form XObject takes the form's matrix, indexed, gray and
 // 1-bit samples come out as RGB, and paths still come through beside the pictures.
 
@@ -272,8 +272,8 @@ const FLATE = "/Filter /FlateDecode";
 }
 
 {
-  const page = await firstPage(onePage("q 80 0 0 40 5 5 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 10000 /Height 5000 /BitsPerComponent 8 /ColorSpace /DeviceRGB", new Uint8Array(0))]));
-  check(page.pictures.length === 0 && page.skipped["pictures too large"] === 1, "a picture of more than 40 million pixels is refused without being read");
+  const page = await firstPage(onePage("q 80 0 0 40 5 5 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 20000 /Height 15000 /BitsPerComponent 8 /ColorSpace /DeviceRGB", new Uint8Array(0))]));
+  check(page.pictures.length === 0 && page.skipped["pictures too large"] === 1, "a picture of more than 268 million pixels (a browser canvas cannot hold it) is refused without being read");
 }
 
 {

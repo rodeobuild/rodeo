@@ -31,7 +31,7 @@ import { loadOcct } from "./occt.ts";
 import { RHINO_MESHING } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { SUBD_BLOB } from "./subd.fixture.ts";
-import { MAX_FACES, tooMany, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
+import { treeFaces, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
 import type { FlatObject, Model3D } from "../export/scene3d.ts";
@@ -1080,17 +1080,13 @@ check(
   `material from parent on an object in no block: its layer's material (${JSON.stringify(look("Pane from parent")?.color)})`,
 );
 
-// ---- the face cap ----------------------------------------------------------------------------------------
+// ---- no face cap: a mesh of more faces than any limit used to be refused, and now comes in whole ----
 
 const many: number[][][] = [];
-for (let i = 0; i <= MAX_FACES; i++) many.push([[i, 0, 0], [i, 1, 0], [i, 0, 1]]);
-let capped = "";
-try {
-  parse3dm(fileWith((f) => f.objects().addMesh(meshOf(many), attrs({ name: "Many" }))), rhino);
-} catch (e) {
-  capped = e instanceof Error ? e.message : String(e);
-}
-check(capped === tooMany().message, `a mesh over the face cap is refused with the mesh reader's message (${capped})`);
+for (let i = 0; i < 1_100_000; i++) many.push([[i, 0, 0], [i, 1, 0], [i, 0, 1]]);
+const whole = parse3dm(fileWith((f) => f.objects().addMesh(meshOf(many), attrs({ name: "Many" }))), rhino);
+const wholeFaces = whole.tree ? treeFaces(whole.tree) : whole.parts.reduce((n, p) => n + p.faces.length, 0);
+check(wholeFaces === many.length, `a mesh of ${many.length} faces comes in whole (${wholeFaces})`);
 
 // ---- not a 3DM file ------------------------------------------------------------------------------------
 

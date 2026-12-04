@@ -13,6 +13,7 @@ import { textBaselines } from "../core/geometry.ts";
 import type { BBox, LayerInfo, LineType, Pt, Shape, VwxDocument } from "../core/types.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, ellipseFrame, fitText, modernName } from "./dxfModern.ts";
+import { joinParts } from "./parts.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -36,16 +37,18 @@ interface Ctx {
   readonly owner: string;
 }
 
+/** The drawing as DXF text, joined into one string; a big drawing's file is written with exportDxfParts. */
+export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
+  return exportDxfParts(doc, opts).join("");
+}
+
 /**
- * The drawing as DXF text. `layersFrom` "classes" puts each object on a DXF layer named for its class
- * (the class None on "0"), so a DWG or DXF read back keeps the AutoCAD layers its classes came from;
- * the default "layers" puts each object on the DXF layer named for its layer. `version` picks the DXF
- * version written, R12 by default.
+ * The drawing as DXF text in pieces, which join to the same text. `layersFrom` "classes" puts each object
+ * on a DXF layer named for its class (the class None on "0"), so a DWG or DXF read back keeps the AutoCAD
+ * layers its classes came from; the default "layers" puts each object on the DXF layer named for its
+ * layer. `version` picks the DXF version written, R12 by default.
  */
-export function exportDxf(
-  doc: VwxDocument,
-  opts: { layerIds?: string[]; layersFrom?: "layers" | "classes"; version?: DxfVersion } = {},
-): string {
+export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
   const version = opts.version ?? DXF_DEFAULT;
   if (!DXF_VERSIONS.includes(version)) {
     throw new Error(`Rodeo doesn't write DXF ${version} (it writes ${DXF_VERSIONS.join(", ")})`);
@@ -128,14 +131,21 @@ export function exportDxf(
 
   const blocks = new Writer().pair(0, "SECTION").pair(2, "BLOCKS").pair(0, "ENDSEC");
 
-  return (
-    header.text() +
-    tables.text() +
-    blocks.text() +
-    new Writer().pair(0, "SECTION").pair(2, "ENTITIES").text() +
-    entities.text() +
-    new Writer().pair(0, "ENDSEC").pair(0, "EOF").text()
-  );
+  return [
+    ...header.parts(),
+    ...tables.parts(),
+    ...blocks.parts(),
+    ...new Writer().pair(0, "SECTION").pair(2, "ENTITIES").parts(),
+    ...entities.parts(),
+    ...new Writer().pair(0, "ENDSEC").pair(0, "EOF").parts(),
+  ];
+}
+
+/** The options exportDxf and exportDxfParts take. */
+interface DxfOptions {
+  layerIds?: string[];
+  layersFrom?: "layers" | "classes";
+  version?: DxfVersion;
 }
 
 /** The state a file of a version after R12 needs, or null for R12. */
@@ -156,7 +166,7 @@ function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
  * the two paper and model blocks, the entities and the root OBJECTS dictionary. Its handles are numbered
  * as they are used, so $HANDSEED is taken last.
  */
-function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean }[], ext: BBox): string {
+function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean }[], ext: BBox): string[] {
   const { handles, owner: modelRecord } = ctx;
   const paperRecord = handles.next();
   const tables = new Writer(ctx).pair(0, "SECTION").pair(2, "TABLES");
@@ -257,17 +267,17 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
     .pair(9, "$INSUNITS").pair(70, "4")
     .pair(0, "ENDSEC");
 
-  return (
-    header.text() +
-    new Writer(ctx).pair(0, "SECTION").pair(2, "CLASSES").pair(0, "ENDSEC").text() +
-    tables.text() +
-    blocks.text() +
-    new Writer(ctx).pair(0, "SECTION").pair(2, "ENTITIES").text() +
-    entities.text() +
-    new Writer(ctx).pair(0, "ENDSEC").text() +
-    objects.text() +
-    new Writer().pair(0, "EOF").text()
-  );
+  return [
+    ...header.parts(),
+    ...new Writer(ctx).pair(0, "SECTION").pair(2, "CLASSES").pair(0, "ENDSEC").parts(),
+    ...tables.parts(),
+    ...blocks.parts(),
+    ...new Writer(ctx).pair(0, "SECTION").pair(2, "ENTITIES").parts(),
+    ...entities.parts(),
+    ...new Writer(ctx).pair(0, "ENDSEC").parts(),
+    ...objects.parts(),
+    ...new Writer().pair(0, "EOF").parts(),
+  ];
 }
 
 /** Opens a symbol table with its own handle; a dimension style table adds its subclass marker. */
@@ -311,8 +321,11 @@ class Writer {
     return this.ctx ? fitText(s, this.ctx.version) : dxfString(s);
   }
 
-  text(): string {
-    return this.lines.length ? this.lines.join("\n") + "\n" : "";
+  /** The pairs as text, one line each and a newline after the last; in pieces, so a big file is never one string. */
+  parts(): string[] {
+    const parts = joinParts(this.lines, "\n");
+    if (parts.length) parts[parts.length - 1] += "\n";
+    return parts;
   }
 }
 

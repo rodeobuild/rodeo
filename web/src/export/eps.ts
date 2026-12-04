@@ -9,6 +9,7 @@
 
 import type { DrawnPage } from "./pdf.ts";
 import { onWhite, stateAlpha, tokens, type Token } from "./pageOps.ts";
+import { joinParts } from "./parts.ts";
 
 /** PostScript Level 2 name for each font pdf.ts uses. */
 const FONTS: Readonly<Record<string, string>> = {
@@ -35,6 +36,8 @@ interface State {
 }
 
 export interface Eps {
+  /** the file in pieces, which join to `text` */
+  readonly parts: string[];
   readonly text: string;
   /** images in the drawing that the file leaves out */
   readonly imagesLeftOut: number;
@@ -212,5 +215,7 @@ export function pageEps(page: DrawnPage, title: string): Eps {
     args.length = 0;
   }
   out.push("restore", "end", "showpage", "%%Trailer", "%%EOF");
-  return { text: out.join("\n") + "\n", imagesLeftOut: page.images };
+  // the last piece ends with the newline the file ends with
+  const parts = joinParts([...out, ""], "\n");
+  return { parts, get text() { return parts.join(""); }, imagesLeftOut: page.images };
 }

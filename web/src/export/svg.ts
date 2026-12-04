@@ -8,6 +8,7 @@ import { markerPaths } from "../core/markers.ts";
 import { composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
+import { joinParts } from "./parts.ts";
 import type { Attributes, BBox, ClassInfo, Clip, DropShadow, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
 
 const DEFAULT_STROKE = "#1d1d1f";
@@ -32,6 +33,11 @@ const PAPER_INCH_MM = 25.4;
  * what the export draws (outlines and text), made by a filter on the objects that cast one.
  */
 export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
+  return exportSvgParts(doc, layerIds).join("");
+}
+
+/** The SVG document in pieces, which join to the text exportSvg gives; a big drawing's file is written from these. */
+export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   const layers = doc.layers();
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
   const lineTypes = new Map(doc.lineTypes().map((t): [number, LineType] => [t.style, t]));
@@ -39,26 +45,40 @@ export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
   const boxes: BBox[] = [];
   const clips = new Map<string, ClipDef>();
   const filters: string[] = [];
-  const groups: string[] = [];
+  const groups: string[][] = [];
 
   for (const layerId of layerIds) {
     const layer = findLayer(layers, layerId);
     const id = uniqueId(sanitizeId(layer.name), usedIds);
     const label = layer.title ? `${layer.name} (${layer.title})` : layer.name;
     const body = renderLayer(doc, layer, classes, lineTypes, boxes, clips, filters, usedIds);
-    groups.push(`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${xmlEscape(label)}">${body}</g>`);
+    const group = [`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${xmlEscape(label)}">`];
+    for (const piece of body) group.push(piece);
+    group.push("</g>\n");
+    groups.push(group);
   }
 
   const bounds = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
-  return (
+  // the clips come last, once every layer has made them; the pieces are joined into pieces of a few MB
+  const out: string[] = [
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ` +
-    `viewBox="${viewBox(bounds)}" fill="none">\n` +
-    clipDefs(clips) +
-    (filters.length > 0 ? `<defs>${filters.join("")}</defs>\n` : "") +
-    groups.map((g) => `${g}\n`).join("") +
-    `</svg>\n`
-  );
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ` +
+      `viewBox="${viewBox(bounds)}" fill="none">\n`,
+  ];
+  // a loop, not a spread: a spread argument list is refused past a few hundred thousand pieces
+  const pushAll = (pieces: readonly string[]): void => {
+    for (const piece of pieces) out.push(piece);
+  };
+  const defs = clipDefs(clips);
+  if (defs) out.push(defs);
+  if (filters.length > 0) {
+    out.push("<defs>");
+    pushAll(filters);
+    out.push("</defs>\n");
+  }
+  for (const group of groups) pushAll(group);
+  out.push("</svg>\n");
+  return joinParts(out, "");
 }
 
 /** Layer by stable id; throws for an unknown id. */
@@ -134,7 +154,7 @@ function renderLayer(
   clips: Map<string, ClipDef>,
   filters: string[],
   usedIds: Set<string>,
-): string {
+): string[] {
   const byClass = new Map<number, { name: string; grayed: boolean; frags: Frag[] }>();
   // sections and details draw from their caches, which their data visualisations can restyle
   const styles = layer.kind === "sheet" ? doc.viewportStyles(layer.id) : null;
@@ -208,10 +228,12 @@ function renderLayer(
       }
     }
   }
-  let out = "";
+  const out: string[] = [];
   for (const g of byClass.values()) {
     const opacity = g.grayed ? ` opacity="${GRAYED_OPACITY}"` : "";
-    out += `<g data-class="${xmlEscape(g.name)}"${opacity}>${shadowed(doc, g.frags, filters, usedIds)}</g>`;
+    out.push(`<g data-class="${xmlEscape(g.name)}"${opacity}>`);
+    for (const piece of shadowed(doc, g.frags, filters, usedIds)) out.push(piece);
+    out.push("</g>");
   }
   return out;
 }
@@ -220,21 +242,21 @@ function renderLayer(
  * Frags joined, each run of consecutive ones with the same shadow (the parts of one plug-in or
  * group) in a group that casts it once, so overlapping parts don't darken it twice.
  */
-function shadowed(doc: VwxDocument, frags: Frag[], filters: string[], usedIds: Set<string>): string {
-  let out = "";
+function shadowed(doc: VwxDocument, frags: Frag[], filters: string[], usedIds: Set<string>): string[] {
+  const out: string[] = [];
   for (let i = 0; i < frags.length; ) {
     const { shadow, perInch } = frags[i];
     let j = i;
-    let body = "";
     const boxes: BBox[] = [];
     do {
-      body += frags[j].svg;
       const b = frags[j].box;
       if (b) boxes.push(b);
       j++;
     } while (shadow && j < frags.length && frags[j].shadow === shadow && frags[j].perInch === perInch);
     const box = unionBounds(boxes);
-    out += shadow && box ? `<g filter="url(#${shadowFilter(doc, shadow, perInch, box, filters, usedIds)})">${body}</g>` : body;
+    if (shadow && box) out.push(`<g filter="url(#${shadowFilter(doc, shadow, perInch, box, filters, usedIds)})">`);
+    for (let k = i; k < j; k++) out.push(frags[k].svg);
+    if (shadow && box) out.push("</g>");
     i = j;
   }
   return out;
