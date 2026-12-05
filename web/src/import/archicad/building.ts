@@ -195,9 +195,13 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const levelOf = (floor: string): number | undefined => levels.get(floor);
   /** where each wall's doors and windows go: along its reference line, then across to its centre */
   const hosts = new Map<string, { storey: number; category: number; wall?: number; along: (d: number) => { p: Pt; dir: Pt }; centre: number; thickness: number }>();
+  const moduleCopyWalls = new Set<string>();
   for (const w of c.walls) {
     const storey = storeyOf(w.floor, w.story);
-    if (storey === null) continue;
+    if (storey === null) {
+      if (w.floor && moduleFloors.has(w.floor)) moduleCopyWalls.add(w.guid);
+      continue;
+    }
     const category = categoryOf(w.layer);
     const bottom = elevation(storey) + w.bottomOffset * M;
     const height = (wallTop(w, levelOf) - w.bottomOffset) * M;
@@ -580,7 +584,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     for (const o of list) {
       const host = o.wall ? hosts.get(o.wall) : undefined;
       if (!host) {
-        skip(`${kind}s in walls that weren't made`);
+        // a door in a hotlinked module's own copy of a wall: the copy isn't placed (the module's placed walls are), nor is the door
+        if (!(o.wall && moduleCopyWalls.has(o.wall))) skip(`${kind}s in walls that weren't made`);
         continue;
       }
       const width = o.width * M;
