@@ -13,7 +13,7 @@ import { blankDrawing } from "../../core/blank.ts";
 import { openVwx } from "../../core/index.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
-import { arcPoints, archicadBuilding, panelBox, revolvedFaces } from "./building.ts";
+import { arcPoints, archicadBuilding, edgeChains, panelBox, revolvedFaces } from "./building.ts";
 import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
@@ -193,7 +193,19 @@ const construction: Construction = {
     } as Roof,
   ],
   meshes: [],
-  morphs: [],
+  // a morph of edges only (as Jooste's section outlines): a 1 m square at 2 m up, with a tail off one corner
+  morphs: [
+    {
+      ...base("wire", F0, 0, 1),
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+      body: "wb",
+      positions: new Float64Array([50, 50, 2, 51, 50, 2, 51, 51, 2, 50, 51, 2, 50, 52, 2]),
+      triangles: new Uint32Array(0),
+      triangleSurfaces: new Int32Array(0),
+      edges: new Uint32Array([0, 1, 1, 2, 2, 3, 3, 0, 3, 4]),
+      failedPolygons: 0,
+    } as unknown as Construction["morphs"][number],
+  ],
   shells: [],
   problems: {},
 };
@@ -455,6 +467,13 @@ const again = openVwx(s.doc.toBytes(), "again.vwx");
 const designs = again.doc.layers().filter((l) => l.kind === "design");
 const count = designs.reduce((n, l) => n + again.doc.objects(l.id).length, 0);
 check(written.walls === 4 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
+{
+  const wire = model.objects.find((o) => o.name === "WIRE");
+  const loop = wire?.lines?.find((l) => l.closed);
+  check(wire?.bodies.length === 0 && wire.lines?.length === 2 && loop?.points.length === 12 && loop.points[2] === 2000 && !model.skipped["morphs with no body"], `a morph of edges only is its edges as 3D polygons, a closed one round its loop (${wire?.lines?.map((l) => l.points.length / 3 + (l.closed ? " closed" : "")).join(", ")})`);
+  const t = edgeChains([0, 1, 1, 2, 1, 3]);
+  check(t.length === 3 && t.every((c) => c.points.length === 2 && !c.closed), "edge chains stop where three edges meet");
+}
 check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JSON.stringify(written.failed)})`);
 
 // a revolved shell: a closed profile turned about its local z, through its matrix

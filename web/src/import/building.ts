@@ -158,6 +158,8 @@ export interface Opening extends Element, Typed {
 
 export interface BuildingObject extends Element, Typed {
   bodies: Body[];
+  /** 3D polygons (x, y, z triples, mm, absolute z), for an element drawn only by its edges (a morph with no faces) */
+  lines?: { points: number[]; closed: boolean }[];
 }
 
 /** A room: its outline in plan at its storey's floor, its name and number (either may be ""), and its clear height, mm (0 when the file gives none). */

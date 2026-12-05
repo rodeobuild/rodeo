@@ -292,9 +292,22 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     }
     // a storey's elements in one change (a change rebuilds the drawing, so a big model takes few)
     const byStorey = new Map<number, Item[]>();
-    for (const item of items) (byStorey.get(item.storey) ?? byStorey.set(item.storey, []).get(item.storey)!).push(item);
     let openings = 0;
     let objects = 0;
+    // an element drawn only by its edges: its 3D polygons, each element in one group
+    const wire = new Set(items.filter((item) => !item.opening && !item.bodies.some((b) => b.faces.length) && "lines" in item && item.lines?.length));
+    for (const item of wire) {
+      const dz = elevation(item.storey);
+      try {
+        const lines = ("lines" in item && item.lines) || [];
+        const made = s.addMeshModel(layerOf(item.storey), { symbols: [], top: { lines: lines.map((l) => ({ points: l.points.map((v, i) => (i % 3 === 2 ? v - dz : v)), closed: l.closed })) } }, classOf(item.category));
+        carry(made.id, item.properties);
+        objects++;
+      } catch {
+        fail("other elements");
+      }
+    }
+    for (const item of items) if (!wire.has(item)) (byStorey.get(item.storey) ?? byStorey.set(item.storey, []).get(item.storey)!).push(item);
     for (const [storey, list] of byStorey) {
       const dz = elevation(storey);
       const elements = list.map((item): MeshElement => {

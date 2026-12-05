@@ -87,6 +87,7 @@ export const RELEASES: readonly Release[] = [
 - Leaning columns lean as they do in Archicad, and curved beams follow their curve, where before columns all stood upright and curved beams came in straight. Posts that keep a slant angle but stand upright in the project stay upright.
 - Walls with a complex profile come in as their profile, run along the wall (a stepped parapet, a gable, a kerb), in each part's building material, where before they were a block of the wall's outline as tall as the wall.
 - Slanted and double-slanted walls lean as they do in Archicad, where before they stood upright; walls kept as slanted at 90° are plain walls again.
+- Morphs drawn only by their edges come in as those edges, 3D polygons in a group, where before they were left out.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

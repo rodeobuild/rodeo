@@ -510,7 +510,16 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       (bySurfaceFaces.get(s) ?? bySurfaceFaces.set(s, []).get(s)!).push(face);
     }
     if (!bySurfaceFaces.size) {
-      skip("morphs with no body");
+      // a morph of edges only (Jooste's section outlines): its edges as 3D polygons
+      const lines = edgeChains(m.edges).map((chain) => ({
+        points: chain.points.flatMap((v) => [p[3 * v] * M, p[3 * v + 1] * M, z0 + p[3 * v + 2] * M]),
+        closed: chain.closed,
+      }));
+      if (!lines.length) {
+        skip("morphs with no body");
+        continue;
+      }
+      objects.push({ storey, category: categoryOf(m.layer), name: m.id, type: "Morph", properties: { "Archicad Morph": [text("Element ID", m.id)] }, bodies: [], lines });
       continue;
     }
     if (m.failedPolygons) approx("some morph faces couldn't be read");
@@ -1509,6 +1518,51 @@ function wallOutline(w: ArchicadWall): Pt[][] | null {
   const ny = (e.x - b.x) / len;
   const at = (p: Pt, off: number): Pt => ({ x: p.x + nx * off, y: p.y + ny * off });
   return [[at(b, outside), at(e, outside), at(e, inEnd), at(b, inBegin)]];
+}
+
+/**
+ * Edges (two vertex indices each) joined end to end into chains: each runs on through a vertex where only two
+ * edges meet and stops where more or fewer do; a chain that comes back to its start is closed. Every edge is in
+ * one chain.
+ */
+export function edgeChains(edges: ArrayLike<number>): { points: number[]; closed: boolean }[] {
+  const at = new Map<number, number[]>();
+  const n = Math.floor(edges.length / 2);
+  for (let e = 0; e < n; e++) {
+    const [a, b] = [edges[2 * e], edges[2 * e + 1]];
+    if (a === b) continue;
+    (at.get(a) ?? at.set(a, []).get(a)!).push(e);
+    (at.get(b) ?? at.set(b, []).get(b)!).push(e);
+  }
+  const used = new Uint8Array(n);
+  const other = (e: number, v: number): number => (edges[2 * e] === v ? edges[2 * e + 1] : edges[2 * e]);
+  const walk = (start: number, first: number): number[] => {
+    const points = [start];
+    let [v, e] = [start, first];
+    for (;;) {
+      used[e] = 1;
+      v = other(e, v);
+      points.push(v);
+      const next = at.get(v)!;
+      if (next.length !== 2) break;
+      const f = next[0] === e ? next[1] : next[0];
+      if (used[f]) break;
+      e = f;
+    }
+    return points;
+  };
+  const chains: { points: number[]; closed: boolean }[] = [];
+  // from every vertex that isn't a plain pass-through first, then round what's left (closed loops)
+  for (const pass of [true, false])
+    for (const [v, list] of at)
+      if (!pass || list.length !== 2)
+        for (const e of list)
+          if (!used[e]) {
+            const points = walk(v, e);
+            const closed = points.length > 2 && points[0] === points[points.length - 1];
+            chains.push({ points: closed ? points.slice(0, -1) : points, closed });
+          }
+  return chains;
 }
 
 /**
