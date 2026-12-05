@@ -103,15 +103,35 @@ const LITERALS = [4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0];
  * inside a match.
  */
 export function qlzDecompress(b: Uint8Array, o: number, limit = Infinity): Uint8Array {
+  const { dsize } = qlzHeader(b, o);
+  const out = new Uint8Array(limit < dsize ? limit + 264 : dsize);
+  return out.subarray(0, qlzInto(b, o, out, limit));
+}
+
+/** Where each hash was last seen; one table serves every chunk, cleared at its start. */
+const QLZ_TABLE = new Int32Array(4096);
+
+/**
+ * Expands the QuickLZ chunk at `o`, or its first `limit` bytes, into `out` from its start, and says
+ * how many bytes the chunk expands to (up to `limit`). Writes past `out`'s end are dropped, so a
+ * caller expands chunks straight into one buffer, each through a view from where it goes; the
+ * expander reads only bytes it has written, so nothing past them needs to be clear. Allocating
+ * nothing matters to JavaScriptCore, which let a big project's short-lived chunks pile up to many
+ * gigabytes before collecting them.
+ */
+export function qlzInto(b: Uint8Array, o: number, out: Uint8Array, limit = Infinity): number {
   const { dsize, hlen, packed, level, csize } = qlzHeader(b, o);
   const want = Math.min(dsize, limit);
-  if (!packed) return b.slice(o + hlen, o + hlen + want);
+  if (!packed) {
+    const bytes = b.subarray(o + hlen, o + hlen + want);
+    out.set(bytes.length > out.length ? bytes.subarray(0, out.length) : bytes);
+    return bytes.length;
+  }
   if (level !== 1) throw new Error(`QuickLZ level ${level} isn't read`);
-  const out = new Uint8Array(Math.min(dsize, want + 256) + 8);
   const end = Math.min(b.length, o + csize);
   const last = dsize - 1;
   const lastMatchStart = last - 10;
-  const table = new Int32Array(4096);
+  const table = QLZ_TABLE.fill(0);
   let hashed = -1;
   let src = o + hlen;
   let d = 0;
@@ -165,7 +185,7 @@ export function qlzDecompress(b: Uint8Array, o: number, limit = Infinity): Uint8
       }
     }
   }
-  return out.slice(0, want);
+  return want;
 }
 
 /** Expands a zero-byte mask: each mask byte says, low bit first, which of the next 8 bytes are stored (the rest are 0). */
@@ -222,17 +242,17 @@ export function allocationPayload(b: Uint8Array, at: number, limit = Infinity): 
   const want = Math.min(l.size, limit);
   if (l.kind === "plain") return b.slice(l.data, l.data + want);
   if (l.kind === "mask") return zeroMask(b, l.data, l.stored, want);
-  const out = new Uint8Array(want);
+  // the first bytes only: room for the match or literals that run past them, as the expander writes
+  // whole ones (dropped writes past a typed array's end would slow it)
+  const out = new Uint8Array(want < l.size ? want + 264 : want);
   let p = l.data;
   let d = 0;
   while (d < want && p < l.data + l.stored) {
-    const chunk = qlzDecompress(b, p, want - d);
-    out.set(chunk, d);
-    d += chunk.length;
+    d += qlzInto(b, p, out.subarray(d), want - d);
     p += qlzHeader(b, p).csize;
   }
   if (d < want) throw new Error("an allocation's QuickLZ chunks end early");
-  return out;
+  return out.length === want ? out : out.subarray(0, want);
 }
 
 /** The allocation at `at`: its size in bytes and tag. */
@@ -251,9 +271,7 @@ export function expandGroup(b: Uint8Array, at: number): Uint8Array {
   let p = at + 32;
   let d = 0;
   for (let i = 0; i < count; i++) {
-    const chunk = qlzDecompress(b, p + 4);
-    out.set(chunk.subarray(0, Math.max(0, size - d)), d);
-    d += chunk.length;
+    d += qlzInto(b, p + 4, out.subarray(Math.min(d, size)));
     p += 4 + u32(b, p);
   }
   if (d !== size) throw new Error("a compressed group expands to the wrong size");

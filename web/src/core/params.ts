@@ -182,6 +182,60 @@ export function writeValue(d: Uint8Array, fmt: FormatDef, field: string, value: 
   return out;
 }
 
+/**
+ * The record with each of `fields` set, in their order: the bytes writeValue would leave set one
+ * after another, with the same errors, but the record read and copied once and its string pool
+ * rebuilt once. An imported object with a few hundred parameters set one by one read them all a few
+ * hundred times, which made most of a big import's garbage.
+ */
+export function writeValues(d: Uint8Array, fmt: FormatDef, fields: Readonly<Record<string, RecordValue>>): Uint8Array {
+  const entries = Object.entries(fields);
+  if (!entries.length) return d;
+  const values = readValues(d, fmt);
+  const at = valuesAt(d);
+  const out = d.slice();
+  // every field's value once a text field is set, as the pool is then written again
+  let pooled: RecordValue[] | null = null;
+  for (const [field, value] of entries) {
+    const i = fmt.fields.findIndex((f) => f.name === field);
+    if (!values || i < 0) throw new Error(`no field "${field}" in this record`);
+    const f = fmt.fields[i];
+    const o = at + f.off;
+    if (!f.kind) throw new Error(`field "${field}" can't be edited`);
+    if (TEXT.has(f.kind)) {
+      if (typeof value !== "string") throw new Error(`field "${field}" takes text`);
+      if (fmt.fields.some((g) => !g.kind)) throw new Error(`field "${field}" can't be edited`);
+      pooled ??= values.map((v) => v.value);
+      pooled[i] = value;
+    } else if (REAL.has(f.kind)) {
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`field "${field}" takes a number`);
+      setF64(out, o, value);
+    } else if (f.kind === "boolean") {
+      setU16(out, o, value ? 1 : 0);
+    } else {
+      if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`field "${field}" takes a whole number`);
+      if (f.kind === "color") setU16(out, o, value);
+      else setI32(out, o, value);
+    }
+  }
+  if (!pooled) return out;
+  const fixed = Math.max(0, ...fmt.fields.map((g) => g.off + sizeOf(g.kind!)));
+  const head = out.slice(0, at + fixed);
+  const pool: Uint8Array[] = [];
+  let next = fixed;
+  fmt.fields.forEach((g, k) => {
+    if (!TEXT.has(g.kind!)) return;
+    const s = encodeUtf16(pooled[k] as string);
+    setU32(head, at + g.off, s.length);
+    setU32(head, at + g.off + 4, next);
+    pool.push(s);
+    next += s.length;
+  });
+  const whole = concat([head, ...pool]);
+  setU64(whole, 0, BigInt(whole.length));
+  return whole;
+}
+
 /** Field type codes for the kinds a new field can take. */
 const NEW_TYPES: Partial<Record<FieldKind, number>> = { integer: 1, boolean: 2, number: 3, text: 4, dimension: 7 };
 /** a field name's most UTF-16 units: the name and its terminator fill the field's 128 bytes */

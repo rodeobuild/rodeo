@@ -154,26 +154,32 @@ function resolve(lv: LValue, env: Env, write: boolean): Cell | null {
       cell.set(arr);
     } else return null;
     const idx = acc.idx.map((e) => Math.floor(num(evalExpr(e, env))));
-    let flat: number;
-    if (arr.cols > 0) {
-      // A two-dimensional array takes a[i, j] or a[i][j]; the second bracket is read ahead here.
-      const next: Access | undefined = path[k + 1];
-      let r: number;
-      let c: number;
-      if (idx.length >= 2) {
-        r = idx[0];
-        c = idx[1];
-      } else if (idx.length === 1 && next && "idx" in next && next.idx.length === 1) {
-        r = idx[0];
-        c = Math.floor(num(evalExpr(next.idx[0], env)));
-        k++;
-      } else return null;
-      if (r < 1 || c < 1 || c > arr.cols) return null;
-      flat = (r - 1) * arr.cols + c;
-    } else flat = idx[0] ?? 0;
+    const flat = flatIndex(arr, idx, path[k + 1], env);
+    if (flat === null) return null;
+    if (arr.cols > 0 && idx.length < 2) k++;
     cell = elemCell(arr, flat, env.ctx);
   }
   return cell;
+}
+
+/**
+ * The 1-based place in an array that a[i], a[i, j] or a[i][j] names. A two-dimensional array takes
+ * a[i, j] or a[i][j]; for a[i][j] the second bracket is `next`, read ahead here (the caller steps
+ * past it). Null where a two-dimensional array is given no column, or a row or column out of range.
+ */
+function flatIndex(arr: GdlArray, idx: readonly number[], next: Access | undefined, env: Env): number | null {
+  if (arr.cols === 0) return idx[0] ?? 0;
+  let r: number;
+  let c: number;
+  if (idx.length >= 2) {
+    r = idx[0];
+    c = idx[1];
+  } else if (idx.length === 1 && next && "idx" in next && next.idx.length === 1) {
+    r = idx[0];
+    c = Math.floor(num(evalExpr(next.idx[0], env)));
+  } else return null;
+  if (r < 1 || c < 1 || c > arr.cols) return null;
+  return (r - 1) * arr.cols + c;
 }
 
 /** Element i (1-based) of an array: reads past the end give nothing; writes grow a dynamic array and are dropped for a static one. */
@@ -205,14 +211,33 @@ function elemCell(a: GdlArray, i: number, ctx: Ctx): Cell {
 /** Functions GDL lets a script name without brackets (PRISM_ NSP / 3, h, GET(NSP); x = PI). */
 const BARE_FUNCTIONS = new Set(["NSP", "PI"]);
 
+/**
+ * A variable's value, or an element's or key's of one: what resolve's place would give, found
+ * without making a place (reads are most of a script's work, and each place was three objects).
+ */
 function readLV(lv: LValue, env: Env): Value {
   const name = lv.name.toUpperCase();
-  if (lv.path.length === 0 && BARE_FUNCTIONS.has(name) && !env.vars.has(name)) {
+  const path = lv.path;
+  if (path.length === 0 && BARE_FUNCTIONS.has(name) && !env.vars.has(name)) {
     return callFunction(name, env.rt, [], fnEnv(env)) ?? 0;
   }
-  const cell = resolve(lv, env, false);
-  if (!cell) return 0;
-  return cell.get() ?? 0;
+  let cur: Value | undefined = env.vars.get(name) ?? env.ctx.opts.globals.get(name);
+  for (let k = 0; k < path.length; k++) {
+    const acc: Access = path[k];
+    if ("key" in acc) {
+      if (!isDict(cur)) return 0;
+      cur = cur.map.get(acc.key.toUpperCase());
+      continue;
+    }
+    if (!isArray(cur)) return 0;
+    const arr = cur;
+    const idx = acc.idx.map((e) => Math.floor(num(evalExpr(e, env))));
+    const flat = flatIndex(arr, idx, path[k + 1], env);
+    if (flat === null) return 0;
+    if (arr.cols > 0 && idx.length < 2) k++;
+    cur = flat >= 1 && flat <= arr.data.length ? arr.data[flat - 1] : undefined;
+  }
+  return cur ?? 0;
 }
 
 /** Stores a value; a whole array or dictionary is copied, so the two names never share storage. */

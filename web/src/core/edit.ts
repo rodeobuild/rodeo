@@ -134,7 +134,7 @@ import { viewportDataViz } from "./dataviz.ts";
 import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } from "./markers.ts";
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
-import { RECORD, RECORD_FORMAT, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, type FormatDef } from "./params.ts";
+import { RECORD, RECORD_FORMAT, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
 import { NEXT_MARK, Rec, newGuid } from "./records.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
@@ -1165,9 +1165,11 @@ export class Session implements EditSession {
     return new Plan(this.doc.datas);
   }
 
-  private commit(plan: Plan, kind: ChangeKind, ids: string[] = []): void {
-    // an edit inside a definition redraws its instances everywhere
-    if (kind === "objects" && (plan.symbolsChanged || ids.some((id) => this.insideSymbol(id)))) kind = "all";
+  /** `made`: the ids are of objects the plan adds, which the drawing doesn't have yet. */
+  private commit(plan: Plan, kind: ChangeKind, ids: string[] = [], made = false): void {
+    // an edit inside a definition redraws its instances everywhere; objects just made can't be looked
+    // up before the commit (looking would build the whole object index at every add of an import)
+    if (kind === "objects" && (plan.symbolsChanged || (!made && ids.some((id) => this.insideSymbol(id))))) kind = "all";
     const after = plan.build();
     this.guardChange(this.doc.datas, after);
     if (this.batching) {
@@ -3058,6 +3060,7 @@ export class Session implements EditSession {
       p,
       "objects",
       ids.filter((id) => id),
+      true,
     );
     return ids;
   }
@@ -4212,7 +4215,7 @@ export class Session implements EditSession {
     p.insert(at, block);
     this.refitGroups(p, [], new Map([[layer, roots]]));
     const ids = roots.map((d) => recOfData(d).guid);
-    this.commit(p, "objects", ids);
+    this.commit(p, "objects", ids, true);
     return ids;
   }
 
@@ -5467,7 +5470,7 @@ export class Session implements EditSession {
       if (!rec) throw new Error(`${r.typeName} has no record "${name}"`);
       const was = p.cur(rec.index);
       let data = was;
-      for (const [field, value] of Object.entries(fields)) data = writeValue(data, fmt, field, value);
+      data = writeValues(data, fmt, fields);
       p.set(rec.index, data);
       // a Heliodon's sun follows its place, date and time, as setRecordField has it
       if (fmt.parametric && Object.keys(fields).some((f) => HELIODON_INPUTS.has(f)) && this.doc.pluginName(r) === HELIODON) this.writeSun(p, r, { rec, fmt }, undefined, was);
@@ -5488,7 +5491,7 @@ export class Session implements EditSession {
       const rec = def.children.find((c) => c.type === RECORD && recordFormat(c.data) === format);
       if (!rec) throw new Error(`the symbol "${this.doc.names.get(symbol) ?? symbol}" has no record "${name}"`);
       let data = p.cur(rec.index);
-      for (const [field, value] of Object.entries(fields)) data = writeValue(data, fmt, field, value);
+      data = writeValues(data, fmt, fields);
       p.set(rec.index, data);
       changed = true;
     }
@@ -5548,7 +5551,7 @@ export class Session implements EditSession {
         const { fmt, defaults } = formatOf(format);
         const had = r.children.find((c) => c.type === RECORD && recordFormat(c.data) === format);
         let data = had ? p.cur(had.index) : this.newAux(RECORD, defaults.subarray(0x50));
-        for (const [field, value] of Object.entries(fields)) data = writeValue(data, fmt, field, value);
+        data = writeValues(data, fmt, fields);
         if (had) p.set(had.index, data);
         else fresh.push(data);
       }
@@ -7866,7 +7869,7 @@ export class Session implements EditSession {
     naming.write(p);
     this.refitGroups(p, [], new Map([[layer, roots]]));
     const ids = roots.map((d) => recOfData(d).guid);
-    this.commit(p, "objects", ids);
+    this.commit(p, "objects", ids, true);
     return ids;
   }
 
@@ -8249,6 +8252,7 @@ export class Session implements EditSession {
       p,
       "objects",
       ids.filter((id) => id),
+      true,
     );
     return ids;
   }

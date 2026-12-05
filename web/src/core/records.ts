@@ -203,17 +203,25 @@ export function buildTree(recs: Rec[]): Rec[] {
   }
 
   const roots: Rec[] = [];
-  const stack: Array<{ owner: bigint; parent: Rec | null }> = [];
+  // each owner as its two 32-bit halves: the same as comparing rec.owner, with no BigInt made for
+  // every record at every edit (a big import rebuilds the tree thousands of times)
+  const stack: Array<{ lo: number; hi: number; parent: Rec | null }> = [];
+  const listOf = (lo: number, hi: number): number => {
+    for (let k = stack.length - 1; k >= 0; k--) if (stack[k].lo === lo && stack[k].hi === hi) return k;
+    return -1;
+  };
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i];
-    const owner = rec.owner;
-    if (stack.length > 0 && stack[stack.length - 1].owner === owner) {
+    const lo = u32(rec.data, 0x26);
+    const hi = u32(rec.data, 0x2a);
+    const top = stack.length - 1;
+    if (top >= 0 && stack[top].lo === lo && stack[top].hi === hi) {
       // sibling of the current list
-    } else if (stack.some((e) => e.owner === owner)) {
-      while (stack[stack.length - 1].owner !== owner) stack.pop();
     } else {
+      const k = listOf(lo, hi);
+      if (k >= 0) stack.length = k + 1;
       // a new owner opens a list whose parent is the record just before it
-      stack.push({ owner, parent: i > 0 ? recs[i - 1] : null });
+      else stack.push({ lo, hi, parent: i > 0 ? recs[i - 1] : null });
     }
     const parent = stack[stack.length - 1].parent;
     rec.parent = parent;

@@ -54,6 +54,16 @@ export const RELEASES: readonly Release[] = [
     "speed",
   ),
   release(
+    "2026-12-05T12:21:00Z",
+    "archicad-faster",
+    "Big Archicad projects open faster, in less memory",
+    `Big Archicad projects open in about two thirds of the time, or less, and take less memory while they do.
+- Graphisoft's sample Water Educational Center opens in 6 minutes where it took 11, and S-Office in 4 where it took 10.
+- In Safari and the desktop app, whose engine holds on to more memory than Chrome's, Grow needs 13 GB at most while it opens, where it needed 17.5.
+- What comes in is the same as before, to the byte.`,
+    "speed",
+  ),
+  release(
     "2026-12-05T12:20:00Z",
     "desktop-big-archicad",
     "Desktop app: big Archicad projects, and running out of memory",

@@ -56,24 +56,40 @@ export function f32(b: Uint8Array, off: number): number {
   return inside(b, off, 4) ? scratch(b, off, 4).getFloat32(0, true) : view(b).getFloat32(off, true);
 }
 
+// The setters write inside `b` byte by byte too (the low bytes of `v`, which are what a DataView
+// writes for any number), so an edit makes no DataView, and no ArrayBuffer for a record's bytes,
+// which JavaScriptCore gives a typed array only once its buffer is asked for. A big import set
+// millions of fields.
+
 export function setU16(b: Uint8Array, off: number, v: number): void {
-  view(b).setUint16(off, v, true);
+  if (!inside(b, off, 2)) return view(b).setUint16(off, v, true);
+  b[off] = v & 0xff;
+  b[off + 1] = (v >>> 8) & 0xff;
 }
 
 export function setI16(b: Uint8Array, off: number, v: number): void {
-  view(b).setInt16(off, v, true);
+  if (!inside(b, off, 2)) return view(b).setInt16(off, v, true);
+  b[off] = v & 0xff;
+  b[off + 1] = (v >>> 8) & 0xff;
 }
 
 export function setU32(b: Uint8Array, off: number, v: number): void {
-  view(b).setUint32(off, v, true);
+  if (!inside(b, off, 4)) return view(b).setUint32(off, v, true);
+  b[off] = v & 0xff;
+  b[off + 1] = (v >>> 8) & 0xff;
+  b[off + 2] = (v >>> 16) & 0xff;
+  b[off + 3] = (v >>> 24) & 0xff;
 }
 
 export function setI32(b: Uint8Array, off: number, v: number): void {
-  view(b).setInt32(off, v, true);
+  if (!inside(b, off, 4)) return view(b).setInt32(off, v, true);
+  setU32(b, off, v);
 }
 
 export function setU64(b: Uint8Array, off: number, v: bigint): void {
-  view(b).setBigUint64(off, v, true);
+  if (!inside(b, off, 8)) return view(b).setBigUint64(off, v, true);
+  SCRATCH_VIEW.setBigUint64(0, v, true);
+  for (let i = 0; i < 8; i++) b[off + i] = SCRATCH[i];
 }
 
 export function setF64(b: Uint8Array, off: number, v: number): void {
