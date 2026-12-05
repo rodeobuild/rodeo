@@ -208,9 +208,54 @@ const polys = (items: PlanItem[]): Extract<PlanItem, { k: "poly" }>[] => items.f
 // ---- text ------------------------------------------------------------------------------------------
 
 {
+  const r = exec("DEFINE STYLE \"s\" \"Arial\", 3, 7, 0\nSET STYLE \"s\"\nTEXT2 1, 2, \"hi\"");
+  const t = r.items.find((i) => i.k === "text");
+  check("TEXT2 takes its style's anchor and size", t?.k === "text" && t.anchor === 7 && t.size === 3, JSON.stringify(t));
+}
+
+{
   const r = exec("TEXT2 1, 2, \"hi\"");
   const t = r.items[0];
   check("TEXT2 places its text", t?.k === "text" && pt(t.at, [1, 2]) && t.text === "hi" && t.angle === 0, JSON.stringify(t));
+}
+
+{
+  // a zone stamp's way of writing: a paragraph per row, put in a text block and written by RICHTEXT2
+  const r = exec(`n = "Kitchen" : s = "12.5"
+PEN 1
+paragraph "P1" 2, 0, 0, 0, 1, 0
+  pen 4
+  set style "big"
+  n + " " + "1"
+endparagraph
+paragraph "P2" 2, 0, 0, 0, 1, 0
+  s
+  " m2"
+endparagraph
+textblock "T1" 0.05, 5, 90, 1, 1, 0, "P1", "P2"
+richtext2 1, 2, "T1"
+LINE2 0, 0, 1, 0
+richtext2 0, 0, "none"`);
+  const t = r.items.filter((i) => i.k === "text");
+  const l = lines(r.items);
+  check("RICHTEXT2 writes its text block's paragraphs, a line each, in the first's pen and style, at its angle", t[0]?.k === "text" && t[0].text === "Kitchen 1\r12.5 m2" && pt(t[0].at, [1, 2]) && t[0].pen === 4 && t[0].style === "big" && t[0].angle === 90, JSON.stringify(t[0]));
+  check("a paragraph's pen doesn't change the part's", l[0]?.pen === 1, JSON.stringify(l[0]));
+  check("RICHTEXT2 of a block never defined writes nothing", t.length === 1, JSON.stringify(t[1]));
+}
+
+{
+  const r = exec(`DEFINE STYLE "big" "Arial", 3, 1, 0
+paragraph "P" 1, 0, 0, 0, 1, 0
+  set style "big"
+  "abcde\\nab"
+endparagraph
+textblock "T" 0, 1, 0, 1, 1, 0, "P"
+n = request("TEXTBLOCK_INFO", "T", w, h)
+TEXT2 0, 0, n
+TEXT2 0, 0, w
+TEXT2 0, 0, h`);
+  const t = r.items.flatMap((i) => (i.k === "text" ? [Number(i.text)] : []));
+  check("TEXTBLOCK_INFO gives a block's size in mm: a line its style's size tall, 0.6 of it a character", t[0] === 2 && Math.abs(t[1] - 9) < 1e-9 && t[2] === 6, JSON.stringify(t));
 }
 
 // ---- stacking ---------------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
 import { archicadBuilding } from "./building.ts";
 import type { Construction, Roof, Slab, Wall } from "./construction.ts";
-import type { DraftFill, DraftLine, Drafting } from "./drafting.ts";
+import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { Column, Structure } from "./structure.ts";
@@ -201,6 +201,7 @@ const libparts = {
   objects: [
     { ...placed, guid: "chair", floor: F0, layer: 2, id: "C1", position: { x: 1, y: 1, z: 0 }, angle: 0, mirrored: false, a: 0.5, b: 0.6, height: 0.9, owner: null } as PlacedObject,
     { ...placed, guid: "tree", database: "sec", floor: null, layer: 1, id: "TREE", position: { x: 40, y: 0, z: 0 }, angle: 0, mirrored: false, a: 2, b: 2, height: 5, owner: null } as PlacedObject,
+    { ...placed, guid: "stamp", floor: null, layer: 1, id: "STAMP", position: { x: 1.5, y: 1.5, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 0, owner: null } as PlacedObject,
     { ...placed, guid: "panel", floor: null, layer: 2, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 1, owner: { kind: "railing post", guid: "r" } } as PlacedObject,
   ],
   lamps: [],
@@ -243,7 +244,7 @@ const drafting = {
   texts: [],
   dimensions: [],
   levelDimensions: [],
-  zones: [],
+  zones: [{ ...where, floor: F1, story: 1, guid: "zone", name: "Kitchen", number: "1", shape: flat(square(0, 0, 3, 3)), base: 0, height: 3, stamp: "stamp" } as DraftZone],
   cameras: [],
   hotspots: [],
   groups: [],
@@ -294,6 +295,7 @@ check(chair?.bodies[0].box === true && model.skipped["stair and railing parts wh
 const line = model.drawing.find((d) => d.shape.kind === "line" && d.attrs?.penFore === 255);
 check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its pen's colour and weight");
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
+check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");

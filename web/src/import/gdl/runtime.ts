@@ -276,9 +276,23 @@ export type PlanItem =
       readonly lineType: number;
       readonly fill: { readonly pattern: number; readonly pen: number; readonly background: number } | null;
     }
-  | { readonly k: "text"; readonly at: Vec2; readonly text: string; readonly angle: number; readonly style: string; readonly pen: number };
+  | {
+      readonly k: "text";
+      readonly at: Vec2;
+      readonly text: string;
+      readonly angle: number;
+      readonly style: string;
+      readonly pen: number;
+      /** where `at` is on the text, as GDL numbers it: 1–3 top left to right, 4–6 middle, 7–9 bottom (from its style or text block) */
+      readonly anchor?: number;
+      /** its height in mm on paper, from its style */
+      readonly size?: number;
+    };
 
 /** Where 2D commands put what they draw; `space` maps their local coordinates to the plan's. */
+/** The text blocks a part's TEXTBLOCK commands defined, by upper-case name: their size in mm on paper (REQUEST TEXTBLOCK_INFO). */
+export const textBlockSizes = new WeakMap<Plan2, Map<string, { readonly width: number; readonly height: number }>>();
+
 export class Plan2 {
   readonly out: PlanItem[] = [];
   constructor(readonly space: Space) {}

@@ -271,7 +271,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Roofs, meshes, morphs, beams, columns, curtain walls and curved or slanted walls come in as 3D, in their surfaces' colours.
 - Floor plan lines, arcs, polylines, splines, fills, text, dimensions and zones come in as 2D in their pens' colours and weights.
 - Doors, windows, objects and lamps come in as their real shapes: Rodeo runs each library part's GDL script from the project's own library, so a window comes in with its frame, sashes and glass, a chair as the chair, and each draws its plan symbol on its story's plan. Parts alike in their library part and settings become one symbol. Each keeps its library part's parameters as records, and doors and windows cut their walls.
-- Labels, zone stamps, drawing titles and other 2D-only parts come in as their plan symbols.
+- Labels, zone stamps, drawing titles and other 2D-only parts come in as their plan symbols, their text where their style puts it. A zone's stamp is drawn on its zone's story, with the name, number and area the stamp shows; a zone whose stamp isn't in the project is labelled with its name, number and area.
 - Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
 - Profiled rails, posts, beams and stringers take their section from the project's own complex profiles, in their building materials' surfaces.
 - Hotlinked modules come in wherever they're placed.

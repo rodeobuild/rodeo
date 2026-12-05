@@ -665,6 +665,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   let stairPartsDrawn = 0;
   /** objects placed in a worksheet, detail, section or layout: 2D there, drawn with the view's drafting */
   const inViews: { o: (typeof lp.objects)[number]; kind: DatabaseKind }[] = [];
+  /** zone stamps, by GUID: the file gives them no story, so each is drawn with its zone */
+  const stamps = new Map<string, (typeof lp.objects)[number]>();
+  const stamped = new Set(r.drafting.zones.flatMap((z) => (z.stamp ? [z.stamp] : [])));
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
@@ -702,6 +705,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     }
     // an object drawn in a view other than a floor plan isn't in the model (a hotlinked module's own
     // database holds the module's copy, placed with each of its placements)
+    if (stamped.has(o.guid)) {
+      stamps.set(o.guid, o);
+      continue;
+    }
     const viewKind = o.database ? r.drafting.databases.get(o.database) : undefined;
     if (viewKind && viewKind !== "floorPlan") {
       if (viewKind !== "hotlinkModule") inViews.push({ o, kind: viewKind });
@@ -890,6 +897,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (!contours.length) continue;
     const category = categoryOf(z.layer);
     for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, outlineAttrs);
+    // its stamp's plan symbol where the stamp draws one, else the zone's name, number and area
+    const stamp = z.stamp ? stamps.get(z.stamp) : undefined;
+    const run = stamp ? runOf(stamp, stamp.libPart ? `${stamp.libPart.fileName}|${JSON.stringify(stamp.params)}` : null) : null;
+    const symbol = stamp && run ? partPlan(run, objectFrame(stamp, [stamp.position.x * M, stamp.position.y * M, 0], run), planLook) : [];
+    for (const it of symbol) out.put(categoryOf(stamp!.layer), it.shape, it.attrs);
+    if (symbol.some((it) => it.shape.kind === "text")) continue;
     const c0 = centroid(contours[0]);
     const label = [z.name.trim(), z.number.trim()].filter(Boolean).join("\r");
     const m2 = (Math.abs(area2(contours[0])) - contours.slice(1).reduce((s, h2) => s + Math.abs(area2(h2)), 0)) / 2 / 1e6;

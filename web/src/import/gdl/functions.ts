@@ -3,7 +3,7 @@
 // and some read a bare word as a keyword (IND(MATERIAL, "x")). Angles are degrees, as in GDL.
 
 import type { Expr } from "./ast.ts";
-import { isArray, isDict, num, str, type GdlArray, type Runtime, type Value } from "./runtime.ts";
+import { isArray, isDict, num, str, textBlockSizes, type GdlArray, type Runtime, type Value } from "./runtime.ts";
 
 /**
  * The host's answer to REQUEST(name, arg, …), or null to fall back to the built-in table. `outs` fills
@@ -83,6 +83,13 @@ const BUILTIN_REQUESTS: Record<string, { value: Value; outs: Value[] }> = {
   NAME_OF_PLAN: { value: 1, outs: [""] },
   NAME_OF_MAIN: { value: 1, outs: [""] },
   MODEL_VIEW_OPTION: { value: 0, outs: [] },
+  // the project's unit formats, as STR takes them: metric, two decimals (zone stamps write areas with them)
+  AREA_DIMENSION: { value: 1, outs: ["%.2sqm"] },
+  CALC_AREA_UNIT: { value: 1, outs: ["%.2sqm"] },
+  CALC_LENGTH_UNIT: { value: 1, outs: ["%.2m"] },
+  CALC_VOLUME_UNIT: { value: 1, outs: ["%.2cum"] },
+  LINEAR_DIMENSION: { value: 1, outs: ["%.2m"] },
+  LEVEL_DIMENSION: { value: 1, outs: ["%.2m"] },
 };
 
 /** REQUEST(name, arg, outs…): the host answers first; then the built-in table; anything else is 0 with a warning. */
@@ -100,6 +107,14 @@ function request(rt: Runtime, args: readonly Expr[], env: FnEnv): Value {
     });
   };
   const input = (i: number): Value => (i < outExprs.length ? rt.value(outExprs[i]) : 0);
+  // TEXTBLOCK_INFO (block; out width, height): the size of a text block the part defined, in mm on paper
+  if (name.toUpperCase() === "TEXTBLOCK_INFO") {
+    const size = textBlockSizes.get(rt.plan)?.get(str(arg).toUpperCase());
+    if (size) {
+      outs([size.width, size.height]);
+      return 2;
+    }
+  }
   const answer = env.request?.(name, arg, outs, input) ?? null;
   if (answer !== null) return answer;
   const builtin = BUILTIN_REQUESTS[name.toUpperCase()];

@@ -5,7 +5,7 @@
 
 import type { Expr } from "./ast.ts";
 import { contours, type PolyPoint } from "./polygon.ts";
-import { apply, arcSegments, registerCommands, rotationZ, type Body, type Plan2, type PlanItem, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
+import { apply, arcSegments, registerCommands, rotationZ, textBlockSizes, type Body, type Plan2, type PlanItem, type Runtime, type Vec2, type Vec3 } from "./runtime.ts";
 
 // ---- the 3D source for PROJECT2 ------------------------------------------------------------------
 
@@ -22,11 +22,11 @@ export function setProjectSource(plan: Plan2, bodies: () => Body[]): void {
 
 // ---- text styles -----------------------------------------------------------------------------------
 
-/** DEFINE STYLE name, font, size: the styles a part defines, by name, for TEXT2 to look up. */
-const styles = new WeakMap<Plan2, Map<string, { font: string; size: number }>>();
+/** DEFINE STYLE name, font, size, anchor: the styles a part defines, by name, for TEXT2 to look up. */
+const styles = new WeakMap<Plan2, Map<string, { font: string; size: number; anchor: number }>>();
 
-/** The font and size a style name was defined with (null when the part never defined it). */
-export function textStyle(plan: Plan2, name: string): { font: string; size: number } | null {
+/** The font, size (mm) and anchor (1–9) a style name was defined with (null when the part never defined it). */
+export function textStyle(plan: Plan2, name: string): { font: string; size: number; anchor: number } | null {
   return styles.get(plan)?.get(name.toUpperCase()) ?? null;
 }
 
@@ -38,7 +38,93 @@ function defineStyle(rt: Runtime, args: readonly Expr[]): void {
     m = new Map();
     styles.set(rt.plan, m);
   }
-  m.set(name, { font: rt.string(args[1]), size: rt.number(args[2]) });
+  const anchor = args.length > 3 ? Math.round(rt.number(args[3])) : 1;
+  m.set(name, { font: rt.string(args[1]), size: rt.number(args[2]), anchor: anchor >= 1 && anchor <= 9 ? anchor : 1 });
+}
+
+// ---- text blocks -----------------------------------------------------------------------------------
+
+/** A paragraph's text with the pen it starts in. */
+interface Paragraph {
+  readonly text: string;
+  readonly pen: number;
+  readonly style: string;
+}
+
+/** The paragraphs and text blocks a part defines, by name, and the paragraph being written. */
+interface TextBlocks {
+  readonly paragraphs: Map<string, Paragraph>;
+  readonly blocks: Map<string, { readonly lines: readonly Paragraph[]; readonly angle: number; readonly anchor: number }>;
+  open: { name: string; text: string; pen: number; style: string; started: boolean } | null;
+}
+const textBlocks = new WeakMap<Plan2, TextBlocks>();
+function blocksOf(rt: Runtime): TextBlocks {
+  let b = textBlocks.get(rt.plan);
+  if (!b) textBlocks.set(rt.plan, (b = { paragraphs: new Map(), blocks: new Map(), open: null }));
+  return b;
+}
+/** GDL writes a line break in a string as \n. */
+const breaks = (text: string): string => text.replace(/\\n|\n/g, "\r");
+
+/** PARAGRAPH name, alignment, indents, spacing…: opens a paragraph in the part's pen and style. */
+function paragraph(rt: Runtime, args: readonly Expr[]): void {
+  if (!args.length) return rt.warn("PARAGRAPH needs a name");
+  blocksOf(rt).open = { name: rt.string(args[0]).toUpperCase(), text: "", pen: rt.state.pen, style: rt.state.style, started: false };
+}
+/** A paragraph's PEN or STYLE: the pen and style of the text after it (the paragraph keeps the first). */
+function paragraphSetting(kind: "pen" | "style") {
+  return (rt: Runtime, args: readonly Expr[]): void => {
+    const open = blocksOf(rt).open;
+    if (!open || !args.length || open.started) return;
+    if (kind === "pen") open.pen = rt.number(args[0]);
+    else open.style = rt.string(args[0]);
+  };
+}
+function paragraphText(rt: Runtime, args: readonly Expr[]): void {
+  const open = blocksOf(rt).open;
+  if (!open) return;
+  for (const e of args) open.text += breaks(rt.string(e));
+  open.started = true;
+}
+function endParagraph(rt: Runtime): void {
+  const b = blocksOf(rt);
+  if (b.open) b.paragraphs.set(b.open.name, { text: b.open.text, pen: b.open.pen, style: b.open.style });
+  b.open = null;
+}
+/**
+ * TEXTBLOCK name, width, anchor, angle, width factor, spacing factor, fixed height, then its paragraphs:
+ * each a paragraph's name, or text of its own. The block's lines are laid out at the angle (degrees).
+ */
+function textBlock(rt: Runtime, args: readonly Expr[]): void {
+  if (args.length < 8) return rt.warn("TEXTBLOCK needs a name, its layout and a paragraph");
+  const b = blocksOf(rt);
+  const lines = args.slice(7).map((e): Paragraph => {
+    const v = rt.string(e);
+    return b.paragraphs.get(v.toUpperCase()) ?? { text: breaks(v), pen: rt.state.pen, style: rt.state.style };
+  });
+  const name = rt.string(args[0]).toUpperCase();
+  const anchor = Math.round(rt.number(args[2]));
+  b.blocks.set(name, { lines, angle: rt.number(args[3]), anchor: anchor >= 1 && anchor <= 9 ? anchor : 1 });
+  // its size for TEXTBLOCK_INFO: a line of the first paragraph's style size each (2 mm for a style the part
+  // never defined), each character 0.6 of that wide, as STW measures, times the width factor
+  const size = textStyle(rt.plan, lines[0]?.style ?? "")?.size ?? 2;
+  const rows = lines.flatMap((l) => l.text.split("\r"));
+  const longest = rows.reduce((n, r) => Math.max(n, r.length), 0);
+  let sizes = textBlockSizes.get(rt.plan);
+  if (!sizes) textBlockSizes.set(rt.plan, (sizes = new Map()));
+  sizes.set(name, { width: longest * 0.6 * size * (rt.number(args[4]) || 1), height: rows.length * size });
+}
+/** RICHTEXT2 x, y, block: the text block's paragraphs, a line each; a block it never defined writes nothing. */
+function richText2(rt: Runtime, args: readonly Expr[]): void {
+  if (args.length < 3) return rt.warn("RICHTEXT2 needs a place and a text block");
+  const block = blocksOf(rt).blocks.get(rt.string(args[2]).toUpperCase());
+  if (!block) return rt.warn("RICHTEXT2 of a text block never defined");
+  const text = block.lines.map((l) => l.text).join("\r");
+  if (!text.trim()) return;
+  const at = rt.plan.at(numArg(rt, args, 0, 0), numArg(rt, args, 1, 0));
+  const style = block.lines[0]?.style ?? rt.state.style;
+  const size = textStyle(rt.plan, style)?.size;
+  rt.plan.out.push({ k: "text", at, text, angle: rt.plan.turn().angle + block.angle, style, pen: block.lines[0]?.pen ?? rt.state.pen, anchor: block.anchor, ...(size ? { size } : {}) });
 }
 
 // ---- helpers ---------------------------------------------------------------------------------------
@@ -119,7 +205,8 @@ function text2(rt: Runtime, args: readonly Expr[]): void {
   const x = numArg(rt, args, 0, 0);
   const y = numArg(rt, args, 1, 0);
   const text = args.length > 2 ? rt.string(args[2]) : "";
-  rt.plan.out.push({ k: "text", at: rt.plan.at(x, y), text, angle: rt.plan.turn().angle, style: rt.state.style, pen: rt.state.pen });
+  const style = textStyle(rt.plan, rt.state.style);
+  rt.plan.out.push({ k: "text", at: rt.plan.at(x, y), text, angle: rt.plan.turn().angle, style: rt.state.style, pen: rt.state.pen, ...(style ? { anchor: style.anchor, size: style.size } : {}) });
 }
 
 // ---- polygons --------------------------------------------------------------------------------------
@@ -388,8 +475,9 @@ registerCommands({
   WALLARC2: arc2,
   CIRCLE2: circle2,
   TEXT2: text2,
-  // RICHTEXT2 is drawn as its plain text: the markup is not laid out here.
-  RICHTEXT2: text2,
+  // RICHTEXT2 writes a text block's paragraphs, a line each, from its place; the block's width and
+  // alignment aren't laid out.
+  RICHTEXT2: richText2,
 
   POLY2: (rt, args) => polygon(rt, args, { name: "POLY2", header: 2, stride: 2 }),
   POLY2_: (rt, args) => polygon(rt, args, { name: "POLY2_", header: 2, stride: 3 }),
@@ -418,10 +506,14 @@ registerCommands({
   HOTSPOT2: () => {},
   HOTLINE2: () => {},
   HOTARC2: () => {},
-  // A text block's paragraphs are laid out by Archicad; they draw nothing here.
-  TEXTBLOCK: () => {},
-  PARAGRAPH: () => {},
-  ENDPARAGRAPH: () => {},
+  // Paragraphs and text blocks draw nothing themselves: RICHTEXT2 writes them.
+  TEXTBLOCK: textBlock,
+  PARAGRAPH: paragraph,
+  "PARAGRAPH PEN": paragraphSetting("pen"),
+  "PARAGRAPH STYLE": paragraphSetting("style"),
+  "PARAGRAPH MATERIAL": () => {},
+  "PARAGRAPH TEXT": paragraphText,
+  ENDPARAGRAPH: endParagraph,
   // A picture is an image placed in the symbol; it has no geometry here.
   PICTURE2: () => {},
   "PICTURE2{2}": () => {},

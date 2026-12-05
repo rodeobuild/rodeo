@@ -154,7 +154,11 @@ export function partPlan(run: PartRun, f: PartFrame, look: PlanLook): { shape: N
       if (!item.text.trim()) continue;
       const p = at2(f, item.at[0], item.at[1]);
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-      out.push({ shape: { kind: "text", at: p, text: item.text, height: look.textHeight, angle: flip ? turn - item.angle : turn + item.angle }, attrs: look.pen(item.pen) });
+      // GDL's anchor 1–9 runs top left to bottom right; Rodeo's alignment is 1 left, 2 centre, 3 right
+      // and 1 top, 3 centre, 5 bottom. A style's size is mm on paper, the default height 2 mm.
+      const anchor = item.anchor ?? 1;
+      const height = item.size && item.size > 0 && item.size <= 100 ? (look.textHeight * item.size) / 2 : look.textHeight;
+      out.push({ shape: { kind: "text", at: p, text: item.text, height, angle: flip ? turn - item.angle : turn + item.angle, hAlign: ((anchor - 1) % 3) + 1, vAlign: [1, 3, 5][Math.floor((anchor - 1) / 3)] }, attrs: look.pen(item.pen) });
     }
   }
   return out;

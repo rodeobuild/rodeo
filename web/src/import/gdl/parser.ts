@@ -259,6 +259,8 @@ class Parser {
         return this.dimStatement();
       case "DICT":
         return this.dictStatement();
+      case "PARAGRAPH":
+        return this.paragraph();
       default:
         if (this.tryAssign()) return;
         if (this.isOp("[", 1) || this.isOp(".", 1)) return this.expressionStatement();
@@ -498,6 +500,45 @@ class Parser {
     }
     this.pos = save;
     return false;
+  }
+
+  /**
+   * PARAGRAPH name args, then up to ENDPARAGRAPH its contents: [SET] PEN, [SET] STYLE and [SET] MATERIAL,
+   * which apply to the paragraph's text after them, and its text, a line of string expressions each. They
+   * are emitted as commands of their own ("PARAGRAPH PEN", "PARAGRAPH TEXT"…), so a pen or style in a
+   * paragraph doesn't change the part's own.
+   */
+  private paragraph(): void {
+    const t = this.advance();
+    this.emit({ op: "cmd", name: "PARAGRAPH", args: this.argList() }, t.line);
+    for (;;) {
+      while (this.peek().t === "nl" || this.peek().t === "colon") this.advance();
+      const p = this.peek();
+      if (p.t === "eof") this.fail("PARAGRAPH is never closed", t);
+      if (p.t === "id") {
+        const w = p.v.toUpperCase();
+        if (w === "ENDPARAGRAPH") {
+          this.advance();
+          this.emit({ op: "cmd", name: "ENDPARAGRAPH", args: [] }, p.line);
+          return;
+        }
+        const set = w === "SET" && this.peek(1).t === "id";
+        const kw = set ? this.peek(1).v.toUpperCase() : w;
+        if (kw === "PEN" || kw === "STYLE" || kw === "MATERIAL") {
+          this.advance();
+          if (set) this.advance();
+          this.emit({ op: "cmd", name: `PARAGRAPH ${kw}`, args: this.argList() }, p.line);
+          continue;
+        }
+      }
+      const args = [this.expr()];
+      for (;;) {
+        if (this.isOp(",")) this.advance();
+        else if (!this.startsExpr() || this.isWord("ENDPARAGRAPH")) break;
+        args.push(this.expr());
+      }
+      this.emit({ op: "cmd", name: "PARAGRAPH TEXT", args }, p.line);
+    }
   }
 
   /** A command: its name (one word, or SET/DEFINE with the word after, or DEL TOP) and its arguments. */
