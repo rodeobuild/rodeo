@@ -36,7 +36,7 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   step?.("Reading the walls, slabs and roofs");
   const construction = readConstruction(objects);
   step?.("Reading the beams, columns and curtain walls");
-  const placed = placeAttachedNodes(readStructure(objects), construction.slabs);
+  const placed = placeAttachedNodes(readStructure(objects), construction.slabs, construction.walls);
   step?.("Reading the doors, windows and objects");
   const libparts = readLibParts(objects);
   const structure = withRailingNodePoints(withFlightSteps(placed, libparts.objects), libparts.objects);

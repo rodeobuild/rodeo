@@ -20,7 +20,7 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, e = 1e-9): boolean => Math.abs(a - b) <= e;
-const { CLASS, LINK, SLAB_EDGE_HOST, HOST_LINK, SEGMENT_START } = internals;
+const { CLASS, LINK, SLAB_EDGE_HOST, WALL_HOST, HOST_LINK, SEGMENT_START } = internals;
 
 // ---- building payloads ---------------------------------------------------------------------------
 
@@ -331,6 +331,30 @@ const HOST_SLAB = g();
   add(CLASS.attachedVertex, vertices[3], payload(CLASS.attachedVertex, null, (o) => o.zeros(10).guid(SLAB_EDGE_HOST).zeros(4).u32(9).zeros(1), [[0x12, HOST_LINK, [HOST_SLAB]]]));
 }
 
+// ---- a railing ending at a wall's start, a node between it and the one before -----------------------------
+
+const RAILING_3 = g();
+const HOST_WALL = g();
+{
+  const nodes = [g(), g(), g()];
+  const vertices = [g(), g(), g()];
+  add(
+    CLASS.railing,
+    RAILING_3,
+    payload(CLASS.railing, 27, (o) => element(o, 27, null, ["R-3"], 7, 0, new Out().u8(0, 1, 0, 4, 0).f64(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0).zeros(72)), [
+      [0x12, LINK.floor, [FLOOR]],
+      [0x11, LINK.railingFirstNode, [nodes[0]]],
+      [0x01, LINK.railingNodes, nodes.slice(1)],
+    ]),
+  );
+  nodes.forEach((n, i) => add(CLASS.railingNode, n, payload(CLASS.railingNode, 27, (o) => o.zeros(8), [[0x11, LINK.nodeVertex, [vertices[i]]], [0x12, LINK.railingNodes, [RAILING_3]]])));
+  add(CLASS.railingVertex, vertices[0], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(0, 0, 0)));
+  // between the vertices either side: a quarter of the way, an f64 after the section's versions (a 34-byte section)
+  add(CLASS.betweenVertex, vertices[1], payload(CLASS.betweenVertex, null, (o) => o.zeros(10).f64(0.25).zeros(16)));
+  // at a wall's start: the wall host kind at +10, then 0 (its start) and 0 at +30 of a 39-byte section, the wall linked
+  add(CLASS.attachedVertex, vertices[2], payload(CLASS.attachedVertex, null, (o) => o.zeros(10).guid(WALL_HOST).zeros(4).u32(0).u32(0).zeros(1), [[0x12, HOST_LINK, [HOST_WALL]]]));
+}
+
 // ---- a railing whose segments are listed out of order, from its lead-in first node ----------------------
 // Each node but the first and the last names the segment that starts at it; the one no node names is the
 // lead-in's, from the first node, whose point is left far off and whose parts Archicad never places.
@@ -461,7 +485,15 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
     rl?.segments.length === 1 && near(rl.segmentHeights?.[0] ?? 0, 1.1) && near(rl.railHeights?.[Object.values(rl.parts).flat().find((x) => rl.railHeights?.[x] !== undefined) ?? ""] ?? 0, 0.35) && Object.keys(rl.railHeights ?? {}).length === 1,
     "railing: the segment's height and a rail's own height, read after their ID strings; the top rail has none of its own",
   );
-  check(rl?.attached?.[3]?.slab === HOST_SLAB && rl.attached[3].vertex === 9 && rl.attached[2] === null, "railing: the node on a slab's edge names the slab and its outline vertex");
+  const onSlab = rl?.attached?.[3];
+  check(!!onSlab && "slab" in onSlab && onSlab.slab === HOST_SLAB && onSlab.vertex === 9 && rl.attached![2] === null, "railing: the node on a slab's edge names the slab and its outline vertex");
+  const r3 = r.railings.find((x) => x.id === "R-3");
+  const at3 = r3?.attached ?? [];
+  check(!!r3 && r3.nodes[1] === null && r3.nodes[2] === null && !!at3[1] && "along" in at3[1] && near(at3[1].along, 0.25) && !!at3[2] && "wall" in at3[2] && at3[2].wall === HOST_WALL && at3[2].end === 0 && !r.problems["VBElem::RailingNode"], "railing: a node at a wall's start names the wall, and one between two names the fraction of the way");
+  const wall = { guid: HOST_WALL, story: 0, begin: { x: 8, y: 0 }, end: { x: 8, y: 5 }, bottomOffset: 0.1 };
+  const p3 = placeAttachedNodes(r, [], [wall]).railings.find((x) => x.id === "R-3");
+  check(near(p3?.nodes[2]?.x ?? 0, 8) && near(p3?.nodes[2]?.y ?? 1, 0) && near(p3?.nodes[2]?.z ?? 0, 0.1) && near(p3?.nodes[1]?.x ?? 0, 2) && near(p3?.nodes[1]?.z ?? 0, 0.025), "railing: the node at a wall's start stands there at its foot, the node between a quarter of the way to it");
+  check(placeAttachedNodes(r, [], [{ ...wall, story: 1 }]).railings.find((x) => x.id === "R-3")?.nodes[1] === null, "railing: not when the wall is on another story, nor the node between with it");
   const slab = (story: number) => ({ guid: HOST_SLAB, story, top: 0.25, outline: { contours: [[{ x: 0, y: 0 }, { x: 7, y: 3 }]], vertexIds: [[4, 9]] } });
   const placed = placeAttachedNodes(r, [slab(0)]).railings[0];
   check(near(placed.nodes[3]?.x ?? 0, 7) && near(placed.nodes[3]?.y ?? 0, 3) && near(placed.nodes[3]?.z ?? 0, 0.25) && placed.nodes[2] === null && near(placed.nodes[1]?.x ?? 0, 5), "railing: the node on a slab's edge stands on that vertex at the slab's top");
