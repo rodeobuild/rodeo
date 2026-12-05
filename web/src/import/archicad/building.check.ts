@@ -95,6 +95,7 @@ const wall = (guid: string, extra: Partial<Wall>): Wall =>
     box: null,
     openings: [],
     gables: [],
+    polygon: null,
     ...extra,
   }) as Wall;
 const opening = (guid: string, host: string, extra: Partial<Opening>): Opening => ({

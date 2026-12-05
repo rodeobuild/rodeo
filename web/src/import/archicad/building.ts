@@ -227,7 +227,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const centre = ((w.faces.outside + (w.faces.insideBegin + w.faces.insideEnd) / 2) / 2) * M;
     const thickness = Math.abs(w.faces.insideBegin - w.faces.outside) * M || w.thickness * M;
     const host = { storey, category, along: alongWall(w), centre, thickness };
-    const plain = !w.arcAngle && w.profileType === 0 && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6 && w.structure !== "profile";
+    const plain = !w.polygon && !w.arcAngle && w.profileType === 0 && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6 && w.structure !== "profile";
     if (plain && height > 0 && thickness > 0) {
       const b = { x: w.begin.x * M, y: w.begin.y * M };
       const e = { x: w.end.x * M, y: w.end.y * M };
@@ -248,12 +248,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       }
     }
     // any other wall: its outline standing from its foot to its top
-    const outline = w.footprint ? rings(w.footprint) : wallOutline(w);
+    const outline = w.polygon ? rings(w.polygon) : w.footprint ? rings(w.footprint) : wallOutline(w);
     if (!outline?.length || height <= 0) {
       skip("walls with no outline");
       continue;
     }
-    approx(w.arcAngle ? "curved walls are bodies, not walls" : w.profileType ? "slanted walls stand upright" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
+    approx(w.polygon ? "polygonal walls are bodies, not walls" : w.arcAngle ? "curved walls are bodies, not walls" : w.profileType ? "slanted walls stand upright" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
     objects.push({ ...element, bodies: [{ faces: flatPrism(outline[0], outline.slice(1), bottom, bottom + height), color: colorOfSurface(w.surfaces[0].index) }] });
     hosts.set(w.guid, host);
   }

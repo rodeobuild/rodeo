@@ -262,6 +262,8 @@ export interface Wall extends ConstructionBase {
   readonly composite: number;
   /** the object holding a complex profile's geometry, when the structure is a profile */
   readonly profileObject: string | null;
+  /** a polygonal wall's own outline in plan (its begin and end are then its reference line only); null for others */
+  readonly polygon: Polygon | null;
   /** reference side, opposite side, edges (order not confirmed) */
   readonly surfaces: readonly [Overridable, Overridable, Overridable];
   /** the plan outline as Archicad cached it; null when it stores none (rebuild from the reference line then) */
@@ -716,11 +718,25 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   const profileType = u16(d, E + 0xb8);
   const slantAlpha = f64(d, E + 0xba);
   const slantBeta = f64(d, E + 0xc2);
-  const buildingMaterial = attr(d, E + 0xd5);
-  const kind = u16(d, E + 0xe1);
-  const composite = attr(d, E + 0xe3);
+  // most walls have a 0 at E+0xcc; a polygonal wall its corner count (u32) and its outline (a Polygon2D)
+  // after it, and a few another block of their own: the fields from 03 00 02 00 02 00 02 00 on move by its length
+  let polygon: Polygon | null = null;
+  let F = E + 0xcd;
+  if (d[E + 0xcc] !== 0) {
+    let from = E + 0xcd;
+    const at = d[E + 0xcc] >= 3 ? polygonAt(d, E + 0xd0) : null;
+    if (at) {
+      polygon = at.polygon.contours.length ? at.polygon : null;
+      from = at.end;
+    }
+    F = findBytes(d, WALL_FIELDS, from, end);
+    need(F >= 0, "no wall fields");
+  }
+  const buildingMaterial = attr(d, F + 8);
+  const kind = u16(d, F + 20);
+  const composite = attr(d, F + 22);
   need(finite(begin.x, begin.y, endPt.x, endPt.y, thickness, endThickness, arcAngle, topOffset, height, bottomOffset), "wall numbers");
-  let q = E + 0xe9 + 5;
+  let q = F + 28 + 5;
   // in 25 and 27 a second gable list here (its records as in the header's)
   const gables = [...h.gables];
   if (h.version !== 29) {
@@ -733,10 +749,11 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   const flipped = d[q] !== 0;
   const referenceLocation = i32(d, q + 1);
   const referenceOffset = f64(d, q + 5);
+  // a polygonal wall keeps no footprint here (its own outline is its footprint)
   const footprintAt = polygonAt(d, q + 20);
-  need(footprintAt !== null, "no footprint polygon");
-  const footprint = footprintAt!.polygon.contours.length > 0 ? footprintAt!.polygon : null;
-  const box = footprintAt!.end + 77 <= end ? boxAt(d, footprintAt!.end + 4) : null;
+  need(footprintAt !== null || polygon !== null, "no footprint polygon");
+  const footprint = footprintAt && footprintAt.polygon.contours.length > 0 ? footprintAt.polygon : null;
+  const box = footprintAt && footprintAt.end + 77 <= end ? boxAt(d, footprintAt.end + 4) : null;
   const outside = flipped ? -referenceOffset : referenceOffset;
   const faces = {
     outside,
@@ -776,8 +793,11 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
     box,
     openings: [...linked(h.links, LINK.door), ...linked(h.links, LINK.window)],
     gables,
+    polygon,
   };
 }
+
+const WALL_FIELDS = [3, 0, 2, 0, 2, 0, 2, 0, 1, 0];
 
 // ---- slabs -------------------------------------------------------------------------------------
 
