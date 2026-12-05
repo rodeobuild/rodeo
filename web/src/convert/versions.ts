@@ -141,14 +141,20 @@ const ARCHICAD: readonly VersionRow[] = [
   ...[25, 26, 27, 28, 29].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "yes", "no")),
 ];
 
+/** SketchUp from 2021 on: one zip format, whose model revision (in the header and meta/meta.dat) is what a SketchUp checks; SketchUp 2027 opens revisions up to 18 and refuses higher ones (github.com/hew3d/skpwright) */
 const SKETCHUP: readonly VersionRow[] = [
-  ...([3, 4, 5] as const).map((v) => row(String(v), `SketchUp ${v}`, [2003, 2004, 2005][v - 3], `{${v}.0.x}`, "part", "no", "one of the two files tried read")),
+  ...([3, 4, 5] as const).map((v) => row(String(v), `SketchUp ${v}`, [2003, 2004, 2005][v - 3], `{${v}.0.x}`, "part", "no", "openskp's own test file reads; a box SketchUp saved in it comes in empty")),
   ...([6, 7, 8] as const).map((v) => row(String(v), `SketchUp ${v}`, [2007, 2008, 2010][v - 6], `{${v}.0.x}`, "yes", "no")),
   ...[2013, 2014, 2015, 2016].map((y) => row(String(y), `SketchUp ${y}`, y, `{${y - 2000}.0.x}`, "yes", "no")),
-  row("2017", "SketchUp 2017", 2016, "{17.0.x}", "yes", "part", "the one version Rodeo writes: SketchUp 2017 and newer open it"),
+  row("2017", "SketchUp 2017", 2016, "{17.0.x}", "yes", "part", "written unless another version is asked for: the format of SketchUp 2013 to 2020, which SketchUp 2017 and newer open; checked with Rodeo's reader, not yet in SketchUp"),
   ...[2018, 2019, 2020].map((y) => row(String(y), `SketchUp ${y}`, y - 1, `{${y - 2000}.0.x}`, "yes", "no")),
-  ...[2021, 2022, 2023].map((y) => row(String(y), `SketchUp ${y}`, y - 1, `{${y - 2000}.0.x}`, "untested", "no", y === 2021 ? "a zip container from this version on" : undefined)),
-  ...[2024, 2025, 2026, 2027].map((y) => row(String(y), `SketchUp ${y}`, y - 1, `{${y - 2000}.0.x}`, "yes", "no")),
+  row("2021", "SketchUp 2021", 2020, "{21.x.x}, model revision 8 to 11", "yes", "no", "a zip container from this version on; SketchUp's own test files (github.com/SketchUp/testup-2) read"),
+  row("2022", "SketchUp 2022", 2021, "{22.x.x}, model revision 13", "untested", "no"),
+  row("2023", "SketchUp 2023", 2022, "{23.x.x}", "untested", "no"),
+  row("2024", "SketchUp 2024", 2023, "{24.x.x}, model revision 14", "yes", "no"),
+  row("2025", "SketchUp 2025", 2024, "{25.x.x}, model revision 17", "yes", "yes", "written as {25.0.571}, revision 17, the revision SketchUp 2026 saves too: skpwright reads back every record and the same faces and edges as Rodeo's reader; not yet opened in SketchUp, and whether SketchUp 2021 to 2024 open it is untested"),
+  row("2026", "SketchUp 2026", 2025, "{26.x.x}, model revision 17", "yes", "no"),
+  row("2027", "SketchUp 2027", 2026, "{27.x.x}, model revision 18", "yes", "no"),
 ];
 
 const RHINO: readonly VersionRow[] = [
@@ -235,7 +241,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "dwg", name: "AutoCAD DWG", extensions: ["dwg"], group: "app", check: "LibreDWG's dwgread, ODA File Converter", versions: acad((code) => (DWG_READ.has(code) ? "yes" : "no"), () => "no") },
   { format: "rvt", name: "Revit", extensions: ["rvt", "rfa"], group: "app", versions: REVIT },
   { format: "pln", name: "Archicad", extensions: ["pln", "pla", "tpl"], group: "app", versions: ARCHICAD },
-  { format: "skp", name: "SketchUp", extensions: ["skp"], group: "app", writes: "2017", versions: SKETCHUP },
+  { format: "skp", name: "SketchUp", extensions: ["skp"], group: "app", writes: "2017", check: "skpwright's verify (github.com/hew3d/skpwright) reads a 2021-on file record by record and writes it back byte for byte; its mesh command lists the faces and edges", versions: SKETCHUP },
   { format: "3dm", name: "Rhino", extensions: ["3dm"], group: "app", writes: "8", check: "rhino3dm (McNeel's openNURBS) writes each version itself, and reads the file back with its archive number", versions: RHINO },
   { format: "blend", name: "Blender", extensions: ["blend"], group: "app", check: "Blender itself, from the command line", versions: BLENDER },
   { format: "sldprt", name: "SolidWorks part", extensions: ["sldprt"], group: "app", versions: single("any", "SolidWorks 2015 and newer", undefined, undefined, "part", "no", "the Parasolid body inside is read; which years is not measured") },

@@ -242,7 +242,7 @@ async function model3dBytes(
     }
     case "skp": {
       const { exportSkp } = await import("../export/skp.ts");
-      const skp = exportSkp(doc, set, flat);
+      const skp = exportSkp(doc, set, flat, version as import("../export/skp.ts").SkpVersion | undefined);
       if (skp.texturesLeftOut > 0) notes.push(`${counted(skp.texturesLeftOut, "texture")} written as colour`);
       if (skp.textsLeftOut > 0) notes.push(`${counted(skp.textsLeftOut, "text")} left out`);
       return skp.bytes;

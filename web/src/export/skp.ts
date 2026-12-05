@@ -1,6 +1,8 @@
 // The 3D model as a SketchUp file (.skp), so a drawing's model opens in SketchUp as its own: written
-// by openskp's writer (MIT, worked out from the files themselves, no SketchUp SDK) in the format of
-// SketchUp 2013 to 2020, which every later SketchUp opens. Inches, z up, as SketchUp keeps every model.
+// by openskp's writers (MIT, worked out from the files themselves, no SketchUp SDK) in the format of
+// SketchUp 2013 to 2020, which every later SketchUp opens, or asked for, in the zip format SketchUp
+// saves from 2021 on, at the model revision SketchUp 2025 and 2026 save (17), which SketchUp 2027
+// opens too; whether SketchUp 2021 to 2024 open that is untested. Inches, z up, as SketchUp keeps every model.
 // Each symbol placed is a component, defined once in its own frame and placed by its full matrix
 // (turned, mirrored, scaled), inside the components it is placed in too. Each top-level object on
 // the design layers the 3D view shows is a group named as the object, or, a symbol placed on its
@@ -19,7 +21,7 @@
 // that; its loci are guide points. Lights, texts and dimensions are left out. It is read back by
 // import/skp.ts.
 
-import { create, SkpWriteError, type ComponentDefinitionBuilder, type Matrix3x3, type Point3, type SkpBuilder, type UvPair } from "openskp";
+import { create, createVff, SkpWriteError, type Matrix3x3, type Point3, type SkpBuilder, type UvPair, type VffComponentDefinitionBuilder } from "openskp";
 import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, Pt, VwxDocument } from "../core/types.ts";
 import { ringsOf, type FlatObject } from "./scene3d.ts";
 
@@ -47,6 +49,50 @@ const ARC_MAX = 256;
 const SHORTEST = 0.0254;
 
 type Vec = [number, number, number];
+
+/**
+ * The versions written: "2017", the format of SketchUp 2013 to 2020 as SketchUp 2017 saves it ({17.0.1}),
+ * and "2025", the zip format of SketchUp 2021 on as SketchUp 2025 saves it ({25.0.571}, model revision 17).
+ */
+export const SKP_VERSIONS = ["2017", "2025"] as const;
+export type SkpVersion = (typeof SKP_VERSIONS)[number];
+/** the one every SketchUp from 2017 on opens */
+export const SKP_DEFAULT: SkpVersion = "2017";
+
+/** Where an instance or group goes and what it is on, as both of openskp's writers take it. */
+interface Placing {
+  name?: string;
+  layer?: number;
+  translation?: Point3;
+  matrix3x3?: Matrix3x3;
+}
+
+/** What the export asks of a component or group it writes into, in either of openskp's writers (D: their definition). */
+interface Into<D> {
+  addFace(points: readonly Point3[], options?: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void;
+  addPolyline(points: readonly Point3[], options?: { closed?: boolean }): void;
+  addInstance(definition: D, options?: Placing): void;
+  addGroupInstance(definition: D, options?: Placing): void;
+}
+
+/** What the export asks of the file it writes, in either of openskp's writers. */
+interface Builder<D> {
+  addMaterial(name: string, rgba: readonly number[], opacity?: number): number;
+  addTextureMaterial(name: string, image: Uint8Array, texturePath: string, appliedHeight: number, appliedWidth: number, opacity?: number): number;
+  addLayer(name: string, options: { hidden: boolean }): number;
+  addComponentDefinition(name: string, build: (def: D) => void, options?: { isGroup?: boolean }): D;
+  addGroup(build: (def: D) => void, options: Placing): unknown;
+  addInstance(definition: D, options?: Placing): void;
+  addConstructionPoint(position: Point3): void;
+  toBytes(): Uint8Array;
+}
+
+/**
+ * Sets the soft and smooth flags of the edges the next face written into `target` draws new, given in
+ * the order its loops run (each by its ends, as written, and whether it is soft); returns whether the
+ * face drew those and no others.
+ */
+type Flagger<D> = (target: D, fresh: readonly (readonly [Point3, Point3, boolean])[]) => () => boolean;
 
 /** A SketchUp file written, with what went into it. */
 export interface SkpFile {
@@ -170,14 +216,15 @@ function namer(): (name: string) => string {
  * face's new edges alike. A face whose edges differ (a cylinder's side strip, hard where it meets
  * its caps and soft between strips) needs each its own: the returned function sets the flags of
  * the new edges the next face draws, in the order it draws them, through the definition writer's
- * record header, whose only call with five arguments is an edge's.
+ * record header, whose only call with five arguments is an edge's. This is the SketchUp 2017 writer's.
  */
-function edgeFlags(skp: SkpBuilder): (flags: boolean[]) => () => boolean {
+function edgeFlags<D>(skp: SkpBuilder): Flagger<D> {
   type Drawbase = (material?: number, layer?: number, hidden?: boolean, soft?: boolean, smooth?: boolean) => void;
   let queue: boolean[] = [];
   let at = 0;
   let hooked: unknown = null;
-  return (flags) => {
+  return (_target, fresh) => {
+    const flags = fresh.map((e) => e[2]);
     const writer = (skp as unknown as { _definitionWriter(): { drawbase: Drawbase } | null })._definitionWriter();
     if (writer && writer !== hooked) {
       const plain = writer.drawbase;
@@ -201,8 +248,70 @@ function edgeFlags(skp: SkpBuilder): (flags: boolean[]) => () => boolean {
   };
 }
 
-/** The design layers in `layerIds` as a SketchUp file, their objects hidden from the 3D view left out. */
-export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[] = []): SkpFile {
+/**
+ * The same for the SketchUp 2025 writer, which also gives a face's new edges its flags alike: through
+ * the definition's entity editor, whose addEdge takes each edge's flags (6, plus 8 soft and 16 smooth)
+ * by its two vertices. It may turn a hole round before drawing it, so an edge's flags are found by its
+ * ends rather than by the order it comes in.
+ */
+function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
+  type Editor = {
+    edges: Map<string, unknown>;
+    addVertex(point: Point3): number;
+    addEdge(start: number, end: number, layer: number | null, options?: { flags?: number; curve?: number }): [number, boolean];
+  };
+  const pointKey = (p: Point3): string => `${p[0]},${p[1]},${p[2]}`;
+  const ends = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  let soft: Map<string, boolean> | null = null;
+  let drew = 0;
+  let unknown = 0;
+  const hooked = new WeakSet<Editor>();
+  return (target, fresh) => {
+    const editor = (target as unknown as { _editor: Editor })._editor;
+    if (!hooked.has(editor)) {
+      const at = new Map<number, string>();
+      const addVertex = editor.addVertex;
+      editor.addVertex = function (this: Editor, point) {
+        const id = addVertex.call(this, point);
+        at.set(id, pointKey(point));
+        return id;
+      };
+      const addEdge = editor.addEdge;
+      editor.addEdge = function (this: Editor, start, end, layer, options) {
+        const known = soft?.get(ends(at.get(start) ?? "", at.get(end) ?? ""));
+        const before = this.edges.size;
+        const out = addEdge.call(this, start, end, layer, soft ? { ...options, flags: known ? 6 | 8 | 16 : 6 } : options);
+        if (soft && this.edges.size > before) {
+          drew++;
+          if (known === undefined) unknown++;
+        }
+        return out;
+      };
+      hooked.add(editor);
+    }
+    soft = new Map(fresh.map(([a, b, s]) => [ends(pointKey(a), pointKey(b)), s]));
+    drew = 0;
+    unknown = 0;
+    return () => {
+      const right = drew === fresh.length && unknown === 0;
+      soft = null;
+      return right;
+    };
+  };
+}
+
+/**
+ * The design layers in `layerIds` as a SketchUp file, their objects hidden from the 3D view left out, in
+ * `version` (SKP_VERSIONS; SKP_DEFAULT when not given).
+ */
+export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[] = [], version: SkpVersion = SKP_DEFAULT): SkpFile {
+  if (version === "2025") return writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat);
+  const skp = create();
+  return writeSkp(skp, edgeFlags(skp), doc, layerIds, flat);
+}
+
+/** exportSkp through one of openskp's writers, `flags` its way of setting each edge's soft and smooth flags. */
+function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[]): SkpFile {
   const tree = doc.model3dTree();
   const shown = new Set(doc.model3d().map((m) => m.objectId));
   const objects = tree.objects.filter((o) => layerIds.has(o.layerId) && shown.has(o.id));
@@ -228,8 +337,6 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat:
   tree.symbols.forEach((s, k) => (draws[k] = used.has(k) && drawsAnything(s.content)));
   const within = (n: ModelTreeNode): ModelTreeNode[] => [n, ...n.groups.flatMap(within)];
   const nodes = [...tree.symbols.filter((_, k) => draws[k]).map((s) => s.content), ...objects].flatMap(within);
-
-  const skp = create();
 
   // materials first: a colour and opacity each, or a texture and opacity
   const textures = new Map(doc.resources().filter((r) => r.kind === "texture").map((r) => [r.index, r]));
@@ -303,21 +410,20 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat:
     else byClass.set(cls, chains);
   }
 
-  const flags = edgeFlags(skp);
   const defName = namer();
-  const defs: (ComponentDefinitionBuilder | undefined)[] = [];
+  const defs: (D | undefined)[] = [];
   let faces = 0;
   // a group in an object or a symbol is defined before what holds it (openskp writes one
   // definition at a time) and placed in it as a group
-  const inner = new Map<ModelTreeGroup, ComponentDefinitionBuilder>();
+  const inner = new Map<ModelTreeGroup, D>();
   const define = (n: ModelTreeNode): void => {
     for (const g of n.groups) {
       if (!drawsAnything(g)) continue;
       define(g);
-      inner.set(g, skp.addComponentDefinition(defName(g.name || "Group"), (def) => write(def, g, g.classIndex)));
+      inner.set(g, skp.addComponentDefinition(defName(g.name || "Group"), (def) => write(def, g, g.classIndex), { isGroup: true }));
     }
   };
-  const write = (target: ComponentDefinitionBuilder, n: ModelTreeNode, own: number): void => {
+  const write = (target: D, n: ModelTreeNode, own: number): void => {
     faces += writeNode(target, n, own, lookOf, tagOf, flags);
     for (const g of n.groups) {
       const def = inner.get(g);
@@ -356,9 +462,9 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat:
   let lines = 0;
   const layerNames = new Map(doc.layers().map((l) => [l.id, l.name]));
   for (const [layerId, byClass] of linework) {
-    const inside: [ComponentDefinitionBuilder, number][] = [];
+    const inside: [D, number][] = [];
     for (const [cls, chains] of byClass) {
-      if (cls !== none) inside.push([skp.addComponentDefinition(defName(classes.get(cls)?.name || "Class"), (def) => (lines += writeChains(def, chains))), cls]);
+      if (cls !== none) inside.push([skp.addComponentDefinition(defName(classes.get(cls)?.name || "Class"), (def) => (lines += writeChains(def, chains)), { isGroup: true }), cls]);
     }
     const own = byClass.get(none);
     skp.addGroup(
@@ -407,13 +513,13 @@ function instanceOptions(i: ModelTreeInstance, layer: number | undefined) {
  * triangles joined into faces, the edges between faces closer than 20° softened. `own` is the class
  * of what holds them, whose tag their faces don't repeat. Returns how many faces were written.
  */
-function writeNode(
-  target: ComponentDefinitionBuilder,
+function writeNode<D extends Into<D>>(
+  target: D,
   n: ModelTreeNode,
   own: number,
   lookOf: (p: ModelTreePiece) => Look,
   tagOf: (classIndex: number) => number | undefined,
-  flags: (flags: boolean[]) => () => boolean,
+  flags: Flagger<D>,
 ): number {
   const c = new Corners();
   const list: Face[] = [];
@@ -447,15 +553,16 @@ function writeNode(
   const drawn = new Set<string>();
   let count = 0;
   const put = (loops: number[][], f: Face, normal: Vec, softAt: (key: string) => boolean): boolean => {
-    const next: boolean[] = [];
+    const next: [Point3, Point3, boolean][] = [];
     const fresh: string[] = [];
     for (const loop of loops) for (let i = 0; i < loop.length; i++) {
-      const key = edgeKey(loop[i], loop[(i + 1) % loop.length]);
+      const [a, b] = [loop[i], loop[(i + 1) % loop.length]];
+      const key = edgeKey(a, b);
       if (drawn.has(key) || fresh.includes(key)) continue;
       fresh.push(key);
-      next.push(softAt(key));
+      next.push([c.point(a), c.point(b), softAt(key)]);
     }
-    const done = flags(next);
+    const done = flags(target, next);
     try {
       target.addFace(loops[0].map((k) => c.point(k)), {
         material: f.look.material,
@@ -540,7 +647,7 @@ function chainsOf(f: FlatObject): Chain[] {
  * that passes no corner twice as a closed curve, else each run of edges not yet drawn as a curve, cut where it
  * would pass a corner it has already passed. Returns how many curves were written.
  */
-function writeChains(target: ComponentDefinitionBuilder, chains: readonly Chain[]): number {
+function writeChains<D>(target: Into<D>, chains: readonly Chain[]): number {
   // welded on SketchUp's own tolerance, so lines that meet within it meet at one point
   const c = new Corners(1 / SHORTEST);
   const drawn = new Set<string>();
@@ -884,7 +991,12 @@ function simplify(c: Corners, list: Face[]): void {
   }
 }
 
-/** Three of a face's corners, far apart, each with where it lies on the face's image, in the inches openskp pins it by. */
+/**
+ * Three of a face's corners, far apart, each with where it lies on the face's image, in images across and up:
+ * openskp's writers measure the pins in SketchUp's own frame from the face's normal and over the material's
+ * applied size, as SketchUp and openskp's reader do (they measured along the face's first edge, in inches,
+ * before openskp 1.8).
+ */
 function pins(c: Corners, loop: readonly number[], f: Face, normal: Vec): UvPair[] {
   const tex = f.look.texture!;
   // the image projected along the face's main axis, as the 3D view lays it where the object doesn't
@@ -897,48 +1009,5 @@ function pins(c: Corners, loop: readonly number[], f: Face, normal: Vec): UvPair
   const e = sub(c.at[p1], c.at[p0]);
   let p2 = loop[2];
   for (const k of loop) if (length(cross(e, sub(c.at[k], c.at[p0]))) > length(cross(e, sub(c.at[p2], c.at[p0])))) p2 = k;
-  const [u0, w0, n] = writerFrame(loop.map((k) => c.point(k)));
-  const [xr, yr] = readerFrame(n);
-  return [p0, p1, p2].map((k) => {
-    const [u, v] = uvAt(k);
-    // openskp's writer measures a pin along the face's first edge and square to it, where SketchUp
-    // (and openskp's own reader, worked out from SketchUp's files) measures it in a frame from the
-    // face's normal alone: the point is turned from the one frame into the other about the normal
-    const p = c.point(k);
-    const [a, b, h] = [dot(p, xr), dot(p, yr), dot(p, n)];
-    const turned: Point3 = [0, 1, 2].map((i) => a * u0[i] + b * w0[i] + h * n[i]) as Point3;
-    // and reads a pinned (u, v) over the material's applied size
-    return [turned, [u * tex.width, v * tex.height]] as UvPair;
-  });
-}
-
-/** The frame openskp's writer pins a face's texture in: along its first edge, square to that in its plane, and its normal, as it works them out. */
-function writerFrame(points: readonly Point3[]): [Vec, Vec, Vec] {
-  // the normal as openskp's planeFromPolygon has it, number for number, as it is stored
-  let nx = 0;
-  let ny = 0;
-  let nz = 0;
-  for (let i = 0; i < points.length; i++) {
-    const [x0, y0, z0] = points[i];
-    const [x1, y1, z1] = points[(i + 1) % points.length];
-    nx += (y0 - y1) * (z0 + z1);
-    ny += (z0 - z1) * (x0 + x1);
-    nz += (x0 - x1) * (y0 + y1);
-  }
-  const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-  const n: Vec = [nx / len, ny / len, nz / len];
-  const e = sub(points[1] as Vec, points[0] as Vec);
-  const el = length(e);
-  const u: Vec = [e[0] / el, e[1] / el, e[2] / el];
-  const w = cross(n, u);
-  const wl = length(w);
-  return [u, [w[0] / wl, w[1] / wl, w[2] / wl], n];
-}
-
-/** The frame SketchUp measures a face's texture in from its normal (openskp's faceUvBasis): level across it, then up it. */
-function readerFrame(n: Vec): [Vec, Vec] {
-  const clen = Math.sqrt(n[1] * n[1] + n[0] * n[0]);
-  if (clen < 1e-9) return [[1, 0, 0], [0, n[2] >= 0 ? 1 : -1, 0]];
-  const xr: Vec = [-n[1] / clen, n[0] / clen, 0];
-  return [xr, cross(n, xr)];
+  return [p0, p1, p2].map((k) => [c.point(k), uvAt(k)] as UvPair);
 }

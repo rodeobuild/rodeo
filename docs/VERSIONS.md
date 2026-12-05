@@ -22,7 +22,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 22 | 5 ✅ 8 🟡❔ | ⬜ |
-| [SketchUp](#sketchup-skp) | 21 | 15 ✅ 6 🟡❔ | 1 🟡❔ |
+| [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
 | [Blender](#blender-blend) | 6 | 3 ✅ 1 🟡❔ | ⬜ |
 | [SolidWorks part](#solidworks-part-sldprt) | 1 | 1 🟡❔ | ⬜ |
@@ -198,11 +198,13 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 
 ### SketchUp (.skp)
 
+Checked without the program by: skpwright's verify (github.com/hew3d/skpwright) reads a 2021-on file record by record and writes it back byte for byte; its mesh command lists the faces and edges.
+
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| SketchUp 3 | {3.0.x} | 2003 | 🟡 | ⬜ |  | one of the two files tried read |
-| SketchUp 4 | {4.0.x} | 2004 | 🟡 | ⬜ |  | one of the two files tried read |
-| SketchUp 5 | {5.0.x} | 2005 | 🟡 | ⬜ |  | one of the two files tried read |
+| SketchUp 3 | {3.0.x} | 2003 | 🟡 | ⬜ |  | openskp's own test file reads; a box SketchUp saved in it comes in empty |
+| SketchUp 4 | {4.0.x} | 2004 | 🟡 | ⬜ |  | openskp's own test file reads; a box SketchUp saved in it comes in empty |
+| SketchUp 5 | {5.0.x} | 2005 | 🟡 | ⬜ |  | openskp's own test file reads; a box SketchUp saved in it comes in empty |
 | SketchUp 6 | {6.0.x} | 2007 | ✅ | ⬜ |  |  |
 | SketchUp 7 | {7.0.x} | 2008 | ✅ | ⬜ |  |  |
 | SketchUp 8 | {8.0.x} | 2010 | ✅ | ⬜ |  |  |
@@ -210,17 +212,17 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | SketchUp 2014 | {14.0.x} | 2014 | ✅ | ⬜ |  |  |
 | SketchUp 2015 | {15.0.x} | 2015 | ✅ | ⬜ |  |  |
 | SketchUp 2016 | {16.0.x} | 2016 | ✅ | ⬜ |  |  |
-| SketchUp 2017 | {17.0.x} | 2016 | ✅ | 🟡 | `2017` (default) | the one version Rodeo writes: SketchUp 2017 and newer open it |
+| SketchUp 2017 | {17.0.x} | 2016 | ✅ | 🟡 | `2017` (default) | written unless another version is asked for: the format of SketchUp 2013 to 2020, which SketchUp 2017 and newer open; checked with Rodeo's reader, not yet in SketchUp |
 | SketchUp 2018 | {18.0.x} | 2017 | ✅ | ⬜ |  |  |
 | SketchUp 2019 | {19.0.x} | 2018 | ✅ | ⬜ |  |  |
 | SketchUp 2020 | {20.0.x} | 2019 | ✅ | ⬜ |  |  |
-| SketchUp 2021 | {21.0.x} | 2020 | ❔ | ⬜ |  | a zip container from this version on |
-| SketchUp 2022 | {22.0.x} | 2021 | ❔ | ⬜ |  |  |
-| SketchUp 2023 | {23.0.x} | 2022 | ❔ | ⬜ |  |  |
-| SketchUp 2024 | {24.0.x} | 2023 | ✅ | ⬜ |  |  |
-| SketchUp 2025 | {25.0.x} | 2024 | ✅ | ⬜ |  |  |
-| SketchUp 2026 | {26.0.x} | 2025 | ✅ | ⬜ |  |  |
-| SketchUp 2027 | {27.0.x} | 2026 | ✅ | ⬜ |  |  |
+| SketchUp 2021 | {21.x.x}, model revision 8 to 11 | 2020 | ✅ | ⬜ |  | a zip container from this version on; SketchUp's own test files (github.com/SketchUp/testup-2) read |
+| SketchUp 2022 | {22.x.x}, model revision 13 | 2021 | ❔ | ⬜ |  |  |
+| SketchUp 2023 | {23.x.x} | 2022 | ❔ | ⬜ |  |  |
+| SketchUp 2024 | {24.x.x}, model revision 14 | 2023 | ✅ | ⬜ |  |  |
+| SketchUp 2025 | {25.x.x}, model revision 17 | 2024 | ✅ | ✅ | `2025` | written as {25.0.571}, revision 17, the revision SketchUp 2026 saves too: skpwright reads back every record and the same faces and edges as Rodeo's reader; not yet opened in SketchUp, and whether SketchUp 2021 to 2024 open it is untested |
+| SketchUp 2026 | {26.x.x}, model revision 17 | 2025 | ✅ | ⬜ |  |  |
+| SketchUp 2027 | {27.x.x}, model revision 18 | 2026 | ✅ | ⬜ |  |  |
 
 ### Rhino (.3dm)
 

@@ -16,10 +16,12 @@
 // a line along its side, a line too short to keep, an open polygon, a circle, a 100 m arc, a text and
 // a locus on a layer 3 m up) writes its linework as edges at that height, in a group named for the
 // layer with a group on the class's tag inside it, each edge once, the circle within 2 mm and the
-// 100 m arc in the 128 edges a half turn takes at most (7.53 mm off).
+// 100 m arc in the 128 edges a half turn takes at most (7.53 mm off). Each check runs for every version
+// written (SketchUp 2017, then 2025); SKP_VERSION=2025 runs one. SKP_OUT=<folder> keeps the files.
 
 import { parseSkp as readModel, type Definition } from "openskp";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { blankDrawing } from "../core/blank.ts";
@@ -27,7 +29,12 @@ import { openVwx, type MeshNode } from "../core/index.ts";
 import type { MeshTree, MeshTreeNode } from "../import/mesh.ts";
 import { parseSkp } from "../import/skp.ts";
 import { flatOf } from "./scene3d.ts";
-import { exportSkp } from "./skp.ts";
+import { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpVersion } from "./skp.ts";
+
+// the version written: SKP_VERSION picks one, else each in turn (the others in a run of their own, below)
+const version = (process.env.SKP_VERSION ?? SKP_DEFAULT) as SkpVersion;
+if (!SKP_VERSIONS.includes(version)) throw new Error(`SKP_VERSION ${version} isn't one of ${SKP_VERSIONS.join(", ")}`);
+console.log(`SketchUp ${version}`);
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -169,7 +176,12 @@ check(!!box && !!drum && !!spun && !!cut, "the drawing made");
 // ---- written and read back -----------------------------------------------------------------------
 
 const design = new Set(s.doc.layers().filter((l) => l.kind === "design").map((l) => l.id));
-const out = exportSkp(s.doc, design);
+const out = exportSkp(s.doc, design, [], version);
+// SKP_OUT, a folder, keeps the files written, to open in SketchUp or another reader
+const keep = (name: string, bytes: Uint8Array): void => {
+  if (process.env.SKP_OUT) writeFileSync(join(process.env.SKP_OUT, `${name}-${version}.skp`), bytes);
+};
+keep("model", out.bytes);
 const file = parseSkp(out.bytes);
 check(!!file.tree && file.frame?.mm === IN && file.frame.yUp === false, "a SketchUp file Rodeo's reader takes, in inches and z up");
 const tree: MeshTree = file.tree!;
@@ -290,7 +302,8 @@ const tex = file.textures ?? [];
 // (the drawing keeps the image padded to an even length)
 const kept = s.doc.resources().find((r) => r.index === brick)!.image!;
 check(
-  tex.length === 1 && tex[0].name === "Brick" && tex[0].mime === "image/png" && Buffer.from(tex[0].image).equals(Buffer.from(kept)) && near(tex[0].size * IN, 400, 1e-6),
+  // (to a millionth of an inch, as the 2021 format writes it)
+  tex.length === 1 && tex[0].name === "Brick" && tex[0].mime === "image/png" && Buffer.from(tex[0].image).equals(Buffer.from(kept)) && near(tex[0].size, 400 / IN, 1e-6),
   `the texture's image as the drawing keeps it, 400 mm across (${JSON.stringify(tex.map((t) => [t.name, t.mime, t.size * IN, t.image.length]))})`,
 );
 // each textured corner where the 3D view puts it on the image
@@ -369,7 +382,8 @@ check(!!drumDef && sides > 8 && drumSoft === sides, `the cylinder's ${sides} sid
   u.addObject(plan, { kind: "locus", at: { x: 2000, y: 1500 } }, plain);
   const layers = new Set(u.doc.layers().filter((l) => l.kind === "design").map((l) => l.id));
   const flat = flatOf(u.doc, layers);
-  const written = exportSkp(u.doc, layers, flat);
+  const written = exportSkp(u.doc, layers, flat, version);
+  keep("plan-2d", written.bytes);
   check(written.lines === 4 && written.textsLeftOut === 1, `2D only: the rectangle, polygon, circle and arc four curves, the text left out (${written.lines} curves, ${written.textsLeftOut} texts)`);
   const t = parseSkp(written.bytes).tree!;
   const g = t.top.groups.find((x) => x.name === "Plan 2D");
@@ -442,7 +456,9 @@ if (dir) {
     }
     let again: MeshTree | undefined;
     try {
-      again = parseSkp(exportSkp(t.doc, new Set([on])).bytes).tree;
+      const bytes = exportSkp(t.doc, new Set([on]), [], version).bytes;
+      keep(name.replace(/\.skp$/i, ""), bytes);
+      again = parseSkp(bytes).tree;
     } catch (err) {
       check(false, `${name}: written out again (${(err as Error).message})`);
       continue;
@@ -470,6 +486,14 @@ if (dir) {
     );
   }
   console.log(`     ${rewritten} of ${files.length} written out again`);
+}
+
+// then each other version, in a run of its own
+if (!process.env.SKP_VERSION) {
+  for (const other of SKP_VERSIONS.filter((v) => v !== version)) {
+    const run = spawnSync(process.execPath, [...process.execArgv, process.argv[1]], { env: { ...process.env, SKP_VERSION: other }, stdio: "inherit" });
+    if (run.status !== 0) failures++;
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

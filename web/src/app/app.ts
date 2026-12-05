@@ -9,6 +9,7 @@ import type { ColladaVersion } from "../export/collada.ts";
 import type { FbxVersion } from "../export/fbx.ts";
 import type { PlyVersion } from "../export/ply.ts";
 import type { RhinoVersion } from "../export/rhino.ts";
+import type { SkpVersion } from "../export/skp.ts";
 import { exportForYear, fileYear } from "../core/yearExport.ts";
 import { askVersion, askVwxYear, lastVersion } from "./exportVersion.ts";
 import { pageEmf } from "../export/emf.ts";
@@ -3936,7 +3937,7 @@ export class App {
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "skp") {
         const { exportSkp } = await import("../export/skp.ts");
-        const skp = exportSkp(doc, layers, flat);
+        const skp = exportSkp(doc, layers, flat, version as SkpVersion | undefined);
         await out(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
         const n = skp.texturesLeftOut;
         if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour: SketchUp keeps PNG and JPEG images only.`, "info");

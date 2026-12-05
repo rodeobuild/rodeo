@@ -13,6 +13,7 @@ import { IFC_DEFAULT, IFC_VERSIONS } from "../export/ifc.ts";
 import { PDF_DEFAULT, PDF_VERSIONS } from "../export/pdf.ts";
 import { PLY_DEFAULT, PLY_VERSIONS } from "../export/ply.ts";
 import { RHINO_DEFAULT, RHINO_VERSIONS } from "../export/rhino.ts";
+import { SKP_DEFAULT, SKP_VERSIONS } from "../export/skp.ts";
 import { STEP_DEFAULT, STEP_VERSIONS } from "../export/step.ts";
 import { FORMATS } from "./formats.ts";
 import { defaultWrite, LEDGER, versionsOf, writeVersion, writeVersions } from "./versions.ts";
@@ -68,6 +69,7 @@ import { defaultWrite, LEDGER, versionsOf, writeVersion, writeVersions } from ".
     ["pdf", PDF_VERSIONS, PDF_DEFAULT],
     ["3dm", RHINO_VERSIONS, RHINO_DEFAULT],
     ["ply", PLY_VERSIONS, PLY_DEFAULT],
+    ["skp", SKP_VERSIONS, SKP_DEFAULT],
     ["vwx", VWX_EXPORT_YEARS.map(String), undefined],
   ];
   for (const [format, versions, def] of writers) {

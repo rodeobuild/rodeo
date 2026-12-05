@@ -404,8 +404,9 @@ function png(w: number, h: number, alpha: boolean): Uint8Array {
   const tex = file.textures ?? [];
   check(tex.length === 1 && tex[0].name === "Brick" && tex[0].mime === "image/png" && tex[0].size === 16 && tex[0].image.length === image.length, `the textured material's image read once, 16 inches across (${JSON.stringify(tex.map((x) => [x.name, x.mime, x.size]))})`);
   // (u, v) where SketchUp puts the image: a plain one by the face's plane at the tile size, a
-  // pinned one by its pins (over the tile size, as SketchUp keeps them); in inches, in the face's own frame
-  const wall = (y: number, z: number): number[] => [y / 160, z / 80];
+  // pinned one by its pins, in images across and up (openskp's writer keeps them over the tile size,
+  // as SketchUp does, since 1.8); in inches, in the face's own frame
+  const wall = (y: number, z: number): number[] => [y / 10, z / 10];
   const plain = (x: number, y: number): number[] => [x / 16, y / 8];
   const parts = [...file.tree!.top.groups.flatMap((g) => g.parts.map((p) => ({ p, at: g.name }))), ...file.tree!.symbols.flatMap((x) => x.content.parts.map((p) => ({ p, at: x.name })))];
   const uvsRight = parts.every(({ p, at }) =>

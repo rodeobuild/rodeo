@@ -296,8 +296,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
 
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   fill(top, model.root, IDENTITY, "", null, 0);
-  // model-level dimensions (2021 on) aren't any definition's
-  count("dimension", model.dimensions.length);
+  // (model.dimensions, the 2021-on dimensions again in the model's frame, would count them twice)
   count("scene", model.pages.length);
   return {
     parts: [],

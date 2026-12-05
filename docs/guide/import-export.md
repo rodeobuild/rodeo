@@ -50,7 +50,7 @@ The file's coordinates are always millimetres, whatever units the drawing shows,
 
 ### Versions of the files Rodeo writes
 
-Several exports ask for a **Version**: DXF, PDF, IFC, STEP, FBX, Collada, Rhino and Vectorworks. Pick the one the person receiving the file can open; an older version opens in every newer program, at the cost of what that version couldn't hold, which the export says. The [version ledger](../VERSIONS.md) lists every version of every format and whether Rodeo reads and writes it.
+Several exports ask for a **Version**: DXF, PDF, IFC, STEP, FBX, Collada, Rhino, SketchUp and Vectorworks. Pick the one the person receiving the file can open; an older version opens in every newer program, at the cost of what that version couldn't hold, which the export says. The [version ledger](../VERSIONS.md) lists every version of every format and whether Rodeo reads and writes it.
 
 ### Export EPSF
 
@@ -253,7 +253,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### SketchUp
 
-**File › Import › Import SketchUp…** (or dropping a `.skp`) brings a SketchUp model in as 3D meshes, with no need to export it from SketchUp first. It reads models saved by SketchUp 6 to SketchUp 2025.
+**File › Import › Import SketchUp…** (or dropping a `.skp`) brings a SketchUp model in as 3D meshes, with no need to export it from SketchUp first. It reads models saved by SketchUp 6 to SketchUp 2027.
 
 - Components become symbols, placed where the model places them, turned, mirrored or scaled. Groups stay groups with their names.
 - Each tag becomes a class, and a tag hidden in SketchUp comes in as a hidden class.
@@ -369,7 +369,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### SketchUp
 
-**File › Export › Export SketchUp** writes the 3D model and 2D linework of the visible design layers as a SketchUp file (`.skp`), in the format SketchUp used from 2013 to 2020. A drawing of 2D alone, such as plans or an axo, exports too.
+**File › Export › Export SketchUp** writes the 3D model and 2D linework of the visible design layers as a SketchUp file (`.skp`). A drawing of 2D alone, such as plans or an axo, exports too. **Version** picks SketchUp 2017 (as before), the format SketchUp used from 2013 to 2020, which SketchUp 2017 and newer open, or SketchUp 2025, the zip format SketchUp saves from 2021 on, made for SketchUp 2025 and newer.
 
 - Each symbol becomes a component, defined once and placed where the drawing places it, turned, mirrored or scaled, inside other components too.
 - Each object becomes a group named after it, and the groups inside it stay groups. A symbol placed on its own goes out as that component.
@@ -378,7 +378,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 - 3D polygons go out as edges and 3D loci as guide points.
 - The 2D linework that stands for nothing in 3D (lines, rectangles, polygons, polylines, arcs and circles) goes out as edges at its layer's elevation: a group per design layer, named after it with "2D", holding the class None's edges and a group per other class on its tag. A fill with holes goes out as its outline and each hole, without the cuts between them. Arcs go out as straight edges, at least 24 to a circle. 2D loci become guide points. 2D drawn in a group beside a 3D object is that object's plan drawing and is left out.
 
-**Limits:** lights, text and dimensions are left out. Points of 2D linework closer than 0.001 inch (SketchUp's own tolerance) become one point.
+**Limits:** lights, text and dimensions are left out. Points of 2D linework closer than 0.001 inch (SketchUp's own tolerance) become one point. Rodeo's SketchUp files are checked by reading them back, with Rodeo's reader and, for SketchUp 2025, with [skpwright](https://github.com/hew3d/skpwright), but haven't yet been opened in SketchUp itself.
 
 ### Collada (SketchUp)
 

@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-05T12:11:00Z",
+    "skp-2025",
+    "SketchUp 2025 files",
+    `Export SketchUp and the converter now ask for a version: SketchUp 2017, as before, or SketchUp 2025, in the zip format SketchUp saves from 2021 on.
+- A SketchUp 2025 file holds all a 2017 one does: components, groups, tags (hidden ones too), colours and textures, softened edges on curved surfaces, and 2D linework.
+- The command line writes it with \`--as 2025\`.
+- Rodeo checks both by reading them back; neither has been opened in SketchUp itself yet.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-05T12:10:00Z",
     "rodeo-file",
     "Rodeo files: your drawing and every file it came from",
