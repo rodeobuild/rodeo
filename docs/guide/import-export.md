@@ -268,7 +268,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 - Each story becomes a story with its own design layer at the story's level, and each Archicad layer a class, hidden when the layer is.
 - Straight walls come in as walls you can edit, on their centreline with their thickness and heights. Slabs come in at their outline and thickness.
-- Roofs, meshes, morphs, beams, columns, curtain walls and curved or slanted walls come in as 3D, in their surfaces' colours.
+- Roofs, meshes, morphs, beams, columns, curtain walls and curved or slanted walls come in as 3D, in their surfaces' colours. A curtain wall panel whose frames don't close round it (a louvre's slats crossing it, rails that miss each other by a few millimetres) is the flat rectangle its frames span.
 - Floor plan lines, arcs, polylines, splines, fills, text, dimensions and zones come in as 2D in their pens' colours and weights.
 - Doors, windows, objects and lamps come in as their real shapes: Rodeo runs each library part's GDL script from the project's own library, so a window comes in with its frame, sashes and glass, a chair as the chair, and each draws its plan symbol on its story's plan. Parts alike in their library part and settings become one symbol. Each keeps its library part's parameters as records, and doors and windows cut their walls.
 - Labels, zone stamps, drawing titles and other 2D-only parts come in as their plan symbols, their text where their style puts it. A zone's stamp is drawn on its zone's story, with the name, number and area the stamp shows; a zone whose stamp isn't in the project is labelled with its name, number and area.

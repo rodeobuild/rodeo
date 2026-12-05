@@ -13,7 +13,7 @@ import { blankDrawing } from "../../core/blank.ts";
 import { openVwx } from "../../core/index.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
-import { archicadBuilding } from "./building.ts";
+import { archicadBuilding, panelBox } from "./building.ts";
 import type { Construction, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
@@ -297,6 +297,15 @@ check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");
+{
+  // a louvre bay's frames (Grow's): its sides and rails, with slats reaching past it; a level panel; frames out of one plane
+  const P = (x: number, y: number, z: number) => ({ x, y, z });
+  const bay = panelBox([P(0, 0, 0), P(0.05, 0, 0), P(0.05, 0, 0), P(0.05, 0, 0.3), P(0, 0, 0.3), P(0.05, 0, 0.3), P(-0.03, 0, 0.1), P(0.04, 0, 0.1)]);
+  const flat = panelBox([P(0, 0, 2), P(1, 0, 2), P(1, 0.5, 2), P(0, 0.5, 2)]);
+  const bent = panelBox([P(0, 0, 0), P(1, 0, 0), P(1, 0.5, 1), P(0, 0.5, 1)]);
+  const extent = (b: typeof bay) => (b ? [Math.min(...b.map((p) => p.x)), Math.max(...b.map((p) => p.x)), Math.min(...b.map((p) => p.z)), Math.max(...b.map((p) => p.z))].map((v) => +v.toFixed(3)).join() : "none");
+  check(extent(bay) === "-0.03,0.05,0,0.3" && bay!.every((p) => near(p.y, 0)) && !!flat && flat.every((p) => near(p.z, 2)) && bent === null, `a panel whose frames don't close is the rectangle they span, in their plane (${extent(bay)}; level ${!!flat}; bent ${bent})`);
+}
 check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");

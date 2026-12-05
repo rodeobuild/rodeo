@@ -490,10 +490,20 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       }
     }
     const panels: number[][] = [];
+    const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
     let open = 0;
     for (const p of cw.panels) {
-      if (p.polygon && p.polygon.length >= 3) panels.push(...sheetFaces(p.polygon.map(at)));
-      else open++;
+      if (p.polygon && p.polygon.length >= 3) {
+        panels.push(...sheetFaces(p.polygon.map(at)));
+        continue;
+      }
+      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
+      // mm): the rectangle its frames span, where they lie in one plane
+      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
+      if (box) {
+        panels.push(...sheetFaces(box.map(at)));
+        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
+      } else open++;
     }
     if (open) approx("some curtain wall panels couldn't be placed");
     const bodies: Body[] = [];
@@ -1108,6 +1118,44 @@ function centroid(ring: readonly Pt[]): Pt {
 }
 
 /** The plan rectangle from `corner` along `dir` for `a` and across it (along `n`) for `b`. */
+/**
+ * The rectangle a curtain wall panel's frame ends span, metres: across its two widest directions (along
+ * the frames' level run, across it, or up), the third the same within 5 cm. Null when they don't lie
+ * in one plane or span nothing.
+ */
+export function panelBox(pts: readonly { x: number; y: number; z: number }[]): { x: number; y: number; z: number }[] | null {
+  if (pts.length < 2) return null;
+  // the level direction the frames run in most: the longest level span between two ends
+  let u = { x: 1, y: 0 };
+  let best = 0;
+  for (const p of pts)
+    for (const q of pts) {
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d > best) (best = d), (u = { x: (q.x - p.x) / d, y: (q.y - p.y) / d });
+    }
+  const axes = [
+    (p: { x: number; y: number; z: number }): number => p.x * u.x + p.y * u.y,
+    (p: { x: number; y: number; z: number }): number => -p.x * u.y + p.y * u.x,
+    (p: { x: number; y: number; z: number }): number => p.z,
+  ];
+  const span = axes.map((f) => {
+    const v = pts.map(f);
+    return [Math.min(...v), Math.max(...v)];
+  });
+  const order = [0, 1, 2].sort((i, j) => span[j][1] - span[j][0] - (span[i][1] - span[i][0]));
+  const [a, b, c] = order;
+  if (span[c][1] - span[c][0] > 0.05 || span[a][1] - span[a][0] < 1e-3 || span[b][1] - span[b][0] < 1e-3) return null;
+  const mid = (span[c][0] + span[c][1]) / 2;
+  const point = (va: number, vb: number): { x: number; y: number; z: number } => {
+    const k = [0, 0, 0];
+    k[a] = va;
+    k[b] = vb;
+    k[c] = mid;
+    return { x: k[0] * u.x - k[1] * u.y, y: k[0] * u.y + k[1] * u.x, z: k[2] };
+  };
+  return [point(span[a][0], span[b][0]), point(span[a][1], span[b][0]), point(span[a][1], span[b][1]), point(span[a][0], span[b][1])];
+}
+
 function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
   const o = { x: corner[0], y: corner[1] };
   return [o, { x: o.x + dir.x * a, y: o.y + dir.y * a }, { x: o.x + dir.x * a + n.x * b, y: o.y + dir.y * a + n.y * b }, { x: o.x + n.x * b, y: o.y + n.y * b }];
