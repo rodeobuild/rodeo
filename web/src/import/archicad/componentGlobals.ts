@@ -320,7 +320,7 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
   if (schemeTread(stair, steps, origin, frame, out)) return;
   const lines = linesFrom(steps, origin, frame);
   const front = frontFrom(lines);
-  if (!front) return placeholder();
+  if (!front) return onLineTread(steps, origin, frame, lines, out) ? undefined : placeholder();
 
   // The going is the distance to the next step line ahead; a top tread with none ahead takes the
   // spacing to the one behind it.
@@ -338,6 +338,35 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
 }
 
 /**
+ * A tread on its step line but off the line's middle, with no outline in the scheme (the top line of
+ * a stair whose lines taper): the rectangle between the line's own ends, as deep as the spacing to the
+ * line behind or ahead. False when the part isn't on a line.
+ */
+function onLineTread(steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2, frame: { ux: Vec2; uy: Vec2 }, lines: readonly Line[], out: Map<string, Value>): boolean {
+  const k = lineUnder(steps, origin);
+  if (k < 0) return false;
+  const [x0, x1] = [steps[k].a, steps[k].b].map((e) => dot({ x: e.x - origin.x, y: e.y - origin.y }, frame.ux)).sort((p, q) => p - q);
+  const ahead = lines.filter((l) => l.ahead > EPS).sort((p, q) => p.ahead - q.ahead)[0];
+  const behind = lines.filter((l) => l.ahead < -EPS).sort((p, q) => q.ahead - p.ahead)[0];
+  const g = ahead ? ahead.ahead : behind ? -behind.ahead : 0;
+  if (!(g > EPS) || !(x1 - x0 > EPS)) return false;
+  out.set("STAIR_TREAD_GEOMETRY", table(5, 3, [x1, g, 0, x0, g, 0, x0, 0, 0, x1, 0, 0, x1, g, 0]));
+  out.set("STAIR_TREAD_FLAGS", table(5, 1, [1, 2, 0, 3, 0]));
+  return true;
+}
+
+/** The step line a part stands on: its middle, or (in some stairs) a point along it, at the part's origin; -1 for none. */
+function lineUnder(steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2): number {
+  let k = -1;
+  let best = EPS;
+  steps.forEach((l, i) => {
+    const d = toSegment(origin, l.a, l.b);
+    if (d < best) (best = d), (k = i);
+  });
+  return k;
+}
+
+/**
  * The tread on a step line whose outline the scheme stores (Stair.treadOutlines): that polygon, from
  * this line to the next, in the part's frame, counter-clockwise from the trailing edge's first vertex,
  * closed, with each edge's type (leading on this line, trailing on the next, left or right by its
@@ -345,13 +374,7 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
  * isn't on a line with one.
  */
 function schemeTread(stair: Stair, steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2, frame: { ux: Vec2; uy: Vec2 }, out: Map<string, Value>): boolean {
-  // the line the part stands on: its middle, or (in some stairs) a point along it, at the part's origin
-  let k = -1;
-  let best = EPS;
-  steps.forEach((l, i) => {
-    const d = toSegment(origin, l.a, l.b);
-    if (d < best) (best = d), (k = i);
-  });
+  const k = lineUnder(steps, origin);
   const local = k >= 0 ? stair.treadOutlines?.[k] : null;
   if (!local || local.length < 3 || !steps[k + 1]) return false;
   const placement = stair.placement!;
@@ -396,12 +419,18 @@ function riserGlobals(
 ): void {
   const frame = treadFrame(steps, origin, angle);
   const front = frame ? frontFrom(linesFrom(steps, origin, frame)) : null;
-  if (!frame || !front) {
-    // A riser Archicad doesn't draw: one point repeated, which the Riser script takes as no riser.
-    out.set("STAIR_RISER_GEOMETRY", table(2, 3, [0, 0, 0, 0, 0, 0]));
-  } else {
+  // a riser on its line but off the line's middle (a stair whose lines taper: Stacked Tower's run
+  // 2 cm further off at each line) runs between that line's own ends
+  const on = frame && !front ? lineUnder(steps, origin) : -1;
+  if (frame && front) {
     const w = front.width / 2;
     out.set("STAIR_RISER_GEOMETRY", table(2, 3, [-w, 0, 0, w, 0, 0]));
+  } else if (frame && on >= 0) {
+    const ends = [steps[on].a, steps[on].b].map((e) => dot({ x: e.x - origin.x, y: e.y - origin.y }, frame.ux)).sort((p, q) => p - q);
+    out.set("STAIR_RISER_GEOMETRY", table(2, 3, [ends[0], 0, 0, ends[1], 0, 0]));
+  } else {
+    // A riser Archicad doesn't draw: one point repeated, which the Riser script takes as no riser.
+    out.set("STAIR_RISER_GEOMETRY", table(2, 3, [0, 0, 0, 0, 0, 0]));
   }
   const rise = riserRise(treads, steps, origin);
   const height = rise ?? defaults?.rise;
