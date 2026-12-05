@@ -303,6 +303,7 @@ const HOST_SLAB = g();
 {
   const nodes = [g(), g(), g(), g()];
   const vertices = [g(), g(), g(), g()];
+  const [segment, rail, toprail] = [g(), g(), g()];
   add(
     CLASS.railing,
     RAILING,
@@ -310,8 +311,13 @@ const HOST_SLAB = g();
       [0x12, LINK.floor, [FLOOR]],
       [0x11, LINK.railingFirstNode, [nodes[0]]],
       [0x01, LINK.railingNodes, nodes.slice(1)],
+      [0x01, "4f505257f29fb34bbbd8e819208d5716", [segment]],
     ]),
   );
+  // a segment, a rail and a top rail: each one's height is the f64 5 bytes after its ID string (the top rail's 0: at its segment's)
+  add(CLASS.railingSegment, segment, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 001").zeros(5).f64(1.1, 0.05).zeros(8), [[0x01, "4f505257f29fb34bbbd8e819208d5716", [rail, toprail]]]));
+  add(CLASS.rail, rail, payload(CLASS.rail, 27, (o) => o.zeros(12).str("RAIL - 001").zeros(5).f64(0.35).zeros(8)));
+  add(CLASS.toprail, toprail, payload(CLASS.toprail, 27, (o) => o.zeros(12).str("TOPRAIL - 001").zeros(5).f64(0).zeros(8)));
   nodes.forEach((n, i) => add(CLASS.railingNode, n, payload(CLASS.railingNode, 27, (o) => o.zeros(8), [[0x11, LINK.nodeVertex, [vertices[i]]], [0x12, LINK.railingNodes, [RAILING]]])));
   add(CLASS.railingVertex, vertices[0], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(1, 2, 0)));
   add(CLASS.railingVertex, vertices[1], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(5, 2, 0.1)));
@@ -414,6 +420,10 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
   check(
     !!rl && rl.id === "R-1" && !!rl.placement && near(rl.placement.origin.x, 1) && rl.nodes.length === 4 && near(rl.nodes[1]?.x ?? 0, 5) && rl.nodes[2] === null && rl.nodes[3] === null && !r.problems["VBElem::RailingNode"],
     "railing: placement, nodes in order, the attached ones without a point",
+  );
+  check(
+    rl?.segments.length === 1 && near(rl.segmentHeights?.[0] ?? 0, 1.1) && near(rl.railHeights?.[Object.values(rl.parts).flat().find((x) => rl.railHeights?.[x] !== undefined) ?? ""] ?? 0, 0.35) && Object.keys(rl.railHeights ?? {}).length === 1,
+    "railing: the segment's height and a rail's own height, read after their ID strings; the top rail has none of its own",
   );
   check(rl?.attached?.[3]?.slab === HOST_SLAB && rl.attached[3].vertex === 9 && rl.attached[2] === null, "railing: the node on a slab's edge names the slab and its outline vertex");
   const slab = (story: number) => ({ guid: HOST_SLAB, story, top: 0.25, outline: { contours: [[{ x: 0, y: 0 }, { x: 7, y: 3 }]], vertexIds: [[4, 9]] } });

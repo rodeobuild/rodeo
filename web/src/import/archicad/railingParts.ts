@@ -15,10 +15,11 @@
 //   rail end and railing connection: a short piece (CONNECTION_LENGTH along the part's own x axis, its section
 //                of ac_railWidth x ac_railHeight) centred on the railing node its Symb lies by.
 //
-// Heights. The file does not give a railing's rail height as a number. The railing's placement z is its
-// storey's level (1.78 m for Hillside House's first floor, 3.4 m for Villa Patio's, where a node sits at
-// -0.1 m against it), not a height above the floor, so it is not used. The rail height is therefore the
-// guess RAIL_HEIGHT, 1.0 m, above the floor; the panel's bottom is the guess PANEL_BOTTOM, 0.1 m.
+// Heights. Each segment stores its railing height and each rail and handrail its own (structure.ts
+// heightAfterId); a rail's top is at its height, a post and a panel reach their segment's
+// (railingPartHeight; Archicad's usual 1 m where the file gives none). The railing's placement z is its
+// storey's level, not a height above the floor, so it is not used. The panel's bottom is the guess
+// PANEL_BOTTOM, 0.1 m.
 //
 // Not drawn: a rail or panel whose segment has a node the file doesn't give (an attached vertex, which
 // stores no point; Hillside House's first railing has one, and most of Grow's stair railings), nor a post
@@ -26,7 +27,7 @@
 // and a rail end, which has no railing node by its Symb (every Hillside one sits at the origin).
 
 import type { Body as GdlBody } from "../gdl/runtime.ts";
-import { RAIL_HEIGHT, railingGlobals } from "./railingGlobals.ts";
+import { railingGlobals, railingPartHeight } from "./railingGlobals.ts";
 import type { PlacedObject } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { Point3, Railing } from "./structure.ts";
@@ -174,7 +175,7 @@ function rail(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const w = num(part, "ac_railWidth") ?? DEFAULT_SECTION;
   const h = num(part, "ac_railHeight") ?? w;
   if (!(w > 0) || !(h > 0)) return [];
-  const zc = RAIL_HEIGHT - h / 2;
+  const zc = railingPartHeight(read, part) - h / 2;
   const a: V3 = [ax, ay, zc];
   const b: V3 = [bx, by, zc];
   const across = unit(cross(sub(b, a), UP));
@@ -198,7 +199,7 @@ function post(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const w = num(part, "ac_postWidth") ?? num(part, "ac_postThickness") ?? DEFAULT_SECTION;
   const t = num(part, "ac_postThickness") ?? w;
   if (!(w > 0) || !(t > 0)) return [];
-  const faces = sweep(section(num(part, "iProfile") === 2, w, t), [x, y, 0], [x, y, RAIL_HEIGHT], [1, 0, 0], [0, 1, 0]);
+  const faces = sweep(section(num(part, "iProfile") === 2, w, t), [x, y, 0], [x, y, railingPartHeight(read, part)], [1, 0, 0], [0, 1, 0]);
   return body(faces, surfaceOf(read, part, "post"));
 }
 
@@ -222,13 +223,14 @@ function panel(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const p0: V3 = [ax + (bx - ax) * share[0], ay + (by - ay) * share[0], 0];
   const p1: V3 = [ax + (bx - ax) * share[1], ay + (by - ay) * share[1], 0];
   const thick = num(part, "ac_panelThickness") ?? DEFAULT_PANEL_THICKNESS;
-  if (!(thick > 0) || !(RAIL_HEIGHT > PANEL_BOTTOM)) return [];
+  const top = railingPartHeight(read, part);
+  if (!(thick > 0) || !(top > PANEL_BOTTOM)) return [];
   const across = unit(cross(sub(p1, p0), UP));
   const outline: [number, number][] = [
     [-thick / 2, PANEL_BOTTOM],
     [thick / 2, PANEL_BOTTOM],
-    [thick / 2, RAIL_HEIGHT],
-    [-thick / 2, RAIL_HEIGHT],
+    [thick / 2, top],
+    [-thick / 2, top],
   ];
   return body(sweep(outline, p0, p1, across, UP), surfaceOf(read, part, "panel"));
 }
@@ -242,7 +244,7 @@ function connection(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const w = num(part, "ac_railWidth") ?? DEFAULT_SECTION;
   const h = num(part, "ac_railHeight") ?? w;
   if (!(w > 0) || !(h > 0)) return [];
-  const zc = RAIL_HEIGHT - h / 2;
+  const zc = railingPartHeight(read, part) - h / 2;
   const a: V3 = [nx - CONNECTION_LENGTH / 2, ny, zc];
   const b: V3 = [nx + CONNECTION_LENGTH / 2, ny, zc];
   const faces = sweep(section(num(part, "iProfile") === 2, w, h), a, b, [0, 1, 0], UP);

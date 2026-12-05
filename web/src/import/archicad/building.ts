@@ -522,7 +522,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     draw(storey, categoryOf(rl.layer), { kind: "polygon", points: nodes.map(place), closed: false });
     railingsDrawn++;
   }
-  if (railingsDrawn) approx("railings are their reference lines in plan, their rails, posts and panels at a 1 m rail height (the file's own heights aren't read yet)");
+  if (railingsDrawn) approx("railings are their reference lines in plan, their rails, posts and panels at the heights the file gives (1 m where it gives none)");
 
   // ---- doors, windows, skylights, objects, lamps ---------------------------------------------------
   const lp = r.libparts;

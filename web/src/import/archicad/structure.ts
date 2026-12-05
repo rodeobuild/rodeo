@@ -383,6 +383,10 @@ export interface Railing extends ElementBase {
   readonly parts: Readonly<Record<string, readonly string[]>>;
   /** the index in `segments` of the segment each component is owned through (directly or by its pattern), by component GUID */
   readonly componentSegment: Readonly<Record<string, number>>;
+  /** each segment's railing height (its top rail above the reference line), by index in `segments`; null where it isn't stored (see heightAfterId) */
+  readonly segmentHeights?: readonly (number | null)[];
+  /** each rail's and handrail's own height above the reference line (the same field as a segment's), by component GUID */
+  readonly railHeights?: Readonly<Record<string, number>>;
   /** for each node in `nodes`, what an attached node follows (null for a node with its own point, or an attachment not decoded) */
   readonly attached?: readonly (RailingAttachment | null)[];
 }
@@ -1393,7 +1397,54 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     parts: named,
     componentSegment: componentSegments(parts.get(CLASS.railingSegment) ?? [], nodeGuids, byGuid),
     ...(attached.some((a) => a) ? { attached } : {}),
+    ...segmentHeightsOf(parts.get(CLASS.railingSegment) ?? [], byGuid),
+    ...railHeightsOf([...(parts.get(CLASS.rail) ?? []), ...(parts.get(CLASS.handrail) ?? [])], byGuid),
   };
+}
+
+/**
+ * A railing segment's (or rail's) height: the f64 5 bytes after its ID string ("RAILING SEGMENT - 001"), in AC25 and AC27 files alike,
+ * 1.0 m in every segment of Hillside House and Jooste House, 0.9 m in Grow, the height the segment's
+ * pattern puts its top rail at (Hillside's infill rails stand from 0.35 to 0.91 m under it, its
+ * handrails at 0.9 m), 1.067 m (3 ft 6 in) in Vacation Home, 3.12 m for S-Office's screens. Kept between 5 cm and 10 m.
+ */
+function heightAfterId(o: ArchicadObject | undefined): number | null {
+  if (!o) return null;
+  const d = o.data;
+  const f = frameOf(d);
+  if (!f) return null;
+  // the ID: the first string (01 00, a u32 count, UTF-16 text) after the frame, all printable
+  let end = -1;
+  for (let p = f.at; p < Math.min(f.at + 96, f.end); p++) {
+    const s = utf16At(d, p);
+    if (s && s.text.length > 0 && s.text.length < 256 && !/[\u0000-\u001f]/.test(s.text)) {
+      end = s.end;
+      break;
+    }
+  }
+  if (end < 0 || end + 13 > f.end) return null;
+  const v = f64(d, end + 5);
+  return Number.isFinite(v) && v >= 0.05 && v <= 10 ? v : null;
+}
+
+function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { segmentHeights?: (number | null)[] } {
+  const heights = segments.map((g) => heightAfterId(byGuid.get(g)));
+  return heights.some((x) => x !== null) ? { segmentHeights: heights } : {};
+}
+
+/**
+ * Each rail's and handrail's height, the same field after its ID ("RAIL - 001", "HANDRAIL - 001"):
+ * Hillside's rails stand every 7 cm from 0.07 to 0.91 m under the segment's 1 m, its handrails at
+ * 0.9 m, Grow's at 0.92 m. A top rail stores 0 there (or a number out of range): it is at its
+ * segment's height.
+ */
+function railHeightsOf(rails: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { railHeights?: Record<string, number> } {
+  const out: Record<string, number> = {};
+  for (const g of rails) {
+    const h = heightAfterId(byGuid.get(g));
+    if (h !== null) out[g] = h;
+  }
+  return Object.keys(out).length ? { railHeights: out } : {};
 }
 
 /** A slab as placeAttachedNodes needs it. */

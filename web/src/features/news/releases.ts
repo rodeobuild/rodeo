@@ -24,10 +24,11 @@ export const RELEASES: readonly Release[] = [
   release(
     "2026-12-05T12:00:00Z",
     "archicad-landings",
-    "Archicad stair landings and turning steps in their own shapes",
-    `Archicad stairs now come in with every tread in the shape the project gives it, landings and turning steps included.
+    "Archicad stairs and railings as the project draws them",
+    `Archicad stairs now come in with every tread in the shape the project gives it, landings and turning steps included, and railings at their own heights.
 - A landing is its own shape (a U-shaped stair's two halves, an L-shaped stair's corner), where before it was left out or drawn as a plain step.
 - Steps on some stairs that came in turned the wrong way, or not at all, now sit as they should.
+- Railings come in at the heights the project gives them: each segment's top rail, and every rail and handrail at its own height, where before they all sat at 1 m.
 - A railing point fixed to a slab's edge now stands on that corner of the slab, so its rails and posts come in.`,
     "walls",
   ),

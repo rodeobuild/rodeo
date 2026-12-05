@@ -51,12 +51,13 @@
 // parameters: a post is ac_postWidth x ac_postThickness (0.04 in the samples), iProfile 1 rectangular,
 // 2 round; a rail is ac_railWidth x ac_railHeight (round when iProfile is 2); a panel is
 // ac_panelThickness thick. The body is set on the railing's path (the segment the Symb is at the
-// start of), and the rail's height is the railing's height.
+// start of), and the rail's height is its own or its segment's (partHeight).
 //
 // Unknowns (reported by railingGlobals.check.ts):
-//   - the railing's height and the rails' heights (the railing placement's z is its story's level,
-//     1.78 m in Hillside House, so every rail is put at RAIL_HEIGHT; the nodes' z is 0.025 m for
-//     every node but the first);
+//   - heights are read: each segment's height, and each rail's and handrail's own (structure.ts
+//     heightAfterId); a top rail, post or panel goes to its segment's height (RAIL_HEIGHT, 1 m, only
+//     where the file gives none). The railing placement's z is its story's level (1.78 m in Hillside
+//     House), not a height, and the nodes' z is 0.025 m for every node but the first;
 //   - the place of posts and of rails that sit at the origin (most built-in ones do): the segment
 //     each one belongs to is not decoded per segment, so those get no path and no body;
 //   - the panels' outlines and the rail arcs (projangle non-zero) are not decoded.
@@ -92,15 +93,33 @@ function railingOf(read: ArchicadRead, part: PlacedObject): Railing | null {
 }
 
 /**
- * The height of a railing's top rail above its floor, metres. The file's railing height isn't decoded
- * (the placement's z is its story's level: 1.78 m on Hillside House's first floor), so it is
- * Archicad's usual 1 m.
+ * The height of a railing's top rail above its floor, metres, where the file gives none (each segment
+ * stores its own, structure.ts heightAfterId): Archicad's usual 1 m.
  */
 export const RAIL_HEIGHT = 1.0;
 
-/** The railing's top above its floor, or null when it has no placement. */
-function railingTop(r: Railing): number | null {
-  return r.placement ? RAIL_HEIGHT : null;
+/**
+ * A railing part's height above its reference line: a rail's or handrail's own, else its segment's
+ * (a top rail, a post, a panel), else the railing's first segment's, else RAIL_HEIGHT.
+ */
+export function partHeight(r: Railing, part: PlacedObject): number {
+  const owner = part.owner?.guid;
+  const own = owner ? r.railHeights?.[owner] : undefined;
+  if (own !== undefined) return own;
+  const k = owner ? r.componentSegment[owner] : undefined;
+  const seg = k !== undefined ? r.segmentHeights?.[k] : null;
+  return seg ?? r.segmentHeights?.find((h) => h !== null) ?? RAIL_HEIGHT;
+}
+
+/** A railing part's height for the part's railing (see partHeight), or RAIL_HEIGHT when it has none. */
+export function railingPartHeight(read: ArchicadRead, part: PlacedObject): number {
+  const r = railingOf(read, part);
+  return r ? partHeight(r, part) : RAIL_HEIGHT;
+}
+
+/** The part's top above its floor, or null when its railing has no placement. */
+function railingTop(r: Railing, part: PlacedObject): number | null {
+  return r.placement ? partHeight(r, part) : null;
 }
 
 /**
@@ -148,7 +167,7 @@ export function railingGlobals(read: ArchicadRead, part: PlacedObject): Map<stri
     const seg = segmentOf(r, part);
     if (!seg) return null;
     // the rail at the railing's top: its nodes' z is a hair above the floor, not the rail's height
-    const zc = RAIL_HEIGHT - part.position.z;
+    const zc = partHeight(r, part) - part.position.z;
     const a = toLocal(seg.a, part);
     const b = toLocal(seg.b, part);
     a[2] = zc;
@@ -167,7 +186,7 @@ export function railingGlobals(read: ArchicadRead, part: PlacedObject): Map<stri
   }
 
   // A post needs only its railing's height: its top is that height above its base.
-  const top = railingTop(r);
+  const top = railingTop(r, part);
   if (top === null) return null;
   const height = top - part.position.z;
   out.set("RAILINGPOST_TOP_COORD", table(3, 0, [0, 0, height]));
@@ -302,7 +321,7 @@ export function builtinComponent(read: ArchicadRead, part: PlacedObject): { face
   }
   if (kind !== "railing post" && kind !== "rail" && kind !== "rail end" && kind !== "railing panel") return null;
   const r = railingOf(read, part);
-  const top = r ? railingTop(r) : null;
+  const top = r ? railingTop(r, part) : null;
   const round = num(part, "iProfile") === 2;
   const seg = r ? segmentOf(r, part) : null;
   const atOrigin = Math.hypot(part.position.x, part.position.y) < 1e-9;
