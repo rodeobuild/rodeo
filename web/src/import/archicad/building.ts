@@ -31,7 +31,7 @@ import type { Body, BuildingModel, BuildingObject, Category, Component, Material
 import type { ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import { wallTop, type Polygon as ConstructionPolygon, type Wall as ArchicadWall } from "./construction.ts";
-import type { Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
+import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "../gdl/host.ts";
 import "../gdl/commands.ts";
 import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type SurfaceLook } from "./gdlParts.ts";
@@ -663,6 +663,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
 
   const owned = new Map<string, number>();
   let stairPartsDrawn = 0;
+  /** objects placed in a worksheet, detail, section or layout: 2D there, drawn with the view's drafting */
+  const inViews: { o: (typeof lp.objects)[number]; kind: DatabaseKind }[] = [];
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
@@ -696,6 +698,13 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       }
       // a tread or riser slot Archicad keeps unused draws nothing there either
       if (!unusedStairSlot(r, o)) owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
+      continue;
+    }
+    // an object drawn in a view other than a floor plan isn't in the model (a hotlinked module's own
+    // database holds the module's copy, placed with each of its placements)
+    const viewKind = o.database ? r.drafting.databases.get(o.database) : undefined;
+    if (viewKind && viewKind !== "floorPlan") {
+      if (viewKind !== "hotlinkModule") inViews.push({ o, kind: viewKind });
       continue;
     }
     const storey = storeyOf(o.floor);
@@ -885,6 +894,20 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const label = [z.name.trim(), z.number.trim()].filter(Boolean).join("\r");
     const m2 = (Math.abs(area2(contours[0])) - contours.slice(1).reduce((s, h2) => s + Math.abs(area2(h2)), 0)) / 2 / 1e6;
     out.put(category, { kind: "text", at: c0, text: `${label}${label ? "\r" : ""}${m2.toFixed(2)} m²`, height: 2.5 * out.scale, hAlign: 2 });
+  }
+  // objects in a view: their plan symbol there, or their footprint
+  for (const { o, kind } of inViews) {
+    const out = sinkOf({ guid: o.guid, story: null, layer: o.layer, order: null, owner: o.database, ownerKind: kind, floor: null, group: o.group });
+    if (!out) continue;
+    const category = categoryOf(o.layer);
+    const corner: Vec = [o.position.x * M, o.position.y * M, 0];
+    const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    const symbol = run ? partPlan(run, objectFrame(o, corner, run), planLook) : [];
+    if (symbol.length) for (const it of symbol) out.put(category, it.shape, it.attrs);
+    else if (o.a > 0 || o.b > 0) {
+      const dir = { x: Math.cos(o.angle) * (o.mirrored ? -1 : 1), y: Math.sin(o.angle) * (o.mirrored ? -1 : 1) };
+      out.put(category, { kind: "polygon", points: footprint(corner, dir, { x: -Math.sin(o.angle), y: Math.cos(o.angle) }, o.a * M, o.b * M), closed: true }, outlineAttrs);
+    }
   }
   skip("cameras", d.cameras.length);
 

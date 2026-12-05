@@ -275,7 +275,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
 - Profiled rails, posts, beams and stringers take their section from the project's own complex profiles, in their building materials' surfaces.
 - Hotlinked modules come in wherever they're placed.
-- Lines, text, fills and dimensions drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers.
+- Lines, text, fills, dimensions and objects drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers. An object placed in one of those views is its plan symbol there, not part of the model.
 
 **Limits:**
 - A part whose library part isn't packed in the project, or whose script stops on something Rodeo's GDL doesn't do yet, comes in as a see-through box of its size.

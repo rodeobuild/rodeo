@@ -5,7 +5,7 @@
 // a layer the file doesn't list, a hidden layer, floor plan lines and a fill with a hole, and a line
 // in a section) made into a model: storeys at their levels, the wall on its centreline at its
 // heights, the door in it at its sill, the curved wall as a body, the roof's underside rising
-// from its pivot line, the module's own copy not drawn, the section's line in its view, the pens' colours and
+// from its pivot line, the module's own copy not drawn, the section's line and an object placed in it in its view, the pens' colours and
 // weights, the fill as one outline round its hole. Then the model is written into a blank drawing,
 // saved and opened again. The end-to-end run on real files is app/archicadImport.check.ts.
 
@@ -200,6 +200,7 @@ const libparts = {
   skylights: [],
   objects: [
     { ...placed, guid: "chair", floor: F0, layer: 2, id: "C1", position: { x: 1, y: 1, z: 0 }, angle: 0, mirrored: false, a: 0.5, b: 0.6, height: 0.9, owner: null } as PlacedObject,
+    { ...placed, guid: "tree", database: "sec", floor: null, layer: 1, id: "TREE", position: { x: 40, y: 0, z: 0 }, angle: 0, mirrored: false, a: 2, b: 2, height: 5, owner: null } as PlacedObject,
     { ...placed, guid: "panel", floor: null, layer: 2, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 1, owner: { kind: "railing post", guid: "r" } } as PlacedObject,
   ],
   lamps: [],
@@ -213,10 +214,10 @@ const flat = (...contours: { x: number; y: number }[][]) => ({
   arcs: new Float64Array(0),
 });
 const drafting = {
-  databases: new Map(),
+  databases: new Map([["sec", "section"]]),
   lines: [
     { ...where, guid: "line", pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
-    { ...where, guid: "cut", ownerKind: "section", floor: null, pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
+    { ...where, guid: "cut", owner: "sec", ownerKind: "section", floor: null, pen: 5, lineType: 1, begin: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as DraftLine,
   ],
   arcs: [],
   polylines: [],
@@ -292,7 +293,8 @@ check(chair?.bodies[0].box === true && model.skipped["stair and railing parts wh
 
 const line = model.drawing.find((d) => d.shape.kind === "line" && d.attrs?.penFore === 255);
 check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its pen's colour and weight");
-check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 1, "a section's line goes on the section's own layer");
+check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
+check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");
 
