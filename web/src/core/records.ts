@@ -104,6 +104,8 @@ export class Rec {
   parent: Rec | null = null;
   /** the records it holds. After buildTree a record that holds none shares NO_CHILDREN: give it a new list, don't push to this one. */
   children: Rec[] = [];
+  /** scratch for Model.rebuild: the rebuild that last placed it, or one more when its children are found again (rehang) */
+  mark = 0;
 
   constructor(data: Uint8Array, index = 0) {
     this.data = data;
@@ -229,6 +231,69 @@ export function buildTree(recs: Rec[]): Rec[] {
     else if (parent.children === NO_CHILDREN) parent.children = [rec];
     else parent.children.push(rec);
     if (rec.type === 0) stack.pop();
+  }
+  return roots;
+}
+
+// rehang's stack of open lists, kept between calls: an owner's halves and the record holding the list
+const stackLo: number[] = [];
+const stackHi: number[] = [];
+const stackHolder: (Rec | null)[] = [];
+
+/**
+ * The tree buildTree would hang `recs` in, found again from the tree they hung in before an edit:
+ * `gone` are the records that left their place (removed, replaced or moved) and `fresh` those that
+ * took one (new, or moved), each a record marked `stamp` by the caller as placed. Every record's
+ * index and parent are found again (a cheap pass), but a record keeps its list of children unless
+ * a child came, went or moved, so an edit that adds a few objects to a big drawing makes a few
+ * lists, not one for every record that holds any. Returns the top-level records.
+ */
+export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number): Rec[] {
+  const dirty = stamp + 1;
+  // a record whose children are found again is marked dirty: the holders of the records gone, and
+  // the records new here (one could have hung somewhere else before: it holds nothing yet)
+  for (const r of gone) if (r.parent) r.parent.mark = dirty;
+  for (const r of fresh) {
+    r.parent = null;
+    r.mark = dirty;
+  }
+  const roots: Rec[] = [];
+  let top = -1;
+  for (let i = 0; i < recs.length; i++) {
+    const rec = recs[i];
+    rec.index = i;
+    const lo = u32(rec.data, 0x26);
+    const hi = u32(rec.data, 0x2a);
+    if (top < 0 || stackLo[top] !== lo || stackHi[top] !== hi) {
+      let k = top - 1;
+      while (k >= 0 && (stackLo[k] !== lo || stackHi[k] !== hi)) k--;
+      if (k >= 0) top = k;
+      else {
+        top++;
+        stackLo[top] = lo;
+        stackHi[top] = hi;
+        stackHolder[top] = i > 0 ? recs[i - 1] : null;
+      }
+    }
+    const parent = stackHolder[top];
+    if (rec.parent !== parent) {
+      if (rec.parent) rec.parent.mark = dirty;
+      if (parent) parent.mark = dirty;
+      rec.parent = parent;
+    }
+    if (!parent) roots.push(rec);
+    if (rec.type === 0) top--;
+  }
+  stackHolder.fill(null);
+  // a holder comes before what it holds, so its list is emptied before its first child is added
+  for (let i = 0; i < recs.length; i++) {
+    const rec = recs[i];
+    if (rec.mark === dirty) rec.children = NO_CHILDREN;
+    const p = rec.parent;
+    if (p && p.mark === dirty) {
+      if (p.children === NO_CHILDREN) p.children = [rec];
+      else p.children.push(rec);
+    }
   }
   return roots;
 }

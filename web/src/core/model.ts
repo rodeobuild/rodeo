@@ -71,11 +71,11 @@ import { type AddObject, type Index, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration } from "./lightingDevice.ts";
 import { parasolidGeneration } from "./parasolid.ts";
-import { RecChange } from "./recChange.ts";
+import { MOST, RecChange } from "./recChange.ts";
 import { RESOURCE_TYPES, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
-import { Rec, buildTree, joinRecords, splitRecords } from "./records.ts";
+import { Rec, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
 import { TEXTURE, textureShaderList } from "./textureEdit.ts";
 import {
@@ -878,6 +878,9 @@ function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
   return "other";
 }
 
+/** Model.rebuild's stamp, two a rebuild (Rec.mark: placed by it, or one more for children found again) */
+let rebuildStamp = 0;
+
 export class Model implements VwxDocument {
   /** the file header (settings block included): replaced, never changed in place, by patchHeader */
   header: Uint8Array;
@@ -981,35 +984,76 @@ export class Model implements VwxDocument {
   /** Re-derive the tree and indices after `datas` changed. */
   rebuild(): void {
     const before = this.recs;
+    const roots = this.roots;
+    const classKids = this.classList?.children;
+    const datas = this.datas;
     const byData = this.recByData;
-    this.recs = this.datas.map((d) => {
-      let r = byData.get(d);
-      if (!r) {
-        r = new Rec(d);
-        byData.set(d, r);
+    const stamp = (rebuildStamp += 2);
+    // The Recs in order, found walking the old list and the new in step: a record still in its
+    // place is kept, one that left it is gone, one that took a place is fresh (a record moved is
+    // both). An import commits a thousand times to a drawing of up to a million records, and each
+    // commit changes a few places in it (the name table, a layer, the objects added), so the tree
+    // and what is read from it are found again only there; past a quarter of the records changed,
+    // or should a record come twice, all of it is built again.
+    // (mapped, not filled in: JavaScriptCore makes a long `new Array(n)` a slower kind of array)
+    const gone: Rec[] = [];
+    const fresh: Rec[] = [];
+    let local = before.length > 0;
+    let i = 0;
+    const recs = datas.map((d) => {
+      let r: Rec | undefined;
+      if (i < before.length && before[i].data === d) r = before[i++];
+      else {
+        r = byData.get(d);
+        if (!r) {
+          r = new Rec(d);
+          byData.set(d, r);
+          fresh.push(r);
+        } else if (r.index > i && r.index < before.length && before[r.index] === r && r.mark < stamp) {
+          // kept, after records that are gone
+          while (i < r.index) gone.push(before[i++]);
+          i++;
+        } else fresh.push(r);
       }
+      if (r.mark >= stamp) local = false;
+      r.mark = stamp;
       return r;
     });
+    while (i < before.length) gone.push(before[i++]);
+    local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
     // made while the old records still hang as they did
-    const change = new RecChange(before, this.recs);
-    this.roots = buildTree(this.recs);
+    const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
+    this.recs = recs;
+    this.roots = local ? rehang(recs, gone, fresh, stamp) : buildTree(recs);
     this.layerRecs = this.roots.filter((r) => r.type === LAYER);
-    this.nameTable = this.roots.find((r) => r.type === 55) ?? null;
-    this.names = this.nameTable ? readNameTable(this.nameTable) : new Map();
-    this.classList = this.roots.find((r) => r.type === 57) ?? null;
-    this.classRecs = new Map();
-    for (const c of this.classList?.children ?? []) {
-      if (c.type === 94) this.classRecs.set(c.nameIndex, c);
+    // what is read from the top-level records, the class list and the symbols is read again only
+    // when they changed (records are never changed in place: the same Rec is the same bytes)
+    const sameRoots = local && this.roots.length === roots.length && this.roots.every((r, k) => r === roots[k]);
+    const nameTable = this.roots.find((r) => r.type === 55) ?? null;
+    if (!local || nameTable !== this.nameTable) this.names = nameTable ? readNameTable(nameTable) : new Map();
+    this.nameTable = nameTable;
+    const classList = this.roots.find((r) => r.type === 57) ?? null;
+    if (!local || classList !== this.classList || classList?.children !== classKids) {
+      this.classRecs = new Map();
+      for (const c of classList?.children ?? []) {
+        if (c.type === 94) this.classRecs.set(c.nameIndex, c);
+      }
     }
-    this.symbols = new Map();
-    this.worksheets = new Map();
-    for (const r of this.recs) {
-      if (r.type === 16) this.symbols.set(r.nameIndex, r);
-      else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
+    this.classList = classList;
+    const listed = (r: Rec): boolean => r.type === 16 || r.type === WORKSHEET;
+    if (!local || gone.some(listed) || fresh.some(listed)) {
+      this.symbols = new Map();
+      this.worksheets = new Map();
+      for (const r of this.recs) {
+        if (r.type === 16) this.symbols.set(r.nameIndex, r);
+        else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
+      }
     }
-    this.palette = readPalette(this.roots.find((r) => r.type === 80));
-    this.colorTable = readColorTable(this.roots);
-    this.colorNames = readColorNames(this.roots);
+    if (!sameRoots) {
+      this.palette = readPalette(this.roots.find((r) => r.type === 80));
+      this.colorTable = readColorTable(this.roots);
+      this.colorNames = readColorNames(this.roots);
+    }
     // what was read from records the edit left be is kept (a move on a big drawing changes a handful)
     const names = change.reaches((r) => r.type === 55);
     const formats = change.changes((r) => r.type === RECORD_FORMAT);

@@ -6,7 +6,7 @@
 import type { Rec } from "./records.ts";
 
 /** Past this share of the records changed, everything counts as changed. */
-const MOST = 0.25;
+export const MOST = 0.25;
 
 export class RecChange {
   /** the changed records, as they were and as they are; null when everything changed */
@@ -19,25 +19,39 @@ export class RecChange {
   private fresh: readonly Rec[] = [];
   private readonly after: readonly Rec[];
 
-  /** Made before the tree of `after` is built: what held the old records is read from the old tree. */
-  constructor(before: readonly Rec[], after: readonly Rec[]) {
+  /**
+   * Made before the tree of `after` is built: what held the old records is read from the old tree.
+   * `diff` gives the changed records where the caller found them: those that left their place in
+   * `before` and those that took one in `after` (a record moved is in both). Without it, they are
+   * the window between the lists' common start and end.
+   */
+  constructor(before: readonly Rec[], after: readonly Rec[], diff?: { readonly gone: readonly Rec[]; readonly fresh: readonly Rec[] }) {
     this.after = after;
-    const n = Math.min(before.length, after.length);
-    let s = 0;
-    while (s < n && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
+    let was: readonly Rec[];
+    let fresh: readonly Rec[];
+    if (diff) {
+      if (before.length === 0 || diff.gone.length + diff.fresh.length > MOST * Math.max(before.length, after.length)) return;
+      was = diff.gone;
+      fresh = diff.fresh;
+    } else {
+      const n = Math.min(before.length, after.length);
+      let s = 0;
+      while (s < n && before[s] === after[s]) s++;
+      let eb = before.length;
+      let ea = after.length;
+      while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
+        eb--;
+        ea--;
+      }
+      if (before.length === 0 || eb - s + (ea - s) > MOST * Math.max(before.length, after.length)) return;
+      was = before.slice(s, eb);
+      fresh = after.slice(s, ea);
     }
-    if (before.length === 0 || eb - s + (ea - s) > MOST * Math.max(before.length, after.length)) return;
-    const was = before.slice(s, eb);
     // each drawing hangs its own Recs, so an old record is where `before` has it; should one not
     // be, what held it can't be read from it: then all changed
     if (!this.hold(was, before)) return;
-    this.fresh = after.slice(s, ea);
-    this.changed = [...was, ...this.fresh];
+    this.fresh = fresh;
+    this.changed = was.concat(fresh);
   }
 
   /** Adds `recs` and what holds them in the tree of `list` as it is now; false when one is not where `list` has it. */
