@@ -18,7 +18,7 @@ import type { Construction, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
-import type { Column, Structure } from "./structure.ts";
+import type { Beam, Column, Structure } from "./structure.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -145,7 +145,21 @@ const construction: Construction = {
   problems: {},
 };
 const structure = {
-  beams: [],
+  beams: [
+    {
+      ...base("beam", F0, 0, 1),
+      id: "OWNPROFILE",
+      begin: { x: 0, y: 20 },
+      end: { x: 4, y: 20 },
+      level: 2,
+      slant: 0,
+      arc: 0,
+      anchor: 4,
+      axis: null,
+      // profile 93, which the project's attributes don't have: drawn from the segment's own copy, 0.24 m square
+      segments: [{ guid: "bseg", section: { kind: "profile", profileObject: "p", profile: 93, parts: [{ buildingMaterial: 1, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: [{ x: -0.12, y: -0.12 }, { x: 0.12, y: -0.12 }, { x: 0.12, y: 0.12 }, { x: -0.12, y: 0.12 }, { x: -0.12, y: -0.12 }], arcs: [] }] }] }, bounds: null, material: null, surface: 1 }],
+    } as unknown as Beam,
+  ],
   columns: [
     {
       ...base("column", F0, 0, 1),
@@ -308,6 +322,11 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   check(extent(bay) === "-0.03,0.05,0,0.3" && bay!.every((p) => near(p.y, 0)) && !!flat && flat.every((p) => near(p.z, 2)) && bent === null, `a panel whose frames don't close is the rectangle they span, in their plane (${extent(bay)}; level ${!!flat}; bent ${bent})`);
 }
 check(model.skipped["story markers"] === 1 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (${JSON.stringify(model.skipped)})`);
+{
+  const beam = model.objects.find((o) => o.name === "OWNPROFILE")?.bodies.flatMap((x) => x.faces.flat()) ?? [];
+  const bz = beam.filter((_, i) => i % 3 === 2);
+  check(beam.length > 0 && near(Math.max(...bz) - Math.min(...bz), 240) && !model.skipped["beams with no section"], "a beam whose profile the project no longer has is drawn from its segment's own copy");
+}
 check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");

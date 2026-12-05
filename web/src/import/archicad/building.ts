@@ -373,7 +373,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const section = seg?.section ?? null;
     const color = colorOfSurface(seg?.surface) ?? colorOfSurface(buildingMaterials.get(seg?.material ?? -1)?.surface);
     if (section?.kind === "profile") {
-      const profile = section.profile !== null ? profiles.get(section.profile) : undefined;
+      // the segment's own copy of its profile, as the element has it (stretched where the profile stretches,
+      // there when the project no longer has the profile), else the project's
+      const profile = section.parts.length ? { parts: section.parts } : section.profile !== null ? profiles.get(section.profile) : undefined;
       // the profile's box centred on the axis, as the axis is the section's centre
       const parts = profile?.parts.map((part) => part.contours.map((c) => contourWithArcs(c.points.map((p) => ({ x: p.x * M, y: p.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle]))))) ?? [];
       const all = parts.flat(2);

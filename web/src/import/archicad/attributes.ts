@@ -662,8 +662,15 @@ function profile(o: ArchicadObject): ArchicadProfile {
   const size = r.u32();
   const end = r.p + size;
   if (end > d.length) throw new Error("vector image runs past the object");
+  const parts = profileParts(d, r.p, end);
+  if (!parts.length) throw new Error("no hatches");
+  return { guid: o.guid, index: h.index, name: h.name, parts };
+}
+
+/** A profile's parts: the hatches (03 01, u32 length, then their 53-byte head and polygon) in a vector image's bytes from `start` to `end`. */
+function profileParts(d: Uint8Array, start: number, end: number): ArchicadProfilePart[] {
   const parts: ArchicadProfilePart[] = [];
-  for (let p = r.p; p + 6 + 53 <= end; p++) {
+  for (let p = start; p + 6 + 53 <= end; p++) {
     if (d[p] !== 3 || d[p + 1] !== 1) continue;
     const length = u32(d, p + 2);
     const at = p + 6;
@@ -674,8 +681,23 @@ function profile(o: ArchicadObject): ArchicadProfile {
     parts.push({ fillPen: u16(d, at + 4), fillBackgroundPen: bg >= 0x8000 ? bg - 0x10000 : bg, fill: i32(d, at + 8), buildingMaterial: i32(d, at + 12), contours });
     p = at + length - 1;
   }
-  if (!parts.length) throw new Error("no hatches");
-  return { guid: o.guid, index: h.index, name: h.name, parts };
+  return parts;
+}
+
+/**
+ * The profile a beam's or column's segment keeps its own copy of (VBElem::AssemblySegmentProfile): the
+ * parts of the first of its vector images (09 01, u32 size) that has hatches. A segment whose profile
+ * the project no longer has as an attribute still draws from it. Empty when there is none.
+ */
+export function segmentProfileParts(d: Uint8Array): ArchicadProfilePart[] {
+  for (let p = 0; p + 6 <= d.length; p++) {
+    if (d[p] !== 9 || d[p + 1] !== 1) continue;
+    const size = u32(d, p + 2);
+    if (size < 59 || p + 6 + size > d.length) continue;
+    const parts = profileParts(d, p + 6, p + 6 + size);
+    if (parts.length) return parts;
+  }
+  return [];
 }
 
 const FILL_KINDS: Record<number, ArchicadFillKind> = { 0: "vectorial", 1: "symbol", 2: "solid", 4: "linear-gradient", 5: "radial-gradient", 6: "image" };

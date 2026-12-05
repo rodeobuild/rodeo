@@ -96,6 +96,7 @@
 // attached to another element (a stair, a slab edge); and segments, whose patterns own posts,
 // panels, balusters and rails, gathered here as children by class.
 
+import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
 import { f64, hex, i32, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
@@ -238,7 +239,13 @@ export type Section =
   /** the third shape class: width and height stored equal in every object seen, read as the diameter */
   | { readonly kind: "circular"; readonly diameter: number }
   /** a complex profile: the AssemblySegmentProfile object (it also holds a copy of the profile's image) and the VBAttr::Profile index it names (possibly one since deleted) */
-  | { readonly kind: "profile"; readonly profileObject: string | null; readonly profile: number | null };
+  | {
+      readonly kind: "profile";
+      readonly profileObject: string | null;
+      readonly profile: number | null;
+      /** the segment's own copy of the profile's parts (its building materials and contours), for a profile the project no longer has */
+      readonly parts: readonly ArchicadProfilePart[];
+    };
 
 /** A beam or column segment and its cross-section. */
 export interface AssemblySegment {
@@ -620,7 +627,7 @@ function readSegment(guid: string, byGuid: ReadonlyMap<string, ArchicadObject>, 
         const v = i32(prof.data, 49);
         if (v >= 0 && v < 1 << 20) profile = v;
       }
-      section = { kind: "profile", profileObject: po, profile };
+      section = { kind: "profile", profileObject: po, profile, parts: prof ? segmentProfileParts(prof.data) : [] };
     }
   }
   return { guid, section, bounds, material, surface };
