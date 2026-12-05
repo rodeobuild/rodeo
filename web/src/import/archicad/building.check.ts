@@ -13,7 +13,9 @@ import { blankDrawing } from "../../core/blank.ts";
 import { openVwx } from "../../core/index.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
-import { arcPoints, archicadBuilding, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "./building.ts";
+import { arcPoints, archicadBuilding, cutBodies, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "./building.ts";
+import { memberSection } from "./bodies.ts";
+import { solidVolume } from "../../core/wallCut3d.ts";
 import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
@@ -472,6 +474,14 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   const sloped = panelPartBodies(run, [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 1, y: 1, z: 1 }, { x: 0, y: 1, z: 1 }], { x: 0, y: 0 }, { x: 1, y: 0 }, () => ({}));
   check(ahead === "0..600 -5..-5 1000..2450" && back === ahead && !sloped.length, `a curtain wall panel's own part stands in its panel, its depth from the wall's line toward the panel, whichever way the wall runs; a sloped panel is left plain (${ahead}; ${back})`);
 }
+{
+  // a window cut through a leaning wall: 4 m long, 200 thick, 3 m high, leaning 600 over its height; a 1 × 1.2 m hole
+  const faces = memberSection([0, 0, 0], [4000, 0, 0], [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 800, y: 3000 }, { x: 600, y: 3000 }], []);
+  const whole = solidVolume(facesTriangles(faces));
+  const cut = cutBodies([{ faces }], { start: { x: 0, y: 0 }, u: { x: 1, y: 0 } }, [{ a0: 1000, a1: 2000, z0: 900, z1: 2100 }]);
+  const left = cut ? solidVolume(cut[0].faces.flat()) : NaN;
+  check(near(whole, 4000 * 200 * 3000, 1) && near(whole - left, 1000 * 1200 * 200, 1000), `a window is cut through a leaning wall, as through an upright one (${(whole / 1e9).toFixed(3)} → ${(left / 1e9).toFixed(3)} m³)`);
+}
 check(model.skipped["story markers"] === 1 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (${JSON.stringify(model.skipped)})`);
 {
   const beam = model.objects.find((o) => o.name === "OWNPROFILE")?.bodies.flatMap((x) => x.faces.flat()) ?? [];
@@ -529,3 +539,10 @@ if (failures) {
   process.exit(1);
 }
 console.log("all passed");
+
+/** A body's faces (each convex, here) as triangles, 9 numbers each. */
+function facesTriangles(faces: readonly number[][]): number[] {
+  const out: number[] = [];
+  for (const f of faces) for (let i = 3; i + 5 < f.length; i += 3) out.push(f[0], f[1], f[2], f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], f[i + 5]);
+  return out;
+}

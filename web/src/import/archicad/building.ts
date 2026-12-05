@@ -32,6 +32,8 @@ import type { Body, BuildingModel, BuildingObject, Category, Component, Material
 import type { ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
+import earcut from "earcut";
+import { cutOpening } from "../../core/wallCut3d.ts";
 import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "../gdl/host.ts";
@@ -210,7 +212,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const levels = new Map([...a.stories, ...a.modules.flatMap((m) => m.stories)].map((s) => [s.guid, s.level]));
   const levelOf = (floor: string): number | undefined => levels.get(floor);
   /** where each wall's doors and windows go: along its reference line, then across to its centre */
-  const hosts = new Map<string, { storey: number; category: number; wall?: number; along: (d: number) => { p: Pt; dir: Pt }; centre: number; thickness: number }>();
+  // (a straight wall that is a body, `body`: the object its doors and windows are cut out of, along its reference line)
+  const hosts = new Map<string, { storey: number; category: number; wall?: number; body?: { object: number; start: Pt; u: Pt }; along: (d: number) => { p: Pt; dir: Pt }; centre: number; thickness: number }>();
+  const bodyOf = (w: ArchicadWall): { object: number; start: Pt; u: Pt } | undefined => {
+    const len = Math.hypot(w.end.x - w.begin.x, w.end.y - w.begin.y);
+    return w.arcAngle || w.polygon || !len ? undefined : { object: objects.length - 1, start: { x: w.begin.x * M, y: w.begin.y * M }, u: { x: (w.end.x - w.begin.x) / len, y: (w.end.y - w.begin.y) / len } };
+  };
   const moduleCopyWalls = new Set<string>();
   for (const w of c.walls) {
     const storey = storeyOf(w.floor, w.story);
@@ -260,7 +267,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom) : null;
     if (swept?.length) {
       objects.push({ ...element, bodies: swept });
-      hosts.set(w.guid, host);
+      hosts.set(w.guid, { ...host, body: bodyOf(w) });
       continue;
     }
     // any other wall: its outline standing from its foot to its top
@@ -282,7 +289,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
     const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
     objects.push({ ...element, bodies: [{ faces, color }] });
-    hosts.set(w.guid, host);
+    hosts.set(w.guid, { ...host, body: bodyOf(w) });
   }
 
   /**
@@ -815,6 +822,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)] }, bodies });
   }
 
+  // the doors and windows in walls that are bodies, cut out of them once all are known
+  const bodyCuts = new Map<number, { start: Pt; u: Pt; cuts: { a0: number; a1: number; z0: number; z1: number }[] }>();
   for (const [kind, list] of [
     ["door", lp.doors],
     ["window", lp.windows],
@@ -836,6 +845,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const n = { x: -dir.y, y: dir.x };
       const at = { x: p.x + n.x * host.centre, y: p.y + n.y * host.centre };
       const sill = elevation(host.storey) + o.sill * M;
+      if (host.body) {
+        const c = openingCentre(o) * M;
+        (bodyCuts.get(host.body.object) ?? bodyCuts.set(host.body.object, { ...host.body, cuts: [] }).get(host.body.object)!).cuts.push({ a0: c - width / 2, a1: c + width / 2, z0: sill, z1: sill + height });
+      }
       const t = Math.max(host.thickness, 1);
       const corner: Vec = [at.x - (dir.x * width) / 2 - (n.x * t) / 2, at.y - (dir.y * width) / 2 - (n.y * t) / 2, sill];
       const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
@@ -868,6 +881,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       if (symbol.length) for (const it of symbol) draw(host.storey, category, it.shape, it.attrs);
       else draw(host.storey, category, { kind: "polygon", points: footprint(corner, dir, n, width, t), closed: true }, outlineAttrs);
     }
+  }
+
+  for (const [k, { start, u, cuts }] of bodyCuts) {
+    const cut = cutBodies(objects[k].bodies, { start, u }, cuts);
+    if (cut) objects[k] = { ...objects[k], bodies: cut };
+    else approx("some doors and windows in walls that are bodies (slanted, profiled, of two thicknesses) aren't cut through them");
   }
 
   for (const s of lp.skylights) {
@@ -1740,4 +1759,50 @@ function sectionOutline(s: Section | null, bounds: Bounds | null, o: Pt, rotatio
 
 function cross(a: Vec, b: Vec): Vec {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
+function facesToTriangles(faces: readonly number[][]): number[] {
+  const out: number[] = [];
+  for (const f of faces) {
+    const n = f.length / 3;
+    if (n < 3) continue;
+    // its normal (Newell's), to choose the plane it is laid on
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      nx += (f[3 * i + 1] - f[3 * j + 1]) * (f[3 * i + 2] + f[3 * j + 2]);
+      ny += (f[3 * i + 2] - f[3 * j + 2]) * (f[3 * i] + f[3 * j]);
+      nz += (f[3 * i] - f[3 * j]) * (f[3 * i + 1] + f[3 * j + 1]);
+    }
+    const [ax, ay, az] = [Math.abs(nx), Math.abs(ny), Math.abs(nz)];
+    const [p, q] = az >= ax && az >= ay ? [0, 1] : ax >= ay ? [1, 2] : [2, 0];
+    const flat: number[] = [];
+    for (let i = 0; i < n; i++) flat.push(f[3 * i + p], f[3 * i + q]);
+    for (const t of earcut(flat)) out.push(f[3 * t], f[3 * t + 1], f[3 * t + 2]);
+  }
+  return out;
+}
+
+/**
+ * A wall's bodies with its doors' and windows' holes cut through them (core's cutOpening, across the
+ * whole wall, along its reference line from `start`, model z), each hole a box: a leaning or profiled
+ * wall cut as Rodeo cuts its own walls. Null when one can't be cut cleanly.
+ */
+export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, cuts: readonly { a0: number; a1: number; z0: number; z1: number }[]): Body[] | null {
+  const out: Body[] = [];
+  for (const b of bodies) {
+    let tris: ArrayLike<number> = facesToTriangles(b.faces);
+    for (const c of cuts) {
+      const r = cutOpening(tris, frame, c);
+      if (!r) return null;
+      tris = r.triangles;
+    }
+    const faces: number[][] = [];
+    for (let i = 0; i + 8 < tris.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => tris[i + k]));
+    out.push({ ...b, faces });
+  }
+  return out;
 }
