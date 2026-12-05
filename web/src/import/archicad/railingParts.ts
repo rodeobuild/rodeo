@@ -12,8 +12,9 @@
 //                start node when the Symb is at the origin;
 //   railing panel a sheet ac_panelThickness thick between its segment's two nodes, from PANEL_BOTTOM up to the
 //                rail height (a segment's panels that have no place of their own split its length evenly);
-//   rail end and railing connection: a short piece (CONNECTION_LENGTH along the part's own x axis, its section
-//                of ac_railWidth x ac_railHeight) centred on the railing node its Symb lies by.
+//   rail end and railing connection: a short piece of ac_railWidth x ac_railHeight at its rail's height on the
+//                railing node that owns it (CONNECTION_LENGTH into its segment for an end, half back and half on
+//                for a connection); one no node owns, centred on the railing node its Symb lies by.
 //
 // Heights. Each segment stores its railing height and each rail and handrail its own (structure.ts
 // heightAfterId); a rail's top is at its height, a post and a panel reach their segment's
@@ -24,10 +25,10 @@
 // Not drawn: a rail or panel whose segment has a node the file doesn't give (an attached vertex, which
 // stores no point; Hillside House's first railing has one, and most of Grow's stair railings), nor a post
 // there that has no place of its own; a post or panel that isn't owned by a railing,
-// and a rail end, which has no railing node by its Symb (every Hillside one sits at the origin).
+// and a rail end or connection that no node owns and that has no railing node by its Symb.
 
 import type { Body as GdlBody } from "../gdl/runtime.ts";
-import { panelShare, railingGlobals, railingPartHeight } from "./railingGlobals.ts";
+import { componentHeight, panelShare, partHeight, railingGlobals, railingPartHeight } from "./railingGlobals.ts";
 import type { PlacedObject } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { Point3, Railing } from "./structure.ts";
@@ -230,18 +231,60 @@ function panel(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   return body(sweep(outline, p0, p1, across, UP), surfaceOf(read, part, "panel"));
 }
 
-/** A rail end or a railing connection: a short piece on the railing node its Symb lies by, along its own x axis. */
+/**
+ * A rail end or a railing connection: a short piece of its rail's section at its rail's height on the railing
+ * node that owns it (Railing.nodeParts), whatever place its Symb was given (Water Educational Center's are
+ * kilometres off, by the lead-in), along the railing there: an end runs CONNECTION_LENGTH into its segment, a
+ * connection half of it back along the segment it joins and half on along the next. One that no node owns sits
+ * on the railing node its Symb lies by (within MEET), along its own x axis.
+ */
 function connection(read: ArchicadRead, part: PlacedObject): GdlBody[] {
+  const w = num(part, "ac_railWidth") ?? DEFAULT_SECTION;
+  const h = num(part, "ac_railHeight") ?? w;
+  if (!(w > 0) || !(h > 0)) return [];
+  const outline = section(num(part, "iProfile") === 2, w, h);
+  const material = surfaceOf(read, part, "rail");
+  const owned = nodeOwning(read, part);
+  if (owned) {
+    const { r, k, node } = owned;
+    const rail = r.partRails?.[part.owner!.guid];
+    const zc = (rail ? componentHeight(r, rail) : partHeight(r, part)) - h / 2;
+    const [nx, ny] = toLocal(node, part);
+    const at: V3 = [nx, ny, zc];
+    // the plan direction from node i to node j, turned into the part's frame
+    const along = (i: number, j: number): V3 | null => {
+      const a = r.nodes[i];
+      const b = r.nodes[j];
+      if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 1e-9) return null;
+      const [ax, ay] = toLocal(a, part);
+      const [bx, by] = toLocal(b, part);
+      return unit([bx - ax, by - ay, 0]);
+    };
+    const back = k > 0 ? along(k, k - 1) : null;
+    const on = k + 1 < r.nodes.length ? along(k, k + 1) : null;
+    const half = CONNECTION_LENGTH / 2;
+    const piece = (d: V3, length: number): GdlBody[] => body(sweep(outline, at, add(at, scale(d, length)), unit(cross(d, UP)), UP), material);
+    if (part.owner!.kind === "rail end") return piece(on ?? back ?? [1, 0, 0], CONNECTION_LENGTH);
+    return back && on ? [...piece(back, half), ...piece(on, half)] : piece(on ?? back ?? [1, 0, 0], half);
+  }
   const nodes = read.structure.railings.flatMap((r) => r.nodes);
   const node = nodeNear(part.position.x, part.position.y, nodes);
   if (!node) return [];
   const [nx, ny] = toLocal(node, part);
-  const w = num(part, "ac_railWidth") ?? DEFAULT_SECTION;
-  const h = num(part, "ac_railHeight") ?? w;
-  if (!(w > 0) || !(h > 0)) return [];
   const zc = railingPartHeight(read, part) - h / 2;
   const a: V3 = [nx - CONNECTION_LENGTH / 2, ny, zc];
   const b: V3 = [nx + CONNECTION_LENGTH / 2, ny, zc];
-  const faces = sweep(section(num(part, "iProfile") === 2, w, h), a, b, [0, 1, 0], UP);
-  return body(faces, surfaceOf(read, part, "rail"));
+  return body(sweep(outline, a, b, [0, 1, 0], UP), material);
+}
+
+/** The railing and node that own a rail end or connection (Railing.nodeParts), when the node has a point. */
+function nodeOwning(read: ArchicadRead, part: PlacedObject): { r: Railing; k: number; node: Point3 } | null {
+  const owner = part.owner;
+  if (!owner) return null;
+  for (const r of read.structure.railings) {
+    const k = r.nodeParts?.[owner.guid];
+    const node = k !== undefined ? r.nodes[k] : null;
+    if (k !== undefined && node) return { r, k, node };
+  }
+  return null;
 }

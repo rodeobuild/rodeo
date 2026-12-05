@@ -803,7 +803,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   // (and the rail ends it places where its first node was left)
   const leadIn = new Set(st.railings.flatMap((rl) => rl.unusedParts ?? []));
   const leadInPoints = st.railings.flatMap((rl) => (rl.leadIn ? [rl.leadIn] : []));
-  const atLeadIn = (o: (typeof lp.objects)[number]): boolean => /rail end|railing connection/.test(o.owner?.kind ?? "") && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
+  // (one a later node owns is drawn on that node, wherever its Symb was left)
+  const nodeOwned = new Set(st.railings.flatMap((rl) => Object.entries(rl.nodeParts ?? {}).flatMap(([g, k]) => (rl.nodes[k] ? [g] : []))));
+  const atLeadIn = (o: (typeof lp.objects)[number]): boolean =>
+    /rail end|railing connection/.test(o.owner?.kind ?? "") && !nodeOwned.has(o.owner!.guid) && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
     if (o.owner) {

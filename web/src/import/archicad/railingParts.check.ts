@@ -108,6 +108,29 @@ check(cb.length === 1 && isClosed(cb), "a connection's body is one closed body")
 check(Math.abs(signedVolume(cb) - 0.04 * 0.04 * 0.1) < 1e-9, "a connection is a 0.1 m piece of its section");
 check(railingPartBodies(read, railEnd).length === 0, "a rail end with no railing node by its position (here 5, 5) draws nothing");
 
+// a rail end and a connection that nodes own, their Symbs left far off (as Water Educational Center's are): drawn on
+// their nodes at their rails' heights, the end into its segment, the connection half back and half on
+{
+  const far = (guid: string, kind: string): PlacedObject => part(guid, kind, -200, 2200, Math.PI / 3, [["ac_railWidth", 0.04], ["ac_railHeight", 0.04], ["iProfile", 1]]);
+  const end = far("e2", "rail end");
+  const joint = far("c2", "railing connection");
+  const owned: Railing = { ...railing, parts: { ...railing.parts, "VBElem::Handrail": ["h1"] }, componentSegment: { ...railing.componentSegment, h1: 0 }, railHeights: { h1: 0.9 }, nodeParts: { e2: 0, c2: 1 }, partRails: { e2: "h1", c2: "r1" } };
+  const ownedRead = { ...read, structure: { ...read.structure, railings: [owned] }, libparts: { objects: [...objects, end, joint] } } as unknown as ArchicadRead;
+  // back to plan: the part's frame turned by its angle and moved to its Symb
+  const world = (bodies: readonly Body[], o: PlacedObject): [number, number, number][] =>
+    bodies.flatMap((b) => b.faces.flatMap((f) => f.pts.map((p): [number, number, number] => [o.position.x + Math.cos(o.angle) * p[0] - Math.sin(o.angle) * p[1], o.position.y + Math.sin(o.angle) * p[0] + Math.cos(o.angle) * p[1], p[2]])));
+  const eb = railingPartBodies(ownedRead, end);
+  const ep = world(eb, end);
+  check(eb.length === 1 && isClosed(eb) && Math.abs(signedVolume(eb) - 0.04 * 0.04 * 0.1) < 1e-9, "an owned rail end is one closed 0.1 m piece");
+  check(ep.every((p) => p[0] > -1e-9 && p[0] < 0.1 + 1e-9 && Math.abs(p[1]) < 0.02 + 1e-9), "it runs from its node (0, 0) into its segment, not where its Symb was left");
+  check(Math.abs(Math.max(...ep.map((p) => p[2])) - 0.9) < 1e-9, "at its rail's height (its handrail's 0.9 m)");
+  const jb = railingPartBodies(ownedRead, joint);
+  const jp = world(jb, joint);
+  check(jb.length === 2 && Math.abs(signedVolume(jb) - 0.04 * 0.04 * 0.1) < 1e-9, "an owned connection is two half pieces");
+  check(jp.every((p) => p[0] > 1.95 - 0.02 - 1e-9 && p[0] < 2.02 + 1e-9 && p[1] > -0.02 - 1e-9 && p[1] < 0.05 + 1e-9), "back along the segment it ends and on along the next, at its node (2, 0)");
+  check(Math.abs(Math.max(...jp.map((p) => p[2])) - RAIL_HEIGHT) < 1e-9, "at its rail's height (the segment's)");
+}
+
 if (failures) {
   console.log(`${failures} check(s) failed`);
   process.exit(1);

@@ -137,6 +137,10 @@ const CLASS = {
   toprail: "9756eb59ba837848bdd460e7a3ffc9f5",
   handrail: "9e6a18376e8a0044b0efc0545e4ac3bf",
   rail: "f9501618bec1cc4f8581f4f4f756d906",
+  toprailEnd: "9d98dc1d6d8d8642ad6bcf46e9d7cb3a",
+  handrailEnd: "d1d5ae0cec97134d85a3bc42ec49c354",
+  toprailConnection: "ed10259d1b36774fbadff6af6008b907",
+  handrailConnection: "d4c915efc6a0c04b868eeb4b2625f50d",
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
 } as const;
 
@@ -175,6 +179,10 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.toprail]: "VBElem::Toprail",
   [CLASS.handrail]: "VBElem::Handrail",
   [CLASS.rail]: "VBElem::Rail",
+  [CLASS.toprailEnd]: "top rail end (ID \"TOPRAIL END - 001\"; class name not stored in any sample)",
+  [CLASS.handrailEnd]: "handrail end (ID \"HANDRAIL END - 001\")",
+  [CLASS.toprailConnection]: "top rail connection (ID \"TOPRAIL CONNECTION - 001\")",
+  [CLASS.handrailConnection]: "handrail connection (ID \"HANDRAIL CONNECTION - 001\")",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
 };
 
@@ -403,6 +411,10 @@ export interface Railing extends ElementBase {
   readonly segmentHeights?: readonly (number | null)[];
   /** each rail's and handrail's own height above the reference line (the same field as a segment's), by component GUID */
   readonly railHeights?: Readonly<Record<string, number>>;
+  /** what a node owns itself (its rail ends and connections), by owned GUID: the index in `nodes` of the node it hangs off */
+  readonly nodeParts?: Readonly<Record<string, number>>;
+  /** the rail (top rail, rail or handrail GUID) a node's rail end or connection links, by its GUID; a top rail's do, the others' link none */
+  readonly partRails?: Readonly<Record<string, string>>;
   /** components of the segment from the railing's first node, Archicad's lead-in, which it never places or draws */
   readonly unusedParts?: readonly string[];
   /** the lead-in's first node's point, where it was left: rail ends Archicad places there (at the next segment's rails' start) aren't drawn either */
@@ -1488,7 +1500,7 @@ function componentSegments(segments: readonly string[], nodes: readonly string[]
   return out;
 }
 
-function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>): Railing | null {
+function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>, problems: Record<string, number>, classOf: ReadonlyMap<string, string> = new Map()): Railing | null {
   const d = o.data;
   const f = frameOf(d);
   const start = f && elementStart(d, f, false);
@@ -1508,9 +1520,26 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     attached.push(v && v !== "attached" && "slab" in v ? v : null);
     if (!v) bump(problems, CLASS.railingNode);
   }
+  // what each node owns itself (rail ends and connections hang off it, tag 0x01/0x11), by owned GUID
+  const ownedBy = (g: string): string[] => {
+    const n = byGuid.get(g);
+    return n ? linksOf(n.data).flatMap((l) => (l.type !== LINK.nodeVertex && (l.tag === 0x01 || l.tag === 0x11) ? l.targets : [])) : [];
+  };
+  let nodeParts: Record<string, number> = {};
+  nodeGuids.forEach((g, k) => {
+    for (const t of ownedBy(g)) if (nodeParts[t] === undefined) nodeParts[t] = k;
+  });
   const parts = partsOf(links, byGuid, RAILING_PARTS);
   const named: Record<string, readonly string[]> = {};
   for (const [cls, list] of parts) if (cls !== CLASS.railingSegment) named[NAME[cls] ?? cls] = list;
+  // the rail a node's rail end or connection belongs to, where it links one (a top rail's do)
+  const railSet = new Set([CLASS.toprail, CLASS.rail, CLASS.handrail].flatMap((c) => parts.get(c) ?? []));
+  const partRails: Record<string, string> = {};
+  for (const g of Object.keys(nodeParts)) {
+    const n = byGuid.get(g);
+    const rail = n ? linksOf(n.data).flatMap((l) => l.targets).find((t) => railSet.has(t)) : undefined;
+    if (rail) partRails[g] = rail;
+  }
   const listed = parts.get(CLASS.railingSegment) ?? [];
   const inOrder = segmentsInOrder(listed, nodeGuids, byGuid);
   let segments = inOrder ?? listed;
@@ -1521,14 +1550,28 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
   // never placed, and the node's point is wherever it was left (8 cm before the next node, or kilometres off)
   if (inOrder && segments.length >= 2) {
     // with what the first node owns itself (its rail ends and connections)
-    const lead = byGuid.get(nodeGuids[0]);
-    const ownedByLead = lead ? linksOf(lead.data).flatMap((l) => (l.type !== LINK.nodeVertex && (l.tag === 0x01 || l.tag === 0x11) ? l.targets : [])) : [];
+    const ownedByLead = ownedBy(nodeGuids[0]);
     unusedParts = [...new Set([...Object.keys(componentSegment).filter((g) => componentSegment[g] === 0), ...ownedByLead])];
     leadIn = nodes[0];
     componentSegment = Object.fromEntries(Object.entries(componentSegment).flatMap(([g, k]) => (k > 0 ? [[g, k - 1]] : [])));
     segments = segments.slice(1);
+    nodeParts = Object.fromEntries(Object.entries(nodeParts).flatMap(([g, k]) => (k > 0 ? [[g, k - 1]] : [])));
     nodes.shift();
     attached.shift();
+  }
+  // a handrail's or top rail's end or connection that links no rail belongs to its kind of rail in the
+  // segment it ends (an end) or in either segment it joins (a connection): the first segment's that has one
+  const railKind: Record<string, string> = {
+    [CLASS.toprailEnd]: CLASS.toprail,
+    [CLASS.toprailConnection]: CLASS.toprail,
+    [CLASS.handrailEnd]: CLASS.handrail,
+    [CLASS.handrailConnection]: CLASS.handrail,
+  };
+  for (const [g, k] of Object.entries(nodeParts)) {
+    const kind = railKind[classOf.get(g) ?? ""];
+    if (partRails[g] || !kind) continue;
+    const rail = [k, k - 1].flatMap((j) => (parts.get(kind) ?? []).filter((t) => componentSegment[t] === j))[0];
+    if (rail) partRails[g] = rail;
   }
   return {
     guid: o.guid,
@@ -1541,6 +1584,8 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     segments,
     parts: named,
     componentSegment,
+    ...(Object.keys(nodeParts).length ? { nodeParts } : {}),
+    ...(Object.keys(partRails).length ? { partRails } : {}),
     ...(unusedParts.length ? { unusedParts } : {}),
     ...(leadIn ? { leadIn } : {}),
     ...(attached.some((a) => a) ? { attached } : {}),
@@ -1637,7 +1682,8 @@ function bump(problems: Record<string, number>, cls: string): void {
 /** Beams, columns, curtain walls, stairs and railings from a file's objects (see STRUCTURE_CLASSES). */
 export function readStructure(objects: ObjectsByClass): Structure {
   const byGuid = new Map<string, ArchicadObject>();
-  for (const cls of STRUCTURE_CLASSES) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
+  const classOf = new Map<string, string>();
+  for (const cls of STRUCTURE_CLASSES) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o), classOf.set(o.guid, cls);
   const problems: Record<string, number> = {};
   const each = <T>(cls: string, read: (o: ArchicadObject) => T | null): T[] => {
     const out: T[] = [];
@@ -1658,7 +1704,7 @@ export function readStructure(objects: ObjectsByClass): Structure {
     columns: each(CLASS.column, (o) => readColumn(o, byGuid, problems)),
     curtainWalls: each(CLASS.curtainWall, (o) => readCurtainWall(o, byGuid, problems)),
     stairs: each(CLASS.stair, (o) => readStair(o, byGuid)),
-    railings: each(CLASS.railing, (o) => readRailing(o, byGuid, problems)),
+    railings: each(CLASS.railing, (o) => readRailing(o, byGuid, problems, classOf)),
     problems,
   };
 }

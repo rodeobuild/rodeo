@@ -109,10 +109,14 @@ export const RAIL_HEIGHT = 1.0;
  * (a top rail, a post, a panel), else the railing's first segment's, else RAIL_HEIGHT.
  */
 export function partHeight(r: Railing, part: PlacedObject): number {
-  const owner = part.owner?.guid;
-  const own = owner ? r.railHeights?.[owner] : undefined;
+  return componentHeight(r, part.owner?.guid);
+}
+
+/** A railing component's height above its reference line, by its GUID (see partHeight). */
+export function componentHeight(r: Railing, guid: string | undefined): number {
+  const own = guid ? r.railHeights?.[guid] : undefined;
   if (own !== undefined) return own;
-  const k = owner ? r.componentSegment[owner] : undefined;
+  const k = guid ? r.componentSegment[guid] : undefined;
   const seg = k !== undefined ? r.segmentHeights?.[k] : null;
   return seg ?? r.segmentHeights?.find((h) => h !== null) ?? RAIL_HEIGHT;
 }

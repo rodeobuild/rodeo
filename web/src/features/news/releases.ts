@@ -43,6 +43,7 @@ export const RELEASES: readonly Release[] = [
 - Stairs in a hotlinked module have their treads, risers and stringers, where they came in as plan symbols with nothing in 3D: their step lines are laid out from the flight and where its parts stand.
 - Stairs' beams and profiled stringers come in under their flights and landings, where they drew nothing: a beam support is now one of its stair's parts, and a stringer whose script draws only at a point is drawn from the stair's structure line.
 - Walls drawn as bodies (curved, polygonal, profiled) take their building material's colour where their sides don't override it, where before a composite one came in with no colour.
+- Rail ends and the joints where a railing's rails turn a corner come in on the railing point they belong to, at their own rail's height (top rail or handrail), where before they were left out wherever Archicad had left their symbols: one project lost 523 of them.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.
 - A project opens the same every time: library parts that draw at random (shrubs, leaves, scattered stones) are drawn from a fixed sequence for each part, where before each opening of the file drew them differently.
 - An Archicad project's cameras come in as saved views, each opening in 3D where the camera stands and looks.
