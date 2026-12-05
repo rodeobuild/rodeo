@@ -156,6 +156,22 @@ const construction: Construction = {
       slope: Math.PI / 6,
       level: 3,
       outline: poly(square(0, 0, 10, 5)),
+      structure: "basic",
+      buildingMaterial: 0,
+      composite: 0,
+      surfaces: [surface, surface],
+      edges: [],
+      openings: [],
+    } as Roof,
+    // a roof of no thickness (a plane the project keeps as a roof)
+    {
+      ...base("plane", F0, 0, 1),
+      thickness: 0,
+      pivot: { begin: { x: 0, y: 20 }, end: { x: 10, y: 20 } },
+      slope: 0.1,
+      level: 3,
+      outline: poly(square(0, 20, 10, 25)),
+      structure: "basic",
       buildingMaterial: 0,
       composite: 0,
       surfaces: [surface, surface],
@@ -333,6 +349,10 @@ const zs = roof?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2))
 const under = 3000 + Math.tan(Math.PI / 6) * 5000;
 check(near(Math.min(...zs), 3000) && near(Math.max(...zs), under + 200 / Math.cos(Math.PI / 6)), "a roof's underside rises from its pivot line at its slope");
 
+{
+  const plane = model.objects.find((o) => o.name === "PLANE")?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
+  check(plane.length > 0 && model.notes.includes("roofs of no thickness are 1 mm thick") && !model.skipped["roofs with no outline"], "a roof of no thickness comes in a millimetre thick, and is said so");
+}
 const column = model.objects.find((o) => o.name === "COLUMN");
 const cz = column?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
 check(near(Math.max(...cz), 3000) && model.drawing.some((d) => d.shape.kind === "polygon" && d.shape.points.length === 4 && near(d.shape.points[0].x, 1850)), "a column linked to the story above reaches it, its section drawn in plan");

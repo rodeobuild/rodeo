@@ -314,6 +314,7 @@ export interface Roof extends ConstructionBase {
   /** the underside's height at the pivot line, above the home story */
   readonly level: number;
   readonly outline: Polygon;
+  readonly structure: "basic" | "composite" | null;
   readonly buildingMaterial: number;
   readonly composite: number;
   /** top, bottom (order not confirmed) */
@@ -840,13 +841,18 @@ function readSlab(o: ArchicadObject): Slab {
 // ---- roofs and shells --------------------------------------------------------------------------
 
 /** The fields roofs and shells open with: thickness, two surfaces, two attributes; `o` is where the pivot frame starts. */
-function shellBase(d: Uint8Array, E: number): { thickness: number; surfaces: [Overridable, Overridable]; buildingMaterial: number; composite: number; o: number } {
+// after a roof's or shell's two surfaces: two attributes (not the building material), then a u16 and
+// 02 00 02 00 02 00 (as a wall's), the building material, and 12 bytes on the structure (u16 1 basic,
+// 2 composite) and the composite
+function shellBase(d: Uint8Array, E: number): { thickness: number; surfaces: [Overridable, Overridable]; buildingMaterial: number; composite: number; structure: "basic" | "composite" | null; o: number } {
   const thickness = f64(d, E + 1);
   const a = overridable(d, E + 9);
   const b = overridable(d, a.end);
-  const buildingMaterial = attr(d, b.end);
-  const composite = attr(d, b.end + 6);
-  return { thickness, surfaces: [a.value, b.value], buildingMaterial, composite, o: b.end + 42 };
+  need(u16(d, b.end + 14) === 2 && u16(d, b.end + 16) === 2 && u16(d, b.end + 18) === 2, "no roof fields");
+  const buildingMaterial = attr(d, b.end + 20);
+  const kind = u16(d, b.end + 32);
+  const composite = attr(d, b.end + 34);
+  return { thickness, surfaces: [a.value, b.value], buildingMaterial, composite, structure: kind === 1 ? "basic" : kind === 2 ? "composite" : null, o: b.end + 42 };
 }
 
 function readRoof(o: ArchicadObject): Roof {
@@ -874,6 +880,7 @@ function readRoof(o: ArchicadObject): Roof {
     slope: (degrees * Math.PI) / 180,
     level,
     outline: outline!.polygon,
+    structure: sb.structure,
     buildingMaterial: sb.buildingMaterial,
     composite: sb.composite,
     surfaces: sb.surfaces,

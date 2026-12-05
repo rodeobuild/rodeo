@@ -350,7 +350,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const b = { x: roof.pivot.begin.x * M, y: roof.pivot.begin.y * M };
     const e = { x: roof.pivot.end.x * M, y: roof.pivot.end.y * M };
     const len = Math.hypot(e.x - b.x, e.y - b.y);
-    if (!outline.length || !len || roof.thickness <= 0) {
+    if (!outline.length || !len || roof.thickness < 0) {
       skip("roofs with no outline");
       continue;
     }
@@ -359,15 +359,17 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const rise = Math.tan(roof.slope);
     const pivot = elevation(storey) + roof.level * M;
     const under = (p: Pt): number => pivot + rise * ((p.x - b.x) * n.x + (p.y - b.y) * n.y);
-    const depth = (roof.thickness * M) / Math.cos(roof.slope);
+    // a roof of no thickness (a plane the project keeps as a roof) is a millimetre thick
+    if (roof.thickness === 0) approx("roofs of no thickness are 1 mm thick");
+    const depth = (Math.max(roof.thickness * M, 1)) / Math.cos(roof.slope);
     const category = categoryOf(roof.layer);
     objects.push({
       storey,
       category,
       name: roof.id,
-      type: typeOf(roof.composite > 0 ? "composite" : "basic", roof.buildingMaterial, roof.composite),
+      type: typeOf(roof.structure, roof.buildingMaterial, roof.composite),
       properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)] },
-      material: materialOfBuilding(roof.buildingMaterial),
+      material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
       bodies: [{ faces: prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth), color: colorOfSurface(roof.surfaces[0].index) }],
     });
     draw(storey, category, { kind: "polygon", points: outline[0], closed: true }, outlineAttrs);

@@ -284,7 +284,8 @@ function onFaces(w: Wall, eps = 0.02): number {
 {
   const slope = 30;
   const roof = element(CLASS.roof, { version: 25, layer: 2, story: 1, id: "R-1" }, (w) => {
-    w.u8(0).f64(0.2).surface(61, false, 25).surface(62, false, 25).attr(71).attr(72).zeros(30);
+    // after the surfaces: two attributes that aren't the material, 02 00 02 00 02 00, the building material, the structure (2 composite) and the composite
+    w.u8(0).f64(0.2).surface(61, false, 25).surface(62, false, 25).attr(1).attr(1).u16(0x20).u16(2).u16(2).u16(2).attr(71).zeros(6).u16(2).attr(72).zeros(2);
     const o = w.length;
     // pivot along +y at x = 0 from y 0 to 10; the plane rises to the left (-x)
     w.f64(0).f64(5).zeros(4).u16(1).f64(0).f64(1).f64(-1).f64(0);
@@ -296,7 +297,7 @@ function onFaces(w: Wall, eps = 0.02): number {
   const r = c.roofs[0];
   check(c.roofs.length === 1 && Object.keys(c.problems).length === 0, "roof: decodes (Archicad 25 framing)");
   check(r !== undefined && r.version === 25 && r.story === 1 && near(r.thickness, 0.2) && near(r.slope, Math.PI / 6) && near(r.level, 2.5), "roof: thickness, slope (degrees as stored) and level");
-  check(r !== undefined && near(r.pivot.begin.y, 0) && near(r.pivot.end.y, 10) && r.buildingMaterial === 71 && r.composite === 72, "roof: pivot line and attributes");
+  check(r !== undefined && near(r.pivot.begin.y, 0) && near(r.pivot.end.y, 10) && r.buildingMaterial === 71 && r.composite === 72 && r.structure === "composite", "roof: pivot line, building material, structure and composite");
   check(r !== undefined && near(roofUndersideAt(r, -6, 3), 2.5 + 6 * Math.tan(Math.PI / 6)) && near(roofUndersideAt(r, 0, 7), 2.5), "roof: underside rises left of the pivot line");
 }
 
@@ -489,8 +490,8 @@ if (folder) {
     const slabAgree = slabBox.filter((s) => near(s.box!.max.z, level(s.floor) + s.top, 1e-3) && near(s.box!.min.z, level(s.floor) + s.top - s.thickness, 1e-3)).length;
     check(slabAgree >= 0.9 * slabBox.length, `file ${i + 1}: slabs: cached boxes agree with top and thickness ${slabAgree}/${slabBox.length}`);
 
-    // roofs
-    const roofOk = c.roofs.filter((r) => r.thickness > 0 && r.thickness <= 3 && Math.abs(r.slope) < (85 * Math.PI) / 180 && polygonArea(r.outline) > 0 && Math.hypot(r.pivot.end.x - r.pivot.begin.x, r.pivot.end.y - r.pivot.begin.y) > 1e-3).length;
+    // roofs (a few are planes of no thickness: Hillside keeps three)
+    const roofOk = c.roofs.filter((r) => r.thickness >= 0 && r.thickness <= 3 && Math.abs(r.slope) < (85 * Math.PI) / 180 && polygonArea(r.outline) > 0 && Math.hypot(r.pivot.end.x - r.pivot.begin.x, r.pivot.end.y - r.pivot.begin.y) > 1e-3).length;
     check(roofOk === c.roofs.length, `file ${i + 1}: roofs: thickness and slope in range, outline area > 0, a pivot line ${roofOk}/${c.roofs.length}`);
 
     // meshes
