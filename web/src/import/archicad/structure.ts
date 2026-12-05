@@ -1940,13 +1940,17 @@ function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<strin
 /**
  * Each rail's and handrail's height, the same field after its ID ("RAIL - 001", "HANDRAIL - 001"):
  * Hillside's rails stand every 7 cm from 0.07 to 0.91 m under the segment's 1 m, its handrails at
- * 0.9 m, Grow's at 0.92 m. A top rail stores 0 there (or a number out of range): it is at its
- * segment's height.
+ * 0.9 m, Grow's at 0.92 m. A number out of range is no height: the rail is at its segment's. Exactly 0
+ * is a rail on the reference line: Recreation Center's glass-shoe gutters (Railing profile gutter, a U
+ * 0.335 m deep the glass stands in) store it, and Archicad's sections show them at the floor, not at
+ * the top of the railing.
  */
 function railHeightsOf(rails: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { railHeights?: Record<string, number> } {
   const out: Record<string, number> = {};
   for (const g of rails) {
-    const h = heightAfterId(byGuid.get(g));
+    const o = byGuid.get(g);
+    // (exactly 0: a rail at the reference line, as Recreation Center's glass-shoe gutters are)
+    const h = afterId(o, 0) === 0 ? 0 : heightAfterId(o);
     if (h !== null) out[g] = h;
   }
   return Object.keys(out).length ? { railHeights: out } : {};

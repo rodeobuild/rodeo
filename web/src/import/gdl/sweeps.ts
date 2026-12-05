@@ -159,11 +159,15 @@ function emit(rt: Runtime, faces: Face[], closed: boolean): void {
 }
 
 /** The frame of a profile at each centre along a path: its first direction carried along by parallel transport, turned by the node's angle about the tangent. */
-function sectionsAlong(centres: Vec3[], tangents: Vec3[], angles: number[], scales: number[]): Section[] {
+function sectionsAlong(centres: Vec3[], tangents: Vec3[], angles: number[], scales: number[], upright = false): Section[] {
   let prev: Vec3 | null = null;
   return centres.map((c, k) => {
     const t = tangents[k];
-    let e1 = prev ? sub(prev, scale(t, dot(prev, t))) : sub([1, 0, 0], scale(t, t[0]));
+    // a TUBE's section stands upright: its y axis is the global z laid into the section's plane, its x axis level
+    // (y × t), wherever the path runs; only on an upright stretch is it carried on from the section before
+    const level = upright ? sub([0, 0, 1], scale(t, t[2])) : null;
+    const flat: Vec3 | null = level && len(level) > EPS ? cross(scale(level, 1 / len(level)), t) : null;
+    let e1 = flat ?? (prev ? sub(prev, scale(t, dot(prev, t))) : sub([1, 0, 0], scale(t, t[0])));
     if (len(e1) < EPS) e1 = sub([0, 1, 0], scale(t, t[1]));
     if (len(e1) < EPS) e1 = sub([0, 0, 1], scale(t, t[2]));
     e1 = scale(e1, 1 / len(e1));
@@ -425,6 +429,7 @@ function tube(kind: "TUBE" | "TUBE{2}" | "TUBEA"): Command {
         T.slice(1, -1),
         inner.map((x) => x.a),
         inner.map(() => 1),
+        true,
       );
       const first = (mask & 1) !== 0, last = (mask & 2) !== 0;
       const faces = lathe(rings, sections.length, (k, p) => at(sections[k], p), {

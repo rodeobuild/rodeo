@@ -93,6 +93,14 @@ const near = (a: number, b: number, rel: number): boolean => Math.abs(a - b) <= 
   check(r.out.length === 1 && r.out[0].closed && near(volume(r.out), 2 * Math.SQRT2, 1e-6), `TUBE of an octagon along a straight path is a prism of volume 2*sqrt(2) (got ${volume(r.out).toFixed(6)})`);
 }
 
+// TUBE's section stands upright whichever way a level path runs: a profile from w 0 to 0.3 (Recreation Center's
+// glass-shoe gutter) stands on the path along +x, -x, +y and -y alike, its x across level.
+for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+  const r = bodiesOf(`TUBE 4, 4, 1+2, -0.01,0,15, 0.01,0,15, 0.01,0.3,15, -0.01,0.3,15, ${-dx},${-dy},0,0, 0,0,0,0, ${dx},${dy},0,0, ${2 * dx},${2 * dy},0,0`);
+  const zs = r.out.flatMap((b) => b.faces.flatMap((f) => f.pts.map((p) => p[2])));
+  check(near(Math.min(...zs), 0, 1e-9) && near(Math.max(...zs), 0.3, 1e-9), `TUBE along ${dx},${dy} stands its profile up from the path (z ${Math.min(...zs).toFixed(3)}..${Math.max(...zs).toFixed(3)})`);
+}
+
 // TUBEA of a square round a bent path: an open profile needs no caps, and a bent path still gives a body.
 {
   const r = bodiesOf("TUBEA 2, 4, 1+2, 0,0,15, 0.5,0,15, 0,0,0, 0,0,1, 1,0,1, 1,0,2");
