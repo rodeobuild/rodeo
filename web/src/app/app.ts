@@ -1,7 +1,7 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
-import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type VwxDocument } from "../core/index.ts";
+import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { inShell } from "../platform/shell.ts";
 import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
@@ -1393,6 +1393,7 @@ export class App {
         return this.view3d;
       },
       view3d: () => this.view3d,
+      shownModel: () => (store.session ? { meshes: this.shownMeshes(store.session), layers: this.layers3d() } : null),
       show3dAlone: async () => {
         await this.view3dAlone();
         clearTimeout(this.rebuild3dTimer);
@@ -3015,23 +3016,7 @@ export class App {
   private update3d(): void {
     const session = store.session;
     if (!this.view3d || !session || !this.stale3d || this.memory3dFull) return;
-    // hidden objects aren't in it (View > Hide Selected Objects), nor are objects in a hidden class
-    // (or in an object whose class is: a symbol, a group), as the plan leaves them out
-    const hidden = hiddenObjects();
-    const model = session.doc.model3d();
-    const classHidden = (index: number): boolean => this.scene.ownClassVisibility(index) === "hidden";
-    const topHidden = new Map<string, boolean>();
-    const inHiddenClass = (m: (typeof model)[number]): boolean => {
-      if (classHidden(m.classIndex)) return true;
-      let top = topHidden.get(m.objectId);
-      if (top === undefined) topHidden.set(m.objectId, (top = classHidden(session.doc.object(m.objectId)?.classIndex ?? -1)));
-      return top;
-    };
-    const anyHidden = session.doc.classes().some((c) => c.visibility === "hidden");
-    const shown = hidden.size || anyHidden ? model.filter((m) => !hidden.has(m.objectId) && !(anyHidden && inHiddenClass(m))) : model;
-    // rooms coloured by a field (AEC > Space Planning > Colour Spaces) take that colour in 3D too
-    const roomColours = spaceColours(session.doc);
-    const meshes = roomColours.size ? shown.map((m) => (roomColours.has(m.objectId) ? { ...m, color: roomColours.get(m.objectId)! } : m)) : shown;
+    const meshes = this.shownMeshes(session);
     try {
       this.view3d.setModel(meshes, session.doc.resources());
     } catch (err) {
@@ -3052,6 +3037,30 @@ export class App {
     if (floating3d()) redrawFloating("3d");
     // the solids this build left with their edges' faces go to the worker for their Parasolid ones
     decodeWaitingXt(this.redraw3dFaces);
+  }
+
+  /**
+   * The meshes the 3D view draws of `session`'s model, on every layer (setVisibleLayers picks the
+   * layers): without hidden objects (View > Hide Selected Objects) or objects in a hidden class (or in
+   * an object whose class is: a symbol, a group), as the plan leaves them out, and rooms coloured by a
+   * field (AEC > Space Planning > Colour Spaces) in that colour. Untouched objects keep their meshes
+   * from one call to the next (model3d's kept parts).
+   */
+  private shownMeshes(session: EditSession): Mesh3D[] {
+    const hidden = hiddenObjects();
+    const model = session.doc.model3d();
+    const classHidden = (index: number): boolean => this.scene.ownClassVisibility(index) === "hidden";
+    const topHidden = new Map<string, boolean>();
+    const inHiddenClass = (m: Mesh3D): boolean => {
+      if (classHidden(m.classIndex)) return true;
+      let top = topHidden.get(m.objectId);
+      if (top === undefined) topHidden.set(m.objectId, (top = classHidden(session.doc.object(m.objectId)?.classIndex ?? -1)));
+      return top;
+    };
+    const anyHidden = session.doc.classes().some((c) => c.visibility === "hidden");
+    const shown = hidden.size || anyHidden ? model.filter((m) => !hidden.has(m.objectId) && !(anyHidden && inHiddenClass(m))) : model;
+    const roomColours = spaceColours(session.doc);
+    return roomColours.size ? shown.map((m) => (roomColours.has(m.objectId) ? { ...m, color: roomColours.get(m.objectId)! } : m)) : shown;
   }
 
   /** Design layers the 3D view shows: those the plan shows, or every visible one while a sheet layer is active. */

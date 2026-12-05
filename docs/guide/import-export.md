@@ -1,6 +1,6 @@
 # Importing, exporting and printing
 
-This page covers bringing other drawings, images, 3D models, GIS data and worksheets in with **File › Import** or by dropping them on the window, opening Revit files, and the 2D and 3D export formats. Export and print to PDF and paper, and publishing, come first. Whatever the format, an import of more than one object is grouped, the group named after the file.
+This page covers bringing other drawings, images, 3D models, GIS data and worksheets in with **File › Import** or by dropping them on the window, opening Revit files, the 2D and 3D export formats, and a live link that keeps Blender's scene in step with the drawing. Export and print to PDF and paper, and publishing, come first. Whatever the format, an import of more than one object is grouped, the group named after the file.
 
 Writing a drawing out as a script, and running one back in, is covered in [Scripts](scripting.md).
 
@@ -238,6 +238,14 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 **Import Blender…** reads `.blend` files as Blender saves them, compressed or not: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection.
 
 **Limits:** modifiers are not applied (a Subdivision or Array shows its base mesh, counted), and curves, text and collection instances are left out and counted.
+
+### Live link to Blender
+
+The **Live Link to Blender** plug-in keeps Blender's scene in step with the drawing while you edit it. Start Blender with Rodeo's bridge (`rodeo_bridge.py` in `integrations/blender` in Rodeo's repository), install the plug-in in **Tools › Plug-ins › Plug-in Manager…**, and choose **Plug-ins › Start Live Link to Blender**.
+
+Blender gets a Rodeo collection with a collection per design layer and an object per object the 3D view shows. Objects you add, change or delete in Rodeo are added, replaced or removed in Blender within about a second; hiding a layer, a class or objects takes them out, and another drawing in front takes the place of the last. Each Blender object keeps its Rodeo id, so materials, modifiers and lights you add in Blender stay through the changes, and saving the `.blend` keeps them for next time. **Plug-ins › Stop Live Link to Blender** stops it, and Blender keeps what it has.
+
+**Limits:** one way only: changes made in Blender don't come back. Objects go as meshes with their colours, without textures, the Render palette's materials, light objects or the camera. A Blender following the drawing doesn't also render for Render Image: run a second bridge for that.
 
 ### PLY
 

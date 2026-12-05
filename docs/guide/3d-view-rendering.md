@@ -403,7 +403,7 @@ Keys: <kbd>F</kbd> fits, <kbd>1</kbd> shows 100 %, <kbd>C</kbd> compares, <kbd>L
 
 A plug-in can add an engine to Render with `openvwx.render.engine` (**Help › Plug-in API…**): a bridge to another renderer, a render farm or a service. Its engine is listed in Output after Rodeo's while the plug-in is turned on, with the fields it asks for. It gets either the built-in engine's picture or the visible model as glTF with the camera and the sun, and gives back its pictures.
 
-Rodeo's repository has one for Blender in `integrations/blender`: a bridge that Blender runs on your computer, and the plug-in that sends it the model and camera and brings back Cycles' or EEVEE's picture.
+Rodeo's repository has one for Blender in `integrations/blender`: a bridge that Blender runs on your computer, and the plug-in that sends it the model and camera and brings back Cycles' or EEVEE's picture. Another plug-in there keeps Blender's scene in step with the drawing as you edit, to light and finish it in Blender ([Live link to Blender](import-export.md#live-link-to-blender)).
 
 **Limits:** a plug-in engine that takes the model gets its meshes, colours and opacity, not its textures, the Render palette's materials or its light objects. Enscape and D5 Render can't be bridged this way unless they let another program start a render.
 

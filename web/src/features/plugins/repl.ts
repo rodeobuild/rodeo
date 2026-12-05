@@ -6,6 +6,7 @@
 
 import { h } from "../../app/dom.ts";
 import { draftCalls, describe, memoryGrants } from "./host.ts";
+import { listenForChanges } from "./changes.ts";
 import { PluginWorker, type PluginError } from "./worker.ts";
 
 const NAME = "Script Console";
@@ -36,6 +37,10 @@ function ensureWorker(): PluginWorker {
     log: (level, text, line) => write(level, text, line),
     // menu items belong to plug-ins, not to the console
     menu: () => undefined,
+    // openvwx.on("change") hears of changes until Restart (a stopped worker is dropped)
+    listen: (event) => {
+      if (event === "change") listenForChanges(w);
+    },
     uncaught: (err: PluginError) => write("error", describe(err), err.line),
   });
   worker = w;

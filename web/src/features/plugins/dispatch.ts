@@ -4,6 +4,7 @@
 // comes in through `effects`; the menus, dialogs and fetch live in host.ts.
 
 import type { BBox, EditSession, ObjectInfo, VwxDocument } from "../../core/index.ts";
+import { meshDigests, meshesOf, type ShownModel } from "./meshes.ts";
 
 /** The EditSession mutations plug-ins may call as openvwx.edit.<name>(...args). Nothing else is reachable. */
 export const EDIT_METHODS = [
@@ -34,7 +35,7 @@ export const EDIT_METHODS = [
 ] as const;
 
 /** The reads under openvwx.doc.<name>(...args). */
-export const DOC_METHODS = ["info", "layers", "classes", "objects", "object", "selection", "records", "symbols", "lineTypes", "colors"] as const;
+export const DOC_METHODS = ["info", "layers", "classes", "objects", "object", "selection", "records", "symbols", "lineTypes", "colors", "meshes", "meshDigests"] as const;
 
 /** Editor effects a call can have; the host supplies them, check.ts supplies its own. */
 export interface Effects {
@@ -51,6 +52,8 @@ export interface CallEnv {
   readonly activeLayerId: string | null;
   readonly selection: readonly string[];
   readonly effects?: Effects;
+  /** the 3D model as the editor's 3D view shows it; without it doc.meshes reads every visible design layer's */
+  readonly shownModel?: () => ShownModel | null;
 }
 
 const EDIT_SET: ReadonlySet<string> = new Set<string>(EDIT_METHODS);
@@ -247,6 +250,13 @@ function readDoc(name: string, a: readonly unknown[], env: CallEnv): unknown {
       return plain(drawing(env).doc.lineTypes());
     case "colors":
       return plain(drawing(env).doc.colors());
+    case "meshes": {
+      const doc = drawing(env).doc;
+      const only = a[0] === undefined || a[0] === null ? undefined : ids(a[0], "doc.meshes(ids)");
+      return plain(meshesOf(doc, env.shownModel?.(), only));
+    }
+    case "meshDigests":
+      return meshDigests(drawing(env).doc, env.shownModel?.());
     default:
       throw new RefusedCall(`openvwx.doc.${name} is not part of the plug-in API.`);
   }

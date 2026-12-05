@@ -25,6 +25,8 @@ export interface WorkerEvents {
   menu(id: string, label: string): void;
   /** the plug-in added a render engine (openvwx.render.engine), described by `spec` (plain data, unchecked) */
   engine?(id: string, spec: unknown): void;
+  /** the plug-in listens for an event (openvwx.on): "change" */
+  listen?(event: string): void;
   /** an error nothing in the plug-in caught (a timer, a rejected promise nobody awaited) */
   uncaught(error: PluginError): void;
 }
@@ -41,6 +43,7 @@ interface Message {
   readonly spec?: unknown;
   readonly value?: unknown;
   readonly level?: string;
+  readonly event?: string;
   readonly line?: number | null;
 }
 
@@ -96,6 +99,15 @@ export class PluginWorker {
   /** Has one of the plug-in's render engines make a picture of `job` (plain data); its pictures come back as the outcome's value. */
   render(engineId: string, job: unknown): Promise<Outcome> {
     return this.request("render", { engine: engineId, job });
+  }
+
+  /** Tells the plug-in's handlers of `event` (openvwx.on) of `data` (plain data); nothing waits for them. */
+  event(event: string, data: unknown): void {
+    try {
+      this.worker?.postMessage({ type: "event", event, data });
+    } catch (err) {
+      console.warn("openvwx: could not tell a plug-in of a change", err);
+    }
   }
 
   /** Evaluates one line of the script console: an expression's value, or a body's result. */
@@ -166,6 +178,9 @@ export class PluginWorker {
         return;
       case "engine":
         this.events.engine?.(String(m.id), m.spec);
+        return;
+      case "listen":
+        this.events.listen?.(String(m.event));
         return;
       case "uncaught":
         this.events.uncaught(this.mapError(m.error));

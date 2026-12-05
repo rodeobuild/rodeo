@@ -1,5 +1,5 @@
 // The plug-in host on the main thread: keeps the installed plug-ins, runs them
-// (from the editor, or kept alive for their menu items and render engines), answers their calls
+// (from the editor, or kept alive for their menu items, render engines and change handlers), answers their calls
 // (the pure ones through dispatch.ts; the window's, fetch and dialogs here), and
 // keeps the Plug-ins menu's items. Nothing a plug-in sends is trusted: every call
 // is checked against the API before it touches the drawing.
@@ -18,6 +18,7 @@ import { dispatch, type CallEnv, type Effects } from "./dispatch.ts";
 import { deletePlugin, getMeta, listPlugins, newId, type PluginRecord, savePlugin, setMeta } from "./store.ts";
 import { PluginWorker, type LogLevel, type Outcome, type PluginError } from "./worker.ts";
 import { pluginEngine } from "./renderEngine.ts";
+import { listenForChanges } from "./changes.ts";
 import { registerRenderEngine } from "../render/engines.ts";
 import { progress, promptValues, showAlert } from "./ui.ts";
 
@@ -63,6 +64,7 @@ function callEnv(): CallEnv {
     activeLayerId: store.activeLayerId,
     selection: [...store.selection],
     effects,
+    shownModel: () => appCtx?.shownModel() ?? null,
   };
 }
 
@@ -226,6 +228,8 @@ export function runPlugin(opts: { name: string; code: string; grants: Grants; si
       const name = spec && typeof spec === "object" && typeof (spec as { name?: unknown }).name === "string" ? (spec as { name: string }).name : "a render engine";
       opts.sink.log("log", `Added ${name}: Render Image lists it while the plug-in is turned on.`, null);
     },
+    // a run from the editor ends with its worker: a plug-in that is turned on hears of changes
+    listen: () => opts.sink.log("log", "openvwx.on(\"change\"): the handler hears of changes while the plug-in is turned on.", null),
     uncaught: (err) => opts.sink.log("error", describe(err), err.line),
   });
   const finished = (async (): Promise<RunResult> => {
@@ -279,6 +283,8 @@ interface Active {
   readonly menus: MenuItem[];
   /** takes each render engine it added out of Render Image */
   readonly engines: (() => void)[];
+  /** stops telling it of changes (openvwx.on("change")), when it listens */
+  unlisten: (() => void) | null;
   /** why it did not load, when it did not */
   error: PluginError | null;
 }
@@ -338,12 +344,17 @@ async function activate(rec: PluginRecord): Promise<void> {
       engines.push(registerRenderEngine(engine));
       changed();
     },
+    listen: (event) => {
+      if (event !== "change" || entry.unlisten) return;
+      entry.unlisten = listenForChanges(worker);
+      changed();
+    },
     uncaught: (err) => {
       console.warn("[" + rec.name + "] " + describe(err));
       toast(`${rec.name}${err.line ? ", line " + err.line : ""}: ${err.message}`);
     },
   });
-  const entry: Active = { code: rec.code, worker, menus, engines, error: null };
+  const entry: Active = { code: rec.code, worker, menus, engines, unlisten: null, error: null };
   active.set(rec.id, entry);
   changed();
   const started = await worker.start();
@@ -352,7 +363,9 @@ async function activate(rec: PluginRecord): Promise<void> {
     entry.error = started.error;
     worker.kill();
     for (const drop of engines.splice(0)) drop();
-  } else if (menus.length === 0 && engines.length === 0) {
+    entry.unlisten?.();
+    entry.unlisten = null;
+  } else if (menus.length === 0 && engines.length === 0 && !entry.unlisten) {
     worker.kill();
   }
   changed();
@@ -364,6 +377,8 @@ function deactivate(id: string): void {
   active.delete(id);
   a.worker.kill();
   for (const drop of a.engines.splice(0)) drop();
+  a.unlisten?.();
+  a.unlisten = null;
   changed();
 }
 

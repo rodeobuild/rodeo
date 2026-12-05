@@ -80,10 +80,34 @@ their own, with `parentId` set to the group.
 | `doc.symbols()` | the symbol definitions |
 | `doc.lineTypes()` | the dash styles |
 | `doc.colors()` | the colour table (`index`, `css`, `name`) |
+| `doc.meshes(ids?)` | the 3D model's faces, one entry per object the 3D view shows (see below) |
+| `doc.meshDigests()` | `{ id: digest }` for every object the 3D view shows |
 
 ```js
 const selected = await openvwx.doc.selection();
 const colours = await openvwx.doc.colors();
+```
+
+### The 3D model (`doc.meshes`, `doc.meshDigests`)
+
+`doc.meshes(ids?)` gives the model as the 3D view shows it, whether or not the 3D view is
+open: the design layers it shows, without hidden objects or objects in hidden classes. Each
+entry is one top-level object (a group or a symbol is one object, as picking it in 3D picks
+it): `{ id, name, kind, layerId, layer, classIndex, className, digest, parts }`, where each
+part is `{ color, opacity, triangles }` and `triangles` is a `Float32Array` of 9 numbers per
+triangle, its three corners' x, y, z in millimetres, z up. Without `ids` it gives every
+object shown (at most 20,000; ask for the rest by id). An id of an object inside a group gives
+the group; an object that isn't shown in 3D (deleted, hidden, on a hidden layer, or flat) is
+left out.
+
+`doc.meshDigests()` gives each shown object's digest, which changes when its faces, colours,
+name or layer do. It is cheap: compare it with the digests you last saw and ask `doc.meshes`
+only for the objects whose digest changed. The ids it no longer lists are gone.
+
+```js
+const digests = await openvwx.doc.meshDigests();
+const changed = Object.keys(digests).filter((id) => seen[id] !== digests[id]);
+for (const m of await openvwx.doc.meshes(changed)) seen[m.id] = m.digest;
 ```
 
 ### `openvwx.edit` (changes)
@@ -131,6 +155,29 @@ await openvwx.edit.batch([
 | `openvwx.zoomTo(ids)` | fits the window to them; `false` if none has geometry |
 | `openvwx.activeLayer()` | the active layer's id |
 | `openvwx.setActiveLayer(id)` | makes a layer active |
+
+## Changes (`openvwx.on`)
+
+`openvwx.on("change", handler)` calls the handler when the drawing in front changes, once the
+edits pause: 250 ms after the last one, and at least once a second while they keep coming. It
+returns a function that stops it. The handler gets `{ ids, everything, drawing }`:
+
+- `ids`: the objects the edits named: top-level ones, ones inside groups, and deleted ones.
+- `everything`: `true` when the change wasn't object by object (classes, layers, symbol
+  definitions, the drawing's settings, what the 3D view shows, an undo of one of those, or
+  another drawing in front). `ids` is then empty: read again what you need.
+- `drawing`: `true` when the drawing in front changed: one was opened or brought to the front
+  from its tab, or the last one was closed.
+
+```js
+openvwx.on("change", async (change) => {
+  const digests = await openvwx.doc.meshDigests();
+  console.log(change.everything ? "everything" : change.ids.length + " objects", Object.keys(digests).length);
+});
+```
+
+The handler runs while the plug-in is turned on (a run from the editor ends with its run), or
+in the Script Console until **Restart**. An error it throws is shown as the plug-in's.
 
 ## User interface (`openvwx.ui`)
 
@@ -203,7 +250,9 @@ openvwx.render.engine({
 Renderers on this computer are reached through `openvwx.fetch` to `http://127.0.0.1:<port>`,
 which the renderer's side must answer with CORS headers for Rodeo's address (and
 `Access-Control-Allow-Private-Network: true`). `integrations/blender` in Rodeo's repository has
-such a bridge for Blender, and the plug-in that renders through it.
+such a bridge for Blender, the plug-in that renders through it, and a second plug-in that keeps
+Blender's scene in step with the drawing (`openvwx.on("change")`, `doc.meshDigests` and
+`doc.meshes`).
 
 ## Web requests (`openvwx.fetch`)
 
@@ -266,4 +315,9 @@ cd web && npx tsx src/features/plugins/check.ts ../samples/sample.vwx
 ```
 
 It covers reads, an edit, a batch that is one undo step, a refused batch, refused
-calls, plain data, headers, and the worker's line numbers.
+calls, plain data, headers, and the worker's line numbers. `meshes.check.ts` checks
+`doc.meshes` and `doc.meshDigests` on a blank drawing with walls:
+
+```bash
+cd web && npx tsx src/features/plugins/meshes.check.ts
+```

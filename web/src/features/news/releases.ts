@@ -23,6 +23,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 export const RELEASES: readonly Release[] = [
   release(
     "2026-12-05T12:20:00Z",
+    "blender-live-link",
+    "Live link to Blender",
+    `Blender's scene can now follow your drawing as you edit it, to light, texture and render it there.
+- Start Blender with Rodeo's bridge, turn on the Live Link to Blender plug-in and choose Plug-ins › Start Live Link to Blender.
+- Objects you draw, change or delete in Rodeo are added, replaced or removed in Blender within about a second, each layer in its own collection.
+- Blender keeps each object by its Rodeo id, so the materials, modifiers and lights you add in Blender stay as you go on editing.
+- Plug-ins can follow changes too: openvwx.on("change") says when the drawing changes, and openvwx.doc.meshes gives the 3D model object by object.`,
+    "plug",
+  ),
+  release(
+    "2026-12-05T12:20:00Z",
     "versions-asked",
     "Every export asks which version",
     `Exporting, or Save As and Save a Copy As to another format, now asks which version to write, so the file opens in the program the person has.

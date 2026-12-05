@@ -27,6 +27,7 @@ var __ovMenus = new Map();
 var __ovMenuSeq = 0;
 var __ovEngines = new Map();
 var __ovEngineSeq = 0;
+var __ovListeners = new Map();
 var __ovSelfUrl = self.location.href;
 var __ovOffset = __OV_OFFSET__;
 
@@ -231,7 +232,39 @@ self.openvwx = Object.freeze(Object.assign({
   fetch: function (url, init) {
     return __ovCall("fetch", [String(url), __ovInit(init)]);
   },
+  // openvwx.on("change", handler): the handler hears of each change once the edits pause; the returned function stops it
+  on: function (event, handler) {
+    if (event !== "change" || typeof handler !== "function") {
+      throw new TypeError('openvwx.on(event, handler) takes "change" and a function');
+    }
+    var list = __ovListeners.get(event);
+    if (!list) {
+      list = [];
+      __ovListeners.set(event, list);
+      __ovPost({ type: "listen", event: event });
+    }
+    list.push(handler);
+    return function () {
+      var at = list.indexOf(handler);
+      if (at >= 0) list.splice(at, 1);
+    };
+  },
 }, __ovDrawingsApi));
+
+// One event to its handlers, each on its own: one that throws is the plug-in's uncaught error.
+function __ovEvent(event, data) {
+  var list = __ovListeners.get(event);
+  if (!list) return;
+  list.slice().forEach(function (fn) {
+    Promise.resolve()
+      .then(function () {
+        return fn(data);
+      })
+      .catch(function (err) {
+        __ovPost({ type: "uncaught", error: __ovErr(err) });
+      });
+  });
+}
 
 // What a render engine's handler returned, as pictures: { bytes, type, note } or a list of them.
 function __ovPictures(out) {
@@ -355,6 +388,8 @@ self.onmessage = function (event) {
     __ovRender(m.id, m.engine, m.job);
   } else if (m.type === "eval") {
     __ovEval(m.id, String(m.code));
+  } else if (m.type === "event") {
+    __ovEvent(String(m.event), m.data);
   }
 };
 

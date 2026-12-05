@@ -4,7 +4,7 @@
 // (features/index.ts imports them all before the app starts); the editor calls
 // these hooks at fixed points, so a feature never edits the editor's files.
 
-import type { BBox, ChangeEvent, EditSession, FieldKind, ObjectInfo, ObjectRecord, Pt, RecordValue, VwxDocument } from "../core/index.ts";
+import type { BBox, ChangeEvent, EditSession, FieldKind, Mesh3D, ObjectInfo, ObjectRecord, Pt, RecordValue, VwxDocument } from "../core/index.ts";
 import type { Palettes, PaletteSpec } from "./dock.ts";
 import type { Row } from "./menu.ts";
 import type { Scene } from "./scene.ts";
@@ -120,6 +120,12 @@ export interface AppContext {
   show3d(): Promise<View3D | null>;
   /** The 3D view if it has been created. */
   view3d(): View3D | null;
+  /**
+   * The drawing in front's 3D model as the 3D view shows it, whether or not the view is open: the
+   * meshes (hidden objects and hidden classes left out, coloured rooms in their colour) and the
+   * design layers it shows them on. Null with no drawing open.
+   */
+  shownModel(): { readonly meshes: readonly Mesh3D[]; readonly layers: ReadonlySet<string> } | null;
   /** The 3D view alone, in one pane, as the top bar's 3D shows it (null if WebGL is unavailable). */
   show3dAlone(): Promise<View3D | null>;
   /** Back to the 2D drawing from the 3D view (nothing when it shows already). */

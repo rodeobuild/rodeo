@@ -38,8 +38,22 @@ const SECTIONS: readonly { readonly title: string; readonly blocks: readonly Blo
         "info(), layers(), classes(), symbols(), lineTypes(), colors()",
         "objects(layerId?) : the active layer's when left out; groups list their contents",
         "object(id), selection(), records(id)",
+        "meshes(ids?): the 3D model as the 3D view shows it, one entry per top-level object: { id, name, kind, layer, digest, parts: [{ color, opacity, triangles }] }, triangles 9 numbers each (x, y, z in mm, z up)",
+        "meshDigests(): { id: digest } for every object shown in 3D; a digest changes when the object's faces, colours, name or layer do",
       ]],
       ["p", "Results are plain data (ObjectInfo, LayerInfo and so on) and cross to the plug-in as copies."],
+    ],
+  },
+  {
+    title: "Changes (openvwx.on)",
+    blocks: [
+      ["p", 'on("change", handler) calls the handler once the edits pause (250 ms after the last, at least once a second while they keep coming), while the plug-in is turned on. It returns a function that stops it.'],
+      ["list", [
+        "ids: the objects the edits named, inside groups and deleted ones too",
+        "everything: the change wasn't object by object (classes, layers, symbols, what 3D shows, another drawing): read again what you need",
+        "drawing: the drawing in front changed",
+      ]],
+      ["code", 'openvwx.on("change", async (change) => {\n  const digests = await openvwx.doc.meshDigests();\n  // ask doc.meshes(ids) for the objects whose digest changed\n});'],
     ],
   },
   {
