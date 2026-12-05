@@ -31,6 +31,7 @@ export const RELEASES: readonly Release[] = [
 - Railings come in at the heights the project gives them: each segment's top rail, and every rail and handrail at its own height, where before they all sat at 1 m.
 - A railing point fixed to a slab's edge now stands on that corner of the slab, so its rails and posts come in.
 - Profiled posts, rails, beams and stringers now take their section from the project's own profiles, in their building materials' colours: a project's half-round screen posts come in as themselves, where before they were left out or drawn plain.
+- Parts that size themselves in fractions of an inch (3/4") now come in at their size: an electric cooktop in one project drew its knobs tens of metres across, filling the view.
 - A beam under a landing no longer shows in the import summary as an element Rodeo couldn't make: it's left out, counted with the stair parts whose scripts drew nothing.`,
     "walls",
   ),

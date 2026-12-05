@@ -98,14 +98,20 @@ export function lex(text: string): Tok[] {
     if (/\d/.test(c) || (c === "." && /\d/.test(text[i + 1] ?? ""))) {
       const num = NUMBER.exec(text.slice(i, i + 40));
       if (num) {
-        // Scripts write lengths in inches with a quote mark, 1" or the mixed 1 3/4": the value is
-        // converted to metres, the unit GDL works in.
+        // Scripts write lengths in inches with a quote mark, 1", the mixed 1 3/4" or a fraction 3/4"
+        // (Graphisoft's own parts size knobs so: gz=1/4" is a quarter inch, not 1 over 4 inches): the
+        // value is converted to metres, the unit GDL works in.
         let value = Number(num[0]);
         let len = num[0].length;
         // ... and feet with an apostrophe, 4': the same kind of length
         const mixed = /^\s+(\d+)\/(\d+)"/.exec(text.slice(i + len, i + len + 40));
+        const fraction = /^\d+$/.test(num[0]) ? /^\/(\d+)"/.exec(text.slice(i + len, i + len + 20)) : null;
         let unit = 1;
-        if (mixed) {
+        if (fraction && Number(fraction[1]) > 0) {
+          value /= Number(fraction[1]);
+          len += fraction[0].length;
+          unit = INCH;
+        } else if (mixed) {
           value += Number(mixed[1]) / Number(mixed[2]);
           len += mixed[0].length;
           unit = INCH;

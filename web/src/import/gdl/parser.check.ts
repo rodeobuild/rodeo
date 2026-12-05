@@ -236,6 +236,14 @@ function nums(e: Expr): number[] {
   const i = p.ins[0];
   eq("inch, mixed-inch and foot marks become metres", i.op === "assign" ? nums(i.value).map((v) => +v.toFixed(9)) : [], [0.0254, 0.04445, 1.2192]);
 }
+{
+  // 3/4" is three quarters of an inch (Graphisoft's cooktop sizes its knobs so), not 3 over 4 inches;
+  // a name over an inch length stays a division
+  const p = parse("x = 3/4\" + 1/6\"\ny = a/4\"");
+  const x = p.ins[0];
+  eq("a fraction with an inch mark is a fraction of an inch", x.op === "assign" ? nums(x.value).map((v) => +v.toFixed(9)) : [], [0.01905, 0.004233333]);
+  eq("a name over an inch length is a division", dumpAll(p).slice(1), ["1 Y := (A / 0.1016)"]);
+}
 eq("a backslash joins the line past a blank line", dumpAll(parse("if a = 1 |\\\n\n  b = 2 then x = 3")), ["0 ifnot ((A = 1) OR (B = 2)) -> 2", "1 X := 3"]);
 eq("PARAMETERS with an indexed target: plain names set parameters, elements are assigned", dumpAll(parse("PARAMETERS a = 1, t[n][1] = 2")), [
   "0 parameters A=1",
