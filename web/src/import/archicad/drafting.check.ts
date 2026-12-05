@@ -1,7 +1,7 @@
 // Checks the Archicad drafting reader (./drafting.ts) on payloads built here from made-up values,
-// laid out as Archicad 25, 27 and 29 lay them out: lines, arcs, a polyline with a curved edge, a
+// laid out as Archicad 25, 27, 28 and 29 lay them out: lines, arcs, a polyline with a curved edge, a
 // spline, a fill with a hole and a curved edge, a text with a paragraph and a run, a dimension of
-// two points with derived data, a level dimension, a zone, a camera, a hotspot, a group and a label,
+// two points with derived data, a level dimension, zones (27, and 28 with its block), a camera, a hotspot, a group and a label,
 // with owner, story and group links, and a broken object that is counted, not thrown. With
 // PLN_SAMPLES set to a folder of .pln/.pla files it also reads every object of the drafting classes
 // in each and prints decoded/total counts per class and plausibility checks (counts only; nothing
@@ -92,7 +92,7 @@ class Out {
   }
 }
 
-type Gen = 25 | 27 | 29;
+type Gen = 25 | 27 | 28 | 29;
 type Link = readonly [tag: number, kind: string, ...targets: string[]];
 
 let serial = 1;
@@ -102,11 +102,15 @@ const newGuid = (): string => (serial++).toString(16).padStart(8, "0") + "5eed00
 function payload(cls: string, gen: Gen, body: (o: Out, D: number) => void, links: readonly Link[] = []): Uint8Array {
   const o = new Out().guid(cls).u8(2, 0, 0).u32(7).u32(0).u32(9).u32(0).u32(0);
   if (gen === 25) o.u8(0x10, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1);
-  else if (gen === 27) o.u8(0x10, 0, 1, 0, 9, 0, 0x82, 0, 3, 0, 0, 1);
+  else if (gen === 27 || gen === 28) o.u8(0x10, 0, 1, 0, 9, 0, 0x82, 0, 3, 0, 0, 1);
   else o.u8(0x11, 0, 1, 0, 9, 0, 0x83, 0, 3, 0, 0, 1);
-  o.guid(cls).u16(2).u16(1).u16(1);
+  // 28: the class versions that tell it from 27 (the fifth from last 3), then its block (u32 m, m bytes); D is after it
+  if (gen === 28) o.guid(cls).u16(6).u16(2).u16(3).u16(2).u16(3).u16(2).u16(1).u32(98).zeros(98);
+  else o.guid(cls).u16(2).u16(1).u16(1);
   body(o, o.at);
   const start = o.at;
+  // the object header's last u32: the first section's length
+  o.patch32(35, start - 39);
   o.u32(0).u16(1);
   for (const [tag, kind, ...targets] of links) {
     o.u8(tag).guid(kind);
@@ -246,6 +250,15 @@ add(ROOM, payload(ROOM, 27, (o, D) => {
   o.zeros(40);
 }, [[0x12, L.owner, plan], [0x12, L.floor, floor], [0x12, L.stamp, stamp]]));
 
+// a zone (Archicad 28): the same after the block
+add(ROOM, payload(ROOM, 28, (o, D) => {
+  o.to(D + 89).str("Kitchen").str("8");
+  const ne = o.at;
+  o.f64(0.1, 2.4).to(ne + 63).f64(0, 0, 4, 3);
+  polygon(o, [[0, 0, 4, 0, 4, 3, 0, 3, 0, 0]], []);
+  o.zeros(40);
+}, [[0x12, L.owner, plan], [0x12, L.floor, floor]]));
+
 // a camera (Archicad 29)
 add(CAMERA, payload(CAMERA, 29, (o, D) => {
   o.to(D + 37).str("Cam");
@@ -294,6 +307,8 @@ const lv = r.levelDimensions[0];
 check(!!lv && near(lv.level ?? 0, 2.75) && near(lv.point.x, 8) && lv.levelFloor === floor, "a level dimension (Archicad 29)");
 const z = r.zones[0];
 check(!!z && z.name === "Hall" && z.number === "7" && near(z.height, 2.6) && z.shape.points.length === 10 && z.stamp === stamp && z.floor === floor, "a zone (Archicad 27)");
+const z28 = r.zones.find((x) => x.name === "Kitchen");
+check(!!z28 && z28.number === "8" && near(z28.height, 2.4) && z28.shape.points.length === 10 && z28.floor === floor, "a zone (Archicad 28), read after its block");
 const cam = r.cameras[0];
 check(!!cam && cam.name === "Cam" && near(cam.eye.z, 1.6) && near(cam.target.y, 6) && near(cam.viewCone, 60), "a camera (Archicad 29)");
 const cam27 = r.cameras[1];

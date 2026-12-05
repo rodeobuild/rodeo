@@ -2,7 +2,8 @@
 // a cursor for reading their payloads. Every object's payload starts with its class GUID (16 bytes,
 // the same in every Archicad version), then a 23-byte header (02 00 00, a u32 sequence number, 4
 // zero bytes, a u32 stamp, 4 zero bytes, a u32), then the class's own data, which starts with the
-// versions of the class and the classes it is built on and so moves from version to version. Most
+// versions of the class and the classes it is built on and so moves from version to version (see
+// chainLayout for how 25, 27, 28 and 29 are told apart). Most
 // objects sit in compressed groups, so a whole read expands every group. Coordinates are metres.
 
 import { allocation, allocationPayload, blocksIn, expandGroup, FIRST, groupLength, isAllocation, isGroup, isRof, SYSTEM_TAG, Windowed, type ReadRange } from "../pln.ts";
@@ -41,6 +42,32 @@ export function utf16At(d: Uint8Array, o: number): { text: string; end: number }
   let text = "";
   for (let p = o + 6; p < end; p += 2) text += String.fromCharCode(u16(d, p));
   return { text, end };
+}
+
+/** Which Archicad's layout an object's class data follows. */
+export type ArchicadLayout = 25 | 27 | 28 | 29;
+
+/**
+ * The layout of an object whose class GUID is repeated at `p` (after a chain ending 8x 00 03 00 00 01),
+ * its first section ending at `end`. x is 83 in Archicad 29 and 82 before; the u16 before it is 04 in
+ * 25 and 09 after in element classes (00, 01 or 02 in others). 27 and 28 write the same chain,
+ * but 28 raised one base class's version to 3 (the fifth from last of the class versions after the
+ * GUID: 2 in every 25 and 27 object with 09 there) and that class
+ * opens the class data of the elements built on it (walls, slabs, roofs, meshes, morphs, beams,
+ * columns, segments, stairs and their parts, railings and their parts, zones, openings) with a block,
+ * a u32 m and m bytes (98, all zero, in every sample), before their header. 29 keeps that block,
+ * after 16 bytes of its own. Elements built on other classes (2D drafting) have no block in any
+ * version and read as 27's.
+ */
+export function chainLayout(d: Uint8Array, p: number, end: number): ArchicadLayout {
+  if (d[p - 6] === 0x83) return 29;
+  const before = p >= 8 ? u16(d, p - 8) : -1;
+  if (before === 4) return 25;
+  // classes on another base (segment shapes: 00 before the 82) keep a 3 there in every version
+  if (before !== 9) return 27;
+  const n = u16(d, p + 16);
+  const at = p + 18 + 2 * n;
+  return n >= 5 && u16(d, p + 18 + 2 * (n - 5)) >= 3 && at + 4 <= end && at + 4 + u32(d, at) <= end ? 28 : 27;
 }
 
 /** Reads a payload in order, every read checked against its end. */

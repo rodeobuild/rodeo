@@ -1,21 +1,24 @@
 // Checks the construction element reader (./construction.ts) under Node. Run from web/:
 //   npx tsx src/import/archicad/construction.check.ts
 // Made-up objects built here, laid out as Archicad lays them out, read back: a wall (Archicad 27
-// framing, with a footprint, a top link through a floor indirection and a door), a slab (29 framing,
+// framing, with a footprint, a top link through a floor indirection and a door), the same wall in
+// Archicad 28 framing (its block before the header, no second gable list, a cached box), a slab (29 framing,
 // an outline with a hole and an arc, edge records, its box), a roof (25 framing, a sloped plane), a
 // mesh (outline heights, level points, a ridge) and a morph (29 framing, a cube body placed by a
 // matrix, triangulated outward). With PLN_SAMPLES set to a folder of .pln/.pla files it also reads
 // every object of these classes in each file and checks what came out is plausible: numbers finite,
 // sizes in range, outlines with area, stories, layers and attributes that resolve, walls' stored
 // footprints lying on their faces, slabs' and meshes' cached boxes agreeing with their heights,
-// top-linked walls' stored heights agreeing with their stories. Nothing from those files is printed
-// but counts.
+// top-linked walls' stored heights agreeing with their stories, and Archicad 28 walls (whose caches
+// can't be trusted) standing at their hotspots in sections and elevations. Nothing from those files
+// is printed but counts.
 //   PLN_SAMPLES=~/samples npx tsx src/import/archicad/construction.check.ts
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ATTRIBUTE_CLASSES, ATTRIBUTE_CLASS_NAMES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
 import { CONSTRUCTION_CLASSES, flattenPolygon, internals, openingOutline, readConstruction, roofUndersideAt, wallTop, type Opening, type Point2, type Polygon, type Wall } from "./construction.ts";
+import { GEOMETRY_CLASSES, readGeometry } from "./geometry.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
 
 let failures = 0;
@@ -71,7 +74,7 @@ class Bytes {
   attr(v: number): this {
     return this.u16(1).i32(v);
   }
-  surface(v: number, overridden: boolean, version: 25 | 27 | 29): this {
+  surface(v: number, overridden: boolean, version: 25 | 27 | 28 | 29): this {
     return version === 25 ? this.u16(2).u8(overridden ? 1 : 0).i32(v) : this.u16(3).u8(overridden ? 1 : 0).u16(1).i32(v);
   }
   put(o: Bytes | number[]): this {
@@ -92,7 +95,7 @@ const FLOOR = GUID(0xa1);
 const TOP_FLOOR = GUID(0xa2);
 
 interface Opts {
-  readonly version: 25 | 27 | 29;
+  readonly version: 25 | 27 | 28 | 29;
   readonly layer: number;
   readonly story: number;
   readonly id: string;
@@ -108,8 +111,12 @@ function element(cls: string, o: Opts, body: (w: Bytes) => void): Uint8Array {
   w.u8(2).u16(0).u32(7).u32(0).u32(1234).u32(0).u32(0);
   if (o.version === 25) w.hex("01000100070004008200030000 01".replace(/ /g, ""));
   else w.hex(`010001000900${o.version === 29 ? "83" : "82"}0003000001`);
-  w.hex(cls).u16(2).u16(2).u16(1);
+  // the class versions: 28 raised the fifth from last to 3, which is how it is told from 27
+  w.hex(cls);
+  if (o.version === 27 || o.version === 28) w.u16(6).u16(2).u16(o.version === 28 ? 3 : 2).u16(2).u16(3).u16(2).u16(1);
+  else w.u16(2).u16(2).u16(1);
   if (o.version === 29) w.zeros(16).u32(4).zeros(4).u32(0).zeros(o.extra29 ?? 0);
+  if (o.version === 28) w.u32(98).zeros(98);
   w.u8(0).attr(o.layer).u16(o.story & 0xffff).u16(0);
   if (o.version === 25) w.u32(0).attr(0);
   w.attr(0).u32(99);
@@ -223,6 +230,35 @@ const INDIRECTION = GUID(0xb1);
   check(w !== undefined && w.footprint !== null && onFaces(w) === 4, "wall: the footprint lies on the faces");
   check(w?.openings.length === 1 && w.openings[0] === DOOR, "wall: its door");
   check(w?.box !== null && near(w?.box?.max.z ?? 0, 2.9), "wall: the cached box");
+}
+
+// ---- the same wall in Archicad 28 framing ---------------------------------------------------------
+
+{
+  const t = 0.3;
+  const off = 0.1;
+  const body = (gables: boolean) => (w: Bytes) => {
+    const E = w.length;
+    w.f64(1).f64(2).f64(6).f64(2);
+    w.to(E, 0x38).attr(11).attr(12).attr(13).u8(1).u8(0).u8(0);
+    w.f64(t).f64(t).to(E, 0x75).f64(0);
+    w.to(E, 0x91).f64(0).f64(2.8).f64(0.1);
+    w.to(E, 0xb8).u16(0).f64(Math.PI / 2).f64(Math.PI / 2);
+    w.to(E, 0xd5).attr(21).to(E, 0xe1).u16(1).attr(31);
+    w.u8(0).u32(0);
+    if (gables) w.attr(0);
+    w.u8(0).i32(0).f64(off).zeros(3).u32(4);
+    w.put(polygon([[{ x: 1, y: 2.1 }, { x: 1, y: 1.8 }, { x: 6, y: 1.8 }, { x: 6, y: 2.1 }]]));
+    w.u32(0).f64(1).f64(1.8).f64(6).f64(2.1).f64(0.1).f64(2.9).zeros(25);
+  };
+  const wall28 = element(CLASS.wall, { version: 28, layer: 5, story: 1, id: "W-28", wall: true }, body(false));
+  const wall27 = element(CLASS.wall, { version: 27, layer: 5, story: 1, id: "W-27", wall: true }, body(true));
+  check(internals.frameOf(wall28)?.version === 28 && internals.frameOf(wall27)?.version === 27, "Archicad 28 framing told from 27's by the class versions");
+  const c = readConstruction(new Map([[CLASS.wall, [obj(GUID(0x28), wall28), obj(GUID(0x27), wall27)]]]));
+  const w = c.walls.find((x) => x.id === "W-28");
+  check(c.walls.length === 2 && Object.keys(c.problems).length === 0, "wall (28): decodes after its block, with no second gable list");
+  check(w !== undefined && w.version === 28 && w.layer === 5 && w.story === 1 && near(w.begin.x, 1) && near(w.end.x, 6) && near(w.thickness, t) && near(w.height, 2.8) && w.structure === "basic", "wall (28): its header and fields as 27's");
+  check(w !== undefined && near(w.faces.outside, off) && w.footprint !== null && onFaces(w) === 4 && near(w.box?.max.z ?? 0, 2.9), "wall (28): faces, footprint and cached box");
 }
 
 /** How many of a wall's footprint points lie on its faces (straight) or their arcs (curved). */
@@ -422,7 +458,8 @@ if (folder) {
     totals.set(k, [t[0] + ok, t[1] + n]);
   };
   for (const [i, file] of files.entries()) {
-    const objects = objectsInFile(readFileSync(join(folder, file)), wanted);
+    const bytes = readFileSync(join(folder, file));
+    const objects = objectsInFile(bytes, wanted);
     const c = readConstruction(objects);
     const a = readAttributes(objects);
     const n = (cls: string): number => objects.get(cls)?.length ?? 0;
@@ -481,7 +518,11 @@ if (folder) {
     }).length;
     const tiny = c.walls.filter((w) => Math.hypot(w.end.x - w.begin.x, w.end.y - w.begin.y) < 1e-3).length;
     check(wallOk === c.walls.length, `file ${i + 1}: walls: lengths, thicknesses and heights (linked tops from story levels) in range ${wallOk}/${c.walls.length} (shorter than 1 mm: ${tiny})`);
-    const withPrint = c.walls.filter((w) => w.footprint && w.structure !== "profile");
+    // the one Archicad 28 sample keeps many walls' cached footprints and boxes from before they were moved,
+    // copied or trimmed (two copies of a wall share one box, 5.8 m from one of them): a 28 wall's caches are
+    // reported, and its foot and top checked against Archicad's own drawings of it instead (below)
+    const cached = (w: Wall): boolean => w.version !== 28;
+    const withPrint = c.walls.filter((w) => w.footprint && w.structure !== "profile" && cached(w));
     const lying = withPrint.filter((w) => onFaces(w) === w.footprint!.contours.flat().length).length;
     // one sample keeps many footprints from before its walls were edited, so this is reported, and
     // checked only where most footprints are current
@@ -492,10 +533,35 @@ if (folder) {
     console.log(`  file ${i + 1}: walls: top-linked ${linkedTop.length}, of which the stored height differs from the linked top ${stale}`);
     // boxes are in the host project's levels, so walls of a hotlinked module are shifted by its
     // placement: the box's height is checked, its bottom only reported
-    const withBox = c.walls.filter((w) => w.box && w.floor);
+    const withBox = c.walls.filter((w) => w.box && w.floor && cached(w));
     const boxHeight = withBox.filter((w) => near(w.box!.max.z - w.box!.min.z, heightOf(w), 1e-3)).length;
     const boxBottom = withBox.filter((w) => near(w.box!.min.z, level(w.floor) + w.bottomOffset, 1e-3)).length;
     check(boxHeight >= 0.9 * withBox.length, `file ${i + 1}: walls: cached box heights agree with bottom and top ${boxHeight}/${withBox.length} (bottoms at the home story ${boxBottom})`);
+    const walls28 = c.walls.filter((w) => !cached(w));
+    if (walls28.length) {
+      const print28 = walls28.filter((w) => w.footprint && w.structure !== "profile");
+      const box28 = walls28.filter((w) => w.box && w.floor);
+      const boxOk28 = box28.filter((w) => near(w.box!.max.z - w.box!.min.z, heightOf(w), 1e-3)).length;
+      console.log(`  note: file ${i + 1}: Archicad 28 walls' caches (not checked): footprints on the faces ${print28.filter((w) => onFaces(w) === w.footprint!.contours.flat().length).length}/${print28.length}, box heights ${boxOk28}/${box28.length}`);
+      // in a section or elevation, a wall's hotspots stand at its foot and its top (absolute heights)
+      const geo = readGeometry(objectsInFile(bytes, GEOMETRY_CLASSES));
+      let drawn = 0;
+      let standing = 0;
+      for (const w of walls28) {
+        const views = (geo.byElement.get(w.guid) ?? []).filter((d) => (d.viewKind === "section" || d.viewKind === "elevation") && d.hotspots.length);
+        if (!views.length || !w.floor || !story.has(w.floor)) continue;
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const d of views)
+          for (let k = 1; k < d.hotspots.length; k += 3) {
+            lo = Math.min(lo, d.hotspots[k]);
+            hi = Math.max(hi, d.hotspots[k]);
+          }
+        drawn++;
+        if (near(lo, level(w.floor) + w.bottomOffset, 1e-3) && near(hi, level(w.floor) + wallTop(w, levelOf), 1e-3)) standing++;
+      }
+      check(drawn > 0 && standing >= 0.75 * drawn, `file ${i + 1}: Archicad 28 walls' foot and top at their hotspots in sections and elevations ${standing}/${drawn}`);
+    }
 
     // slabs
     // slabs also serve as massing blocks, so thickness is allowed up to 1 km (Stacked Tower's SLA - 056 is

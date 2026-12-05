@@ -404,7 +404,8 @@ function plausibility(d: ArchicadDatabaseAttributes, bad: Map<string, number>, r
   const lineTypes = indices(d.lineTypes);
   for (let i = 0; i < d.stories.length; i++) {
     const s = d.stories[i];
-    fail("stories: finite, heights positive", fin(s.level, s.height) && s.height > 0);
+    // the top story can be a datum of no height, its closing floor at its own level (RC Residential's "highest point")
+    fail("stories: finite, heights positive", fin(s.level, s.height) && (s.height > 0 || (i === d.stories.length - 1 && s.height === 0)));
     if (i) fail("stories: indices and levels ascend", s.index > d.stories[i - 1].index && s.level > d.stories[i - 1].level);
   }
   for (const c of d.layerCombinations) for (const st of c.layers) ref("layer combination layers", layers.has(st.layer));

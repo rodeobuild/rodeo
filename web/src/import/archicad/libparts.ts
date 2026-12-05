@@ -1,16 +1,17 @@
 // Archicad's library part elements (doors, windows, skylights, objects, lamps), the library parts
 // they place, their GDL parameters, and the library packed into the file, read from the objects of
-// an Archicad 25, 27 or 29 file (./objects.ts). Nothing here runs GDL: scripts are text to read.
+// an Archicad 25, 27, 28 or 29 file (./objects.ts). Nothing here runs GDL: scripts are text to read.
 //
 // Element payloads. After the class GUID and the object header (OBJECT_DATA), each element class
 // starts with a chain of u16 class versions whose low byte is the version and high byte 0, ending
 // with one whose high byte is 1 (Door and Wind: 03 00, 08 00 or 07 00, 05 01; VBElem::Skylight:
 // 03 00, 05 01; Symb: 07 00, 07 01; Light: 04 00, 07 01). A u32 byte size of the element block
 // follows. The block opens with the element header: 01 00 01 00, then 09 00 83 00 (Archicad 29),
-// 09 00 82 00 (27) or 07 00 04 00 82 00 (25), then 03 00 00 01, the class GUID again, a u16 count n
-// and n u16 versions of the classes the element is built on. Archicad 29 then has a block of
-// 0x62 + 4n bytes, almost all zero (a u32 0x62 at +0x10); 25 and 27 have nothing, so the common
-// element data (F below) starts right after the versions. F is checked by its 01 00 at F+1 (a
+// 09 00 82 00 (27 and 28) or 07 00 04 00 82 00 (25), then 03 00 00 01, the class GUID again, a u16
+// count n and n u16 versions of the classes the element is built on (28 is told from 27 by them:
+// objects.ts, chainLayout). Archicad 29 then has a block of 0x62 + 4n bytes, almost all zero (a u32
+// 0x62 at +0x10), 28 a u32 0x62 and 0x62 bytes; 25 and 27 have nothing, so the common element data
+// (F below) starts right after the versions. F is checked by its 01 00 at F+1 (a
 // short scan finds it when the size rule fails). From F: a u8, then the layer as every attribute
 // reference is stored (01 00, i32 attribute index), then fields that sit 10 bytes later in Archicad 25 than in 27 and 29 (s = 10 or 0 below).
 // Every element block ends with its ID string (01 00, u32 count, UTF-16) and 9 more bytes; the
@@ -91,7 +92,7 @@
 // FMSC/BMSC migration) are UTF-8 text; ANCS holds the ancestry (u32 count at +0x14, then from +0x30
 // pairs of main and revision GUIDs, root first); PARD, the parameter defaults, is not read here.
 
-import { type ArchicadObject, type ObjectsByClass, Cursor, f64, hex, i32, OBJECT_DATA, u16, u32, utf16At } from "./objects.ts";
+import { type ArchicadLayout, type ArchicadObject, type ObjectsByClass, chainLayout, Cursor, f64, hex, i32, OBJECT_DATA, u16, u32, utf16At } from "./objects.ts";
 
 const CLASS = {
   door: "8976f0d8fa9cbe4faeb40a60b8e667ee",
@@ -451,7 +452,7 @@ function one(l: Links, key: string): string | null {
 
 /** The common frame of an element payload: its version, F, the Archicad 25 shift, the block's end and the references. */
 interface Frame {
-  readonly version: 25 | 27 | 29;
+  readonly version: ArchicadLayout;
   readonly f: number;
   readonly s: number;
   readonly blockEnd: number;
@@ -471,13 +472,12 @@ function frameOf(d: Uint8Array): Frame {
   if (blockEnd > d.length) throw new Error("element block runs past the object");
   const c = new Cursor(d, p + 4);
   if (c.u16() !== 1 || c.u16() !== 1) throw new Error("no element header");
-  let version: 25 | 27 | 29;
+  let version: ArchicadLayout;
   const v = c.u16();
   if (v === 9) {
     const w = c.u16();
-    if (w === 0x83) version = 29;
-    else if (w === 0x82) version = 27;
-    else throw new Error("unknown element header");
+    if (w !== 0x82 && w !== 0x83) throw new Error("unknown element header");
+    version = chainLayout(d, c.at + 4, blockEnd);
   } else if (v === 7) {
     if (c.u16() !== 4 || c.u16() !== 0x82) throw new Error("unknown element header");
     version = 25;
@@ -488,7 +488,7 @@ function frameOf(d: Uint8Array): Frame {
   const n = c.u16();
   c.skip(2 * n);
   const e = c.at;
-  let f = version === 29 ? e + 0x62 + 4 * n : e;
+  let f = version === 29 ? e + 0x62 + 4 * n : version === 28 ? e + 4 + u32(d, e) : e;
   if (d[f + 1] !== 1 || d[f + 2] !== 0) {
     f = -1;
     for (let k = e; k < e + 0x100 && k + 3 < blockEnd; k++)

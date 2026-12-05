@@ -2,9 +2,10 @@
 //   npx tsx src/import/archicad/building.check.ts
 // A hand-made reading (two stories, a hotlinked module's story, a wall on its outside face with a
 // door in it, a curved wall, a sloped roof, a slab with a hole, a column, an object, an element on
-// a layer the file doesn't list, a hidden layer, floor plan lines and a fill with a hole, and a line
-// in a section) made into a model: storeys at their levels, the wall on its centreline at its
-// heights, the door in it at its sill, the curved wall as a body, the roof's underside rising
+// a layer the file doesn't list, a hidden layer, floor plan lines and a fill with a hole, a line
+// in a section, and a profiled wall whose cached outline Archicad left a bay off it) made into a
+// model: storeys at their levels, the wall on its centreline at its heights, the door in it at its
+// sill, the curved wall as a body, the profiled wall from its reference line, the roof's underside rising
 // from its pivot line, the module's own copy not drawn, the section's line and an object placed in it in its view, the pens' colours and
 // weights, the fill as one outline round its hole. Then the model is written into a blank drawing,
 // saved and opened again. The end-to-end run on real files is app/archicadImport.check.ts.
@@ -146,6 +147,8 @@ const construction: Construction = {
       structure: "profile", flipped: true, footprint: null, begin: { x: 0, y: 20 }, end: { x: 2, y: 20 }, faces: { outside: 0.115, insideBegin: -3.885, insideEnd: -3.885 },
       profileParts: [{ buildingMaterial: 1, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: [{ x: 0, y: -1 }, { x: 4, y: -1 }, { x: 2, y: 2 }, { x: 0, y: -1 }], arcs: [] }] }],
     }),
+    // one whose cached outline is a bay along from it (a copy moved without being redrawn)
+    wall("drifted", { structure: "profile", footprint: poly(square(6, 11.7, 11, 12)), begin: { x: 0, y: 12 }, end: { x: 5, y: 12 } }),
   ],
   slabs: [
     {
@@ -436,6 +439,9 @@ check(profiled.length > 0 && near(Math.min(...ys), 9700) && near(Math.max(...ys)
   const at = (k: number) => f.filter((_, i) => i % 3 === k);
   check(g?.bodies.length === 1 && near(Math.min(...at(1)), 16115) && near(Math.max(...at(1)), 20115) && near(Math.min(...at(2)), 3000 + 100 - 1000) && near(Math.max(...at(2)), 3000 + 100 + 2000) && near(Math.max(...at(0)), 2000), `a profile wall is its own profile along its line, from its outside face, up from its foot (y ${Math.min(...at(1))}..${Math.max(...at(1))}, z ${Math.min(...at(2))}..${Math.max(...at(2))})`);
 }
+const drifted = model.objects.find((o) => o.name === "DRIFTED")?.bodies[0].faces.flat() ?? [];
+const dxs = drifted.filter((_, i) => i % 3 === 0);
+check(drifted.length > 0 && near(Math.min(...dxs), 0) && near(Math.max(...dxs), 5000), "a wall whose cached outline has drifted off it is drawn from its reference line");
 check(!model.walls.some((x) => x.name === "MODULE") && !Object.keys(model.skipped).some((k) => k.includes("module")), "a hotlinked module's own copy isn't drawn or reported as left out");
 
 const door = model.openings[0];

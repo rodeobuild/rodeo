@@ -280,6 +280,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Lines, text, fills, dimensions and objects drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers. An object placed in one of those views is its plan symbol there, not part of the model.
 
 **Limits:**
+- Projects saved by Archicad 16 or earlier don't open: Rodeo says which Archicad saved the file. Open it in Archicad 17 or later and save it there, or save it as IFC and open that.
 - A part whose library part isn't packed in the project, or whose script stops on something Rodeo's GDL doesn't do yet, comes in as a see-through box of its size.
 - Pictures that paint a part (a picture tree's leaves, a poster) aren't brought in: a picture tree is a see-through card, and other textured surfaces show their colour.
 - Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data, each tread in the shape the project gives it (landings and turning steps included). A stair with no step lines saved in the file comes in without its treads and risers. A beam under a landing is left out: Archicad gives its script the landing's structure outline, which isn't read from the file.

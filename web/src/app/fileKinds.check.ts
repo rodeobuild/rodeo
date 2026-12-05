@@ -64,6 +64,17 @@ check(older("ArchiCAD 9") === 9, "a one-digit version");
 check(older("ArchiCAD 17") === null, "17 and later are not 'older'");
 check(older("nothing here") === null, "no version named");
 check(older("archicad\u0000v12") === 12, "a version after a NUL");
+// before 17 a file starts "WW" or "mm", a u16, then its version times 1000 (u32, little-endian)
+const oldHead = (marker: string, version: number): Uint8Array => {
+  const b = new Uint8Array(64);
+  b.set([marker.charCodeAt(0), marker.charCodeAt(1), 0x04, 0x01]);
+  new DataView(b.buffer).setUint32(4, version, true);
+  return b;
+};
+check(olderArchicadVersion(oldHead("WW", 11000)) === 11, "an Archicad 11 file (WW) by its header's version");
+check(olderArchicadVersion(oldHead("mm", 12001)) === 12, "an Archicad 12 file (mm, Mac) by its header's version");
+check(olderArchicadVersion(oldHead("WW", 6500)) === 6.5, "an Archicad 6.5 file");
+check(olderArchicadVersion(oldHead("WW", 0)) === null && olderArchicadVersion(oldHead("XX", 12000)) === null, "no version where the header has none");
 
 if (failures) {
   console.log(`${failures} FAILED`);

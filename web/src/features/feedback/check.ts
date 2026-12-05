@@ -129,7 +129,7 @@ export function shortReason(error: string): string {
   if (year) return `Rodeo can't read Vectorworks ${year} files yet.`;
   const reader = /Rodeo's (.+?) reader stopped on this file/.exec(error)?.[1];
   if (reader) return `Rodeo's ${reader} reader stopped on it.`;
-  if (/isn't an Archicad 17 or later file/.test(error)) return "Rodeo can't read files from before Archicad 17 yet.";
+  if (/isn't an Archicad 17 or later file|saved by Archicad \d/.test(error)) return "Rodeo can't read files from before Archicad 17 yet.";
   if (/^Rodeo can't open /.test(error)) return "Rodeo can't open this kind of file yet.";
   return "Send it and we'll find out why.";
 }

@@ -33,10 +33,22 @@ export type ArchicadRequest = { file: Blob; name: string };
 export type ArchicadReply = { type: "progress"; step: string } | { type: "done"; drawing: ArchicadDrawing } | { type: "error"; message: string };
 
 /**
- * The Archicad version an older file (before 17, which has no "ROF FDB " signature) names in its first
- * bytes, as "Archicad 15" does, or null when it names none from 4 to 16.
+ * The Archicad version an older file (before 17, which has no "ROF FDB " signature) was saved by, or
+ * null when it says none from 4 to 16. Projects, archives and templates from before 17 start "WW"
+ * (Windows) or "mm" (Mac), a u16, then the version times 1000 as a little-endian u32 in both (6500
+ * for Archicad 6.5, 11000 for 11, 12001 for 12: seen in Graphisoft's own example files); failing
+ * that, a version named in the first bytes, as "Archicad 15" would be.
  */
 export function olderArchicadVersion(head: Uint8Array): number | null {
+  const marker = head.length >= 8 ? String.fromCharCode(head[0], head[1]) : "";
+  if (marker === "WW" || marker === "mm" || marker === "MM") {
+    const stored = (head[4] | (head[5] << 8) | (head[6] << 16) | (head[7] << 24)) >>> 0;
+    if (stored >= 4000 && stored < 17000) {
+      const major = Math.floor(stored / 1000);
+      const minor = Math.floor((stored % 1000) / 100);
+      return minor ? major + minor / 10 : major;
+    }
+  }
   let text = "";
   for (let i = 0; i < head.length; i++) text += head[i] >= 32 && head[i] < 127 ? String.fromCharCode(head[i]) : " ";
   const m = /archicad\s*v?(\d{1,2})\b/i.exec(text);

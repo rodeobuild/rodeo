@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-05T12:02:00Z",
+    "archicad-28",
+    "Archicad 28 projects open with their walls",
+    `Projects saved by Archicad 28 now come in whole, where before they opened with no walls, floors, roofs, beams, columns, stairs, railings or zones.
+- Archicad 28 lays out its elements a little differently from 27 and 29; Rodeo now reads all three.
+- A wall whose saved outline Archicad had left behind after moving it is drawn where the wall stands, where before it could come in a bay away.
+- A file from before Archicad 17 now says which Archicad saved it (Archicad 11, 12, 6.5…), where before it only said it wasn't an Archicad 17 or later file. Rodeo reads Archicad 17 and later; save older projects from a newer Archicad, or as IFC.`,
+    "walls",
+  ),
+  release(
     "2026-12-06T12:00:00Z",
     "allplan",
     "Allplan drawing files open",

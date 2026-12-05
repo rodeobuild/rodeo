@@ -1,7 +1,7 @@
 // Archicad's structural and assembled elements, decoded from their objects (gathered by
 // ./objects.ts): beams and columns with the segments, cross-section shapes and profiles they are
 // built from; curtain walls with their segments, frames and panels; stairs; railings. Read the same
-// way from Archicad 25, 27 and 29 files.
+// way from Archicad 25, 27, 28 and 29 files.
 //
 // The framework every object here shares. A payload is the class GUID, the 23-byte object header
 // (whose last u32 is the length of the first section, which starts at byte 39), the first section,
@@ -12,18 +12,19 @@
 // side and 12/02 on the other, so every parent/child link here is stored twice, once each way, and
 // children are found by following the owner's 11/01 links in their stored order. The first section
 // starts with a chain of base-class versions ending 8x 00 03 00 00 01 + the class GUID again + a u16
-// count + that many u16 versions; the class data follows. x is 83 in Archicad 29 and 82 in 25 and
-// 27; in 25 the u16 before it is 04 (09 in 27 and 29), which tells the versions apart.
+// count + that many u16 versions; the class data follows. x is 83 in Archicad 29 and 82 in 25, 27
+// and 28; in 25 the u16 before it is 04 (09 in 27, 28 and 29); 28 is told from 27 by its class
+// versions (objects.ts, chainLayout).
 //
 // Element objects (beam, column, curtain wall, stair, railing) carry an element header: a flags
 // byte, 01 00, the layer (i32, a VBAttr::Layer attribute index), the story (i16 then a u16: the
 // index of the EDB::Floor the element also links to, link type 0312b679…), in Archicad 25 ten more
 // bytes (u32 0, u16 1, u32 0 or 1), then 01 00, two u32, then UTF-16 strings: three for beams and
 // columns (two empty ones, then the element ID), one (the ID) for the rest. Where it sits: in
-// Archicad 29 every element's class data starts with 16 bytes, a u32 m and m bytes; beams and
-// columns then have a block (u32 n, n bytes) holding the anchor and a 3D cache; in 29 a u32 follows;
-// then the header. In 25 and 27 the header comes first, after the beam or column block when there is
-// one. It is looked for over a few bytes from there, checked by its 01 00 markers and strings.
+// Archicad 29 every element's class data starts with 16 bytes, a u32 m and m bytes, in 28 with the
+// u32 m and m bytes alone; beams and columns then have a block (u32 n, n bytes) holding the anchor
+// and a 3D cache; in 29 a u32 follows; then the header. In 25 and 27 the header comes first, after
+// the beam or column block when there is one. It is looked for over a few bytes from there, checked by its 01 00 markers and strings.
 // Sub-elements (curtain wall segments, frames, panels) have the same header with story -42, no ID.
 //
 // Beam. After the ID: a byte, f64 0, the level (reference line height above the story), the
@@ -38,7 +39,7 @@
 // cache (a 0x72-byte block).
 //
 // Segments. A beam owns its segments (link type a72c76d5…, in order; a column 21864427…). A
-// segment's class data (in 29 after the same 16 + 4 + m bytes) is u32 n, `01 00 01 00 00 00`, two
+// segment's class data (in 29 after the same 16 + 4 + m bytes, in 28 after 4 + m) is u32 n, `01 00 01 00 00 00`, two
 // f64, then at +0x1a 03 00 02 00 02 00 02 00, at +0x22 the building material (01 00 + i32; every
 // value of a rectangular or circular segment in all seven samples is a VBAttr::BuildingMaterial
 // index of its element's database; a complex profile's segment keeps an old value there, as its
@@ -97,7 +98,7 @@
 // panels, balusters and rails, gathered here as children by class.
 
 import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
-import { f64, hex, i32, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -465,7 +466,7 @@ export interface Structure {
 
 // ---- framework ---------------------------------------------------------------------------------
 
-type Version = 25 | 27 | 29;
+type Version = ArchicadLayout;
 
 interface Frame {
   /** where the class's own data starts */
@@ -483,12 +484,10 @@ function frameOf(d: Uint8Array): Frame | null {
   for (let p = 39; p + 18 <= Math.min(end, 160); p++) {
     if (d[p] !== d[0] || hex(d, p, 16) !== hex(d, 0, 16)) continue;
     if (d[p - 1] !== 1 || d[p - 2] !== 0 || d[p - 3] !== 0 || d[p - 4] !== 3 || d[p - 5] !== 0) return null;
-    const base = d[p - 6];
     const n = u16(d, p + 16);
     const at = p + 18 + 2 * n;
     if (at > end) return null;
-    const version: Version = base === 0x83 ? 29 : p >= 8 && u16(d, p - 8) === 4 ? 25 : 27;
-    return { at, end, version };
+    return { at, end, version: chainLayout(d, p, end) };
   }
   return null;
 }
@@ -595,13 +594,18 @@ function headerAt(d: Uint8Array, from: number, to: number, version: Version, str
   return null;
 }
 
+/** Where the class data goes on after the block that opens it in 29 (16 bytes, u32 m, m bytes) and 28 (u32 m, m bytes); -1 when it runs past the section. */
+function elementBlockEnd(d: Uint8Array, f: Frame): number {
+  const p = f.at;
+  if (f.version === 29) return p + 20 <= f.end ? p + 20 + u32(d, p + 16) : -1;
+  if (f.version === 28) return p + 4 <= f.end ? p + 4 + u32(d, p) : -1;
+  return p;
+}
+
 /** Where the element header search starts, and (beams and columns) where the anchor sits. */
 function elementStart(d: Uint8Array, f: Frame, withBlock: boolean): { header: number; anchor: number | null } | null {
-  let p = f.at;
-  if (f.version === 29) {
-    if (p + 20 > f.end) return null;
-    p += 20 + u32(d, p + 16);
-  }
+  let p = elementBlockEnd(d, f);
+  if (p < 0) return null;
   let anchor: number | null = null;
   if (withBlock) {
     if (p + 4 > f.end) return null;
@@ -645,9 +649,8 @@ function attrAt(d: Uint8Array, o: number, to: number): number | null {
 
 /** A beam or column segment's building material and first surface (see the header comment). */
 function segmentAttributes(d: Uint8Array, f: Frame): { material: number | null; surface: number | null } {
-  let p = f.at;
-  if (f.version === 29) p += 20 + u32(d, p + 16);
-  if (p + 0x3e > f.end || u16(d, p + 0x1a) !== 3) return { material: null, surface: null };
+  const p = elementBlockEnd(d, f);
+  if (p < 0 || p + 0x3e > f.end || u16(d, p + 0x1a) !== 3) return { material: null, surface: null };
   return { material: attrAt(d, p + 0x22, f.end), surface: attrAt(d, p + 0x36, f.end) };
 }
 

@@ -1,5 +1,5 @@
 // Checks ./structure.ts: synthetic beams, columns, a curtain wall, a stair and a railing built here
-// in the Archicad 25, 27 and 29 layouts with made-up values, then (with PLN_SAMPLES set to a folder
+// in the Archicad 25, 27, 28 and 29 layouts with made-up values, then (with PLN_SAMPLES set to a folder
 // of .pln/.pla files) every beam, column, curtain wall, stair and railing in each file: decoded/total
 // per class, story and layer against the file's own EDB::Floor stories and VBAttr::Layer attributes
 // (read by ./attributes.ts, per database), material, surface and profile indices against theirs,
@@ -68,7 +68,7 @@ class Out {
   }
 }
 
-type Version = 25 | 27 | 29;
+type Version = 25 | 27 | 28 | 29;
 type L = [tag: number, type: string, targets: string[]];
 
 let made = 0;
@@ -82,7 +82,9 @@ function payload(cls: string, version: Version | null, body: (o: Out) => void, l
   if (version !== null) {
     if (version === 25) o.u8(1, 0, 1, 0, 7, 0, 4, 0, 0x82, 0, 3, 0, 0, 1);
     else o.u8(1, 0, 1, 0, 9, 0, version === 29 ? 0x83 : 0x82, 0, 3, 0, 0, 1);
-    o.guid(cls).u16(2).u16(1).u16(1);
+    // 28 is told from 27 by its class versions: the fifth from last is 3
+    if (version === 28) o.guid(cls).u16(7).u16(3).u16(10).u16(3).u16(2).u16(3).u16(2).u16(1);
+    else o.guid(cls).u16(2).u16(1).u16(1);
   }
   body(o);
   o.at(35, (w) => w.u32(o.length - start));
@@ -97,9 +99,10 @@ function payload(cls: string, version: Version | null, body: (o: Out) => void, l
   return new Uint8Array(o.bytes);
 }
 
-/** An element's data: [29: 16 bytes, u32 m, m bytes], [a block: u32 n, n bytes], [29: u32], the header, `post`. */
+/** An element's data: [29: 16 bytes, u32 m, m bytes; 28: u32 m, m bytes], [a block: u32 n, n bytes], [29: u32], the header, `post`. */
 function element(o: Out, v: Version, block: Out | null, strings: string[], layer: number, story: number, post: Out, lead?: Out): void {
   if (v === 29) o.zeros(16).u32(4).zeros(4);
+  if (v === 28) o.u32(98).zeros(98);
   if (block) o.u32(block.length).u8(...block.bytes);
   if (v === 29) o.u32(0);
   o.u8(0x0e, 1, 0).u32(layer).u16(story & 0xffff).u16(0);
@@ -118,7 +121,7 @@ function add(cls: string, guid: string, data: Uint8Array): void {
   list.push({ guid, data });
 }
 
-// ---- beams in all three layouts -------------------------------------------------------------------
+// ---- beams in all four layouts --------------------------------------------------------------------
 
 const FLOOR = g();
 const pt = (x: number, y: number, z: number): Out => new Out().f64(x, y, z);
@@ -145,16 +148,16 @@ function beam(v: Version, withCache: boolean, lead?: Out): { guid: string; segme
   add(
     CLASS.beamSegment,
     segment,
-    payload(CLASS.beamSegment, v, (o) => (v === 29 ? o.zeros(16).u32(4).zeros(4) : o).u8(...seg.bytes), [
+    payload(CLASS.beamSegment, v, (o) => (v === 29 ? o.zeros(16).u32(4).zeros(4) : v === 28 ? o.u32(98).zeros(98) : o).u8(...seg.bytes), [
       [0x12, LINK.beamSegment, [guid]],
       [0x11, LINK.shape, [shape]],
     ]),
   );
-  add(CLASS.rectShape, shape, payload(CLASS.rectShape, v, (o) => (v === 29 ? o.zeros(12) : o).u32(9).u16(1).f64(0.2, 0.4).u8(1, 0x24, 0x6d, 0x6d).f64(-0.1, 0, 0.1, 0.4).zeros(8), [[0x12, LINK.shape, [segment]]]));
+  add(CLASS.rectShape, shape, payload(CLASS.rectShape, v === 28 ? 27 : v, (o) => (v === 29 ? o.zeros(12) : o).u32(9).u16(1).f64(0.2, 0.4).u8(1, 0x24, 0x6d, 0x6d).f64(-0.1, 0, 0.1, 0.4).zeros(8), [[0x12, LINK.shape, [segment]]]));
   return { guid, segment };
 }
 
-const beams = ([25, 27, 29] as const).map((v) => beam(v, v !== 25));
+const beams = ([25, 27, 28, 29] as const).map((v) => beam(v, v !== 25));
 beam(27, true);
 // the list as M2V House's beam has it: 01 00, a count of 2, then two GUIDs each after 06 00
 const guidList = new Out().u8(1, 0).u32(2).u8(1, 0).u32(2).u16(6).zeros(16).u8(1, 0, 0, 0).u16(6).zeros(16).u32(2);
@@ -395,7 +398,7 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
   check(r.beams.length === 5 && r.problems.Beam === 1, "five beams read, the cut-short one counted under problems");
   const lb = r.beams.find((x) => x.guid === listed.guid);
   check(!!lb && lb.id === "B-25" && near(lb.level, 0.5) && near(lb.slant, 0.125) && lb.segments.length === 1, "a beam with a GUID list before its ID reads its ID and the fields after it");
-  for (const [i, v] of ([25, 27, 29] as const).entries()) {
+  for (const [i, v] of ([25, 27, 28, 29] as const).entries()) {
     const b = r.beams.find((x) => x.guid === beams[i].guid);
     const ok =
       !!b &&

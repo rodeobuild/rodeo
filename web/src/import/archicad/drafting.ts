@@ -1,11 +1,13 @@
 // Archicad's 2D and annotation elements (lines, arcs, polylines, splines, fills, texts, dimensions,
 // level dimensions, zones, cameras, hotspots, groups and labels) decoded from their objects (see
-// objects.ts), the reading side. Checked on files saved by Archicad 25, 27 and 29.
+// objects.ts), the reading side. Checked on files saved by Archicad 25, 27, 28 and 29.
 //
 // The class data (from OBJECT_DATA) opens with a chain of versions, then 03 00 00 01, the class GUID
 // again, a u16 count and that many u16 versions; the element's own data starts after them (D here).
-// Archicad 25 writes 07 00 04 00 82 00 before the 03 00 00 01, Archicad 27 09 00 82 00 and Archicad
-// 29 09 00 83 00, which is how the version is told. Some classes put a u32 main-block length first.
+// Archicad 25 writes 07 00 04 00 82 00 before the 03 00 00 01, Archicad 27 and 28 09 00 82 00 and
+// Archicad 29 09 00 83 00, which is how the version is told (28 from 27 by its class versions:
+// objects.ts, chainLayout). Some classes put a u32 main-block length first. Zones in 28 open with a
+// block (u32 m, m bytes) that 27 doesn't have; D is taken after it, so 28 reads as 27 from there.
 //
 // A drawn element's data starts with a common header (h): a u8 drawing order, 01 00 and the layer's
 // index (i32), the story number (i16, the floor index; meaningful for floor-plan elements only),
@@ -47,7 +49,7 @@
 //   multi-link. DimElem: c+0 its point (0, 0 when associated to an element, which is linked); its
 //   DimElemDerivedData holds the point projected onto the dimension line at D+0x10 (D+0x1c in 29).
 // - LevDim: c+0xc x, y; its LevDimDerivedData holds the shown level at D (D+0xc in 29).
-// - Room (zone): the name and number strings (at D+99, D+89 or D+211 in 25, 27 and 29), then a
+// - Room (zone): the name and number strings (at D+99 in 25, D+89 in 27 and 28, D+211 in 29), then a
 //   base (f64) and height (f64), and the polygon 95 bytes after the number; the stamp is a Symb.
 // - Camera (seen in 29 only): its name at D+37, then eye x, y, z, target x, y, z, and the view
 //   cone in degrees 81 bytes after the name.
@@ -55,7 +57,7 @@
 // Not decoded: text anchors, styles and line spacing; Note (dimension and area text) contents;
 // label geometry; zone categories and stamps; hotlinked modules' transforms.
 
-import { OBJECT_DATA, hex, i32, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { OBJECT_DATA, chainLayout, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 export interface Point {
   readonly x: number;
@@ -360,9 +362,9 @@ export const DRAFTING_LINKS = {
 
 // ---- the framework ------------------------------------------------------------------------------
 
-type Gen = 25 | 27 | 29;
+type Gen = ArchicadLayout;
 
-/** Where the element's own data starts (D), and the Archicad generation. */
+/** Where the element's own data starts (D; in 28 after the block that opens it), and the Archicad generation. */
 export function frameOf(d: Uint8Array): { gen: Gen; D: number } | null {
   for (let at = OBJECT_DATA; at <= 120 && at + 18 <= d.length; at++) {
     let same = true;
@@ -371,8 +373,8 @@ export function frameOf(d: Uint8Array): { gen: Gen; D: number } | null {
     const n = u16(d, at + 16);
     const D = at + 18 + 2 * n;
     if (n > 32 || D > d.length) return null;
-    const gen: Gen = u16(d, at - 8) === 4 ? 25 : u16(d, at - 6) === 0x83 ? 29 : 27;
-    return { gen, D };
+    const gen = chainLayout(d, at, Math.min(d.length, 39 + u32(d, 35)));
+    return { gen, D: gen === 28 ? D + 4 + u32(d, D) : D };
   }
   return null;
 }
@@ -742,7 +744,7 @@ export function readDrafting(objects: ObjectsByClass): Drafting {
 
   const zones = each(ROOM, null, (x): DraftZone => {
     const d = x.w.d;
-    const name = utf16At(d, x.h.D + (x.h.gen === 25 ? 99 : x.h.gen === 27 ? 89 : 211));
+    const name = utf16At(d, x.h.D + (x.h.gen === 25 ? 99 : x.h.gen === 29 ? 211 : 89));
     need(name !== null);
     const number = utf16At(d, name!.end);
     need(number !== null);

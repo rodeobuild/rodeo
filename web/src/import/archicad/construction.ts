@@ -7,10 +7,11 @@
 // link-type GUID and its targets (tag 11 one target and 01 a u32 count then that many: links the
 // object owns; 12 and 02 the same for links back to an owner, such as an element's EDB::Floor). The
 // first section opens with a chain of base-class versions ending 8x 00 03 00 00 01, the class GUID
-// again, a u16 count and that many u16 versions; x is 83 in Archicad 29 and 82 in 25 and 27, and in
-// 25 the u16 before it is 04 (09 in 27 and 29), which tells the three apart. In 29 the class data
-// then starts with 16 bytes, a u32 m, m bytes and a u32 (m differs by class: roofs keep 8 bytes
-// more than walls); in 25 and 27 it starts with the element header at once.
+// again, a u16 count and that many u16 versions; x is 83 in Archicad 29 and 82 in 25, 27 and 28, and
+// in 25 the u16 before it is 04 (09 in 27, 28 and 29); 28 is told from 27 by its class versions
+// (objects.ts, chainLayout). In 29 the class data then starts with 16 bytes, a u32 m, m bytes and a
+// u32 (m differs by class: roofs keep 8 bytes more than walls); in 28 with the u32 m and m bytes
+// alone (98 for every class here); in 25 and 27 it starts with the element header at once.
 //
 // The element header (every class here): a flags byte; 01 00 and the layer (i32, a VBAttr::Layer
 // index); the story (i16, the EDB::Floor index, then a u16); in 25 ten more bytes (u32, 01 00,
@@ -30,7 +31,7 @@
 // outline, the others holes), then three lists (01 00, u32 count, u32s: vertex ids, edge ids,
 // contour ids, each with an unused first entry) and a few closing bytes.
 //
-// Wall. After the ID (the same in 25, 27 and 29): the reference line's begin x, y and end x, y; six
+// Wall. After the ID (the same in 25, 27, 28 and 29): the reference line's begin x, y and end x, y; six
 // i32; three surfaces (01 00 + i32 at +0x38, +0x3e, +0x44: taken as the reference side, the
 // opposite side and the edges; which is which isn't confirmed) and their three overridden flags at
 // +0x4a; the thickness at +0x4d and the thickness at the end at +0x55 (different for a trapezoid
@@ -47,7 +48,7 @@
 // (i32: 0 outside face, 1 centre, 2 inside face, 3-5 the same for the core), the reference line
 // offset (f64: from the reference line to the outside face), three bytes, a u32 (4 when a footprint
 // follows, 0 when it is empty), the footprint polygon, then 77 bytes: a u32, the 3D box (x0, y0, x1,
-// y1, z0, z1; zero in 25 and 27), six i32 and a byte. The geometry: with n the left normal of
+// y1, z0, z1; zero in 25, 27 and 28), six i32 and a byte. The geometry: with n the left normal of
 // begin→end, the outside face is the reference line moved by +offset (-offset when flipped) along
 // n, the inside face a thickness further in (-thickness, or +thickness when flipped). Checked against
 // the stored footprints, which are the plan outline of the wall (some are stale copies, and many 25
@@ -124,7 +125,7 @@
 
 import earcut from "earcut";
 import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
-import { f64, hex, i32, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
+import { chainLayout, f64, hex, i32, u16, u32, utf16At, type ArchicadLayout, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
 const CLASS = {
@@ -224,7 +225,7 @@ export interface ConstructionBase {
   readonly story: number;
   /** a VBAttr::Layer attribute index */
   readonly layer: number;
-  readonly version: 25 | 27 | 29;
+  readonly version: ArchicadLayout;
 }
 
 export type WallStructure = "basic" | "composite" | "profile";
@@ -437,7 +438,7 @@ export interface Construction {
 
 // ---- framework ---------------------------------------------------------------------------------
 
-type Version = 25 | 27 | 29;
+type Version = ArchicadLayout;
 
 interface Frame {
   /** where the class's own data starts */
@@ -458,8 +459,7 @@ function frameOf(d: Uint8Array): Frame | null {
     const n = u16(d, p + 16);
     const at = p + 18 + 2 * n;
     if (at > end) return null;
-    const version: Version = d[p - 6] === 0x83 ? 29 : u16(d, p - 8) === 4 ? 25 : 27;
-    return { at, end, version };
+    return { at, end, version: chainLayout(d, p, end) };
   }
   return null;
 }
@@ -577,7 +577,8 @@ function headerAt(d: Uint8Array, p: number, f: Frame, isWall: boolean): Omit<Hea
 
 /**
  * The framework and element header of an element object. In 29 the header follows the 16 bytes, u32 m,
- * m bytes and a u32 (roofs and shells keep 8 bytes more there); it is looked for over a few bytes.
+ * m bytes and a u32 (roofs and shells keep 8 bytes more there), in 28 the u32 m and m bytes; it is
+ * looked for over a few bytes.
  */
 function headerOf(d: Uint8Array, isWall: boolean): Header {
   const f = frameOf(d);
@@ -586,7 +587,7 @@ function headerOf(d: Uint8Array, isWall: boolean): Header {
   if (f.version === 29) {
     need(p + 20 <= f.end, "short");
     p += 20 + u32(d, p + 16) + 4;
-  }
+  } else if (f.version === 28) p += 4 + u32(d, p);
   for (let k = 0; k <= 16; k += 4) {
     const h = headerAt(d, p + k, f, isWall);
     if (h) return { ...h, links: linksOf(d), frame: f };
@@ -767,7 +768,7 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   let q = F + 28 + 5;
   // in 25 and 27 a second gable list here (its records as in the header's)
   const gables = [...h.gables];
-  if (h.version !== 29) {
+  if (h.version === 25 || h.version === 27) {
     need(u16(d, q) === 1, "no gable list");
     const n = u32(d, q + 2);
     q += 6;

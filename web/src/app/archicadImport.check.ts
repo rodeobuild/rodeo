@@ -1,13 +1,15 @@
 // Checks an Archicad import end to end under Node, as the worker runs it. Run from web/:
 //   npx tsx src/app/archicadImport.check.ts
-// A file that isn't an Archicad 17 or later file is refused. With PLN_SAMPLES set to a folder of
-// Archicad files, each is read by ranges as the browser reads it, made into a drawing, and that
-// drawing is opened again; only counts and times are printed, never the files' contents.
+// A file that isn't an Archicad 17 or later file is refused, one from before 17 saying which Archicad
+// saved it. With PLN_SAMPLES set to a folder of Archicad files, each is read by ranges as the browser
+// reads it, made into a drawing, and that drawing is opened again (a file from before 17 is expected to
+// be refused, naming its version); only counts and times are printed, never the files' contents.
 
 import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { openVwx } from "../core/index.ts";
-import { archicadDrawing } from "./archicadImport.ts";
+import { isRof } from "../import/pln.ts";
+import { archicadDrawing, olderArchicadVersion } from "./archicadImport.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -22,6 +24,16 @@ const refused = await archicadDrawing(async (o, n) => junk.slice(o, o + n), junk
 );
 check(refused !== null && /isn't an Archicad/.test(refused), "a file that isn't an Archicad 17+ file is refused");
 
+// an Archicad 12 project's header: "WW", a u16, its version times 1000
+const old = new Uint8Array(256);
+old.set([0x57, 0x57, 0x18, 0x01]);
+new DataView(old.buffer).setUint32(4, 12001, true);
+const tooOld = await archicadDrawing(async (o, n) => old.slice(o, o + n), old.length, "old.pla").then(
+  () => null,
+  (err: unknown) => String(err),
+);
+check(tooOld !== null && /saved by Archicad 12\. Rodeo reads Archicad 17 and later/.test(tooOld), "a file from before Archicad 17 is refused, saying which Archicad saved it");
+
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
 if (folder) {
   const names = (await readdir(folder)).filter((n) => /\.(pln|pla|tpl)$/i.test(n)).sort();
@@ -29,16 +41,25 @@ if (folder) {
   for (const [i, name] of names.entries()) {
     const fh = await open(join(folder, name));
     const size = (await fh.stat()).size;
+    const read = async (o: number, n: number): Promise<Uint8Array> => {
+      const b = new Uint8Array(Math.max(0, Math.min(n, size - o)));
+      await fh.read(b, 0, b.length, o);
+      return b;
+    };
+    const head = await read(0, 0x10000);
+    if (!isRof(head)) {
+      // from before Archicad 17: refused, naming the version its header gives
+      const version = olderArchicadVersion(head);
+      const message = await archicadDrawing(read, size, `sample-${i + 1}.pla`).then(
+        () => "",
+        (err: unknown) => String(err),
+      );
+      await fh.close();
+      check(version !== null && message.includes(`saved by Archicad ${version}.`), `sample ${i + 1}: from before Archicad 17 (Archicad ${version}), refused saying so`);
+      continue;
+    }
     const t0 = Date.now();
-    const d = await archicadDrawing(
-      async (o, n) => {
-        const b = new Uint8Array(Math.max(0, Math.min(n, size - o)));
-        await fh.read(b, 0, b.length, o);
-        return b;
-      },
-      size,
-      `sample-${i + 1}.pla`,
-    );
+    const d = await archicadDrawing(read, size, `sample-${i + 1}.pla`);
     await fh.close();
     const t1 = Date.now();
     const again = openVwx(d.bytes, "again.vwx");

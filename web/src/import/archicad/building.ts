@@ -314,8 +314,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       hosts.set(w.guid, { ...host, body: bodyOf(w) });
       continue;
     }
-    // any other wall: its outline standing from its foot to its top
-    const outline = w.polygon ? rings(w.polygon) : w.footprint ? rings(w.footprint) : wallOutline(w);
+    // any other wall: its outline standing from its foot to its top; a cached outline that has drifted off
+    // the wall (a copy Archicad moved without redrawing it) is rebuilt from the reference line instead
+    const outline = w.polygon ? rings(w.polygon) : w.footprint && footprintOnWall(w, w.footprint) ? rings(w.footprint) : wallOutline(w);
     if (!outline?.length || height <= 0) {
       skip("walls with no outline");
       continue;
@@ -2003,6 +2004,26 @@ function alongWall(w: ArchicadWall): (d: number) => { p: Pt; dir: Pt } {
   const len = Math.hypot(e.x - b.x, e.y - b.y) || 1;
   const dir = { x: (e.x - b.x) / len, y: (e.y - b.y) / len };
   return (d) => ({ p: { x: b.x + dir.x * d, y: b.y + dir.y * d }, dir });
+}
+
+/**
+ * Whether a straight wall's cached footprint lies along it: every point within its thickness and
+ * reference offset (and 5 cm) of its reference line, between its ends. Curved walls' are taken as they are.
+ */
+function footprintOnWall(w: ArchicadWall, footprint: ConstructionPolygon): boolean {
+  if (w.arcAngle) return true;
+  const dx = w.end.x - w.begin.x;
+  const dy = w.end.y - w.begin.y;
+  const len = Math.hypot(dx, dy);
+  if (!len) return true;
+  const reach = Math.max(w.thickness, w.endThickness) + Math.abs(w.referenceOffset) + 0.05;
+  return footprint.contours.every((c) =>
+    c.every((p) => {
+      const along = ((p.x - w.begin.x) * dx + (p.y - w.begin.y) * dy) / len;
+      const across = (-(p.x - w.begin.x) * dy + (p.y - w.begin.y) * dx) / len;
+      return along > -reach && along < len + reach && Math.abs(across) < reach;
+    }),
+  );
 }
 
 /** A wall's plan outline from its reference line and faces, mm, for a wall Archicad cached none for. */
