@@ -12,7 +12,11 @@
 // wall face keeping its hole; and read by openskp itself, the edges between the strips of a curved
 // surface are soft and smooth, and those where its surfaces meet at an angle are not. With SKP_DIR
 // set to a folder of .skp files, each is brought in as File > Import SketchUp does, written out
-// again and read back, its faces covering what they did.
+// again and read back, its faces covering what they did. A drawing of 2D objects alone (a rectangle,
+// a line along its side, a line too short to keep, an open polygon, a circle, a 100 m arc, a text and
+// a locus on a layer 3 m up) writes its linework as edges at that height, in a group named for the
+// layer with a group on the class's tag inside it, each edge once, the circle within 2 mm and the
+// 100 m arc in the 128 edges a half turn takes at most (7.53 mm off).
 
 import { parseSkp as readModel, type Definition } from "openskp";
 import { readdirSync, readFileSync } from "node:fs";
@@ -22,6 +26,7 @@ import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type MeshNode } from "../core/index.ts";
 import type { MeshTree, MeshTreeNode } from "../import/mesh.ts";
 import { parseSkp } from "../import/skp.ts";
+import { flatOf } from "./scene3d.ts";
 import { exportSkp } from "./skp.ts";
 
 let failures = 0;
@@ -345,6 +350,60 @@ const drumDef = extrudes.find((d) => d.faces.some((f) => f.loops[0].length > 8))
 const drumSoft = drumDef?.edges.filter((e) => e.soft).length ?? 0;
 const sides = (drumDef?.faces.length ?? 0) - 2;
 check(!!drumDef && sides > 8 && drumSoft === sides, `the cylinder's ${sides} sides soft between themselves, hard round its two ends (${drumSoft} soft)`);
+
+// ---- 2D linework -----------------------------------------------------------------------------------
+
+{
+  const u = openVwx(blankDrawing("mm"), "plan.vwx");
+  const plan = u.createLayer("Plan", "design");
+  u.setLayerElevation(plan, 3000);
+  const plain = u.doc.classes().find((k) => k.name === "None")!.index;
+  const outline = u.createClass("Outline");
+  u.addObject(plan, { kind: "rect", x0: 0, y0: 0, x1: 4000, y1: 3000 }, plain);
+  u.addObject(plan, { kind: "line", a: { x: 0, y: 0 }, b: { x: 4000, y: 0 } }, plain);
+  u.addObject(plan, { kind: "line", a: { x: 0, y: 0 }, b: { x: 0, y: 0.01 } }, plain);
+  u.addObject(plan, { kind: "polygon", points: [{ x: 5000, y: 0 }, { x: 5500, y: 800 }, { x: 6000, y: 0 }], closed: false }, outline);
+  u.addObject(plan, { kind: "arc", center: { x: 8000, y: 1500 }, radius: 500, startAngle: 0, sweepAngle: 360 }, outline);
+  u.addObject(plan, { kind: "arc", center: { x: 0, y: -100000 }, radius: 100000, startAngle: 0, sweepAngle: 180 }, outline);
+  u.addObject(plan, { kind: "text", at: { x: 100, y: 100 }, text: "Kitchen", height: 3 }, plain);
+  u.addObject(plan, { kind: "locus", at: { x: 2000, y: 1500 } }, plain);
+  const layers = new Set(u.doc.layers().filter((l) => l.kind === "design").map((l) => l.id));
+  const flat = flatOf(u.doc, layers);
+  const written = exportSkp(u.doc, layers, flat);
+  check(written.lines === 4 && written.textsLeftOut === 1, `2D only: the rectangle, polygon, circle and arc four curves, the text left out (${written.lines} curves, ${written.textsLeftOut} texts)`);
+  const t = parseSkp(written.bytes).tree!;
+  const g = t.top.groups.find((x) => x.name === "Plan 2D");
+  const own = g?.lines ?? [];
+  const inner = g?.groups.find((x) => x.name === "Outline");
+  const corners = (l: { points: number[] }) => new Set(Array.from({ length: l.points.length / 3 }, (_, i) => l.points.slice(3 * i, 3 * i + 3).map((v) => Math.round(v * IN)).join(","))).size;
+  // the reader gives a loop of edges as a line back to its start
+  const loop = (l: { points: number[] }) => l.points.length >= 12 && [0, 1, 2].every((i) => l.points[i] === l.points[l.points.length - 3 + i]);
+  check(
+    !!g && !g.tag && own.length === 1 && loop(own[0]) && corners(own[0]) === 4 && own[0].points.every((v, i) => i % 3 !== 2 || near(v * IN, 3000, 1e-6)),
+    "2D only: a group named for the layer, its rectangle one closed curve of four corners 3 m up, the line along its side and the one too short to keep not drawn again",
+  );
+  const arcs = inner?.lines ?? [];
+  const circle = arcs.find(loop);
+  const long = arcs.find((l) => !loop(l) && l.points.length > 9);
+  const onCircle = (l: { points: number[] }, cx: number, cy: number, r: number) => {
+    let worst = 0;
+    const n = l.points.length / 3;
+    for (let i = 0; i + 1 < n; i++) {
+      const j = i + 1;
+      const [ax, ay, bx, by] = [l.points[3 * i], l.points[3 * i + 1], l.points[3 * j], l.points[3 * j + 1]].map((v) => v * IN);
+      worst = Math.max(worst, Math.abs(Math.hypot(ax - cx, ay - cy) - r), r - Math.hypot((ax + bx) / 2 - cx, (ay + by) / 2 - cy));
+    }
+    return worst;
+  };
+  check(
+    inner?.tag === "Outline" && arcs.length === 3 && !!circle && corners(circle) >= 24 && onCircle(circle, 8000, 1500, 500) <= 2 && !!long && long.points.length / 3 === 129 && onCircle(long, 0, -100000, 100000) <= 7.6,
+    `2D only: the class's linework in a group on its tag; the circle one closed curve of ${circle ? corners(circle) : 0} corners within 2 mm, the 100 m arc ${long ? long.points.length / 3 - 1 : 0} edges within 7.6 mm (tag ${inner?.tag}, ${arcs.length} lines, off by ${circle ? onCircle(circle, 8000, 1500, 500).toFixed(2) : "-"} and ${long ? onCircle(long, 0, -100000, 100000).toFixed(2) : "-"} mm)`,
+  );
+  check(t.top.points?.length === 1 && [2000, 1500, 3000].every((v, i) => near(t.top.points![0].at[i] * IN, v, 1e-6)), "2D only: the locus a guide point 3 m up");
+  const plainModel = readModel(written.bytes.slice().buffer);
+  const planDef = [...plainModel.definitions.values()].find((d) => d.isGroup && d.name === "Plan 2D");
+  check(planDef?.edges.length === 4 && planDef.faces.length === 0, `2D only: the layer's group holds the rectangle's four edges and no faces (${planDef?.edges.length} edges)`);
+}
 
 // ---- SketchUp's own files, brought in and written out again ------------------------------------
 

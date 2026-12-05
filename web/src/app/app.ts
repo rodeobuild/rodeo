@@ -3748,7 +3748,7 @@ export class App {
 
   /**
    * File > Export OBJ, glTF, IFC, 3DS, Rhino 3DM, FBX, Collada, PLY and SketchUp: the 3D model of the
-   * design layers the 3D view shows. A Rhino file also takes their 2D linework, so it may hold that alone.
+   * design layers the 3D view shows. A Rhino or SketchUp file also takes their 2D linework, so it may hold that alone.
    * The writers of the newer formats (and Rhino's WebAssembly) load when one is first used. `ask` false
    * takes the version last picked rather than asking; the file goes to `out` (a download unless given).
    * Resolves true once it is written.
@@ -3758,10 +3758,10 @@ export class App {
     if (!session) return false;
     const layers = this.layers3d();
     const doc = withoutHidden(session.doc);
-    // a Rhino file takes the 2D, and each site model's contours at their heights
-    const flat = format === "3dm" ? [...flatOf(doc, layers), ...contourCurves(doc, layers)] : [];
+    // a Rhino file takes the 2D, and each site model's contours at their heights; a SketchUp file the 2D
+    const flat = format === "3dm" ? [...flatOf(doc, layers), ...contourCurves(doc, layers)] : format === "skp" ? flatOf(doc, layers) : [];
     if (!doc.model3d().some((m) => layers.has(m.layerId) && m.triangles.length > 0) && flat.length === 0) {
-      toast(format === "3dm" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
+      toast(format === "3dm" || format === "skp" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
       return false;
     }
     // the formats written in more than one version ask which; the others answer at once
@@ -3796,10 +3796,11 @@ export class App {
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "skp") {
         const { exportSkp } = await import("../export/skp.ts");
-        const skp = exportSkp(doc, layers);
+        const skp = exportSkp(doc, layers, flat);
         await out(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
         const n = skp.texturesLeftOut;
         if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour: SketchUp keeps PNG and JPEG images only.`, "info");
+        else if (skp.textsLeftOut) toast(`Exported ${name}.skp without its ${skp.textsLeftOut === 1 ? "text" : `${skp.textsLeftOut} texts`}.`, "info");
       } else await out(`${name}.glb`, new Blob([await exportGlb(doc, layers)], { type: "model/gltf-binary" }));
       return true;
     } catch (err) {

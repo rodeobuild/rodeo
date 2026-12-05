@@ -2,11 +2,11 @@
 // design layers holding objects, each object its pieces of one colour and opacity, in the drawing's
 // millimetres with z up, as the 3D view shows them. Writers that place blocks (Rhino, Collada, FBX)
 // can take the symbols too: each definition once, in its own frame, and each instance as a symbol
-// and a matrix. The Rhino writer also takes the 2D objects that stand for nothing in 3D (lines,
+// and a matrix. The Rhino and SketchUp writers also take the 2D objects that stand for nothing in 3D (lines,
 // arcs, polygons, text), flat at their layer's elevation. Keeping the writers on these plain lists
 // lets them be checked under Node without a drawing.
 
-import type { Mesh3D, Shape, VwxDocument } from "../core/types.ts";
+import type { Mesh3D, Pt, Shape, VwxDocument } from "../core/types.ts";
 
 /** A group's record type. */
 const GROUP = 11;
@@ -254,4 +254,38 @@ export function flatOf(doc: VwxDocument, layerIds: ReadonlySet<string>, every = 
     }
   }
   return out;
+}
+
+/**
+ * A closed outline's rings: the outline itself, or, when it runs round holes through cuts (a fill's outline that
+ * goes out along an edge to a hole, round it and back along the same edge), each ring the cuts join, without the
+ * cuts. Points match by their exact coordinates, as a cut's ends repeat its corners.
+ */
+export function ringsOf(points: readonly Pt[]): Pt[][] {
+  const n = points.length;
+  const key = (i: number): string => `${points[i % n].x} ${points[i % n].y}`;
+  const runs = new Set<string>();
+  for (let i = 0; i < n; i++) runs.add(`${key(i)}|${key(i + 1)}`);
+  // an edge whose reverse is also an edge is a cut
+  const kept = Array.from({ length: n }, (_, i) => key(i) !== key(i + 1) && !runs.has(`${key(i + 1)}|${key(i)}`));
+  if (kept.every(Boolean) || n < 4) return [points.slice()];
+  const from = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) if (kept[i]) from.set(key(i), [...(from.get(key(i)) ?? []), i]);
+  const used = new Array<boolean>(n).fill(false);
+  const rings: Pt[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (!kept[i] || used[i]) continue;
+    const ring: Pt[] = [];
+    for (let j = i; j >= 0 && !used[j]; ) {
+      used[j] = true;
+      ring.push(points[j]);
+      // back where it started; else the next edge from where this one ends: the one after it when it was
+      // kept, else any not yet taken
+      if (key(j + 1) === key(i)) break;
+      const next = from.get(key(j + 1))?.filter((e) => !used[e]) ?? [];
+      j = next.includes((j + 1) % n) ? (j + 1) % n : (next[0] ?? -1);
+    }
+    if (ring.length >= 3) rings.push(ring);
+  }
+  return rings;
 }

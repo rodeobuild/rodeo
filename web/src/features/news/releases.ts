@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-05T12:01:00Z",
+    "skp-linework",
+    "2D drawings go to SketchUp",
+    `A drawing that is all 2D, such as plans or an axo, now converts to SketchUp, where before Rodeo said it had no 3D objects.
+- Lines, rectangles, polygons, polylines, arcs and circles go out as edges at their layer's elevation, in a group for each design layer with a group for each class, on its tag, inside it.
+- Drawings with a 3D model take their 2D linework too, as Rhino files already did. 2D drawn beside a 3D object as its plan stays out.
+- Loci go out as guide points. Text is left out, and the converter says how many.`,
+    "plan3d",
+  ),
+  release(
     "2026-12-05T12:00:00Z",
     "archicad-landings",
     "Archicad stairs and railings as the project draws them",

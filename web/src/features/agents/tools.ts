@@ -513,8 +513,9 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }) };
     }
     case "skp": {
-      const { exportSkp } = await import("../../export/skp.ts");
-      const { bytes } = exportSkp(doc, new Set(exportLayers(d, layerIds, ["design"])));
+      const [{ exportSkp }, { flatOf }] = await Promise.all([import("../../export/skp.ts"), import("../../export/scene3d.ts")]);
+      const layers = new Set(exportLayers(d, layerIds, ["design"]));
+      const { bytes } = exportSkp(doc, layers, flatOf(doc, layers));
       return { name: file, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/vnd.sketchup.skp" }) };
     }
   }

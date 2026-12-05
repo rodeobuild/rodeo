@@ -152,8 +152,8 @@ async function model3dBytes(
   const set = new Set(layers);
   const scene3d = await import("../export/scene3d.ts");
   await parasolidFaces(doc, notes);
-  // 2D linework goes to a Rhino file as curves; every other 3D format needs a solid or a mesh
-  const flat = id === "3dm" ? scene3d.flatOf(doc, set) : [];
+  // 2D linework goes to a Rhino file as curves and to a SketchUp file as edges; every other 3D format needs a solid or a mesh
+  const flat = id === "3dm" || id === "skp" ? scene3d.flatOf(doc, set) : [];
   const has3d = doc.model3d().some((m) => set.has(m.layerId) && m.triangles.length >= 9);
   if (!has3d && flat.length === 0) throw new Error("there are no 3D objects on the design layers chosen");
 
@@ -207,8 +207,9 @@ async function model3dBytes(
     }
     case "skp": {
       const { exportSkp } = await import("../export/skp.ts");
-      const skp = exportSkp(doc, set);
+      const skp = exportSkp(doc, set, flat);
       if (skp.texturesLeftOut > 0) notes.push(`${counted(skp.texturesLeftOut, "texture")} written as colour`);
+      if (skp.textsLeftOut > 0) notes.push(`${counted(skp.textsLeftOut, "text")} left out`);
       return skp.bytes;
     }
     case "step": {

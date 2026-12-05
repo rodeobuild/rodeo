@@ -21,7 +21,7 @@
 import earcut from "earcut";
 import { arcPoint } from "./svg.ts";
 import type { Pt, Shape } from "../core/types.ts";
-import type { FlatObject, Model3D, ModelObject, ModelPiece } from "./scene3d.ts";
+import { ringsOf, type FlatObject, type Model3D, type ModelObject, type ModelPiece } from "./scene3d.ts";
 import { flatOf, type Flat, type FlatRegion } from "./flat.ts";
 import { prismOf, type Prism } from "./prism.ts";
 import { matchRhino, type RhinoPrints } from "./rhinoTrip.ts";
@@ -1120,40 +1120,6 @@ function writeText(rhino: Rhino, objects: ReturnType<File3dm["objects"]>, s: Sha
   } finally {
     free(o);
   }
-}
-
-/**
- * A closed outline's rings: the outline itself, or, when it runs round holes through cuts (a fill's outline that
- * goes out along an edge to a hole, round it and back along the same edge), each ring the cuts join, without the
- * cuts. Points match by their exact coordinates, as a cut's ends repeat its corners.
- */
-export function ringsOf(points: readonly Pt[]): Pt[][] {
-  const n = points.length;
-  const key = (i: number): string => `${points[i % n].x} ${points[i % n].y}`;
-  const runs = new Set<string>();
-  for (let i = 0; i < n; i++) runs.add(`${key(i)}|${key(i + 1)}`);
-  // an edge whose reverse is also an edge is a cut
-  const kept = Array.from({ length: n }, (_, i) => key(i) !== key(i + 1) && !runs.has(`${key(i + 1)}|${key(i)}`));
-  if (kept.every(Boolean) || n < 4) return [points.slice()];
-  const from = new Map<string, number[]>();
-  for (let i = 0; i < n; i++) if (kept[i]) from.set(key(i), [...(from.get(key(i)) ?? []), i]);
-  const used = new Array<boolean>(n).fill(false);
-  const rings: Pt[][] = [];
-  for (let i = 0; i < n; i++) {
-    if (!kept[i] || used[i]) continue;
-    const ring: Pt[] = [];
-    for (let j = i; j >= 0 && !used[j]; ) {
-      used[j] = true;
-      ring.push(points[j]);
-      // back where it started; else the next edge from where this one ends: the one after it when it was
-      // kept, else any not yet taken
-      if (key(j + 1) === key(i)) break;
-      const next = from.get(key(j + 1))?.filter((e) => !used[e]) ?? [];
-      j = next.includes((j + 1) % n) ? (j + 1) % n : (next[0] ?? -1);
-    }
-    if (ring.length >= 3) rings.push(ring);
-  }
-  return rings;
 }
 
 /** Whether two points are the same point. */

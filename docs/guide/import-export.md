@@ -369,15 +369,16 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### SketchUp
 
-**File › Export › Export SketchUp** writes the 3D model of the visible design layers as a SketchUp file (`.skp`), in the format SketchUp used from 2013 to 2020.
+**File › Export › Export SketchUp** writes the 3D model and 2D linework of the visible design layers as a SketchUp file (`.skp`), in the format SketchUp used from 2013 to 2020. A drawing of 2D alone, such as plans or an axo, exports too.
 
 - Each symbol becomes a component, defined once and placed where the drawing places it, turned, mirrored or scaled, inside other components too.
 - Each object becomes a group named after it, and the groups inside it stay groups. A symbol placed on its own goes out as that component.
 - Classes become tags, and a hidden class a hidden tag. Colours, see-through fills and PNG or JPEG textures become materials, each texture laid on its faces as the 3D view lays it.
 - Walls, extrudes, solids and the other objects the 3D view draws as triangles go out as whole faces, holes and all, with the edges across a curved surface softened so it reads smooth.
 - 3D polygons go out as edges and 3D loci as guide points.
+- The 2D linework that stands for nothing in 3D (lines, rectangles, polygons, polylines, arcs and circles) goes out as edges at its layer's elevation: a group per design layer, named after it with "2D", holding the class None's edges and a group per other class on its tag. A fill with holes goes out as its outline and each hole, without the cuts between them. Arcs go out as straight edges, at least 24 to a circle. 2D loci become guide points. 2D drawn in a group beside a 3D object is that object's plan drawing and is left out.
 
-**Limits:** lights, text, dimensions and 2D objects are left out.
+**Limits:** lights, text and dimensions are left out. Points of 2D linework closer than 0.001 inch (SketchUp's own tolerance) become one point.
 
 ### Collada (SketchUp)
 

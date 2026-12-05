@@ -13,11 +13,15 @@
 // what the drawing knows only as triangles (walls, extrudes, solids, ...) has its coplanar
 // triangles of one look joined into faces again, holes and all, and the edges between faces less
 // than 20° apart softened and smoothed, so a curved surface reads as SketchUp shows one. Open 3D
-// polygons are edges, and 3D loci not in symbols guide points. Lights, texts, dimensions and the
-// 2D objects are left out. It is read back by import/skp.ts.
+// polygons are edges, and 3D loci not in symbols guide points. The 2D linework that stands for
+// nothing in 3D (flatOf: lines, rectangles, polygons, polylines, arcs) is edges at its layer's
+// elevation, each design layer's in a group named for it, a class's in a group on its tag inside
+// that; its loci are guide points. Lights, texts and dimensions are left out. It is read back by
+// import/skp.ts.
 
 import { create, SkpWriteError, type ComponentDefinitionBuilder, type Matrix3x3, type Point3, type SkpBuilder, type UvPair } from "openskp";
-import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, VwxDocument } from "../core/types.ts";
+import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, Pt, VwxDocument } from "../core/types.ts";
+import { ringsOf, type FlatObject } from "./scene3d.ts";
 
 const MM_PER_INCH = 25.4;
 /** faces closer in angle than this have the edge between them softened and smoothed (20°, SketchUp's own default) */
@@ -34,6 +38,13 @@ const WELD = 1e5;
 const DEFAULT_IMAGE_MM = 1000;
 /** SketchUp's own name for Untagged, which no tag may take */
 const UNTAGGED = "Layer0";
+/** how far a 2D arc's straight edges may stray from it (mm), and the fewest and most a whole turn takes (the most
+ * winning: a 100 m radius strays 7.5 mm) */
+const ARC_TOL = 2;
+const ARC_MIN = 24;
+const ARC_MAX = 256;
+/** SketchUp's own tolerance, 0.001 inch in mm: two points of 2D linework closer than this along a line are one */
+const SHORTEST = 0.0254;
 
 type Vec = [number, number, number];
 
@@ -48,6 +59,16 @@ export interface SkpFile {
   faces: number;
   /** textures whose image couldn't go (not a PNG or JPEG): their faces take the texture's colour */
   texturesLeftOut: number;
+  /** curves of 2D linework written */
+  lines: number;
+  /** 2D texts left out */
+  textsLeftOut: number;
+}
+
+/** A run of points (mm) drawn as edges, back to its first when closed. */
+interface Chain {
+  points: Vec[];
+  closed: boolean;
 }
 
 /** A material written, and with a texture, how its image lies on faces. */
@@ -71,14 +92,17 @@ interface Face {
   uv: Map<number, [number, number]> | null;
 }
 
-/** One node's corners, welded: their place in mm, and once written, in inches. */
+/** One node's corners, welded at `weld` steps a millimetre: their place in mm, and once written, in inches. */
 class Corners {
   readonly at: Vec[] = [];
   private readonly index = new Map<string, number>();
   private readonly inches: (Point3 | undefined)[] = [];
 
+  constructor(private readonly weld = WELD) {}
+
   id(x: number, y: number, z: number): number {
-    const key = `${Math.round(x * WELD)},${Math.round(y * WELD)},${Math.round(z * WELD)}`;
+    const w = this.weld;
+    const key = `${Math.round(x * w)},${Math.round(y * w)},${Math.round(z * w)}`;
     let k = this.index.get(key);
     if (k === undefined) {
       k = this.at.push([x, y, z]) - 1;
@@ -178,7 +202,7 @@ function edgeFlags(skp: SkpBuilder): (flags: boolean[]) => () => boolean {
 }
 
 /** The design layers in `layerIds` as a SketchUp file, their objects hidden from the 3D view left out. */
-export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>): SkpFile {
+export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[] = []): SkpFile {
   const tree = doc.model3dTree();
   const shown = new Set(doc.model3d().map((m) => m.objectId));
   const objects = tree.objects.filter((o) => layerIds.has(o.layerId) && shown.has(o.id));
@@ -265,6 +289,19 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>): SkpF
   }
   const objectClass = new Map(objects.map((o) => [o.id, info(o.id)?.classIndex ?? none]));
   objectClass.forEach((c) => tagOf(c));
+  // the 2D linework, by layer and class, and its classes' tags
+  const classIndex = new Map(doc.classes().map((c) => [c.name, c.index]));
+  const linework = new Map<string, Map<number, Chain[]>>();
+  for (const f of flat) {
+    const chains = chainsOf(f);
+    if (!chains.length) continue;
+    const cls = classIndex.get(f.className) ?? none;
+    tagOf(cls);
+    const byClass = linework.get(f.layerId) ?? linework.set(f.layerId, new Map()).get(f.layerId)!;
+    const list = byClass.get(cls);
+    if (list) list.push(...chains);
+    else byClass.set(cls, chains);
+  }
 
   const flags = edgeFlags(skp);
   const defName = namer();
@@ -314,6 +351,28 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>): SkpF
     skp.addGroup((def) => write(def, o, own), { name: defName(about?.name || kind || "Object"), layer: tagOf(own) });
     groups++;
   }
+  // the 2D linework: a group for each layer, named for it, holding its class None's edges and a group for each
+  // other class's, on the class's tag (each defined before the layer's group, as openskp writes one at a time)
+  let lines = 0;
+  const layerNames = new Map(doc.layers().map((l) => [l.id, l.name]));
+  for (const [layerId, byClass] of linework) {
+    const inside: [ComponentDefinitionBuilder, number][] = [];
+    for (const [cls, chains] of byClass) {
+      if (cls !== none) inside.push([skp.addComponentDefinition(defName(classes.get(cls)?.name || "Class"), (def) => (lines += writeChains(def, chains))), cls]);
+    }
+    const own = byClass.get(none);
+    skp.addGroup(
+      (def) => {
+        if (own) lines += writeChains(def, own);
+        for (const [d, cls] of inside) {
+          const layer = tagOf(cls);
+          def.addGroupInstance(d, { name: classes.get(cls)?.name ?? "", ...(layer !== undefined ? { layer } : {}) });
+        }
+      },
+      { name: defName(`${layerNames.get(layerId) || "Layer"} 2D`) },
+    );
+    groups++;
+  }
   for (const o of objects) {
     if (!alone(o)) continue;
     const [i] = o.instances;
@@ -324,8 +383,14 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>): SkpF
   for (const n of objects.flatMap(within)) {
     for (const p of n.pieces) if (p.point) skp.addConstructionPoint([p.point[0] / MM_PER_INCH, p.point[1] / MM_PER_INCH, p.point[2] / MM_PER_INCH]);
   }
+  // and 2D loci at their layer's elevation
+  for (const f of flat) {
+    const p = f.shape.kind === "locus" ? f.shape.points[0] : undefined;
+    if (p) skp.addConstructionPoint([p.x / MM_PER_INCH, p.y / MM_PER_INCH, f.z / MM_PER_INCH]);
+  }
 
-  return { bytes: skp.toBytes(), components: defs.filter(Boolean).length, groups, faces, texturesLeftOut: texturesOut.size };
+  const textsLeftOut = flat.filter((f) => f.shape.kind === "text" && f.shape.text).length;
+  return { bytes: skp.toBytes(), components: defs.filter(Boolean).length, groups, faces, texturesLeftOut: texturesOut.size, lines, textsLeftOut };
 }
 
 /** An instance's placement and what it is on, as openskp's addInstance takes them. */
@@ -424,6 +489,120 @@ function writeNode(
     if (ks.length >= 2) target.addPolyline(ks.map((k) => c.point(k)));
   }
   return count;
+}
+
+/**
+ * A 2D object's linework, as chains of points in mm at its layer's elevation: a line's two ends, an outline's
+ * rings (without the cuts a fill's outline makes to reach its holes), an arc as straight edges no further than
+ * ARC_TOL from it, ARC_MIN to ARC_MAX a whole turn. None for what draws no line (a text, a locus, an arc of no size).
+ */
+function chainsOf(f: FlatObject): Chain[] {
+  const s = f.shape;
+  const at = (p: Pt): Vec => [p.x, p.y, f.z];
+  let chains: Chain[] = [];
+  switch (s.kind) {
+    case "line":
+      chains = [{ points: s.points.slice(0, 2).map(at), closed: false }];
+      break;
+    case "rect":
+    case "polygon":
+    case "polyline":
+      chains = (s.closed ? ringsOf(s.points) : [s.points]).map((ring) => ({ points: ring.map(at), closed: s.closed }));
+      break;
+    case "arc": {
+      if (!s.center || s.rx === undefined || s.ry === undefined || !s.sweepAngle) break;
+      const rx = Math.abs(s.rx);
+      const ry = Math.abs(s.ry);
+      // the angle a straight edge may span and stay within ARC_TOL of the arc at its widest
+      const most = (2 * Math.acos(Math.max(-1, 1 - ARC_TOL / Math.max(rx, ry, 1e-9))) * 180) / Math.PI;
+      const step = Math.min(360 / ARC_MIN, Math.max(360 / ARC_MAX, most));
+      const full = Math.abs(s.sweepAngle) >= 360;
+      const sweep = full ? 360 * Math.sign(s.sweepAngle) : s.sweepAngle;
+      const n = Math.max(1, Math.ceil(Math.abs(sweep) / step));
+      const a0 = s.startAngle ?? 0;
+      const points: Vec[] = [];
+      for (let i = 0; i < (full ? n : n + 1); i++) {
+        const a = ((a0 + (sweep * i) / n) * Math.PI) / 180;
+        points.push([s.center.x + rx * Math.cos(a), s.center.y + ry * Math.sin(a), f.z]);
+      }
+      chains = [{ points, closed: full }];
+      break;
+    }
+    default:
+      break;
+  }
+  // one whose points all lie within SketchUp's tolerance of its first draws nothing
+  return chains.filter((c) => c.points.some((p) => Math.hypot(p[0] - c.points[0][0], p[1] - c.points[0][1]) >= SHORTEST));
+}
+
+/**
+ * Chains of points as edges in `target`, each edge once, as a SketchUp edge is in one curve only: a whole ring
+ * that passes no corner twice as a closed curve, else each run of edges not yet drawn as a curve, cut where it
+ * would pass a corner it has already passed. Returns how many curves were written.
+ */
+function writeChains(target: ComponentDefinitionBuilder, chains: readonly Chain[]): number {
+  // welded on SketchUp's own tolerance, so lines that meet within it meet at one point
+  const c = new Corners(1 / SHORTEST);
+  const drawn = new Set<string>();
+  let curves = 0;
+  const put = (ks: readonly number[], closed: boolean): void => {
+    target.addPolyline(
+      ks.map((k) => c.point(k)),
+      closed ? { closed: true } : undefined,
+    );
+    curves++;
+  };
+  const apart = (a: number, b: number): boolean => length(sub(c.at[a], c.at[b])) >= SHORTEST;
+  for (const chain of chains) {
+    // a point closer to the last than SketchUp keeps apart is that point
+    const ks: number[] = [];
+    for (const [x, y, z] of chain.points) {
+      const k = c.id(x, y, z);
+      if (!ks.length || apart(ks[ks.length - 1], k)) ks.push(k);
+    }
+    if (chain.closed && ks.length > 1 && !apart(ks[0], ks[ks.length - 1])) ks.pop();
+    if (ks.length < 2) continue;
+    const n = ks.length;
+    const closed = chain.closed && n >= 3;
+    // edge i runs from corner i to the next; whether each is drawn here for the first time
+    const fresh: boolean[] = [];
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const key = edgeKey(ks[i], ks[(i + 1) % n]);
+      fresh.push(!drawn.has(key));
+      drawn.add(key);
+    }
+    if (closed && fresh.every(Boolean) && new Set(ks).size === n) {
+      put(ks, true);
+      continue;
+    }
+    // a ring's runs start after an edge already drawn, so none breaks where the ring happens to start
+    const start = closed ? fresh.indexOf(false) + 1 : 0;
+    let run: number[] = [];
+    let passed = new Set<number>();
+    const flush = (): void => {
+      if (run.length >= 2) put(run, false);
+      run = [];
+      passed = new Set();
+    };
+    for (let j = 0; j < fresh.length; j++) {
+      const i = (start + j) % fresh.length;
+      const a = ks[i];
+      const b = ks[(i + 1) % n];
+      if (!fresh[i]) {
+        flush();
+        continue;
+      }
+      if (passed.has(b)) flush();
+      if (!run.length) {
+        run.push(a);
+        passed.add(a);
+      }
+      run.push(b);
+      passed.add(b);
+    }
+    flush();
+  }
+  return curves;
 }
 
 /** A mesh's face as a face, or its fan of triangles where its corners don't lie flat or its image isn't laid flat on it. */
