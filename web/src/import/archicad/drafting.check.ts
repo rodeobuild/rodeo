@@ -253,6 +253,13 @@ add(CAMERA, payload(CAMERA, 29, (o, D) => {
   o.f64(1, 2, 1.6, 4, 6, 1.6).to(e + 81).f64(60).zeros(20);
 }));
 
+// a camera (Archicad 27): its name 16 bytes earlier, its view cone a byte later
+add(CAMERA, payload(CAMERA, 27, (o, D) => {
+  o.to(D + 21).str("Cam27");
+  const e = o.at;
+  o.f64(1, 2, 1.55, 4, 6, 1.55).to(e + 82).f64(110).zeros(20);
+}));
+
 add(HOTSPOT, payload(HOTSPOT, 25, (o) => { const c = header(o, 25, 0, 4, 1); o.to(c).f64(3, 4, 0).u32(9).zeros(8); }, onPlan));
 add(GROUP, payload(GROUP, 25, (o) => o.zeros(40), [[0x01, L.group, line25, line27], [0x12, L.group, parentGroup]]), group);
 add(LABEL, payload(LABEL, 25, (o) => { const c = header(o, 25, 0, 4, 1); o.to(c).zeros(40); }, [...onPlan, [0x11, L.labelText, newGuid()], [0x12, L.labelElement, line29]]));
@@ -289,6 +296,8 @@ const z = r.zones[0];
 check(!!z && z.name === "Hall" && z.number === "7" && near(z.height, 2.6) && z.shape.points.length === 10 && z.stamp === stamp && z.floor === floor, "a zone (Archicad 27)");
 const cam = r.cameras[0];
 check(!!cam && cam.name === "Cam" && near(cam.eye.z, 1.6) && near(cam.target.y, 6) && near(cam.viewCone, 60), "a camera (Archicad 29)");
+const cam27 = r.cameras[1];
+check(!!cam27 && cam27.name === "Cam27" && near(cam27.eye.z, 1.55) && near(cam27.target.y, 6) && near(cam27.viewCone, 110) && !r.problems.Camera, "a camera (Archicad 27)");
 check(r.hotspots[0]?.pen === 9 && near(r.hotspots[0].point.y, 4), "a hotspot");
 check(r.groups[0]?.members.length === 2 && r.groups[0].parent === parentGroup, "a group's members and parent");
 check(r.labels[0]?.element === line29 && r.labels[0].text !== null, "a label's text and element");

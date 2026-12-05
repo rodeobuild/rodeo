@@ -8,7 +8,7 @@
 
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type EditSession } from "../core/index.ts";
-import { archicadBuilding, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
+import { archicadBuilding, type ArchicadCamera, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
 import { readArchicad } from "../import/archicad/read.ts";
 import { isRof, type ReadRange } from "../import/pln.ts";
 import { type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
@@ -23,6 +23,8 @@ export interface ArchicadDrawing {
   skipped: Record<string, number>;
   /** what was approximated */
   notes: string[];
+  /** the project's cameras, for the drawing's saved views */
+  cameras: ArchicadCamera[];
 }
 
 /** What the worker is sent and answers. */
@@ -70,7 +72,7 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
     written.drawing += writeViews(s, model.views, model.categories, written.failed);
   }
   progress?.("Saving the drawing");
-  return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes };
+  return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes, cameras: model.cameras };
 }
 
 /** Each view's drafting on a layer of its own, in its categories' classes, as one change; how many objects were made. */

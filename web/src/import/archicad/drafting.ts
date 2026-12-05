@@ -752,11 +752,15 @@ export function readDrafting(objects: ObjectsByClass): Drafting {
     return { ...x.placement, name: name!.text, number: number!.text, shape, base: x.w.c(ne), height: x.w.c(ne + 8), stamp: linkTo(x.links, K_STAMP) };
   });
 
+  // a camera's name is at D+37 (Archicad 29) or D+21 (27), its eye and target points after it, and its
+  // view cone (degrees) 81 bytes after the name in 29, 82 in 27
   const cameras = each(CAMERA, null, (x): DraftCamera => {
-    const name = utf16At(x.w.d, x.h.D + 37);
+    const name = utf16At(x.w.d, x.h.D + 37) ?? utf16At(x.w.d, x.h.D + 21);
     need(name !== null);
     const e = name!.end;
-    return { ...x.placement, name: name!.text, eye: x.w.pt3(e), target: x.w.pt3(e + 24), viewCone: x.w.c(e + 81) };
+    const cone = [81, 82].map((k) => (e + k + 8 <= x.w.d.length ? x.w.v.getFloat64(e + k, true) : NaN)).find((c) => c >= 1 && c < 180);
+    need(cone !== undefined);
+    return { ...x.placement, name: name!.text, eye: x.w.pt3(e), target: x.w.pt3(e + 24), viewCone: cone! };
   });
 
   const hotspots = each(HOTSPOT, atNote, (x): DraftHotspot => ({ ...x.placement, point: x.w.pt3(x.h.c), pen: u32(x.w.d, x.h.c + 0x18) }));

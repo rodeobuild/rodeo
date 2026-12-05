@@ -275,6 +275,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
 - Profiled rails, posts, beams and stringers take their section from the project's own complex profiles, in their building materials' surfaces.
 - Hotlinked modules come in wherever they're placed.
+- The project's cameras become the drawing's saved views, each opening in 3D through its camera, as wide as its view cone; cameras of the same name are numbered.
 - Lines, text, fills, dimensions and objects drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers. An object placed in one of those views is its plan symbol there, not part of the model.
 
 **Limits:**

@@ -63,8 +63,18 @@ export interface ArchicadView {
 }
 
 /** A building model with the views' drafting, which a building model has no place for. */
+/** A camera of the project's, mm, its view cone the angle across it in degrees. */
+export interface ArchicadCamera {
+  readonly name: string;
+  readonly eye: Vec;
+  readonly target: Vec;
+  readonly viewCone: number;
+}
+
 export interface ArchicadModel extends BuildingModel {
   views: ArchicadView[];
+  /** the project's cameras (each a saved view once the drawing is open) */
+  cameras: ArchicadCamera[];
 }
 
 /** Where drafting goes, and the scale its paper sizes are drawn at. */
@@ -922,7 +932,11 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       out.put(category, { kind: "polygon", points: footprint(corner, dir, { x: -Math.sin(o.angle), y: Math.cos(o.angle) }, o.a * M, o.b * M), closed: true }, outlineAttrs);
     }
   }
-  skip("cameras", d.cameras.length);
+  // cameras: where they stand and look, from Project Zero (a hotlinked module's own are its copy's)
+  const cameras: ArchicadCamera[] = d.cameras
+    .filter((cam) => cam.ownerKind !== "hotlinkModule" && cam.viewCone > 0 && cam.viewCone < 180)
+    .map((cam) => ({ name: cam.name.trim() || "Camera", eye: [cam.eye.x * M, cam.eye.y * M, cam.eye.z * M], target: [cam.target.x * M, cam.target.y * M, cam.target.z * M], viewCone: cam.viewCone }));
+  if (cameras.length) approx("cameras are saved views, each opening in 3D through its camera");
 
   // ---- notes -------------------------------------------------------------------------------------
   const notes = [...approximated.keys()];
@@ -943,6 +957,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     skipped,
     notes,
     views: [...views.values()].filter((v) => v.items.length),
+    cameras,
   };
 }
 

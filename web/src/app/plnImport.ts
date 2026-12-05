@@ -3,7 +3,9 @@
 // (archicadImport.worker.ts) that reads the file by ranges, so the page stays live however big the
 // project is. The summary says what came in, what was approximated and what was left out.
 
+import type { ArchicadCamera } from "../import/archicad/building.ts";
 import type { ArchicadDrawing, ArchicadReply, ArchicadRequest } from "./archicadImport.ts";
+import type { SavedViews } from "./panels/views.ts";
 import { readerMessage } from "./readerFailure.ts";
 
 /** True for a file named as an Archicad project, archive or template. */
@@ -49,6 +51,29 @@ export function archicadSummary(d: ArchicadDrawing): string {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * The project's cameras as the open drawing's saved views, each opening in 3D through its camera: a
+ * perspective as wide across as its view cone (a 3:2 view), named as the project names it ("Panorama-1",
+ * "Panorama-1 (2)"… where names repeat; a name the drawing has already is left). How many were added.
+ */
+export function addArchicadCameras(cameras: readonly ArchicadCamera[], views: SavedViews | null): number {
+  if (!views || !cameras.length) return 0;
+  const taken = new Set(views.names());
+  let added = 0;
+  for (const cam of cameras) {
+    let name = cam.name;
+    for (let n = 2; taken.has(name); n++) name = `${cam.name} (${n})`;
+    taken.add(name);
+    const aspect = 1.5;
+    const across = (Math.min(170, Math.max(1, cam.viewCone)) * Math.PI) / 180;
+    const fov = (2 * Math.atan(Math.tan(across / 2) / aspect) * 180) / Math.PI;
+    const reach = Math.hypot(cam.target[0] - cam.eye[0], cam.target[1] - cam.eye[1], cam.target[2] - cam.eye[2]) || 1000;
+    views.addCamera(name, { position: [...cam.eye], target: [...cam.target], fov, half: reach * Math.tan((fov * Math.PI) / 360), projection: "perspective", aspect });
+    added++;
+  }
+  return added;
 }
 
 function list(items: readonly string[]): string {

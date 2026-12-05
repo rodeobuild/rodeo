@@ -60,7 +60,8 @@ import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "../import/rvt.ts";
 import type { ArchicadDrawing } from "./archicadImport.ts";
-import { archicadModelDrawing, archicadSummary, isArchicadName } from "./plnImport.ts";
+import { savedViews } from "./panels/views.ts";
+import { addArchicadCameras, archicadModelDrawing, archicadSummary, isArchicadName } from "./plnImport.ts";
 import { importWorksheet, isWorksheetFile } from "./worksheetImport.ts";
 import { importShapefileFiles } from "./shapefileImport.ts";
 import { canCut2DSection, cut2DSection, cut3DSection } from "./cutSection.ts";
@@ -1805,6 +1806,7 @@ export class App {
     tellFileIn(file, fileName, opened);
     if (store.session === before || !made) return;
     this.untitled = true;
+    addArchicadCameras((made as ArchicadDrawing).cameras, savedViews());
     toast(archicadSummary(made), "info");
   }
 

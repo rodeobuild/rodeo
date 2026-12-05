@@ -245,7 +245,7 @@ const drafting = {
   dimensions: [],
   levelDimensions: [],
   zones: [{ ...where, floor: F1, story: 1, guid: "zone", name: "Kitchen", number: "1", shape: flat(square(0, 0, 3, 3)), base: 0, height: 3, stamp: "stamp" } as DraftZone],
-  cameras: [],
+  cameras: [{ ...where, guid: "cam", name: "Panorama-1", eye: { x: 1, y: 2, z: 1.55 }, target: { x: 1, y: 7, z: 1.55 }, viewCone: 90 }],
   hotspots: [],
   groups: [],
   labels: [],
@@ -296,6 +296,7 @@ const line = model.drawing.find((d) => d.shape.kind === "line" && d.attrs?.penFo
 check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its pen's colour and weight");
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
+check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");
 check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");
