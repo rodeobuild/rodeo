@@ -14,7 +14,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
+import { ATTRIBUTE_CLASSES, ATTRIBUTE_CLASS_NAMES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
 import { CONSTRUCTION_CLASSES, flattenPolygon, internals, openingOutline, readConstruction, roofUndersideAt, wallTop, type Opening, type Point2, type Polygon, type Wall } from "./construction.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
 
@@ -453,7 +453,15 @@ if (folder) {
     // a wall's or slab's side that doesn't override its surface takes its building material's, and stores 0 or a stale index
     const own = (s: { index: number; overridden: boolean }): number[] => (s.overridden ? [s.index] : []);
     const sf = refs([...c.walls.flatMap((w) => w.surfaces.flatMap(own)), ...c.slabs.flatMap((s) => [...own(s.surfaces.top), ...own(s.surfaces.bottom)]), ...c.morphs.flatMap((m) => [...m.triangleSurfaces].filter((x) => x >= 0))], surfaces);
-    check(bm[0] >= 0.99 * bm[1] && cp[0] >= 0.99 * cp[1] && sf[0] >= 0.99 * sf[1], `file ${i + 1}: building materials ${bm[0]}/${bm[1]}, composites ${cp[0]}/${cp[1]}, overridden surfaces ${sf[0]}/${sf[1]} resolve`);
+    // a reference left unresolved only fails when an attribute record went unread: M2V House names building
+    // material 196 and surface 306, which none of its 112 building material and 298 surface records are
+    const className = (name: string): string => [...ATTRIBUTE_CLASS_NAMES].find(([, v]) => v === name)![0];
+    const allRead = (name: string, got: number): boolean => got === n(className(name));
+    const unread = [
+      bm[0] < bm[1] && !allRead("VBAttr::BuildingMaterial", dbs.reduce((t, d) => t + d.buildingMaterials.length, 0)) ? "building materials" : "",
+      sf[0] < sf[1] && !allRead("VBAttr::Material", dbs.reduce((t, d) => t + d.surfaces.length, 0)) ? "surfaces" : "",
+    ].filter(Boolean);
+    check(cp[0] === cp[1] && unread.length === 0, `file ${i + 1}: building materials ${bm[0]}/${bm[1]}, composites ${cp[0]}/${cp[1]}, overridden surfaces ${sf[0]}/${sf[1]} resolve${bm[0] < bm[1] || sf[0] < sf[1] ? " (the rest name attributes the file doesn't have)" : ""}${unread.length ? `; unread ${unread.join(", ")}` : ""}`);
 
     // walls
     const level = (g: string | null): number => (g && story.has(g) ? story.get(g)!.level : NaN);
@@ -485,8 +493,9 @@ if (folder) {
     check(boxHeight >= 0.9 * withBox.length, `file ${i + 1}: walls: cached box heights agree with bottom and top ${boxHeight}/${withBox.length} (bottoms at the home story ${boxBottom})`);
 
     // slabs
-    // slabs also serve as massing blocks, so thickness is allowed up to 100 m
-    const slabOk = c.slabs.filter((s) => s.thickness > 0 && s.thickness <= 100 && polygonArea(s.outline) > 0).length;
+    // slabs also serve as massing blocks, so thickness is allowed up to 1 km (Stacked Tower's SLA - 056 is
+    // 103 m, from 3 m below ground to 100 m, as its cached box has it)
+    const slabOk = c.slabs.filter((s) => s.thickness > 0 && s.thickness <= 1000 && polygonArea(s.outline) > 0).length;
     check(slabOk === c.slabs.length, `file ${i + 1}: slabs: thickness in range, outline area > 0 ${slabOk}/${c.slabs.length}`);
     const slabBox = c.slabs.filter((s) => s.box && s.floor);
     const slabAgree = slabBox.filter((s) => near(s.box!.max.z, level(s.floor) + s.top, 1e-3) && near(s.box!.min.z, level(s.floor) + s.top - s.thickness, 1e-3)).length;
