@@ -705,8 +705,14 @@ registerCommands({
     else if (k === "OFF") rt.state.shadow = false;
     else rt.state.shadow = args.length ? truthy(rt.value(args[0])) : true;
   },
+  // An array (what USE(n) or GET(n) of more than one value gives back) puts its values one by one:
+  // "put use(2), STATUS_END, 0" repeats a contour's first point, as Railing Profile_m closes its section.
   PUT: (rt, args) => {
-    for (const a of args) rt.buffer.push(copyValue(rt.value(a)));
+    for (const a of args) {
+      const v = rt.value(a);
+      if (isArray(v)) for (const x of v.data) rt.buffer.push(copyValue(x));
+      else rt.buffer.push(copyValue(v));
+    }
   },
   BINARY: (rt) => {
     if (!binaryWarned.has(rt.space)) {

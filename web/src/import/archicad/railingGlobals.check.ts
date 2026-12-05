@@ -11,7 +11,7 @@ import { existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Value } from "../gdl/runtime.ts";
 import type { PlacedObject } from "./libparts.ts";
-import { builtinComponent, railingGlobals } from "./railingGlobals.ts";
+import { builtinComponent, onUprightSegment, railingGlobals, railingLine, staleRailProfile } from "./railingGlobals.ts";
 import { ARCHICAD_CLASSES, decodeArchicad, type ArchicadRead } from "./read.ts";
 import { readObjects } from "./objects.ts";
 import type { Point3, Railing } from "./structure.ts";
@@ -112,6 +112,36 @@ if (bodies) {
 }
 const postBody = builtinComponent(synthetic, synthPost);
 check(postBody !== null && Math.abs(signedVolume(postBody[0].faces) - 0.04 * 0.04 * 1) < 1e-9, "a post's body is its section times the railing's height");
+
+{
+  // a rail's virtual points before its start and after its end lie on its own line, a length off
+  const cuts = g ? rowsOf(g.get("RAIL_CUTS")) : [];
+  check(cuts.length === 2 && Math.abs(cuts[0][0] + 2) < 1e-9 && Math.abs(cuts[1][0] - 4) < 1e-9 && cuts[0][2] === cuts[1][2], `a rail's cuts lie on its line beyond its ends (${JSON.stringify(cuts)})`);
+}
+{
+  // a stair railing: an upright foot (nodes 0 -> 1), then a flight climbing 1.5 m over 3 m (1 -> 2)
+  const stair: Railing = {
+    ...syntheticRailing, guid: "stair-synth",
+    nodes: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0.2 }, { x: 3, y: 0, z: 1.7 }],
+    segments: ["s0", "s1"],
+    parts: { "VBElem::Rail": ["sr0", "sr1"], "VBElem::RailingPanel": ["sp0"], "VBElem::RailingPost": ["spost"] },
+    componentSegment: { sr0: 0, sr1: 1, sp0: 0 },
+    nodeParts: { spost: 2 },
+  };
+  const read = { structure: { railings: [stair], curtainWalls: [] } } as unknown as ArchicadRead;
+  const part = (guid: string, kind: string, params: unknown[] = []) => ({ ...basePart, guid: guid + "-symb", position: { x: 0, y: 0, z: 0 }, owner: { kind, guid }, params }) as unknown as PlacedObject;
+  const line = railingLine(read, part("sr1", "rail"));
+  check(!!line && Math.abs(line(0, 0) - 0.2) < 1e-9 && Math.abs(line(1.5, 0) - 0.95) < 1e-9 && Math.abs(line(3, 0) - 1.7) < 1e-9, "a part on a climbing segment rises with its reference line");
+  check(!!line && Math.abs(line(-1, 0) - 0.2) < 1e-9 && Math.abs(line(5, 0) - 1.7) < 1e-9, "past the segment's ends it keeps the nearer node's height");
+  const foot = railingLine(read, part("sr0", "rail"));
+  check(!!foot && foot(0, 0) === 0, "a part on an upright segment stands at its lower node");
+  check(onUprightSegment(read, part("sr0", "rail")) && onUprightSegment(read, part("sp0", "railing panel")) && !onUprightSegment(read, part("sr1", "rail")), "a rail or panel on an upright segment is one Archicad doesn't build; one on the flight is");
+  check(!onUprightSegment(read, part("spost", "railing post")), "a post on an upright segment still stands");
+  const owned = railingLine(read, part("spost", "railing post"));
+  check(!!owned && owned(9, 9) === 1.7, "a node's own part stands at its node's height");
+  const id = (v: number) => [{ name: "ac_railProfileID", type: "integer", code: 0, value: v, dims: null, flags: 0 }];
+  check(staleRailProfile(part("sr1", "rail", id(1))) && staleRailProfile(part("sr1", "rail", id(-1))) && !staleRailProfile(part("sr1", "rail", id(46))) && !staleRailProfile(part("sr1", "rail")), "a profiled rail naming profile 1 or none is drawn plainly; one naming its own profile runs its script");
+}
 
 // ---- sample files -----------------------------------------------------------------------------
 

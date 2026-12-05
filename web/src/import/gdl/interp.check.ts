@@ -356,6 +356,12 @@ const leaf: MacroPart = {
   check(r.returned[0] === 1 && r.returned[1] === 4 && r.returned[2] === 1 && JSON.stringify(r.returned[3]) === JSON.stringify({ kind: "array", rows: 3, cols: 0, data: [2, 3, 9], dynamic: true }), `a macro's buffer starts empty and what it leaves follows the caller's (${JSON.stringify(r.returned)})`);
 }
 {
+  // PUT of USE(n) puts its values one by one: "put use(2), -1, 0" repeats a contour's first point.
+  const h = harness();
+  const r = runWith(h, parse("PUT 4, 5, 1\nPUT USE(2), -1, 0\nEND NSP, GET(NSP)\n"));
+  check(r.returned[0] === 7 && JSON.stringify(r.returned[1]) === JSON.stringify({ kind: "array", rows: 7, cols: 0, data: [4, 5, 1, 4, 5, -1, 0], dynamic: true }), `put use(2) spreads its values (${JSON.stringify(r.returned)})`);
+}
+{
   // Real text through the parser: a script with a label, a loop and a function.
   const p = parse("n = 0\nFOR i = 1 TO 4\n  n = n + i\nNEXT i\nEND n\n");
   const h = harness();

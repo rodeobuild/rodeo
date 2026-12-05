@@ -10,7 +10,8 @@
 //     POLY3D_PROJANGLE=4 (0 for a straight edge, the arc angle for a curved one), POLY3D_ROT=5.
 //     Profiled Rail_m and Fixing Rail_m read it in convertPolyDatas and the edge loops.
 //   RAIL_SEGMENT_FLAGS[n]: the segment number of each row (rows of one segment share it).
-//   RAIL_CUTS[2][4]: the cut plane at each end (cols 1-3) and the mitre flag (col 4; 0 = TUBE cut).
+//   RAIL_CUTS[2][4]: the TUBE's virtual point before the start and after the end (cols 1-3; the end cuts
+//     bisect the rail and the way to them) and the mitre flag (col 4; 0 = TUBE cut).
 //   RAIL_DISCONNECTED_CUTS[][4]: cut planes at inner segment ends (0 for one segment).
 //   RAIL_COMPONENTS[3]: FIXINGS, BEGCAP, ENDCAP (indices 1-3; the caps' edges shown or not).
 //   RAIL_CONNECTING_POSTS_NUM and RAIL_CONNECTING_POSTS[n][POS_RATIO]: fixing positions along the rail.
@@ -91,11 +92,74 @@ function table(rows: number, cols: number, values: readonly number[]): GdlArray 
   return { kind: "array", rows, cols, data: [...values], dynamic: false };
 }
 
-/** The railing whose parts include the part's owner element, or null. */
+/** The railing whose parts include the part's owner element (or one of whose nodes owns it), or null. */
 function railingOf(read: ArchicadRead, part: PlacedObject): Railing | null {
   const owner = part.owner;
   if (!owner) return null;
-  return read.structure.railings.find((r) => r.componentSegment[owner.guid] !== undefined || Object.values(r.parts).some((list) => list.includes(owner.guid))) ?? null;
+  return (
+    read.structure.railings.find((r) => r.componentSegment[owner.guid] !== undefined || r.nodeParts?.[owner.guid] !== undefined || Object.values(r.parts).some((list) => list.includes(owner.guid))) ?? null
+  );
+}
+
+/**
+ * Whether a profiled rail names no profile of its own: ac_railProfileID −1, 0 or 1. Archicad leaves 1
+ * (the template's first profile, a brick wall in every sample) or −1 on rails whose profile it keeps
+ * elsewhere: their railings' section boxes have no room for it (M2V House's Traversa Profilata on the
+ * stair, 1.1 m tall; Recreation Center's 2.7 m Guarda-Corpo em Perfil). Such a rail is drawn as a plain
+ * rail of its size from the railing's data.
+ */
+export function staleRailProfile(part: PlacedObject): boolean {
+  if (part.owner?.kind !== "rail") return false;
+  const p = part.params.find((q) => q.name === "ac_railProfileID");
+  return !!p && typeof p.value === "number" && p.value <= 1;
+}
+
+/**
+ * Whether a rail, panel or baluster stands on a segment with no length in plan: a stair railing's
+ * foot, where its reference line goes straight up from the floor to the first step. Archicad builds
+ * no rail or infill there (M2V House's PARAPETTO railings: their section boxes end at the rails on
+ * the stair), only the posts at its nodes.
+ */
+export function onUprightSegment(read: ArchicadRead, part: PlacedObject): boolean {
+  const owner = part.owner?.guid;
+  if (!owner || !/^(rail|railing panel|baluster)$/.test(part.owner?.kind ?? "")) return false;
+  const r = railingOf(read, part);
+  const k = r?.componentSegment[owner];
+  if (!r || k === undefined) return false;
+  const a = r.nodes[k];
+  const b = r.nodes[k + 1];
+  return !!a && !!b && Math.hypot(b.x - a.x, b.y - a.y) < 1e-6;
+}
+
+/**
+ * The height of a railing part's reference line above its story's level, in metres, at a plan point (metres):
+ * the reference line runs through the railing's nodes at their z (Archicad's own section boxes of every
+ * railing in Water Educational Center and Jooste House run from the story's level plus their nodes' z,
+ * up to that plus their height), so a part on a segment of a stair's railing climbs with it, and one a node
+ * owns stands at that node's height. The parts' Symbs are all at z 0 whatever their railing does. Null
+ * for a part of no railing, or whose segment or node the file gives no point for.
+ */
+export function railingLine(read: ArchicadRead, part: PlacedObject): ((x: number, y: number) => number) | null {
+  const owner = part.owner?.guid;
+  const r = owner ? railingOf(read, part) : null;
+  if (!r || !owner) return null;
+  const k = r.componentSegment[owner];
+  if (k !== undefined) {
+    const a = r.nodes[k];
+    const b = r.nodes[k + 1];
+    if (!a) return null;
+    if (!b) return () => a.z;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    // a segment with no length in plan (a stair railing's foot, straight up) stands at its start
+    if (l2 < 1e-12) return () => Math.min(a.z, b.z);
+    // held to the segment: a part past its ends (a rail end, a post set in) takes the nearer node's height
+    return (x, y) => a.z + Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2)) * (b.z - a.z);
+  }
+  const n = r.nodeParts?.[owner];
+  const node = n !== undefined ? r.nodes[n] : null;
+  return node ? () => node.z : null;
 }
 
 /**
@@ -185,7 +249,10 @@ export function railingGlobals(read: ArchicadRead, part: PlacedObject): Map<stri
     // Two rows, one edge: the rail runs straight from its start node to its end node.
     out.set("RAIL_POLYLINE_GEOMETRY", table(2, 5, [a[0], a[1], a[2], 0, 0, b[0], b[1], b[2], 0, 0]));
     out.set("RAIL_SEGMENT_FLAGS", table(2, 0, [1, 1]));
-    out.set("RAIL_CUTS", table(2, 4, zeros(8)));
+    // the tube's virtual points before its start and after its end (Profiled Rail_m puts RAIL_CUTS[1] and [2]
+    // first and last in its TUBE): on the rail's own line, so both ends are cut square. Zeros put them at the
+    // part's origin, which skewed the ends' cuts into a 2 m tall box round the rail.
+    out.set("RAIL_CUTS", table(2, 4, [2 * a[0] - b[0], 2 * a[1] - b[1], 2 * a[2] - b[2], 0, 2 * b[0] - a[0], 2 * b[1] - a[1], 2 * b[2] - a[2], 0]));
     out.set("RAIL_DISCONNECTED_CUTS", table(2, 4, zeros(8)));
     out.set("RAIL_COMPONENTS", table(3, 0, [0, 0, 0]));
     out.set("RAIL_CONNECTING_POSTS_NUM", 0);

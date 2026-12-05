@@ -40,6 +40,7 @@ import { partBodies, partKey, partPlan, type PartFrame, type PlanLook, type Surf
 import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import { railingPartBodies } from "./railingParts.ts";
+import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobals.ts";
 import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
 import { unusedStairSlot } from "./componentGlobals.ts";
 
@@ -807,14 +808,20 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const nodeOwned = new Set(st.railings.flatMap((rl) => Object.entries(rl.nodeParts ?? {}).flatMap(([g, k]) => (rl.nodes[k] ? [g] : []))));
   const atLeadIn = (o: (typeof lp.objects)[number]): boolean =>
     /rail end|railing connection/.test(o.owner?.kind ?? "") && !nodeOwned.has(o.owner!.guid) && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
+  const railingOfPart = new Map<string, (typeof st.railings)[number]>();
+  for (const rl of st.railings) for (const g of [...Object.keys(rl.componentSegment), ...Object.keys(rl.nodeParts ?? {}), ...Object.values(rl.parts).flat()]) if (!railingOfPart.has(g)) railingOfPart.set(g, rl);
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
       // its stair or railing draws the plan
-      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && lib) {
-        const storey = storeyOf(o.floor);
-        const run = storey === null ? null : runOf(o, null);
+      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && lib && !onUprightSegment(r, o)) {
+        // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
+        // (Water Educational Center's first-floor railings, Jooste House's lower-ground ones)
+        const ownRailing = railingOfPart.get(o.owner.guid);
+        // (a railing in a hotlinked module names the module's floor: its parts' own floor places them)
+        const storey = (ownRailing ? storeyOf(ownRailing.floor, ownRailing.story) : null) ?? storeyOf(o.floor);
+        const run = storey === null || staleRailProfile(o) ? null : runOf(o, null);
         if (storey !== null) {
           const origin: Vec = [o.position.x * M, o.position.y * M, elevation(storey) + o.position.z * M];
           let bodies = run ? partBodies(run, objectFrame(o, origin, run), look) : [];
@@ -836,13 +843,16 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
             }
           }
           if (bodies.length) {
+            // a railing's part stands on its railing's reference line, which climbs a stair with its nodes
+            const line = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) ? railingLine(r, o) : null;
+            if (line) bodies = bodies.map((b) => ({ ...b, faces: b.faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v))) }));
             objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: gdlSet(o.libPart?.name, o.params), bodies });
             continue;
           }
         }
       }
       // a tread or riser slot Archicad keeps unused draws nothing there either
-      if (!unusedStairSlot(r, o)) owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
+      if (!unusedStairSlot(r, o) && !onUprightSegment(r, o)) owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
       continue;
     }
     // an object drawn in a view other than a floor plan isn't in the model (a hotlinked module's own
