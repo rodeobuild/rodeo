@@ -35,6 +35,7 @@ export const RELEASES: readonly Release[] = [
 - Beams and columns take their profile as the element keeps it, stretched where the profile stretches, and come in even when the project no longer has the profile, where before they were left out.
 - Lamps placed with no size of their own come in with their plan symbols and light fittings, where before they were left out; the import summary counts sections' story markers as such.
 - Every curtain wall panel comes in: one whose frames don't meet round it is the rectangle they span, where before it was left out.
+- Archicad's openings are cut through their walls and slabs: shafts through floors, pipe and duct holes through walls, slots in a facade, where before the walls and slabs were whole and the openings counted as objects of no size.
 - An Archicad project's cameras come in as saved views, each opening in 3D where the camera stands and looks.
 - Zone stamps write each room's name, number and area on the room's own story, where they wrote the name of a text block on the ground floor, and labels and stamps place their text as their style anchors it.
 - Objects placed in a worksheet, detail or layout stay there as their plan symbols, where before they stood in the 3D model beside the building.

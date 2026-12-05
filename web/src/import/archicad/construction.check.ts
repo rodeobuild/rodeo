@@ -15,7 +15,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
-import { CONSTRUCTION_CLASSES, flattenPolygon, internals, readConstruction, roofUndersideAt, wallTop, type Point2, type Polygon, type Wall } from "./construction.ts";
+import { CONSTRUCTION_CLASSES, flattenPolygon, internals, openingOutline, readConstruction, roofUndersideAt, wallTop, type Opening, type Point2, type Polygon, type Wall } from "./construction.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
 
 let failures = 0;
@@ -513,6 +513,19 @@ if (folder) {
     check(shellOk === c.shells.length, `file ${i + 1}: shells: thickness and placement ${shellOk}/${c.shells.length}`);
   }
   console.log(`\nall files: ${[...totals].map(([k, [ok, all]]) => `${k} ${ok}/${all}`).join(", ")}`);
+}
+
+{
+  // an opening's outline from its anchor along its axes: a wall hole by its top's middle, a pipe by its middle, one of its own outline
+  const op = (extra: Partial<Opening>): Opening => ({ guid: "o", id: "O", floor: null, story: 0, layer: 1, version: 27, host: null, database: null, shape: 1, width: 1, height: 2, anchor: 2, origin: { x: 3, y: 0, z: 2 }, axisX: { x: 1, y: 0, z: 0 }, axisY: { x: 0, y: 0, z: 1 }, extrusion: { x: 0, y: 1, z: 0 }, polygon: null, ...extra });
+  const box = (pts: { x: number; y: number; z: number }[] | null, k: "x" | "y" | "z") => (pts ? [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))].map((v) => +v.toFixed(6)).join("..") : "none");
+  const hole = openingOutline(op({}));
+  check(box(hole, "x") === "2.5..3.5" && box(hole, "z") === "0..2", `a wall hole placed by its top's middle hangs from there (x ${box(hole, "x")}, z ${box(hole, "z")})`);
+  const pipe = openingOutline(op({ shape: 2, anchor: 1, width: 0.2, height: 0.2, origin: { x: 1, y: 1, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 } }));
+  check(pipe?.length === 24 && box(pipe, "x") === "0.9..1.1" && box(pipe, "y") === "0.9..1.1", `a round opening placed by its middle is a circle round it (x ${box(pipe, "x")}, y ${box(pipe, "y")})`);
+  const own = openingOutline(op({ shape: 3, anchor: 1, polygon: { contours: [[{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 0, y: 1 }]], arcs: [], vertexIds: [[1, 2, 3]] } }));
+  check(own?.length === 3 && box(own, "x") === "2..4" && box(own, "z") === "1..3", `an opening's own outline is drawn about its origin (x ${box(own, "x")}, z ${box(own, "z")})`);
+  check(openingOutline(op({ width: 0 })) === null, "an opening of no size has no outline");
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

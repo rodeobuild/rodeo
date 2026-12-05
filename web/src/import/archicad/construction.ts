@@ -130,6 +130,7 @@ const CLASS = {
   morph: "7b3c36e60e94eb4daf958b3b39e86bd2",
   body: "ad8c58f158255c49820bf3bcf4651007",
   shell: "6620e48d6239ea42ab5c2fe3276e7792",
+  opening: "79aa46679874ea4bbad8191cdad31d05",
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
 } as const;
 
@@ -141,6 +142,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.morph]: "VBElem::FreeShape",
   [CLASS.body]: "VBElem::BodyData",
   [CLASS.shell]: "shell (class name not stored in any sample)",
+  [CLASS.opening]: "VBElem::Opening",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
 };
 
@@ -154,6 +156,10 @@ const LINK = {
   skylight: "57ad135b9577b5429762c3037113fa83",
   body: "6bfa7fd50fc17f4fabe60fd52f2cc23e",
   wallProfile: "32763ee6fd0e2d418077d3f3906b638a",
+  /** an opening's host element (the wall or slab it cuts) */
+  host: "5fb3f5490e3e4446a659d024c2c93228",
+  /** the database an element is in (the floor plan, or a hotlinked module's own copy) */
+  database: "0b279bbd4703cf4d92cfd2d872117ba1",
 } as const;
 
 /** The classes this module reads (elements, morph bodies, and the floor indirections of top-linked walls). */
@@ -358,6 +364,35 @@ export interface Shell extends ConstructionBase {
   readonly matrix: readonly number[] | null;
 }
 
+/**
+ * An Opening (Archicad 26 on): a hole of its own cut through its host. Its frame is in the host's own
+ * coordinates: a wall's x along its reference line from its begin, y across, z up from its foot; a
+ * slab's x and y from the slab's first corner (its lowest vertex id), the plan's directions, z unused.
+ */
+export interface Opening extends ConstructionBase {
+  /** the element it cuts (a wall or a slab in the samples); null when missing */
+  readonly host: string | null;
+  /** the database it is in: a hotlinked module's own copy is in the module's */
+  readonly database: string | null;
+  /** 1 rectangle, 2 circle (width across), 3 its own outline (`polygon`) */
+  readonly shape: number;
+  readonly width: number;
+  readonly height: number;
+  /**
+   * which point of its outline `origin` is, as stored: 1 its middle, 2 the middle of its top edge (the two
+   * the samples use: pipes and ducts are placed by their middle, a wall hole drawn from the floor by its
+   * top); 3–9 taken to go on round clockwise from the top right corner
+   */
+  readonly anchor: number;
+  readonly origin: Point3;
+  /** its width's direction, its height's, and the way it cuts, in the host's frame */
+  readonly axisX: Point3;
+  readonly axisY: Point3;
+  readonly extrusion: Point3;
+  /** its own outline in its frame (shape 3); null otherwise */
+  readonly polygon: Polygon | null;
+}
+
 export interface Construction {
   readonly walls: readonly Wall[];
   readonly slabs: readonly Slab[];
@@ -365,6 +400,7 @@ export interface Construction {
   readonly meshes: readonly Mesh[];
   readonly morphs: readonly Morph[];
   readonly shells: readonly Shell[];
+  readonly openings: readonly Opening[];
   /** objects that didn't decode, by class name */
   readonly problems: Record<string, number>;
 }
@@ -1132,6 +1168,81 @@ function readMorph(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
   return { ...baseOf(o, h), matrix: m, body: bodyGuid, positions, edges: body.edges, triangles: body.triangles, triangleSurfaces: body.surfaces, failedPolygons: body.failed };
 }
 
+/** Where `pat` first is in d[from, to), or -1. */
+function findBytes(d: Uint8Array, pat: readonly number[], from: number, to: number): number {
+  for (let p = from; p + pat.length <= to; p++) {
+    let k = 0;
+    while (k < pat.length && d[p + k] === pat[k]) k++;
+    if (k === pat.length) return p;
+  }
+  return -1;
+}
+
+// An opening's frame is a block 01 01 + size (0xf1, more with its own outline): 01 00 01 00, then its origin and three axes (x, y, extrusion),
+// three f64 each; its size a block 01 03 + size (0x46): the shape (u32), width, height, u32 2, u16 1, u16 1,
+// u16 0, the anchor (u32), its absolute height (f64), the limit (u32 0 through, 2 from an offset) and its
+// offset and length (f64s), then two u32 flags; its own outline (a Polygon2D, empty unless shape 3) right after.
+const OPENING_SIZE = [1, 3, 0x46, 0, 0, 0];
+
+function readOpening(o: ArchicadObject): Opening {
+  const d = o.data;
+  const h = headerOf(d, false);
+  const end = h.frame.end;
+  let fb = -1;
+  for (let p = h.end; p + 10 + 96 <= end && fb < 0; p++)
+    if (d[p] === 1 && d[p + 1] === 1 && u32(d, p + 2) >= 100 && u32(d, p + 2) < 4096 && u32(d, p + 6) === 0x10001) fb = p;
+  need(fb >= 0, "no opening frame");
+  const sb = findBytes(d, OPENING_SIZE, fb, end);
+  need(sb >= 0 && sb + 76 <= end, "no opening size");
+  const v3 = (p: number): Point3 => ({ x: f64(d, p), y: f64(d, p + 8), z: f64(d, p + 16) });
+  const [origin, axisX, axisY, extrusion] = [0, 24, 48, 72].map((k) => v3(fb + 10 + k));
+  need(finite(origin.x, origin.y, origin.z, axisX.x, axisX.y, axisX.z, axisY.x, axisY.y, axisY.z), "opening frame");
+  const shape = u32(d, sb + 6);
+  const width = f64(d, sb + 10);
+  const height = f64(d, sb + 18);
+  const anchor = u32(d, sb + 36);
+  need(finite(width, height) && width >= 0 && height >= 0 && shape >= 1 && shape <= 3, "opening size");
+  const polygon = shape === 3 ? (polygonAt(d, sb + 76)?.polygon ?? null) : null;
+  return {
+    ...baseOf(o, h),
+    host: linked(h.links, LINK.host)[0] ?? null,
+    database: linked(h.links, LINK.database)[0] ?? null,
+    shape,
+    width,
+    height,
+    anchor: anchor >= 1 && anchor <= 9 ? anchor : 1,
+    origin,
+    axisX,
+    axisY,
+    extrusion,
+    polygon: polygon && polygon.contours.length ? polygon : null,
+  };
+}
+
+const ANCHORS: readonly (readonly [number, number])[] = [[1, 1], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1], [0, 0]];
+
+/**
+ * An opening's outline in its host's frame (see Opening): the corners of its rectangle, circle (24 sides)
+ * or own outline, from its anchor along its axes; null when it has no size.
+ */
+export function openingOutline(op: Opening): Point3[] | null {
+  // column (left, middle, right) and row (top, middle, bottom) of the anchor
+  const [col, row] = ANCHORS[op.anchor - 1] ?? [1, 1];
+  const u0 = -(col * op.width) / 2;
+  const v0 = -op.height + (row * op.height) / 2;
+  let uv: [number, number][];
+  if (op.polygon) uv = op.polygon.contours[0].map((p) => [p.x, p.y]);
+  else if (op.width <= 0 || op.height <= 0) return null;
+  else if (op.shape === 2)
+    uv = Array.from({ length: 24 }, (_, k): [number, number] => {
+      const a = (2 * Math.PI * k) / 24;
+      return [u0 + (op.width / 2) * (1 + Math.cos(a)), v0 + (op.height / 2) * (1 + Math.sin(a))];
+    });
+  else uv = [[u0, v0], [u0 + op.width, v0], [u0 + op.width, v0 + op.height], [u0, v0 + op.height]];
+  const { origin: o, axisX: x, axisY: y } = op;
+  return uv.map(([u, v]) => ({ x: o.x + u * x.x + v * y.x, y: o.y + u * x.y + v * y.y, z: o.z + u * x.z + v * y.z }));
+}
+
 // ---- all ---------------------------------------------------------------------------------------
 
 export function readConstruction(objects: ObjectsByClass): Construction {
@@ -1157,9 +1268,10 @@ export function readConstruction(objects: ObjectsByClass): Construction {
     meshes: each(CLASS.mesh, readMesh),
     morphs: each(CLASS.morph, (o) => readMorph(o, byGuid)),
     shells: each(CLASS.shell, readShell),
+    openings: each(CLASS.opening, readOpening),
     problems,
   };
 }
 
 /** For checks: the pieces below readConstruction. */
-export const internals = { frameOf, headerOf, polygonAt, readBody, readWall, readSlab, readRoof, readMesh, readMorph, readShell, CLASS, LINK };
+export const internals = { frameOf, headerOf, polygonAt, readBody, readWall, readSlab, readRoof, readMesh, readMorph, readShell, readOpening, CLASS, LINK };

@@ -275,6 +275,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
 - Profiled rails, posts, beams and stringers take their section from the project's own complex profiles, in their building materials' surfaces. A beam or column takes its profile as the element keeps it (stretched where the profile stretches), so one whose profile the project has since deleted still comes in.
 - Hotlinked modules come in wherever they're placed.
+- Openings (Archicad's own holes, such as a shaft through a floor or a pipe's hole through a wall) are cut through their walls and slabs, rectangles, circles and outlines of their own alike. One across a slab's edge notches it, and one that cuts a slab in two leaves two slabs.
 - The project's cameras become the drawing's saved views, each opening in 3D through its camera, as wide as its view cone; cameras of the same name are numbered.
 - Lines, text, fills, dimensions and objects drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers. An object placed in one of those views is its plan symbol there, not part of the model.
 
@@ -284,7 +285,8 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data, each tread in the shape the project gives it (landings and turning steps included). A stair with no step lines saved in the file comes in without its treads and risers. A beam under a landing is left out: Archicad gives its script the landing's structure outline, which isn't read from the file.
 - A railing post's ends are cut square: posts the project cuts on a slope come in cut square.
 - Railings take their heights from the file: each segment's top rail height, and each rail's and handrail's own, with posts and panels reaching the segment's height. A railing point fixed to a slab's edge stands on that corner of the slab. One fixed to a stair or a wall, or to an element that's gone, has no position in the file, so the rails and panels of the segments to and from it are left out, and so are its posts that have no position of their own; rail ends are left out too.
-- Shells and cameras aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
+- An opening in a curved, slanted or profiled wall isn't cut, as those walls come in as 3D rather than walls; nor is one that lies past its wall's ends (where the wall has since been shortened). The import summary counts them.
+- Shells aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
 
 ### Formats that aren't read
 

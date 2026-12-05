@@ -14,7 +14,7 @@ import { openVwx } from "../../core/index.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
 import { archicadBuilding, panelBox } from "./building.ts";
-import type { Construction, Roof, Slab, Wall } from "./construction.ts";
+import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
@@ -97,6 +97,21 @@ const wall = (guid: string, extra: Partial<Wall>): Wall =>
     gables: [],
     ...extra,
   }) as Wall;
+const opening = (guid: string, host: string, extra: Partial<Opening>): Opening => ({
+  ...base(guid, F1, 1, 1),
+  host,
+  database: null,
+  shape: 1,
+  width: 1,
+  height: 1,
+  anchor: 1,
+  origin: { x: 0, y: 0, z: 0 },
+  axisX: { x: 1, y: 0, z: 0 },
+  axisY: { x: 0, y: 0, z: 1 },
+  extrusion: { x: 0, y: 1, z: 0 },
+  polygon: null,
+  ...extra,
+});
 const construction: Construction = {
   walls: [
     wall("wall", {}),
@@ -123,6 +138,14 @@ const construction: Construction = {
       edges: [],
       box: null,
     } as Slab,
+  ],
+  // a hole in the wall from its foot, placed by the middle of its top; one past the wall's end; one
+  // through the slab, placed by its middle from the slab's first corner; one across the slab's edge
+  openings: [
+    opening("hole", "wall", { anchor: 2, origin: { x: 1.5, y: 0, z: 2 }, width: 1, height: 2 }),
+    opening("past", "wall", { anchor: 2, origin: { x: 7, y: 0, z: 2 }, width: 1, height: 2 }),
+    opening("shaft", "slab", { origin: { x: 3, y: 3, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 }, width: 0.5, height: 0.5 }),
+    opening("notch", "slab", { origin: { x: 4, y: 0.5, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 }, width: 1, height: 0.4 }),
   ],
   roofs: [
     {
@@ -293,7 +316,16 @@ check(near(door?.sill, 3000) && near(door?.width, 900) && near(door?.height, 210
 check(door?.properties["Door 1"]?.some((p) => p.name === "gs_frame" && p.kind === "length" && near(p.value as number, 50)) ?? false, "its GDL parameters are its records, lengths in mm");
 
 const slab = model.slabs[0];
-check(near(slab?.bottom, -250) && near(slab?.thickness, 250) && slab?.holes?.length === 1, "a slab hangs from its top, its hole kept");
+check(near(slab?.bottom, -250) && near(slab?.thickness, 250) && slab?.holes?.length === 2, "a slab hangs from its top, its hole kept and its opening cut");
+{
+  const xs = (ring: { x: number; y: number }[]) => ring.map((p) => p.x);
+  const shaft = slab?.holes?.find((h) => near(Math.min(...xs(h)), 2750));
+  check(shaft !== undefined && near(Math.max(...xs(shaft)), 3250) && near(Math.min(...shaft.map((p) => p.y)), 2750), "a slab's opening is measured from its first corner, placed by its middle");
+  check(slab?.outline.length === 8 && slab.outline.some((p) => near(p.x, 3500) && near(p.y, 700)), "an opening across a slab's edge notches it");
+  const cut = w?.cutOuts?.[0] ?? [];
+  check(w?.cutOuts?.length === 1 && near(Math.min(...xs(cut)), 1000) && near(Math.max(...xs(cut)), 2000) && near(Math.min(...cut.map((p) => p.y)), 0) && near(Math.max(...cut.map((p) => p.y)), 2000), "a wall's opening is cut along it from its start, up from its foot");
+  check(model.skipped["openings beyond their wall's ends (not cut)"] === 1, "an opening past its wall's end is counted");
+}
 
 const roof = model.objects.find((o) => o.name === "ROOF");
 const zs = roof?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];

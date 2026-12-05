@@ -30,7 +30,8 @@ import type { Attributes, NewShape, Pt } from "../../core/types.ts";
 import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Slab, Storey, Wall } from "../building.ts";
 import type { ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
-import { wallTop, type Polygon as ConstructionPolygon, type Wall as ArchicadWall } from "./construction.ts";
+import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
+import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Wall as ArchicadWall } from "./construction.ts";
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "../gdl/host.ts";
 import "../gdl/commands.ts";
@@ -258,6 +259,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
 
   // ---- slabs, roofs, meshes, morphs ----------------------------------------------------------------
+  /** each slab's place in `slabs`, and the corner its openings are measured from (its lowest vertex id), mm */
+  const slabAt = new Map<string, { slab: number; origin: Pt }>();
   for (const s of c.slabs) {
     const storey = storeyOf(s.floor, s.story);
     if (storey === null) continue;
@@ -279,6 +282,64 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       bottom: round(top - s.thickness * M),
       thickness: round(s.thickness * M),
       components: componentsOf(s.structure, s.composite),
+    });
+    const ids = s.outline.vertexIds[0] ?? [];
+    const first = s.outline.contours[0][ids.length ? ids.indexOf(Math.min(...ids)) : 0];
+    if (first) slabAt.set(s.guid, { slab: slabs.length - 1, origin: { x: first.x * M, y: first.y * M } });
+  }
+
+  // ---- openings: holes of their own (Archicad 26 on) cut through their walls and slabs ---------------
+  const wallCuts = new Map<number, ClipPolygon[]>();
+  const slabCuts = new Map<number, ClipPolygon[]>();
+  for (const op of c.openings) {
+    // a hotlinked module's own copy: its placed copies are the project's
+    if (op.database && r.drafting.databases.get(op.database) === "hotlinkModule") continue;
+    const pts = openingOutline(op);
+    if (!pts) {
+      skip("openings of no size");
+      continue;
+    }
+    const wallHost = op.host ? hosts.get(op.host) : undefined;
+    const slabHost = op.host ? slabAt.get(op.host) : undefined;
+    if (wallHost) {
+      if (wallHost.wall === undefined) {
+        skip("openings in walls drawn as bodies (not cut)");
+        continue;
+      }
+      // in the wall's elevation: along its line from its start, up from its foot
+      const w = walls[wallHost.wall];
+      const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
+      const ring = pts.map((p): [number, number] => [p.x * M, p.z * M]);
+      const kept = clipTo([ring], [[[0, 0], [len, 0], [len, w.height], [0, w.height]]]);
+      if (!kept.length) skip("openings beyond their wall's ends (not cut)");
+      else (wallCuts.get(wallHost.wall) ?? wallCuts.set(wallHost.wall, []).get(wallHost.wall)!).push(...kept);
+    } else if (slabHost) {
+      const ring = pts.map((p): [number, number] => [slabHost.origin.x + p.x * M, slabHost.origin.y + p.y * M]);
+      (slabCuts.get(slabHost.slab) ?? slabCuts.set(slabHost.slab, []).get(slabHost.slab)!).push([ring]);
+    } else skip("openings in elements other than walls and slabs (not cut)");
+  }
+  for (const [k, cuts] of wallCuts) {
+    // overlapping openings are one hole
+    const holes = unionOf(cuts).map((poly) => open(poly[0]));
+    if (holes.length) walls[k].cutOuts = [...(walls[k].cutOuts ?? []), ...holes];
+  }
+  for (const [k, cuts] of slabCuts) {
+    const slab = slabs[k];
+    const whole: ClipPolygon = [closed(slab.outline), ...(slab.holes ?? []).map(closed)];
+    let left: MultiPolygon;
+    try {
+      left = polygonClipping.difference(whole, ...cuts);
+    } catch {
+      skip("openings that couldn't be cut", cuts.length);
+      continue;
+    }
+    const pieces = left.map((poly) => poly.map(open)).filter((poly) => poly[0].length >= 3);
+    if (!pieces.length) continue;
+    // a slab its openings cut in two is two slabs
+    pieces.forEach((poly, j) => {
+      const piece = { ...slab, outline: poly[0], holes: poly.length > 1 ? poly.slice(1) : undefined };
+      if (j === 0) slabs[k] = piece;
+      else slabs.push(piece);
     });
   }
 
@@ -760,7 +821,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const modelPart = !subtype || subtype === SUBTYPE.generalObject || subtype === SUBTYPE.modelElement || subtype === SUBTYPE.lamp;
     if (!sized && !bodies.length && !run?.plan.length) {
       // a part of no size that draws nothing: a section's story marker, an opening's plan marker…
-      skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : "objects of no size");
+      skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : subtype?.startsWith(OPENING_SYMBOL) ? "openings' plan symbols (the openings are cut)" : "objects of no size");
       continue;
     }
     if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run) || !sized)) {
@@ -1026,6 +1087,29 @@ function gdlProperty(p: GdlParam): Property | null {
   }
 }
 
+const closed = (ring: readonly Pt[]): [number, number][] => [...ring.map((p): [number, number] => [p.x, p.y]), [ring[0].x, ring[0].y]];
+const open = (ring: readonly [number, number][]): Pt[] => {
+  const pts = ring.map(([x, y]) => ({ x: round(x), y: round(y) }));
+  return pts.length > 1 && pts[0].x === pts[pts.length - 1].x && pts[0].y === pts[pts.length - 1].y ? pts.slice(0, -1) : pts;
+};
+
+/** The parts of `a` inside `b` (none when they don't meet or can't be clipped). */
+function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
+  try {
+    return polygonClipping.intersection(a, b).filter((poly) => Math.abs(area2(poly[0].map(([x, y]) => ({ x, y })))) > 1);
+  } catch {
+    return [];
+  }
+}
+
+function unionOf(polys: ClipPolygon[]): ClipPolygon[] {
+  try {
+    return polygonClipping.union(polys[0], ...polys.slice(1));
+  } catch {
+    return polys;
+  }
+}
+
 /** A construction polygon's contours, arcs made points, in mm: the outline then holes. */
 function rings(poly: ConstructionPolygon): Pt[][] {
   return poly.contours
@@ -1162,6 +1246,8 @@ export function panelBox(pts: readonly { x: number; y: number; z: number }[]): {
 
 /** The subtype of Archicad's built-in story markers, which sections and elevations place. */
 const STORY_MARKER = "7A407B90";
+/** an Opening's plan symbol: drawn from its opening, so of no size of its own */
+const OPENING_SYMBOL = "1069F1B5";
 
 function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
   const o = { x: corner[0], y: corner[1] };
