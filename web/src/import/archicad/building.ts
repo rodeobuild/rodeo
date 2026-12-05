@@ -229,7 +229,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const centre = ((w.faces.outside + (w.faces.insideBegin + w.faces.insideEnd) / 2) / 2) * M;
     const thickness = Math.abs(w.faces.insideBegin - w.faces.outside) * M || w.thickness * M;
     const host = { storey, category, along: alongWall(w), centre, thickness };
-    const plain = !w.polygon && !w.arcAngle && w.profileType === 0 && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6 && w.structure !== "profile";
+    // a slanted wall whose angles are upright (Vacation Home keeps type 1 at 90° on its SIPS walls) stands as any other
+    const upright = (t: number): boolean => Math.abs(t - Math.PI / 2) < 1e-6;
+    const slanted = w.profileType !== 0 && (!upright(w.slantAlpha) || (w.profileType === 2 && !upright(w.slantBeta)));
+    const plain = !w.polygon && !w.arcAngle && !slanted && Math.abs(w.faces.insideBegin - w.faces.insideEnd) < 1e-6 && w.structure !== "profile";
     if (plain && height > 0 && thickness > 0) {
       const b = { x: w.begin.x * M, y: w.begin.y * M };
       const e = { x: w.end.x * M, y: w.end.y * M };
@@ -263,12 +266,44 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       skip("walls with no outline");
       continue;
     }
-    approx(w.polygon ? "polygonal walls are bodies, not walls" : w.arcAngle ? "curved walls are bodies, not walls" : w.profileType ? "slanted walls stand upright" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
+    // a slanted wall: its section (foot from its outside face to its inside one, each face leaning) along its line
+    const leaning = slanted && !w.polygon ? slantedWallSection(w, height) : null;
+    approx(w.polygon ? "polygonal walls are bodies, not walls" : w.arcAngle && !leaning ? "curved walls are bodies, not walls" : slanted && !leaning ? "slanted walls stand upright" : slanted ? "slanted walls are bodies, not walls" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
     // a side's own surface where it overrides; else its building material's (a composite's first skin's)
     const sideMaterial = w.structure === "composite" ? composites.get(w.composite)?.skins[0]?.buildingMaterial : w.buildingMaterial;
     const color = w.surfaces[0].overridden ? colorOfSurface(w.surfaces[0].index) : colorOfSurface(buildingMaterials.get(sideMaterial ?? -1)?.surface) ?? colorOfSurface(w.surfaces[0].index);
-    objects.push({ ...element, bodies: [{ faces: flatPrism(outline[0], outline.slice(1), bottom, bottom + height), color }] });
+    const line: Vec[] = [
+      [w.begin.x * M, w.begin.y * M, bottom],
+      [w.end.x * M, w.end.y * M, bottom],
+    ];
+    const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
+    const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
+    objects.push({ ...element, bodies: [{ faces, color }] });
     hosts.set(w.guid, host);
+  }
+
+  /**
+   * A slanted wall's section across its line (x along its left normal, y up from its foot), mm: its foot from its
+   * outside face to its inside one, each face leaning by its angle, measured at the face's foot from the floor
+   * outward (from the inside face toward the outside one): Recreation's 108° wall leans 1.78 m toward its inside
+   * face over 5.43 m, Jooste's 80° one 0.36 m toward its outside face over 2 m, as their sections have them. A
+   * slanted wall's faces both lean by the first angle; a double-slanted one's inside face by the second. Null for
+   * a wall of two thicknesses or no height.
+   */
+  function slantedWallSection(w: ArchicadWall, height: number): Pt[] | null {
+    const o = w.faces.outside * M;
+    const i = w.faces.insideBegin * M;
+    if (!(height > 0) || Math.abs(w.faces.insideEnd - w.faces.insideBegin) > 1e-6 || Math.abs(i - o) < 1e-6) return null;
+    const inward = Math.sign(i - o);
+    const lean = (t: number): number => (-height / Math.tan(t)) * inward;
+    const di = lean(w.profileType === 2 ? w.slantBeta : w.slantAlpha);
+    const dout = lean(w.slantAlpha);
+    return [
+      { x: o, y: 0 },
+      { x: i, y: 0 },
+      { x: i + di, y: height },
+      { x: o + dout, y: height },
+    ];
   }
 
   /** A profile wall's bodies (ArchicadWall.profileParts), mm; null when it has no profile or the profile has no area. */

@@ -124,6 +124,10 @@ const construction: Construction = {
     wall("beyond", { begin: { x: 9, y: 0 }, end: { x: 6, y: 0 } }),
     // a complex-profile wall Archicad cached no outline for
     wall("profiled", { structure: "profile", footprint: null, begin: { x: 0, y: 10 }, end: { x: 5, y: 10 } }),
+    // a slanted wall (80°, as one of Jooste's), its inside face +y of its outside one: 2 m tall (its top on the story
+    // above, 3 m up, less 1 m), so its top runs 2/tan 80° toward the outside face (-y); and one kept at 90°, upright
+    wall("leaning", { begin: { x: 0, y: 30 }, end: { x: 3, y: 30 }, faces: { outside: 0, insideBegin: 0.2, insideEnd: 0.2 }, footprint: null, profileType: 1, slantAlpha: (80 * Math.PI) / 180, bottomOffset: 0, height: 2 }),
+    wall("sips", { begin: { x: 0, y: 40 }, end: { x: 3, y: 40 }, footprint: null, profileType: 1, slantAlpha: Math.PI / 2 }),
     // a flipped profile wall whose outside face is 0.115 off its line: its profile (a gable, 4 m across, from 1 m
     // below its foot to 2 m above) runs from that face against its left normal (+y), so from y 20.115 to 16.115
     wall("gable", {
@@ -355,6 +359,13 @@ const profiled = model.objects.find((o) => o.name === "PROFILED")?.bodies[0].fac
 const ys = profiled.filter((_, i) => i % 3 === 1);
 check(profiled.length > 0 && near(Math.min(...ys), 9700) && near(Math.max(...ys), 10000), "a profiled wall with no cached outline gets one from its reference line and faces");
 {
+  const f = model.objects.find((o) => o.name === "LEANING")?.bodies[0].faces.flat() ?? [];
+  const at = (k: number) => f.filter((_, i) => i % 3 === k);
+  const run = 2000 / Math.tan((80 * Math.PI) / 180);
+  check(f.length > 0 && near(Math.min(...at(1)), 30000 - run) && near(Math.max(...at(1)), 30200) && near(Math.max(...at(2)) - Math.min(...at(2)), 2000), `a slanted wall leans by its angle, toward its outside face under 90° (y ${Math.min(...at(1)).toFixed(1)}..${Math.max(...at(1)).toFixed(1)})`);
+  check(model.walls.some((w) => w.name === "SIPS") && !model.notes.includes("slanted walls stand upright"), "one whose angle is upright is a plain wall");
+}
+{
   const g = model.objects.find((o) => o.name === "GABLE");
   const f = g?.bodies.flatMap((b) => b.faces.flat()) ?? [];
   const at = (k: number) => f.filter((_, i) => i % 3 === k);
@@ -443,7 +454,7 @@ const written = writeBuilding(s, model);
 const again = openVwx(s.doc.toBytes(), "again.vwx");
 const designs = again.doc.layers().filter((l) => l.kind === "design");
 const count = designs.reduce((n, l) => n + again.doc.objects(l.id).length, 0);
-check(written.walls === 3 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
+check(written.walls === 4 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
 check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JSON.stringify(written.failed)})`);
 
 // a revolved shell: a closed profile turned about its local z, through its matrix
