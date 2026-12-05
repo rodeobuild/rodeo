@@ -32,7 +32,7 @@ Publishing sets keep a choice under a name, per drawing, in this browser.
 
 ## Exporting 2D drawings and images
 
-Drawings export as DXF and SVG, and with **Export EPSF**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
+Drawings export as DXF and SVG, and with **Export EPSF…**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
 
 ### Export DXF…
 
@@ -44,17 +44,17 @@ The file's coordinates are always millimetres, whatever units the drawing shows,
 
 ### Export Vectorworks…
 
-**File › Export › Export Vectorworks…** writes the drawing as a file an older Vectorworks opens: for Vectorworks 2026, 2025, 2024 or 2023, whichever are older than the drawing's own year. The file is named as Vectorworks names its own, "plan v2024.vwx", and the drawing you have open stays as it is. A file for an older year opens in every newer Vectorworks too.
+**File › Export › Export Vectorworks…** asks which Vectorworks the file is for: the drawing's own year (a new drawing's is 2026), written as it is, or an older one down to 2023. The file is named as Vectorworks names its own, "plan v2024.vwx", and the drawing you have open stays as it is. A file for an older year opens in every newer Vectorworks too. **Save As…** and **Save a Copy As…** a `.vwx` ask the same.
 
 **Limits:** walls and materials are written as the drawing's own year keeps them, and the export says how many; an older Vectorworks may not read those. Each export has been compared record by record with Vectorworks' own save for that year, and has not yet been opened in Vectorworks itself, so check an exported file before relying on it. Vectorworks 2022 and older aren't written yet.
 
 ### Versions of the files Rodeo writes
 
-Several exports ask for a **Version**: DXF, PDF, IFC, STEP, FBX, Collada, Rhino, SketchUp and Vectorworks. Pick the one the person receiving the file can open; an older version opens in every newer program, at the cost of what that version couldn't hold, which the export says. The [version ledger](../VERSIONS.md) lists every version of every format and whether Rodeo reads and writes it.
+Every export, and **Save As…** or **Save a Copy As…** to another format, asks for a **Version**: Vectorworks, DXF, PDF, IFC, STEP, FBX, Collada, Rhino, SketchUp, STL and PLY offer several. Pick the one the person receiving the file can open; an older version opens in every newer program, at the cost of what that version couldn't hold, which the export says. Where Rodeo writes one version, the dialog shows it greyed out: glTF 2.0, 3DS, SVG 1.1, EPSF 3.0, IGES 5.3 and KML 2.2. OBJ, metafiles, Shapefiles and USDZ have no versions and ask nothing, and a `.rodeo` is Rodeo's own. **Save** over a file written by **Save As…** writes the version picked then. The [version ledger](../VERSIONS.md) lists every version of every format and whether Rodeo reads and writes it.
 
-### Export EPSF
+### Export EPSF…
 
-**Export EPSF** writes the layers shown on one page at the active layer's scale, as Encapsulated PostScript: vector line work, fills and Helvetica text, with see-through colours mixed with white.
+**Export EPSF…** writes the layers shown on one page at the active layer's scale, as Encapsulated PostScript: vector line work, fills and Helvetica text, with see-through colours mixed with white.
 
 **Limits:** images and drop shadows are left out.
 
@@ -342,7 +342,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### OBJ and glTF
 
-**File › Export › Export OBJ** and **Export glTF** write the 3D model of the design layers the 3D view shows, in metres, y up: an object per mesh under its layer, with its colour and opacity.
+**File › Export › Export OBJ** and **Export glTF…** write the 3D model of the design layers the 3D view shows, in metres, y up: an object per mesh under its layer, with its colour and opacity.
 
 ### IFC
 
@@ -402,7 +402,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### 3DS
 
-**Export 3DS** writes a 3DS file for older 3D packages: metres, z up, a material per colour, objects numbered and split at the format's 65535 vertices.
+**Export 3DS…** writes a 3DS file for older 3D packages: metres, z up, a material per colour, objects numbered and split at the format's 65535 vertices.
 
 ### STL
 

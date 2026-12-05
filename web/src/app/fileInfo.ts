@@ -10,11 +10,18 @@ import { FORMATS, formatOfName } from "../convert/formats.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
+import { yearOfFormat } from "../core/yearExport.ts";
 
-/** "VW23.0.2" as Vectorworks names the release: Vectorworks 2018 (23.0.2). */
+/**
+ * "VW23.0.2" as Vectorworks names the release: Vectorworks 2018 (23.0.2). A file written for an older
+ * Vectorworks (Export Vectorworks, and every drawing Rodeo starts) names its format instead: "228" is
+ * Vectorworks 2026 (format 228), and it names no version that created it ("VectorWorks").
+ */
 export function versionName(v: string): string {
+  const format = /^\d+$/.test(v.trim()) ? yearOfFormat(Number(v)) : null;
+  if (format !== null) return `Vectorworks ${format} (format ${v.trim()})`;
   const m = /^VW(\d+)((?:\.\d+)*)$/i.exec(v.trim());
-  if (!m) return v.trim() || "Not known";
+  if (!m) return /^vectorworks$/i.test(v.trim()) ? "Not known" : v.trim() || "Not known";
   const major = Number(m[1]);
   return major >= 13 ? `Vectorworks ${major + 1995} (${m[1]}${m[2]})` : `Vectorworks ${m[1]}${m[2]}`;
 }

@@ -11,7 +11,7 @@ import type { PlyVersion } from "../export/ply.ts";
 import type { RhinoVersion } from "../export/rhino.ts";
 import type { SkpVersion } from "../export/skp.ts";
 import { exportForYear, fileYear } from "../core/yearExport.ts";
-import { askVersion, askVwxYear, lastVersion } from "./exportVersion.ts";
+import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } from "./exportVersion.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
@@ -328,6 +328,11 @@ import {
   type DocumentSource,
   type DrawingRef,
 } from "./ext.ts";
+
+/** The Vectorworks year the drawing's own layout is in, from its file header (fileYear), or null when it can't be told. */
+function drawingYear(doc: VwxDocument): number | null {
+  return fileYear(doc.header);
+}
 
 /** quiet time after an edit before the 3D model is rebuilt */
 const REBUILD_3D_DELAY_MS = 400;
@@ -1400,7 +1405,7 @@ export class App {
       setTool,
       setToolFrom: (id, obj) => this.controller.setToolFrom(id, obj),
       save: () => this.save(),
-      writeDrawingAs: (format, out, ask) => this.writeDrawingAs(format, out, ask),
+      writeDrawingAs: (format, out, ask, version) => this.writeDrawingAs(format, out, ask, version),
       keepDrawingIn: (name, source, saved) => this.keepDrawingIn(name, source, saved),
       frontDrawing: () => this.shown?.ref ?? null,
       drawings: () => this.drawings.map((d) => d.ref),
@@ -3510,10 +3515,20 @@ export class App {
     }
     this.storeLayerView();
     const format = saveFormatOf(handle.name);
+    // a file in another format, or a Vectorworks file written in an older year than the drawing's own, is written
+    // in the version it was last written in (fileVersion); the rest as the drawing is
+    const version = fileVersion(handle);
+    const saved = (): void => {
+      if (store.session === session) session.markSaved();
+    };
     if (format && format.id !== "vwx" && format.id !== "rodeo") {
-      await this.writeOver(session, format, handle, false, () => {
-        if (store.session === session) session.markSaved();
-      });
+      await this.writeOver(session, format, handle, false, saved, version);
+      store.emit("session", "file");
+      return;
+    }
+    const own = drawingYear(session.doc);
+    if (format?.id === "vwx" && version !== undefined && own !== null && Number(version) < own) {
+      await this.writeOver(session, format, handle, false, saved, version);
       store.emit("session", "file");
       return;
     }
@@ -3554,14 +3569,14 @@ export class App {
    * it asks when `ask`). `saved` runs once it is written with no change meanwhile. Returns whether it
    * was written; a failure is said to the person.
    */
-  private async writeOver(session: EditSession, format: SaveFormat, handle: FileSystemFileHandle, ask: boolean, saved: () => void): Promise<boolean> {
+  private async writeOver(session: EditSession, format: SaveFormat, handle: FileSystemFileHandle, ask: boolean, saved: () => void, version?: string): Promise<boolean> {
     let written = false;
     const out: FileOut = async (_name, blob) => writeHandle(handle, new Uint8Array(await blob.arrayBuffer()));
     try {
       await saveSnapshot(
         session,
         async () => {
-          written = await this.writeDrawingAs(format, out, ask);
+          written = await this.writeDrawingAs(format, out, ask, version);
         },
         () => {
           if (written) saved();
@@ -3600,8 +3615,9 @@ export class App {
         const markSaved = (): void => {
           if (store.session === session) session.markSaved();
         };
-        const written = format.id === "vwx" || format.id === "rodeo" ? await this.writeFile(session, target.handle, true, markSaved) : await this.writeOver(session, format, target.handle, true, markSaved);
-        if (!written) return;
+        const version = await this.saveToHandle(session, format, target.handle, true, markSaved, "Save As");
+        if (version === null) return;
+        if (version !== undefined) keepFileVersion(target.handle, version);
         if (store.session === session) {
           store.handle = target.handle;
           store.fileName = target.handle.name;
@@ -3632,6 +3648,26 @@ export class App {
   }
 
   /**
+   * Writes the drawing to `handle` as Save As and Save a Copy As do, in `format`: a .rodeo as it is; a
+   * Vectorworks file in the year picked (asked first, the drawing's own year writing it as it is, and an
+   * older year through writeOver); any other format as its export writes it, asking what that asks. Resolves
+   * the version written (undefined when none is, or the drawing's own year is unknown), or null when
+   * cancelled or nothing was written.
+   */
+  private async saveToHandle(session: EditSession, format: SaveFormat, handle: FileSystemFileHandle, follow: boolean, saved: () => void, title: string): Promise<string | undefined | null> {
+    if (format.id === "rodeo") return (await this.writeFile(session, handle, follow, saved)) ? undefined : null;
+    if (format.id === "vwx") {
+      const own = drawingYear(session.doc);
+      const year = await askVwxYear(own, title);
+      if (year === "cancel") return null;
+      if (year === null || year === own) return (await this.writeFile(session, handle, follow, saved)) ? (own === null ? undefined : String(own)) : null;
+      return (await this.writeOver(session, format, handle, false, saved, String(year))) ? String(year) : null;
+    }
+    if (!(await this.writeOver(session, format, handle, true, saved))) return null;
+    return lastVersion(format.id);
+  }
+
+  /**
    * File > Save a Copy As…: the drawing as it stands to a file of its own, in the format the name
    * chosen gives (asked as Save As asks), while the window goes on working on the file it had, unsaved
    * changes and all. Save as Template… (`template`) does the same to a .sta, which New from Template…
@@ -3654,9 +3690,9 @@ export class App {
           return;
         }
         this.storeLayerView();
-        const kept = (): void => undefined;
-        const written = format.id === "vwx" || format.id === "rodeo" ? await this.writeFile(session, target.handle, false, kept) : await this.writeOver(session, format, target.handle, true, kept);
-        if (!written) return;
+        const version = await this.saveToHandle(session, format, target.handle, false, () => undefined, "Save a Copy As");
+        if (version === null) return;
+        if (version !== undefined) keepFileVersion(target.handle, version);
         copy = target.handle.name;
       } else {
         const choice = await askSaveFormat(template ? "Save as Template" : "Save a Copy As", suggested, formats);
@@ -3675,12 +3711,13 @@ export class App {
   /**
    * Writes the open drawing in `format` through `out`, as the Save or Export command for that format
    * writes it: a Vectorworks file (or template) as it is saved, each other format as its export writes
-   * it. The export's dialogs ask what they ask (version, options) unless `ask` is false, which takes the
-   * version last picked for a format that has one. Resolves true once a file is handed to `out`; false
-   * when cancelled, when there is nothing to write, or on failure (the export says why). Throws for a
-   * format with no writer.
+   * it. The export's dialogs ask what they ask (version, options) unless `ask` is false, which takes
+   * `version` when given (the version a file was last written in, fileVersion) else the version last picked
+   * for a format that has one (a Vectorworks file: its own year, never an older one). Resolves true once a
+   * file is handed to `out`; false when cancelled, when there is nothing to write, or on failure (the export
+   * says why). Throws for a format with no writer.
    */
-  async writeDrawingAs(format: SaveFormat, out: FileOut, ask = true): Promise<boolean> {
+  async writeDrawingAs(format: SaveFormat, out: FileOut, ask = true, version?: string): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
     const id = format.id;
@@ -3696,16 +3733,15 @@ export class App {
         await out(nameIn(store.fileName, format), await rodeoBlob(session));
         return true;
       case "vwx":
-        await out(nameIn(store.fileName, format), await documentBlob(session));
-        return true;
+        return this.writeVwxAs(session, format, out, ask, version);
       case "dxf":
-        return this.exportDxf(ask, out);
+        return this.exportDxf(ask, out, version);
       case "pdf":
         return this.exportPdf(out);
       case "svg":
-        return this.exportSvg(out);
+        return this.exportSvg(out, ask);
       case "eps":
-        return this.exportEps(out);
+        return this.exportEps(out, ask);
       case "emf":
         return this.exportEmf(out);
       case "ifc":
@@ -3717,7 +3753,7 @@ export class App {
       case "dae":
       case "ply":
       case "3ds":
-        return this.exportModel(id as ModelFormat, ask, out);
+        return this.exportModel(id as ModelFormat, ask, out, version);
       case "stl":
         return exportStlDialog(this.layers3d(), out);
       case "usdz":
@@ -3728,6 +3764,26 @@ export class App {
       default:
         throw new Error(`Rodeo has no writer for the ${id} format`);
     }
+  }
+
+  /**
+   * The drawing as a Vectorworks file in the year asked for (the dialog, when `ask`), else `version` (a year, as
+   * a string), else the drawing's own year (never an older one). The own year writes the drawing as it is
+   * (documentBlob); an older year through exportForYear, its notes toasted. Resolves true once it is handed to
+   * `out`; false when cancelled.
+   */
+  private async writeVwxAs(session: EditSession, format: SaveFormat, out: FileOut, ask: boolean, version?: string): Promise<boolean> {
+    const own = drawingYear(session.doc);
+    const year = ask ? await askVwxYear(own, "Export Vectorworks") : version !== undefined ? Number(version) : own;
+    if (year === "cancel") return false;
+    if (year === null || year === own) {
+      await out(nameIn(store.fileName, format), await documentBlob(session));
+      return true;
+    }
+    const older = exportForYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
+    if (older.notes.length) toast(older.notes.join(". ") + ".", "info");
+    await out(nameIn(store.fileName, format), new Blob([older.bytes as BlobPart], { type: "application/octet-stream" }));
+    return true;
   }
 
   /**
@@ -3783,13 +3839,13 @@ export class App {
   }
 
   /**
-   * File > Export > Export DXF…: asks which AutoCAD version (the last one picked when `ask` is false),
-   * then hands the DXF to `out` (a download unless given). Resolves true once it is written.
+   * File > Export > Export DXF…: asks which AutoCAD version (`given`, else the last one picked, when `ask` is
+   * false), then hands the DXF to `out` (a download unless given). Resolves true once it is written.
    */
-  async exportDxf(ask = true, out: FileOut = download): Promise<boolean> {
+  async exportDxf(ask = true, out: FileOut = download, given?: string): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
-    const version = ask ? await askVersion("dxf", "Export DXF") : lastVersion("dxf");
+    const version = ask ? await askVersion("dxf", "Export DXF") : (given ?? lastVersion("dxf"));
     if (version === null || store.session !== session) return false;
     try {
       // a big drawing's pictures are read back from its file for the export (withHeldImages)
@@ -3809,11 +3865,17 @@ export class App {
   async exportVwx(): Promise<void> {
     const session = store.session;
     if (!session) return;
-    const year = await askVwxYear(fileYear(session.doc.toBytes()));
-    if (year === null || store.session !== session) return;
+    const own = drawingYear(session.doc);
+    const year = await askVwxYear(own);
+    if (year === "cancel" || store.session !== session) return;
     const done = showLoading("Writing the Vectorworks file…");
     try {
       await nextPaint();
+      if (year === null || year === own) {
+        // the drawing as it is: its own year, or one not known (then the name says no year)
+        downloadBlob(year === null ? `${baseName(store.fileName)}.vwx` : `${baseName(store.fileName)} v${year}.vwx`, await documentBlob(session));
+        return;
+      }
       const out = exportForYear(await withHeldImages(session.doc, () => session.doc.toBytes()), year);
       downloadBlob(`${baseName(store.fileName)} v${year}.vwx`, new Blob([out.bytes as BlobPart], { type: "application/octet-stream" }));
       if (out.notes.length) toast(out.notes.join(". ") + ".", "info");
@@ -3824,10 +3886,15 @@ export class App {
     }
   }
 
-  /** File > Export > Export SVG: the layers the drawing shows, handed to `out` (a download unless given). Resolves true once written. */
-  async exportSvg(out: FileOut = download): Promise<boolean> {
+  /**
+   * File > Export > Export SVG…: the layers the drawing shows, handed to `out` (a download unless given). Asks
+   * the version first (SVG 1.1, the one Rodeo writes) unless `ask` is false. Resolves true once written.
+   */
+  async exportSvg(out: FileOut = download, ask = true): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
+    if (ask && (await askVersion("svg", "Export SVG")) === null) return false;
+    if (store.session !== session) return false;
     const layerIds = this.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
     try {
       const parts = await withHeldImages(session.doc, () => exportSvgParts(withoutHidden(session.doc), layerIds));
@@ -3858,9 +3925,14 @@ export class App {
     if (count > 0) toast(`Exported ${file} without its ${count} ${count === 1 ? "image" : "images"}: this format is written with vector objects only.`, "info");
   }
 
-  /** File > Export > Export EPSF: the layers the drawing shows on one page, at the active layer's scale, handed to `out` (a download unless given). Resolves true once written. */
-  async exportEps(out: FileOut = download): Promise<boolean> {
+  /**
+   * File > Export > Export EPSF…: the layers the drawing shows on one page, at the active layer's scale, handed to
+   * `out` (a download unless given). Asks the version first (EPSF 3.0, the one Rodeo writes) unless `ask` is false.
+   * Resolves true once written.
+   */
+  async exportEps(out: FileOut = download, ask = true): Promise<boolean> {
     try {
+      if (ask && (await askVersion("eps", "Export EPSF")) === null) return false;
       const page = this.exportPage();
       if (!page) return false;
       const name = baseOf(store.fileName);
@@ -3894,10 +3966,10 @@ export class App {
    * File > Export OBJ, glTF, IFC, 3DS, Rhino 3DM, FBX, Collada, PLY and SketchUp: the 3D model of the
    * design layers the 3D view shows. A Rhino or SketchUp file also takes their 2D linework, so it may hold that alone.
    * The writers of the newer formats (and Rhino's WebAssembly) load when one is first used. `ask` false
-   * takes the version last picked rather than asking; the file goes to `out` (a download unless given).
-   * Resolves true once it is written.
+   * takes `given` (the version a file was last written in) else the version last picked, rather than asking;
+   * the file goes to `out` (a download unless given). Resolves true once it is written.
    */
-  async exportModel(format: ModelFormat, ask = true, out: FileOut = download): Promise<boolean> {
+  async exportModel(format: ModelFormat, ask = true, out: FileOut = download, given?: string): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
     const layers = this.layers3d();
@@ -3909,7 +3981,7 @@ export class App {
       return false;
     }
     // the formats written in more than one version ask which; the others answer at once
-    const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : lastVersion(format);
+    const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : (given ?? lastVersion(format));
     if (version === null || store.session !== session) return false;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};
     try {

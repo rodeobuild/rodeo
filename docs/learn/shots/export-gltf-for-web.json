@@ -121,7 +121,7 @@
       "path": [
         "File",
         "Export",
-        "Export glTF"
+        "Export glTF…"
       ],
       "open": true
     },
@@ -131,7 +131,7 @@
       "clip": "menus",
       "marks": [
         {
-          "text": "Export glTF",
+          "text": "Export glTF…",
           "in": ".menu-panel",
           "label": "1"
         }
@@ -139,8 +139,17 @@
     },
     {
       "do": "click",
-      "text": "Export glTF",
+      "text": "Export glTF…",
       "in": ".menu-panel"
+    },
+    {
+      "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
     },
     {
       "do": "wait",

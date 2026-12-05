@@ -9,7 +9,7 @@ import { blankDrawing } from "./blank.ts";
 import { concat, encodeUtf16, setU16, setU32, u32be } from "./bytes.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import { openVwx } from "./index.ts";
-import { exportForYear, fileYear, headerForYear, recordsForYear, VWX_EXPORT_YEARS, type YearReport } from "./yearExport.ts";
+import { exportForYear, fileYear, headerForYear, madeHeader, recordsForYear, VWX_EXPORT_YEARS, type YearReport } from "./yearExport.ts";
 
 const HEAD = 0x50;
 
@@ -62,7 +62,7 @@ const cutRecords = (raw: Uint8Array): Uint8Array[] => {
 
 assert.deepEqual([...VWX_EXPORT_YEARS], [2023, 2024, 2025, 2026]);
 const blank = blankDrawing("mm");
-assert.equal(fileYear(blank), 2026, "a drawing Rodeo started says VW31, which is 2026");
+assert.equal(fileYear(blank), 2026, "a new drawing says format 228, which is 2026");
 {
   const native = blank.slice();
   native[0x36] = 0;
@@ -72,6 +72,33 @@ assert.equal(fileYear(blank), 2026, "a drawing Rodeo started says VW31, which is
   assert.equal(fileYear(native), null, "a format number never seen names no year");
   assert.equal(fileYear(new Uint8Array(8)), null);
 }
+// a drawing Rodeo started before 2026-12-05: format 0, its own version text, records in the 2026 layout
+const oldMade = blank.slice();
+oldMade[0x36] = 0;
+oldMade[0x37] = 0;
+oldMade.fill(0, 0x0e, 0x20);
+oldMade.set(new TextEncoder().encode("VW31.2.0 VW31.2.0"), 0x0e);
+oldMade.set(new TextEncoder().encode("BUILD: 834101"), 0x62);
+oldMade[0xa58] = 0;
+assert.equal(fileYear(oldMade), 2026, "format 0 falls back to the version text: VW31 is 2026");
+{
+  const made = madeHeader(oldMade.subarray(0, 2676))!;
+  assert.ok(made, "an old Rodeo header is made a 2026 one");
+  assert.equal((made[0x36] << 8) | made[0x37], 228, "format 228");
+  assert.equal(new TextDecoder().decode(made.subarray(0x0e, 0x1d)), "VectorWorks 228");
+  assert.ok(made.subarray(0x60, 0x90).every((b) => b === 0), "no BUILD text, as in an exported file");
+  assert.equal(made[0xa58], 7, "the 2026 settings byte");
+  assert.equal(madeHeader(blank.subarray(0, 2676)), null, "a header with a format number is left as it is");
+  const fixed = exportForYear(oldMade, 2026);
+  assert.deepEqual(fixed.notes, []);
+  assert.equal((fixed.bytes[0x36] << 8) | fixed.bytes[0x37], 228, "saved for 2026, an old Rodeo drawing says format 228");
+  assert.deepEqual(readContainer(fixed.bytes).raw, readContainer(oldMade).raw, "its records are as they were");
+  assert.equal(u32be(fixed.bytes, 0x54), fixed.bytes.length, "the header's file size");
+  const opened = openVwx(oldMade, "old.vwx").doc;
+  assert.equal((opened.header[0x36] << 8) | opened.header[0x37], 228, "opened, it gets the 2026 header too");
+  assert.equal(fileYear(opened.toBytes()), 2026);
+}
+console.log("ok  a drawing Rodeo started before says format 0: its header is made a 2026 one");
 console.log("ok  a file's year comes from its format number, or from its saved-with version");
 
 // ---- a whole drawing ----------------------------------------------------------------------------------
@@ -79,19 +106,24 @@ console.log("ok  a file's year comes from its format number, or from its saved-w
 {
   const same = exportForYear(blank, 2026);
   assert.equal(same.bytes, blank, "a 2026 drawing saved for 2026 is the same bytes");
-  assert.match(same.notes[0], /Vectorworks 2026 drawing already/);
+  assert.deepEqual(same.notes, [], "nothing to say: it is the year asked for");
   assert.throws(() => exportForYear(blank, 2022), /doesn't write Vectorworks 2022/);
   assert.throws(() => exportForYear(blank, 2031), /doesn't write Vectorworks 2031/);
   const unknown = blank.slice();
   unknown[0x37] = 99;
   assert.throws(() => exportForYear(unknown, 2023), /doesn't say which Vectorworks/);
-  const newer = blank.slice();
+  const newer = oldMade.slice();
   newer.set(new TextEncoder().encode("VW24.0.0 VW33.0.0\0"), 0x0e);
   assert.throws(() => exportForYear(newer, 2023), /newer than Rodeo can save back from/);
 }
 
 const before = openVwx(blank, "blank.vwx").doc;
-const layerSizes: Record<number, number> = { 2025: 636, 2024: 618, 2023: 618 };
+// body sizes by year: layer (31), view settings (43), wall and slab components (69), wall, slab and roof styles (102, 107, 127)
+const yearSizes: Record<number, Record<number, number>> = {
+  2025: { 31: 636, 43: 271, 69: 296, 102: 749, 107: 749, 127: 837 },
+  2024: { 31: 618, 43: 253, 69: 296, 102: 749, 107: 749, 127: 837 },
+  2023: { 31: 618, 43: 253, 69: 296, 102: 683, 107: 683, 127: 771 },
+};
 for (const [year, format] of [[2025, 223], [2024, 220], [2023, 217]] as const) {
   const { bytes, notes } = exportForYear(blank, year);
   assert.deepEqual(notes, [], `nothing to say about a blank drawing saved for ${year}`);
@@ -102,12 +134,14 @@ for (const [year, format] of [[2025, 223], [2024, 220], [2023, 217]] as const) {
   assert.equal(bytes[0xa58], 0);
   assert.equal(u32be(bytes, 0x54), bytes.length, "the header's file size");
   assert.equal(fileYear(bytes), year);
-  // every record but the layer is the blank's own; the layer is the year's size, with its name where the year keeps it
+  // the records the year lays out differently (layer, view settings, wall and slab components, style
+  // settings) are the year's size; every other record is the blank's own
   const was = cutRecords(readContainer(blank).raw);
   const now = cutRecords(readContainer(bytes).raw);
   assert.equal(now.length, was.length);
   now.forEach((rec, i) => {
-    if (rec[0x19] === 31) assert.equal(rec.length - HEAD, layerSizes[year], `a layer's size in ${year}`);
+    const size = yearSizes[year][rec[0x19]];
+    if (size !== undefined) assert.equal(rec.length - HEAD, size, `a type ${rec[0x19]} record's size in ${year}`);
     else assert.deepEqual(rec, was[i], `record ${i} (type ${rec[0x19]}) passes through`);
   });
   // and it opens: the same layer, class and (no) objects

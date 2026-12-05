@@ -9,6 +9,7 @@
 import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, colorOf, readAttrs, readClassAttrs, readColorNames, readColorTable, readLineTypes, readPalette, resolveAttrs } from "./attrs.ts";
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
+import { madeHeader } from "./yearExport.ts";
 import { anyHeld } from "./held.ts";
 import {
   FILL_MAPPING,
@@ -969,7 +970,8 @@ export class Model implements VwxDocument {
   /** A drawing from its file's bytes, or from its container already read (readContainerStream). */
   constructor(file: Uint8Array | OpenedContainer, fileName: string) {
     const c = file instanceof Uint8Array ? readContainer(file) : file;
-    this.header = c.header;
+    // a drawing Rodeo started before 2026-12-05 gets the Vectorworks 2026 header it should have had (format 0 named no layout)
+    this.header = madeHeader(c.header) ?? c.header;
     this.fileName = fileName;
     this.meta = { createdWith: c.createdWith, savedWith: c.savedWith, build: c.build, units: c.units, converted: c.converted };
     if ("raw" in c) {

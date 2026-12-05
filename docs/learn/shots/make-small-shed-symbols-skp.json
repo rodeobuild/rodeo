@@ -153,8 +153,13 @@
    ]
   },
   {
+   "do": "wait",
+   "ms": 400
+  },
+  {
    "do": "click",
    "text": "OK",
+   "in": ".menu-dialog",
    "download": "small-shed-symbols.skp"
   },
   {

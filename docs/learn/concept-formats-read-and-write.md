@@ -39,11 +39,11 @@ Read means Rodeo brings the file in. Write means Rodeo saves a file in that form
 | PDF | Yes: **Import PDF…**, one page as vector objects | Yes: **Export PDF…** |
 | Images (PNG, JPEG) | Yes: **Import Image File(s)…** | Yes: **Export Image File…**, as PNG, JPEG, TIFF or BMP |
 | EMF metafile | Yes: **Import Metafile…** | Yes: **Export Metafile** |
-| EPS | No | Yes: **Export EPSF** |
-| SVG | No | Yes: **Export SVG** |
+| EPS | No | Yes: **Export EPSF…** |
+| SVG | No | Yes: **Export SVG…** |
 | OBJ | Yes: **Import OBJ…** | Yes: **Export OBJ** |
-| glTF | Yes: **Import glTF…** | Yes: **Export glTF** |
-| 3DS | Yes: **Import 3DS…** | Yes: **Export 3DS** |
+| glTF | Yes: **Import glTF…** | Yes: **Export glTF…** |
+| 3DS | Yes: **Import 3DS…** | Yes: **Export 3DS…** |
 | STL | Yes: **Import STL…** | Yes: **Export STL…** |
 | USD | Yes: **Import USD…** | Yes: **Export USD…**, as text or a `.usdz` package, not binary `.usdc` |
 | FBX | Yes: **Import FBX…** | Yes: **Export FBX** |

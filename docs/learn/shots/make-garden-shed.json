@@ -15,7 +15,8 @@
     { "do": "wait", "ms": 400 },
     { "do": "key", "keys": "Escape" },
     { "do": "menu", "path": ["File", "Export", "Export SketchUp…"] },
-    { "do": "click", "text": "OK", "download": "garden-shed.skp" },
+    { "do": "wait", "ms": 400 },
+    { "do": "click", "text": "OK", "in": ".menu-dialog", "download": "garden-shed.skp" },
     { "do": "wait", "ms": 800 }
   ]
 }

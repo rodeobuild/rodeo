@@ -40,8 +40,8 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
     toast("No 3D objects on the visible design layers.", "info");
     return false;
   }
-  // STEP is written for one of three application protocols; IGES has the one version
-  const version = format === "step" ? versionField("step") : null;
+  // STEP is written for one of three application protocols; IGES, where it has several, for its versions (one shown, disabled, when it has one)
+  const version = versionField(format);
   const v = await toolPrefs(
     "Export Options",
     [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
@@ -52,9 +52,9 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   try {
     await nextPaint();
     const name = baseOf(store.fileName) || "drawing";
-    const picked = version ? (v.choice("version") as StepVersion) : undefined;
-    if (picked) keepVersion("step", picked);
-    const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), store.fileName, undefined, picked) : f.write(modelOf(doc, shown), v.flag("trimmed"), store.fileName);
+    const picked = version ? v.choice("version") : undefined;
+    if (picked) keepVersion(format, picked);
+    const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), store.fileName, undefined, picked as StepVersion | undefined) : f.write(modelOf(doc, shown), v.flag("trimmed"), store.fileName);
     await out(`${name}.${f.ext}`, partsBlob(r.parts, f.type));
     const bodies = [r.solids ? `${r.solids} ${r.solids === 1 ? "solid" : "solids"}` : "", r.surfaces ? `${r.surfaces} ${r.surfaces === 1 ? "surface body" : "surface bodies"}` : ""].filter(Boolean).join(" and ");
     toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers, which AP203 doesn't have" : ""}.`, "info");

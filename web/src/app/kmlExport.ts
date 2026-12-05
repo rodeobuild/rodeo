@@ -6,6 +6,7 @@
 
 import { baseOf } from "./saveFormats.ts";
 import { kmlDocument } from "../export/kml.ts";
+import { keepVersion, versionField } from "./exportVersion.ts";
 import { stlMeshes } from "../export/stl.ts";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
@@ -43,7 +44,16 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
   const z = length("Z Height Offset", last.z);
   const scope = h("select", { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": "Layer(s) to export from" } }, h("option", { value: "all", text: "All visible layers" }), h("option", { value: "active", text: "The active layer" }));
   scope.value = last.all ? "all" : "active";
-  const v = await showDialog<{ g: Georef; zOffset: number; all: boolean }>({
+  // KML is written in one version (2.2): shown, disabled, so it's clear which one the file is
+  const versions = versionField("kml");
+  const version = h(
+    "select",
+    { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": "Version" } },
+    ...(versions?.kind === "choice" ? versions.options : []).map((o) => h("option", { value: o.value, text: o.label })),
+  );
+  version.value = versions?.kind === "choice" ? versions.value : "";
+  version.disabled = versions?.kind === "choice" && versions.options.length === 1;
+  const v = await showDialog<{ g: Georef; zOffset: number; all: boolean; version: string }>({
     title: "KML Export Options",
     okLabel: "Export",
     body: [
@@ -55,13 +65,14 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
       field("Page North", north, "°"),
       field("Z Height Offset", z, suffix),
       field("Layer(s) to export from", scope),
+      versions ? field("Version", version) : null,
       h("p", { cls: "muted", text: "Degrees go as 39.18 or 39d 12m 34s N. The file holds plain KML polygons, one for each triangle of the 3D view, without textures." }),
     ].filter((n): n is HTMLElement => !!n),
     check: () => {
       const zOffset = parseLength(z.value, units);
       if (zOffset === null) return { error: "Z Height Offset: enter a length.", focus: z };
       const all = scope.value === "all";
-      if (located) return { value: { g: located, zOffset, all } };
+      if (located) return { value: { g: located, zOffset, all, version: version.value } };
       const x = parseLength(refX.value, units);
       if (x === null) return { error: "Reference Point X: enter a length.", focus: refX };
       const y = parseLength(refY.value, units);
@@ -73,12 +84,13 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
       const n = parseDegrees(north.value);
       if (n === null) return { error: "Page North: enter an angle in degrees.", focus: north };
       Object.assign(last, { lat: lat.value, lon: lon.value, north: north.value, x, y });
-      return { value: { g: georefThrough({ system: "local", lat: a, lon: o, north: n }, { x, y }, { lat: a, lon: o }), zOffset, all } };
+      return { value: { g: georefThrough({ system: "local", lat: a, lon: o, north: n }, { x, y }, { lat: a, lon: o }), zOffset, all, version: version.value } };
     },
   });
   if (!v || store.session !== session) return;
   last.z = v.zOffset;
   last.all = v.all;
+  keepVersion("kml", v.version);
   const doc = withoutHidden(session.doc);
   const layers = v.all ? layers3d : new Set(store.activeLayerId ? [store.activeLayerId] : []);
   const meshes = stlMeshes(doc, layers);

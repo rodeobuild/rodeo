@@ -1417,6 +1417,8 @@ export interface ViewportInfo {
 
 export interface VwxDocument {
   readonly info: DocumentInfo;
+  /** the file's container header as it will be written: version text, format number (fileYear), units, page */
+  readonly header: Uint8Array;
   layers(): LayerInfo[];
   classes(): ClassInfo[];
   /** Drawable objects of a layer (groups expanded; containers listed too, shape=null). */

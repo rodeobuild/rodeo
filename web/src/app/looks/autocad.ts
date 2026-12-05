@@ -176,7 +176,7 @@ const commandLine: CommandLineSpec = {
       options: [
         { name: "PDF", do: m("File › Export › Export PDF…") },
         { name: "DXF", do: m("File › Export › Export DXF…") },
-        { name: "SVG", do: m("File › Export › Export SVG") },
+        { name: "SVG", do: m("File › Export › Export SVG…") },
       ],
     },
     IMPORT: {
@@ -577,7 +577,7 @@ const output: RibbonTab = {
     },
     {
       title: "Export",
-      items: [[b("Export PDF…", m("File › Export › Export PDF…")), b("Export DXF", m("File › Export › Export DXF…")), b("Export SVG", m("File › Export › Export SVG"))]],
+      items: [[b("Export PDF…", m("File › Export › Export PDF…")), b("Export DXF", m("File › Export › Export DXF…")), b("Export SVG…", m("File › Export › Export SVG…"))]],
     },
   ],
 };

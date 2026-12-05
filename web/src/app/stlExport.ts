@@ -11,6 +11,7 @@ import { h } from "./dom.ts";
 import { download } from "./fileio.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
+import { keepVersion, lastVersion } from "./exportVersion.ts";
 import { baseOf, type FileOut } from "./saveFormats.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -23,8 +24,6 @@ const SCOPES: readonly { readonly value: Scope; readonly label: string }[] = [
   { value: "layer", label: "The active layer" },
   { value: "all", label: "All visible layers" },
 ];
-
-let lastType: FileType = "binary";
 
 /** The selected objects' top-level objects on the active layer (a group's whole, when inside it). */
 function selectedTops(): Set<string> {
@@ -70,7 +69,8 @@ export async function exportStlDialog(layers3d: ReadonlySet<string>, out: FileOu
     h("option", { value: "binary", text: "Binary" }),
     h("option", { value: "ascii", text: "ASCII" }),
   );
-  type.value = lastType;
+  // the file type is the version: binary or ASCII, the one last picked kept (exportVersion.ts)
+  type.value = lastVersion("stl") ?? "binary";
   const v = await showDialog<{ meshes: Mesh3D[]; type: FileType }>({
     title: "Export STL",
     okLabel: "Export",
@@ -85,8 +85,9 @@ export async function exportStlDialog(layers3d: ReadonlySet<string>, out: FileOu
     check: () => {
       const { meshes, none } = meshesFor(scope.value as Scope, layers3d);
       if (meshes.length === 0) return { error: none, focus: scope };
-      lastType = type.value as FileType;
-      return { value: { meshes, type: lastType } };
+      const picked = type.value as FileType;
+      keepVersion("stl", picked);
+      return { value: { meshes, type: picked } };
     },
   });
   if (!v || store.session !== session) return false;

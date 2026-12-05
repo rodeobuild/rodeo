@@ -50,20 +50,40 @@ export const VWX_EXPORT_YEARS: readonly number[] = [2023, 2024, 2025, 2026];
 /** The newest year whose layout is known: a drawing saved by a later Vectorworks isn't taken. */
 const NEWEST = 2027;
 
+/** The year whose files carry format number `format` (228 is 2026), or null for a number not seen. */
+export function yearOfFormat(format: number): number | null {
+  for (const [year, n] of Object.entries(FORMAT_OF)) if (n === format) return Number(year);
+  return null;
+}
+
 /**
  * The year whose layout a saved file's bytes are in: from the format number in its header, or,
- * where that is 0 (a drawing Rodeo started), from the version it says it was saved with. Null when
- * neither names a year.
+ * where that is 0 (a drawing Rodeo started before 2026-12-05, whose records are in the 2026 layout),
+ * from the version it says it was saved with. Null when neither names a year.
  */
 export function fileYear(bytes: Uint8Array): number | null {
   if (bytes.length < FORMAT_AT + 2) return null;
   const n = (bytes[FORMAT_AT] << 8) | bytes[FORMAT_AT + 1];
-  for (const [year, format] of Object.entries(FORMAT_OF)) if (format === n) return Number(year);
-  if (n !== 0) return null;
+  if (n !== 0) return yearOfFormat(n);
   let stamp = "";
   for (let p = STAMP_AT; p < STAMP_END && bytes[p] !== 0; p++) stamp += String.fromCharCode(bytes[p]);
   const saved = /^VW[\d.]+ VW(\d+)\./.exec(stamp);
   return saved ? 1995 + Number(saved[1]) : null;
+}
+
+/**
+ * The header of a drawing Rodeo started before 2026-12-05 made a Vectorworks 2026 one: those carried
+ * format number 0 (Vectorworks names a file's layout by it) and a version stamp of their own, over
+ * records in the 2026 layout. Their header is written as Export Vectorworks 2026 writes one
+ * (headerForYear) with the 2026 settings byte set. Null for any other header, which is left as it is.
+ */
+export function madeHeader(header: Uint8Array): Uint8Array | null {
+  if (header.length <= SETTING_2026 || header[FORMAT_AT] !== 0 || header[FORMAT_AT + 1] !== 0) return null;
+  const year = fileYear(header);
+  if (year === null || !(year in FORMAT_OF)) return null;
+  const out = headerForYear(header, year);
+  if (year >= 2026 && out[SETTING_2026] === 0) out[SETTING_2026] = 7;
+  return out;
 }
 
 /**
@@ -404,7 +424,14 @@ export function exportForYear(bytes: Uint8Array, year: number): { bytes: Uint8Ar
   const from = fileYear(bytes);
   if (from === null) throw new Error("this drawing doesn't say which Vectorworks saved it, so it can't be saved for an older one");
   if (from > NEWEST) throw new Error(`this drawing is from Vectorworks ${from}, which is newer than Rodeo can save back from (${NEWEST})`);
-  if (from <= year) return { bytes, notes: [`it is a Vectorworks ${from} drawing already, which Vectorworks ${year} opens as it is`] };
+  if (from <= year) {
+    // a drawing Rodeo started before 2026-12-05 says no format: its header is made a 2026 one
+    const made = madeHeader(bytes.subarray(0, Math.min(bytes.length, SETTING_2026 + 1)));
+    if (!made) return { bytes, notes: from < year ? [`it is a Vectorworks ${from} drawing already, which Vectorworks ${year} opens as it is`] : [] };
+    const out = bytes.slice();
+    out.set(made, 0);
+    return { bytes: out, notes: [] };
+  }
   const c = readContainer(bytes);
   const report: YearReport = { unfit: new Map(), undetermined: new Map(), flaggedPlugins: 0 };
   const records = recordsForYear(cut(c.raw), from, year, report);

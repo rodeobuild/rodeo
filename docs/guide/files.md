@@ -48,7 +48,7 @@ If opening or saving stops partway, try the command again. A save that fails lea
 
 ### Save As…, Save a Copy As… and Save All
 
-**File › Save As…** (<kbd>⇧⌘S</kbd>) and **File › Save a Copy As…** offer every format Rodeo writes: Rodeo (`.rodeo`) first, then Vectorworks, template (`.sta`), DXF, PDF, SVG, EPS, EMF, IFC, SketchUp, Rhino 3DM, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES. The drawing's own format comes first. The file type picked, or the name's extension, picks the format. A format with options (DXF, IFC, Rhino, FBX, Collada or PLY version; PDF; STL; USD; STEP and IGES) shows the same options as its **Export** command. **Save As…** then works on the new file. **Save a Copy As…** writes the drawing as it stands, and the window goes on with its own file. Where the browser has no save dialog (Safari, Firefox), **Save As…** asks for a file name and a **Format**, then downloads the file.
+**File › Save As…** (<kbd>⇧⌘S</kbd>) and **File › Save a Copy As…** offer every format Rodeo writes: Rodeo (`.rodeo`) first, then Vectorworks, template (`.sta`), DXF, PDF, SVG, EPS, EMF, IFC, SketchUp, Rhino 3DM, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES. The drawing's own format comes first. The file type picked, or the name's extension, picks the format. Each format asks which version to write, as its **Export** command does, with the same options (PDF; STL; USD; STEP and IGES): Vectorworks 2026 down to 2023, AutoCAD Release 12 to 2018, Rhino 2 to 8 and so on, and the one version Rodeo writes where there is one (SketchUp 2017). **Save** over that file later writes the same version again. **Save As…** then works on the new file. **Save a Copy As…** writes the drawing as it stands, and the window goes on with its own file. Where the browser has no save dialog (Safari, Firefox), **Save As…** asks for a file name and a **Format**, then downloads the file.
 
 **File › Save All** saves every open drawing with unsaved changes, asking where for one never saved.
 
@@ -206,7 +206,7 @@ Each drawing has an agent of its own in the Agents panel, and they work at the s
 
 Its lines, rectangles, polygons, polylines, arcs, text and groups are written from Rodeo's own records rather than copied from the drawing.
 
-A new drawing is saved as a `.rodeo` file until you choose another format. **Limits:** Vectorworks doesn't open `.rodeo` files.
+A new drawing is saved as a `.rodeo` file until you choose another format. Saved as a `.vwx`, it is a Vectorworks 2026 file: it starts from a blank drawing Vectorworks saved itself (from the public [Vectorworks Rosetta](https://github.com/lkraider/vwx-rosetta) set, Apache-2.0), with every record a 2026 file has. A `.vwx` saved from a new drawing before 5 December 2026 named no Vectorworks version and lacked some of those records, and Vectorworks 2026 may refuse it. Saved again from Rodeo it names its version, but only a new drawing has the records: if Vectorworks still refuses it, copy its objects into a new drawing and save that. **Limits:** Vectorworks doesn't open `.rodeo` files. A new drawing's `.vwx` has been checked against Vectorworks' own 2026 files, header and records, but not yet opened in Vectorworks 2026 itself.
 
 ### New from Template…
 

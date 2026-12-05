@@ -1,7 +1,9 @@
 // Checks the blank drawing and the built-in templates under Node. Run from web/:
 //   npx tsx src/core/blank.check.ts
-// For each unit system the drawing opens with one design layer, class None and no objects, in
-// its units. Every object kind (and a mesh) is added and reads back with its geometry, named meshes keep
+// For each unit system the drawing is a Vectorworks 2026 file (format 228, the version text and fixed bytes of
+// Export Vectorworks 2026, every record type a 2026 file has, its own GUIDs) and opens with one design layer,
+// class None and no objects, in its units; with ROSETTA_DIR set, its header and record types are compared with
+// Vectorworks' own 2026 file. Every object kind (and a mesh) is added and reads back with its geometry, named meshes keep
 // their names in 3D exports, two objects group, and a PNG and a JPEG picture are added and read back
 // with their bounds, bytes and pixel sizes, and the file saves and reopens with the same objects. Layers,
 // classes and units can be added and changed. A model with symbols comes in from a file as definitions
@@ -9,6 +11,7 @@
 // that mesh's plan drawing and stays out of the 3DM's flat linework; one alone or in a 2D-only group goes in.
 // Nothing is drawn.
 
+import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import rhino3dm from "rhino3dm";
 import { concat, crc32, setU32be, u32 } from "./bytes.ts";
@@ -23,6 +26,9 @@ import { parse3dm, type Rhino } from "../import/rhino.ts";
 import { checkSymbolTrip, LEGS, MIRRORED, SYMBOL_MODEL, TURNED } from "../import/symbols.fixture.ts";
 import { builtinTemplates } from "./builtins.ts";
 import { blankDrawing } from "./blank.ts";
+import { readContainer } from "./container.ts";
+import { splitRecords } from "./records.ts";
+import { fileYear } from "./yearExport.ts";
 import { openVwx } from "./index.ts";
 import { Model } from "./model.ts";
 import { unitsName } from "./settings.ts";
@@ -50,6 +56,12 @@ const SHAPES: NewShape[] = [
 ];
 
 const UNITS = { mm: { name: "Millimeters", scale: 100 }, ftin: { name: "Feet & Inches", scale: 48 } } as const;
+
+/**
+ * The record types in every Vectorworks 2026 file measured: six saved by Vectorworks 2026 (31.1 to 31.5) and
+ * four of Rosetta's written by Export Vectorworks 2026, a blank one among them. A new drawing has each.
+ */
+const EVERY_2026_FILE = [0, 26, 27, 28, 31, 33, 43, 44, 47, 48, 54, 55, 57, 65, 69, 70, 74, 76, 77, 78, 79, 80, 88, 94, 102, 107, 112, 119, 124, 127];
 
 const sameMatrix = (a: readonly number[] | undefined, b: readonly number[]): boolean => !!a && a.length === 12 && a.every((v, k) => Math.abs(v - b[k]) < (k >= 9 ? 1e-3 : 1e-9));
 
@@ -125,10 +137,18 @@ for (const units of ["mm", "ftin"] as const) {
   const label = units === "mm" ? "millimetres" : "feet and inches";
   const bytes = blankDrawing(units);
   const header = bytes.subarray(0, 2676);
-  check(new TextDecoder().decode(bytes.subarray(0x0e, 0x1f)) === "VW31.2.0 VW31.2.0", `${label}: version VW31.2.0`);
+  // a Vectorworks 2026 file as Export Vectorworks 2026 writes one: format 228, "VectorWorks 228", no build
+  check(new TextDecoder().decode(bytes.subarray(0x0e, 0x1d)) === "VectorWorks 228" && bytes.subarray(0x1d, 0x20).every((b) => b === 0), `${label}: version text VectorWorks 228`);
+  check(((bytes[0x36] << 8) | bytes[0x37]) === 228 && fileYear(bytes) === 2026, `${label}: format 228, Vectorworks 2026`);
+  check(bytes.subarray(0x60, 0x90).every((b) => b === 0), `${label}: no BUILD text, as in an exported file`);
+  check(bytes[0xa58] === 7, `${label}: the 2026 settings byte`);
   check(new TextDecoder().decode(bytes.subarray(0x3a, 0x45)) === "VectorWorks", `${label}: signature`);
-  check(header.subarray(0x20, 0x3a).every((b) => b === 0), `${label}: serial and licence block blank`);
+  check(new TextDecoder().decode(header.subarray(0x20, 0x2d)) === "000000-000000", `${label}: no one's serial in the licence block`);
   check(unitsName(header) === name, `${label}: units ${name}`);
+  const types = new Set(splitRecords(readContainer(bytes).raw).map((r) => r.data[0x19]));
+  const missing = EVERY_2026_FILE.filter((t) => !types.has(t));
+  check(missing.length === 0, `${label}: every record type a Vectorworks 2026 file has${missing.length ? ` (missing ${missing.join(", ")})` : ""}`);
+  check(splitRecords(readContainer(blankDrawing(units)).raw).find((r) => r.data[0x19] === 31)!.guid !== splitRecords(readContainer(bytes).raw).find((r) => r.data[0x19] === 31)!.guid, `${label}: each new drawing's records have GUIDs of their own`);
 
   const s = openVwx(bytes, `blank-${units}.vwx`);
   const layers = s.doc.layers();
@@ -266,17 +286,18 @@ for (const units of ["mm", "ftin"] as const) {
   check(again.doc.objects(layer.id).length === s.doc.objects(layer.id).length && same, `${label}: saved file reopens with the same objects`);
   check(tris(again) === 12, `${label}: the mesh reopens with its faces`);
 
-  // colours of their own (the 3D imports): the table has none spare, so it grows, then fills its spare slots
+  // colours of their own (the 3D imports): new ones take the table's spare slots, and it grows by 32 when none is left
   const before = s.doc.colors().length;
   const wanted = ["#12a4c7", "#FFFFFF", "#12a4c7", "#000000", "#7f3300"];
   const got = s.addColors(wanted);
-  check(got[1] === 256 && got[3] === 257 && got[0] === got[2] && got[0] >= before && got[4] === got[0] + 1, `${label}: addColors keeps white and black, adds two new colours once each (${got})`);
+  check(got[1] === 256 && got[3] === 257 && got[0] === got[2] && got[0] > 257 && got[4] > 257 && got[4] !== got[0], `${label}: addColors keeps white and black, adds two new colours once each (${got})`);
   check(got.every((i, k) => s.doc.color(i) === wanted[k].toLowerCase()), `${label}: each colour index is exactly its colour`);
-  check(s.doc.colors().length === before + 32, `${label}: the full table grew by 32 slots (${before} to ${s.doc.colors().length})`);
   const many = Array.from({ length: 40 }, (_, i) => `#${(0x10305 * (i + 7) + 0x2a0000 * i).toString(16).padStart(6, "0").slice(-6)}`);
   const more = s.addColors(many);
   check(more.every((i, k) => s.doc.color(i) === many[k]), `${label}: 40 more colours exact, across the spare slots and another growth`);
-  check(s.addColors([wanted[0]])[0] === got[0] && s.doc.colors().length === before + 64, `${label}: a colour it has is not added again`);
+  const grown = s.doc.colors().length;
+  check(grown > before && (grown - before) % 32 === 0, `${label}: the table grew by 32 slots at a time (${before} to ${grown})`);
+  check(s.addColors([wanted[0]])[0] === got[0] && s.doc.colors().length === grown, `${label}: a colour it has is not added again`);
   const tinted = s.doc.objects(layer.id)[0].id;
   s.setAttributes([tinted], { fillPattern: 1, fillFore: got[4], fillBack: got[4] });
   const tintedCopy = openVwx(s.doc.toBytes(), `blank-${units}-colours.vwx`);
@@ -370,6 +391,28 @@ check(shell.recs.length === 2 && shell.parent[1] === 0 && shell.recs[1][0x19] ==
 const fresh = builtinTemplates().get(2)!;
 fresh.recs[0][0x50] = 99;
 check(builtinTemplates().get(2)!.recs[0][0x50] !== 99, "built-in templates are fresh copies");
+
+// against Vectorworks' own 2026 file, when a Rosetta checkout is given (ROSETTA_DIR): its one-rectangle drawing as
+// Export Vectorworks 2026 wrote it has the new drawing's header fields and record types, but for the rectangle and its aux record
+const rosetta = process.env.ROSETTA_DIR;
+if (rosetta) {
+  const real = new Uint8Array(readFileSync(`${rosetta}/files/planar.rect.asym/planar.rect.asym.v2026.vwx`));
+  const ours = blankDrawing("mm");
+  const fields: [number, number][] = [[0x0e, 0x20], [0x2f, 0x30], [0x36, 0x39], [0x3a, 0x45], [0x4a, 0x4b], [0x60, 0x90], [0xa58, 0xa59]];
+  const differ = fields.filter(([a, b]) => !ours.subarray(a, b).every((v, i) => v === real[a + i]));
+  check(differ.length === 0, `Rosetta: the header's version, format and fixed bytes are Vectorworks' own 2026 file's${differ.length ? ` (differ at ${differ.map(([a]) => "0x" + a.toString(16))})` : ""}`);
+  const tally = (b: Uint8Array): Map<number, number> => {
+    const t = new Map<number, number>();
+    for (const r of splitRecords(readContainer(b).raw)) t.set(r.data[0x19], (t.get(r.data[0x19]) ?? 0) + 1);
+    return t;
+  };
+  const a = tally(ours);
+  const b = tally(real);
+  b.delete(3);
+  b.set(76, (b.get(76) ?? 0) - 1);
+  const off = [...new Set([...a.keys(), ...b.keys()])].filter((t) => a.get(t) !== b.get(t));
+  check(off.length === 0, `Rosetta: the same records, type by type, as Vectorworks' own 2026 file but its rectangle${off.length ? ` (types ${off.join(", ")} differ)` : ""}`);
+} else console.log("skip Rosetta comparison: set ROSETTA_DIR to a checkout of github.com/lkraider/vwx-rosetta");
 
 if (failures > 0) {
   console.log(`${failures} check(s) failed`);

@@ -22,7 +22,7 @@ Use this when a model is going into SketchUp. **File › Export › Export Sketc
    ![The three boxes in the 3D view](img/export-sketchup-skp-1.webp)
 3. Choose **File › Export › Export SketchUp…**. A small window asks which **Version** to write, and keeps your last choice: **SketchUp 2017**, the format SketchUp used from 2013 to 2020, which SketchUp 2017 and newer open, or **SketchUp 2025**, the format SketchUp saves now. Click **OK**, and the browser saves a file named after the drawing with the extension `.skp`.
 
-   ![The Export submenu with Export SketchUp picked out](img/export-sketchup-skp-2.webp)
+   ![The Export submenu with Export SketchUp… picked out](img/export-sketchup-skp-2.webp)
 
 
 ## What goes in the file

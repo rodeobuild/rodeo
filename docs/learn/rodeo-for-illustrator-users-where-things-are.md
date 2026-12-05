@@ -16,7 +16,7 @@ If you know Illustrator, you can work in Rodeo in a layout that looks like Illus
 
 To bring Illustrator artwork in, save it from Illustrator as a PDF, then choose **File › Import › Import PDF…** or drop the PDF on the window. The page comes in as vector objects, grouped and centred in the view, with its text as text objects. A PDF with encrypted contents is refused.
 
-To send a drawing back, use **File › Export › Export PDF…**, **File › Export › Export SVG** or **File › Export › Export EPSF**. Export EPSF writes Encapsulated PostScript for one page at the active layer's scale.
+To send a drawing back, use **File › Export › Export PDF…**, **File › Export › Export SVG…** or **File › Export › Export EPSF…**. Export EPSF… writes Encapsulated PostScript for one page at the active layer's scale.
 
 ## The Illustrator look
 
@@ -54,7 +54,7 @@ These are the names on Rodeo's menus and tools, as they show in Rodeo's own layo
 ## What is different or missing
 
 - Rodeo's Eraser is its Clip tool, and Scissors and Knife are its Split tool.
-- Images and drop shadows are left out of Export EPSF.
+- Images and drop shadows are left out of an EPSF export.
 - Import PDF leaves out turned pictures, pictures in CMYK, JPEG 2000 and stencil masks, inline pictures, shadings and clipping, and says how many it left out.
 - Import Metafile leaves out pictures, hatched fills and clipping, and draws dashes solid.
 - Layers in the Layers tab are Rodeo's classes.

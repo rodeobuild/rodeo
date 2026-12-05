@@ -144,6 +144,15 @@
     },
     {
       "do": "wait",
+      "ms": 400
+    },
+    {
+      "do": "click",
+      "text": "OK",
+      "in": ".menu-dialog"
+    },
+    {
+      "do": "wait",
       "ms": 1500
     }
   ]

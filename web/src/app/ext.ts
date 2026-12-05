@@ -133,9 +133,10 @@ export interface AppContext {
   save(): Promise<void>;
   /**
    * The open drawing written in `format` through `out`, as its Save or Export command for that format writes
-   * it (asking what that asks unless `ask` is false). Resolves true once a file is written, false when none was.
+   * it (asking what that asks unless `ask` is false, which takes `version` when given). Resolves true once a
+   * file is written, false when none was.
    */
-  writeDrawingAs(format: SaveFormat, out: FileOut, ask?: boolean): Promise<boolean>;
+  writeDrawingAs(format: SaveFormat, out: FileOut, ask?: boolean, version?: string): Promise<boolean>;
   /**
    * Keeps the drawing in front in `source` as `name`, without reopening it (a file in a drive, saved in a format
    * other than .vwx: reopening would import it again). `saved` marks the drawing saved, for when nothing was

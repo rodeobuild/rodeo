@@ -5,7 +5,7 @@ kind: how-to
 area: import-export
 level: beginner
 time: 2 min
-menu: File › Export › Export SVG
+menu: File › Export › Export SVG…
 keywords: export svg, export eps, encapsulated postscript, export emf, metafile, vector export, illustrator file
 related: export-png-jpeg-tiff, export-dxf-for-autocad, import-picture-file
 ---
@@ -18,13 +18,13 @@ Use these formats when a drawing goes into a vector program, a printer's workflo
 
    ![The drawing with three filled shapes, ready to export](img/export-svg-eps-emf-1.webp)
 
-2. Choose **File › Export › Export SVG**. The **Export** menu lists the three formats together: **Export SVG**, **Export EPSF** and **Export Metafile**.
+2. Choose **File › Export › Export SVG…**. The **Export** menu lists the three formats together: **Export SVG…**, **Export EPSF…** and **Export Metafile**.
 
-   ![The Export menu with Export SVG, Export EPSF and Export Metafile marked](img/export-svg-eps-emf-2.webp)
+   ![The Export menu with Export SVG…, Export EPSF… and Export Metafile marked](img/export-svg-eps-emf-2.webp)
 
-3. Click **Export SVG**. The file is saved straight away, with no dialog.
+3. Click **Export SVG…**. A small window opens, titled **Export SVG**. It has one row, **Version**, showing **SVG 1.1** greyed out: that is the one version Rodeo writes. Click **OK**, and the browser saves the file.
 
-4. For an EPS, choose **File › Export › Export EPSF** and click it.
+4. For an EPS, choose **File › Export › Export EPSF…**, click it, and click **OK** in the window, which shows **EPSF 3.0** greyed out.
 
 5. For a Windows metafile, choose **File › Export › Export Metafile** and click it.
 

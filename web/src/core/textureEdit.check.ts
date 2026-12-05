@@ -84,11 +84,14 @@ function textureRecords(s: EditSession, index: number): string[] {
   check(list[0].fields.slice(0, 3).every((f) => f.name === "" && f.named === false), "the unnamed R, G, B fields have no name and are not named by the drawing");
 
   // the formats its shader and options use are shader formats, which the Resources palette leaves out; a drawing's own format is not
+  // (the blank drawing, as Vectorworks makes one, has formats of its own: the Sketch style's two and the mass and force units)
+  const blankFormats = new Set(openVwx(blankDrawing("mm"), "blank.vwx").doc.resources().filter((r) => r.kind === "record-format").map((r) => r.name));
   const own = s.createRecordFormat("Own format check", [{ name: "Note", kind: "integer", value: 7 }]);
-  const formats = s.doc.resources().filter((r) => r.kind === "record-format");
+  const formats = s.doc.resources().filter((r) => r.kind === "record-format" && !blankFormats.has(r.name));
   const flagged = formats.filter((r) => r.shaderFormat === true).map((r) => r.name).sort().join();
   check(flagged === "NNAMaxon Plain Color,NNAPreview Object Options,NNAShadow Options", `the three formats the colour texture made are shader formats (${flagged})`);
   check(formats.filter((r) => r.shaderFormat !== true).map((r) => r.name).join() === "Own format check", "no other record format is flagged, and a drawing's own format is listed without the flag");
+  check(s.doc.resources().filter((r) => r.kind === "record-format" && r.name.startsWith("NNA") && blankFormats.has(r.name)).every((r) => r.shaderFormat === true), "the blank's own NNA formats are shader formats too");
   check(own > 0, "the drawing's own format was made");
 
   // a second colour texture reuses the drawing's Plain Color format (one of them)

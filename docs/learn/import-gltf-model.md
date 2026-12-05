@@ -12,7 +12,7 @@ related: export-gltf-for-web, import-fbx-model, import-obj-model
 
 Use this when a 3D model is in a glTF or GLB file, the format used for 3D on the web and in AR, and you want to work on it in Rodeo. **File › Import › Import glTF…** brings each part in as a mesh, where its node places it, with the part's base colour as its fill.
 
-The example here is a small shed of three boxes, saved from Rodeo with **File › Export › Export glTF**.
+The example here is a small shed of three boxes, saved from Rodeo with **File › Export › Export glTF…**.
 
 ## Steps
 

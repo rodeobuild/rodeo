@@ -894,7 +894,7 @@ convert-dwg-to-pdf	Convert a DWG file to PDF	how-to	import-export	2	File › Con
 convert-revit-to-ifc	Convert a Revit file to IFC	how-to	import-export	2	File › Convert Files… + File › Export › Export IFC	file	planned
 convert-sketchup-to-ifc	Convert a SketchUp model to IFC	how-to	import-export	2	File › Convert Files… + File › Export › Export IFC	file	planned
 export-fbx-for-game-engines	Export a model as FBX	how-to	import-export	2	File › Export › Export FBX	model+3d	written
-export-gltf-for-web	Export a model as glTF for the web	how-to	import-export	2	File › Export › Export glTF	model+3d	written
+export-gltf-for-web	Export a model as glTF for the web	how-to	import-export	2	File › Export › Export glTF…	model+3d	written
 export-obj-model	Export a 3D model as OBJ	how-to	import-export	2	File › Export › Export OBJ	model+3d	written
 export-pdf-one-page-per-layer	Export a PDF with one page per layer	how-to	import-export	2	File › Export › Export PDF…	model	written
 export-png-jpeg-tiff	Export a drawing as a PNG, JPEG or TIFF	how-to	import-export	2	File › Export › Export Image File…	model	written
@@ -924,7 +924,7 @@ check-sketchup-import-left-out	Check what a SketchUp import left out	how-to	impo
 convert-files-command-line	Convert many CAD files from the command line	how-to	import-export	3	File › Convert Files…	file	planned
 export-collada-sketchup	Export a model as Collada for SketchUp	how-to	import-export	3	File › Export › Export Collada (SketchUp)	model+3d	written
 export-model-for-ar	Export a model for AR on a phone	how-to	import-export	3	File › Export › Export glTF (AR)… + File › Export › Export USDZ (AR)…	model+3d	written
-export-svg-eps-emf	Export a drawing as SVG, EPS or EMF	how-to	import-export	3	File › Export › Export SVG + File › Export › Export EPSF + File › Export › Export Metafile	model	written
+export-svg-eps-emf	Export a drawing as SVG, EPS or EMF	how-to	import-export	3	File › Export › Export SVG… + File › Export › Export EPSF… + File › Export › Export Metafile	model	written
 export-usd-scene	Export a model as USD	how-to	import-export	3	File › Export › Export USD…	model+3d	written
 import-3mf-for-printing	Import a 3MF file from a slicer	how-to	import-export	3	File › Import › Import 3MF…	file+3d	planned
 import-collada-sketchup	Import a SketchUp Collada file (.dae or .kmz)	how-to	import-export	3	File › Import › Import Collada (SketchUp)…	file+3d	written
@@ -932,7 +932,7 @@ import-dwg-with-xrefs	Bring a DWG in with its external references	how-to	import-
 import-dxf-file	Import a DXF file into a drawing	how-to	import-export	3	File › Import › Import DXF…	file	written
 import-emf-metafile	Import a Windows metafile (EMF)	how-to	import-export	3	File › Import › Import Metafile…	file	planned
 import-usd-scene	Import a USD or USDZ scene	how-to	import-export	3	File › Import › Import USD…	file+3d	planned
-move-3ds-models	Move a 3DS model in or out of Rodeo	how-to	import-export	3	File › Import › Import 3DS… + File › Export › Export 3DS	file+3d	planned
+move-3ds-models	Move a 3DS model in or out of Rodeo	how-to	import-export	3	File › Import › Import 3DS… + File › Export › Export 3DS…	file+3d	planned
 move-iges-files	Move IGES files in and out of Rodeo	how-to	import-export	3	File › Import › Import IGES… + File › Export › Export IGES (3D only)…	file+3d	planned
 move-ply-meshes	Import a PLY mesh into a drawing	how-to	import-export	3	File › Import › Import PLY… + File › Export › Export PLY	file+3d	written
 open-archicad-project	Open an Archicad project, archive or template	how-to	import-export	3	File › Open…	file+3d	planned

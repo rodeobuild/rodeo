@@ -44,7 +44,7 @@ interface TextField extends FieldBase {
 
 interface ChoiceField extends FieldBase {
   readonly kind: "choice";
-  /** for long option names */
+  /** for long option names; a choice with one option is shown disabled */
   readonly wide?: boolean;
   readonly value: string;
   readonly options: readonly { readonly value: string; readonly label: string }[];
@@ -96,6 +96,8 @@ export async function toolPrefs(title: string, fields: readonly PrefField[], not
         ...f.options.map((o) => h("option", { value: o.value, text: o.label })),
       );
       select.value = f.value;
+      // one option is shown, not offered: the person sees which one they get
+      select.disabled = f.options.length === 1;
       rows.push(field(f.label, select, ""));
       reads.set(f.key, () => ({ value: select.value }));
       continue;

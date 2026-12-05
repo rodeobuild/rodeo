@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-05T12:20:00Z",
+    "versions-asked",
+    "Every export asks which version",
+    `Exporting, or Save As and Save a Copy As to another format, now asks which version to write, so the file opens in the program the person has.
+- Vectorworks: 2026 down to 2023. A new drawing saved as .vwx is a Vectorworks 2026 file, started from a blank drawing Vectorworks saved itself.
+- AutoCAD, Rhino, IFC, FBX, Collada, PDF, STEP, SketchUp, STL and PLY offer their versions; glTF, 3DS, SVG, EPSF, IGES and KML show the one version Rodeo writes.
+- Save over a file written with Save As writes the same version again.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-05T12:02:00Z",
     "archicad-28",
     "Archicad 28 projects open with their walls",

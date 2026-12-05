@@ -58,14 +58,21 @@ function narrow(rec: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Whether legacy.ts gives the body of the 2018+ record `rec` back as it is, read as a 2013 body. */
+/** Types legacy.ts keeps as they are without converting them (its SAME_BODY): aux data, the symbol library and its folders. */
+const SAME_BODY = new Set([76, 54, 92]);
+
+/**
+ * Whether legacy.ts gives the body of the 2018+ record `rec` back as it is, read as a 2013 body: a type it
+ * converts to the same bytes, or one it keeps as it is. A type it neither converts nor keeps (the blank's
+ * record formats, styles, preview images…) is left out of the made-up 2013 file.
+ */
 function keptAsIs(rec: Uint8Array): boolean {
   if (rec[0x19] === 0) return true;
   const body = rec.subarray(0x50);
   try {
     const doc = docBody(rec[0x19], body);
     const made = doc !== undefined ? doc : shapeBody(rec[0x19], body);
-    return made === undefined || (made !== null && same(made, body));
+    return made === undefined ? SAME_BODY.has(rec[0x19]) : made !== null && same(made, body);
   } catch {
     return false;
   }
@@ -92,9 +99,25 @@ function failure(bytes: Uint8Array): string {
   }
 }
 
+/**
+ * A record with its saved pointers made small: a 2013 file keeps them as u32, and the blank's are the 64-bit
+ * addresses Vectorworks saved it with. Each distinct pointer gets its own small one, so owners still match.
+ */
+const pointers = new Map<bigint, bigint>();
+function small(rec: Uint8Array): Uint8Array {
+  const out = rec.slice();
+  for (const at of [0x10, 0x26]) {
+    const p = u64(out, at);
+    if (p === 0n) continue;
+    if (!pointers.has(p)) pointers.set(p, 0x10000n + 0x40n * BigInt(pointers.size));
+    setU64(out, at, pointers.get(p)!);
+  }
+  return out;
+}
+
 const blank = blankDrawing("mm");
 const blankRead = readContainer(blank);
-const blankAll = splitRecords(blankRead.raw).map((r) => r.data);
+const blankAll = splitRecords(blankRead.raw).map((r) => small(r.data));
 const blankRecords = blankAll.filter(keptAsIs);
 
 // 1. a 2018+ drawing is still read as Snappy chunks
@@ -132,7 +155,7 @@ check(
 // 5. units written in ASCII (as 2013 writes them) are found when the UTF-16 name is not there
 const ftinBlank = blankDrawing("ftin");
 const ftinRecords = splitRecords(readContainer(ftinBlank).raw)
-  .map((r) => r.data)
+  .map((r) => small(r.data))
   .filter(keptAsIs);
 const asciiHeader = readContainer(ftinBlank).header.slice();
 asciiHeader.fill(0, 0x1c6, 0x1c6 + 42);
@@ -179,7 +202,7 @@ const newError = failure(newFile);
 check(newError.startsWith("bad chunk") && !newError.includes("can't read yet"), `a 2018 file that fails keeps its error: ${newError}`);
 
 // 10. a legacy drawing's header carries a 2018+ version string, so saving writes the 2018+ layout
-check(new TextDecoder().decode(read.header.subarray(0x0e, 0x2e)).startsWith("VW31.2.0"), "a legacy drawing's header carries the 2018+ version string");
+check(new TextDecoder().decode(read.header.subarray(0x0e, 0x2e)).startsWith("VectorWorks 228"), "a legacy drawing's header carries the 2018+ version string");
 
 // 11. saved as it would be (2018+ header, Snappy chunks), the drawing reads back: its records and units
 for (const [name, legacy, records] of [
@@ -267,7 +290,7 @@ check(midBack.every((r, i) => same(guidFree(r), guidFree(midRecords[i]))), "ever
 const midGuids = new Set(midBack.map((r) => new Rec(r).guid));
 check(midGuids.size === midBack.length && midBack.every((r) => r.subarray(0x38, 0x48).some((b) => b !== 0)), "every 2016 record gets its own nonzero GUID");
 check(same(readContainer(midFile(blank, midRecs)).raw, mid.raw), "the same 2016 file reads to the same GUIDs every time");
-check(new TextDecoder().decode(mid.header.subarray(0x0e, 0x2e)).startsWith("VW31.2.0") && mid.savedWith === "VW21.0.3", "a 2016 drawing gets a 2018+ header and keeps the version it was saved with");
+check(new TextDecoder().decode(mid.header.subarray(0x0e, 0x2e)).startsWith("VectorWorks 228") && mid.savedWith === "VW21.0.3", "a 2016 drawing gets a 2018+ header and keeps the version it was saved with");
 
 // 15. the same 2016 file streamed in small slices reads the same
 const midStreamed = await readContainerStream(bytesSource(midFile(blank, midRecs)), { slice: 4 << 10 });
@@ -401,7 +424,7 @@ const late = readContainer(lateFile(blank, lateRecs));
 const lateBack = splitRecords(late.raw).map((r) => r.data);
 check(late.chunkCount === 0 && late.converted === "2017", `a 2017-format body reads as records and is marked so (${late.converted})`);
 check(lateBack.length === lateRecords.length && lateBack.every((r, i) => same(r, lateRecords[i])), `every 2017 record reads back as it was, its own GUID kept (${lateBack.length})`);
-check(late.savedWith === "191" && new TextDecoder().decode(late.header.subarray(0x0e, 0x2e)).startsWith("VW31.2.0"), `an exported file's "VectorWorks 191" is kept as its saved-with (${late.savedWith}) and the drawing gets a 2018+ header`);
+check(late.savedWith === "191" && new TextDecoder().decode(late.header.subarray(0x0e, 0x2e)).startsWith("VectorWorks 228"), `an exported file's "VectorWorks 191" is kept as its saved-with (${late.savedWith}) and the drawing gets a 2018+ header`);
 const lateStreamed = await readContainerStream(bytesSource(lateFile(blank, lateRecs)), { slice: 4 << 10 });
 check(lateStreamed.converted === "2017" && lateStreamed.records.length === lateBack.length && lateStreamed.records.every((r, i) => same(r, lateBack[i])), "2017-format file streamed in 4 KB slices: the same records");
 check(readContainer(lateFile(blank, lateRecs, "VW22.0.1 VW22.0.1")).converted === "2017", "the same body under versions a saved 2017 file names reads the same");
