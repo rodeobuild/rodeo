@@ -88,6 +88,7 @@ export const RELEASES: readonly Release[] = [
 - Walls with a complex profile come in as their profile, run along the wall (a stepped parapet, a gable, a kerb), in each part's building material, where before they were a block of the wall's outline as tall as the wall.
 - Slanted and double-slanted walls lean as they do in Archicad, where before they stood upright; walls kept as slanted at 90° are plain walls again.
 - Morphs drawn only by their edges come in as those edges, 3D polygons in a group, where before they were left out.
+- Grid lines come in with their bubbles and labels, on every story they show on and in sections and elevations, where before their markers (whose scripts are in Archicad's own library) were left out or came in as 1 m boxes.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

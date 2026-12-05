@@ -50,6 +50,9 @@ const M = 1000;
 /** Paper millimetres to mils (a line weight). */
 const MILS = 1 / 0.0254;
 
+/** The Standard grid marker's subtype (a grid line's marker, in Archicad's own library). */
+const GRID_MARKER = "31759AEF-8A25-4BAC-A237-48E1094B43E7";
+
 /** The scale floor plan text and dimensions are drawn at (1:100), as model text sizes are paper sizes. */
 const PLAN_SCALE = 100;
 
@@ -969,6 +972,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const v: Vec = [n.x * b2, n.y * b2, 0];
     const category = categoryOf(o.layer);
     const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
+    // a grid line's marker whose script is in Archicad's own library: its line and bubbles drawn from its parameters
+    const grid = !run ? gridMarker(o, PLAN_SCALE) : null;
+    if (grid) {
+      // on every story's plan where it shows on all (AC_StoryVisibility "All"), as Archicad shows it
+      const all = o.params.some((q) => q.name === "AC_StoryVisibility_i" && q.value === 1);
+      for (const k of all ? storeys.keys() : [storey]) for (const it of grid) draw(k, category, it.shape, it.attrs);
+      continue;
+    }
     const frame = objectFrame(o, corner, run);
     const bodies = run ? partBodies(run, frame, look) : [];
     // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
@@ -1157,7 +1168,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const corner: Vec = [o.position.x * M, o.position.y * M, 0];
     const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null);
     const symbol = run ? partPlan(run, objectFrame(o, corner, run), planLook) : [];
+    const grid = !run ? gridMarker(o, out.scale) : null;
     if (symbol.length) for (const it of symbol) out.put(category, it.shape, it.attrs);
+    else if (grid) for (const it of grid) out.put(category, it.shape, it.attrs);
     else if (o.a > 0 || o.b > 0) {
       const dir = { x: Math.cos(o.angle) * (o.mirrored ? -1 : 1), y: Math.sin(o.angle) * (o.mirrored ? -1 : 1) };
       out.put(category, { kind: "polygon", points: footprint(corner, dir, { x: -Math.sin(o.angle), y: Math.cos(o.angle) }, o.a * M, o.b * M), closed: true }, outlineAttrs);
@@ -1168,6 +1181,37 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     .filter((cam) => cam.ownerKind !== "hotlinkModule" && cam.viewCone > 0 && cam.viewCone < 180)
     .map((cam) => ({ name: cam.name.trim() || "Camera", eye: [cam.eye.x * M, cam.eye.y * M, cam.eye.z * M], target: [cam.target.x * M, cam.target.y * M, cam.target.z * M], viewCone: cam.viewCone }));
   if (cameras.length) approx("cameras are saved views, each opening in 3D through its camera");
+
+  /**
+   * A grid line's marker (Archicad's Standard grid marker, not in the project), from its parameters: its line from
+   * where it stands along its angle for AC_Length (an arc of AC_Radius through AC_Angle for an arc grid), in its line
+   * pen, and at each end AC_MarkerStart and AC_MarkerEnd ask for, a circle AC_MarkerSize across on paper (at
+   * `scale`) just past the end, with its AC_MarkerText_1 centred in it at AC_TextSize_1. Null for any other part.
+   */
+  function gridMarker(o: (typeof lp.objects)[number], scale: number): { shape: NewShape; attrs?: Partial<Attributes> }[] | null {
+    if (!/grid marker/i.test(o.libPart?.fileName ?? "") && o.libPart?.subtype?.toUpperCase() !== GRID_MARKER) return null;
+    const param = (name: string): unknown => o.params.find((q) => q.name.toLowerCase() === name.toLowerCase())?.value;
+    const num = (name: string, or: number): number => (typeof param(name) === "number" && Number.isFinite(param(name)) ? (param(name) as number) : or);
+    const length = num("AC_Length", 0) * M;
+    if (!(length > 0)) return null;
+    const start = { x: o.position.x * M, y: o.position.y * M };
+    const dir = { x: Math.cos(o.angle), y: Math.sin(o.angle) };
+    const end = { x: start.x + dir.x * length, y: start.y + dir.y * length };
+    const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [{ shape: { kind: "line", a: start, b: end }, attrs: penOf(num("AC_LinePen", 1)) }];
+    const r = (num("AC_MarkerSize", 6) * scale) / 2;
+    const label = String(param("AC_MarkerText_1") ?? "");
+    const text = num("AC_TextSize_1", 2.5) * scale;
+    for (const [at, away, wanted] of [
+      [start, -1, param("AC_MarkerStart")],
+      [end, 1, param("AC_MarkerEnd")],
+    ] as const) {
+      if (wanted === false || wanted === 0) continue;
+      const c = { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
+      out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num("AC_MarkerPen", 1)), fillPattern: 0 } });
+      if (label) out.push({ shape: { kind: "text", at: c, text: label, height: text, hAlign: 2, vAlign: 3 }, attrs: penOf(num("AC_TextPen_1", 1)) });
+    }
+    return out;
+  }
 
   // ---- notes -------------------------------------------------------------------------------------
   const notes = [...approximated.keys()];
