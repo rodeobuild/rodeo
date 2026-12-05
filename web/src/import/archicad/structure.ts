@@ -1276,6 +1276,60 @@ function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } |
 }
 
 /**
+ * Points for railing nodes the file gives none of (a node attached to a stair stores no point, only its host,
+ * Jooste House's RAILING - 003): a node's own parts (its post, its connections) stand where it is, set in from
+ * the reference line by as much as its neighbours' parts are, so the railing's line through the node before
+ * runs along their two parts' positions, the line through the node after likewise, and the node is where the two
+ * meet (on a straight run, along it where its parts stand). Only where its parts agree on one place (within
+ * 1 cm), its neighbours have points with parts within 0.5 m of them; its height runs between theirs.
+ */
+export function withRailingNodePoints(structure: Structure, parts: readonly { readonly owner: { readonly kind: string; readonly guid: string } | null; readonly position: Point3 }[]): Structure {
+  if (!structure.railings.some((r) => r.nodeParts && r.nodes.some((n) => !n))) return structure;
+  const at = new Map<string, Point3[]>();
+  for (const o of parts) if (o.owner && Math.hypot(o.position.x, o.position.y) > 1e-9) (at.get(o.owner.guid) ?? at.set(o.owner.guid, []).get(o.owner.guid)!).push(o.position);
+  const railings = structure.railings.map((r) => {
+    if (!r.nodeParts || r.nodes.every((n) => n)) return r;
+    // where node k's own parts stand, if they agree on one place
+    const placeOf = (k: number): Point2 | null => {
+      const ps = Object.entries(r.nodeParts!).flatMap(([g, j]) => (j === k ? (at.get(g) ?? []) : []));
+      if (!ps.length || ps.some((p) => Math.hypot(p.x - ps[0].x, p.y - ps[0].y) > 0.01)) return null;
+      return { x: ps[0].x, y: ps[0].y };
+    };
+    const nodes = r.nodes.map((n, k) => {
+      if (n || k === 0 || k + 1 >= r.nodes.length || r.attached?.[k]) return n;
+      const a = r.nodes[k - 1];
+      const b = r.nodes[k + 1];
+      const pa = placeOf(k - 1);
+      const pk = placeOf(k);
+      const pb = placeOf(k + 1);
+      if (!a || !b || !pa || !pk || !pb || Math.hypot(pa.x - a.x, pa.y - a.y) > 0.5 || Math.hypot(pb.x - b.x, pb.y - b.y) > 0.5) return n;
+      const da = { x: pk.x - pa.x, y: pk.y - pa.y };
+      const db = { x: pb.x - pk.x, y: pb.y - pk.y };
+      const cross = da.x * db.y - da.y * db.x;
+      const la = Math.hypot(da.x, da.y);
+      const lb = Math.hypot(db.x, db.y);
+      if (la < 1e-6 || lb < 1e-6) return n;
+      let p: Point2;
+      if (Math.abs(cross) > 1e-6 * la * lb) {
+        // a + s·da = b + t·db
+        const s = ((b.x - a.x) * db.y - (b.y - a.y) * db.x) / cross;
+        p = { x: a.x + s * da.x, y: a.y + s * da.y };
+      } else {
+        // a straight run: as far along it from a as its parts stand from a's
+        const u = { x: da.x / la, y: da.y / la };
+        p = { x: a.x + u.x * la, y: a.y + u.y * la };
+      }
+      const ta = Math.hypot(p.x - a.x, p.y - a.y);
+      const tb = Math.hypot(b.x - p.x, b.y - p.y);
+      const z = ta + tb > 1e-9 ? a.z + ((b.z - a.z) * ta) / (ta + tb) : a.z;
+      return { x: p.x, y: p.y, z };
+    });
+    return { ...r, nodes };
+  });
+  return { ...structure, railings };
+}
+
+/**
  * Step lines for each stair that has a flight but no scheme: where its placed treads and risers stand
  * along the flight (a tread or riser at the plan origin is a slot Archicad keeps unused) gives the going,
  * and the lines go from side to side at every going from the bottom end to the top.

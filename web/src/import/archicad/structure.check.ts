@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
-import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, withFlightSteps, type Stair, type Structure } from "./structure.ts";
+import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, withFlightSteps, withRailingNodePoints, type Railing, type Stair, type Structure } from "./structure.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -622,6 +622,21 @@ function sweep(index: number, r: Structure, all: ReadonlyMap<string, readonly Ar
   const parts = [at("r0", 9.4, 5), at("t0", 9.4, 5), at("t1", 9.4, 6), at("t2", 9.4, 7), at("t3", 0, 0)];
   const s = withFlightSteps({ stairs: [stair] } as unknown as Structure, parts).stairs[0];
   check(s.stepLines.length === 4 && s.stepLines[1].a.x === 1 && s.stepLines[3].b.x === 3 && s.walkingLine[2].y === 0.6, `a stair with no scheme: step lines at every going along its flight (${s.stepLines.length})`);
+}
+
+// a railing node attached to a stair stores no point: it is where the railing's lines through its neighbours,
+// along the parts they and it own (each set in 5 cm, as Jooste House's are), meet; its height between theirs
+{
+  const railing = {
+    guid: "R", nodes: [{ x: 0, y: 0, z: 0 }, null, { x: -2, y: 3, z: 1 }], segments: ["s0", "s1"], parts: {}, componentSegment: {},
+    nodeParts: { p0: 0, p1: 1, c1: 1, p2: 2 },
+  } as unknown as Railing;
+  const at = (guid: string, x: number, y: number) => ({ owner: { kind: "railing post", guid }, position: { x, y, z: 0 } });
+  const parts = [at("p0", -0.05, 0), at("p1", -0.05, 2.95), at("c1", -0.05, 2.95), at("p2", -2, 2.95)];
+  const n = withRailingNodePoints({ railings: [railing] } as unknown as Structure, parts).railings[0].nodes[1];
+  check(!!n && Math.abs(n.x) < 1e-9 && Math.abs(n.y - 3) < 1e-9 && Math.abs(n.z - 0.6) < 1e-9, `a railing node with no point is where its neighbours' lines meet (${n && [n.x, n.y, n.z].map((v) => v.toFixed(3)).join(", ")})`);
+  const disagree = withRailingNodePoints({ railings: [railing] } as unknown as Structure, [...parts.slice(0, 2), at("c1", 1, 1), parts[3]]).railings[0].nodes[1];
+  check(disagree === null, "and stays without one where its own parts disagree on its place");
 }
 
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
