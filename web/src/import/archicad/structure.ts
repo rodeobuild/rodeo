@@ -82,8 +82,9 @@
 //
 // Stair. The header as above; it owns treads and risers (VBElem::Tread, VBElem::Riser), side and
 // monolith structures, its library-part Symbs (382c5061…, d1d25093…) and, in most stairs, a
-// VBElem::StairSchemeGeometry (3f141750…) whose step lines are records 03 00 3d 00 + x1,y1,x2,y2 in
-// the stair's local plan coordinates, in order up the stair. The placement is the one 3D point
+// VBElem::StairSchemeGeometry (3f141750…) whose step lines are records 03 00 3d 00 + the line's box
+// (x min, y min, x max, y max), its point count (2) and 24 bytes on its ends x1,y1,x2,y2, in the
+// stair's local plan coordinates, in order up the stair. The placement is the one 3D point
 // followed by a 3x3 matrix turning about z that the stair's data holds (its offset varies with what
 // comes before it: one such matrix per stair in every sample; with it, step lines of stairs land on
 // their railings' nodes where samples have both).
@@ -354,6 +355,12 @@ export interface Stair extends ElementBase {
   readonly outline: readonly Point2[];
   /** local walking line: the step lines' midpoints */
   readonly walkingLine: readonly Point2[];
+  /**
+   * The outline of the tread on each step line, from the scheme (see treadOutlinesOf): for line k, the
+   * polygon from line k to line k + 1 in the stair's local plan coordinates (a landing's too, whatever
+   * its shape), or null where the scheme has none (the top line).
+   */
+  readonly treadOutlines?: readonly (readonly Point2[] | null)[];
   /** local → plan placement (a turn about z), story-relative z */
   readonly placement: Placement | null;
   /** the Symb objects the stair owns (its library-part representation; read by libparts.ts) */
@@ -1151,12 +1158,54 @@ function stepLines(o: ArchicadObject | undefined): { a: Point2; b: Point2 }[] {
   const d = o.data;
   for (let p = 39; p + 36 <= d.length; p++) {
     if (d[p] !== 3 || d[p + 1] !== 0 || d[p + 2] !== 0x3d || d[p + 3] !== 0) continue;
-    const v = [0, 1, 2, 3].map((k) => f64(d, p + 4 + 8 * k));
+    // the record is the line's box (x min, y min, x max, y max), its point count (2) and, 24 bytes on,
+    // its two ends: a line falling from left to right has its ends at the box's other two corners
+    const box = [0, 1, 2, 3].map((k) => f64(d, p + 4 + 8 * k));
+    const ends = u32(d, p + 36) === 2 && p + 96 <= d.length ? [0, 1, 2, 3].map((k) => f64(d, p + 64 + 8 * k)) : null;
+    const v = ends && finite(...ends) && ends.every((x, k) => x >= box[k % 2] - 1e-6 && x <= box[2 + (k % 2)] + 1e-6) ? ends : box;
     if (!finite(...v) || (v[0] === v[2] && v[1] === v[3])) continue;
     out.push({ a: { x: v[0], y: v[1] }, b: { x: v[2], y: v[3] } });
     p += 35;
   }
   return out;
+}
+
+/**
+ * The scheme's polygons: records 00 01 1f 00, then the polygon's box (x min, y min, x max, y max as
+ * f64), its vertex count (u32) and 24 bytes on, the vertices as x,y f64 pairs, closed (the last is the
+ * first). Grow's scheme of a U-shaped stair has one per tread from step line to step line, the
+ * landing's two halves included, then each tread again split in two along the walking line, and
+ * more; a stair's own tread polygons are told apart from the rest by their vertices (treadOutlinesOf).
+ */
+function schemePolygons(d: Uint8Array): Point2[][] {
+  const out: Point2[][] = [];
+  for (let q = 39; q + 64 <= d.length; q++) {
+    if (d[q] !== 0 || d[q + 1] !== 1 || d[q + 2] !== 0x1f || d[q + 3] !== 0) continue;
+    const box = [0, 1, 2, 3].map((k) => f64(d, q + 4 + 8 * k));
+    const n = u32(d, q + 36);
+    if (!finite(...box) || box[0] > box[2] || box[1] > box[3] || n < 4 || n > 4096 || q + 64 + 16 * n > d.length) continue;
+    const pts: Point2[] = [];
+    for (let i = 0; i < n; i++) pts.push({ x: f64(d, q + 64 + 16 * i), y: f64(d, q + 72 + 16 * i) });
+    const inBox = pts.every((p) => finite(p.x, p.y) && p.x >= box[0] - 1e-6 && p.x <= box[2] + 1e-6 && p.y >= box[1] - 1e-6 && p.y <= box[3] + 1e-6);
+    if (!inBox || Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) > 1e-6) continue;
+    out.push(pts.slice(0, -1));
+    q += 63 + 16 * n;
+  }
+  return out;
+}
+
+/** Each step line's tread outline: the first scheme polygon with both ends of that line and both ends of the next among its vertices. */
+function treadOutlinesOf(o: ArchicadObject | undefined, steps: readonly { a: Point2; b: Point2 }[]): { treadOutlines?: (Point2[] | null)[] } {
+  if (!o || steps.length < 2) return {};
+  const polygons = schemePolygons(o.data);
+  if (!polygons.length) return {};
+  const has = (poly: readonly Point2[], p: Point2): boolean => poly.some((v) => Math.hypot(v.x - p.x, v.y - p.y) < 1e-4);
+  const outlines = steps.map((l, k) => {
+    const next = steps[k + 1];
+    if (!next) return null;
+    return polygons.find((poly) => has(poly, l.a) && has(poly, l.b) && has(poly, next.a) && has(poly, next.b)) ?? null;
+  });
+  return outlines.some((x) => x) ? { treadOutlines: outlines } : {};
 }
 
 /** Step lines turned the same way (each line's a end on the side the previous line's a end was), by which pairing joins nearer. */
@@ -1193,6 +1242,7 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
     stepLines: steps,
     outline: steps.length > 1 ? [...steps.map((l) => l.a), ...steps.map((l) => l.b).reverse()] : [],
     walkingLine: steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 })),
+    ...treadOutlinesOf(scheme ? byGuid.get(scheme) : undefined, steps),
     placement: placementAfter(d, h.end, f.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
     treadThickness: treadThicknesses(parts.get(CLASS.tread) ?? [], byGuid),

@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-05T12:00:00Z",
+    "archicad-landings",
+    "Archicad stair landings and turning steps in their own shapes",
+    `Archicad stairs now come in with every tread in the shape the project gives it, landings and turning steps included.
+- A landing is its own shape (a U-shaped stair's two halves, an L-shaped stair's corner), where before it was left out or drawn as a plain step.
+- Steps on some stairs that came in turned the wrong way, or not at all, now sit as they should.
+- A railing point fixed to a slab's edge now stands on that corner of the slab, so its rails and posts come in.`,
+    "walls",
+  ),
+  release(
     "2026-12-04T12:01:00Z",
     "archicad-gdl",
     "Archicad doors, windows and objects come in as themselves",

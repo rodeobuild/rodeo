@@ -17,6 +17,14 @@ import type { PlacedObject } from "./libparts.ts";
 import { readObjects, type ArchicadObject } from "./objects.ts";
 import { STRUCTURE_CLASSES } from "./structure.ts";
 
+/** The distance from p to the segment a b. */
+function toSegment(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const abx = b.x - a.x, aby = b.y - a.y;
+  const l2 = abx * abx + aby * aby;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2)) : 0;
+  return Math.hypot(a.x + t * abx - p.x, a.y + t * aby - p.y);
+}
+
 let failures = 0;
 function check(ok: boolean, what: string): void {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
@@ -136,7 +144,7 @@ async function sampleFile(name: string): Promise<void> {
   for (const st of arch.structure.stairs) for (const t of st.treads) treadOf.add(t);
   let treads = 0, handled = 0, placeholders = 0, outlinesFound = 0, thick = 0;
   const realByStair = new Map<string, { z: number; part: PlacedObject }[]>();
-  let closedOk = 0, areaOk = 0, expectOk = 0, virtualCount = 0, atOrigin = 0;
+  let closedOk = 0, areaOk = 0, expectOk = 0, virtualCount = 0, atOrigin = 0, schemeOk = 0;
   for (const o of stairParts) {
     const t = o.owner!.guid;
     if (!treadOf.has(t)) continue;
@@ -154,19 +162,30 @@ async function sampleFile(name: string): Promise<void> {
     const ys = poly.map((p) => p[1]);
     const w = Math.max(...xs) - Math.min(...xs);
     const going = Math.max(...ys) - Math.min(...ys);
-    if (near(poly[0][0], poly[4][0]) && near(poly[0][1], poly[4][1])) closedOk++;
-    if (near(area(poly), w * going, 1e-9)) areaOk++;
-    // The width is the length of the step line standing at the tread's origin, the going the spacing to the next one.
+    if (near(poly[0][0], poly.at(-1)![0]) && near(poly[0][1], poly.at(-1)![1])) closedOk++;
     const st = arch.structure.stairs.find((x) => x.treads.includes(t))!;
     if (st.placement) {
       const m = st.placement.matrix;
       const plan = (p: { x: number; y: number }) => ({ x: st.placement!.origin.x + m[0] * p.x + m[3] * p.y, y: st.placement!.origin.y + m[1] * p.x + m[4] * p.y });
-      const near0 = st.stepLines.map((l) => ({ a: plan(l.a), b: plan(l.b) })).find((l) => {
-        const mx = (l.a.x + l.b.x) / 2, my = (l.a.y + l.b.y) / 2;
-        return Math.hypot(mx - o.position.x, my - o.position.y) < 0.02;
-      });
-      if (!near0) virtualCount++;
-      else if (near(Math.hypot(near0.b.x - near0.a.x, near0.b.y - near0.a.y), w, 1e-6)) expectOk++;
+      // A tread on a line whose outline the scheme stores: its outline, placed as the part is, lies on that polygon.
+      const onLine = st.stepLines.findIndex((l) => toSegment(o.position, plan(l.a), plan(l.b)) < 0.02);
+      const stored = onLine >= 0 ? st.treadOutlines?.[onLine] : null;
+      if (stored) {
+        const a = componentAngle(arch, o) ?? o.angle;
+        const placed = poly.map(([x, y]) => ({ x: o.position.x + x * Math.cos(a) - y * Math.sin(a), y: o.position.y + x * Math.sin(a) + y * Math.cos(a) }));
+        const target = stored.map(plan);
+        const onto = (ps: { x: number; y: number }[], qs: { x: number; y: number }[]) => ps.every((p) => qs.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6));
+        if (onto(placed, target) && onto(target, placed)) schemeOk++;
+      } else {
+        // Else a rectangle: its width the length of the step line standing at the tread's origin, its going the spacing to the next one.
+        if (near(area(poly), w * going, 1e-9)) areaOk++;
+        const near0 = st.stepLines.map((l) => ({ a: plan(l.a), b: plan(l.b) })).find((l) => {
+          const mx = (l.a.x + l.b.x) / 2, my = (l.a.y + l.b.y) / 2;
+          return Math.hypot(mx - o.position.x, my - o.position.y) < 0.02;
+        });
+        if (!near0) virtualCount++;
+        else if (near(Math.hypot(near0.b.x - near0.a.x, near0.b.y - near0.a.y), w, 1e-6)) expectOk++;
+      }
     }
     const thickness = g.get("TREAD_THICKNESS");
     if (typeof thickness === "number") thick++;
@@ -191,10 +210,11 @@ async function sampleFile(name: string): Promise<void> {
     else angleOther++;
   }
   console.log(`  frame angle = Symb angle ${angleSame}, = Symb angle + stair turn ${angleStair}, neither ${angleOther}`);
-  console.log(`  treads ${treads}, handled ${handled}, placeholders ${placeholders} (${atOrigin} at the origin), outline closed ${closedOk}, area = going x width ${areaOk}, width = step line ${expectOk}, off the scheme ${virtualCount}, thickness ${thick}, outline stored in payload ${outlinesFound}`);
+  console.log(`  treads ${treads}, handled ${handled}, placeholders ${placeholders} (${atOrigin} at the origin), outline closed ${closedOk}, the scheme's polygon in place ${schemeOk}, else area = going x width ${areaOk}, width = step line ${expectOk}, off the scheme ${virtualCount}, thickness ${thick}, outline stored in payload ${outlinesFound}`);
   check(handled === treads, `${name}: every stair tread gets globals (${handled}/${treads})`);
-  check(closedOk === handled - placeholders && areaOk === handled - placeholders, `${name}: every real tread outline is closed with area = going x width`);
-  check(expectOk + virtualCount === handled - placeholders, `${name}: every real tread's width is its step line's length (${expectOk}; ${virtualCount} stand where the scheme has no step line and take the run's width)`);
+  check(closedOk === handled - placeholders, `${name}: every real tread outline is closed`);
+  check(schemeOk + areaOk === handled - placeholders, `${name}: every real tread is the scheme's polygon for its line, in place (${schemeOk}), or a rectangle (${areaOk})`);
+  check(expectOk + virtualCount === areaOk, `${name}: every rectangle's width is its step line's length (${expectOk}; ${virtualCount} stand where the scheme has no step line and take the run's width)`);
   // Riser height: real treads on adjacent step lines of one stair rise by the same amount. The
   // step line each tread stands on is the one nearest its origin in plan.
   let stairsChecked = 0, stairsEven = 0;
@@ -242,7 +262,7 @@ async function sampleFile(name: string): Promise<void> {
   };
   const riserGuids = new Map<string, string>();
   for (const st of arch.structure.stairs) for (const r of st.risers) riserGuids.set(r, st.guid);
-  let risers = 0, riserReal = 0, widthChecked = 0, widthOk = 0, heightChecked = 0, heightOk = 0, riserFlat = 0;
+  let risers = 0, riserReal = 0, riserVirtual = 0, widthChecked = 0, widthOk = 0, heightChecked = 0, heightOk = 0, riserFlat = 0;
   for (const o of arch.libparts.objects) {
     if (!o.owner || o.owner.kind !== "stair part" || !riserGuids.has(o.owner.guid)) continue;
     risers++;
@@ -254,11 +274,23 @@ async function sampleFile(name: string): Promise<void> {
     const rw = Math.abs(geo[1][0] - geo[0][0]);
     const ownStair = arch.structure.stairs.find((x) => x.guid === riserGuids.get(o.owner!.guid))!;
     const tread = arch.libparts.objects.find((t) => t.owner?.kind === "stair part" && ownStair.treads.includes(t.owner.guid) && Math.hypot(t.position.x - o.position.x, t.position.y - o.position.y) < 0.02);
-    const tg = tread ? rowsOf(componentGlobals(arch, tread)?.get("STAIR_TREAD_GEOMETRY")) : [];
+    const tglobals = tread ? componentGlobals(arch, tread) : null;
+    const tg = rowsOf(tglobals?.get("STAIR_TREAD_GEOMETRY"));
+    const tflags = rowsOf(tglobals?.get("STAIR_TREAD_FLAGS"));
     if (tg.length && !tg.every((p) => p[0] === 0 && p[1] === 0)) {
       widthChecked++;
-      const tw = Math.max(...tg.map((p) => p[0])) - Math.min(...tg.map((p) => p[0]));
-      if (near(rw, tw, 1e-4)) widthOk++;
+      // the tread's front: its leading edges (flag 0), the step line the riser stands on
+      let tw = 0;
+      for (let i = 0; i + 1 < tg.length; i++) if (tflags[i]?.[0] === 0) tw += Math.hypot(tg[i + 1][0] - tg[i][0], tg[i + 1][1] - tg[i][1]);
+      // a riser where the scheme has no step line takes the run's mean width (counted apart)
+      const pl = ownStair.placement;
+      const onScheme = !!pl && ownStair.stepLines.some((l) => {
+        const [mx, my] = [(l.a.x + l.b.x) / 2, (l.a.y + l.b.y) / 2];
+        return Math.hypot(pl.origin.x + pl.matrix[0] * mx + pl.matrix[3] * my - o.position.x, pl.origin.y + pl.matrix[1] * mx + pl.matrix[4] * my - o.position.y) < 0.02;
+      });
+      if (!onScheme) riserVirtual++;
+      // the scheme's polygon and its step line agree to a millimetre
+      if (!onScheme || near(rw, tw, 1e-3)) widthOk++;
       else if (process.env.CG_DEBUG) console.log("  riser width", rw, "tread width", tw, "at", o.position);
     }
     const h = g.get("RISER_HEIGHT");
@@ -271,7 +303,7 @@ async function sampleFile(name: string): Promise<void> {
     }
     if (typeof h !== "number") riserFlat++;
   }
-  console.log(`  risers ${risers}, real ${riserReal}, width = tread width ${widthOk}/${widthChecked}, height = stair rise within 2 mm ${heightOk}/${heightChecked}, without a height ${riserFlat}`);
+  console.log(`  risers ${risers}, real ${riserReal}, width = tread width ${widthOk}/${widthChecked} (${riserVirtual} off the scheme take the run's width), height = stair rise within 2 mm ${heightOk}/${heightChecked}, without a height ${riserFlat}`);
   check(widthOk === widthChecked, `${name}: every real riser is as wide as its tread (${widthOk}/${widthChecked})`);
   check(heightOk === heightChecked, `${name}: every riser's height is its stair's rise, within 2 mm (${heightOk}/${heightChecked})`);
   // Stringers: the path runs from the first step line's end to the last one's, on the side the

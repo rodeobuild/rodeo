@@ -266,6 +266,36 @@ const treads = [g(), g()];
   );
 }
 
+// ---- a stair whose scheme stores its step lines as box + ends and its tread polygons ----------
+const STAIR2 = g();
+{
+  const scheme = g();
+  add(
+    CLASS.stair,
+    STAIR2,
+    payload(CLASS.stair, 27, (o) => element(o, 27, null, ["S-2"], 6, 0, new Out().zeros(40).f64(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1).zeros(8)), [
+      [0x12, LINK.floor, [FLOOR]],
+      [0x11, LINK.stairScheme, [scheme]],
+    ]),
+  );
+  add(
+    CLASS.stairScheme,
+    scheme,
+    payload(CLASS.stairScheme, null, (o) => {
+      o.zeros(6);
+      // two lines falling from left to right: each record is the line's box, then its two ends
+      for (const [x1, y1, x2, y2] of [
+        [0, 1, 1, 0.8],
+        [0, 1.3, 1, 1.1],
+      ])
+        o.u8(3, 0, 0x3d, 0).f64(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)).u32(2).zeros(24).f64(x1, y1, x2, y2).zeros(8);
+      // the tread from the first line to the second: box, count (closed), 24 bytes, points
+      const pts = [0, 1, 1, 0.8, 1, 1.1, 0, 1.3, 0, 1];
+      o.u8(0, 1, 0x1f, 0).f64(0, 0.8, 1, 1.3).u32(5).zeros(24).f64(...pts).zeros(8);
+    }),
+  );
+}
+
 // ---- a railing: placement, two stored nodes, one attached to another element and one to a slab's edge ----------
 
 const RAILING = g();
@@ -367,6 +397,18 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
       near(s.placement.origin.x, 10) &&
       near(s.placement.matrix[0], Math.cos(0.5)),
     "stair: treads, step lines turned one way, outline, walking line, placement",
+  );
+  const s2 = r.stairs.find((x) => x.id === "S-2");
+  check(
+    !!s2 &&
+      s2.stepLines.length === 2 &&
+      near(s2.stepLines[0].a.y, 1) &&
+      near(s2.stepLines[0].b.y, 0.8) &&
+      s2.treadOutlines?.length === 2 &&
+      s2.treadOutlines[0]?.length === 4 &&
+      near(s2.treadOutlines[0][3].y, 1.3) &&
+      s2.treadOutlines[1] === null,
+    "stair: a falling step line read from its ends, not its box; the tread polygon from line to line from the scheme",
   );
   const rl = r.railings[0];
   check(

@@ -39,6 +39,7 @@ import { SUBTYPE, type GdlParam, type WallOpening } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import { railingPartBodies } from "./railingParts.ts";
 import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
+import { unusedStairSlot } from "./componentGlobals.ts";
 
 /** Millimetres in a metre. */
 const M = 1000;
@@ -684,7 +685,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
           }
         }
       }
-      owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
+      // a tread or riser slot Archicad keeps unused draws nothing there either
+      if (!unusedStairSlot(r, o)) owned.set(o.owner.kind, (owned.get(o.owner.kind) ?? 0) + 1);
       continue;
     }
     const storey = storeyOf(o.floor);

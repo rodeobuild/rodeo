@@ -279,7 +279,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 **Limits:**
 - A part whose library part isn't packed in the project, or whose script stops on something Rodeo's GDL doesn't do yet, comes in as a see-through box of its size.
 - Pictures that paint a part (a picture tree's leaves, a poster) aren't brought in: a picture tree is a see-through card, and other textured surfaces show their colour.
-- Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data.
+- Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data, each tread in the shape the project gives it (landings and turning steps included). A stair with no step lines saved in the file comes in without its treads and risers.
 - Railing heights aren't read from the file yet: rails sit 1 m above the floor. A railing point fixed to a slab's edge stands on that corner of the slab. One fixed to a stair or a wall, or to an element that's gone, has no position in the file, so the rails and panels of the segments to and from it are left out, and so are its posts that have no position of their own; rail ends are left out too.
 - Shells and cameras aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
 

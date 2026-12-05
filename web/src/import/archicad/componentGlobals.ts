@@ -17,20 +17,23 @@
 // stair's placement: plan = origin + [[m0, m3], [m1, m4]] · local, with m the 3x3 matrix as stored
 // (row-major). A tread's Symb is placed at the middle of its front line, so the tread's frame is
 // taken from the step lines: x along the line, y up the stair (treadFrame). The Symb's own angle
-// doesn't give the frame in every stair: it is the plan angle for most (41 of Hillside's 43 real
-// treads, 876 of Grow's 1,136), the plan angle plus the stair's turn for some (71 in Grow), and
-// something else for the rest (2 Hillside treads, 256 in Grow, not yet explained). The
-// outline follows the step lines, which is where the stored outline of the one tread that has one
-// lies; componentAngle gives the frame's plan angle, the one to place the part with.
+// is the frame's plan angle in every tread of the samples once the step lines are read from their
+// ends (43 of Hillside's 43, 1,192 of Grow's 1,203 real treads; the box a step line's record starts
+// with, read as its ends before, turned every line falling from left to right, a landing's above all).
+// componentAngle gives the frame's plan angle, the one to place the part with.
+//
+// The outline. The scheme stores each tread's polygon, from its step line to the next (a landing's
+// whatever its shape, a winder's), in the stair's local plan coordinates (Stair.treadOutlines), and a
+// tread on such a line takes it, in its own frame (schemeTread): 1,186 of Grow's treads, 33 of
+// Hillside's. A tread on a line with none (the top line) is the rectangle above: its line's width by
+// the going to the next parallel line.
 //
 // The evidence. The Hillside House's 4th tread stores its own outline in its payload (VBElem::Tread,
 // a 1392-byte object): five x,y pairs, 16 bytes apart, from byte 260 to byte 339, in exactly the
 // order above (0.55 by 0.3 for a 1.1 m wide tread with a 0.3 m going). That is the evidence for the
-// frame, the vertex order and the edge order. Of the 41 real treads in the two samples only that one
-// stores its outline where this module can find it (checked by search in componentGlobals.check.ts),
-// so the other outlines come from the step lines alone. Placeholder treads (Symbs at the origin,
-// well off the stair's step lines, with no outline in their payload) get the one-point outline that
-// makes the Tread script end.
+// frame, the vertex order and the edge order. Placeholder treads (Symbs at the origin, well off the
+// stair's step lines, with no outline in their payload) get the one-point outline that makes the
+// Tread script end.
 //
 // STAIR_TREAD_FLAGS[i][1], the type of edge i (edge i runs from vertex i to i+1): 0 leading (the
 // front, the step line), 1 trailing (the back), 2 left (-x), 3 right (+x), the constants the Tread
@@ -87,6 +90,13 @@ function table(rows: number, cols: number, values: readonly number[]): GdlArray 
 }
 
 const dot = (p: Vec2, q: Vec2): number => p.x * q.x + p.y * q.y;
+/** The distance from p to the segment a b. */
+const toSegment = (p: Vec2, a: Vec2, b: Vec2): number => {
+  const ab = { x: b.x - a.x, y: b.y - a.y };
+  const l2 = dot(ab, ab);
+  const t = l2 > 0 ? Math.max(0, Math.min(1, dot({ x: p.x - a.x, y: p.y - a.y }, ab) / l2)) : 0;
+  return Math.hypot(a.x + t * ab.x - p.x, a.y + t * ab.y - p.y);
+};
 const unit = (p: Vec2): Vec2 => {
   const l = Math.hypot(p.x, p.y);
   return { x: p.x / l, y: p.y / l };
@@ -229,6 +239,19 @@ function riserRise(treads: readonly PlacedObject[], steps: readonly { a: Vec2; b
   return rise > 0.01 ? rise : null;
 }
 
+/**
+ * A tread or riser Symb Archicad keeps unused: at the plan origin, on none of its stair's step lines
+ * (Grow has 138 of each, Hillside 20 treads). Archicad draws nothing for them (the one-point outline
+ * ends the part's script), so they are no loss.
+ */
+export function unusedStairSlot(read: ArchicadRead, part: PlacedObject): boolean {
+  const owner = part.owner;
+  if (!owner || owner.kind !== "stair part" || Math.hypot(part.position.x, part.position.y) > 1e-9) return false;
+  const stair = stairOf(read, owner.guid);
+  if (!stair || !stair.placement || !(stair.treads.includes(owner.guid) || stair.risers.includes(owner.guid))) return false;
+  return treadFrame(stepsInPlan(stair), { x: 0, y: 0 }, part.angle) === null;
+}
+
 /** The plan angle of a stair part's frame (its x along the step lines, its y ahead), for placing the part; null when it isn't a tread or riser on a stair we read. */
 export function componentAngle(read: ArchicadRead, part: PlacedObject): number | null {
   const owner = part.owner;
@@ -292,6 +315,9 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
   };
   const frame = treadFrame(steps, origin, angle);
   if (!frame) return placeholder();
+  const thickness = stair.treadThickness[guid];
+  if (thickness !== undefined) out.set("TREAD_THICKNESS", thickness);
+  if (schemeTread(stair, steps, origin, frame, out)) return;
   const lines = linesFrom(steps, origin, frame);
   const front = frontFrom(lines);
   if (!front) return placeholder();
@@ -309,8 +335,53 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
   out.set("STAIR_TREAD_GEOMETRY", table(5, 3, [w, g, 0, -w, g, 0, -w, 0, 0, w, 0, 0, w, g, 0]));
   // Edge types: 1 trailing (back), 2 left (-x), 0 leading (front), 3 right (+x), and an unread fifth row.
   out.set("STAIR_TREAD_FLAGS", table(5, 1, [1, 2, 0, 3, 0]));
-  const thickness = stair.treadThickness[guid];
-  if (thickness !== undefined) out.set("TREAD_THICKNESS", thickness);
+}
+
+/**
+ * The tread on a step line whose outline the scheme stores (Stair.treadOutlines): that polygon, from
+ * this line to the next, in the part's frame, counter-clockwise from the trailing edge's first vertex,
+ * closed, with each edge's type (leading on this line, trailing on the next, left or right by its
+ * side). A landing's tread, whose line has no parallel line ahead, is drawn so. False when the part
+ * isn't on a line with one.
+ */
+function schemeTread(stair: Stair, steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2, frame: { ux: Vec2; uy: Vec2 }, out: Map<string, Value>): boolean {
+  // the line the part stands on: its middle, or (in some stairs) a point along it, at the part's origin
+  let k = -1;
+  let best = EPS;
+  steps.forEach((l, i) => {
+    const d = toSegment(origin, l.a, l.b);
+    if (d < best) (best = d), (k = i);
+  });
+  const local = k >= 0 ? stair.treadOutlines?.[k] : null;
+  if (!local || local.length < 3 || !steps[k + 1]) return false;
+  const placement = stair.placement!;
+  const m = placement.matrix;
+  const fromPlan = (p: Vec2): Vec2 => {
+    const d = { x: p.x - origin.x, y: p.y - origin.y };
+    return { x: dot(d, frame.ux), y: dot(d, frame.uy) };
+  };
+  let pts = local.map((p) => fromPlan({ x: placement.origin.x + m[0] * p.x + m[3] * p.y, y: placement.origin.y + m[1] * p.x + m[4] * p.y }));
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) area += pts[i].x * pts[(i + 1) % pts.length].y - pts[(i + 1) % pts.length].x * pts[i].y;
+  if (Math.abs(area) < 1e-9) return false;
+  if (area < 0) pts = [...pts].reverse();
+  const ends = (l: { a: Vec2; b: Vec2 }): Vec2[] => [fromPlan(l.a), fromPlan(l.b)];
+  const front = ends(steps[k]);
+  const back = ends(steps[k + 1]);
+  const at = (p: Vec2, line: readonly Vec2[]): boolean => line.some((e) => Math.hypot(p.x - e.x, p.y - e.y) < 1e-3);
+  const type = (ps: readonly Vec2[], i: number): number => {
+    const p = ps[i];
+    const q = ps[(i + 1) % ps.length];
+    if (at(p, front) && at(q, front)) return 0;
+    if (at(p, back) && at(q, back)) return 1;
+    return (p.x + q.x) / 2 < 0 ? 2 : 3;
+  };
+  const start = Math.max(0, pts.findIndex((_, i) => type(pts, i) === 1));
+  pts = [...pts.slice(start), ...pts.slice(0, start)];
+  const flags = pts.map((_, i) => type(pts, i));
+  out.set("STAIR_TREAD_GEOMETRY", table(pts.length + 1, 3, [...pts, pts[0]].flatMap((p) => [p.x, p.y, 0])));
+  out.set("STAIR_TREAD_FLAGS", table(pts.length + 1, 1, [...flags, 0]));
+  return true;
 }
 
 function riserGlobals(
