@@ -36,7 +36,10 @@ model's levels, elements, geometry and parameters with it, in the import's worke
     axis may stay open for parts Revit hides, and a strip lying along one axis, such as a
     moulding, doesn't count as spanning the box). The retry is kept only where the element then
     passes every check: a body with a face drawn by these rules must fill its record box, and its
-    open edges (T-junctions and seams within 0.05 ft aside) must lie on one rim.
+    open edges (T-junctions and seams within 0.05 ft aside) must lie on one rim. There a triangle
+    whose corners the 0.003 ft merge joins is read both ways, as closing the edge it folds onto
+    and as not there (a sliver fanned to a fillet arc finer than that folds flat), and the body is
+    kept where either reading leaves one rim.
   - A curved shell the retry still refuses for open edges is decoded a third time with its ruled
     faces gridded in bands along their twist, rows never closer than the display tolerance, and
     only each face's boundary vertices joined in the rim test.
@@ -51,7 +54,7 @@ model's levels, elements, geometry and parameters with it, in the import's worke
     them, and kept where the whole fills its box or ends at the top its records give it (the top
     of its path plus its type's highest rail).
 - Built with rustc 1.97.1 and wasm-bindgen 0.2.118 (`--target web --out-name rvt`).
-- `rvt_bg.wasm` sha256 `6faf28663dc0cca47884ad267ed5d72915069e5c2f4c0594ab0360d43b4e26d3`.
+- `rvt_bg.wasm` sha256 `b2918b3da3cf915a47764271cf698aecb9a16c6a060f3e4ae9ad970b1212f9a0`.
 - `vendor/rvt-rs-detail`, the slow last pass the import's worker runs once the drawing is open,
   is still v0.15.0 (its own README).
 

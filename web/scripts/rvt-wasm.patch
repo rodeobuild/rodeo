@@ -5165,7 +5165,7 @@ index 00000000..4a0bb5d7
 +    }
 +}
 diff --git a/src/research/native_saved_mesh.rs b/src/research/native_saved_mesh.rs
-index dce44495..3b0e8790 100644
+index dce44495..471f6feb 100644
 --- a/src/research/native_saved_mesh.rs
 +++ b/src/research/native_saved_mesh.rs
 @@ -1,9 +1,11 @@
@@ -5536,7 +5536,7 @@ index dce44495..3b0e8790 100644
                              let face = &g.objects[fi];
                              if let Some(si) = index.resolve(fi, &face.fields["m_pSurf"])? {
                                  let surface = &g.objects[si];
-@@ -3690,8 +3948,577 @@ fn graphics_impl<'a>(
+@@ -3690,8 +3948,602 @@ fn graphics_impl<'a>(
          out.diagnostics
              .push("Hermite surface outside the coordinated repair scope".into());
      }
@@ -5718,7 +5718,23 @@ index dce44495..3b0e8790 100644
 +/// partner open edges, of another face or another chain of the shell, within
 +/// [`SEAM`] at its ends and its middle: two faces that both exist meet there,
 +/// so the shell is complete. Only the rim is then left to lie on one plane.
++///
++/// Under the retry rules a triangle two of whose corners the merge joins has
++/// no area, and may be read either way: as closing the edge it folds onto, or
++/// as not there. A sliver fanned from a point to a fillet arc finer than
++/// [`VISUAL`] folds onto one edge that way, and its triangles, counted there
++/// over and over, close the edges of the faces either side of it; a tread's
++/// outline with a sliver along its nosing is closed by it. The shell is taken
++/// where either reading leaves its open edges on one rim.
 +fn open_edges_form_one_rim(primitives: &[Primitive]) -> bool {
++    open_edges_form_one_rim_reading(primitives, false)
++        || (crate::research::native_parametric_surface::new_rules()
++            && open_edges_form_one_rim_reading(primitives, true))
++}
++
++/// [`open_edges_form_one_rim`], with the triangles the merge flattens left out
++/// where `leave_out_flattened` is set.
++fn open_edges_form_one_rim_reading(primitives: &[Primitive], leave_out_flattened: bool) -> bool {
 +    let mut offset = Vec::with_capacity(primitives.len());
 +    let mut points: Vec<[f64; 3]> = Vec::new();
 +    for p in primitives {
@@ -5827,6 +5843,15 @@ index dce44495..3b0e8790 100644
 +            continue;
 +        }
 +        for t in &primitive.triangles {
++            if leave_out_flattened
++                && t.iter().all(|&k| (k as usize) < primitive.vertices.len())
++                && {
++                    let c = t.map(|k| find(&mut parent, offset[pi] + k as usize));
++                    c[0] == c[1] || c[1] == c[2] || c[0] == c[2]
++                }
++            {
++                continue;
++            }
 +            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
 +                let (Some(_), Some(_)) = (
 +                    primitive.vertices.get(t[a] as usize),
