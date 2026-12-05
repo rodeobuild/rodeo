@@ -91,6 +91,7 @@ export const RELEASES: readonly Release[] = [
 - Grid lines come in with their bubbles and labels, on every story they show on and in sections and elevations, where before their markers (whose scripts are in Archicad's own library) were left out or came in as 1 m boxes.
 - Curtain wall windows, junctions and sun shades made by their own library parts no longer float in a heap at the project's origin (one project had 76 of them 113 m from the building); their panels are drawn plainly in the wall. Layouts' drawing titles are no longer boxes in the model.
 - Railing posts whose place on their railing isn't stored with them stand on their railing, where before they stood in a row at the project's origin.
+- Curtain wall windows and doors made by their own library parts are drawn by those parts, in their panels, where before they were plain glass.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

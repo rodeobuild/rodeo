@@ -662,61 +662,6 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     if (plan) draw(storey, category, { kind: "polygon", points: plan, closed: true }, outlineAttrs);
   }
 
-  for (const cw of st.curtainWalls) {
-    const storey = storeyOf(cw.floor, cw.story);
-    if (storey === null) continue;
-    const segments = new Map(cw.segments.map((s) => [s.guid, s]));
-    // frames' and panels' z are absolute (their segments' are above the story)
-    const at = (p: { x: number; y: number; z: number }): Vec => [p.x * M, p.y * M, p.z * M];
-    const frames: number[][] = [];
-    for (const f of cw.frames) {
-      const seg = (f.segment && segments.get(f.segment)) || cw.segments[0];
-      if (f.section && seg) {
-        const [a, b] = [at(f.axis.begin), at(f.axis.end)];
-        const d = [seg.end.x - seg.begin.x, seg.end.y - seg.begin.y];
-        const dl = Math.hypot(d[0], d[1]) || 1;
-        const n: Vec = [-d[1] / dl, d[0] / dl, 0];
-        const along: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const al = Math.hypot(...along);
-        if (!al) continue;
-        // across the face: square to the axis, in the curtain wall's plane
-        const across = cross(n, along.map((v) => v / al) as unknown as Vec);
-        const w = f.section.width * M;
-        const o: Vec = [a[0] + n[0] * f.section.depthFrom * M - across[0] * (w / 2), a[1] + n[1] * f.section.depthFrom * M - across[1] * (w / 2), a[2] - across[2] * (w / 2)];
-        const depth = (f.section.depthTo - f.section.depthFrom) * M;
-        if (!depth || !w) continue;
-        frames.push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
-      } else if (f.boundsOfBody) {
-        const [lo, hi] = [at(f.bounds.min), at(f.bounds.max)];
-        frames.push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
-      }
-    }
-    const panels: number[][] = [];
-    const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
-    let open = 0;
-    for (const p of cw.panels) {
-      if (p.polygon && p.polygon.length >= 3) {
-        panels.push(...sheetFaces(p.polygon.map(at)));
-        continue;
-      }
-      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
-      // mm): the rectangle its frames span, where they lie in one plane
-      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
-      if (box) {
-        panels.push(...sheetFaces(box.map(at)));
-        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
-      } else open++;
-    }
-    if (open) approx("some curtain wall panels couldn't be placed");
-    const bodies: Body[] = [];
-    if (frames.length) bodies.push({ faces: frames, color: FRAME });
-    if (panels.length) bodies.push({ faces: panels, color: GLASS });
-    if (!bodies.length) {
-      skip("curtain walls with no frames or panels");
-      continue;
-    }
-    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)] }, bodies });
-  }
 
   let stairsDrawn = 0;
   for (const s of st.stairs) {
@@ -799,6 +744,77 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const props = params.map(gdlProperty).filter((p) => p !== null);
     return props.length ? { [`${name?.trim() || "Library Part"}`]: props } : {};
   };
+  // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
+  const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
+  const panelPartsDrawn = new Set<string>();
+  for (const cw of st.curtainWalls) {
+    const storey = storeyOf(cw.floor, cw.story);
+    if (storey === null) continue;
+    const segments = new Map(cw.segments.map((s) => [s.guid, s]));
+    // frames' and panels' z are absolute (their segments' are above the story)
+    const at = (p: { x: number; y: number; z: number }): Vec => [p.x * M, p.y * M, p.z * M];
+    const frames: number[][] = [];
+    for (const f of cw.frames) {
+      const seg = (f.segment && segments.get(f.segment)) || cw.segments[0];
+      if (f.section && seg) {
+        const [a, b] = [at(f.axis.begin), at(f.axis.end)];
+        const d = [seg.end.x - seg.begin.x, seg.end.y - seg.begin.y];
+        const dl = Math.hypot(d[0], d[1]) || 1;
+        const n: Vec = [-d[1] / dl, d[0] / dl, 0];
+        const along: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const al = Math.hypot(...along);
+        if (!al) continue;
+        // across the face: square to the axis, in the curtain wall's plane
+        const across = cross(n, along.map((v) => v / al) as unknown as Vec);
+        const w = f.section.width * M;
+        const o: Vec = [a[0] + n[0] * f.section.depthFrom * M - across[0] * (w / 2), a[1] + n[1] * f.section.depthFrom * M - across[1] * (w / 2), a[2] - across[2] * (w / 2)];
+        const depth = (f.section.depthTo - f.section.depthFrom) * M;
+        if (!depth || !w) continue;
+        frames.push(...boxFaces(o, along, [across[0] * w, across[1] * w, across[2] * w], [n[0] * depth, n[1] * depth, 0]));
+      } else if (f.boundsOfBody) {
+        const [lo, hi] = [at(f.bounds.min), at(f.bounds.max)];
+        frames.push(...boxFaces(lo, [hi[0] - lo[0], 0, 0], [0, hi[1] - lo[1], 0], [0, 0, hi[2] - lo[2]]));
+      }
+    }
+    const panels: number[][] = [];
+    const frameAxis = new Map(cw.frames.map((f) => [f.guid, f.axis]));
+    let open = 0;
+    for (const p of cw.panels) {
+      // a panel its own library part makes (a CW Window): that part, run on the panel where it stands
+      // (frames that don't close round it: the rectangle they span)
+      const own = panelPart.get(p.guid);
+      const corners = own ? (p.polygon ?? panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]))) : null;
+      const ownRun = own && corners ? runOf(own, own.libPart ? `${own.libPart.fileName}|${JSON.stringify(own.params)}` : null) : null;
+      const seg = segments.get(p.segments[0]) ?? cw.segments[0];
+      const ownBodies = own && ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
+      if (own && ownBodies.length) {
+        objects.push({ storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: gdlSet(own.libPart?.name, own.params), bodies: ownBodies });
+        panelPartsDrawn.add(own.guid);
+        continue;
+      }
+      if (p.polygon && p.polygon.length >= 3) {
+        panels.push(...sheetFaces(p.polygon.map(at)));
+        continue;
+      }
+      // frames that don't close a loop round it (a louvre's slats among them, rails that miss by a few
+      // mm): the rectangle its frames span, where they lie in one plane
+      const box = panelBox(p.frames.flatMap((g) => frameAxis.get(g) ?? []).flatMap((l) => [l.begin, l.end]));
+      if (box) {
+        panels.push(...sheetFaces(box.map(at)));
+        approx("curtain wall panels whose frames don't close round them are the rectangle their frames span");
+      } else open++;
+    }
+    if (open) approx("some curtain wall panels couldn't be placed");
+    const bodies: Body[] = [];
+    if (frames.length) bodies.push({ faces: frames, color: FRAME });
+    if (panels.length) bodies.push({ faces: panels, color: GLASS });
+    if (!bodies.length) {
+      skip("curtain walls with no frames or panels");
+      continue;
+    }
+    objects.push({ storey, category: categoryOf(cw.layer), name: cw.id, type: "Curtain Wall", properties: { "Archicad Curtain Wall": [text("Element ID", cw.id)] }, bodies });
+  }
+
   for (const [kind, list] of [
     ["door", lp.doors],
     ["window", lp.windows],
@@ -902,6 +918,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   for (const rl of st.railings) for (const g of [...Object.keys(rl.componentSegment), ...Object.keys(rl.nodeParts ?? {}), ...Object.values(rl.parts).flat()]) if (!railingOfPart.has(g)) railingOfPart.set(g, rl);
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
+    if (panelPartsDrawn.has(o.guid)) continue;
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
       // its stair or railing draws the plan
@@ -918,7 +935,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         // drawn from its own geometry, which is in place.
         // (its height may be kept: Recreation Center's door panel stood 0.31 m below the origin)
         if (/curtain/.test(o.owner.kind) && run && run.via !== "builtin" && !o.position.x && !o.position.y) {
-          approx("curtain wall panels, junctions and accessories made by their own library parts are plain panels, and their junctions and accessories are left out");
+          approx(/panel/.test(o.owner.kind) ? "curtain wall panels made by their own library parts are plain panels where the panel's corners aren't read" : "curtain wall junctions and accessories made by their own library parts are left out");
           continue;
         }
         if (storey !== null) {
@@ -1482,6 +1499,41 @@ function centroid(ring: readonly Pt[]): Pt {
 }
 
 /** The plan rectangle from `corner` along `dir` for `a` and across it (along `n`) for `b`. */
+/**
+ * A curtain wall panel made by its own library part (a CW Window), in the project, mm: the part draws in its
+ * panel's plane, x along the panel from its lower corner the curtain wall runs from, y up, z square to it,
+ * from the curtain wall's reference line toward the panel (Jooste's windows then reach from the panel's own
+ * point, 39 mm behind its plane, to 15 mm in front, on walls drawn either way). Its panel's corners are
+ * absolute metres; `from` and `along` are the segment's start and direction in plan. Empty for a panel that
+ * isn't upright or has no bottom edge.
+ */
+export function panelPartBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun["materials"] }, polygon: readonly { x: number; y: number; z: number }[], from: { x: number; y: number }, along: { x: number; y: number }, look: SurfaceLook): Body[] {
+  const zs = polygon.map((p) => p.z);
+  const low = Math.min(...zs);
+  const bottom = polygon.filter((p) => p.z - low < 1e-3);
+  if (bottom.length < 2 || Math.max(...zs) - low < 1e-3) return [];
+  // its bottom edge, run the way the curtain wall runs
+  const al = Math.hypot(along.x, along.y);
+  if (!al) return [];
+  const u = { x: along.x / al, y: along.y / al };
+  const t = bottom.map((p) => p.x * u.x + p.y * u.y);
+  const a = bottom[t.indexOf(Math.min(...t))];
+  const b = bottom[t.indexOf(Math.max(...t))];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len < 1e-3) return [];
+  const x: [number, number] = [(b.x - a.x) / len, (b.y - a.y) / len];
+  // upright: every corner on the vertical plane through its bottom edge
+  if (polygon.some((p) => Math.abs((p.x - a.x) * x[1] - (p.y - a.y) * x[0]) > 0.01)) return [];
+  // the part's y (up) becomes the frame's z and its z (square to the panel) the frame's y, pointing from the
+  // segment's reference line to the panel (the left of x when the panel is on the line); the faces are turned
+  // back to front for the swap
+  const left: [number, number] = [-x[1], x[0]];
+  const off = (a.x - from.x) * left[0] + (a.y - from.y) * left[1];
+  const y: [number, number] = off < -1e-3 ? [-left[0], -left[1]] : left;
+  const bodies = run.bodies.map((body) => ({ ...body, faces: body.faces.map((f) => ({ ...f, pts: [...f.pts].reverse().map(([px, py, pz]): [number, number, number] => [px, pz, py]) })) }));
+  return partBodies({ bodies, materials: run.materials }, { o: [a.x * M, a.y * M, a.z * M], x, y }, look);
+}
+
 /**
  * The rectangle a curtain wall panel's frame ends span, metres: across its two widest directions (along
  * the frames' level run, across it, or up), the third the same within 5 cm. Null when they don't lie
