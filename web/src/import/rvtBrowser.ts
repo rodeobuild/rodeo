@@ -25,7 +25,7 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 const RETRY_WAITS_MS = [1000, 3000];
 
 /**
- * `load`, tried again after a wait when it fails, up to three times in all. The reader is a 9.7 MB
+ * `load`, tried again after a wait when it fails, up to three times in all. The reader is a 12.4 MB
  * download, and a report from the converter page stopped on one cut off partway ("Response body
  * loading was aborted"), which a second try usually gets past. The last failure is what throws.
  */

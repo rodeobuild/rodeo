@@ -22,6 +22,18 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-06T00:12:00Z",
+    "rvt-rs-0-27",
+    "Revit models open in half the time",
+    `Rodeo reads Revit models with a newer rvt-rs, twelve releases on, with Rodeo's own rules carried over. Autodesk's sample house opens in about half the time it took.
+- Revit 2019 to 2027 models bring their rooms, with their names: the sample house has 14.
+- Fewer elements come in as boxes: 5 of the sample house's from Revit 2015 to 2021 where there were 12, 19 of the MEP sample's where there were 68, and none of the 2017 structural sample's.
+- Beams that came in as plain rectangles have Revit's own sections: all 327 of the 2024 structural sample's.
+- Ducts and pipes are drawn along their lines at their exact size.
+- For now the sample house's four wall-hung basins are boxes again in models from Revit 2023 to 2027.`,
+    "speed",
+  ),
+  release(
     "2026-12-05T12:11:00Z",
     "skp-2025",
     "SketchUp 2025 files",

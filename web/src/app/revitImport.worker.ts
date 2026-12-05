@@ -33,7 +33,7 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
   try {
     const detail = await import("../../vendor/rvt-rs-detail/rvt.js");
     await detail.default({ module_or_path: new URL("../../vendor/rvt-rs-detail/rvt_bg.wasm", import.meta.url) });
-    const more = readDetailWith(detail, e.data.bytes, read);
+    const more = readDetailWith(detail, e.data.bytes, read, rvt);
     const drawing = more ? revitDrawing(more.read, e.data.name) : null;
     post({ type: "detail", drawing, count: more?.count ?? 0 }, drawing ? [drawing.bytes.buffer] : []);
   } catch {

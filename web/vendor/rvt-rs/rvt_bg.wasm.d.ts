@@ -12,6 +12,7 @@ export const openRvtBytesWithDiagnosticsMode: (a: number, b: number, c: number, 
 export const openRvtBytesWithDiagnosticsModeAndOpenLimits: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const quickSummary: (a: number, b: number, c: number) => void;
 export const renderPlanSvg: (a: number, b: number, c: number) => void;
+export const savedParameters: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const scheduleCsv: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;

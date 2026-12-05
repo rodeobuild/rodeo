@@ -1,6 +1,6 @@
 // A Revit model as rvt-rs reads it (web/vendor/rvt-rs, Apache-2.0): its levels, elements with their
 // geometry, materials and parameters, and a glTF of every element's body as rvt-rs draws it. The
-// reader is WebAssembly (9.3 MB), loaded only when a Revit model is imported; in
+// reader is WebAssembly (12.4 MB), loaded only when a Revit model is imported; in
 // the browser it runs in the worker that makes the drawing (app/revitImport.worker.ts), as a big
 // model takes many seconds; the checks load it under Node (rvtBuilding.check.ts). Lengths are feet,
 // z up, as rvt-rs keeps them; rvtBuilding.ts turns the model into Rodeo's.
@@ -127,9 +127,16 @@ export function readerTrapped(err: unknown): boolean {
  * `read` with the elements rvt-rs could draw in full only by its slow last pass (a spiral railing,
  * an appliance, a door) in place of the boxes it gave them, or null when there are none. `rvt` is
  * the build with that pass (vendor/rvt-rs-detail), which reads the file `bytes` again, so it runs
- * after the drawing is open; a model too large to read twice isn't.
+ * after the drawing is open; a model too large to read twice isn't. `glbWith` is the build that read
+ * `read` and draws the model again: the detail build is an older rvt-rs, whose glTF writer draws
+ * some of the newer one's bodies differently.
  */
-export function readDetailWith(rvt: Rvt, bytes: Uint8Array, read: RvtRead): { read: RvtRead; count: number } | null {
+export function readDetailWith(
+  rvt: Pick<Rvt, "openRvtBytesWithDiagnosticsModeAndOpenLimits" | "modelToGlb">,
+  bytes: Uint8Array,
+  read: RvtRead,
+  glbWith: Pick<Rvt, "modelToGlb"> = rvt,
+): { read: RvtRead; count: number } | null {
   if (bytes.length > 256 * 1024 * 1024) return null;
   const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes: "all", thirdPass: "only" }) as {
     replaced: { element_id: string; entity: RvtEntity }[];
@@ -145,5 +152,5 @@ export function readDetailWith(rvt: Rvt, bytes: Uint8Array, read: RvtRead): { re
   });
   if (!count) return null;
   const model = { ...read.model, entities };
-  return { read: { model, diagnostics: read.diagnostics, glb: rvt.modelToGlb(model) }, count };
+  return { read: { model, diagnostics: read.diagnostics, glb: glbWith.modelToGlb(model) }, count };
 }

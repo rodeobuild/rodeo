@@ -7,7 +7,8 @@
 export function buildSceneGraph(model: any): any;
 
 /**
- * Build a flat schedule table of every BuildingElement.
+ * Build a flat schedule table of the BuildingElements the IFC export
+ * writes, each on the storey it puts it on.
  */
 export function buildSchedule(model: any): any;
 
@@ -75,10 +76,10 @@ export function openRvtBytesWithDiagnosticsMode(bytes: Uint8Array, mode: string)
  * - `maxInflateBytes` caps one gzip member's inflated size; a stream's
  *   members together may inflate to this or 1 GiB, whichever is larger.
  *   A value past what a 32-bit `usize` holds saturates at 4 GiB minus 1.
- * - `savedMeshes` (default `true`) draws the doors and windows of Revit 2023
- *   to 2027 files from the meshes Revit saved for them, as `rvt-ifc` does
- *   without `--no-saved-meshes`; `false` keeps their bounding boxes and
- *   skips the extra pass over the file's saved graphics.
+ * - `savedMeshes` (default `true`) draws every element of a Revit 2023 to
+ *   2027 file that would be a bounding box from the mesh Revit saved for it,
+ *   as `rvt-ifc` does without `--no-saved-meshes`; `false` keeps their
+ *   bounding boxes and skips the extra pass over the file's saved graphics.
  * - `phase` (a phase's name, matched exactly first, or its ElementId as a
  *   number) exports that project phase, as `rvt-ifc --phase` does: an element
  *   that does not exist in it, and a room whose own phase is not it, are left
@@ -96,7 +97,8 @@ export function openRvtBytesWithDiagnosticsMode(bytes: Uint8Array, mode: string)
  * `progress`, when given, is a JS function `(stage, done, total)` called as
  * the decoder works: `stage` is a [`Stage`] name as `rvt-gltf --progress`
  * prints it (`schema-parse`, `candidate-scan`, `element-decode`,
- * `partition-scan`, `saved-graphics`, `saved-meshes`), `done` a count and
+ * `partition-scan`, `partition-recovery`, `saved-graphics`, `saved-meshes`),
+ * `done` a count and
  * `total` the count it is out of, or `null` where the stage has no
  * denominator yet (#1195). It is called when a stage begins, when it ends,
  * and each time a stage with a total passes another whole percent, so a
@@ -121,9 +123,39 @@ export function quickSummary(bytes: Uint8Array): any;
 export function renderPlanSvg(model: any, options: any): string;
 
 /**
+ * The saved parameters of the elements `ids` (ElementIds), as JSON text:
+ * `{ release, release_read, release_experimental, releases_read,
+ * releases_measured, elements, unresolved_family_slots,
+ * instance_parameters_without_value }`.
+ *
+ * It is the read `rvt-elements` and Python's `decoded_elements()` list as an
+ * element's `parameters` (RE-207, `rvt::research::native_element_parameters`),
+ * so each entry of `elements[id]` is the entry those print for that element:
+ * name (null for a built-in), `parameter_id`, `kind`, `storage_type`,
+ * `value` in internal units with `si_value` and `si_unit` where the unit is
+ * known, `level` (`instance` or `type`) and the record it was read from.
+ * `release_read` is false, and `elements` empty, for a file of a release
+ * outside `releases_read`; `release_experimental` is true for one of
+ * `releases_read` that `releases_measured` leaves out. An element whose id has
+ * no record is left out of `elements`. The two counts are what the read could
+ * not list for these elements.
+ *
+ * `bytes` is the whole file and is opened here for this call alone, with
+ * `limits` as `openRvtBytesWithDiagnosticsModeAndOpenLimits` takes them
+ * (`largeModel`, `maxStreamBytes`, `maxInflateBytes`; `null` for the
+ * defaults), and dropped when it returns: nothing of the file stays in this
+ * instance. The page calls it in a worker of its own, for one element at a
+ * time, and ends that worker when it has answered. An id that is not a whole
+ * number, a file that is not a Revit file and a file whose parameters cannot
+ * be read throw.
+ */
+export function savedParameters(bytes: Uint8Array, ids: Float64Array, limits: any): string;
+
+/**
  * Spreadsheet schedule of an exported model as CSV
  * ([`rvt::ifc::schedule_csv`]): `kind` is `"elements"` (every building
- * element) or `"rooms"`; `metric` switches lengths to metres; `excel`
+ * element the IFC export writes, on the storey it puts it on) or `"rooms"`;
+ * `metric` switches lengths to metres; `excel`
  * prefixes a UTF-8 byte-order mark so Excel on Windows reads non-ASCII
  * names correctly.
  */
@@ -144,6 +176,7 @@ export interface InitOutput {
     readonly openRvtBytesWithDiagnosticsModeAndOpenLimits: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly quickSummary: (a: number, b: number, c: number) => void;
     readonly renderPlanSvg: (a: number, b: number, c: number) => void;
+    readonly savedParameters: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly scheduleCsv: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
