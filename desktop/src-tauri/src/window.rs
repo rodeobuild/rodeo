@@ -1,5 +1,6 @@
-//! The main window: its title and "edited" dot, the close handshake with the page, and the window's
-//! size and place, kept in <app config dir>/window.json (logical points).
+//! The main window: its title and "edited" dot, the close handshake with the page, the window's
+//! size and place, kept in <app config dir>/window.json (logical points), and whether its page was
+//! ended by the system and loaded again.
 
 use std::fs;
 use std::path::PathBuf;
@@ -203,6 +204,13 @@ pub async fn window_close(app: AppHandle, shell: State<'_, Shell>, args: NoArgs)
     }
     app.exit(0);
     Ok(())
+}
+
+/// Whether the page before this one was ended by the system and loaded again (lib.rs page_ended); told once.
+#[tauri::command]
+pub async fn page_stopped(shell: State<'_, Shell>, args: NoArgs) -> Result<bool, String> {
+    let _ = args;
+    Ok(shell.page_stopped.swap(false, std::sync::atomic::Ordering::SeqCst))
 }
 
 #[cfg(test)]

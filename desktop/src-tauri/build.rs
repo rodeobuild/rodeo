@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "kept_remove",
     "window_state",
     "window_close",
+    "page_stopped",
     "open_external",
     "update_fetch",
     "update_install",

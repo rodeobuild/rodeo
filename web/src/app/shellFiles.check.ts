@@ -107,7 +107,7 @@ const fakeShell = {
 (globalThis as { __rodeoShell?: unknown }).__rodeoShell = fakeShell;
 
 // imported only now, once the fake is in place
-const { ShellBackedFile, ShellBlob, ShellHandle, asHandle, fileFor, fileSource, picked, shellFilters, shellHandleOf } = await import("./shellFiles.ts");
+const { ShellBackedFile, ShellBlob, ShellHandle, asHandle, fileFor, fileSource, picked, readByShell, shellFilters, shellHandleOf } = await import("./shellFiles.ts");
 const { shell } = await import("../platform/shell.ts");
 
 let failures = 0;
@@ -248,13 +248,19 @@ const note = new ShellBackedFile(fileSource({ id: "f7", name: "note.vwx", size: 
 check((await note.text()) === "héllo ✓", "text() decodes the file as UTF-8");
 check(same(await note.bytes(), new TextEncoder().encode("héllo ✓")), "bytes() gives the file's bytes");
 
-// ---- picked: a drawing stays on disk, another file is read into memory ----
-const plan = await picked({ id: "f6", name: "plan.dxf", size: 300, modified: 800, folder: "/fake" });
-check(plan.name === "plan.dxf" && plan.file instanceof File && !(plan.file instanceof ShellBackedFile), "a DXF is read into a real File");
-check(same(await plan.file.arrayBuffer(), files.get("f6")!.bytes), "the DXF's bytes are its file's bytes");
-check(plan.file.lastModified === 800, "the DXF's File keeps its time");
+// ---- picked: a file whose reader takes slices stays on disk, another file is read into memory ----
+const plan = await picked({ id: "f6", name: "plan.dwg", size: 300, modified: 800, folder: "/fake" });
+check(plan.name === "plan.dwg" && plan.file instanceof File && !(plan.file instanceof ShellBackedFile), "a DWG is read into a real File");
+check(same(await plan.file.arrayBuffer(), files.get("f6")!.bytes), "the DWG's bytes are its file's bytes");
+check(plan.file.lastModified === 800, "the DWG's File keeps its time");
 const drawing = await picked(bigRef);
 check(drawing.file instanceof ShellBackedFile, "a drawing is a ShellBackedFile, left on disk");
+const onDisk = await Promise.all(["House.pla", "House.PLN", "Office.tpl", "plan.dxf"].map(async (name) => (await picked({ id: "f1", name, size: N, modified: 1000, folder: "/fake" })).file));
+check(
+  onDisk.every((f) => f instanceof ShellBackedFile && f.size === N),
+  "an Archicad project (.pla, .pln, .tpl, any case) and a DXF stay on disk: their readers take slices",
+);
+check(readByShell(big) && readByShell(big.slice(5, 9)) && !readByShell(plan.file) && !readByShell(REAL), "readByShell: a file on disk and its slices, not a real File or Blob");
 
 // ---- errors ----
 const f5 = new ShellHandle({ id: "f5", name: "keep.vwx", size: 7, modified: 700, folder: "/fake" });
@@ -393,6 +399,48 @@ await keptRemove("k2.vwx");
 check(await rejectsWith(kh.getFile(), "NotFoundError"), "keptRemove removes the kept file");
 check((await keptList()).every((k) => k.name !== "k2.vwx"), "a removed kept file is no longer listed");
 await keptRemove("k1.json");
+
+// ---- a worker reads a file on disk through the page (rangePort.ts) ----
+// both ends run here: the page's side answers on one port, the worker's side reads on the other
+const { rangeReader, rangeSource } = await import("./rangePort.ts");
+const viaPort = rangeSource(big, readByShell(big));
+check("port" in viaPort.source && viaPort.transfer.length === 1, "a file on disk goes to a worker as a port, transferred");
+const remote = rangeReader(viaPort.source);
+check(remote.size === N, "the worker's reader knows the file's size");
+const portReads = readCalls;
+const [far, near] = await Promise.all([remote.read(N - 100, 100), remote.read(3, 7)]);
+check(same(far, BIG.subarray(N - 100)) && same(near, BIG.subarray(3, 10)), "two reads at once come back with their own bytes");
+check(readCalls - portReads === 2, `each read is one file_read, was ${readCalls - portReads}`);
+check(same(await remote.read(N - 4, 100), BIG.subarray(N - 4)), "a read past the end stops at the end");
+const window4 = await remote.read(1 << 20, 4 << 20);
+check(same(window4, BIG.subarray(1 << 20, 5 << 20)), "a 4 MB window (the Archicad reader's) comes back whole");
+files.set("f1", { ...files.get("f1")!, modified: 1001 });
+let changedSaid = "";
+await remote.read(0, 10).catch((err: unknown) => (changedSaid = err instanceof Error ? err.message : ""));
+check(/changed on disk/.test(changedSaid), `a read after the file changed fails with the page's reason ("${changedSaid}")`);
+files.set("f1", { ...files.get("f1")!, modified: 1000 });
+viaPort.close();
+(viaPort.source as { port: MessagePort }).port.close();
+const direct = rangeSource(REAL, readByShell(REAL));
+check("blob" in direct.source && direct.transfer.length === 0, "a real Blob goes to a worker as it is");
+check(same(await rangeReader(direct.source).read(10, 5), BIG.subarray(10, 15)), "a worker reads a real Blob itself");
+
+// ---- the line after the system ended the page (pageStopped.ts) ----
+const store = new Map<string, string>();
+(globalThis as { sessionStorage?: unknown }).sessionStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
+const { noteWorking, stoppedLine } = await import("./pageStopped.ts");
+noteWorking("Opening 02 Grow.pla…");
+noteWorking("Building the 3D model…");
+noteWorking("Building the 3D model…", true);
+check(store.get("rodeo.working") === "Opening 02 Grow.pla…", "the job noted is the latest card still showing");
+noteWorking("Opening 02 Grow.pla…", true);
+check(!store.has("rodeo.working"), "no job is noted once every card has gone");
+check(stoppedLine("Opening 02 Grow.pla…") === "Rodeo ran out of memory opening 02 Grow.pla and restarted.", "the line names the job that was running");
+check(stoppedLine(null) === "Rodeo ran out of memory and restarted.", "with no job running the line names none");
 
 if (failures > 0) {
   console.log(`${failures} check(s) failed`);

@@ -528,7 +528,9 @@ export const feedback = {
     while (done < size) {
       signal?.throwIfAborted();
       const from = done;
-      const part = bytes instanceof Blob ? bytes.slice(from, from + PART) : bytes.subarray(from, from + PART);
+      // a part's bytes, read first: a desktop file kept on disk (app/shellFiles.ts) is a Blob only to
+      // the page, and XHR would send it empty
+      const part = bytes instanceof Blob ? new Uint8Array(await bytes.slice(from, from + PART).arrayBuffer()) : bytes.subarray(from, from + PART);
       done = await sendPart(at, from, part, headers, (n) => onProgress?.(from + n, size));
       onProgress?.(done, size);
     }

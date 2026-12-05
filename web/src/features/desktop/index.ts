@@ -8,6 +8,7 @@ import { h } from "../../app/dom.ts";
 import { registerMenu, registerWelcome } from "../../app/ext.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { NEEDS_INTERNET, online } from "../../app/online.ts";
+import { tellIfStopped } from "../../app/pageStopped.ts";
 import { openOutside } from "../../app/shellLinks.ts";
 import { unsavedSettled } from "../../app/shellWindow.ts";
 import { notice, toast, working } from "../../app/toast.ts";
@@ -190,6 +191,8 @@ if (inShell()) {
     },
   ]);
   window.setTimeout(() => void quietCheck(), QUIET_CHECK_DELAY_MS);
+  // the page before this one was ended by the system (out of memory) and loaded again: say so
+  void tellIfStopped();
 } else if (!COARSE && !new URLSearchParams(location.search).has("embed")) {
   // a browser on a computer (not a phone or a touch-only device, nor an embed) offers the app's download in the start hub's footer
   registerWelcome(

@@ -1,16 +1,18 @@
 // The worker an Archicad import runs in (plnImport.ts starts it): it reads the dropped file by
-// ranges, makes the drawing (archicadImport.ts) and answers with its bytes, saying each step as it goes.
+// ranges (itself, or through the page for a file the desktop app keeps on disk: rangePort.ts), makes
+// the drawing (archicadImport.ts) and answers with its bytes, saying each step as it goes.
 
 import { archicadDrawing, type ArchicadReply, type ArchicadRequest } from "./archicadImport.ts";
+import { rangeReader } from "./rangePort.ts";
 
 const post = (m: ArchicadReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });
 const say = (step: string): void => post({ type: "progress", step });
 
 self.onmessage = async (e: MessageEvent<ArchicadRequest>) => {
-  const { file, name } = e.data;
+  const { source, name } = e.data;
   try {
-    const read = async (offset: number, length: number): Promise<Uint8Array> => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
-    const drawing = await archicadDrawing(read, file.size, name, say);
+    const { read, size } = rangeReader(source);
+    const drawing = await archicadDrawing(read, size, name, say);
     post({ type: "done", drawing }, [drawing.bytes.buffer]);
   } catch (err) {
     post({ type: "error", message: err instanceof Error ? err.message : String(err) });

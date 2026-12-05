@@ -119,6 +119,11 @@ export interface ShellCommands {
   window_state: { args: { title: string; edited: boolean }; result: null };
   /** Closes the window; the page calls it once it has dealt with unsaved changes (see the "close" event). */
   window_close: { args: Record<string, never>; result: null };
+  /**
+   * Whether the page before this one was ended by the system (WebKit ends a page that takes more memory
+   * than it allows) and the shell loaded it again; told once.
+   */
+  page_stopped: { args: Record<string, never>; result: boolean };
 
   /** Opens an https: or mailto: link in the system's browser. Anything else is refused. */
   open_external: { args: { url: string }; result: null };

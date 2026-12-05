@@ -11,6 +11,7 @@
 
 import "./loading.css";
 import { byId, h } from "./dom.ts";
+import { noteWorking } from "./pageStopped.ts";
 
 const CROSS = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5 8.5 8.5M8.5 3.5 3.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
 
@@ -114,6 +115,8 @@ export function showLoading(label: string, onCancel?: () => void): Loading {
   byId("canvas-wrap").append(overlay);
   let shown = true;
   count(1);
+  // the job a page ended by the system was doing (desktop app): its first label names it best
+  noteWorking(label);
 
   // where the bar is when no step runs, and where the pace was first taken from
   let fraction: number | null = null;
@@ -154,6 +157,7 @@ export function showLoading(label: string, onCancel?: () => void): Loading {
     run = null;
     overlay.remove();
     count(-1);
+    noteWorking(label, true);
   };
   return Object.assign(done, {
     label(next: string): void {

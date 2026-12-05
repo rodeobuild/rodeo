@@ -23,6 +23,7 @@
     "allow-kept-remove",
     "allow-window-state",
     "allow-window-close",
+    "allow-page-stopped",
     "allow-open-external",
     "allow-update-fetch",
     "allow-update-install"

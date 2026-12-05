@@ -5,9 +5,11 @@
 // user chose it. The editor is written for the browser's file API, though: it opens a big drawing
 // by slicing its File (blob.slice(a, b).arrayBuffer()) and saves by streaming to a handle's
 // createWritable(). The classes here answer those same calls through the shell, so the rest of the
-// editor works unchanged. A drawing (.vwx, .sta) stays on disk and is read a slice at a time; any
-// other file is read into memory once, because the importers need real bytes. A .rodeo is read by
-// range too: its model and kept sources are slices of it. Outside the desktop
+// editor works unchanged. A file whose reader takes it a slice at a time stays on disk (a drawing,
+// a .rodeo, whose model and kept sources are slices of it, an Archicad project, a DXF), so it is never
+// held whole; any other file is read into memory once, because its importer needs real bytes. A file
+// left on disk is the page's own object: posted to a worker it would arrive empty, so a worker reads
+// it through the page (rangePort.ts), and an upload sends its bytes, not the File. Outside the desktop
 // app none of this is used.
 //
 // The same calls also reach the kept copies in the shell's recovery folder (crash recovery, see
@@ -21,8 +23,13 @@ const READ_STEP = 16 << 20;
 /** No single write_chunk sends more than this. */
 const WRITE_STEP = 8 << 20;
 
-/** Drawings stay on disk; everything else is read into memory once. A .rodeo holds the drawing and every file it came from, so it can be gigabytes. */
-const DRAWING_NAME = /\.(vwx|sta|rodeo)$/i;
+/**
+ * The files whose readers take them a slice at a time, which stay on disk: drawings (.vwx, .sta),
+ * .rodeo files (the drawing and every file it came from, so gigabytes perhaps), Archicad projects
+ * (.pln, .pla, .tpl; read in a worker) and DXF (decoded a piece at a time). Everything else is read
+ * into memory once.
+ */
+const ON_DISK = /\.(vwx|sta|rodeo|pln|pla|tpl|dxf)$/i;
 
 /** The shell, which the callers here are only reached through when it is running. */
 function shellOrThrow(): Shell {
@@ -412,10 +419,15 @@ export function shellHandleOf(h: FileSystemFileHandle | null): ShellHandle | nul
   return h instanceof ShellHandle ? h : null;
 }
 
-/** The file as the editor reads it: a drawing on disk (a ShellBackedFile), anything else read into memory as a File. */
+/** Whether `blob`'s bytes are on disk, read through the shell: a worker or an upload can't be handed it as it is. */
+export function readByShell(blob: Blob): boolean {
+  return blob instanceof ShellBackedFile || blob instanceof ShellBlob;
+}
+
+/** The file as the editor reads it: on disk (a ShellBackedFile) when its reader takes slices (ON_DISK), anything else read into memory as a File. */
 export async function fileFor(ref: ShellFile): Promise<File> {
   const src = fileSource(ref);
-  if (DRAWING_NAME.test(ref.name)) return new ShellBackedFile(src);
+  if (ON_DISK.test(ref.name)) return new ShellBackedFile(src);
   const bytes = await readRange(src, 0, ref.size);
   return new File([bytes], ref.name, { lastModified: ref.modified });
 }

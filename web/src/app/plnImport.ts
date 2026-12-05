@@ -1,12 +1,15 @@
 // An Archicad project (.pln, a .pla archive or a .tpl template) dropped on the window or chosen
 // with File > Open: it opens as a new drawing of its model, made in a worker
 // (archicadImport.worker.ts) that reads the file by ranges, so the page stays live however big the
-// project is. The summary says what came in, what was approximated and what was left out.
+// project is and the file is never held whole (in the desktop app too: there the page answers the
+// worker's reads, rangePort.ts). The summary says what came in, what was approximated and what was left out.
 
 import type { ArchicadCamera } from "../import/archicad/building.ts";
 import type { ArchicadDrawing, ArchicadReply, ArchicadRequest } from "./archicadImport.ts";
 import type { SavedViews } from "./panels/views.ts";
+import { rangeSource } from "./rangePort.ts";
 import { readerMessage } from "./readerFailure.ts";
+import { readByShell } from "./shellFiles.ts";
 
 /** True for a file named as an Archicad project, archive or template. */
 export function isArchicadName(name: string): boolean {
@@ -17,22 +20,27 @@ export function isArchicadName(name: string): boolean {
 export function archicadModelDrawing(file: Blob, name: string, progress?: (step: string) => void, signal?: AbortSignal): Promise<ArchicadDrawing> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./archicadImport.worker.ts", import.meta.url), { type: "module" });
-    signal?.addEventListener("abort", () => {
+    const { source, transfer, close } = rangeSource(file, readByShell(file));
+    const end = (): void => {
       worker.terminate();
+      close();
+    };
+    signal?.addEventListener("abort", () => {
+      end();
       reject(new Error("stopped"));
     });
     worker.onmessage = (e: MessageEvent<ArchicadReply>) => {
       const m = e.data;
       if (m.type === "progress") return progress?.(m.step);
-      worker.terminate();
+      end();
       if (m.type === "done") resolve(m.drawing);
       else reject(new Error(readerMessage("Archicad", m.message)));
     };
     worker.onerror = (e) => {
-      worker.terminate();
+      end();
       reject(new Error(readerMessage("Archicad", e.message)));
     };
-    worker.postMessage({ file, name } satisfies ArchicadRequest);
+    worker.postMessage({ source, name } satisfies ArchicadRequest, transfer);
   });
 }
 

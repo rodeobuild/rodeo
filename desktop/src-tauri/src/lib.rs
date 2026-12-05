@@ -68,6 +68,8 @@ pub struct Shell {
     pub window_saved: Mutex<Option<Instant>>,
     /// serialises the read-modify-write of the recent list
     pub recent_lock: Mutex<()>,
+    /// set when the system ended the page and the shell loaded it again; page_stopped tells it once
+    pub page_stopped: AtomicBool,
 }
 
 impl Shell {
@@ -82,6 +84,7 @@ impl Shell {
             close_asked: Mutex::new(None),
             window_saved: Mutex::new(None),
             recent_lock: Mutex::new(()),
+            page_stopped: AtomicBool::new(false),
         }
     }
 
@@ -153,6 +156,36 @@ pub fn deliver(app: &AppHandle, paths: Vec<PathBuf>) {
     emit(app, "open", json!(files));
 }
 
+/// Throws away every write not yet ended, removing its temp file (best effort): at exit, and when the
+/// page that started them is gone.
+fn drop_writes(shell: &Shell) {
+    let writes: Vec<WriteInProgress> = shell.writes.lock().unwrap().drain().map(|(_, w)| w).collect();
+    for write in writes {
+        drop(write.file);
+        let _ = std::fs::remove_file(&write.temp);
+    }
+}
+
+/// The system ended the page (macOS: WebKit ends a page that takes more memory than it allows, which a
+/// big import can, or its process crashed). Loads it again, as Tauri would by itself, but first notes it,
+/// so the new page can say why it is back at the start (window::page_stopped); and files handed over until it
+/// is ready wait for it (pending_take), as at start, instead of going to the page that is gone; its
+/// unfinished saves are thrown away.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn page_ended(webview: &tauri::Webview) {
+    let shell = webview.app_handle().state::<Shell>();
+    {
+        let _pending = shell.pending.lock().unwrap();
+        shell.ready.store(false, Ordering::SeqCst);
+    }
+    // its saves will never be ended: the files stay as they were
+    drop_writes(&shell);
+    shell.page_stopped.store(true, Ordering::SeqCst);
+    if let Err(e) = webview.reload() {
+        eprintln!("rodeo: the page could not be loaded again: {e}");
+    }
+}
+
 /// The one path a request to close or quit takes: the window's close button, ⌘Q from the menu,
 /// and the app's own quit. When the page is ready and has not been asked in the last 4 s, it is
 /// asked (the "close" event; it answers with window_close) and this returns true: the caller must
@@ -217,6 +250,9 @@ pub fn run() {
     // macOS only: Windows and Linux get no menu (Tauri sets none there)
     #[cfg(target_os = "macos")]
     let builder = builder.menu(build_menu);
+    // in place of Tauri's own reload of a page the system ended, which says nothing to the page
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_web_content_process_terminate(page_ended);
     let builder = builder
         .on_menu_event(|app, event| {
             if event.id().as_ref() == "quit" {
@@ -374,6 +410,7 @@ pub fn run() {
         kept::kept_remove,
         window::window_state,
         window::window_close,
+        window::page_stopped,
         files::open_external,
         update::update_fetch,
         update::update_install,
@@ -400,6 +437,7 @@ pub fn run() {
         kept::kept_remove,
         window::window_state,
         window::window_close,
+        window::page_stopped,
         files::open_external,
         update::update_fetch,
         update::update_install,
@@ -426,12 +464,7 @@ pub fn run() {
             }
             RunEvent::Exit => {
                 // temp files of writes never ended are removed (best effort)
-                let shell = app.state::<Shell>();
-                let writes: Vec<WriteInProgress> = shell.writes.lock().unwrap().drain().map(|(_, w)| w).collect();
-                for write in writes {
-                    drop(write.file);
-                    let _ = std::fs::remove_file(&write.temp);
-                }
+                drop_writes(&app.state::<Shell>());
             }
             _ => {}
         });

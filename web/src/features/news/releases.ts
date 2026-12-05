@@ -54,6 +54,15 @@ export const RELEASES: readonly Release[] = [
     "speed",
   ),
   release(
+    "2026-12-05T12:20:00Z",
+    "desktop-big-archicad",
+    "Desktop app: big Archicad projects, and running out of memory",
+    `The desktop app opens big Archicad projects with less memory, and says so when macOS stops it.
+- An Archicad project (.pln, .pla, .tpl) or a DXF is read from disk as the reader needs it, never held whole, as the browser reads it.
+- If a file takes more memory than macOS gives the app, the app starts again and says what it was doing, where before it went back to the start screen without a word.`,
+    "desktop",
+  ),
+  release(
     "2026-12-05T12:11:00Z",
     "skp-2025",
     "SketchUp 2025 files",

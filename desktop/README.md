@@ -6,15 +6,16 @@ The app is the web build (`web/dist`) in a native window, plus a small shell tha
 
 ## How it is put together
 
-- `web/src/platform/shell.ts` is the whole page-to-shell API: 23 commands and 4 events, defined there and nowhere else. A browser has no shell, and the editor then works exactly as it always has.
-- `web/src/app/shellFiles.ts` makes the shell's files look like the browser's own `File` and `FileSystemFileHandle`, so the editor's streaming open and save run unchanged on top of native reads by byte range and chunked writes.
+- `web/src/platform/shell.ts` is the whole page-to-shell API: 24 commands and 4 events, defined there and nowhere else. A browser has no shell, and the editor then works exactly as it always has.
+- `web/src/app/shellFiles.ts` makes the shell's files look like the browser's own `File` and `FileSystemFileHandle`, so the editor's streaming open and save run unchanged on top of native reads by byte range and chunked writes. A file whose reader takes slices (`.vwx`, `.sta`, `.rodeo`, Archicad's `.pln`/`.pla`/`.tpl`, `.dxf`) stays on disk and is never held whole; a worker reads one through the page (`web/src/app/rangePort.ts`), since posted to a worker the page's `File` would arrive empty. Any other file is read into memory once.
+- When macOS ends the page (WebKit checks a page's memory every 30 seconds and ends it past 4 GB once it has been out of sight for 8 minutes or was never shown, and past 16 GB while in view, 8 GB on a Mac with 16 GB or less), the shell loads it again in place of Tauri's own reload and answers `page_stopped` once, so the page says why it is back at the start in one line naming the job it was doing; files handed over meanwhile wait for the new page (one handed over in the few milliseconds before WebKit says the page is gone still goes to the old one), and saves the old one left unfinished are thrown away.
 - `desktop/src-tauri` is the shell, in Rust on Tauri 2. It implements those commands and nothing else. Another shell (or another backend of this one) is a second implementation of the same list; nothing in the editor changes.
 - `desktop/scripts/stage.mjs` copies the web build into `desktop/app`, without source maps or the web-only pages, and adds Python's runtime (Pyodide) from `web/node_modules`, so Run Script never fetches it.
 
 What the page can and cannot do:
 
 - It never gets a path. A file is an id the shell made up when the user chose the file (a dialog, a drop, a double click, the recent list); the shell keeps the path.
-- It can call the 23 commands and no others: no Tauri plug-in is open to it (the dialogs and the updater are called from Rust), and `capabilities/default.json` lists exactly those commands.
+- It can call the 24 commands and no others: no Tauri plug-in is open to it (the dialogs and the updater are called from Rust), and `capabilities/default.json` lists exactly those commands.
 - The window loads the app's own pages only. Links go to the system's browser (`https:` and `mailto:` only); new windows and downloads are refused.
 - The content policy lets scripts come from the app alone. `'unsafe-eval'` is allowed because the STEP/IGES mesher's glue code builds functions from strings; nothing from the network can reach it.
 
@@ -50,7 +51,7 @@ cd desktop && npm run build:test
 ```
 
 ```bash
-node test/gates.mjs tauri --work /tmp/rodeo-gates --demo /tmp/rodeo-gates/demo.vwx
+node test/gates.mjs tauri --work /tmp/rodeo-gates --demo /tmp/rodeo-gates/demo.vwx --archicad /tmp/rodeo-gates/house.pla
 ```
 
 - `test/gates.mjs` runs the gates below against the real app. Give it drawings from a folder the app may read without asking: macOS asks before an app reads Desktop, Documents or Downloads, and a test cannot answer.
@@ -140,7 +141,7 @@ The bar is that an installer kept today still opens, edits and saves a drawing i
 - The app holds everything it runs: the editor, the twelve wasm readers, Python, the denoiser's weights, the materials. Nothing is fetched, checked or licensed at run time.
 - On macOS and Windows the engine is the system's (WKWebView, WebView2). It will be a newer engine in ten years. The web platform keeps old pages working far more reliably than operating systems keep old binaries working, but it is a moving part this app does not control.
 - So every release also carries the web build as a plain folder (`Rodeo-<version>-web.zip`). Unzipped and served by any static file server, it is the same editor in whatever browser exists then, with nothing to install.
-- And the shell is replaceable: a different engine is a second implementation of 23 commands.
+- And the shell is replaceable: a different engine is a second implementation of 24 commands.
 
 ## Known limits
 

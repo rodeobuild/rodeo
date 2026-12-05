@@ -2,7 +2,7 @@
 // run against the real app through its test bridge, or against Chrome or the Electron spike.
 //
 //   node test/gates.mjs <tauri|chrome|electron> --work <folder> [--demo a.vwx] [--big b.vwx]
-//        [--dwg c.dwg] [--rvt d.rvt] [--part e.sldprt] [--only name,name]
+//        [--dwg c.dwg] [--rvt d.rvt] [--part e.sldprt] [--archicad f.pla] [--only name,name]
 //
 // --work is a folder the app may read without asking (not Desktop, Documents or Downloads: macOS
 // asks before an app reads those, and a test cannot answer). Every drawing given is opened from
@@ -12,9 +12,11 @@
 // Checks: start (the editor comes up, and what the engine has), blank (New, 3D, the two render
 // modes, both path-tracing engines), python (Run Script, with the network not used), save (open a
 // drawing, change it, Save, and find the change in the file after starting again), recovery (a
-// copy kept on disk is offered back), and for each file given: demo and big (opens, 3D draws),
-// dwg, rvt and part (the importers). `network` lists every address the app's processes or page
-// reached during the run: it has to be empty.
+// copy kept on disk is offered back), restart (the page's process killed, as WebKit ends a page over
+// its memory limit: the page comes back, says why in a line naming the job it was doing, and a file
+// handed over meanwhile still opens), and for each file given: demo and big (opens, 3D draws), dwg,
+// rvt, part and archicad (the importers; an Archicad project is read by range, never whole). `network`
+// lists every address the app's processes or page reached during the run: it has to be empty.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -31,7 +33,7 @@ const kind = argv[0];
 const work = opt("work");
 const only = opt("only")?.split(",") ?? null;
 if (!kind || !work) {
-  console.error("usage: node test/gates.mjs <tauri|chrome|electron> --work <folder> [--demo f] [--big f] [--dwg f] [--rvt f] [--part f] [--only a,b]");
+  console.error("usage: node test/gates.mjs <tauri|chrome|electron> --work <folder> [--demo f] [--big f] [--dwg f] [--rvt f] [--part f] [--archicad f] [--only a,b]");
   process.exit(2);
 }
 mkdirSync(work, { recursive: true });
@@ -231,7 +233,46 @@ await attempt("recovery", async () => {
   record("recovery", !!offered && reopened > 0, { kept, offered: !!offered, objects: reopened });
 });
 
-for (const [name, minObjects] of [["demo", 100], ["big", 100], ["dwg", 1], ["rvt", 1], ["part", 1]]) {
+await attempt("restart", async () => {
+  if (kind !== "tauri") return record("restart", true, { skipped: "the desktop app's own reload" });
+  const busy = opt("archicad");
+  await withApp(async (d) => {
+    if (busy) {
+      // killed while an import runs, where WebKit would end a page that took too much memory
+      await d.open(busy);
+      await d.eval(`for (let i = 0; i < 1200; i++) { if (document.querySelector(".loading")) return true; await new Promise(r => setTimeout(r, 50)); } throw new Error("no loading card");`, 70000);
+      await sleep(1500);
+    }
+    const pages = memory(d.pid).processes.filter((p) => /WebContent/.test(p.name));
+    if (!pages.length) throw new Error("no WebContent process");
+    for (const p of pages) execFileSync("kill", ["-9", String(p.pid)]);
+    // handed over while the page loads again: it waits for the new page. Not before the shell has heard
+    // the old one is gone (it starts a new process to load it again): a file handed over in the few
+    // milliseconds before that goes to the page that is gone, as it did before
+    const gone = new Set(pages.map((p) => p.pid));
+    for (let i = 0; i < 200 && !memory(d.pid).processes.some((p) => /WebContent/.test(p.name) && !gone.has(p.pid)); i++) await sleep(50);
+    const handed = existsSync(blankPath);
+    if (handed) await d.open(blankPath);
+    let back = null;
+    for (let i = 0; i < 60 && !back; i++) {
+      await sleep(500);
+      back = await d
+        .eval(
+          `if (!window.__rodeoApp || !window.__rodeoApp.appContext()) return null;
+          for (let i = 0; i < 60; i++) { const t = [...document.querySelectorAll(".notice")].map(e => e.textContent || "").find(t => /ran out of memory/.test(t)); if (t) return { said: true, named: /out of memory opening .+ and restarted/.test(t) }; await new Promise(r => setTimeout(r, 100)); }
+          return { said: false, named: false };`,
+          10000,
+        )
+        .catch(() => null);
+    }
+    if (!back) throw new Error("the page did not come back");
+    const toldAgain = await d.eval(`return await window.__rodeoShell.call("page_stopped", {});`);
+    const opened = handed ? await d.eval(OPENED, 60000).then(() => true, () => false) : null;
+    record("restart", back.said && (!busy || back.named) && toldAgain === false && opened !== false, { killed: pages.length, said: back.said, namedTheJob: back.named, toldOnce: toldAgain === false, handedOverOpened: opened });
+  });
+});
+
+for (const [name, minObjects] of [["demo", 100], ["big", 100], ["dwg", 1], ["rvt", 1], ["part", 1], ["archicad", 100]]) {
   const file = opt(name);
   if (!file) continue;
   await attempt(name, () =>
@@ -242,7 +283,7 @@ for (const [name, minObjects] of [["demo", 100], ["big", 100], ["dwg", 1], ["rvt
       const seconds = Math.round((Date.now() - t0) / 100) / 10;
       const objects = await d.eval(COUNT);
       const out = { seconds, objects, mb: Math.round(statSync(file).size / 1048576) };
-      if (name === "demo" || name === "big" || name === "rvt" || name === "part") {
+      if (name === "demo" || name === "big" || name === "rvt" || name === "part" || name === "archicad") {
         await d.eval(`${APP} await ctx.show3dAlone(); return 1;`, 600000);
         await sleep(3000);
         out.picture = await d.eval(PICTURE, 60000);

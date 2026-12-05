@@ -13,6 +13,7 @@ import { imageFillColors } from "../import/archicad/imageColors.ts";
 import { readArchicad } from "../import/archicad/read.ts";
 import { isRof, type ReadRange } from "../import/pln.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
+import type { RangeSource } from "./rangePort.ts";
 
 export interface ArchicadDrawing {
   /** the drawing, as a .vwx file */
@@ -28,8 +29,8 @@ export interface ArchicadDrawing {
   cameras: ArchicadCamera[];
 }
 
-/** What the worker is sent and answers. */
-export type ArchicadRequest = { file: Blob; name: string };
+/** What the worker is sent (the file, or a port to read it through: rangePort.ts) and answers. */
+export type ArchicadRequest = { source: RangeSource; name: string };
 export type ArchicadReply = { type: "progress"; step: string } | { type: "done"; drawing: ArchicadDrawing } | { type: "error"; message: string };
 
 /**

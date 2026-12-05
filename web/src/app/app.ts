@@ -111,6 +111,7 @@ import { workingPlanesPalette } from "./workingPlanes.ts";
 import { visualizationPalette } from "./panels/visualization.ts";
 import { Renderer } from "./renderer.ts";
 import { Scene } from "./scene.ts";
+import { readByShell } from "./shellFiles.ts";
 import { contourCurves } from "./siteModel.ts";
 import { installShortcuts } from "./shortcuts.ts";
 import { installSmartOptions, openSmartOptions } from "./smartOptions.ts";
@@ -2030,6 +2031,8 @@ export class App {
   }
 
   private async openPicture(file: Blob, name: string): Promise<void> {
+    // a picture under a name the desktop app keeps on disk (shellFiles.ts): the browser decodes only bytes of its own
+    if (readByShell(file)) file = new File([await file.arrayBuffer()], name, { type: file.type });
     const kind = pictureKindOf(await headOf(file));
     try {
       (await createImageBitmap(file)).close();
