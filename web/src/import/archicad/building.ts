@@ -912,6 +912,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         // (a railing in a hotlinked module names the module's floor: its parts' own floor places them)
         const storey = (ownRailing ? storeyOf(ownRailing.floor, ownRailing.story) : null) ?? storeyOf(o.floor);
         const run = storey === null || staleRailProfile(o) ? null : runOf(o, null);
+        // A curtain wall's scripted part (a CW Window panel, a Junction, a Sun Shade) stands at the project's origin,
+        // its place in the wall not stored where it is read (Jooste's 76 floated there, 113 m off): its curtain wall
+        // draws the panel plainly where it is, and a junction or accessory is left out. A built-in frame or panel is
+        // drawn from its own geometry, which is in place.
+        if (/curtain/.test(o.owner.kind) && run && run.via !== "builtin" && !o.position.x && !o.position.y && !o.position.z) {
+          approx("curtain wall panels, junctions and accessories made by their own library parts are plain panels, and their junctions and accessories are left out");
+          continue;
+        }
         if (storey !== null) {
           const origin: Vec = [o.position.x * M, o.position.y * M, elevation(storey) + o.position.z * M];
           let bodies = run ? partBodies(run, objectFrame(o, origin, run), look) : [];
@@ -949,6 +957,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     // database holds the module's copy, placed with each of its placements)
     if (stamped.has(o.guid)) {
       stamps.set(o.guid, o);
+      continue;
+    }
+    // a layout's drawing title (where it stands is on its sheet, not in the model: Jooste's eleven came in as boxes
+    // at the project's origin)
+    if (o.libPart?.subtype?.toUpperCase().startsWith(DRAWING_TITLE)) {
+      skip("drawing titles");
       continue;
     }
     const viewKind = o.database ? r.drafting.databases.get(o.database) : undefined;
@@ -1505,6 +1519,8 @@ export function panelBox(pts: readonly { x: number; y: number; z: number }[]): {
 const STORY_MARKER = "7A407B90";
 /** an Opening's plan symbol: drawn from its opening, so of no size of its own */
 const OPENING_SYMBOL = "1069F1B5";
+/** a layout's drawing title */
+const DRAWING_TITLE = "E861C53A";
 
 function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
   const o = { x: corner[0], y: corner[1] };

@@ -308,6 +308,8 @@ const libparts = {
       ...placed, libPart: { ...placed.libPart, fileName: "Standard grid marker.gsm", name: "Standard grid marker", subtype: "31759AEF-8A25-4BAC-A237-48E1094B43E7" }, guid: "grid", floor: F0, layer: 1, id: "", position: { x: 60, y: 10, z: 0 }, angle: -Math.PI / 2, mirrored: false, a: 1, b: 1, height: 1, owner: null,
       params: [{ name: "AC_Length", value: 10 }, { name: "AC_MarkerSize", value: 10 }, { name: "AC_MarkerText_1", value: "B" }, { name: "AC_MarkerStart", value: false }, { name: "AC_MarkerEnd", value: true }, { name: "AC_StoryVisibility_i", value: 1 }].map((q) => ({ ...q, type: "length", code: 2, dims: null, flags: 0 })),
     } as unknown as PlacedObject,
+    // a layout's drawing title, where it stands on its sheet
+    { ...placed, libPart: { ...placed.libPart, name: "Built-in Drawing Title", subtype: "E861C53A-AE47-47A1-8AE8-D815C1B6E49A" }, guid: "title", floor: null, layer: 1, id: "", position: { x: 0.5, y: 1, z: 0 }, angle: 0, mirrored: false, a: 0.2, b: 0.05, height: 0, owner: null } as PlacedObject,
     { ...placed, guid: "panel", floor: null, layer: 2, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 1, owner: { kind: "railing post", guid: "r" } } as PlacedObject,
   ],
   lamps: [],
@@ -487,6 +489,7 @@ check(written.walls === 4 && written.slabs === 1 && written.openings === 1 && de
   const label = at(1).find((d) => d.shape.kind === "text" && d.shape.text === "B");
   check(lines.length === 1 && bubble?.shape.kind === "arc" && near(bubble.shape.radius, 500) && near(bubble.shape.center.y, -500) && !!label && !model.objects.some((o) => o.type === "Standard grid marker"), "a grid marker from Archicad's library is its line and end bubble (1 m across at 1:100) on every story, not a box");
 }
+check(!model.objects.some((o) => o.type === "Built-in Drawing Title") && model.skipped["drawing titles"] === 1, "a layout's drawing title isn't put in the model");
 check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JSON.stringify(written.failed)})`);
 
 // a revolved shell: a closed profile turned about its local z, through its matrix
