@@ -739,10 +739,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const a2 = o.a * M;
     const b2 = o.b * M;
     const h = (o.height ?? 0) * M;
-    if (a2 <= 0 && b2 <= 0) {
-      skip("objects of no size");
-      continue;
-    }
+    const sized = a2 > 0 || b2 > 0;
     // the part's own x runs along its angle (mirrored: the other way), y square to it
     const dir = { x: Math.cos(o.angle), y: Math.sin(o.angle) };
     const n = { x: -dir.y, y: dir.x };
@@ -756,10 +753,15 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const frame = objectFrame(o, corner, run);
     const bodies = run ? partBodies(run, frame, look) : [];
     // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
-    // symbol, with nothing in 3D
+    // symbol, with nothing in 3D (a part of no size, a lamp say, that draws in plan only, too)
     const subtype = o.libPart?.subtype?.toUpperCase();
     const modelPart = !subtype || subtype === SUBTYPE.generalObject || subtype === SUBTYPE.modelElement || subtype === SUBTYPE.lamp;
-    if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run))) {
+    if (!sized && !bodies.length && !run?.plan.length) {
+      // a part of no size that draws nothing: a section's story marker, an opening's plan marker…
+      skip(subtype?.startsWith(STORY_MARKER) ? "story markers" : "objects of no size");
+      continue;
+    }
+    if (run && !bodies.length && run.plan.length && (!run.has3d || !modelPart || ranClean(run) || !sized)) {
       for (const it of partPlan(run, frame, planLook)) draw(storey, category, it.shape, it.attrs);
       continue;
     }
@@ -775,7 +777,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     });
     const symbol = run ? partPlan(run, frame, planLook) : [];
     if (symbol.length) for (const it of symbol) draw(storey, category, it.shape, it.attrs);
-    else draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
+    else if (sized) draw(storey, category, { kind: "polygon", points: footprint(corner, { x: u[0] / (a2 || 1), y: u[1] / (a2 || 1) }, n, a2, b2), closed: true }, outlineAttrs);
   }
   // parts Archicad generates for stairs and railings are placed by their element's scripts, not where they stand
   let parts = 0;
@@ -1155,6 +1157,9 @@ export function panelBox(pts: readonly { x: number; y: number; z: number }[]): {
   };
   return [point(span[a][0], span[b][0]), point(span[a][1], span[b][0]), point(span[a][1], span[b][1]), point(span[a][0], span[b][1])];
 }
+
+/** The subtype of Archicad's built-in story markers, which sections and elevations place. */
+const STORY_MARKER = "7A407B90";
 
 function footprint(corner: Vec, dir: Pt, n: Pt, a: number, b: number): Pt[] {
   const o = { x: corner[0], y: corner[1] };

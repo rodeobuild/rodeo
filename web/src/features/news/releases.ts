@@ -32,6 +32,7 @@ export const RELEASES: readonly Release[] = [
 - A railing point fixed to a slab's edge now stands on that corner of the slab, so its rails and posts come in.
 - Profiled posts, rails, beams and stringers now take their section from the project's own profiles, in their building materials' colours: a project's half-round screen posts come in as themselves, where before they were left out or drawn plain.
 - Parts that size themselves in fractions of an inch (3/4") now come in at their size: an electric cooktop in one project drew its knobs tens of metres across, filling the view.
+- Lamps placed with no size of their own come in with their plan symbols and light fittings, where before they were left out; the import summary counts sections' story markers as such.
 - Every curtain wall panel comes in: one whose frames don't meet round it is the rectangle they span, where before it was left out.
 - An Archicad project's cameras come in as saved views, each opening in 3D where the camera stands and looks.
 - Zone stamps write each room's name, number and area on the room's own story, where they wrote the name of a text block on the ground floor, and labels and stamps place their text as their style anchors it.

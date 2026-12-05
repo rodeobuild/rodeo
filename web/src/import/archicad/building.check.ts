@@ -202,6 +202,7 @@ const libparts = {
     { ...placed, guid: "chair", floor: F0, layer: 2, id: "C1", position: { x: 1, y: 1, z: 0 }, angle: 0, mirrored: false, a: 0.5, b: 0.6, height: 0.9, owner: null } as PlacedObject,
     { ...placed, guid: "tree", database: "sec", floor: null, layer: 1, id: "TREE", position: { x: 40, y: 0, z: 0 }, angle: 0, mirrored: false, a: 2, b: 2, height: 5, owner: null } as PlacedObject,
     { ...placed, guid: "stamp", floor: null, layer: 1, id: "STAMP", position: { x: 1.5, y: 1.5, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 0, owner: null } as PlacedObject,
+    { ...placed, libPart: { ...placed.libPart, name: "Built-in Story Marker", subtype: "7A407B90-0000-0000-0000-000000000000" }, guid: "marker", floor: F0, layer: 1, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 0, b: 0, height: 0, owner: null } as PlacedObject,
     { ...placed, guid: "panel", floor: null, layer: 2, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 1, owner: { kind: "railing post", guid: "r" } } as PlacedObject,
   ],
   lamps: [],
@@ -306,6 +307,7 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   const extent = (b: typeof bay) => (b ? [Math.min(...b.map((p) => p.x)), Math.max(...b.map((p) => p.x)), Math.min(...b.map((p) => p.z)), Math.max(...b.map((p) => p.z))].map((v) => +v.toFixed(3)).join() : "none");
   check(extent(bay) === "-0.03,0.05,0,0.3" && bay!.every((p) => near(p.y, 0)) && !!flat && flat.every((p) => near(p.z, 2)) && bent === null, `a panel whose frames don't close is the rectangle they span, in their plane (${extent(bay)}; level ${!!flat}; bent ${bent})`);
 }
+check(model.skipped["story markers"] === 1 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (${JSON.stringify(model.skipped)})`);
 check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");
