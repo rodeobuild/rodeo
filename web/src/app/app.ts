@@ -2900,10 +2900,20 @@ export class App {
   private update3d(): void {
     const session = store.session;
     if (!this.view3d || !session || !this.stale3d || this.memory3dFull) return;
-    // hidden objects aren't in it (View > Hide Selected Objects)
+    // hidden objects aren't in it (View > Hide Selected Objects), nor are objects in a hidden class
+    // (or in an object whose class is: a symbol, a group), as the plan leaves them out
     const hidden = hiddenObjects();
     const model = session.doc.model3d();
-    const shown = hidden.size ? model.filter((m) => !hidden.has(m.objectId)) : model;
+    const classHidden = (index: number): boolean => this.scene.ownClassVisibility(index) === "hidden";
+    const topHidden = new Map<string, boolean>();
+    const inHiddenClass = (m: (typeof model)[number]): boolean => {
+      if (classHidden(m.classIndex)) return true;
+      let top = topHidden.get(m.objectId);
+      if (top === undefined) topHidden.set(m.objectId, (top = classHidden(session.doc.object(m.objectId)?.classIndex ?? -1)));
+      return top;
+    };
+    const anyHidden = session.doc.classes().some((c) => c.visibility === "hidden");
+    const shown = hidden.size || anyHidden ? model.filter((m) => !hidden.has(m.objectId) && !(anyHidden && inHiddenClass(m))) : model;
     // rooms coloured by a field (AEC > Space Planning > Colour Spaces) take that colour in 3D too
     const roomColours = spaceColours(session.doc);
     const meshes = roomColours.size ? shown.map((m) => (roomColours.has(m.objectId) ? { ...m, color: roomColours.get(m.objectId)! } : m)) : shown;
