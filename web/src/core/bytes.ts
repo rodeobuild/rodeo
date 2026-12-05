@@ -138,6 +138,11 @@ let crcTable: Uint32Array | null = null;
 
 /** CRC-32 (as PNG chunks and zip entries use it) of `b`. */
 export function crc32(b: Uint8Array): number {
+  return crc32Update(0, b);
+}
+
+/** The CRC-32 of the bytes `crc` is the CRC-32 of, followed by `b` (crc32Update(0, b) is crc32(b)). */
+export function crc32Update(crc: number, b: Uint8Array): number {
   if (!crcTable) {
     crcTable = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -146,7 +151,7 @@ export function crc32(b: Uint8Array): number {
       crcTable[n] = c >>> 0;
     }
   }
-  let c = 0xffffffff;
+  let c = (crc ^ 0xffffffff) >>> 0;
   for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
