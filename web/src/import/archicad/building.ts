@@ -8,7 +8,8 @@
 //   skins as components; any other wall (curved, slanted, trapezoid, profiled) is its plan outline
 //   standing from its foot to its top;
 // - slabs are slabs (outline, holes, foot and thickness); roofs, terrain meshes and morphs are
-//   bodies built from what they store; shells, whose shape isn't decoded, are left out;
+//   bodies built from what they store; revolved shells are their profile turned about their axis
+//   (other shells are left out);
 // - beams and columns are bodies of their section along their axis; curtain walls are their
 //   frames and panels; stairs and railings are their step lines and reference lines in plan, and
 //   the parts Archicad generates for them (treads, risers, stringers, rails, posts, panels) are
@@ -31,7 +32,7 @@ import type { Body, BuildingModel, BuildingObject, Category, Component, Material
 import type { ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
-import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Wall as ArchicadWall } from "./construction.ts";
+import { openingOutline, wallTop, type Polygon as ConstructionPolygon, type Shell as ArchicadShell, type Wall as ArchicadWall } from "./construction.ts";
 import type { DatabaseKind, Polygon as DraftPolygon, Placement as DraftPlacement } from "./drafting.ts";
 import { makeLibrary, runPart, type Library, type PartRun, type Placeable } from "../gdl/host.ts";
 import "../gdl/commands.ts";
@@ -451,7 +452,24 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, color: colorOfSurface(s >= 0 ? s : undefined) })),
     });
   }
-  skip("shells (their shape isn't read yet)", c.shells.length);
+  for (const sh of c.shells) {
+    const storey = storeyOf(sh.floor, sh.story);
+    const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));
+    if (storey === null || !faces?.length) {
+      skip("shells (only revolved ones are read)");
+      continue;
+    }
+    if (sh.revolved && !sh.revolved.closed) approx("open shell profiles are revolved as thin surfaces");
+    objects.push({
+      storey,
+      category: categoryOf(sh.layer),
+      name: sh.id,
+      type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
+      properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)] },
+      material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
+      bodies: [{ faces, color: colorOfSurface(sh.surfaces[0].index) }],
+    });
+  }
 
   // ---- beams, columns, curtain walls, stairs, railings ---------------------------------------------
   const st = r.structure;
@@ -1181,6 +1199,45 @@ function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
 }
 
 /** An Archicad arc or circle as a Rodeo arc, or as points when it is a turned ellipse. */
+/**
+ * A revolved shell's faces in plan millimetres: its profile (x along the axis, y out from it) turned
+ * about the local z by its angle, in its segments for a full circle, through its 3x4 matrix (z above the
+ * home story at `z0`). A closed profile makes a closed body; a partial turn is capped at both ends.
+ */
+export function revolvedFaces(sh: Pick<ArchicadShell, "matrix" | "revolved">, z0: number): number[][] | null {
+  const rv = sh.revolved;
+  const m = sh.matrix;
+  if (!rv || !m || rv.profile.length < 2) return null;
+  const steps = Math.max(1, Math.ceil((rv.segments * rv.angle) / (2 * Math.PI)));
+  const full = Math.abs(rv.angle - 2 * Math.PI) < 1e-9;
+  const at = (p: { x: number; y: number }, k: number): number[] => {
+    const t = (rv.angle * k) / steps;
+    const l = [p.y * Math.cos(t), p.y * Math.sin(t), p.x];
+    const w = [0, 1, 2].map((r) => m[4 * r] * l[0] + m[4 * r + 1] * l[1] + m[4 * r + 2] * l[2] + m[4 * r + 3]);
+    return [w[0] * M, w[1] * M, z0 + w[2] * M];
+  };
+  const pts = rv.profile;
+  const edges = rv.closed ? pts.length : pts.length - 1;
+  const faces: number[][] = [];
+  const onAxis = (p: { y: number }): boolean => Math.abs(p.y) < 1e-9;
+  for (let i = 0; i < edges; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (onAxis(a) && onAxis(b)) continue;
+    for (let k = 0; k < steps; k++) {
+      // a corner on the axis turns on the spot: a triangle there, not a quad
+      const quad = [at(a, k), at(b, k), ...(onAxis(b) ? [] : [at(b, k + 1)]), ...(onAxis(a) ? [] : [at(a, k + 1)])];
+      faces.push(quad.flat());
+    }
+  }
+  if (!faces.length) return null;
+  if (rv.closed && !full) {
+    faces.push(pts.flatMap((p) => at(p, 0)));
+    faces.push([...pts].reverse().flatMap((p) => at(p, steps)));
+  }
+  return faces;
+}
+
 function arcShape(a: { center: { x: number; y: number }; radius: number; axisAngle: number; ratio: number; beginAngle: number; endAngle: number; reflected: boolean; whole: boolean }): NewShape {
   const center = { x: a.center.x * M, y: a.center.y * M };
   const r = a.radius * M;

@@ -286,7 +286,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - A railing post's ends are cut square: posts the project cuts on a slope come in cut square.
 - Railings take their heights from the file: each segment's top rail height, and each rail's and handrail's own, with posts and panels reaching the segment's height. A railing point fixed to a slab's edge stands on that corner of the slab. One fixed to a stair or a wall, or to an element that's gone, has no position in the file, so the rails and panels of the segments to and from it are left out, and so are its posts that have no position of their own; rail ends are left out too.
 - An opening in a curved, slanted or profiled wall isn't cut, as those walls come in as 3D rather than walls; an opening that lies past its wall's ends is cut in the wall in line with it there (where the wall has since been split), and isn't cut where no wall stands. The import summary counts the ones not cut.
-- Shells aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
+- Revolved shells (domes, vaults, bells) come in as their profile turned about their axis. Extruded and ruled shells aren't brought in yet, and a note says how many were left out. The section and elevation cuts Archicad makes from the model aren't brought in either.
 
 ### Formats that aren't read
 

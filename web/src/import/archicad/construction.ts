@@ -108,9 +108,9 @@
 //
 // Shell (class GUID 6620e48d…, its name isn't stored in the samples; present only in one Archicad 25
 // file). It shares the roof's opening fields (thickness, surfaces, the pivot frame), then holds a
-// placement point and, after 00 01 80 00, a 3x4 matrix, then the shell's profile polylines and
-// extrusion/revolution data, which aren't decoded: shells come out with thickness and placement
-// only.
+// placement point and, after 00 01 80 00, a 3x4 matrix (its local frame), then the shell's profile
+// polyline and its extrusion or revolution data. A revolved shell's profile and turn are read
+// (revolvedProfile); extruded and ruled shells come out with thickness and placement only.
 //
 // Connection objects (not read here): WallSlab, WallBeam, ColumnWall, BeamSlab, SlabColumn, BeamBeam,
 // BeamColumn record a junction between two elements (their links name both, and a JCTN::JunctionSet
@@ -363,8 +363,18 @@ export interface Shell extends ConstructionBase {
   readonly thickness: number;
   /** placement point, z above the home story (as stored) */
   readonly origin: Point3 | null;
-  /** 3x4 placement matrix as stored (rows of x, y, z, translation); the shell's shape isn't decoded */
+  /** 3x4 placement matrix as stored (rows of x, y, z, translation): the shell's local frame, z above the home story */
   readonly matrix: readonly number[] | null;
+  readonly structure: "basic" | "composite" | null;
+  readonly buildingMaterial: number;
+  readonly composite: number;
+  readonly surfaces: readonly [Overridable, Overridable];
+  /**
+   * A revolved shell: its profile (x along the axis, the local z; y out from it; arcs flattened), whether
+   * it is closed, and the turn about the axis (see revolvedProfile); absent for a shell whose shape
+   * isn't read (extruded and ruled shells, a slanted or distorted revolution)
+   */
+  readonly revolved?: { readonly profile: readonly Point2[]; readonly closed: boolean; readonly angle: number; readonly segments: number };
 }
 
 /**
@@ -932,7 +942,57 @@ function readShell(o: ArchicadObject): Shell {
     if (finite(pt.x, pt.y, z)) origin = { ...pt, z };
     break;
   }
-  return { ...baseOf(o, h), thickness: sb.thickness, origin, matrix };
+  const revolved = matrix ? revolvedProfile(d, sb.o, end) : null;
+  const { thickness, surfaces, buildingMaterial, composite, structure } = sb;
+  return { ...baseOf(o, h), thickness, origin, matrix, surfaces, buildingMaterial, composite, structure, ...(revolved ? { revolved } : {}) };
+}
+
+/**
+ * A revolved shell's profile and turn. The profile is a polyline record: a byte, 00 3b 00, its box
+ * (x min, y min, x max, y max), the point count n (u32) and the arc count (u32), 20 bytes, the n points
+ * (x, y; a closed profile repeats its first at its end), 16 bytes, then each arc (begin and end point,
+ * counted from 1, u32, and its angle, f64, counter-clockwise positive). Later come the slant, the
+ * revolution angle and the distortion (f64; a plain revolution has π/2, its turn, π/2), three bytes, a
+ * u32 and the segments a full circle is drawn with (u32). The profile's x runs along the axis and its y
+ * out from it: Recreation Center's domes are 1.01 m high and 3.3 m across in Archicad's own sections
+ * and their hotspots, from a profile whose x reaches 1.012 and whose y reaches 1.65.
+ */
+function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revolved"] | null {
+  for (let q = from; q + 64 <= end; q++) {
+    if (d[q + 1] !== 0 || d[q + 2] !== 0x3b || d[q + 3] !== 0) continue;
+    const box = [0, 1, 2, 3].map((k) => f64(d, q + 4 + 8 * k));
+    const n = u32(d, q + 36);
+    const na = u32(d, q + 40);
+    if (!finite(...box) || box[0] > box[2] || box[1] > box[3] || n < 2 || n > 100000 || na > n) continue;
+    const arcsAt = q + 64 + 16 * n + 16;
+    if (arcsAt + 16 * na > end) continue;
+    const pts: Point2[] = [];
+    for (let i = 0; i < n; i++) pts.push({ x: f64(d, q + 64 + 16 * i), y: f64(d, q + 72 + 16 * i) });
+    if (!pts.every((p) => finite(p.x, p.y) && p.x >= box[0] - 1e-6 && p.x <= box[2] + 1e-6 && p.y >= box[1] - 1e-6 && p.y <= box[3] + 1e-6)) continue;
+    const closed = n > 2 && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) < 1e-9;
+    const corners = closed ? pts.slice(0, -1) : pts;
+    const arcs: { contour: number; edge: number; angle: number }[] = [];
+    for (let i = 0; i < na; i++) {
+      const a = u32(d, arcsAt + 16 * i);
+      const b = u32(d, arcsAt + 16 * i + 4);
+      const angle = f64(d, arcsAt + 16 * i + 8);
+      if (a < 1 || b !== a + 1 || b > n || !finite(angle)) return null;
+      arcs.push({ contour: 0, edge: a - 1, angle });
+    }
+    // an open profile ends at its last corner: no arc is on the edge flattenPolygon closes it with
+    const flat = flattenPolygon({ contours: [corners], arcs, vertexIds: [[]] })[0];
+    for (let p = arcsAt + 16 * na; p + 35 <= end; p++) {
+      const slant = f64(d, p);
+      const turn = f64(d, p + 8);
+      const distortion = f64(d, p + 16);
+      if (Math.abs(slant - Math.PI / 2) > 1e-9 || !(turn > 1e-6 && turn <= 2 * Math.PI + 1e-9)) continue;
+      if (Math.abs(distortion - Math.PI / 2) > 1e-9) return null;
+      const segments = u32(d, p + 31);
+      return { profile: flat, closed, angle: Math.min(turn, 2 * Math.PI), segments: segments >= 3 && segments <= 720 ? segments : 36 };
+    }
+    return null;
+  }
+  return null;
 }
 
 // ---- meshes ------------------------------------------------------------------------------------

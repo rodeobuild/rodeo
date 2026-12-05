@@ -13,7 +13,7 @@ import { blankDrawing } from "../../core/blank.ts";
 import { openVwx } from "../../core/index.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
-import { archicadBuilding, panelBox } from "./building.ts";
+import { archicadBuilding, panelBox, revolvedFaces } from "./building.ts";
 import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
@@ -398,6 +398,24 @@ const designs = again.doc.layers().filter((l) => l.kind === "design");
 const count = designs.reduce((n, l) => n + again.doc.objects(l.id).length, 0);
 check(written.walls === 3 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
 check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JSON.stringify(written.failed)})`);
+
+// a revolved shell: a closed profile turned about its local z, through its matrix
+{
+  const matrix = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 0.5];
+  const profile = [
+    { x: 0, y: 1 },
+    { x: 1, y: 1 },
+    { x: 1, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  const whole = revolvedFaces({ matrix, revolved: { profile, closed: true, angle: 2 * Math.PI, segments: 4 } }, 3000);
+  const zs = (whole ?? []).flatMap((f) => f.filter((_, i) => i % 3 === 2));
+  const xs = (whole ?? []).flatMap((f) => f.filter((_, i) => i % 3 === 0));
+  check(whole?.length === 12 && Math.min(...zs) === 3500 && Math.max(...zs) === 4500 && Math.max(...xs) === 11000 && Math.min(...xs) === 9000, `a revolved shell: a body round its axis in its frame (${whole?.length} faces)`);
+  check(whole!.filter((f) => f.length === 9).length === 8, "a revolved shell: its corners on the axis make triangles, not quads");
+  const half = revolvedFaces({ matrix, revolved: { profile, closed: true, angle: Math.PI, segments: 4 } }, 0);
+  check(half?.length === 6 + 2, `a part-revolved shell is capped at both ends (${half?.length} faces)`);
+}
 
 if (failures) {
   console.log(`${failures} failed`);
