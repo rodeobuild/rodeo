@@ -28,7 +28,9 @@ export const RELEASES: readonly Release[] = [
     `Export SketchUp and the converter now ask for a version: SketchUp 2017, as before, or SketchUp 2025, in the zip format SketchUp saves from 2021 on.
 - A SketchUp 2025 file holds all a 2017 one does: components, groups, tags (hidden ones too), colours and textures, softened edges on curved surfaces, and 2D linework.
 - The command line writes it with \`--as 2025\`.
-- Rodeo checks both by reading them back; neither has been opened in SketchUp itself yet.`,
+- Rodeo checks both by reading them back; neither has been opened in SketchUp itself yet.
+- Imported SketchUp guides come in on their own tags, so they hide with them, and guides hidden in SketchUp are left out.
+- Rodeo reads and writes SketchUp with OpenSKP, Ahsan Mehmood's open-source library, now named in Help › About.`,
     "filecheck",
   ),
   release(

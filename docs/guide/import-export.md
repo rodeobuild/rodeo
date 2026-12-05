@@ -253,12 +253,12 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### SketchUp
 
-**File › Import › Import SketchUp…** (or dropping a `.skp`) brings a SketchUp model in as 3D meshes, with no need to export it from SketchUp first. It reads models saved by SketchUp 6 to SketchUp 2027.
+**File › Import › Import SketchUp…** (or dropping a `.skp`) brings a SketchUp model in as 3D meshes, with no need to export it from SketchUp first. It reads models saved by SketchUp 6 to SketchUp 2027, with [OpenSKP](https://github.com/iamahsanmehmood/openskp) (MIT), which also writes Rodeo's SketchUp exports.
 
 - Components become symbols, placed where the model places them, turned, mirrored or scaled. Groups stay groups with their names.
 - Each tag becomes a class, and a tag hidden in SketchUp comes in as a hidden class.
 - Textures become Rodeo textures, laid on each face as SketchUp lays them, and colorized ones keep their colour. Colours and see-through materials come in too.
-- Edges that aren't part of a face come in as 3D polygons, guides go in a Guides class, and images come in as faces showing their picture.
+- Edges that aren't part of a face come in as 3D polygons, and images come in as faces showing their picture. Guides come in on their own tag's class, else a Guides class; guides hidden in SketchUp are left out and counted.
 
 **Limits:** hidden geometry, text, dimensions, section planes and scenes are left out, and Rodeo says what it left out.
 

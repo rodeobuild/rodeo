@@ -12,7 +12,8 @@
 // it holds and an instance's tag is its class (a face's own tag isn't read). A face with holes is
 // cut into triangles, others stay whole. Components nested deeper than a symbol can be drawn are
 // placed as groups instead. Shown edges no face uses are lines, joined end to end; guide lines are
-// lines and guide points points, tagged Guides. Lines and guide points are all kept, however many a detailed model
+// lines and guide points points, on their own tag, else tagged Guides; a hidden guide is left out
+// and counted. Lines and guide points are all kept, however many a detailed model
 // holds (its loose edges once outnumbered its faces). An image is a group holding its one textured face,
 // lifted a millimetre off its plane so it shows over a face it is glued to (SketchUp draws it so).
 // Hidden faces and instances are left out as SketchUp leaves them out of view, and counted; things
@@ -150,9 +151,11 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
   const addLine = (n: MeshTreeNode, line: MeshLine): void => {
     (n.lines ??= []).push(line);
   };
-  const addPoint = (n: MeshTreeNode, at: number[]): void => {
-    (n.points ??= []).push({ at, tag: GUIDES });
+  const addPoint = (n: MeshTreeNode, at: number[], tag: string): void => {
+    (n.points ??= []).push({ at, tag });
   };
+  /** the tag a guide comes in on: its own, so it hides with that tag as in SketchUp, else Guides */
+  const guideTag = (g: { layer?: string }): string => (g.layer && g.layer !== UNTAGGED ? g.layer : GUIDES);
 
   // the faces under a hidden instance, to say how many were left out
   const hiddenFaces = (d: Definition, depth: number): number => {
@@ -255,10 +258,14 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     // a loop of edges is no face, so it isn't closed (a closed 3D polygon shows filled): it runs back to its start
     for (const line of g.lines) addLine(n, { points: placed(line, m, false), closed: false, ...(tag ? { tag } : {}) });
     for (const c of d.constructionLines) {
-      if (c.start && c.end) addLine(n, { points: placed([...c.start, ...c.end], m, false), closed: false, tag: GUIDES });
+      if (c.hidden) skip("hidden guide");
+      else if (c.start && c.end) addLine(n, { points: placed([...c.start, ...c.end], m, false), closed: false, tag: guideTag(c) });
       else skip("endless guide line");
     }
-    for (const c of d.constructionPoints) addPoint(n, placed(c.position, m, false));
+    for (const c of d.constructionPoints) {
+      if (c.hidden) skip("hidden guide");
+      else addPoint(n, placed(c.position, m, false), guideTag(c));
+    }
     skip("text", d.texts.length);
     skip("dimension", d.dimensions.length);
     skip("section plane", d.sectionPlanes.length);

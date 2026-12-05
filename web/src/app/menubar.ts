@@ -1392,6 +1392,13 @@ async function aboutDialog(): Promise<void> {
         h("a", { text: "Apache-2.0", attrs: { href: "licences/rvt-rs.txt", target: "_blank", rel: "noopener" } }),
         ").",
       ),
+      h(
+        "p",
+        { cls: "muted" },
+        "SketchUp files are read and written with OpenSKP (",
+        h("a", { text: "MIT", attrs: { href: "licences/openskp.txt", target: "_blank", rel: "noopener" } }),
+        ").",
+      ),
     ],
     check: () => ({ value: true }),
   });

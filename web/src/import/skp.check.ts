@@ -7,7 +7,7 @@
 // its way, a see-through material, loose faces on the model, a face painted only on its back
 // taking its back's paint; edges no face uses joined into lines (a loop open, back to its start, as
 // it is no face), guide lines and points tagged
-// Guides, an image a group of its textured face, an instance on a hidden tag read and the tag
+// Guides or on their own tag (hidden ones left out, those in a group placed with it), an image a group of its textured face, an instance on a hidden tag read and the tag
 // named hidden; hidden instances, texts, endless guide lines, dimensions and section planes left
 // out and counted. Unfolded, every face lands where SketchUp shows it. Put into a blank drawing,
 // the symbols are made, the instances placed in their tags' classes, the lines made 3D polygons
@@ -502,6 +502,33 @@ function png(w: number, h: number, alpha: boolean): Uint8Array {
       `all ` + `${many.toLocaleString("en")} guide points come in and none is left out (${points}, ${JSON.stringify(file.skipped)})`,
     );
   }
+}
+
+{
+  // guides on a tag of their own, hidden ones, and guides inside a group
+  const t = create();
+  const site = t.addLayer("Site");
+  t.addGroup(
+    (d) => {
+      d.addFace([[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]]);
+      d.addConstructionPoint([5, 5, 0]);
+      d.addConstructionPoint([6, 6, 0], { layer: site });
+    },
+    { name: "Plate", translation: [0, 0, 100] },
+  );
+  t.addConstructionPoint([1, 0, 0], { layer: site });
+  t.addConstructionLine([0, 0, 0], { point2: [0, 10, 0], layer: site });
+  t.addConstructionPoint([2, 0, 0], { hidden: true });
+  t.addConstructionLine([0, 0, 0], { point2: [0, 0, 10], hidden: true });
+  t.addConstructionPoint([3, 0, 0]);
+  const file = parseSkp(t.toBytes());
+  const top = file.tree!.top;
+  const pts = (n: MeshTreeNode): string => JSON.stringify((n.points ?? []).map((q) => [q.at.join(), q.tag]));
+  check(pts(top) === JSON.stringify([["1,0,0", "Site"], ["3,0,0", "Guides"]]), `guide points on their own tag, else tagged Guides, the hidden one left out (${pts(top)})`);
+  check(top.lines?.length === 1 && top.lines[0].tag === "Site", `the guide line on its tag, the hidden one left out (${JSON.stringify(top.lines?.map((l) => l.tag))})`);
+  const plate = top.groups.find((g) => g.name === "Plate");
+  check(!!plate && pts(plate) === JSON.stringify([["5,5,100", "Guides"], ["6,6,100", "Site"]]), `the guides inside a group, placed with it (${plate ? pts(plate) : "no group"})`);
+  check(file.skipped["hidden guide"] === 2, `the two hidden guides counted (${JSON.stringify(file.skipped)})`);
 }
 
 for (const [bytes, what] of [
