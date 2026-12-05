@@ -249,6 +249,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         continue;
       }
     }
+    // a complex-profile wall: its own profile swept along its reference line (round its arc when curved),
+    // each part in its building material's colour
+    const swept = w.structure === "profile" && !w.polygon ? profileWallBodies(w, bottom) : null;
+    if (swept?.length) {
+      objects.push({ ...element, bodies: swept });
+      hosts.set(w.guid, host);
+      continue;
+    }
     // any other wall: its outline standing from its foot to its top
     const outline = w.polygon ? rings(w.polygon) : w.footprint ? rings(w.footprint) : wallOutline(w);
     if (!outline?.length || height <= 0) {
@@ -261,6 +269,29 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const color = w.surfaces[0].overridden ? colorOfSurface(w.surfaces[0].index) : colorOfSurface(buildingMaterials.get(sideMaterial ?? -1)?.surface) ?? colorOfSurface(w.surfaces[0].index);
     objects.push({ ...element, bodies: [{ faces: flatPrism(outline[0], outline.slice(1), bottom, bottom + height), color }] });
     hosts.set(w.guid, host);
+  }
+
+  /** A profile wall's bodies (ArchicadWall.profileParts), mm; null when it has no profile or the profile has no area. */
+  function profileWallBodies(w: ArchicadWall, bottom: number): Body[] | null {
+    const parts = w.profileParts ?? [];
+    if (!parts.some((p) => p.contours.length)) return null;
+    // x from the outside face (Jooste's gable walls set it 0.115 m off their line), y up from the wall's foot
+    const sign = w.flipped ? -1 : 1;
+    const outside = w.faces.outside * M;
+    const from: Vec = [w.begin.x * M, w.begin.y * M, bottom];
+    const to: Vec = [w.end.x * M, w.end.y * M, bottom];
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1e-6) return null;
+    const line = w.arcAngle ? arcPoints(from, to, w.arcAngle) : [from, to];
+    const bodies: Body[] = [];
+    for (const part of parts) {
+      const rings = part.contours.map((c) =>
+        cleanRing(contourWithArcs(c.points.map((q) => ({ x: q.x * M, y: q.y * M })), new Map(c.arcs.map((arc) => [arc.from, arc.angle]))).map((q) => ({ x: outside + sign * q.x, y: q.y }))),
+      );
+      if (!rings[0] || rings[0].length < 3) continue;
+      const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));
+      if (faces.length) bodies.push({ faces, color: colorOfSurface(buildingMaterials.get(part.buildingMaterial)?.surface) ?? colorOfSurface(w.surfaces[0].index) });
+    }
+    return bodies.length ? bodies : null;
   }
 
   // ---- slabs, roofs, meshes, morphs ----------------------------------------------------------------

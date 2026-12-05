@@ -119,6 +119,7 @@
 // None carries geometry needed to rebuild the elements.
 
 import earcut from "earcut";
+import { segmentProfileParts, type ArchicadProfilePart } from "./attributes.ts";
 import { f64, hex, i32, u16, u32, utf16At, type ArchicadObject, type ObjectsByClass } from "./objects.ts";
 
 /** Class GUIDs (hex as stored) of the classes this module reads. */
@@ -132,6 +133,8 @@ const CLASS = {
   shell: "6620e48d6239ea42ab5c2fe3276e7792",
   opening: "79aa46679874ea4bbad8191cdad31d05",
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
+  /** what a complex-profile wall links to (32763ee6…): its own copy of the profile, a vector image */
+  wallProfile: "98652b46f057a541ae81739c8f487e04",
 } as const;
 
 const NAME: Readonly<Record<string, string>> = {
@@ -144,6 +147,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.shell]: "shell (class name not stored in any sample)",
   [CLASS.opening]: "VBElem::Opening",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
+  [CLASS.wallProfile]: "a wall's profile (class name not stored in any sample)",
 };
 
 /** Link types (hex GUIDs) between the objects. */
@@ -262,6 +266,13 @@ export interface Wall extends ConstructionBase {
   readonly composite: number;
   /** the object holding a complex profile's geometry, when the structure is a profile */
   readonly profileObject: string | null;
+  /**
+   * That profile's parts, as the wall keeps them (empty when it has none): x across the wall from its outside
+   * face, along its left normal (against it when flipped), y up from its foot (its bottom offset), as Archicad's
+   * footprints and section boxes have them (Stacked Tower's two walls of one profile lie either side of their
+   * lines so; Jooste's gable walls start 0.115 m off theirs, and one reaches 2.2 m below its foot).
+   */
+  readonly profileParts: readonly ArchicadProfilePart[];
   /** a polygonal wall's own outline in plan (its begin and end are then its reference line only); null for others */
   readonly polygon: Polygon | null;
   /** reference side, opposite side, edges (order not confirmed) */
@@ -776,6 +787,7 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
   const ind = indirection ? byGuid.get(indirection) : undefined;
   const topFloor = ind ? (linked(linksOf(ind.data), LINK.indirectionFloor)[0] ?? null) : null;
   const structure: WallStructure | null = kind === 1 ? "basic" : kind === 2 ? "composite" : kind === 3 ? "profile" : null;
+  const profileObject = linked(h.links, LINK.wallProfile)[0] ?? null;
   return {
     ...baseOf(o, h),
     begin,
@@ -798,7 +810,8 @@ function readWall(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject>
     structure,
     buildingMaterial,
     composite,
-    profileObject: linked(h.links, LINK.wallProfile)[0] ?? null,
+    profileObject,
+    profileParts: profileObject && byGuid.has(profileObject) ? segmentProfileParts(byGuid.get(profileObject)!.data) : [],
     surfaces: [surface(0), surface(1), surface(2)],
     footprint,
     box,
@@ -1335,7 +1348,7 @@ export function openingOutline(op: Opening): Point3[] | null {
 export function readConstruction(objects: ObjectsByClass): Construction {
   const problems: Record<string, number> = {};
   const byGuid = new Map<string, ArchicadObject>();
-  for (const cls of [CLASS.body, CLASS.floorIndirection]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
+  for (const cls of [CLASS.body, CLASS.floorIndirection, CLASS.wallProfile]) for (const o of objects.get(cls) ?? []) byGuid.set(o.guid, o);
   const each = <T>(cls: string, read: (o: ArchicadObject) => T): T[] => {
     const out: T[] = [];
     for (const o of objects.get(cls) ?? []) {

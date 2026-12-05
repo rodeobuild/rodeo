@@ -124,6 +124,12 @@ const construction: Construction = {
     wall("beyond", { begin: { x: 9, y: 0 }, end: { x: 6, y: 0 } }),
     // a complex-profile wall Archicad cached no outline for
     wall("profiled", { structure: "profile", footprint: null, begin: { x: 0, y: 10 }, end: { x: 5, y: 10 } }),
+    // a flipped profile wall whose outside face is 0.115 off its line: its profile (a gable, 4 m across, from 1 m
+    // below its foot to 2 m above) runs from that face against its left normal (+y), so from y 20.115 to 16.115
+    wall("gable", {
+      structure: "profile", flipped: true, footprint: null, begin: { x: 0, y: 20 }, end: { x: 2, y: 20 }, faces: { outside: 0.115, insideBegin: -3.885, insideEnd: -3.885 },
+      profileParts: [{ buildingMaterial: 1, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: [{ x: 0, y: -1 }, { x: 4, y: -1 }, { x: 2, y: 2 }, { x: 0, y: -1 }], arcs: [] }] }],
+    }),
   ],
   slabs: [
     {
@@ -348,6 +354,12 @@ check(
 const profiled = model.objects.find((o) => o.name === "PROFILED")?.bodies[0].faces.flat() ?? [];
 const ys = profiled.filter((_, i) => i % 3 === 1);
 check(profiled.length > 0 && near(Math.min(...ys), 9700) && near(Math.max(...ys), 10000), "a profiled wall with no cached outline gets one from its reference line and faces");
+{
+  const g = model.objects.find((o) => o.name === "GABLE");
+  const f = g?.bodies.flatMap((b) => b.faces.flat()) ?? [];
+  const at = (k: number) => f.filter((_, i) => i % 3 === k);
+  check(g?.bodies.length === 1 && near(Math.min(...at(1)), 16115) && near(Math.max(...at(1)), 20115) && near(Math.min(...at(2)), 3000 + 100 - 1000) && near(Math.max(...at(2)), 3000 + 100 + 2000) && near(Math.max(...at(0)), 2000), `a profile wall is its own profile along its line, from its outside face, up from its foot (y ${Math.min(...at(1))}..${Math.max(...at(1))}, z ${Math.min(...at(2))}..${Math.max(...at(2))})`);
+}
 check(!model.walls.some((x) => x.name === "MODULE") && !Object.keys(model.skipped).some((k) => k.includes("module")), "a hotlinked module's own copy isn't drawn or reported as left out");
 
 const door = model.openings[0];
