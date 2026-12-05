@@ -13,7 +13,7 @@ import { CONSTRUCTION_CLASSES, readConstruction, type Construction } from "./con
 import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
 import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
-import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, type Structure } from "./structure.ts";
+import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
 export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES]);
@@ -36,9 +36,10 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   step?.("Reading the walls, slabs and roofs");
   const construction = readConstruction(objects);
   step?.("Reading the beams, columns and curtain walls");
-  const structure = placeAttachedNodes(readStructure(objects), construction.slabs);
+  const placed = placeAttachedNodes(readStructure(objects), construction.slabs);
   step?.("Reading the doors, windows and objects");
   const libparts = readLibParts(objects);
+  const structure = withFlightSteps(placed, libparts.objects);
   step?.("Reading the drafting");
   const drafting = readDrafting(objects);
   const library = objects.has(LIBPART_CONTENT_CLASS) ? readLibraryFiles(objects).files : undefined;

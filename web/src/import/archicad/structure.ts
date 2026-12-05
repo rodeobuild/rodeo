@@ -368,6 +368,12 @@ export interface Stair extends ElementBase {
    * its shape), or null where the scheme has none (the top line).
    */
   readonly treadOutlines?: readonly (readonly Point2[] | null)[];
+  /**
+   * A stair with no scheme (a stair in a hotlinked module keeps none): its straight flight's two sides
+   * in local plan coordinates, from its own record, bottom end first, for laying its step lines out where
+   * its parts stand (withFlightSteps)
+   */
+  readonly flight?: { readonly a: readonly [Point2, Point2]; readonly b: readonly [Point2, Point2] };
   /** local → plan placement (a turn about z), story-relative z */
   readonly placement: Placement | null;
   /** the Symb objects the stair owns (its library-part representation; read by libparts.ts) */
@@ -1223,6 +1229,84 @@ function treadOutlinesOf(o: ArchicadObject | undefined, steps: readonly { a: Poi
   return outlines.some((x) => x) ? { treadOutlines: outlines } : {};
 }
 
+/**
+ * A straight flight's sides, from the stair's own record: among its two-point line records (as in a
+ * scheme, see stepLines) the walking line runs from the middle of two others' first ends to the middle
+ * of their last ends, and those two are the sides, bottom end first. Null where no three lines are so.
+ */
+function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } | null {
+  const lines: [Point2, Point2][] = [];
+  const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
+  for (let p = 39; p + 96 <= d.length; p++) {
+    if (d[p] !== 3 || d[p + 1] !== 0 || d[p + 2] !== 0x3d || d[p + 3] !== 0 || u32(d, p + 36) !== 2) continue;
+    const v = [0, 1, 2, 3].map((k) => f64(d, p + 64 + 8 * k));
+    if (!finite(...v)) continue;
+    const l: [Point2, Point2] = [
+      { x: v[0], y: v[1] },
+      { x: v[2], y: v[3] },
+    ];
+    if (!same(l[0], l[1]) && !lines.some((m) => same(m[0], l[0]) && same(m[1], l[1]))) lines.push(l);
+  }
+  const mid = (p: Point2, q: Point2): Point2 => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+  const near = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-4;
+  for (const w of lines)
+    for (const a of lines)
+      for (const b of lines) {
+        if (a === b || a === w || b === w) continue;
+        if (near(mid(a[0], b[0]), w[0]) && near(mid(a[1], b[1]), w[1])) return { a, b };
+      }
+  return null;
+}
+
+/**
+ * Step lines for each stair that has a flight but no scheme: where its placed treads and risers stand
+ * along the flight (a tread or riser at the plan origin is a slot Archicad keeps unused) gives the going,
+ * and the lines go from side to side at every going from the bottom end to the top.
+ */
+export function withFlightSteps(structure: Structure, parts: readonly { readonly owner: { readonly kind: string; readonly guid: string } | null; readonly position: Point3 }[]): Structure {
+  if (!structure.stairs.some((s) => s.flight && s.placement && !s.stepLines.length)) return structure;
+  const stairOfPart = new Map<string, Stair>();
+  for (const s of structure.stairs) if (s.flight && s.placement && !s.stepLines.length) for (const g of [...s.treads, ...s.risers]) stairOfPart.set(g, s);
+  const along = new Map<Stair, number[]>();
+  for (const o of parts) {
+    const s = o.owner?.kind === "stair part" ? stairOfPart.get(o.owner.guid) : undefined;
+    if (!s || Math.hypot(o.position.x, o.position.y) < 1e-9) continue;
+    const { origin, matrix: m } = s.placement!;
+    const det = m[0] * m[4] - m[3] * m[1];
+    if (Math.abs(det) < 1e-9) continue;
+    const dx = o.position.x - origin.x;
+    const dy = o.position.y - origin.y;
+    const local = { x: (m[4] * dx - m[3] * dy) / det, y: (-m[1] * dx + m[0] * dy) / det };
+    const { a, b } = s.flight!;
+    const w0 = { x: (a[0].x + b[0].x) / 2, y: (a[0].y + b[0].y) / 2 };
+    const w = { x: (a[1].x + b[1].x) / 2 - w0.x, y: (a[1].y + b[1].y) / 2 - w0.y };
+    const len2 = w.x * w.x + w.y * w.y;
+    const t = ((local.x - w0.x) * w.x + (local.y - w0.y) * w.y) / len2;
+    if (len2 > 1e-12 && t > -0.01 && t < 1.01) along.set(s, [...(along.get(s) ?? []), t]);
+  }
+  const stairs = structure.stairs.map((s) => {
+    const ts = [...(along.get(s) ?? [])].sort((p, q) => p - q);
+    const distinct = ts.filter((t, i) => i === 0 || t - ts[i - 1] > 1e-4);
+    const gaps = distinct
+      .slice(1)
+      .map((t, i) => t - distinct[i])
+      .sort((p, q) => p - q);
+    if (!gaps.length) return s;
+    const n = Math.round(1 / gaps[gaps.length >> 1]);
+    if (!(n >= 1 && n <= 500)) return s;
+    const { a, b } = s.flight!;
+    const at = (l: readonly [Point2, Point2], t: number): Point2 => ({ x: l[0].x + (l[1].x - l[0].x) * t, y: l[0].y + (l[1].y - l[0].y) * t });
+    const steps = Array.from({ length: n + 1 }, (_, k) => ({ a: at(a, k / n), b: at(b, k / n) }));
+    return {
+      ...s,
+      stepLines: steps,
+      outline: [...steps.map((l) => l.a), ...steps.map((l) => l.b).reverse()],
+      walkingLine: steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 })),
+    };
+  });
+  return { ...structure, stairs };
+}
+
 /** Step lines turned the same way (each line's a end on the side the previous line's a end was), by which pairing joins nearer. */
 function alignSteps(lines: readonly { a: Point2; b: Point2 }[]): { a: Point2; b: Point2 }[] {
   const out: { a: Point2; b: Point2 }[] = [];
@@ -1245,6 +1329,7 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
   const parts = partsOf(links, byGuid, STAIR_PARTS);
   const scheme = linked(links, LINK.stairScheme)[0];
   const steps = alignSteps(stepLines(scheme ? byGuid.get(scheme) : undefined));
+  const flight = steps.length ? null : flightOf(d);
   return {
     guid: o.guid,
     story: h.story,
@@ -1258,6 +1343,7 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
     outline: steps.length > 1 ? [...steps.map((l) => l.a), ...steps.map((l) => l.b).reverse()] : [],
     walkingLine: steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 })),
     ...treadOutlinesOf(scheme ? byGuid.get(scheme) : undefined, steps),
+    ...(flight ? { flight } : {}),
     placement: placementAfter(d, h.end, f.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
     treadThickness: treadThicknesses(parts.get(CLASS.tread) ?? [], byGuid),
@@ -1575,4 +1661,4 @@ export function readStructure(objects: ObjectsByClass): Structure {
 }
 
 /** For checks: link reading, link types and class GUIDs. */
-export const internals = { linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, HOST_LINK, SEGMENT_START };
+export const internals = { flightOf, linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, HOST_LINK, SEGMENT_START };

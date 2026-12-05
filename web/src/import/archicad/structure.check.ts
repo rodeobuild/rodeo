@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
-import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, type Structure } from "./structure.ts";
+import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, withFlightSteps, type Stair, type Structure } from "./structure.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -585,6 +585,43 @@ function sweep(index: number, r: Structure, all: ReadonlyMap<string, readonly Ar
     r.railings.every((x) => x.placement),
     `${tag} railings with a placement ${r.railings.filter((x) => x.placement).length}/${r.railings.length}; nodes with a point ${nodes.filter(Boolean).length}/${nodes.length}`,
   );
+}
+
+// A stair with no scheme (as in a hotlinked module): its own record's line records give its flight's
+// sides (the walking line runs between their ends), and its placed parts give the going.
+{
+  const lineRecord = (pts: readonly [number, number][]): number[] => {
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const head = new Uint8Array(36);
+    head.set([3, 0, 0x3d, 0]);
+    const dv = new DataView(head.buffer);
+    [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].forEach((v, k) => dv.setFloat64(4 + 8 * k, v, true));
+    const body = new Uint8Array(4 + 24 + 16 * pts.length);
+    const bv = new DataView(body.buffer);
+    bv.setUint32(0, pts.length, true);
+    pts.forEach(([x, y], k) => {
+      bv.setFloat64(28 + 16 * k, x, true);
+      bv.setFloat64(36 + 16 * k, y, true);
+    });
+    return [...head, ...body];
+  };
+  const data = new Uint8Array([
+    ...new Uint8Array(39),
+    ...lineRecord([[0, 0], [3, 0]]),
+    ...lineRecord([[0, 1.2], [3, 1.2]]),
+    ...lineRecord([[0, 0], [0, 0], [3, 0]]),
+    ...lineRecord([[0, 0.6], [3, 0.6]]),
+    ...new Uint8Array(40),
+  ]);
+  const flight = internals.flightOf(data);
+  check(!!flight && flight.a[1].x === 3 && Math.abs(flight.a[0].y - flight.b[0].y) === 1.2, "a stair's flight: its sides, from the walking line between them");
+  const stair = { guid: "S", treads: ["t0", "t1", "t2", "t3"], risers: ["r0"], stepLines: [], outline: [], walkingLine: [], flight, placement: { origin: { x: 10, y: 5, z: 0 }, matrix: [0, 1, 0, -1, 0, 0, 0, 0, 1] } } as unknown as Stair;
+  const at = (guid: string, x: number, y: number) => ({ owner: { kind: "stair part", guid }, position: { x, y, z: 0 } });
+  // local (t, 0.6) is plan (10 - 0.6, 5 + t) under that turn; t3 is a slot left at the origin
+  const parts = [at("r0", 9.4, 5), at("t0", 9.4, 5), at("t1", 9.4, 6), at("t2", 9.4, 7), at("t3", 0, 0)];
+  const s = withFlightSteps({ stairs: [stair] } as unknown as Structure, parts).stairs[0];
+  check(s.stepLines.length === 4 && s.stepLines[1].a.x === 1 && s.stepLines[3].b.x === 3 && s.walkingLine[2].y === 0.6, `a stair with no scheme: step lines at every going along its flight (${s.stepLines.length})`);
 }
 
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
