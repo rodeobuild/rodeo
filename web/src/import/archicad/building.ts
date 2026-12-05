@@ -291,6 +291,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   // ---- openings: holes of their own (Archicad 26 on) cut through their walls and slabs ---------------
   const wallCuts = new Map<number, ClipPolygon[]>();
   const slabCuts = new Map<number, ClipPolygon[]>();
+  /** An opening's outline (along the wall from its start, up from its foot) cut into wall k where they meet; false when they don't. */
+  const cutIn = (k: number, ring: [number, number][]): boolean => {
+    const w = walls[k];
+    const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
+    const kept = clipTo([ring], [[[0, 0], [len, 0], [len, w.height], [0, w.height]]]);
+    if (kept.length) (wallCuts.get(k) ?? wallCuts.set(k, []).get(k)!).push(...kept);
+    return kept.length > 0;
+  };
   for (const op of c.openings) {
     // a hotlinked module's own copy: its placed copies are the project's
     if (op.database && r.drafting.databases.get(op.database) === "hotlinkModule") continue;
@@ -308,11 +316,28 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       }
       // in the wall's elevation: along its line from its start, up from its foot
       const w = walls[wallHost.wall];
-      const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y);
       const ring = pts.map((p): [number, number] => [p.x * M, p.z * M]);
-      const kept = clipTo([ring], [[[0, 0], [len, 0], [len, w.height], [0, w.height]]]);
-      if (!kept.length) skip("openings beyond their wall's ends (not cut)");
-      else (wallCuts.get(wallHost.wall) ?? wallCuts.set(wallHost.wall, []).get(wallHost.wall)!).push(...kept);
+      let cut = cutIn(wallHost.wall, ring);
+      if (!cut) {
+        // past its wall's ends: a wall split after the opening was placed keeps it on the first part, so
+        // it is cut in the wall in line with it that it stands on (on the same story)
+        const u = unitAlong(w);
+        const mid = ring.reduce((a, [x]) => a + x, 0) / ring.length;
+        const at = { x: w.start.x + u.x * mid, y: w.start.y + u.y * mid };
+        for (let j = 0; j < walls.length && !cut; j++) {
+          const w2 = walls[j];
+          if (j === wallHost.wall || w2.storey !== w.storey) continue;
+          const u2 = unitAlong(w2);
+          if (Math.abs(u.x * u2.y - u.y * u2.x) > 1e-3) continue;
+          const off = (at.x - w2.start.x) * -u2.y + (at.y - w2.start.y) * u2.x;
+          // (centre lines of walls in line may be a thickness apart: one drawn the other way has its faces on the reference line's other side)
+          if (Math.abs(off) > Math.max(w.thickness, w2.thickness) + 1) continue;
+          const same = u.x * u2.x + u.y * u2.y > 0 ? 1 : -1;
+          const shift = (w.start.x - w2.start.x) * u2.x + (w.start.y - w2.start.y) * u2.y;
+          cut = cutIn(j, ring.map(([x, z]): [number, number] => [shift + same * x, z + w.bottom - w2.bottom]));
+        }
+      }
+      if (!cut) skip("openings beyond their wall's ends (not cut)");
     } else if (slabHost) {
       const ring = pts.map((p): [number, number] => [slabHost.origin.x + p.x * M, slabHost.origin.y + p.y * M]);
       (slabCuts.get(slabHost.slab) ?? slabCuts.set(slabHost.slab, []).get(slabHost.slab)!).push([ring]);
@@ -1102,6 +1127,12 @@ const open = (ring: readonly [number, number][]): Pt[] => {
 };
 
 /** The parts of `a` inside `b` (none when they don't meet or can't be clipped). */
+/** A wall's direction along its line, from its start. */
+function unitAlong(w: { start: Pt; end: Pt }): Pt {
+  const len = Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) || 1;
+  return { x: (w.end.x - w.start.x) / len, y: (w.end.y - w.start.y) / len };
+}
+
 function clipTo(a: ClipPolygon, b: ClipPolygon): ClipPolygon[] {
   try {
     return polygonClipping.intersection(a, b).filter((poly) => Math.abs(area2(poly[0].map(([x, y]) => ({ x, y })))) > 1);

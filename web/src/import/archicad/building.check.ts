@@ -120,6 +120,8 @@ const construction: Construction = {
     wall("curve", { begin: { x: 11, y: 0 }, end: { x: 10, y: 1 }, arcAngle: Math.PI / 2, centre: { x: 10, y: 0 }, footprint: poly(square(10, 0, 11, 1)) }),
     wall("module", { floor: FM }),
     wall("stray", { layer: 99, begin: { x: 0, y: 5 }, end: { x: 5, y: 5 } }),
+    // the wall's continuation, drawn the other way: an opening placed on the wall past its end is cut here
+    wall("beyond", { begin: { x: 9, y: 0 }, end: { x: 6, y: 0 } }),
     // a complex-profile wall Archicad cached no outline for
     wall("profiled", { structure: "profile", footprint: null, begin: { x: 0, y: 10 }, end: { x: 5, y: 10 } }),
   ],
@@ -145,6 +147,7 @@ const construction: Construction = {
   openings: [
     opening("hole", "wall", { anchor: 2, origin: { x: 1.5, y: 0, z: 2 }, width: 1, height: 2 }),
     opening("past", "wall", { anchor: 2, origin: { x: 7, y: 0, z: 2 }, width: 1, height: 2 }),
+    opening("lost", "wall", { anchor: 2, origin: { x: 20, y: 0, z: 2 }, width: 1, height: 2 }),
     opening("shaft", "slab", { origin: { x: 3, y: 3, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 }, width: 0.5, height: 0.5 }),
     opening("notch", "slab", { origin: { x: 4, y: 0.5, z: 0 }, axisY: { x: 0, y: 1, z: 0 }, extrusion: { x: 0, y: 0, z: 1 }, width: 1, height: 0.4 }),
   ],
@@ -341,7 +344,10 @@ check(near(slab?.bottom, -250) && near(slab?.thickness, 250) && slab?.holes?.len
   check(slab?.outline.length === 8 && slab.outline.some((p) => near(p.x, 3500) && near(p.y, 700)), "an opening across a slab's edge notches it");
   const cut = w?.cutOuts?.[0] ?? [];
   check(w?.cutOuts?.length === 1 && near(Math.min(...xs(cut)), 1000) && near(Math.max(...xs(cut)), 2000) && near(Math.min(...cut.map((p) => p.y)), 0) && near(Math.max(...cut.map((p) => p.y)), 2000), "a wall's opening is cut along it from its start, up from its foot");
-  check(model.skipped["openings beyond their wall's ends (not cut)"] === 1, "an opening past its wall's end is counted");
+  check(model.skipped["openings beyond their wall's ends (not cut)"] === 1, "an opening past its wall's end with no wall in line there is counted");
+  const beyond = model.walls.find((x) => near(x.start.x, 9000));
+  const bcut = beyond?.cutOuts?.[0] ?? [];
+  check(beyond?.cutOuts?.length === 1 && near(Math.min(...xs(bcut)), 1500) && near(Math.max(...xs(bcut)), 2500) && near(Math.max(...bcut.map((p) => p.y)), 2000), "an opening past its wall's end is cut in the wall in line with it there, along that wall from its own start");
 }
 
 const roof = model.objects.find((o) => o.name === "ROOF");
@@ -390,7 +396,7 @@ const written = writeBuilding(s, model);
 const again = openVwx(s.doc.toBytes(), "again.vwx");
 const designs = again.doc.layers().filter((l) => l.kind === "design");
 const count = designs.reduce((n, l) => n + again.doc.objects(l.id).length, 0);
-check(written.walls === 2 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
+check(written.walls === 3 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
 check(Object.keys(written.failed).length === 0, `nothing failed to be made (${JSON.stringify(written.failed)})`);
 
 if (failures) {
