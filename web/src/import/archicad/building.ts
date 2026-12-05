@@ -255,7 +255,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       continue;
     }
     approx(w.polygon ? "polygonal walls are bodies, not walls" : w.arcAngle ? "curved walls are bodies, not walls" : w.profileType ? "slanted walls stand upright" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
-    objects.push({ ...element, bodies: [{ faces: flatPrism(outline[0], outline.slice(1), bottom, bottom + height), color: colorOfSurface(w.surfaces[0].index) }] });
+    // a side's own surface where it overrides; else its building material's (a composite's first skin's)
+    const sideMaterial = w.structure === "composite" ? composites.get(w.composite)?.skins[0]?.buildingMaterial : w.buildingMaterial;
+    const color = w.surfaces[0].overridden ? colorOfSurface(w.surfaces[0].index) : colorOfSurface(buildingMaterials.get(sideMaterial ?? -1)?.surface) ?? colorOfSurface(w.surfaces[0].index);
+    objects.push({ ...element, bodies: [{ faces: flatPrism(outline[0], outline.slice(1), bottom, bottom + height), color }] });
     hosts.set(w.guid, host);
   }
 

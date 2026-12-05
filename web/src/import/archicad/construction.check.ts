@@ -450,8 +450,10 @@ if (folder) {
     const refs = (xs: readonly number[], set: ReadonlySet<number>): [number, number] => [xs.filter((x) => set.has(x)).length, xs.length];
     const bm = refs([...c.walls.filter((w) => w.structure === "basic").map((w) => w.buildingMaterial), ...c.slabs.filter((s) => s.structure === "basic").map((s) => s.buildingMaterial), ...c.roofs.map((r) => r.buildingMaterial)], materials);
     const cp = refs([...c.walls.filter((w) => w.structure === "composite").map((w) => w.composite), ...c.slabs.filter((s) => s.structure === "composite").map((s) => s.composite)], composites);
-    const sf = refs([...c.walls.flatMap((w) => w.surfaces.map((s) => s.index)), ...c.slabs.flatMap((s) => [s.surfaces.top.index, s.surfaces.bottom.index]), ...c.morphs.flatMap((m) => [...m.triangleSurfaces].filter((x) => x >= 0))], surfaces);
-    check(bm[0] >= 0.99 * bm[1] && cp[0] >= 0.99 * cp[1] && sf[0] >= 0.99 * sf[1], `file ${i + 1}: building materials ${bm[0]}/${bm[1]}, composites ${cp[0]}/${cp[1]}, surfaces ${sf[0]}/${sf[1]} resolve`);
+    // a wall's or slab's side that doesn't override its surface takes its building material's, and stores 0 or a stale index
+    const own = (s: { index: number; overridden: boolean }): number[] => (s.overridden ? [s.index] : []);
+    const sf = refs([...c.walls.flatMap((w) => w.surfaces.flatMap(own)), ...c.slabs.flatMap((s) => [...own(s.surfaces.top), ...own(s.surfaces.bottom)]), ...c.morphs.flatMap((m) => [...m.triangleSurfaces].filter((x) => x >= 0))], surfaces);
+    check(bm[0] >= 0.99 * bm[1] && cp[0] >= 0.99 * cp[1] && sf[0] >= 0.99 * sf[1], `file ${i + 1}: building materials ${bm[0]}/${bm[1]}, composites ${cp[0]}/${cp[1]}, overridden surfaces ${sf[0]}/${sf[1]} resolve`);
 
     // walls
     const level = (g: string | null): number => (g && story.has(g) ? story.get(g)!.level : NaN);

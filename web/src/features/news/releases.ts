@@ -42,6 +42,7 @@ export const RELEASES: readonly Release[] = [
 - Railings run along their own reference lines: their first node, which Archicad keeps as a hidden lead-in and leaves wherever it was (metres or kilometres off), no longer pulls a rail out across the site, and each segment's rails and posts sit on that segment. Panels placed along a segment fill their own bay, where before each one spanned the whole segment.
 - Stairs in a hotlinked module have their treads, risers and stringers, where they came in as plan symbols with nothing in 3D: their step lines are laid out from the flight and where its parts stand.
 - Stairs' beams and profiled stringers come in under their flights and landings, where they drew nothing: a beam support is now one of its stair's parts, and a stringer whose script draws only at a point is drawn from the stair's structure line.
+- Walls drawn as bodies (curved, polygonal, profiled) take their building material's colour where their sides don't override it, where before a composite one came in with no colour.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.
 - A project opens the same every time: library parts that draw at random (shrubs, leaves, scattered stones) are drawn from a fixed sequence for each part, where before each opening of the file drew them differently.
 - An Archicad project's cameras come in as saved views, each opening in 3D where the camera stands and looks.
