@@ -22,7 +22,7 @@ import { componentAngle, componentGlobals } from "../archicad/componentGlobals.t
 import { wallTop } from "../archicad/construction.ts";
 import { builtinComponent, railingGlobals } from "../archicad/railingGlobals.ts";
 import { attributeRequests } from "./attributeRequests.ts";
-import { copyValue, type RequestHost } from "./functions.ts";
+import { copyValue, seedRandom, type RequestHost } from "./functions.ts";
 import { run, type MacroPart, type RunOptions } from "./interp.ts";
 import { parse } from "./parser.ts";
 import { setProjectSource } from "./prims2d.ts";
@@ -485,6 +485,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
     const materials = new PartMaterials();
     const plan: PlanItem[] = [];
     const budget = { left: PART_BUDGET };
+    seedRandom(`${part.guid} ${kind}`);
     // PROJECT2 in a plan draws the part's 3D; it runs the 3D again from the variables the part started with.
     const start = copyVars(stateVars);
     // the drawing's script holds the master in front of it; with no such script only the master runs

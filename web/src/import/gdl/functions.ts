@@ -172,6 +172,27 @@ function def(names: string[], f: Fn): void {
 
 const mathOne = (f: (x: number) => number): Fn => (rt, args) => finite(f(argNum(rt, args, 0)));
 
+// RND draws from a generator seeded per run (seedRandom), so a part draws the same each time a file is
+// opened: Archicad's own RND varies between regenerations, but an import that differs run to run can't
+// be checked or compared.
+let rngState = 0x9e3779b9;
+
+/** Seed RND for a run, from a string (a part's GUID and drawing). */
+export function seedRandom(seed: string): void {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  rngState = h >>> 0 || 1;
+}
+
+/** The next number in [0, 1) (mulberry32). */
+function random(): number {
+  rngState = (rngState + 0x6d2b79f5) >>> 0;
+  let t = rngState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
 def(["ABS"], mathOne(Math.abs));
 def(["CEIL"], mathOne(Math.ceil));
 // INT takes the floor, so INT(-1.23) is -2, as the reference gives it.
@@ -190,7 +211,7 @@ def(["ASN"], mathOne((x) => Math.asin(x) / D));
 def(["ACS"], mathOne((x) => Math.acos(x) / D));
 def(["ATN"], mathOne((x) => Math.atan(x) / D));
 def(["PI"], () => Math.PI);
-def(["RND"], (rt, args) => Math.random() * argNum(rt, args, 0));
+def(["RND"], (rt, args) => random() * argNum(rt, args, 0));
 def(["MIN"], (rt, args) => {
   const xs = rt.numbers(args);
   return xs.length ? Math.min(...xs) : 0;

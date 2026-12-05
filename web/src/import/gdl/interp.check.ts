@@ -10,6 +10,7 @@
 import type { Access, Expr, Ins, LValue, Program } from "./ast.ts";
 import { parse } from "./parser.ts";
 import { run, type MacroPart, type RunOptions } from "./interp.ts";
+import { seedRandom } from "./functions.ts";
 import { defaultState, Model3, Plan2, Space, type Value } from "./runtime.ts";
 
 let failures = 0;
@@ -360,6 +361,19 @@ const leaf: MacroPart = {
   const h = harness();
   const r = runWith(h, p);
   check(r.returned.length === 1 && r.returned[0] === 10, `parsed text: FOR 1..4 sums to ${r.returned[0]}`);
+}
+
+// RND: seeded per run, so the same seed draws the same numbers, each within [0, n)
+{
+  const p = parse("END RND(10), RND(10), RND(10)\n");
+  const draw = (seed: string): number[] => {
+    seedRandom(seed);
+    return runWith(harness(), p).returned as number[];
+  };
+  const a = draw("part 3d");
+  const b = draw("part 3d");
+  const c = draw("other 3d");
+  check(a.join() === b.join() && a.join() !== c.join() && a.every((x) => x >= 0 && x < 10) && new Set(a).size === 3, `RND repeats for a seed and differs for another (${a.map((x) => x.toFixed(3)).join(", ")})`);
 }
 
 console.log(failures === 0 ? "all passed" : `${failures} failed`);
