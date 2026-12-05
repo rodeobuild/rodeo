@@ -369,7 +369,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### SketchUp
 
-**File › Export › Export SketchUp** writes the 3D model and 2D linework of the visible design layers as a SketchUp file (`.skp`). A drawing of 2D alone, such as plans or an axo, exports too. **Version** picks SketchUp 2017 (as before), the format SketchUp used from 2013 to 2020, which SketchUp 2017 and newer open, or SketchUp 2025, the zip format SketchUp saves from 2021 on, made for SketchUp 2025 and newer.
+**File › Export › Export SketchUp…** writes the 3D model and 2D linework of the visible design layers as a SketchUp file (`.skp`). A drawing of 2D alone, such as plans or an axo, exports too. **Version** picks SketchUp 2017 (as before), the format SketchUp used from 2013 to 2020, which SketchUp 2017 and newer open, or SketchUp 2025, the zip format SketchUp saves from 2021 on, made for SketchUp 2025 and newer.
 
 - Each symbol becomes a component, defined once and placed where the drawing places it, turned, mirrored or scaled, inside other components too.
 - Each object becomes a group named after it, and the groups inside it stay groups. A symbol placed on its own goes out as that component.

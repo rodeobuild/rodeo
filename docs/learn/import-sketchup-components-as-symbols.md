@@ -12,7 +12,7 @@ related: open-sketchup-skp-file, make-a-symbol-from-drawn-objects, export-sketch
 
 Use this when a SketchUp model is built from components, and you want each one to be a symbol in Rodeo, so you can place copies of it and edit the one definition. **File › Import › Import SketchUp…** turns each SketchUp component into a symbol, placed where the model places it. The symbols are listed in the **Resources** tab.
 
-The example here is a small shed that was a symbol named **Shed** in Rodeo, saved with **File › Export › Export SketchUp**. Its one component is the shed.
+The example here is a small shed that was a symbol named **Shed** in Rodeo, saved with **File › Export › Export SketchUp…**. Its one component is the shed.
 
 ## Steps
 

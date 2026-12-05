@@ -14,7 +14,8 @@
     { "do": "drag", "from": { "world": [0, 2500] }, "to": { "world": [2000, 3500] } },
     { "do": "wait", "ms": 400 },
     { "do": "key", "keys": "Escape" },
-    { "do": "menu", "path": ["File", "Export", "Export SketchUp"], "download": "garden-shed.skp" },
+    { "do": "menu", "path": ["File", "Export", "Export SketchUp…"] },
+    { "do": "click", "text": "OK", "download": "garden-shed.skp" },
     { "do": "wait", "ms": 800 }
   ]
 }

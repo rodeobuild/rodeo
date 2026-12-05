@@ -16,7 +16,7 @@ If you know SketchUp, you can open your models in Rodeo and work in a layout tha
 
 Rodeo opens a SketchUp model with **File › Import › Import SketchUp…**, or by dropping a `.skp` file on the window. It reads models saved by SketchUp 6 to SketchUp 2025, and brings them in as 3D meshes. You do not need to export anything from SketchUp first. Components come in as symbols, groups stay groups, and each tag becomes a class.
 
-Rodeo writes a SketchUp file with **File › Export › Export SketchUp**. It writes the 3D model of the visible design layers as a `.skp` file in the format SketchUp used from 2013 to 2020. Its classes become tags, and its symbols become components.
+Rodeo writes a SketchUp file with **File › Export › Export SketchUp…**. It writes the 3D model of the visible design layers as a `.skp` file in the format SketchUp used from 2013 to 2020. Its classes become tags, and its symbols become components.
 
 For COLLADA files (`.dae` or `.kmz`), use **File › Import › Import Collada (SketchUp)…** and **File › Export › Export Collada (SketchUp)**.
 

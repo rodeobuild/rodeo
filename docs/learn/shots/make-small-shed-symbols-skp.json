@@ -149,8 +149,12 @@
    "path": [
     "File",
     "Export",
-    "Export SketchUp"
-   ],
+    "Export SketchUp…"
+   ]
+  },
+  {
+   "do": "click",
+   "text": "OK",
    "download": "small-shed-symbols.skp"
   },
   {

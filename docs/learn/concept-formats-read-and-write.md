@@ -31,7 +31,7 @@ Read means Rodeo brings the file in. Write means Rodeo saves a file in that form
 | Revit `.rvt` | Yes, as a new drawing of the model | No |
 | Revit families and templates `.rfa`, `.rte`, `.rft` | Shows what the file says about itself, not a drawing | No |
 | Archicad `.pln`, `.pla`, `.tpl` | Yes, from Archicad 25 to 29 | No |
-| SketchUp `.skp` | Yes: **Import SketchUp…**, from SketchUp 6 to 2025 | Yes: **Export SketchUp** |
+| SketchUp `.skp` | Yes: **Import SketchUp…**, from SketchUp 6 to 2027 | Yes: **Export SketchUp…**, for SketchUp 2017 or 2025 |
 | Rhino `.3dm` | Yes: **Import Rhino 3DM…** | Yes: **Export Rhino 3DM** |
 | STEP and IGES | Yes: **Import STEP…** and **Import IGES…** | Yes: **Export STEP (3D only)…** and **Export IGES (3D only)…** |
 | IFC | Yes: **Import IFC…** | Yes: **Export IFC**, as IFC4 |

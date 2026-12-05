@@ -121,7 +121,7 @@
       "path": [
         "File",
         "Export",
-        "Export SketchUp"
+        "Export SketchUp…"
       ],
       "open": true
     },
@@ -131,7 +131,7 @@
       "clip": "menus",
       "marks": [
         {
-          "text": "Export SketchUp",
+          "text": "Export SketchUp…",
           "in": ".menu-panel",
           "label": "1"
         }
@@ -139,7 +139,7 @@
     },
     {
       "do": "click",
-      "text": "Export SketchUp",
+      "text": "Export SketchUp…",
       "in": ".menu-panel"
     },
     {

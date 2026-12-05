@@ -652,7 +652,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Export 3DS", enabled: hasDoc, run: () => actions.exportModel("3ds") },
             { label: "Export Rhino 3DM…", enabled: hasDoc, run: () => actions.exportModel("3dm") },
             { label: "Export FBX…", enabled: hasDoc, run: () => actions.exportModel("fbx") },
-            { label: "Export SketchUp", enabled: hasDoc, run: () => actions.exportModel("skp") },
+            { label: "Export SketchUp…", enabled: hasDoc, run: () => actions.exportModel("skp") },
             { label: "Export Collada (SketchUp)…", enabled: hasDoc, run: () => actions.exportModel("dae") },
             { label: "Export PLY…", enabled: hasDoc, run: () => actions.exportModel("ply") },
             { label: "Export STL…", enabled: hasDoc, run: () => actions.exportStl() },

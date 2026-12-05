@@ -900,7 +900,7 @@ export-pdf-one-page-per-layer	Export a PDF with one page per layer	how-to	import
 export-png-jpeg-tiff	Export a drawing as a PNG, JPEG or TIFF	how-to	import-export	2	File › Export › Export Image File…	model	written
 export-rhino-3dm	Export a model to Rhino 3DM	how-to	import-export	2	File › Export › Export Rhino 3DM	model+3d	written
 export-site-to-rhino-metres	Export a site model to Rhino so it stays editable	how-to	import-export	2	File › Export › Export Rhino 3DM	model+3d	written
-export-sketchup-skp	Export a model to SketchUp (.skp)	how-to	import-export	2	File › Export › Export SketchUp	model+3d	written
+export-sketchup-skp	Export a model to SketchUp (.skp)	how-to	import-export	2	File › Export › Export SketchUp…	model+3d	written
 export-step-for-cad	Export a STEP file for other CAD programs	how-to	import-export	2	File › Export › Export STEP (3D only)…	model+3d	written
 import-blender-file	Import a Blender .blend file	how-to	import-export	2	File › Import › Import Blender…	file+3d	planned
 import-fbx-model	Import an FBX model	how-to	import-export	2	File › Import › Import FBX…	file+3d	written
