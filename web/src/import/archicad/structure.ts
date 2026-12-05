@@ -526,6 +526,16 @@ interface Header {
   readonly end: number;
 }
 
+/** The first string of printable text after `from`, within 256 bytes: an element's ID past a block the header doesn't expect. */
+function idAfter(d: Uint8Array, from: number, to: number): { text: string; end: number } | null {
+  for (let p = from + 1; p < Math.min(from + 256, to - 6); p++) {
+    const s = utf16At(d, p);
+    if (!s || s.end > to || !s.text.length || s.text.length > 1000) continue;
+    if ([...s.text].every((c) => c.charCodeAt(0) >= 0x20 && c.charCodeAt(0) !== 0xfffd)) return s;
+  }
+  return null;
+}
+
 /**
  * The element header at or after `from` (it is looked for over `span` bytes, so a version whose
  * preceding block is a few bytes off still reads): flags, 01 00, layer, story, [25: 10 bytes],
@@ -546,7 +556,13 @@ function headerAt(d: Uint8Array, from: number, to: number, version: Version, str
     for (let i = 0; i < strings; i++) {
       const s = utf16At(d, q);
       if (!s || s.end > to || s.text.length > 1000) {
-        ok = false;
+        // a list where the strings before the ID usually are empty (M2V House's TRAVE - 002 keeps two
+        // GUIDs there, 56 bytes): the ID is the next string of printable text
+        const later = i > 0 ? idAfter(d, q, to) : null;
+        if (later) {
+          id = later.text;
+          q = later.end;
+        } else ok = false;
         break;
       }
       id = s.text;

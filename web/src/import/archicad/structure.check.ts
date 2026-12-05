@@ -98,14 +98,16 @@ function payload(cls: string, version: Version | null, body: (o: Out) => void, l
 }
 
 /** An element's data: [29: 16 bytes, u32 m, m bytes], [a block: u32 n, n bytes], [29: u32], the header, `post`. */
-function element(o: Out, v: Version, block: Out | null, strings: string[], layer: number, story: number, post: Out): void {
+function element(o: Out, v: Version, block: Out | null, strings: string[], layer: number, story: number, post: Out, lead?: Out): void {
   if (v === 29) o.zeros(16).u32(4).zeros(4);
   if (block) o.u32(block.length).u8(...block.bytes);
   if (v === 29) o.u32(0);
   o.u8(0x0e, 1, 0).u32(layer).u16(story & 0xffff).u16(0);
   if (v === 25) o.u32(0).u16(1).u32(0);
   o.u16(1).u32(3).u32(5);
-  for (const s of strings) o.str(s);
+  // `lead` stands in for every string but the ID (M2V House's TRAVE - 002 keeps two GUIDs there)
+  if (lead) o.u8(...lead.bytes).str(strings[strings.length - 1]);
+  else for (const s of strings) o.str(s);
   o.u8(...post.bytes);
 }
 
@@ -121,7 +123,7 @@ function add(cls: string, guid: string, data: Uint8Array): void {
 const FLOOR = g();
 const pt = (x: number, y: number, z: number): Out => new Out().f64(x, y, z);
 
-function beam(v: Version, withCache: boolean): { guid: string; segment: string } {
+function beam(v: Version, withCache: boolean, lead?: Out): { guid: string; segment: string } {
   const guid = g();
   const segment = g();
   const shape = g();
@@ -133,7 +135,7 @@ function beam(v: Version, withCache: boolean): { guid: string; segment: string }
   add(
     CLASS.beam,
     guid,
-    payload(CLASS.beam, v, (o) => element(o, v, block, ["", "", `B-${v}`], 3, 2, post), [
+    payload(CLASS.beam, v, (o) => element(o, v, block, ["", "", `B-${v}`], 3, 2, post, lead), [
       [0x12, LINK.floor, [FLOOR]],
       [0x11, LINK.beamSegment, [segment]],
     ]),
@@ -154,6 +156,9 @@ function beam(v: Version, withCache: boolean): { guid: string; segment: string }
 
 const beams = ([25, 27, 29] as const).map((v) => beam(v, v !== 25));
 beam(27, true);
+// the list as M2V House's beam has it: 01 00, a count of 2, then two GUIDs each after 06 00
+const guidList = new Out().u8(1, 0).u32(2).u8(1, 0).u32(2).u16(6).zeros(16).u8(1, 0, 0, 0).u16(6).zeros(16).u32(2);
+const listed = beam(25, false, guidList);
 
 // ---- a column with a circular section and a linked top -----------------------------------------------
 
@@ -363,7 +368,9 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
 
 {
   const r = readStructure(objects);
-  check(r.beams.length === 4 && r.problems.Beam === 1, "four beams read, the cut-short one counted under problems");
+  check(r.beams.length === 5 && r.problems.Beam === 1, "five beams read, the cut-short one counted under problems");
+  const lb = r.beams.find((x) => x.guid === listed.guid);
+  check(!!lb && lb.id === "B-25" && near(lb.level, 0.5) && near(lb.slant, 0.125) && lb.segments.length === 1, "a beam with a GUID list before its ID reads its ID and the fields after it");
   for (const [i, v] of ([25, 27, 29] as const).entries()) {
     const b = r.beams.find((x) => x.guid === beams[i].guid);
     const ok =
