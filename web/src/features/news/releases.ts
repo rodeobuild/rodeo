@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-06T12:00:00Z",
+    "allplan",
+    "Allplan drawing files open",
+    `Rodeo now reads Allplan drawing files (.ndw), from Allplan 2027 and the older layout, with no DWG or IFC export needed.
+- Each 3D body comes in where Allplan puts it, in a class for its kind: walls, slabs, columns, beams, foundations, stairs or other. Openings and rooms come in on a hidden class.
+- Macros such as furniture, windows and doors come in as symbols, placed, turned and mirrored as in Allplan.
+- 2D lines and polylines come in too. Texts, hatchings, dimensions and colours aren't read yet.
+- Find it under File › Import › Import Allplan…, or open or drop the file.`,
+    "walls",
+  ),
+  release(
     "2026-12-06T00:12:00Z",
     "rvt-rs-0-27",
     "Revit models open in half the time",

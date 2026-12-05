@@ -264,6 +264,11 @@ const PLURALS: Record<string, string> = {
   "texture image not saved in the file": "texture images not saved in the file",
   "endless guide line": "endless guide lines",
   "3D locus": "3D loci",
+  "body without faces": "bodies without faces",
+  "unreadable body": "unreadable bodies",
+  "macro placement without 3D": "macro placements without 3D",
+  "placement of an unknown macro": "placements of unknown macros",
+  "macro placement over the triangle limit": "macro placements over the triangle limit",
 };
 
 /** "3 lines", "1 curve or surface": a count of a kind `skipped` names. */

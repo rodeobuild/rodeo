@@ -76,6 +76,7 @@ rodeo formats
 - Windows metafile (`.emf`): reads and writes
 - Revit project (`.rvt`): reads
 - Archicad (`.pln`, `.pla`, `.tpl`): reads
+- Allplan drawing file (`.ndw`): reads its 3D bodies, macros and 2D lines
 - IFC (`.ifc`): reads and writes (IFC 4, or 2x3 and 4.3 with `--as`)
 - SketchUp (`.skp`): reads and writes
 - Rhino (`.3dm`): reads and writes

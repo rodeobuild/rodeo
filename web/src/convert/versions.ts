@@ -230,6 +230,16 @@ const COLLADA: readonly VersionRow[] = [
   row("1.5.0", "Collada 1.5.0", 2008, 'version="1.5.0"', "part", "yes", "Rodeo's own 1.5.0 files read back; the outside files tried held no scene"),
 ];
 
+/**
+ * Allplan drawing files (.ndw) by their layout: the one the Open BIM Suite's specification describes
+ * (pages of 32,760 bytes, 40-byte record headers), and Allplan 2027's (pages of 65,528 bytes, an id in
+ * every record header). Which Allplan releases wrote the first isn't known.
+ */
+const ALLPLAN: readonly VersionRow[] = [
+  row("2", "Allplan drawing file, format 2", undefined, "52 02 02 00", "untested", "no", "3D bodies, macros and 2D lines; read as the Open BIM Suite's specification describes, checked only on files built from it"),
+  row("2027", "Allplan 2027", 2026, "52 02 03 00", "part", "no", "3D bodies, macros and 2D lines; texts, hatchings, arcs, colours and layouts are left out; checked on Allplan's public 2027 template project"),
+];
+
 /** A format with one version that matters: a single row. */
 const single = (id: string, name: string, year: number | undefined, marker: string | undefined, read: Support, write: Support, note?: string): VersionRow[] => [row(id, name, year, marker, read, write, note)];
 
@@ -253,7 +263,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "max", name: "3ds Max", extensions: ["max"], group: "app", versions: single("any", "3ds Max", undefined, undefined, "no", "no") },
   { format: "catpart", name: "CATIA", extensions: ["catpart", "catproduct", "model"], group: "app", versions: [row("v4", "CATIA V4 (.model)", 1993, undefined, "no", "no"), row("v5", "CATIA V5", 1998, undefined, "no", "no"), row("v6", "CATIA V6 and 3DEXPERIENCE", 2008, undefined, "no", "no")] },
   { format: "par", name: "Solid Edge", extensions: ["par", "asm", "psm"], group: "app", versions: single("any", "Solid Edge", undefined, undefined, "no", "no") },
-  { format: "ndw", name: "Allplan", extensions: ["ndw"], group: "app", versions: single("any", "Allplan", undefined, undefined, "no", "no", "Allplan also saves DWG and IFC, which are read") },
+  { format: "ndw", name: "Allplan", extensions: ["ndw"], group: "app", check: "the Open BIM Suite's Allplan reader (OpenAEC Foundation), which Rodeo's is ported from", versions: ALLPLAN },
   { format: "plan", name: "Chief Architect", extensions: ["plan"], group: "app", versions: single("any", "Chief Architect", undefined, undefined, "no", "no") },
   { format: "nwd", name: "Navisworks", extensions: ["nwd", "nwc", "nwf"], group: "app", versions: single("any", "Navisworks", undefined, undefined, "no", "no") },
   { format: "db1", name: "Tekla Structures", extensions: ["db1"], group: "app", versions: single("any", "Tekla Structures", undefined, undefined, "no", "no", "Tekla also saves IFC, which is read") },

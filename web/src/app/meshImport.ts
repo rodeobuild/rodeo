@@ -49,7 +49,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "step" | "iges" | "native";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -98,6 +98,7 @@ const FORMAT_NAME: Record<Format, string> = {
   ply: "PLY",
   "3mf": "3MF",
   skp: "SketchUp",
+  ndw: "Allplan",
   step: "STEP",
   iges: "IGES",
   native: "CAD",
@@ -117,6 +118,7 @@ const A_FORMAT: Record<Format, string> = {
   ply: "a PLY",
   "3mf": "a 3MF",
   skp: "a SketchUp",
+  ndw: "an Allplan",
   step: "a STEP",
   iges: "an IGES",
   native: "a CAD",
@@ -135,6 +137,7 @@ const ACCEPT: Record<Format, string> = {
   ply: ".ply",
   "3mf": ".3mf,model/3mf",
   skp: ".skp",
+  ndw: ".ndw",
   step: ".stp,.step,model/step",
   iges: ".igs,.iges,model/iges",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
@@ -155,6 +158,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["ply", /\.ply$/i],
   ["3mf", /\.3mf$/i],
   ["skp", /\.skp$/i],
+  ["ndw", /\.ndw$/i],
   ["step", /\.(stp|step)$/i],
   ["iges", /\.(igs|iges)$/i],
   // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file
@@ -399,6 +403,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/ply.ts")).parsePly(bytes, base);
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
+    case "ndw":
+      return (await import("../import/allplan.ts")).parseAllplan(bytes);
     case "skp":
       return (await import("../import/skp.ts")).parseSkp(bytes);
     case "step":

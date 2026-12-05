@@ -107,6 +107,7 @@ for (const [dir, name] of [...packages].sort((a, b) => a[1].localeCompare(b[1]))
 }
 sections.push(`== rvt-rs (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/rvt-rs.txt"), "utf8").trimEnd()}`);
 sections.push(`== cadmpeg (Apache-2.0) ==\n${readFileSync(join(web, "public/licences/cadmpeg.txt"), "utf8").trimEnd()}`);
+sections.push(`== Open BIM Suite's Allplan reader (LGPL-3.0-or-later) ==\n${readFileSync(join(web, "public/licences/open-bim-suite.txt"), "utf8").trimEnd()}`);
 writeFileSync(
   join(here, "THIRD-PARTY-NOTICES.txt"),
   `Rodeo's command line bundles these packages. Their licences follow.\n\n${sections.join("\n\n")}\n`,

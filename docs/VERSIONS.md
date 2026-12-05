@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 251 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 252 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -34,7 +34,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [3ds Max](#3ds-max-max) | 1 | ⬜ | ⬜ |
 | [CATIA](#catia-catpart-catproduct-model) | 3 | ⬜ | ⬜ |
 | [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
-| [Allplan](#allplan-ndw) | 1 | ⬜ | ⬜ |
+| [Allplan](#allplan-ndw) | 2 | 2 🟡❔ | ⬜ |
 | [Chief Architect](#chief-architect-plan) | 1 | ⬜ | ⬜ |
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | ⬜ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
@@ -311,9 +311,12 @@ Checked without the program by: Blender itself, from the command line.
 
 ### Allplan (.ndw)
 
+Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Foundation), which Rodeo's is ported from.
+
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Allplan |  |  | ⬜ | ⬜ |  | Allplan also saves DWG and IFC, which are read |
+| Allplan drawing file, format 2 | 52 02 02 00 |  | ❔ | ⬜ |  | 3D bodies, macros and 2D lines; read as the Open BIM Suite's specification describes, checked only on files built from it |
+| Allplan 2027 | 52 02 03 00 | 2026 | 🟡 | ⬜ |  | 3D bodies, macros and 2D lines; texts, hatchings, arcs, colours and layouts are left out; checked on Allplan's public 2027 template project |
 
 ### Chief Architect (.plan)
 

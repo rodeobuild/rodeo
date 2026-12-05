@@ -341,7 +341,7 @@ export interface MenuActions extends View3dActions {
   importPdf(): void;
   /** File > Import > Import Metafile… */
   importMetafile(): void;
-  /** File > Import OBJ…, glTF…, 3DS…, STL…, IFC…, USD…, Rhino 3DM…, STEP…, IGES…, CAD Parts…, FBX…, Collada (SketchUp)…, Blender…, PLY…, 3MF… and SketchUp… */
+  /** File > Import OBJ…, glTF…, 3DS…, STL…, IFC…, USD…, Rhino 3DM…, STEP…, IGES…, CAD Parts…, FBX…, Collada (SketchUp)…, Blender…, PLY…, 3MF…, SketchUp… and Allplan… */
   importMesh(format: MeshImportFormat): void;
   /** File > Import Shapefile… */
   importShapefile(): void;
@@ -623,6 +623,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import PLY…", enabled: hasLayer, run: () => actions.importMesh("ply") },
             { label: "Import 3MF…", enabled: hasLayer, run: () => actions.importMesh("3mf") },
             { label: "Import SketchUp…", enabled: hasLayer, run: () => actions.importMesh("skp") },
+            { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },
             { label: "Import Shapefile…", enabled: hasDoc, run: () => actions.importShapefile() },
             { label: "Import Worksheet…", enabled: hasDoc, run: () => importWorksheetFile() },
             { label: "Import Lighting Device Data…", enabled: hasDoc, run: () => void import("../features/theatre/patch/deviceDataDialogs.ts").then((m) => m.importDeviceDataDialog()) },
@@ -1390,6 +1391,8 @@ async function aboutDialog(): Promise<void> {
         h("a", { text: "MPL-2.0", attrs: { href: "licences/web-ifc.txt", target: "_blank", rel: "noopener" } }),
         "), Revit models with rvt-rs (",
         h("a", { text: "Apache-2.0", attrs: { href: "licences/rvt-rs.txt", target: "_blank", rel: "noopener" } }),
+        "), and Allplan drawing files with a port of the Open BIM Suite's reader (",
+        h("a", { text: "LGPL-3.0", attrs: { href: "licences/open-bim-suite.txt", target: "_blank", rel: "noopener" } }),
         ").",
       ),
       h(

@@ -288,6 +288,17 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - An opening in a curved, slanted or profiled wall isn't cut, as those walls come in as 3D rather than walls; an opening that lies past its wall's ends is cut in the wall in line with it there (where the wall has since been split), and isn't cut where no wall stands. The import summary counts the ones not cut.
 - Revolved shells (domes, vaults, bells) come in as their profile turned about their axis. Extruded and ruled shells aren't brought in yet, and a note says how many were left out. The section and elevation cuts Archicad makes from the model aren't brought in either.
 
+### Allplan drawing files
+
+**Import Allplan…** (or **File › Open**, or dropping the file) reads an Allplan drawing file (`.ndw`, a Teilbild): Allplan 2027's, and the older layout the Open BIM Suite's specification describes.
+
+- Each 3D body comes in where the file puts it, in millimetres, so the drawing files of one project line up when they're imported into one drawing.
+- Bodies go in a class per element type: Walls, Slabs, Columns, Beams, Foundations, Stairs or Other, each named by its element. Openings and rooms go in an Auxiliary bodies class that comes in hidden.
+- Macros (furniture, windows, doors, railings) become symbols in a Macros class, each placement an instance, turned or mirrored as Allplan places it.
+- 2D lines and polylines come in on a 2D lines class, except those that draw a 3D element's plan.
+
+**Limits:** colours and surfaces are kept in the project folder rather than the drawing file, so bodies take a colour per class. Texts, hatchings, arcs, dimensions, layouts (`.npl`) and whole project folders aren't read, and clip volumes are left out and counted. Large Allplan 2027 drawing files (over about 1 MB of elements) haven't been tried yet. For texts and dimensions, export DWG from Allplan; for colours and properties, IFC.
+
 ### Formats that aren't read
 
 3ds Max, Cinema 4D and Maya files are closed. Dropping one says to export the model as FBX from that app, then import that.
@@ -496,7 +507,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, DWG, DXF, PDF, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD and Blender files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DXF, PDF, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD and Blender files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 
