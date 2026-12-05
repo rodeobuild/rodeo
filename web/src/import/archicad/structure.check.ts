@@ -20,7 +20,7 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, e = 1e-9): boolean => Math.abs(a - b) <= e;
-const { CLASS, LINK, SLAB_EDGE_HOST, HOST_LINK } = internals;
+const { CLASS, LINK, SLAB_EDGE_HOST, HOST_LINK, SEGMENT_START } = internals;
 
 // ---- building payloads ---------------------------------------------------------------------------
 
@@ -326,6 +326,35 @@ const HOST_SLAB = g();
   add(CLASS.attachedVertex, vertices[3], payload(CLASS.attachedVertex, null, (o) => o.zeros(10).guid(SLAB_EDGE_HOST).zeros(4).u32(9).zeros(1), [[0x12, HOST_LINK, [HOST_SLAB]]]));
 }
 
+// ---- a railing whose segments are listed out of order, from its lead-in first node ----------------------
+// Each node but the first and the last names the segment that starts at it; the one no node names is the
+// lead-in's, from the first node, whose point is left far off and whose parts Archicad never places.
+
+const RAILING_2 = { nodes: [g(), g(), g(), g()], segments: [g(), g(), g()], rail: g(), post: g() };
+{
+  const { nodes, segments: [leadIn, first, second], rail, post } = RAILING_2;
+  const vertices = [g(), g(), g(), g()];
+  const SEGMENTS = "4f505257f29fb34bbbd8e819208d5716";
+  add(
+    CLASS.railing,
+    g(),
+    payload(CLASS.railing, 27, (o) => element(o, 27, null, ["R-2"], 7, 0, new Out().u8(0, 1, 0, 4, 0).f64(2, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1).zeros(72)), [
+      [0x12, LINK.floor, [FLOOR]],
+      [0x11, LINK.railingFirstNode, [nodes[0]]],
+      [0x01, LINK.railingNodes, nodes.slice(1)],
+      [0x01, SEGMENTS, [second, leadIn, first]],
+    ]),
+  );
+  add(CLASS.railingSegment, first, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 002").zeros(5).f64(0.9).zeros(8), [[0x01, SEGMENTS, [rail]]]));
+  add(CLASS.railingSegment, second, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 003").zeros(5).f64(1.2).zeros(8)));
+  add(CLASS.railingSegment, leadIn, payload(CLASS.railingSegment, 27, (o) => o.zeros(12).str("RAILING SEGMENT - 001").zeros(5).f64(1).zeros(8), [[0x01, SEGMENTS, [post]]]));
+  add(CLASS.rail, rail, payload(CLASS.rail, 27, (o) => o.zeros(12).str("RAIL - 002").zeros(5).f64(0).zeros(8)));
+  add(CLASS.railingPost, post, payload(CLASS.railingPost, 27, (o) => o.zeros(8)));
+  const starts = [null, first, second, null];
+  nodes.forEach((n, i) => add(CLASS.railingNode, n, payload(CLASS.railingNode, 27, (o) => o.zeros(8), [[0x11, LINK.nodeVertex, [vertices[i]]], ...(starts[i] ? [[0x11, SEGMENT_START, [starts[i]!]] as L] : [])])));
+  [[2230, 4], [2, 0], [5, 0], [5, 3]].forEach(([x, y], i) => add(CLASS.railingVertex, vertices[i], payload(CLASS.railingVertex, null, (o) => o.zeros(10).f64(x, y, 0.025))));
+}
+
 // ---- and an object that is cut short -------------------------------------------------------------------
 
 add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarray(0, 60));
@@ -430,6 +459,20 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
   const placed = placeAttachedNodes(r, [slab(0)]).railings[0];
   check(near(placed.nodes[3]?.x ?? 0, 7) && near(placed.nodes[3]?.y ?? 0, 3) && near(placed.nodes[3]?.z ?? 0, 0.25) && placed.nodes[2] === null && near(placed.nodes[1]?.x ?? 0, 5), "railing: the node on a slab's edge stands on that vertex at the slab's top");
   check(placeAttachedNodes(r, [slab(1)]).railings[0].nodes[3] === null, "railing: not when the slab is on another story");
+  const r2 = r.railings.find((x) => x.id === "R-2");
+  check(
+    !!r2 &&
+      r2.nodes.length === 3 &&
+      near(r2.nodes[0]?.x ?? 0, 2) &&
+      near(r2.nodes[2]?.y ?? 0, 3) &&
+      r2.segments.join() === [RAILING_2.segments[1], RAILING_2.segments[2]].join() &&
+      near(r2.segmentHeights?.[0] ?? 0, 0.9) &&
+      near(r2.segmentHeights?.[1] ?? 0, 1.2) &&
+      r2.componentSegment[RAILING_2.rail] === 0 &&
+      r2.componentSegment[RAILING_2.post] === undefined &&
+      r2.unusedParts?.join() === RAILING_2.post,
+    "railing: segments in the order of the nodes they start at, the lead-in first node and its segment left out, its parts unused",
+  );
 }
 
 // ---- the samples ---------------------------------------------------------------------------------------

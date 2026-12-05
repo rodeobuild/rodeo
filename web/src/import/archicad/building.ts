@@ -753,7 +753,13 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   /** zone stamps, by GUID: the file gives them no story, so each is drawn with its zone */
   const stamps = new Map<string, (typeof lp.objects)[number]>();
   const stamped = new Set(r.drafting.zones.flatMap((z) => (z.stamp ? [z.stamp] : [])));
+  // the parts of a railing's lead-in segment, which Archicad keeps but never places or draws
+  // (and the rail ends it places where its first node was left)
+  const leadIn = new Set(st.railings.flatMap((rl) => rl.unusedParts ?? []));
+  const leadInPoints = st.railings.flatMap((rl) => (rl.leadIn ? [rl.leadIn] : []));
+  const atLeadIn = (o: (typeof lp.objects)[number]): boolean => /rail end|railing connection/.test(o.owner?.kind ?? "") && leadInPoints.some((p) => Math.hypot(p.x - o.position.x, p.y - o.position.y) < 0.5);
   for (const o of [...lp.objects, ...lp.lamps]) {
+    if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
       // its stair or railing draws the plan

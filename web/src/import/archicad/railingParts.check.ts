@@ -93,6 +93,16 @@ const nb = railingPartBodies(read, panel);
 check(nb.length === 1 && isClosed(nb), "a panel's body is one closed body");
 check(Math.abs(signedVolume(nb) - 0.01 * 2 * (RAIL_HEIGHT - 0.1)) < 1e-9, `a panel is its thickness by its segment, from 0.1 m to the rail height (${signedVolume(nb).toFixed(7)})`);
 
+// two panels placed along segment 0, at x 0.5 and 1.5: each runs from where it stands to the next one (the last to the segment's end)
+{
+  const n2 = part("n2", "railing panel", 0.5, 0, 0, [["ac_panelThickness", 0.01]]);
+  const n3 = part("n3", "railing panel", 1.5, 0, 0, [["ac_panelThickness", 0.01]]);
+  const placedRead = { ...read, structure: { ...read.structure, railings: [{ ...railing, componentSegment: { ...railing.componentSegment, n2: 0, n3: 0 } }] }, libparts: { objects: [...objects, n2, n3] } } as unknown as ArchicadRead;
+  const v2 = signedVolume(railingPartBodies(placedRead, n2));
+  const v3 = signedVolume(railingPartBodies(placedRead, n3));
+  check(Math.abs(v2 - 0.01 * 1 * (RAIL_HEIGHT - 0.1)) < 1e-9 && Math.abs(v3 - 0.01 * 0.5 * (RAIL_HEIGHT - 0.1)) < 1e-9, `placed panels run to the next one, not each the whole segment (${v2.toFixed(7)}, ${v3.toFixed(7)})`);
+}
+
 const cb = railingPartBodies(read, connection);
 check(cb.length === 1 && isClosed(cb), "a connection's body is one closed body");
 check(Math.abs(signedVolume(cb) - 0.04 * 0.04 * 0.1) < 1e-9, "a connection is a 0.1 m piece of its section");

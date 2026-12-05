@@ -62,7 +62,8 @@
 //   - heights are read: each segment's height, and each rail's and handrail's own (structure.ts
 //     heightAfterId); a top rail, post or panel goes to its segment's height (RAIL_HEIGHT, 1 m, only
 //     where the file gives none). The railing placement's z is its story's level (1.78 m in Hillside
-//     House), not a height, and the nodes' z is 0.025 m for every node but the first;
+//     House), not a height, and the nodes' z is 0.025 m (the railing's first node, Archicad's lead-in,
+//     stands elsewhere; structure.ts leaves it out);
 //   - the place of posts and of rails that sit at the origin (most built-in ones do): the segment
 //     each one belongs to is not decoded per segment, so those get no path and no body;
 //   - the panels' outlines and the rail arcs (projangle non-zero) are not decoded.
@@ -302,6 +303,28 @@ function cwPanelOutline(read: ArchicadRead, part: PlacedObject): V3[] | null {
   return null;
 }
 
+/**
+ * A railing panel's share of its segment from a (0) to b (1), among the segment's panels `all`: the
+ * panels with no place of their own (at the origin) split it evenly in file order; a placed panel runs
+ * from where it stands to where the next placed one stands (the last to the segment's end).
+ */
+export function panelShare(part: PlacedObject, all: readonly PlacedObject[], a: Point3, b: Point3): [number, number] {
+  const placedAt = (q: PlacedObject): boolean => Math.hypot(q.position.x, q.position.y) >= 1e-9;
+  if (!placedAt(part)) {
+    const placeless = all.filter((q) => !placedAt(q));
+    const i = placeless.indexOf(part);
+    return i < 0 ? [0, 1] : [i / placeless.length, (i + 1) / placeless.length];
+  }
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const along = (q: PlacedObject): number => (len2 > 0 ? Math.min(1, Math.max(0, ((q.position.x - a.x) * dx + (q.position.y - a.y) * dy) / len2)) : 0);
+  const placed = all.filter(placedAt);
+  const t = along(part);
+  const next = Math.min(1, ...placed.map(along).filter((u) => u > t + 1e-6));
+  return placed.length > 1 && next > t ? [t, next] : [0, 1];
+}
+
 /** The parts of the same railing segment that are built-in, of the same kind, in file order. */
 function siblings(read: ArchicadRead, part: PlacedObject, r: Railing, k: number): PlacedObject[] {
   return read.libparts.objects.filter((q) => q.owner?.kind === part.owner?.kind && q.libPart?.fileName === part.libPart?.fileName && (r.componentSegment[q.owner!.guid] === k));
@@ -315,7 +338,7 @@ function siblings(read: ArchicadRead, part: PlacedObject, r: Railing, k: number)
  * A part stored at the origin has no place of its own in the file (its Symb is at 0,0 and its record
  * holds no position), so its body is laid in the project's frame on its segment: the local frame of
  * an origin Symb is the project's, so the segment's nodes are used as they are. A post stands at the
- * segment's start node; the panels of a segment that have no place split its length evenly.
+ * segment's start node; a panel takes its share of the segment (panelShare).
  */
 export function builtinComponent(read: ArchicadRead, part: PlacedObject): { faces: number[][][]; material?: number }[] | null {
   const kind = part.owner?.kind;
@@ -346,13 +369,8 @@ export function builtinComponent(read: ArchicadRead, part: PlacedObject): { face
     if (thick === null || !seg || top === null || !r) return null;
     const a = toLocal(seg.a, part);
     const b = toLocal(seg.b, part);
-    // The panel's share of the segment: the segment split among its panels that have no place.
-    const all = siblings(read, part, r, seg.k);
-    const placeless = all.filter((q) => Math.hypot(q.position.x, q.position.y) < 1e-9);
-    const i = placeless.indexOf(part);
-    const n = placeless.length || 1;
-    const t0 = atOrigin ? (i < 0 ? 0 : i / n) : 0;
-    const t1 = atOrigin ? (i < 0 ? 1 : (i + 1) / n) : 1;
+    // The panel's share of the segment (panelShare)
+    const [t0, t1] = panelShare(part, siblings(read, part, r, seg.k), seg.a, seg.b);
     const p0: V3 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0, 0];
     const p1: V3 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1, 0];
     const across = unit3(cross3(sub3(b, a), [0, 0, 1]));

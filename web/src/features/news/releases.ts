@@ -39,6 +39,7 @@ export const RELEASES: readonly Release[] = [
 - Polygonal walls (and walls of a few other kinds whose records are laid out differently) come in as their outline, where before they were left out: one project lost 83 of its walls.
 - Archicad's openings are cut through their walls and slabs: shafts through floors, pipe and duct holes through walls, slots in a facade, where before the walls and slabs were whole and the openings counted as objects of no size.
 - Objects in a hidden class are left out of the 3D view as they are from the plan: an Archicad project's hidden layers no longer show in 3D far from the building.
+- Railings run along their own reference lines: their first node, which Archicad keeps as a hidden lead-in and leaves wherever it was (metres or kilometres off), no longer pulls a rail out across the site, and each segment's rails and posts sit on that segment. Panels placed along a segment fill their own bay, where before each one spanned the whole segment.
 - An Archicad project's cameras come in as saved views, each opening in 3D where the camera stands and looks.
 - Zone stamps write each room's name, number and area on the room's own story, where they wrote the name of a text block on the ground floor, and labels and stamps place their text as their style anchors it.
 - Objects placed in a worksheet, detail or layout stay there as their plan symbols, where before they stood in the 3D model beside the building.

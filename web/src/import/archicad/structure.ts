@@ -394,6 +394,10 @@ export interface Railing extends ElementBase {
   readonly segmentHeights?: readonly (number | null)[];
   /** each rail's and handrail's own height above the reference line (the same field as a segment's), by component GUID */
   readonly railHeights?: Readonly<Record<string, number>>;
+  /** components of the segment from the railing's first node, Archicad's lead-in, which it never places or draws */
+  readonly unusedParts?: readonly string[];
+  /** the lead-in's first node's point, where it was left: rail ends Archicad places there (at the next segment's rails' start) aren't drawn either */
+  readonly leadIn?: Point3;
   /** for each node in `nodes`, what an attached node follows (null for a node with its own point, or an attachment not decoded) */
   readonly attached?: readonly (RailingAttachment | null)[];
 }
@@ -1319,6 +1323,32 @@ const SLAB_EDGE_HOST = "bc0b2250a47b154cbb2f7d96de1493bd";
 /** the link from an attached railing vertex to its host element */
 const HOST_LINK = "a42f639bac6b174296aa2683051cfb6f";
 
+/**
+ * A railing's segments in the order of its nodes, segment k from node k to node k + 1. The railing lists
+ * them in an order of its own (one sample's railing lists the segment from its first node last); each node
+ * but the first and the last names the segment that starts at it (SEGMENT_START), so the one no node names
+ * starts at the first. Null when the links don't account for every segment once.
+ */
+function segmentsInOrder(segments: readonly string[], nodes: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): readonly string[] | null {
+  if (segments.length !== nodes.length - 1) return null;
+  const ordered: (string | undefined)[] = segments.map(() => undefined);
+  const named = new Set<string>();
+  nodes.forEach((g, k) => {
+    const n = byGuid.get(g);
+    for (const seg of n ? linked(linksOf(n.data), SEGMENT_START) : []) {
+      if (k >= segments.length || ordered[k] !== undefined || !segments.includes(seg) || named.has(seg)) continue;
+      ordered[k] = seg;
+      named.add(seg);
+    }
+  });
+  const rest = segments.filter((seg) => !named.has(seg));
+  if (rest.length === 1 && ordered[0] === undefined) ordered[0] = rest[0];
+  return ordered.every((seg) => seg !== undefined) ? (ordered as string[]) : null;
+}
+
+/** the link from a railing node to the segment that starts at it (the first node has none) */
+const SEGMENT_START = "c2d9101818fa9d48a6ff476036353420";
+
 /** A railing node's point; the attachment (or "attached" when not decoded) for a vertex that follows another element (it stores no point). */
 function vertexOf(node: string, byGuid: ReadonlyMap<string, ArchicadObject>): Point3 | RailingAttachment | "attached" | null {
   const n = byGuid.get(node);
@@ -1392,6 +1422,25 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
   const parts = partsOf(links, byGuid, RAILING_PARTS);
   const named: Record<string, readonly string[]> = {};
   for (const [cls, list] of parts) if (cls !== CLASS.railingSegment) named[NAME[cls] ?? cls] = list;
+  const listed = parts.get(CLASS.railingSegment) ?? [];
+  const inOrder = segmentsInOrder(listed, nodeGuids, byGuid);
+  let segments = inOrder ?? listed;
+  let componentSegment = componentSegments(segments, nodeGuids, byGuid);
+  let unusedParts: string[] = [];
+  let leadIn: Point3 | null = null;
+  // the first node and the segment from it are Archicad's own lead-in, never drawn: the segment's parts are
+  // never placed, and the node's point is wherever it was left (8 cm before the next node, or kilometres off)
+  if (inOrder && segments.length >= 2) {
+    // with what the first node owns itself (its rail ends and connections)
+    const lead = byGuid.get(nodeGuids[0]);
+    const ownedByLead = lead ? linksOf(lead.data).flatMap((l) => (l.type !== LINK.nodeVertex && (l.tag === 0x01 || l.tag === 0x11) ? l.targets : [])) : [];
+    unusedParts = [...new Set([...Object.keys(componentSegment).filter((g) => componentSegment[g] === 0), ...ownedByLead])];
+    leadIn = nodes[0];
+    componentSegment = Object.fromEntries(Object.entries(componentSegment).flatMap(([g, k]) => (k > 0 ? [[g, k - 1]] : [])));
+    segments = segments.slice(1);
+    nodes.shift();
+    attached.shift();
+  }
   return {
     guid: o.guid,
     story: h.story,
@@ -1400,11 +1449,13 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     floor: floorOf(links),
     placement,
     nodes,
-    segments: parts.get(CLASS.railingSegment) ?? [],
+    segments,
     parts: named,
-    componentSegment: componentSegments(parts.get(CLASS.railingSegment) ?? [], nodeGuids, byGuid),
+    componentSegment,
+    ...(unusedParts.length ? { unusedParts } : {}),
+    ...(leadIn ? { leadIn } : {}),
     ...(attached.some((a) => a) ? { attached } : {}),
-    ...segmentHeightsOf(parts.get(CLASS.railingSegment) ?? [], byGuid),
+    ...segmentHeightsOf(segments, byGuid),
     ...railHeightsOf([...(parts.get(CLASS.rail) ?? []), ...(parts.get(CLASS.handrail) ?? [])], byGuid),
   };
 }
@@ -1524,4 +1575,4 @@ export function readStructure(objects: ObjectsByClass): Structure {
 }
 
 /** For checks: link reading, link types and class GUIDs. */
-export const internals = { linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, HOST_LINK };
+export const internals = { linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, HOST_LINK, SEGMENT_START };

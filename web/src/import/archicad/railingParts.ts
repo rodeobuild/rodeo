@@ -27,7 +27,7 @@
 // and a rail end, which has no railing node by its Symb (every Hillside one sits at the origin).
 
 import type { Body as GdlBody } from "../gdl/runtime.ts";
-import { railingGlobals, railingPartHeight } from "./railingGlobals.ts";
+import { panelShare, railingGlobals, railingPartHeight } from "./railingGlobals.ts";
 import type { PlacedObject } from "./libparts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { Point3, Railing } from "./structure.ts";
@@ -211,13 +211,8 @@ function panel(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   if (!r || k === undefined) return [];
   const seg = segmentNodes(r, k);
   if (!seg) return [];
-  // The panels of this segment that have no place of their own (at the origin) share its length evenly, in file order.
-  const placeless = read.libparts.objects.filter(
-    (q) => q.owner?.kind === "railing panel" && r.componentSegment[q.owner.guid] === k && Math.hypot(q.position.x, q.position.y) < 1e-9,
-  );
-  const atOrigin = Math.hypot(part.position.x, part.position.y) < 1e-9;
-  const i = placeless.indexOf(part);
-  const share = atOrigin && i >= 0 ? [i / placeless.length, (i + 1) / placeless.length] : [0, 1];
+  // its share of the segment among the segment's panels (panelShare)
+  const share = panelShare(part, read.libparts.objects.filter((q) => q.owner?.kind === "railing panel" && r.componentSegment[q.owner.guid] === k), seg.a, seg.b);
   const [ax, ay] = toLocal(seg.a, part);
   const [bx, by] = toLocal(seg.b, part);
   const p0: V3 = [ax + (bx - ax) * share[0], ay + (by - ay) * share[0], 0];
