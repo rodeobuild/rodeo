@@ -139,6 +139,11 @@ check(postBody !== null && Math.abs(signedVolume(postBody[0].faces) - 0.04 * 0.0
   check(!onUprightSegment(read, part("spost", "railing post")), "a post on an upright segment still stands");
   const owned = railingLine(read, part("spost", "railing post"));
   check(!!owned && owned(9, 9) === 1.7, "a node's own part stands at its node's height");
+  // a segment raised off its nodes (S-Office's on the floor finish): its parts, and the rail end of the node it ends at
+  const raised = { structure: { railings: [{ ...stair, segmentRaises: [0, 0.25] }], curtainWalls: [] } } as unknown as ArchicadRead;
+  const up = railingLine(raised, part("sr1", "rail"));
+  const upEnd = railingLine(raised, part("spost", "railing post"));
+  check(!!up && Math.abs(up(1.5, 0) - 1.2) < 1e-9 && !!upEnd && Math.abs(upEnd(0, 0) - 1.95) < 1e-9 && railingLine(raised, part("sr0", "rail"))!(0, 0) === 0, "a raised segment's parts stand its raise above its nodes; the others don't move");
   const id = (v: number) => [{ name: "ac_railProfileID", type: "integer", code: 0, value: v, dims: null, flags: 0 }];
   check(staleRailProfile(part("sr1", "rail", id(1))) && staleRailProfile(part("sr1", "rail", id(-1))) && !staleRailProfile(part("sr1", "rail", id(46))) && !staleRailProfile(part("sr1", "rail")), "a profiled rail naming profile 1 or none is drawn plainly; one naming its own profile runs its script");
 }

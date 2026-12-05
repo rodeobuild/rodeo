@@ -145,6 +145,22 @@ export function railingLine(read: ArchicadRead, part: PlacedObject): ((x: number
   if (!r || !owner) return null;
   const k = r.componentSegment[owner];
   if (k !== undefined) {
+    const line = segmentLine(r, k);
+    if (!line) return null;
+    // a segment's raise lifts its parts off its nodes
+    const up = r.segmentRaises?.[k] ?? 0;
+    return up ? (x, y) => line(x, y) + up : line;
+  }
+  const n = r.nodeParts?.[owner];
+  const node = n !== undefined ? r.nodes[n] : null;
+  // a node's rail end or connection, on the segment it ends (else the one it starts)
+  const up = n !== undefined ? (r.segmentRaises?.[n - 1] ?? r.segmentRaises?.[n] ?? 0) : 0;
+  return node ? () => node.z + up : null;
+}
+
+/** Segment k's reference line's height at a point, metres: its nodes' heights, held to its ends. */
+function segmentLine(r: Railing, k: number): ((x: number, y: number) => number) | null {
+  {
     const a = r.nodes[k];
     const b = r.nodes[k + 1];
     if (!a) return null;
@@ -157,9 +173,6 @@ export function railingLine(read: ArchicadRead, part: PlacedObject): ((x: number
     // held to the segment: a part past its ends (a rail end, a post set in) takes the nearer node's height
     return (x, y) => a.z + Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2)) * (b.z - a.z);
   }
-  const n = r.nodeParts?.[owner];
-  const node = n !== undefined ? r.nodes[n] : null;
-  return node ? () => node.z : null;
 }
 
 /**

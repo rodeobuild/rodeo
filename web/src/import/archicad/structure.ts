@@ -422,6 +422,13 @@ export interface Railing extends ElementBase {
   readonly componentSegment: Readonly<Record<string, number>>;
   /** each segment's railing height (its top rail above the reference line), by index in `segments`; null where it isn't stored (see heightAfterId) */
   readonly segmentHeights?: readonly (number | null)[];
+  /**
+   * each segment's raise: how far its posts, panels and rails stand above its nodes, metres (the third number after
+   * its ID, after its height and its offset across the reference line), by index in `segments`; left out when no
+   * segment has one. S-Office's railings on the floor's finish store 0.15 or 0.25 m and stand that much higher in
+   * Archicad's sections; those with none store 0 there.
+   */
+  readonly segmentRaises?: readonly number[];
   /** each rail's and handrail's own height above the reference line (the same field as a segment's), by component GUID */
   readonly railHeights?: Readonly<Record<string, number>>;
   /** what a node owns itself (its rail ends and connections), by owned GUID: the index in `nodes` of the node it hangs off */
@@ -1896,6 +1903,12 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
  * handrails at 0.9 m), 1.067 m (3 ft 6 in) in Vacation Home, 3.12 m for S-Office's screens. Kept between 5 cm and 10 m.
  */
 function heightAfterId(o: ArchicadObject | undefined): number | null {
+  const v = afterId(o, 0);
+  return v !== null && v >= 0.05 && v <= 10 ? v : null;
+}
+
+/** The k-th f64 after an object's ID (a segment's height, its offset across, its raise), or null when there is no ID. */
+function afterId(o: ArchicadObject | undefined, k: number): number | null {
   if (!o) return null;
   const d = o.data;
   const f = frameOf(d);
@@ -1909,14 +1922,19 @@ function heightAfterId(o: ArchicadObject | undefined): number | null {
       break;
     }
   }
-  if (end < 0 || end + 13 > f.end) return null;
-  const v = f64(d, end + 5);
-  return Number.isFinite(v) && v >= 0.05 && v <= 10 ? v : null;
+  if (end < 0 || end + 13 + 8 * k > f.end) return null;
+  const v = f64(d, end + 5 + 8 * k);
+  return Number.isFinite(v) ? v : null;
 }
 
-function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { segmentHeights?: (number | null)[] } {
+function segmentHeightsOf(segments: readonly string[], byGuid: ReadonlyMap<string, ArchicadObject>): { segmentHeights?: (number | null)[]; segmentRaises?: number[] } {
   const heights = segments.map((g) => heightAfterId(byGuid.get(g)));
-  return heights.some((x) => x !== null) ? { segmentHeights: heights } : {};
+  // a raise only where the segment has a height there (the same layout), and a plausible one
+  const raises = segments.map((g, i) => {
+    const v = heights[i] !== null ? afterId(byGuid.get(g), 2) : null;
+    return v !== null && Math.abs(v) > 1e-9 && Math.abs(v) < 5 ? v : 0;
+  });
+  return { ...(heights.some((x) => x !== null) ? { segmentHeights: heights } : {}), ...(raises.some((x) => x) ? { segmentRaises: raises } : {}) };
 }
 
 /**
