@@ -2,10 +2,13 @@
 // command line's formats listing and the converter page's format menu. PNG is not in it: the page
 // makes PNG from the SVG on its own, since the core has no rasteriser.
 
+import { RODEO_EXT, RODEO_MIME } from "../core/rodeoFile.ts";
 import type { FormatInfo } from "./types.ts";
 
 /** Every format the converter knows, in the order the lists show them. */
 export const FORMATS: readonly FormatInfo[] = [
+  // Rodeo's own file comes first: it is what File › New makes and what a save offers first
+  { id: "rodeo", name: "Rodeo", long: "Rodeo drawing", readExtensions: [RODEO_EXT], writeExtensions: [RODEO_EXT], kind: "drawing", mime: RODEO_MIME },
   { id: "vwx", name: "Vectorworks", long: "Vectorworks drawing", readExtensions: ["vwx", "sta"], writeExtensions: ["vwx"], kind: "drawing", mime: "application/octet-stream" },
   { id: "dwg", name: "DWG", long: "AutoCAD DWG", readExtensions: ["dwg"], writeExtensions: [], kind: "2d", mime: "image/vnd.dwg" },
   { id: "dxf", name: "DXF", long: "AutoCAD DXF", readExtensions: ["dxf"], writeExtensions: ["dxf"], kind: "2d", mime: "application/dxf" },

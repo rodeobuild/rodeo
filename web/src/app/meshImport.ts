@@ -215,15 +215,18 @@ function ready(format: Format): boolean {
   return true;
 }
 
-/** File > Import OBJ…, glTF…, 3DS…, STL…, IFC…, USD…, Rhino 3DM…, FBX…, Collada…, Blender…, PLY…, 3MF…, SketchUp…, STEP… or IGES…: asks for the file and imports it. */
-export function importMeshFile(format: Format, scene: Scene, view: View): void {
+/**
+ * File > Import OBJ…, glTF…, 3DS…, STL…, IFC…, USD…, Rhino 3DM…, FBX…, Collada…, Blender…, PLY…, 3MF…, SketchUp…, STEP…
+ * or IGES…: asks for the file and imports it; `imported` is told the file once it is read in.
+ */
+export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format] }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     input.remove();
-    if (file) void importMesh(file, scene, view);
+    if (file) void importMesh(file, scene, view).then(() => imported?.(file));
   });
   input.addEventListener("cancel", () => input.remove());
   input.click();

@@ -8,6 +8,27 @@ import type { EditSession } from "../core/index.ts";
 /** The units a file that doesn't say its own (OBJ, STL, PLY, 3DS) is read in. */
 export type Unit = "mm" | "cm" | "m" | "in" | "ft";
 
+/**
+ * A file a drawing came from, kept as it was (the Rodeo file's sources, RODEO-FORMAT.md): its bytes, and what
+ * its writer needs beyond them (extras, keyed as the Rodeo file keys them). `edited` is whether the drawing has
+ * changed since it came in; while it is false, the file is written back as it is.
+ */
+export interface HeadlessSource {
+  /** "s1", "s2"…: unique in the drawing */
+  readonly id: string;
+  /** its own file name */
+  readonly name: string;
+  /** the converter's id for its format (formats.ts), or "" */
+  readonly format: string;
+  /** opened: the drawing was made by opening it; imported: it came into a drawing already open */
+  readonly role: "opened" | "imported";
+  /** when it came in, ISO 8601 */
+  readonly at: string;
+  edited: boolean;
+  readonly bytes: Uint8Array;
+  readonly extras?: Readonly<Record<string, unknown>>;
+}
+
 /** A drawing read without the editor. */
 export interface HeadlessDrawing {
   /** the drawing: the writers read session.doc, and a caller may edit through it */
@@ -22,6 +43,8 @@ export interface HeadlessDrawing {
   readonly notes: readonly string[];
   /** a Rhino file's bytes and its objects as they came in, which a Rhino file is written back over (export/rhinoTrip.ts) */
   readonly rhino?: { readonly bytes: Uint8Array; readonly prints: RhinoPrints };
+  /** the files the drawing came from, kept (a Rodeo file's sources, or the file a non-Vectorworks drawing was read from) */
+  readonly sources?: readonly HeadlessSource[];
 }
 
 export interface ReadOptions {

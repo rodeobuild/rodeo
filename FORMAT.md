@@ -1,5 +1,7 @@
 # The .vwx file format (Vectorworks 2018+): working notes
 
+This page describes the Vectorworks `.vwx` format Rodeo reads and writes; Rodeo's own `.rodeo` file is described in [docs/RODEO-FORMAT.md](docs/RODEO-FORMAT.md).
+
 Reverse-engineered from one file: saved by Vectorworks 2022 SP3 (internal
 version 27.0.3, build 636848), originally created in VW 2018 (23.0.2). Facts
 marked **confirmed** were checked against the whole file (every record parses,

@@ -54,8 +54,8 @@ export interface ImportOptions {
 /** An external reference as its drawing names it, which is what a file is matched to. */
 type XrefRef = Pick<DxfXref, "name" | "path">;
 
-/** File > Import DXF…: asks for a .dxf file and imports it into the active layer. */
-export async function importDxfFile(scene: Scene, view: View): Promise<void> {
+/** File > Import DXF…: asks for a .dxf file and imports it into the active layer; `imported` is told the file once it is read in. */
+export async function importDxfFile(scene: Scene, view: View, imported?: (file: File) => void): Promise<void> {
   if (!readyToImport("DXF")) return;
   let picked: PickedDxf | null;
   try {
@@ -64,7 +64,9 @@ export async function importDxfFile(scene: Scene, view: View): Promise<void> {
     toast(`Could not open the file: ${errorMessage(err)}`);
     return;
   }
-  if (picked) await importDxfText(picked.file, picked.text, picked.name, scene, view, {});
+  if (!picked) return;
+  await importDxfText(picked.file, picked.text, picked.name, scene, view, {});
+  imported?.(picked.file instanceof File ? picked.file : new File([picked.file], picked.name));
 }
 
 /** A .dxf file dropped on the window: imported into the active layer like File > Import DXF…. */
@@ -80,8 +82,8 @@ export async function importDroppedDxf(file: File, scene: Scene, view: View, opt
   await importDxfText(file, text, file.name, scene, view, options);
 }
 
-/** File > Import DWG…: asks for a .dwg file and imports it into the active layer. */
-export async function importDwgFile(scene: Scene, view: View): Promise<void> {
+/** File > Import DWG…: asks for a .dwg file and imports it into the active layer; `imported` is told the file once it is read in. */
+export async function importDwgFile(scene: Scene, view: View, imported?: (file: File) => void): Promise<void> {
   if (!readyToImport("DWG")) return;
   let picked: PickedFile | null;
   let bytes: Uint8Array;
@@ -94,6 +96,7 @@ export async function importDwgFile(scene: Scene, view: View): Promise<void> {
     return;
   }
   await importDwgBytes(bytes, picked.name, scene, view, {});
+  imported?.(picked.file instanceof File ? picked.file : new File([picked.file], picked.name));
 }
 
 /** A .dwg file dropped on the window: imported into the active layer like File > Import DWG…. */

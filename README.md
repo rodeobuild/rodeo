@@ -6,7 +6,8 @@ Rodeo is a free, open-source CAD app that runs in the browser and on the desktop
 
 ## What it does
 
-- **Any file in, any file out.** Rodeo opens 30 file formats and writes 21. Vectorworks `.vwx` is read and written through a reverse-engineered model of the format ([FORMAT.md](FORMAT.md)), DWG and Archicad through readers written for Rodeo, and Revit, SketchUp, Rhino, IFC and STEP through open libraries. [docs/VERSIONS.md](docs/VERSIONS.md) lists every version of every format and what each has been checked against.
+- **Rodeo's own file, `.rodeo`.** A drawing and every file it came from, kept unchanged in one ZIP file. [docs/RODEO-FORMAT.md](docs/RODEO-FORMAT.md) describes it.
+- **Any file in, any file out.** Rodeo opens 31 file formats and writes 22. Vectorworks `.vwx` is read and written through a reverse-engineered model of the format ([FORMAT.md](FORMAT.md)), DWG and Archicad through readers written for Rodeo, and Revit, SketchUp, Rhino, IFC and STEP through open libraries. [docs/VERSIONS.md](docs/VERSIONS.md) lists every version of every format and what each has been checked against.
 - **Work Like.** **View › Work Like** lays out the menus, palettes, command line, words and shortcuts like Vectorworks, AutoCAD, Revit, Archicad, Rhino, SketchUp, Illustrator or Photoshop.
 - **A full editor.** Walls, doors and windows, dimensions, sheets and viewports, worksheets and live schedules, 3D solids, and tool sets for architecture, site and landscape, interiors, MEP and stage lighting. [PARITY.md](PARITY.md) is the checklist against Vectorworks: 673 of its 724 rows are ticked.
 - **Plug-ins from other programs.** Vectorworks plug-ins and Vectorscript, AutoLISP, SketchUp Ruby, Rhino Python and Grasshopper definitions run on the open drawing ([docs/plugins](docs/plugins/README.md)).

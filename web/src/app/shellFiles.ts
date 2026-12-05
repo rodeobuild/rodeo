@@ -6,7 +6,8 @@
 // by slicing its File (blob.slice(a, b).arrayBuffer()) and saves by streaming to a handle's
 // createWritable(). The classes here answer those same calls through the shell, so the rest of the
 // editor works unchanged. A drawing (.vwx, .sta) stays on disk and is read a slice at a time; any
-// other file is read into memory once, because the importers need real bytes. Outside the desktop
+// other file is read into memory once, because the importers need real bytes. A .rodeo is read by
+// range too: its model and kept sources are slices of it. Outside the desktop
 // app none of this is used.
 //
 // The same calls also reach the kept copies in the shell's recovery folder (crash recovery, see
@@ -20,8 +21,8 @@ const READ_STEP = 16 << 20;
 /** No single write_chunk sends more than this. */
 const WRITE_STEP = 8 << 20;
 
-/** Drawings stay on disk; everything else is read into memory once. */
-const DRAWING_NAME = /\.(vwx|sta)$/i;
+/** Drawings stay on disk; everything else is read into memory once. A .rodeo holds the drawing and every file it came from, so it can be gigabytes. */
+const DRAWING_NAME = /\.(vwx|sta|rodeo)$/i;
 
 /** The shell, which the callers here are only reached through when it is running. */
 function shellOrThrow(): Shell {

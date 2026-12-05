@@ -1,6 +1,6 @@
 # Rodeo desktop
 
-The whole editor as an app for macOS, Windows and Linux: one installer, no browser, no account, no server. With the network off it opens, edits and saves `.vwx` files, shows them in 3D, renders, runs scripts and imports every format the web editor does. Nothing in it checks a licence, phones home or can be switched off from outside; a newer version is offered, never required.
+The whole editor as an app for macOS, Windows and Linux: one installer, no browser, no account, no server. With the network off it opens, edits and saves `.rodeo` and `.vwx` files, shows them in 3D, renders, runs scripts and imports every format the web editor does. Nothing in it checks a licence, phones home or can be switched off from outside; a newer version is offered, never required.
 
 The app is the web build (`web/dist`) in a native window, plus a small shell that does what a page cannot: read and write files where they are, keep recovery copies on disk, list recent files, and take the files the system hands over.
 

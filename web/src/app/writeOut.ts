@@ -9,6 +9,7 @@
 
 import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type StreamOptions, type VwxSink, type Written } from "../core/index.ts";
 import { deflater, inflater } from "./inflate.ts";
+import { sourcesOf } from "./drawingSources.ts";
 
 /** files this big open with their big unread parts left in them */
 export const HOLD_FROM = 256 << 20;
@@ -28,8 +29,36 @@ export async function saveSnapshot<T>(session: EditSession, write: () => Promise
 
 /** How to open `data` (StreamOptions): a large file's big unread parts are left in it, and read from it again should it change on disk. */
 export function holdOptions(data: Uint8Array | Blob, handle: FileSystemFileHandle | null): Pick<StreamOptions, "hold" | "refresh"> {
+  return holdFrom(data, handle ? () => fileAgain(handle) : null);
+}
+
+/** holdOptions with the way to read the file again given (a slice of a .rodeo file reads its model again from the file's index). */
+export function holdFrom(data: Uint8Array | Blob, refresh: (() => Promise<ByteSource | null>) | null): Pick<StreamOptions, "hold" | "refresh"> {
   if (data instanceof Uint8Array || data.size < HOLD_FROM) return {};
-  return { hold: true, refresh: handle ? () => fileAgain(handle) : undefined };
+  return { hold: true, refresh: refresh ?? undefined };
+}
+
+/**
+ * The File each slice made by cut was cut from, by the slice. A slice is a Blob, not a File, so sameFile
+ * can't tell it is part of the file a save replaces; this can.
+ */
+const cutFrom = new WeakMap<Blob, File>();
+
+/** `bytes` of `file` from `at` (a part of a .rodeo file, say), as a Blob that fileOf names `file` by. */
+export function cut(file: File, at: number, size: number): Blob {
+  const slice = file.slice(at, at + size);
+  cutFrom.set(slice, file);
+  return slice;
+}
+
+/** The file `blob` is, or is a slice of (cut), when there is one. */
+export function fileOf(blob: Blob): File | undefined {
+  return blob instanceof File ? blob : cutFrom.get(blob);
+}
+
+/** Whether `blob` is, or is cut from, the file `replaced` (as it was when read): a save over it changes what `blob` reads. */
+export function isReplaced(blob: Blob | undefined, replaced: File): boolean {
+  return blob !== undefined && sameFile(fileOf(blob), replaced);
 }
 
 async function fileAgain(handle: FileSystemFileHandle): Promise<ByteSource | null> {
@@ -69,10 +98,16 @@ export async function writeToFile(session: EditSession, handle: FileSystemFileHa
       for (const table of heldTables()) {
         for (const entry of table.entries) {
           const from = entry.from;
-          if (!(from instanceof FileStream) || !sameFile(from.file, before)) continue;
+          if (!(from instanceof FileStream) || !isReplaced(from.file, before)) continue;
           replacing = true;
           if (!written.placed.has(entry)) await entry.load();
         }
+      }
+      // a kept file read from the file replaced (a .rodeo's, say) is read into memory first: the drawing goes on without it
+      for (const source of sourcesOf(session)) {
+        if (!isReplaced(source.blob, before)) continue;
+        replacing = true;
+        source.blob = new Blob([await source.blob.arrayBuffer()], { type: source.blob.type });
       }
     }
     await writable.close();

@@ -1,7 +1,7 @@
 // Composition root: owns the session lifecycle (open, change, save, export),
 // builds the tools, renderer and panels, and wires global listeners.
 
-import { PLAN_VIEW, blobSource, bytesSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type VwxDocument } from "../core/index.ts";
+import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type VwxDocument } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { inShell } from "../platform/shell.ts";
 import { exportDxfParts, type DxfVersion } from "../export/dxf.ts";
@@ -27,7 +27,12 @@ import { byId, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, writeHandle } from "./fileio.ts";
 import { askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater } from "./inflate.ts";
-import { documentBlob, documentBytes, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
+import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
+import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
+import { readRodeoFile, rodeoBlob, writeRodeoToFile } from "./rodeoOut.ts";
+import { isRodeoName, looksLikeRodeo } from "../core/rodeoFile.ts";
+import { formatOfName } from "../convert/formats.ts";
+import { toolPrefs } from "./toolPrefs.ts";
 import { floating3d, mountFloatingPanes, redrawFloating, type PlanAt } from "./floatingPanes.ts";
 import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
 import { installAutosave, recoverDrawings } from "./autosave.ts";
@@ -1035,6 +1040,7 @@ export class App {
         anyUnsaved: () => this.anyUnsaved(),
         exportDxf: () => void this.exportDxf(),
         exportVwx: () => void this.exportVwx(),
+        exportOriginals: () => void this.exportOriginals(),
         exportSvg: () => void this.exportSvg(),
         exportEps: () => void this.exportEps(),
         exportEmf: () => void this.exportEmf(),
@@ -1047,12 +1053,12 @@ export class App {
         publish: () => {
           if (store.session) void publishDialog(withoutHidden(store.session.doc), store.fileName, baseName(store.fileName), store.activeLayerId, panels.savedViews.pages());
         },
-        importDxf: () => void importDxfFile(this.scene, this.view),
-        importDwg: () => void importDwgFile(this.scene, this.view),
+        importDxf: () => void importDxfFile(this.scene, this.view, this.keepImported()),
+        importDwg: () => void importDwgFile(this.scene, this.view, this.keepImported()),
         importImage: () => importImageFiles(this.view),
-        importPdf: () => importPdfFile(this.scene, this.view),
-        importMetafile: () => importMetafileFile(this.scene, this.view),
-        importMesh: (format) => importMeshFile(format, this.scene, this.view),
+        importPdf: () => importPdfFile(this.scene, this.view, this.keepImported()),
+        importMetafile: () => importMetafileFile(this.scene, this.view, this.keepImported()),
+        importMesh: (format) => importMeshFile(format, this.scene, this.view, this.keepImported()),
         importShapefile: () => importShapefileFiles(this.scene, this.view),
         cutSection: (kind) => this.startSection(kind),
         hatch: () => void this.startHatch(),
@@ -1260,7 +1266,7 @@ export class App {
       // plug-ins for other CAD programs go to their installer (features/cadplugins)
       if (filesTaken(all)) return;
       if (store.session && isImageName(file.name)) void importImages(pictures, this.view);
-      else if (store.session) void this.openFile(file, handle, all);
+      else if (store.session) void this.openDropped(file, handle, all);
       // with no drawing open, the file opens as a drawing of its own, named after it (also when the desktop app is handed it)
       else void handle.then((h) => this.openNamed(file, file.name, h, null, all));
     });
@@ -1605,6 +1611,11 @@ export class App {
       tellFileIn(f, name, opened);
       return opened === "open";
     }
+    if (looksLikeRodeo(head) || isRodeoName(name)) {
+      const opened = await this.openRodeo(f, name, handle, inPlace, source);
+      tellFileIn(f, name, opened);
+      return opened === "open";
+    }
     const named = keptAs({ name, handle, source });
     // the file is already open in a tab: that tab comes to the front
     if (named.handle && !inPlace) {
@@ -1616,10 +1627,18 @@ export class App {
       }
     }
     const before = store.session;
+    // whether the file is kept with the drawing as its source: a file of another format that the drawing is made from
+    // (not a picture, Photoshop file or spreadsheet, which are part of the drawing)
+    let kept = false;
     try {
-      if (/\.dwg$/i.test(name)) await this.openDwg(f, name, { siblings }, named);
-      else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name)) await this.openFile(f, Promise.resolve(null), siblings);
-      else {
+      if (/\.dwg$/i.test(name)) {
+        kept = true;
+        await this.openDwg(f, name, { siblings }, named);
+      } else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name)) {
+        kept = !(isPsdHead(head) || pictureKindOf(head) || isWorksheetFile(name));
+        await this.openFile(f, Promise.resolve(null), siblings);
+      } else {
+        kept = !isWorksheetFile(name);
         // the blank drawing named after the file, which the import goes into. The file becomes its save
         // target only once something came in: a failed import must not leave an empty drawing that Save
         // would write over the file.
@@ -1637,6 +1656,13 @@ export class App {
     if (made && store.session) {
       // the drawing is the file as it was read, as a .vwx is when it opens: nothing to save yet
       store.session.markSaved();
+      // a file of another format that brought objects in is kept with the drawing (drawingSources.ts), unless a Rhino
+      // file kept it already (meshImport's keepRhinoSource); the drawing's first edit marks it edited
+      if (kept && holdsObjects(store.session.doc)) {
+        const session = store.session;
+        if (!sourcesOf(session).some((k) => k.role === "opened" && k.name === name)) keepSource(session, { name, format: formatOfName(name) ?? "", role: "opened", blob: f });
+        watchEdits(session);
+      }
       store.emit("session", "file");
       // only a file that became the drawing's save target (the import brought something in) is a recent one
       if (store.handle && named.handle && store.handle === named.handle) void rememberRecent(named.handle);
@@ -1679,7 +1705,7 @@ export class App {
    */
   private async openUntitled(data: Uint8Array | Blob, from?: string, named: NamedFile | null = null, inPlace = false): Promise<Opened> {
     const before = store.session;
-    const name = named?.name ?? `Untitled ${this.untitledCount + 1}.vwx`;
+    const name = named?.name ?? `Untitled ${this.untitledCount + 1}.rodeo`;
     const opened = await this.openReading(from ?? name, async () => ({ data, name, handle: null }), inPlace);
     if (store.session === before) return opened;
     if (named) this.nameFront(named);
@@ -1859,6 +1885,12 @@ export class App {
   /** A file dropped on the window: a .dxf, .dwg, .pdf, .emf or 3D model (.obj, .glb, .gltf, .3ds, .stl, .ifc, .usd, .3dm, .stp, .step, .igs, .iges, .sldprt, .ipt, .fcstd, .f3d, .prt, .fbx, .dae, .kmz, .blend, .ply, .3mf, .skp) is imported into the open drawing (a DWG or model into a new one when none is open), a .csv, .tsv, .dif, .slk or .xlsx as a worksheet, a Revit project opens as a drawing of its model (a family's or template's details are shown), anything else is opened (with its handle, when the browser gave one). */
   private async openFile(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[] = []): Promise<void> {
     if (refuseTooSmall(file, file.name)) return;
+    // a .rodeo file opens as a drawing of its own, with the files it kept (openRodeo); a Vectorworks file named .rodeo opens as what it is
+    const first = await headOf(file);
+    if (looksLikeRodeo(first) || (isRodeoName(file.name) && !looksLikeVectorworks(first))) {
+      tellFileIn(file, file.name, await this.openRodeo(file, file.name, await handle, false, null));
+      return;
+    }
     // a Photoshop document, by its signature: a new drawing of its layers (features/photoshop)
     if (isPsdHead(await headOf(file))) {
       await this.openPsd(file, file.name);
@@ -1931,6 +1963,32 @@ export class App {
   }
 
   /**
+   * A file dropped on an open drawing (openFile). One that comes in as objects (a DXF, DWG, PDF, metafile or 3D model,
+   * not a picture or spreadsheet) is kept with the drawing as an imported source, once it has come in.
+   */
+  private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
+    const keep = this.keepImported();
+    await this.openFile(file, handle, all);
+    if (/\.dwg$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
+  }
+
+  /**
+   * What a File › Import command is given to call with the file it read in: the file is kept with the drawing that
+   * was in front when the command started, as an imported source, once something came in (the drawing recorded a
+   * step since), as a dropped file is (openDropped).
+   */
+  private keepImported(): (file: File) => void {
+    const session = store.session;
+    const mark = session?.recordedSteps ?? 0;
+    return (file) => {
+      if (!session || store.session !== session || session.recordedSteps <= mark) return;
+      if (sourcesOf(session).some((k) => k.blob === file)) return;
+      keepSource(session, { name: file.name, format: formatOfName(file.name) ?? "", role: "imported", blob: file });
+      watchEdits(session);
+    };
+  }
+
+  /**
    * A file with no reader of its own: a Vectorworks drawing (by its header, or a .vwx or .sta name) is
    * opened; anything else is refused in a line that names what Rodeo opens, not the header error.
    */
@@ -2000,7 +2058,30 @@ export class App {
     inPlace = false,
     source: DocumentSource | null = null,
   ): Promise<Opened> {
+    // a .rodeo file handed over as bytes (a drive, a share, an agent) opens as one, whatever its name says
+    const head = data instanceof Uint8Array ? data.subarray(0, 128) : new Uint8Array(await data.slice(0, 128).arrayBuffer());
+    if (looksLikeRodeo(head)) {
+      const file = data instanceof File ? data : new File([data as BlobPart], name);
+      return this.openRodeo(file, name, handle, inPlace, source);
+    }
     return this.openReading(name, async () => ({ data, name, handle }), inPlace, source);
+  }
+
+  /**
+   * A .rodeo file opened as a drawing of its own (openNamed, openFile): its model is read from a slice of the file, its
+   * kept files come back as they were saved (edited flags and extras too), and Save writes the drawing back to it. A
+   * file a newer Rodeo wrote is refused with the reader's reason.
+   */
+  private async openRodeo(file: File, name: string, handle: FileSystemFileHandle | null, inPlace: boolean, source: DocumentSource | null): Promise<Opened> {
+    return this.openReading(
+      name,
+      async () => {
+        const rodeo = await readRodeoFile(file, handle);
+        return { data: rodeo.model, name, handle, refresh: rodeo.refresh, sources: rodeo.sources };
+      },
+      inPlace,
+      source,
+    );
   }
 
   /**
@@ -2038,7 +2119,15 @@ export class App {
     read: (
       say: (text: string) => void,
       signal: AbortSignal,
-    ) => Promise<{ data: Uint8Array | Blob; name: string; handle: FileSystemFileHandle | null } | null>,
+    ) => Promise<{
+      data: Uint8Array | Blob;
+      name: string;
+      handle: FileSystemFileHandle | null;
+      /** a .rodeo's model read again from the file as it is now (the file its held parts are in) */
+      refresh?: () => Promise<ByteSource | null>;
+      /** the files a .rodeo file kept with the drawing */
+      sources?: readonly DrawingSource[];
+    } | null>,
     inPlace = false,
     source: DocumentSource | null = null,
   ): Promise<Opened> {
@@ -2092,7 +2181,7 @@ export class App {
       const src = file.data instanceof Uint8Array ? bytesSource(file.data) : blobSource(file.data);
       const session = await openVwxStream(src, file.name, {
         ...inflater(),
-        ...holdOptions(file.data, file.handle),
+        ...(file.refresh ? holdFrom(file.data, file.refresh) : holdOptions(file.data, file.handle)),
         onProgress: (f) => done.progress(f),
         signal: reading.signal,
       });
@@ -2108,6 +2197,11 @@ export class App {
       const year = savedYear(session.doc.info.savedWith);
       const named = year !== null && year < 2018;
       this.attach(session, file.name, converted ? null : file.handle, size, source, replacing);
+      // a .rodeo file's kept files come back with it, and the drawing's first edit marks them edited
+      if (file.sources) {
+        restoreSources(session, file.sources);
+        watchEdits(session);
+      }
       if (file.handle) void rememberRecent(file.handle);
       if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in, its other 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
@@ -2285,6 +2379,18 @@ export class App {
       const vw = isVectorworksName(c.name);
       if ((await this.openDocument(c.bytes, c.name, vw ? (c.handle ?? null) : null, false, source)) !== "open" || !store.session) return null;
       if (!vw && c.handle) this.nameFront({ name: c.name, handle: c.handle, source: null });
+      // a .rodeo drawing carried with changes takes its kept files back from its file, as last saved: without them,
+      // saving it over that file would leave them out
+      if (c.handle && isRodeoName(c.name) && store.session) {
+        const session = store.session;
+        try {
+          const saved = await readRodeoFile(await c.handle.getFile(), c.handle);
+          restoreSources(session, c.dirty ? saved.sources.map((s) => ({ ...s, edited: true })) : saved.sources);
+          watchEdits(session);
+        } catch (err) {
+          toast(`${baseName(c.name)}'s original files couldn't be read back: ${errorMessage(err)}`);
+        }
+      }
       if (c.dirty) {
         const session = store.session;
         session.markUnsaved();
@@ -3400,7 +3506,7 @@ export class App {
     }
     this.storeLayerView();
     const format = saveFormatOf(handle.name);
-    if (format && format.id !== "vwx") {
+    if (format && format.id !== "vwx" && format.id !== "rodeo") {
       await this.writeOver(session, format, handle, false, () => {
         if (store.session === session) session.markSaved();
       });
@@ -3425,7 +3531,9 @@ export class App {
     const stop = new AbortController();
     const overlay = slowLoading(`Saving ${baseName(handle.name)}…`, () => stop.abort());
     try {
-      await writeToFile(session, handle, { follow, onProgress: (f) => overlay.progress(f), signal: stop.signal });
+      // a .rodeo file is written as one (writeRodeoToFile), any other as a .vwx
+      const write = isRodeoName(handle.name) ? writeRodeoToFile : writeToFile;
+      await write(session, handle, { follow, onProgress: (f) => overlay.progress(f), signal: stop.signal });
       if (!edited) saved();
       return true;
     } catch (err) {
@@ -3488,7 +3596,7 @@ export class App {
         const markSaved = (): void => {
           if (store.session === session) session.markSaved();
         };
-        const written = format.id === "vwx" ? await this.writeFile(session, target.handle, true, markSaved) : await this.writeOver(session, format, target.handle, true, markSaved);
+        const written = format.id === "vwx" || format.id === "rodeo" ? await this.writeFile(session, target.handle, true, markSaved) : await this.writeOver(session, format, target.handle, true, markSaved);
         if (!written) return;
         if (store.session === session) {
           store.handle = target.handle;
@@ -3543,7 +3651,7 @@ export class App {
         }
         this.storeLayerView();
         const kept = (): void => undefined;
-        const written = format.id === "vwx" ? await this.writeFile(session, target.handle, false, kept) : await this.writeOver(session, format, target.handle, true, kept);
+        const written = format.id === "vwx" || format.id === "rodeo" ? await this.writeFile(session, target.handle, false, kept) : await this.writeOver(session, format, target.handle, true, kept);
         if (!written) return;
         copy = target.handle.name;
       } else {
@@ -3572,7 +3680,17 @@ export class App {
     const session = store.session;
     if (!session) return false;
     const id = format.id;
+    // a file of this format the drawing was opened from, and hasn't changed since, is written out as it was (drawingSources.ts)
+    const kept = unchangedSource(session, id);
+    if (kept) {
+      await out(nameIn(store.fileName, format), kept.blob);
+      toast("Written as it was opened.", "info");
+      return true;
+    }
     switch (id) {
+      case "rodeo":
+        await out(nameIn(store.fileName, format), await rodeoBlob(session));
+        return true;
       case "vwx":
         await out(nameIn(store.fileName, format), await documentBlob(session));
         return true;
@@ -3606,6 +3724,28 @@ export class App {
       default:
         throw new Error(`Rodeo has no writer for the ${id} format`);
     }
+  }
+
+  /**
+   * File > Export > Export Original Files…: a file the drawing came from, written out as it was. With several kept, a
+   * list picks one (drawingSources.ts). Resolves true once a file is handed to `out`.
+   */
+  async exportOriginals(out: FileOut = download): Promise<boolean> {
+    const session = store.session;
+    if (!session) return false;
+    const kept = sourcesOf(session);
+    if (!kept.length) {
+      toast("No original files are kept with this drawing.", "info");
+      return false;
+    }
+    let chosen = kept[0];
+    if (kept.length > 1) {
+      const picked = await toolPrefs("Original Files", [{ kind: "choice", key: "file", label: "File", wide: true, value: "0", options: kept.map((k, i) => ({ value: String(i), label: k.name })) }]);
+      if (!picked) return false;
+      chosen = kept[Number(picked.choice("file"))] ?? kept[0];
+    }
+    await out(chosen.name, chosen.blob);
+    return true;
   }
 
   /** Whether an open drawing has changes to save. */

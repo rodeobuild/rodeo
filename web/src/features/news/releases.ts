@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-05T12:10:00Z",
+    "rodeo-file",
+    "Rodeo files: your drawing and every file it came from",
+    `Rodeo has its own file now, .rodeo. File › New makes one, and it keeps the drawing together with every file the drawing came from, unchanged.
+- Open or import a SketchUp, Archicad, Rhino, Revit, DWG or any other file and save as .rodeo: the file itself is kept inside, so nothing in it is lost.
+- Until you change the drawing, saving it in the format it came in (SketchUp, Rhino, IFC and the others Rodeo writes) gives back that file exactly as it was.
+- A Rhino file kept in a .rodeo is still written back over itself after you save and reopen, so what you didn't change stays as Rhino saved it.
+- File › Export › Original Files… gets the kept files back out.
+- Save As lists Rodeo first. Vectorworks is one format among the others: Rodeo still opens, edits and saves .vwx as before.
+- A .rodeo is a ZIP file anyone can open; its layout is written up in the guide.`,
+    "layers",
+  ),
+  release(
     "2026-12-05T12:01:00Z",
     "skp-linework",
     "2D drawings go to SketchUp",

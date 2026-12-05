@@ -34,6 +34,9 @@ const VWX_TYPES: FilePickerType[] = [
 /** A template is a drawing saved for starting others from: the same format, offered first. */
 const TEMPLATE_TYPES: FilePickerType[] = [VWX_TYPES[1], VWX_TYPES[0]];
 
+/** Rodeo's own file (docs/RODEO-FORMAT.md): what File › New makes and what Save writes by default. */
+const RODEO_TYPES: FilePickerType[] = [{ description: "Rodeo drawing", accept: { "application/vnd.rodeo.drawing": [".rodeo"] } }];
+
 const DWG_TYPES: FilePickerType[] = [{ description: "AutoCAD drawing", accept: { "application/acad": [".dwg"] } }];
 /** File > Open takes pictures too: each opens as a new drawing with the picture placed (app.ts openPicture). */
 const PICTURE_TYPES: FilePickerType[] = [
@@ -65,7 +68,7 @@ const IMPORT_TYPES: FilePickerType[] = [
   { description: "Spreadsheet", accept: { "text/csv": [".csv", ".tsv", ".dif", ".slk", ".sylk", ".xlsx", ".xlsm"] } },
 ];
 /** Everything File > Open (and the start screen's Open) takes. */
-const OPEN_TYPES: FilePickerType[] = [...VWX_TYPES, ...DWG_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
+const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
 /** New from Template takes any file File > Open takes: templates first (app.ts openTemplate). */
 const TEMPLATE_OPEN_TYPES: FilePickerType[] = [...TEMPLATE_TYPES, ...OPEN_TYPES.filter((t) => !VWX_TYPES.includes(t))];
 
@@ -121,7 +124,7 @@ function pickWithInput(accept: string): Promise<PickedFile | null> {
 export async function pickFile(template = false, all = false): Promise<PickedFile | null> {
   const sh = shell();
   // the types the picker offers, and the extensions an <input> takes for them
-  const types = template ? TEMPLATE_OPEN_TYPES : all ? OPEN_TYPES : [...VWX_TYPES, ...DWG_TYPES, ...PICTURE_TYPES];
+  const types = template ? TEMPLATE_OPEN_TYPES : all ? OPEN_TYPES : [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...PICTURE_TYPES];
   if (sh) {
     const [ref] = await sh.call("file_pick_open", { filters: shellFilters(types), multiple: false });
     return ref ? await picked(ref) : null;

@@ -23,9 +23,10 @@ Read means Rodeo brings the file in. Write means Rodeo saves a file in that form
 
 | Format | Read | Write |
 | --- | --- | --- |
-| Vectorworks `.vwx` | Yes, from 2013 on, with the limits in [How Rodeo keeps your Vectorworks files intact](how-rodeo-keeps-vectorworks-files-intact.md) | Yes: **Save** |
+| Rodeo `.rodeo` | Yes: **Open**, with every file the drawing came from | Yes: **Save**, what **File › New** makes |
+| Vectorworks `.vwx` | Yes, from 2013 on, with the limits in [How Rodeo keeps your Vectorworks files intact](how-rodeo-keeps-vectorworks-files-intact.md) | Yes: **Save** a `.vwx`, **Save As…** |
 | Vectorworks template `.sta` | Yes: **New from Template…** | Yes: **Save as Template…** |
-| AutoCAD DWG | Yes, R13 to the 2018 format | No: write DXF |
+| AutoCAD DWG | Yes, R13 to the 2018 format | No: write DXF, or keep it whole in a `.rodeo` |
 | AutoCAD DXF | Yes: **Import DXF…** | Yes: **Export DXF** |
 | Revit `.rvt` | Yes, as a new drawing of the model | No |
 | Revit families and templates `.rfa`, `.rte`, `.rft` | Shows what the file says about itself, not a drawing | No |

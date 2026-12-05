@@ -230,6 +230,7 @@ const single = (id: string, name: string, year: number | undefined, marker: stri
 /** Every format in the ledger, in the order the document lists them. */
 export const LEDGER: readonly FormatVersions[] = [
   // programs' own files
+  { format: "rodeo", name: "Rodeo file (.rodeo)", extensions: ["rodeo"], group: "app", writes: "1", check: "unzip -t and Python's zipfile test the archive; rodeo.json is plain JSON (docs/RODEO-FORMAT.md)", versions: [row("1", "Rodeo file 1", 2026, '"version": 1', "yes", "yes", "the first version: the drawing and every file it came from, kept as they were")] },
   { format: "vwx", name: "Vectorworks", extensions: ["vwx", "mcd"], group: "app", check: "pair a file with Vectorworks' own save of it for another year (github.com/lkraider/vwx-rosetta) and compare records", versions: VWX },
   { format: "dwg", name: "AutoCAD DWG", extensions: ["dwg"], group: "app", check: "LibreDWG's dwgread, ODA File Converter", versions: acad((code) => (DWG_READ.has(code) ? "yes" : "no"), () => "no") },
   { format: "rvt", name: "Revit", extensions: ["rvt", "rfa"], group: "app", versions: REVIT },

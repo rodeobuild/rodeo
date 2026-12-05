@@ -1,6 +1,6 @@
 # Rodeo CLI
 
-Convert CAD and 3D files on your own computer: Revit, DWG, DXF, SketchUp, IFC, Rhino, Archicad and Vectorworks files in; IFC, PDF, DXF, glTF, OBJ, STL, STEP and more out. Nothing is uploaded.
+Convert CAD and 3D files on your own computer: Rodeo's own .rodeo files, Revit, DWG, DXF, SketchUp, IFC, Rhino, Archicad and Vectorworks files in; Rodeo, IFC, PDF, DXF, glTF, OBJ, STL, STEP and more out. Nothing is uploaded.
 
 Needs Node 22 or later.
 
@@ -37,6 +37,13 @@ Convert many files into a folder, with a glob:
 rodeo convert "plans/*.dwg" --to pdf --out pdfs
 ```
 
+Make a Rodeo file from a file of another format. It keeps the original as it was, so writing it back in that format gives the same file:
+
+```sh
+rodeo convert house.3dm house.rodeo
+rodeo convert house.rodeo --to 3dm --out exports
+```
+
 Write an older version of a format, for someone on older software:
 
 ```sh
@@ -60,6 +67,7 @@ rodeo formats
 
 ## Formats
 
+- Rodeo (`.rodeo`): reads and writes; the drawing and every file it came from, kept as they were
 - Vectorworks (`.vwx`, `.sta`): reads and writes
 - AutoCAD DWG (`.dwg`): reads; write DXF instead
 - AutoCAD DXF (`.dxf`): reads and writes (Release 12, or 2000 to 2018 with `--as`)

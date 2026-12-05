@@ -1,8 +1,8 @@
 // The formats a drawing is saved in. A drawing's format is the extension its name ends in: one
 // opened from house.3dm is a Rhino drawing, and Save writes a Rhino file back. Every format Rodeo
-// writes (convert/formats.ts) can be saved to, with no format ahead of the others: the save dialog
-// offers the drawing's own first, and the rest in the table's order. A format Rodeo reads but doesn't
-// write (DWG, Revit, Archicad…) saves as its nearest one Rodeo writes.
+// writes (convert/formats.ts) can be saved to: the save dialog offers the drawing's own first, then
+// Rodeo's own .rodeo file, then the rest in the table's order. A format Rodeo reads but doesn't write
+// (DWG, Revit, Archicad…) is saved as a .rodeo file, which keeps the file it came from.
 
 import { FORMATS, formatOfName } from "../convert/formats.ts";
 
@@ -31,9 +31,6 @@ export const SAVE_FORMATS: readonly SaveFormat[] = FORMATS.filter((f) => f.write
   whole: f.kind === "drawing",
 }));
 
-/** A format read but not written, saved as the nearest one written: AutoCAD's DWG as its DXF. */
-const NEAREST: Readonly<Record<string, string>> = { dwg: "dxf" };
-
 /** The extension a file name ends in, lower case and without the dot, or "" for none. */
 export function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
@@ -48,20 +45,24 @@ export function saveFormatOf(name: string): SaveFormat | null {
   return SAVE_FORMATS.find((f) => f.ext.includes(ext)) ?? null;
 }
 
+/** Rodeo's own file, the format a drawing with no file of a format Rodeo writes is saved as. */
+export const RODEO_FORMAT: SaveFormat = SAVE_FORMATS.find((f) => f.id === "rodeo")!;
+
 /**
- * The format Save As starts on for a drawing named `name`: its own when Rodeo writes it, else the
- * nearest one written (a DWG's is DXF), else a Vectorworks drawing, which keeps everything Rodeo read.
+ * The format Save As starts on for a drawing named `name`: its own when Rodeo writes it, else a .rodeo file
+ * (a drawing of a file Rodeo only reads, a DWG or a Revit project, keeps that file in it).
  */
 export function defaultSaveFormat(name: string): SaveFormat {
-  const own = saveFormatOf(name);
-  if (own) return own;
-  const near = NEAREST[extensionOf(name)];
-  return SAVE_FORMATS.find((f) => f.id === near) ?? SAVE_FORMATS.find((f) => f.id === "vwx") ?? SAVE_FORMATS[0];
+  return saveFormatOf(name) ?? RODEO_FORMAT;
 }
 
-/** The formats in the order a save dialog offers them: `first` first, then the rest in table order. */
+/**
+ * The formats in the order a save dialog offers them: `first` first, then Rodeo's file, then the rest in
+ * table order, the template last when `first` isn't one.
+ */
 export function saveFormatsFrom(first: SaveFormat): SaveFormat[] {
-  return [first, ...SAVE_FORMATS.filter((f) => f !== first), ...(first === TEMPLATE_FORMAT ? [] : [TEMPLATE_FORMAT])];
+  const rest = SAVE_FORMATS.filter((f) => f !== first && f !== RODEO_FORMAT);
+  return [first, ...(first === RODEO_FORMAT ? [] : [RODEO_FORMAT]), ...rest, ...(first === TEMPLATE_FORMAT ? [] : [TEMPLATE_FORMAT])];
 }
 
 /**
@@ -101,4 +102,4 @@ export type FileOut = (name: string, blob: Blob) => Promise<void>;
  * The ids App.writeDrawingAs writes: one for each format in SAVE_FORMATS (saveFormats.check.ts keeps
  * the two in step). "vwx" covers the template too.
  */
-export const WRITERS: readonly string[] = ["vwx", "dxf", "pdf", "svg", "eps", "emf", "ifc", "skp", "3dm", "glb", "obj", "fbx", "dae", "stl", "ply", "3ds", "usdz", "step", "iges"];
+export const WRITERS: readonly string[] = ["rodeo", "vwx", "dxf", "pdf", "svg", "eps", "emf", "ifc", "skp", "3dm", "glb", "obj", "fbx", "dae", "stl", "ply", "3ds", "usdz", "step", "iges"];

@@ -32,7 +32,7 @@ In the browser editor, opening, drawing, saving to your computer, importing and 
 
 The desktop app is the whole editor in a window of its own. It needs no browser and no account, and it works with the network off. With the network off it still:
 
-- opens, edits and saves `.vwx` drawings
+- opens, edits and saves `.rodeo` and `.vwx` drawings
 - shows them in 3D and renders them (Realistic, Path Traced and Render Image)
 - runs scripts. Python is inside the app, so Run Script needs no download
 - imports every format the web editor imports

@@ -41,6 +41,7 @@
       }
     },
     "fileAssociations": [
+      { "ext": ["rodeo"], "name": "Rodeo drawing", "description": "Rodeo drawing", "role": "Editor", "rank": "Owner", "mimeType": "application/vnd.rodeo.drawing", "exportedType": { "identifier": "build.rodeo.drawing", "conformsTo": ["public.data", "public.zip-archive"] } },
       { "ext": ["vwx"], "name": "Vectorworks drawing", "description": "Vectorworks drawing", "role": "Editor", "rank": "Alternate" },
       { "ext": ["sta"], "name": "Vectorworks template", "description": "Vectorworks template", "role": "Editor", "rank": "Alternate" },
       { "ext": ["dxf"], "name": "AutoCAD DXF drawing", "description": "AutoCAD DXF drawing", "role": "Editor", "rank": "Alternate" },

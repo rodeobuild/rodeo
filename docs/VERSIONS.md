@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 250 versions of 57 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 251 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -17,6 +17,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 
 | Format | Versions listed | Import | Export |
 |---|:-:|---|---|
+| [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
@@ -78,6 +79,14 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 ## Programs' own files
 
 The files a CAD program saves for itself. Their formats are not published, so each version is worked out from files.
+
+### Rodeo file (.rodeo) (.rodeo)
+
+Checked without the program by: unzip -t and Python's zipfile test the archive; rodeo.json is plain JSON (docs/RODEO-FORMAT.md).
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| Rodeo file 1 | "version": 1 | 2026 | ✅ | ✅ | `1` (default) | the first version: the drawing and every file it came from, kept as they were |
 
 ### Vectorworks (.vwx, .mcd)
 

@@ -43,15 +43,15 @@ export function ready(noun = "PDF"): boolean {
   return true;
 }
 
-/** File > Import PDF…: asks for a PDF file and imports a page of it. */
-export function importPdfFile(scene: Scene, view: View): void {
+/** File > Import PDF…: asks for a PDF file and imports a page of it; `imported` is told the file once it is read in. */
+export function importPdfFile(scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready()) return;
   const input = h("input", { attrs: { type: "file", accept: "application/pdf,.pdf" }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     input.remove();
-    if (file) void importPdf(file, scene, view);
+    if (file) void importPdf(file, scene, view).then(() => imported?.(file));
   });
   input.addEventListener("cancel", () => input.remove());
   input.click();

@@ -83,6 +83,7 @@ import { canSimplifyMesh, simplifyMeshDialog } from "./simplifyMesh.ts";
 import { canHatch, hasHatches, hasHatchTarget } from "./hatchCommand.ts";
 import { setSunPosition } from "./sunPosition.ts";
 import { canExportWorksheet, exportWorksheetDialog } from "./worksheetExport.ts";
+import { sourcesOf } from "./drawingSources.ts";
 import { importWorksheetFile } from "./worksheetImport.ts";
 import { exportShapefileDialog } from "./shapefileExport.ts";
 import { set3dViewDialog } from "./set3dView.ts";
@@ -310,6 +311,8 @@ export interface MenuActions extends View3dActions {
   exportDxf(): void;
   /** File > Export > Export Vectorworks…: the drawing as the file an older Vectorworks opens */
   exportVwx(): void;
+  /** File > Export > Export Original Files…: a file the drawing came from, written out as it was */
+  exportOriginals(): void;
   exportSvg(): void;
   /** File > Export > Export EPSF */
   exportEps(): void;
@@ -475,6 +478,11 @@ function recentCommandRows(): Row[] {
   }));
 }
 
+/** Whether the drawing in front keeps a file it came from (drawingSources.ts), for File › Export › Export Original Files…. */
+function hasOriginals(): boolean {
+  return !!store.session && sourcesOf(store.session).length > 0;
+}
+
 /** The separator in a submenu's path, "File › Export". */
 const SEP = " › ";
 
@@ -632,6 +640,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Export Metafile", enabled: hasDoc, run: () => actions.exportEmf() },
             { label: "Export DXF…", enabled: hasDoc, run: () => actions.exportDxf() },
             { label: "Export Vectorworks…", enabled: hasDoc, run: () => actions.exportVwx() },
+            { label: "Export Original Files…", why: whyNot([() => hasOriginals(), "Only a drawing made from another format's file keeps its original"]), enabled: hasOriginals, run: () => actions.exportOriginals() },
             { label: "Export Worksheet…", why: need.worksheet, enabled: canExportWorksheet, run: () => void exportWorksheetDialog() },
             { label: "Export Database…", why: need.recordFormat, enabled: canExportDatabase, run: () => void exportDatabaseDialog() },
             { label: "Export Lighting Device Data…", enabled: hasDoc, run: () => void import("../features/theatre/patch/deviceDataDialogs.ts").then((m) => m.exportDeviceDataDialog()) },

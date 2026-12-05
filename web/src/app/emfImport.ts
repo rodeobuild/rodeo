@@ -18,15 +18,15 @@ export function isMetafile(name: string): boolean {
   return /\.[ew]mf$/i.test(name);
 }
 
-/** File > Import > Import Metafile…: asks for an EMF file and imports it. */
-export function importMetafileFile(scene: Scene, view: View): void {
+/** File > Import > Import Metafile…: asks for an EMF file and imports it; `imported` is told the file once it is read in. */
+export function importMetafileFile(scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready("metafile")) return;
   const input = h("input", { attrs: { type: "file", accept: ".emf,image/emf,image/x-emf" }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     input.remove();
-    if (file) void importMetafile(file, scene, view);
+    if (file) void importMetafile(file, scene, view).then(() => imported?.(file));
   });
   input.addEventListener("cancel", () => input.remove());
   input.click();

@@ -2,6 +2,7 @@
 // layers the format draws by default, then the writer's bytes and what the writer left out. Each 3D
 // writer loads on first use, so a page's worker fetches only what the format needs. No DOM.
 
+import { rodeoInMemory, type RodeoSourceInput } from "../core/rodeoFile.ts";
 import { exportDxfParts } from "../export/dxf.ts";
 import { pageEmf } from "../export/emf.ts";
 import { pageEps } from "../export/eps.ts";
@@ -16,7 +17,10 @@ import type { PdfVersion } from "../export/pdf.ts";
 import { formatById, formats, outputFormat } from "./formats.ts";
 import { writeVersion } from "./versions.ts";
 import { libraries } from "./libs.ts";
-import type { HeadlessDrawing, WrittenFile, WriteOptions } from "./types.ts";
+import type { HeadlessDrawing, HeadlessSource, WrittenFile, WriteOptions } from "./types.ts";
+
+/** The app a Rodeo file says wrote it. */
+const RODEO_APP = "Rodeo";
 
 /** A file of `format` made from `drawing`: the bytes, the name (base name and extension), the mime type and the notes. */
 export async function writeAs(drawing: HeadlessDrawing, format: string, options: WriteOptions = {}): Promise<WrittenFile> {
@@ -26,6 +30,9 @@ export async function writeAs(drawing: HeadlessDrawing, format: string, options:
 
   const base = (options.baseName ?? drawing.name.replace(/\.[^.]+$/, "")).replace(/[\\/:*?"<>|]+/g, "-") || "drawing";
   const name = `${base}.${info.writeExtensions[0]}`;
+  // a file opened in this format and not changed since is written back as it was, unless what is written is changed
+  const kept = keptSource(drawing, id, options);
+  if (kept) return { bytes: kept.bytes, name, mime: info.mime, notes: ["written as the file it was opened from, unchanged"] };
   const doc = drawing.session.doc;
   const ids = options.layers ? resolveLayers(doc, options.layers) : undefined;
   const notes: string[] = [];
@@ -33,6 +40,15 @@ export async function writeAs(drawing: HeadlessDrawing, format: string, options:
   const version = writeVersion(id, options.version);
   const bytes = await writeBytes(id, drawing, ids, options, base, name, notes, version);
   return { bytes, name, mime: info.mime, notes };
+}
+
+/**
+ * The file the drawing was opened from in `id`, when it is still as it was opened and is asked for as it is (no
+ * layers, version or DXF layers chosen, which would change what is written); else undefined.
+ */
+function keptSource(drawing: HeadlessDrawing, id: string, options: WriteOptions): HeadlessSource | undefined {
+  if (options.layers !== undefined || options.version !== undefined || options.dxfLayers !== undefined) return undefined;
+  return drawing.sources?.find((s) => s.role === "opened" && s.format === id && !s.edited);
 }
 
 /** The layers the keys name: by id, then name, then sheet title, then name ignoring case. Throws for one that isn't a layer. */
@@ -81,6 +97,8 @@ async function writeBytes(
       notes.push(...older.notes);
       return older.bytes;
     }
+    case "rodeo":
+      return rodeoBytes(drawing);
     case "pdf":
       return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes });
     case "svg":
@@ -109,6 +127,23 @@ async function writeBytes(
     default:
       return model3dBytes(id, drawing, ids ?? designShown(doc), name, base, notes, version);
   }
+}
+
+/** The drawing as a Rodeo file: its model as the drawing writes it, and each file it came from, kept as it was (rodeoFile.ts). */
+async function rodeoBytes(drawing: HeadlessDrawing): Promise<Uint8Array> {
+  const doc = drawing.session.doc;
+  const sources: RodeoSourceInput[] = (drawing.sources ?? []).map((s) => ({
+    id: s.id,
+    name: s.name,
+    format: s.format,
+    role: s.role,
+    at: s.at,
+    edited: s.edited,
+    data: s.bytes,
+    ...(s.extras ? { extras: s.extras } : {}),
+  }));
+  const { sink } = await rodeoInMemory({ app: RODEO_APP, model: (s) => doc.write(s), sources });
+  return sink.bytes();
 }
 
 /**

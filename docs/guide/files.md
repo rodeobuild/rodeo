@@ -26,7 +26,7 @@ The links along the foot open What's new, the user guide, the gallery, the conve
 
 **Open** opens any file Rodeo reads, and a file dropped on the window does too: Vectorworks, Revit, AutoCAD, SketchUp, Rhino and Archicad files among others, as [Importing, exporting and printing](import-export.md) describes. Each opens as a drawing named after its file, so `house.3dm` is "house.3dm", not "Untitled 2", and a freshly opened file has no unsaved changes. **File › Open from Google Drive…** and **Open from OneDrive…** open any such file too.
 
-**Save** writes the drawing back in the format its name shows, when Rodeo writes that format: a `.3dm` as Rhino, a `.vwx` as Vectorworks. The first time, it asks **Overwrite the original file?**. Where the browser allows it (Chrome/Edge File System Access API) it writes back to the same file; otherwise it downloads a copy. In the desktop app, **Save** always writes back to the same file. A file Rodeo reads but doesn't write (DWG, Revit, Archicad, 3MF, Blender, CAD parts, pictures, Photoshop, spreadsheets) is named after the file, and **Save** asks where to write, starting on the nearest format Rodeo writes: a DWG as DXF, the others as Vectorworks, which keeps everything Rodeo read. If a file can't be read, the drawing named after it is not tied to that file, so **Save** can't write over it.
+**Save** writes the drawing back in the format its name shows, when Rodeo writes that format: a `.3dm` as Rhino, a `.vwx` as Vectorworks. The first time, it asks **Overwrite the original file?**. Where the browser allows it (Chrome/Edge File System Access API) it writes back to the same file; otherwise it downloads a copy. In the desktop app, **Save** always writes back to the same file. A file Rodeo reads but doesn't write (DWG, Revit, Archicad, 3MF, Blender, CAD parts, pictures, Photoshop, spreadsheets) is named after the file, and **Save** asks where to write, starting on Rodeo's own `.rodeo` file, which keeps everything Rodeo read (see [Rodeo files](#rodeo-files)). If a file can't be read, the drawing named after it is not tied to that file, so **Save** can't write over it.
 
 Files saved by Vectorworks 2020 or later open as they are. A file saved by Vectorworks 2018 or 2019, or in the Vectorworks 2013, 2016 or 2017 format, opens converted to the current format, in the file's units, and **Save** asks where to write, so the original file stays as it was. That includes a file a newer Vectorworks exported for one of those versions.
 
@@ -48,9 +48,21 @@ If opening or saving stops partway, try the command again. A save that fails lea
 
 ### Save As…, Save a Copy As… and Save All
 
-**File › Save As…** (<kbd>⇧⌘S</kbd>) and **File › Save a Copy As…** offer every format Rodeo writes: Vectorworks, template (`.sta`), DXF, PDF, SVG, EPS, EMF, IFC, SketchUp, Rhino 3DM, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES. The drawing's own format comes first. The file type picked, or the name's extension, picks the format. A format with options (DXF, IFC, Rhino, FBX, Collada or PLY version; PDF; STL; USD; STEP and IGES) shows the same options as its **Export** command. **Save As…** then works on the new file. **Save a Copy As…** writes the drawing as it stands, and the window goes on with its own file. Where the browser has no save dialog (Safari, Firefox), **Save As…** asks for a file name and a **Format**, then downloads the file.
+**File › Save As…** (<kbd>⇧⌘S</kbd>) and **File › Save a Copy As…** offer every format Rodeo writes: Rodeo (`.rodeo`) first, then Vectorworks, template (`.sta`), DXF, PDF, SVG, EPS, EMF, IFC, SketchUp, Rhino 3DM, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES. The drawing's own format comes first. The file type picked, or the name's extension, picks the format. A format with options (DXF, IFC, Rhino, FBX, Collada or PLY version; PDF; STL; USD; STEP and IGES) shows the same options as its **Export** command. **Save As…** then works on the new file. **Save a Copy As…** writes the drawing as it stands, and the window goes on with its own file. Where the browser has no save dialog (Safari, Firefox), **Save As…** asks for a file name and a **Format**, then downloads the file.
 
 **File › Save All** saves every open drawing with unsaved changes, asking where for one never saved.
+
+### Rodeo files
+
+A `.rodeo` file is Rodeo's own drawing file. It keeps the drawing and every file the drawing came from, unchanged. Open a SketchUp, Archicad, Rhino or any other file, or import one into a drawing (**File › Import** or a drop), save it as `.rodeo`, and nothing in that file is lost. If you haven't changed the drawing since the file came in, Rodeo can write that file back exactly as it was.
+
+**File › New** makes a `.rodeo` file. **Save As…** offers Rodeo first.
+
+**File › Export › Original Files…** gets a kept file back out, picked from a list when there are several.
+
+A `.rodeo` file is a ZIP file, so anyone can open it with an unzip tool. The layout is in [The Rodeo file](../RODEO-FORMAT.md).
+
+**Limits:** Vectorworks doesn't open `.rodeo` files. A drawing saved to Rodeo's cloud, and an autosaved copy, keep the drawing only, not the files it came from.
 
 ### Autosave
 
@@ -190,11 +202,11 @@ Each drawing has an agent of its own in the Agents panel, and they work at the s
 
 ### New
 
-**File › New** (New drawing on the start screen) starts a blank drawing, "Untitled 1": one design layer and the class None, in feet and inches where the browser's region measures in them and millimetres elsewhere (**File › Document Settings › Units** changes that). With **View › Work Like › Photoshop** on, the new drawing comes with a white canvas to paint on, as Photoshop's does (see [Work Like Photoshop](pictures.md#work-like-photoshop)).
+**File › New** (New drawing on the start screen) starts a blank drawing, "Untitled 1.rodeo": one design layer and the class None, in feet and inches where the browser's region measures in them and millimetres elsewhere (**File › Document Settings › Units** changes that). With **View › Work Like › Photoshop** on, the new drawing comes with a white canvas to paint on, as Photoshop's does (see [Work Like Photoshop](pictures.md#work-like-photoshop)).
 
 Its lines, rectangles, polygons, polylines, arcs, text and groups are written from Rodeo's own records rather than copied from the drawing.
 
-**Limits:** whether Vectorworks opens a drawing started this way is not yet confirmed.
+A new drawing is saved as a `.rodeo` file until you choose another format. **Limits:** Vectorworks doesn't open `.rodeo` files.
 
 ### New from Template…
 

@@ -192,7 +192,7 @@ export function llmsTxt(
   return [
     "# Rodeo",
     "",
-    "> Rodeo is a free, open-source CAD and 3D modelling app that runs in the browser. It opens and edits Vectorworks (VWX) drawings natively, imports DWG, DXF, PDF, Revit, Archicad, IFC, SketchUp, Rhino, STEP and SolidWorks files, exports many formats, renders 3D views, and saves to the cloud. It is also a desktop app and works offline once loaded. Licensed under AGPL-3.0.",
+    "> Rodeo is a free, open-source CAD and 3D modelling app that runs in the browser. It saves its own .rodeo files, which keep every file a drawing came from, opens and edits Vectorworks (VWX) drawings, imports DWG, DXF, PDF, Revit, Archicad, IFC, SketchUp, Rhino, STEP and SolidWorks files, exports many formats, renders 3D views, and saves to the cloud. It is also a desktop app and works offline once loaded. Licensed under AGPL-3.0.",
     "",
     ...(appUrl ? [`The editor itself is at ${appUrl}/; this site (${publicUrl}) holds the docs, tools and gallery.`, ""] : []),
     "## Docs",

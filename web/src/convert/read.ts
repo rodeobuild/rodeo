@@ -7,6 +7,7 @@
 import { archicadDrawing } from "../app/archicadImport.ts";
 import { revitDrawing } from "../app/revitImport.ts";
 import { blankDrawing } from "../core/blank.ts";
+import { bytesSource } from "../core/container.ts";
 import { type EditSession, openVwx } from "../core/index.ts";
 import { isCompoundFile } from "../import/cfb.ts";
 import { type DxfDrawing, parseDxf } from "../import/dxf.ts";
@@ -15,13 +16,15 @@ import { readEmf } from "../import/emf.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { type MeshFile, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
+import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
 import { meshSolids } from "../import/solids.ts";
 import { parseUsd, type UsdFile } from "../import/usd.ts";
 import { formatById, formatInfo, formatOfName } from "./formats.ts";
 import { libraries } from "./libs.ts";
 import { placeDxf, placeMesh, placePage } from "./place.ts";
-import type { HeadlessDrawing, ReadOptions, Unit } from "./types.ts";
+import type { RhinoPrints } from "../export/rhinoTrip.ts";
+import type { HeadlessDrawing, HeadlessSource, ReadOptions, Unit } from "./types.ts";
 
 /** Receives each step of a read, as a short phrase without its dots. */
 type Progress = (step: string) => void;
@@ -35,6 +38,15 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   // a Revit family or template has no project geometry to read, so it is refused by its name
   if (/\.(rfa|rte|rft)$/i.test(name)) throw new Error("it's a Revit family or template, whose geometry Rodeo doesn't read: convert a project (.rvt)");
   const id = formatOfName(name) ?? sniff(bytes) ?? refuse(name);
+  if (id === "rodeo") return rodeo(bytes, name, progress);
+  const drawing = await readFormat(id, bytes, name, options, progress);
+  // a file of any format but Vectorworks is kept as the drawing's source, as it was, until the drawing is written
+  // in another format; a Vectorworks file is the drawing itself
+  return id === "vwx" ? drawing : keep(drawing, id, name, bytes);
+}
+
+/** A file read as `id` (not a Rodeo file) by the reader the editor uses for it. */
+async function readFormat(id: string, bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   switch (id) {
     case "vwx":
       return { session: openVwx(bytes, name), name, from: id, skipped: {}, notes: [] };
@@ -54,8 +66,62 @@ export async function readAny(bytes: Uint8Array, name: string, options: ReadOpti
   }
 }
 
-/** The format of bytes whose name says none the converter reads: a PDF, a DWG or a glTF by its first bytes, else null. */
+/** A Rodeo file: its drawing opened from the model, and its sources kept as they were (docs/RODEO-FORMAT.md). */
+async function rodeo(bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
+  progress("Reading the Rodeo file");
+  const src = bytesSource(bytes);
+  const index = await readRodeoIndex(src);
+  const session = openVwx(await readEntry(src, index.model), name);
+  const sources: HeadlessSource[] = [];
+  for (const info of index.manifest.sources) {
+    const entry = index.entries.get(info.path);
+    if (!entry) throw new Error(`the kept file ${info.name} is missing from the Rodeo file`);
+    sources.push({
+      id: info.id,
+      name: info.name,
+      format: info.format,
+      role: info.role,
+      at: info.at,
+      edited: info.edited,
+      bytes: await readEntry(src, entry),
+      extras: await readExtras(src, index, info),
+    });
+  }
+  // a Rhino file is written back over its own bytes, as a Rhino file read from disk is
+  const rhinoFile = sources.find((s) => s.format === "3dm" && s.extras?.["rhino-prints"] !== undefined);
+  const rhino = rhinoFile ? { bytes: rhinoFile.bytes, prints: rhinoFile.extras?.["rhino-prints"] as RhinoPrints } : undefined;
+  watchEdits(session, sources);
+  return { session, name, from: "rodeo", skipped: {}, notes: [], ...(rhino ? { rhino } : {}), ...(sources.length ? { sources } : {}) };
+}
+
+/** A read drawing with the file it came from kept as its one opened source; its Rhino prints are kept with it when it is a Rhino file. */
+function keep(drawing: HeadlessDrawing, id: string, name: string, bytes: Uint8Array): HeadlessDrawing {
+  const source: HeadlessSource = {
+    id: "s1",
+    name,
+    format: id,
+    role: "opened",
+    at: new Date().toISOString(),
+    edited: false,
+    bytes,
+    ...(drawing.rhino ? { extras: { "rhino-prints": drawing.rhino.prints } } : {}),
+  };
+  watchEdits(drawing.session, [source]);
+  return { ...drawing, sources: [source] };
+}
+
+/** Marks each source edited at the drawing's first edit step: from then on it is no longer written back as it was. */
+function watchEdits(session: EditSession, sources: readonly HeadlessSource[]): void {
+  if (sources.length === 0) return;
+  const off = session.onStep(() => {
+    for (const s of sources) s.edited = true;
+    off();
+  });
+}
+
+/** The format of bytes whose name says none the converter reads: a Rodeo file, a PDF, a DWG or a glTF by its first bytes, else null. */
 function sniff(bytes: Uint8Array): string | null {
+  if (looksLikeRodeo(bytes)) return "rodeo";
   const head = String.fromCharCode(...bytes.subarray(0, 6));
   if (head.startsWith("%PDF")) return "pdf";
   if (head.startsWith("AC10")) return "dwg";

@@ -330,6 +330,15 @@ check(h3.kind === "file" && h3.name === "out.vwx", "kind and name as a file hand
 const drawFile = await fileFor({ id: "f7", name: "note.vwx", size: 10, modified: 900, folder: "/fake" });
 check(drawFile instanceof ShellBackedFile, "fileFor a .VWX-style name is a ShellBackedFile");
 
+// a .rodeo is read by range too (it can be gigabytes), whatever the case of its name
+files.set("f8", { name: "Model.RODEO", bytes: BIG, modified: 1100 });
+const rodeoPicked = await picked({ id: "f8", name: "Model.RODEO", size: N, modified: 1100, folder: "/fake" });
+check(rodeoPicked.file instanceof ShellBackedFile, "a .rodeo (any case) is a ShellBackedFile, left on disk");
+check(rodeoPicked.file instanceof ShellBackedFile && rodeoPicked.file.size === N, "a .rodeo's File is its full size without reading it");
+const rodeoReadsBefore = readCalls;
+const rodeoSlice = await rodeoPicked.file.slice(1000, 1010).arrayBuffer();
+check(same(rodeoSlice, BIG.subarray(1000, 1010)) && readCalls - rodeoReadsBefore === 1, `a 10-byte slice of a .rodeo is one file_read, was ${readCalls - rodeoReadsBefore}`);
+
 // ---- shellFilters ----
 const drawings = shellFilters([
   { description: "Vectorworks drawing", accept: { "application/octet-stream": [".vwx"] } },
