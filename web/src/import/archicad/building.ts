@@ -342,7 +342,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
           cut = cutIn(j, ring.map(([x, z]): [number, number] => [shift + same * x, z + w.bottom - w2.bottom]));
         }
       }
-      if (!cut) skip("openings beyond their wall's ends (not cut)");
+      // an opening clear of every wall's ends cuts nothing, as in Archicad: Recreation Center's 20 and
+      // S-Office's 33 (pipe holes of 4 to 9 cm left up to 2.7 m past walls shortened since) show uncut there too
     } else if (slabHost) {
       const ring = pts.map((p): [number, number] => [slabHost.origin.x + p.x * M, slabHost.origin.y + p.y * M]);
       (slabCuts.get(slabHost.slab) ?? slabCuts.set(slabHost.slab, []).get(slabHost.slab)!).push([ring]);

@@ -344,7 +344,7 @@ check(near(slab?.bottom, -250) && near(slab?.thickness, 250) && slab?.holes?.len
   check(slab?.outline.length === 8 && slab.outline.some((p) => near(p.x, 3500) && near(p.y, 700)), "an opening across a slab's edge notches it");
   const cut = w?.cutOuts?.[0] ?? [];
   check(w?.cutOuts?.length === 1 && near(Math.min(...xs(cut)), 1000) && near(Math.max(...xs(cut)), 2000) && near(Math.min(...cut.map((p) => p.y)), 0) && near(Math.max(...cut.map((p) => p.y)), 2000), "a wall's opening is cut along it from its start, up from its foot");
-  check(model.skipped["openings beyond their wall's ends (not cut)"] === 1, "an opening past its wall's end with no wall in line there is counted");
+  check(model.skipped["openings beyond their wall's ends (not cut)"] === undefined && model.walls.every((x) => (x.cutOuts ?? []).every((c) => c.every((p) => p.x >= -1e-6))), "an opening past its wall's end with no wall in line there cuts nothing, as in Archicad, and isn't reported");
   const beyond = model.walls.find((x) => near(x.start.x, 9000));
   const bcut = beyond?.cutOuts?.[0] ?? [];
   check(beyond?.cutOuts?.length === 1 && near(Math.min(...xs(bcut)), 1500) && near(Math.max(...xs(bcut)), 2500) && near(Math.max(...bcut.map((p) => p.y)), 2000), "an opening past its wall's end is cut in the wall in line with it there, along that wall from its own start");
