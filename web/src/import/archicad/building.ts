@@ -916,13 +916,18 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         // its place in the wall not stored where it is read (Jooste's 76 floated there, 113 m off): its curtain wall
         // draws the panel plainly where it is, and a junction or accessory is left out. A built-in frame or panel is
         // drawn from its own geometry, which is in place.
-        if (/curtain/.test(o.owner.kind) && run && run.via !== "builtin" && !o.position.x && !o.position.y && !o.position.z) {
+        // (its height may be kept: Recreation Center's door panel stood 0.31 m below the origin)
+        if (/curtain/.test(o.owner.kind) && run && run.via !== "builtin" && !o.position.x && !o.position.y) {
           approx("curtain wall panels, junctions and accessories made by their own library parts are plain panels, and their junctions and accessories are left out");
           continue;
         }
         if (storey !== null) {
           const origin: Vec = [o.position.x * M, o.position.y * M, elevation(storey) + o.position.z * M];
-          let bodies = run ? partBodies(run, objectFrame(o, origin, run), look) : [];
+          // a railing's part its own script drew, standing at the project's origin: its place on its railing isn't
+          // stored where it is read (Recreation Center's 31 posts stood in a row there, 534 m from the building), so
+          // it is drawn from its railing's data, as one whose script drew nothing is
+          const unplaced = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !!run && run.via !== "builtin" && !o.position.x && !o.position.y && !o.position.z;
+          let bodies = run && !unplaced ? partBodies(run, objectFrame(o, origin, run), look) : [];
           if (!bodies.length) {
             // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its
             // script can't draw: drawn from its stair's or railing's data. A stair part whose own scripts
@@ -931,7 +936,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
             // stair's whole length.
             // (a run whose every point is the same point drew nothing: a profiled landing stringer whose end
             // plates' transform is zero puts them all at its origin, with no size)
-            const drewAtAPoint = run !== null && run.via !== "builtin" && hasSize(run.bodies) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
+            const drewAtAPoint = run !== null && !unplaced && run.via !== "builtin" && hasSize(run.bodies) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
             const stairPart = drewAtAPoint ? [] : stairPartBodies(r, o);
             const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
             const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
