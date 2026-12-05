@@ -14,7 +14,9 @@
 //                rail height (a segment's panels that have no place of their own split its length evenly);
 //   rail end and railing connection: a short piece of ac_railWidth x ac_railHeight at its rail's height on the
 //                railing node that owns it (CONNECTION_LENGTH into its segment for an end, half back and half on
-//                for a connection); one no node owns, centred on the railing node its Symb lies by.
+//                for a connection); one no node owns, centred on the railing node its Symb lies by;
+//   railing finish a rail end's cap: a FINISH_THICKNESS plate of ac_railendWidth x ac_railendHeight on its end's
+//                node, at its rail's height, facing out of the railing.
 //
 // Heights. Each segment stores its railing height and each rail and handrail its own (structure.ts
 // heightAfterId); a rail's top is at its height, a post and a panel reach their segment's
@@ -39,6 +41,8 @@ type V3 = [number, number, number];
 export const PANEL_BOTTOM = 0.1;
 /** The length of a rail end or connection piece along its own x axis, metres. */
 export const CONNECTION_LENGTH = 0.1;
+/** The thickness of a railing finish (a rail end's cap), metres. */
+export const FINISH_THICKNESS = 0.005;
 /** A railing node within this distance (plan, metres) of a Symb is the node the part meets. */
 const MEET = 0.1;
 /** A section's width and height when the part carries none, metres. */
@@ -160,6 +164,7 @@ export function railingPartBodies(read: ArchicadRead, part: PlacedObject): GdlBo
   if (kind === "railing post") return post(read, part);
   if (kind === "railing panel") return panel(read, part);
   if (kind === "rail end" || kind === "railing connection") return connection(read, part);
+  if (kind === "railing finish") return finish(read, part);
   return [];
 }
 
@@ -275,6 +280,31 @@ function connection(read: ArchicadRead, part: PlacedObject): GdlBody[] {
   const a: V3 = [nx - CONNECTION_LENGTH / 2, ny, zc];
   const b: V3 = [nx + CONNECTION_LENGTH / 2, ny, zc];
   return body(sweep(outline, a, b, [0, 1, 0], UP), material);
+}
+
+/**
+ * A railing finish, a rail end's cap: a plate FINISH_THICKNESS thick of its own section (ac_railendWidth x
+ * ac_railendHeight) on the node its rail end sits on, at its rail's height, facing out of the railing.
+ */
+function finish(read: ArchicadRead, part: PlacedObject): GdlBody[] {
+  const owned = nodeOwning(read, part);
+  if (!owned) return [];
+  const { r, k, node } = owned;
+  const w = num(part, "ac_railendWidth") ?? num(part, "ac_railWidth") ?? DEFAULT_SECTION;
+  const h = num(part, "ac_railendHeight") ?? num(part, "ac_railHeight") ?? w;
+  if (!(w > 0) || !(h > 0)) return [];
+  const rail = r.partRails?.[part.owner!.guid];
+  const zc = (rail ? componentHeight(r, rail) : partHeight(r, part)) - h / 2;
+  const [nx, ny] = toLocal(node, part);
+  const at: V3 = [nx, ny, zc];
+  // out of the railing: away from the next node (or from the one before, at the railing's last node)
+  const other = r.nodes[k + 1] ?? r.nodes[k - 1];
+  let out: V3 = [1, 0, 0];
+  if (other && Math.hypot(other.x - node.x, other.y - node.y) > 1e-9) {
+    const [ox, oy] = toLocal(other, part);
+    out = unit([nx - ox, ny - oy, 0]);
+  }
+  return body(sweep(section(num(part, "iProfile") === 2, w, h), at, add(at, scale(out, FINISH_THICKNESS)), unit(cross(out, UP)), UP), surfaceOf(read, part, "rail"));
 }
 
 /** The railing and node that own a rail end or connection (Railing.nodeParts), when the node has a point. */

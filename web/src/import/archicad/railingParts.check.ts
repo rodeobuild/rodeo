@@ -7,7 +7,7 @@
 import type { Body } from "../gdl/runtime.ts";
 import type { PlacedObject } from "./libparts.ts";
 import { RAIL_HEIGHT } from "./railingGlobals.ts";
-import { railingPartBodies } from "./railingParts.ts";
+import { railingPartBodies, FINISH_THICKNESS } from "./railingParts.ts";
 import type { ArchicadRead } from "./read.ts";
 import type { Railing } from "./structure.ts";
 
@@ -129,6 +129,13 @@ check(railingPartBodies(read, railEnd).length === 0, "a rail end with no railing
   check(jb.length === 2 && Math.abs(signedVolume(jb) - 0.04 * 0.04 * 0.1) < 1e-9, "an owned connection is two half pieces");
   check(jp.every((p) => p[0] > 1.95 - 0.02 - 1e-9 && p[0] < 2.02 + 1e-9 && p[1] > -0.02 - 1e-9 && p[1] < 0.05 + 1e-9), "back along the segment it ends and on along the next, at its node (2, 0)");
   check(Math.abs(Math.max(...jp.map((p) => p[2])) - RAIL_HEIGHT) < 1e-9, "at its rail's height (the segment's)");
+  // the end's finish (its cap) on the same node, facing out of the railing
+  const cap = part("f2", "railing finish", -200, 2200, 0.4, [["ac_railendWidth", 0.025], ["ac_railendHeight", 0.025], ["iProfile", 1]]);
+  const capRead = { ...ownedRead, structure: { ...ownedRead.structure, railings: [{ ...owned, nodeParts: { ...owned.nodeParts, f2: 0 }, partRails: { ...owned.partRails, f2: "h1" } }] } } as unknown as ArchicadRead;
+  const fb = railingPartBodies(capRead, cap);
+  const fp = world(fb, cap);
+  check(fb.length === 1 && isClosed(fb) && Math.abs(signedVolume(fb) / (0.025 * 0.025 * FINISH_THICKNESS) - 1) < 1e-4, "a railing finish is a closed plate of its section (to 1e-4: its Symb is kilometres off)");
+  check(fp.every((p) => p[0] < 1e-9 && p[0] > -FINISH_THICKNESS - 1e-9) && Math.abs(Math.max(...fp.map((p) => p[2])) - 0.9) < 1e-9, "on its end's node, facing out of the railing, at its rail's height");
 }
 
 if (failures) {

@@ -96,6 +96,24 @@ check(g0 !== null && rowsOf(g0.get("STAIR_TREAD_GEOMETRY")).every((p) => p[0] ==
 const other = componentGlobals(synthetic, { ...onLine, owner: { kind: "rail", guid: "x" } } as unknown as PlacedObject);
 check(other === null, "a part not owned by a stair part gets nothing");
 
+// a winding stair's step lines widen up the flight: a riser standing on a line 1 m off its middle (more than a
+// step's run from any line's middle) still stands on that line, its front along it, and the stair's rise
+// comes from the risers' own levels when no tread is on a line's middle
+{
+  const wide = [0, 1, 2].map((k) => ({ a: local(-0.5, 0.25 * k), b: local(3, 0.25 * k) }));
+  const winding = { ...stair, stepLines: wide, treads: [], risers: ["e0", "e1", "e2"], riserThickness: {}, riserSlant: {} };
+  const at = (k: number, z: number): PlacedObject => {
+    const p = local(1.5, 0.25 * k);
+    return { ...onLine, guid: `pe${k}`, position: { x: origin.x + matrix[0] * p.x + matrix[3] * p.y, y: origin.y + matrix[1] * p.x + matrix[4] * p.y, z }, owner: { kind: "stair part", guid: `e${k}` } } as unknown as PlacedObject;
+  };
+  const risers = [at(0, 0), at(1, 0.175), at(2, 0.35)];
+  const read = { structure: { stairs: [winding] }, libparts: { objects: risers } } as unknown as ArchicadRead;
+  const g = componentGlobals(read, risers[1]);
+  const front = rowsOf(g?.get("STAIR_RISER_GEOMETRY"));
+  check(front.length === 2 && near(Math.abs(front[1][0] - front[0][0]), 3.5), `a riser on a line off its middle runs along that line (${front.map((p) => p[0].toFixed(3)).join(" to ")})`);
+  check(near(Number(g?.get("RISER_HEIGHT")), 0.175), `its height is the risers' own rise (${g?.get("RISER_HEIGHT")})`);
+}
+
 // ---- sample files ------------------------------------------------------------------------------
 
 const SAMPLES = process.env.PLN_SAMPLES ?? "";

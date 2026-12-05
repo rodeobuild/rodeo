@@ -140,8 +140,14 @@ function treadFrame(steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2, symbol
       k = i;
     }
   });
-  // A part farther than a step line's own run from any line stands nowhere on the stair.
-  if (k < 0 || best > 0.6) return null;
+  // A part farther than a step line's own run from any line's middle stands nowhere on the stair, unless it
+  // stands on a line off its middle (Recreation Center's winding stair, whose lines widen to 3.5 m up it)
+  if (k < 0 || best > 0.6) {
+    const on = lineUnder(steps, origin);
+    if (on < 0 || Math.hypot(steps[on].b.x - steps[on].a.x, steps[on].b.y - steps[on].a.y) < EPS) return null;
+    k = on;
+    best = 0;
+  }
   const dir = unit({ x: steps[k].b.x - steps[k].a.x, y: steps[k].b.y - steps[k].a.y });
   const normal: Vec2 = { x: -dir.y, y: dir.x };
   const parallel = (i: number): boolean => {
@@ -279,7 +285,9 @@ export function componentGlobals(read: ArchicadRead, part: PlacedObject): Map<st
   const out = new Map<string, Value>();
 
   out.set("STAIR_NR_OF_RISERS", stair.risers.length);
-  const defaults = stairDefaults(steps, treads);
+  const risers = read.libparts.objects.filter((o) => o.owner?.kind === "stair part" && stair.risers.includes(o.owner.guid));
+  // the treads' levels give the rise, else the risers' own (a winding stair's treads stand off its step lines' middles)
+  const defaults = stairDefaults(steps, treads) ?? stairDefaults(steps, risers.filter((o) => Math.hypot(o.position.x, o.position.y) > 1e-9));
   if (defaults) {
     out.set("STAIR_DEFAULT_RISER_HEIGHT", defaults.rise);
     out.set("STAIR_DEFAULT_GOING_DEPTH", defaults.going);
@@ -287,7 +295,6 @@ export function componentGlobals(read: ArchicadRead, part: PlacedObject): Map<st
   // Segment flags, indexed 1 = flight, 2 = landing (GDL reference, stair parameters). A stair with
   // treads or risers on its step lines has them in flights; the landing entries stay 0 (the scheme
   // does not mark landing segments in what is read here).
-  const risers = read.libparts.objects.filter((o) => o.owner?.kind === "stair part" && stair.risers.includes(o.owner.guid));
   const onLine = (k: number, list: readonly PlacedObject[]): boolean => {
     const l = steps[k];
     if (!l) return false;

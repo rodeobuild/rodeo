@@ -141,6 +141,7 @@ const CLASS = {
   handrailEnd: "d1d5ae0cec97134d85a3bc42ec49c354",
   toprailConnection: "ed10259d1b36774fbadff6af6008b907",
   handrailConnection: "d4c915efc6a0c04b868eeb4b2625f50d",
+  railingFinish: "353fe43af262bd478ee24e93d8c070cb",
   floorIndirection: "4d04d664e803ec42bd568813cc6481cb",
 } as const;
 
@@ -183,6 +184,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.handrailEnd]: "handrail end (ID \"HANDRAIL END - 001\")",
   [CLASS.toprailConnection]: "top rail connection (ID \"TOPRAIL CONNECTION - 001\")",
   [CLASS.handrailConnection]: "handrail connection (ID \"HANDRAIL CONNECTION - 001\")",
+  [CLASS.railingFinish]: "railing finish (a rail end's cap; class name not stored in any sample)",
   [CLASS.floorIndirection]: "EDB::FloorIndirection",
 };
 
@@ -1550,7 +1552,13 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
   // never placed, and the node's point is wherever it was left (8 cm before the next node, or kilometres off)
   if (inOrder && segments.length >= 2) {
     // with what the first node owns itself (its rail ends and connections)
-    const ownedByLead = ownedBy(nodeGuids[0]);
+    // (and its rail ends' finishes)
+    const leadOwns = ownedBy(nodeGuids[0]);
+    const finishes = leadOwns.flatMap((g) => {
+      const end = byGuid.get(g);
+      return end ? linksOf(end.data).flatMap((l) => l.targets.filter((t) => classOf.get(t) === CLASS.railingFinish)) : [];
+    });
+    const ownedByLead = [...leadOwns, ...finishes];
     unusedParts = [...new Set([...Object.keys(componentSegment).filter((g) => componentSegment[g] === 0), ...ownedByLead])];
     leadIn = nodes[0];
     componentSegment = Object.fromEntries(Object.entries(componentSegment).flatMap(([g, k]) => (k > 0 ? [[g, k - 1]] : [])));
@@ -1572,6 +1580,16 @@ function readRailing(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObje
     if (partRails[g] || !kind) continue;
     const rail = [k, k - 1].flatMap((j) => (parts.get(kind) ?? []).filter((t) => componentSegment[t] === j))[0];
     if (rail) partRails[g] = rail;
+  }
+  // a rail end's finish (its cap, which it links) sits where its end does, on its rail
+  for (const [g, k] of Object.entries(nodeParts)) {
+    const end = byGuid.get(g);
+    if (!end || (classOf.get(g) !== CLASS.toprailEnd && classOf.get(g) !== CLASS.handrailEnd)) continue;
+    for (const t of linksOf(end.data).flatMap((l) => l.targets))
+      if (classOf.get(t) === CLASS.railingFinish && nodeParts[t] === undefined) {
+        nodeParts[t] = k;
+        if (partRails[g]) partRails[t] = partRails[g];
+      }
   }
   return {
     guid: o.guid,
