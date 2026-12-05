@@ -215,6 +215,7 @@ const structure = {
       rotation: 0,
       slant: Math.PI / 2,
       slantDirection: 0,
+      axis: null,
       anchor: 4,
       segments: [{ guid: "seg", section: { kind: "rectangular", width: 0.3, height: 0.4 }, bounds: null, material: null, surface: 1 }],
     } as Column,

@@ -114,6 +114,34 @@ check(other === null, "a part not owned by a stair part gets nothing");
   check(near(Number(g?.get("RISER_HEIGHT")), 0.175), `its height is the risers' own rise (${g?.get("RISER_HEIGHT")})`);
 }
 
+// a winder (Grow's ESCADA 04): the line after a tread's turns, so no parallel line lies ahead; the tread is the
+// polygon from its line to the next, and where a side turns a corner between them (its edges from the line
+// before and to the line after meet past both ends) that corner is taken in
+{
+  const lines = [
+    { a: local(-0.5, 0), b: local(0.5, 0) },
+    { a: local(-0.5, 0.25), b: local(0.5, 0.25) },
+    { a: local(-0.5, 0.5), b: local(0.5, 0.9) },
+  ];
+  const fan = { ...stair, stepLines: lines, treads: ["w1"], treadThickness: {} };
+  const mid1 = local(0, 0.25);
+  const part = { ...onLine, guid: "pw1", position: { x: origin.x + matrix[0] * mid1.x + matrix[3] * mid1.y, y: origin.y + matrix[1] * mid1.x + matrix[4] * mid1.y, z: 0.17 }, owner: { kind: "stair part", guid: "w1" } } as unknown as PlacedObject;
+  const g = componentGlobals({ structure: { stairs: [fan] }, libparts: { objects: [] } } as unknown as ArchicadRead, part);
+  const poly = rowsOf(g?.get("STAIR_TREAD_GEOMETRY"));
+  check(poly.length === 5 && near(area(poly), 0.45), `a winder's tread runs to the turned line after it (area ${area(poly).toFixed(4)})`);
+  // a fourth line turned on round a corner: the right side's edges, up from line 0 to 1 and back from line 3 to 2,
+  // meet at (0.5, 0.75), past line 1's end and line 2's: (0.5, 0.5) from the tread's origin on line 1
+  const turned = [
+    { a: local(-0.5, 0), b: local(0.5, 0) },
+    { a: local(-0.5, 0.25), b: local(0.5, 0.25) },
+    { a: local(-0.5, 0.5), b: local(0.75, 0.75) },
+    { a: local(-0.5, 0.5), b: local(1, 0.75) },
+  ];
+  const g2 = componentGlobals({ structure: { stairs: [{ ...fan, stepLines: turned }] }, libparts: { objects: [] } } as unknown as ArchicadRead, part);
+  const poly2 = rowsOf(g2?.get("STAIR_TREAD_GEOMETRY"));
+  check(poly2.length === 6 && poly2.some((p) => near(p[0], 0.5) && near(p[1], 0.5)) && near(area(poly2), 0.34375), `and takes in the corner its side turns between them (${poly2.map((p) => p.slice(0, 2).map((v) => v.toFixed(2)).join(",")).join(" ")})`);
+}
+
 // ---- sample files ------------------------------------------------------------------------------
 
 const SAMPLES = process.env.PLN_SAMPLES ?? "";

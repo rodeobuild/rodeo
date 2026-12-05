@@ -327,12 +327,14 @@ function treadGlobals(stair: Stair, guid: string, steps: readonly { a: Vec2; b: 
   if (schemeTread(stair, steps, origin, frame, out)) return;
   const lines = linesFrom(steps, origin, frame);
   const front = frontFrom(lines);
-  if (!front) return onLineTread(steps, origin, frame, lines, out) ? undefined : placeholder();
+  if (!front) return onLineTread(steps, origin, frame, lines, out) || winderTread(steps, origin, frame, out) ? undefined : placeholder();
 
   // The going is the distance to the next step line ahead; a top tread with none ahead takes the
   // spacing to the one behind it.
   const ahead = lines.filter((l) => l.ahead > EPS).sort((p, q) => p.ahead - q.ahead)[0];
   const behind = lines.filter((l) => l.ahead < -EPS).sort((p, q) => q.ahead - p.ahead)[0];
+  // A winder, whose next line turns: the polygon between the two lines.
+  if (!ahead && winderTread(steps, origin, frame, out)) return;
   const going = ahead ? ahead.ahead - front.ahead : behind ? front.ahead - behind.ahead : null;
   if (going === null || going < EPS) return placeholder();
 
@@ -386,11 +388,55 @@ function schemeTread(stair: Stair, steps: readonly { a: Vec2; b: Vec2 }[], origi
   if (!local || local.length < 3 || !steps[k + 1]) return false;
   const placement = stair.placement!;
   const m = placement.matrix;
+  return polygonTread(
+    local.map((p) => ({ x: placement.origin.x + m[0] * p.x + m[3] * p.y, y: placement.origin.y + m[1] * p.x + m[4] * p.y })),
+    steps,
+    k,
+    origin,
+    frame,
+    out,
+  );
+}
+
+/**
+ * A winder's tread with no outline in the scheme (Grow's ESCADA 04, whose lines fan out round two corners):
+ * the polygon from its line to the next, its ends joined along the stair's sides; where a side turns a corner
+ * between them, the corner is where that side's edges before and after meet (the edge from the line below's
+ * end to this line's, and from the next line's end to the one after's). False when the part isn't on a line
+ * with one after it.
+ */
+function winderTread(steps: readonly { a: Vec2; b: Vec2 }[], origin: Vec2, frame: { ux: Vec2; uy: Vec2 }, out: Map<string, Value>): boolean {
+  const k = lineUnder(steps, origin);
+  if (k < 0 || !steps[k + 1]) return false;
+  const corner = (end: "a" | "b"): Vec2[] => {
+    const p = steps[k - 1]?.[end];
+    const q = steps[k][end];
+    const r = steps[k + 1][end];
+    const t = steps[k + 2]?.[end];
+    if (!p || !t) return [];
+    const d1 = { x: q.x - p.x, y: q.y - p.y };
+    const d2 = { x: r.x - t.x, y: r.y - t.y };
+    const den = d1.x * d2.y - d1.y * d2.x;
+    if (Math.abs(den) < 1e-9 * Math.hypot(d1.x, d1.y) * Math.hypot(d2.x, d2.y)) return [];
+    const u = ((t.x - p.x) * d2.y - (t.y - p.y) * d2.x) / den;
+    const v = ((t.x - p.x) * d1.y - (t.y - p.y) * d1.x) / den;
+    const c = { x: p.x + u * d1.x, y: p.y + u * d1.y };
+    // beyond this line's end going on, and beyond the next line's end coming back, and near them
+    return u > 1 + 1e-6 && v > 1 + 1e-6 && Math.hypot(c.x - q.x, c.y - q.y) < 2 * Math.hypot(r.x - q.x, r.y - q.y) + 0.5 ? [c] : [];
+  };
+  const l = steps[k];
+  const n = steps[k + 1];
+  return polygonTread([l.a, ...corner("a"), n.a, n.b, ...corner("b"), l.b], steps, k, origin, frame, out);
+}
+
+/** A tread from line k to line k + 1 as a polygon in plan (see schemeTread). */
+function polygonTread(plan: readonly Vec2[], steps: readonly { a: Vec2; b: Vec2 }[], k: number, origin: Vec2, frame: { ux: Vec2; uy: Vec2 }, out: Map<string, Value>): boolean {
   const fromPlan = (p: Vec2): Vec2 => {
     const d = { x: p.x - origin.x, y: p.y - origin.y };
     return { x: dot(d, frame.ux), y: dot(d, frame.uy) };
   };
-  let pts = local.map((p) => fromPlan({ x: placement.origin.x + m[0] * p.x + m[3] * p.y, y: placement.origin.y + m[1] * p.x + m[4] * p.y }));
+  let pts = plan.map(fromPlan).filter((p, i, all) => Math.hypot(p.x - all[(i + 1) % all.length].x, p.y - all[(i + 1) % all.length].y) > 1e-6);
+  if (pts.length < 3) return false;
   let area = 0;
   for (let i = 0; i < pts.length; i++) area += pts[i].x * pts[(i + 1) % pts.length].y - pts[(i + 1) % pts.length].x * pts[i].y;
   if (Math.abs(area) < 1e-9) return false;

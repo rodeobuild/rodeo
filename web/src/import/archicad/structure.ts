@@ -316,6 +316,8 @@ export interface Column extends ElementBase {
   readonly slant: number;
   /** the direction a slanted column leans */
   readonly slantDirection: number;
+  /** its axis from the 3D cache, bottom to top (story-relative z), when it has one */
+  readonly axis: { readonly begin: Point3; readonly end: Point3 } | null;
   readonly anchor: number;
   readonly segments: readonly AssemblySegment[];
 }
@@ -389,6 +391,13 @@ export interface Stair extends ElementBase {
    * its parts stand (withFlightSteps)
    */
   readonly flight?: { readonly a: readonly [Point2, Point2]; readonly b: readonly [Point2, Point2] };
+  /**
+   * A stair with neither a scheme nor a straight flight's line records (an older layout, Grow's U-shaped
+   * ESCADA 06): its outline, its walking line, and the lines its flights stop at (its outline's edges and
+   * the line between two flights), from the polyline records of its own record, in local plan coordinates,
+   * for laying its step lines out where its parts stand (withWalkSteps)
+   */
+  readonly walk?: { readonly outline: readonly Point2[]; readonly line: readonly Point2[]; readonly bounds: readonly (readonly [Point2, Point2])[] };
   /** local → plan placement (a turn about z), story-relative z */
   readonly placement: Placement | null;
   /** the Symb objects the stair owns (its library-part representation; read by libparts.ts) */
@@ -759,6 +768,7 @@ function readColumn(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObjec
     rotation,
     slant,
     slantDirection,
+    axis: pts ? { begin: pts[0], end: pts[1] } : null,
     anchor: i32(d, start.anchor),
     segments,
   };
@@ -1298,6 +1308,179 @@ function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } |
 }
 
 /**
+ * An older stair layout's outline, walking line and flight bounds (see Stair.walk), from its polyline
+ * records (03 00 3d 00, the point count at +36, arcs at +40, the points as x, y f64 pairs from +64): the
+ * outline is the one of most area; a record that runs out and back over the same points (A B B A) is a
+ * line its flights stop at, as between a U-shaped stair's two flights; the walking line is an open polyline
+ * of other points, all inside the outline. Null unless all three are found, the walking line in one piece.
+ */
+function walkOf(d: Uint8Array): { outline: Point2[]; line: Point2[]; bounds: [Point2, Point2][] } | null {
+  const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
+  const records: Point2[][] = [];
+  for (let p = 39; p + 64 <= d.length; p++) {
+    if (d[p] !== 3 || d[p + 1] !== 0 || d[p + 2] !== 0x3d || d[p + 3] !== 0) continue;
+    const n = u32(d, p + 36);
+    if (n < 2 || n > 1000 || u32(d, p + 40) !== 0 || p + 64 + 16 * n > d.length) continue;
+    const pts: Point2[] = [];
+    for (let k = 0; k < n; k++) {
+      const q = { x: f64(d, p + 64 + 16 * k), y: f64(d, p + 64 + 16 * k + 8) };
+      if (!finite(q.x, q.y) || Math.abs(q.x) > 1e5 || Math.abs(q.y) > 1e5) break;
+      if (!pts.length || !same(pts[pts.length - 1], q)) pts.push(q);
+    }
+    if (pts.length >= 2) records.push(pts);
+  }
+  const area = (ps: readonly Point2[]): number => Math.abs(ps.reduce((t, q, k) => t + q.x * ps[(k + 1) % ps.length].y - ps[(k + 1) % ps.length].x * q.y, 0)) / 2;
+  const outline = records.reduce<Point2[] | null>((best, ps) => (ps.length >= 3 && (!best || area(ps) > area(best) + 1e-9) ? ps : best), null);
+  if (!outline || area(outline) < 1e-6) return null;
+  const inside = (q: Point2): boolean => {
+    let c = false;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const a = outline[i];
+      const b = outline[j];
+      if (a.y > q.y !== b.y > q.y && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  };
+  const backAndForth = (ps: readonly Point2[]): boolean => ps.length >= 3 && ps.every((q, k) => same(q, ps[ps.length - 1 - k]));
+  const bounds: [Point2, Point2][] = outline.map((q, k) => [q, outline[(k + 1) % outline.length]]);
+  for (const ps of records) if (backAndForth(ps)) for (let k = 0; k + 1 <= (ps.length - 1) / 2; k++) bounds.push([ps[k], ps[k + 1]]);
+  const lines = records.filter((ps) => !backAndForth(ps) && area(ps) < area(outline) - 1e-6 && ps.every(inside) && !same(ps[0], ps[ps.length - 1]));
+  const line = lines[0];
+  if (!line || lines.some((ps) => ps.length !== line.length || ps.some((q, k) => !same(q, line[k])))) return null;
+  return bounds.length > outline.length ? { outline, line, bounds } : null;
+}
+
+/**
+ * Step lines for each stair laid out by its walking line (Stair.walk): each placed tread and riser stands on
+ * the walking line where its step's line crosses it (a tread at its front, a riser on it; Grow's ESCADA 06,
+ * 0.30 m apart up one flight, one on the landing, then down the other), so each distinct place is a step
+ * line square to the walking line there, out to the nearest line its flights stop at either side, bottom
+ * to top by the parts' heights. A tread or riser at the plan origin is a slot Archicad keeps unused.
+ */
+export function withWalkSteps(structure: Structure, parts: readonly { readonly owner: { readonly kind: string; readonly guid: string } | null; readonly position: Point3 }[]): Structure {
+  if (!structure.stairs.some((s) => s.walk && s.placement && !s.stepLines.length)) return structure;
+  const stairOfPart = new Map<string, Stair>();
+  for (const s of structure.stairs) if (s.walk && s.placement && !s.stepLines.length) for (const g of [...s.treads, ...s.risers]) stairOfPart.set(g, s);
+  const placed = new Map<Stair, Point3[]>();
+  for (const o of parts) {
+    const s = o.owner?.kind === "stair part" ? stairOfPart.get(o.owner.guid) : undefined;
+    if (!s || Math.hypot(o.position.x, o.position.y) < 1e-9) continue;
+    const { origin, matrix: m } = s.placement!;
+    const det = m[0] * m[4] - m[3] * m[1];
+    if (Math.abs(det) < 1e-9) continue;
+    const dx = o.position.x - origin.x;
+    const dy = o.position.y - origin.y;
+    const local = { x: (m[4] * dx - m[3] * dy) / det, y: (-m[1] * dx + m[0] * dy) / det, z: o.position.z };
+    const list = placed.get(s) ?? placed.set(s, []).get(s)!;
+    if (!list.some((q) => Math.hypot(q.x - local.x, q.y - local.y) < 1e-3)) list.push(local);
+  }
+  const stairs = structure.stairs.map((s) => {
+    const at = placed.get(s);
+    if (!at || at.length < 2) return s;
+    const { line, bounds, outline } = s.walk!;
+    // the walking line's direction where it passes nearest a point
+    const along = (q: Point2): Point2 | null => {
+      let best = Infinity;
+      let dir: Point2 | null = null;
+      for (let k = 0; k + 1 < line.length; k++) {
+        const a = line[k];
+        const b = line[k + 1];
+        const vx = b.x - a.x;
+        const vy = b.y - a.y;
+        const l2 = vx * vx + vy * vy;
+        if (l2 < 1e-12) continue;
+        const t = Math.max(0, Math.min(1, ((q.x - a.x) * vx + (q.y - a.y) * vy) / l2));
+        const dist = Math.hypot(a.x + t * vx - q.x, a.y + t * vy - q.y);
+        if (dist < best - 1e-9) (best = dist), (dir = { x: vx / Math.sqrt(l2), y: vy / Math.sqrt(l2) });
+      }
+      return best < 0.05 ? dir : null;
+    };
+    // how far from q along u to the nearest bound
+    const reach = (q: Point2, u: Point2): number => {
+      let best = Infinity;
+      for (const [a, b] of bounds) {
+        const ex = b.x - a.x;
+        const ey = b.y - a.y;
+        const len = Math.hypot(ex, ey);
+        const den = u.x * ey - u.y * ex;
+        if (Math.abs(den) < 1e-6 * len) {
+          // running along a bound (a landing's line, square to the walking line there, runs on along the line
+          // between the flights: ESCADA 06's) stops at its nearer end ahead
+          if (Math.abs((q.x - a.x) * ey - (q.y - a.y) * ex) / len > 0.01) continue;
+          for (const e of [a, b]) {
+            const t = (e.x - q.x) * u.x + (e.y - q.y) * u.y;
+            if (t > 1e-6) best = Math.min(best, t);
+          }
+          continue;
+        }
+        const t = ((a.x - q.x) * ey - (a.y - q.y) * ex) / den;
+        const v = ((a.x - q.x) * u.y - (a.y - q.y) * u.x) / den;
+        if (t > 1e-6 && v >= -1e-6 && v <= 1 + 1e-6) best = Math.min(best, t);
+      }
+      return best;
+    };
+    const steps: { a: Point2; b: Point2 }[] = [];
+    for (const q of [...at].sort((p, r) => p.z - r.z)) {
+      const w = along(q);
+      if (!w) return s;
+      const n = { x: -w.y, y: w.x };
+      const ta = reach(q, n);
+      const tb = reach(q, { x: -n.x, y: -n.y });
+      if (!Number.isFinite(ta) || !Number.isFinite(tb)) return s;
+      steps.push({ a: { x: q.x + n.x * ta, y: q.y + n.y * ta }, b: { x: q.x - n.x * tb, y: q.y - n.y * tb } });
+    }
+    const lines = alignSteps(steps);
+    return { ...s, stepLines: lines, outline, walkingLine: line, treadOutlines: walkTreads(lines, outline) };
+  });
+  return { ...structure, stairs };
+}
+
+/**
+ * Each step's tread from line k to line k + 1 (Stair.treadOutlines): from the line's a end along the outline
+ * to the next line's a end, the shorter way, taking the corners it passes (a landing's winders turn the
+ * outline's corners: ESCADA 06's two), then back from the next line's b end to this one's likewise; an end
+ * not on the outline (on the line between a U-shaped stair's flights) goes straight to the next.
+ */
+function walkTreads(lines: readonly { a: Point2; b: Point2 }[], outline: readonly Point2[]): (Point2[] | null)[] {
+  const n = outline.length;
+  const edge = outline.map((p, i) => Math.hypot(outline[(i + 1) % n].x - p.x, outline[(i + 1) % n].y - p.y));
+  const cum = edge.map((_, i) => edge.slice(0, i).reduce((t, e) => t + e, 0));
+  const total = edge.reduce((t, e) => t + e, 0);
+  const ringAt = (p: Point2): number | null => {
+    for (let i = 0; i < n; i++) {
+      const a = outline[i];
+      const b = outline[(i + 1) % n];
+      if (edge[i] < 1e-9) continue;
+      const t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (edge[i] * edge[i]);
+      if (t < -1e-6 || t > 1 + 1e-6) continue;
+      if (Math.hypot(a.x + t * (b.x - a.x) - p.x, a.y + t * (b.y - a.y) - p.y) < 1e-3) return cum[i] + t * edge[i];
+    }
+    return null;
+  };
+  // the outline's corners passed going from p to q, the shorter way round
+  const between = (p: Point2, q: Point2): Point2[] => {
+    const sp = ringAt(p);
+    const sq = ringAt(q);
+    if (sp === null || sq === null) return [];
+    const fwd = (((sq - sp) % total) + total) % total;
+    const out: { at: number; p: Point2 }[] = [];
+    for (let i = 0; i < n; i++) {
+      const d = fwd <= total / 2 ? (((cum[i] - sp) % total) + total) % total : (((sp - cum[i]) % total) + total) % total;
+      if (d > 1e-6 && d < Math.min(fwd, total - fwd) - 1e-6) out.push({ at: d, p: outline[i] });
+    }
+    return out.sort((x, y) => x.at - y.at).map((x) => x.p);
+  };
+  const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
+  return lines.map((l, k) => {
+    const next = lines[k + 1];
+    if (!next) return null;
+    const ring = [l.a, ...between(l.a, next.a), next.a, next.b, ...between(next.b, l.b), l.b];
+    const pts = ring.filter((p, i) => !same(p, ring[(i + 1) % ring.length]));
+    return pts.length >= 3 ? pts : null;
+  });
+}
+
+/**
  * Points for railing nodes the file gives none of (a node attached to a stair stores no point, only its host,
  * Jooste House's RAILING - 003): a node's own parts (its post, its connections) stand where it is, set in from
  * the reference line by as much as its neighbours' parts are, so the railing's line through the node before
@@ -1423,6 +1606,7 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
   const scheme = linked(links, LINK.stairScheme)[0];
   const steps = alignSteps(stepLines(scheme ? byGuid.get(scheme) : undefined));
   const flight = steps.length ? null : flightOf(d);
+  const walk = steps.length || flight ? null : walkOf(d);
   return {
     guid: o.guid,
     story: h.story,
@@ -1437,6 +1621,7 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
     walkingLine: steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 })),
     ...treadOutlinesOf(scheme ? byGuid.get(scheme) : undefined, steps),
     ...(flight ? { flight } : {}),
+    ...(walk ? { walk } : {}),
     placement: placementAfter(d, h.end, f.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
     treadThickness: treadThicknesses(parts.get(CLASS.tread) ?? [], byGuid),
@@ -1847,4 +2032,4 @@ export function readStructure(objects: ObjectsByClass): Structure {
 }
 
 /** For checks: link reading, link types and class GUIDs. */
-export const internals = { flightOf, linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, WALL_HOST, HOST_LINK, SEGMENT_START };
+export const internals = { flightOf, walkOf, linksOf, linked, LINK, CLASS, SLAB_EDGE_HOST, WALL_HOST, HOST_LINK, SEGMENT_START };

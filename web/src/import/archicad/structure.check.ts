@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadDatabaseAttributes } from "./attributes.ts";
 import { objectsInFile, type ArchicadObject } from "./objects.ts";
-import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, withFlightSteps, withRailingNodePoints, type Railing, type Stair, type Structure } from "./structure.ts";
+import { internals, placeAttachedNodes, readStructure, STRUCTURE_CLASSES, withFlightSteps, withRailingNodePoints, withWalkSteps, type Railing, type Stair, type Structure } from "./structure.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -661,6 +661,33 @@ function sweep(index: number, r: Structure, all: ReadonlyMap<string, readonly Ar
   const parts = [at("r0", 9.4, 5), at("t0", 9.4, 5), at("t1", 9.4, 6), at("t2", 9.4, 7), at("t3", 0, 0)];
   const s = withFlightSteps({ stairs: [stair] } as unknown as Structure, parts).stairs[0];
   check(s.stepLines.length === 4 && s.stepLines[1].a.x === 1 && s.stepLines[3].b.x === 3 && s.walkingLine[2].y === 0.6, `a stair with no scheme: step lines at every going along its flight (${s.stepLines.length})`);
+
+  // An older U-shaped stair (Grow's ESCADA 06): its outline, a line between its two flights (out and back
+  // over the same points) and its walking line, up one flight, across the landing and down the other.
+  const walk = internals.walkOf(
+    new Uint8Array([
+      ...new Uint8Array(39),
+      ...lineRecord([[0, 0], [2, 0], [2, 3], [0, 3]]),
+      ...lineRecord([[1, 0], [1, 2], [1, 0]]),
+      ...lineRecord([[0.5, 0.1], [0.5, 2.5], [1.5, 2.5], [1.5, 0.1]]),
+      ...new Uint8Array(40),
+    ]),
+  );
+  check(!!walk && walk.outline.length === 4 && walk.line.length === 4 && walk.bounds.length === 5, "an older stair's outline, walking line and the line between its flights");
+  // its parts 0.3 m apart up the first flight, one on the landing, then down the second
+  const up = [1, 2, 3, 4, 5, 6].map((k) => [0.5, 0.3 * k]);
+  const down = [6, 5, 4, 3, 2, 1].map((k) => [1.5, 0.3 * k]);
+  const places = [...up, [1, 2.5], ...down];
+  const u = { guid: "U", treads: places.map((_, k) => `u${k}`), risers: [], stepLines: [], outline: [], walkingLine: [], walk, placement: { origin: { x: 0, y: 0, z: 0 }, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] } } as unknown as Stair;
+  const uParts = places.map(([x, y], k) => ({ owner: { kind: "stair part", guid: `u${k}` }, position: { x, y, z: 0.17 * k } }));
+  const w = withWalkSteps({ stairs: [u] } as unknown as Structure, uParts).stairs[0];
+  const len = (l: { a: { x: number; y: number }; b: { x: number; y: number } }): number => Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y);
+  const landing = w.stepLines[6];
+  check(w.stepLines.length === 13 && w.stepLines.every((l) => Math.abs(len(l) - 1) < 1e-9), `its step lines, one at each part, each across its flight (${w.stepLines.map((l) => len(l).toFixed(2)).join(" ")})`);
+  check(!!landing && Math.abs(landing.a.x - 1) < 1e-9 && Math.abs(landing.b.x - 1) < 1e-9, "the landing's line runs from the outline to the end of the line between the flights");
+  const polyArea = (ps: readonly { x: number; y: number }[]): number => Math.abs(ps.reduce((t, q, k) => t + q.x * ps[(k + 1) % ps.length].y - ps[(k + 1) % ps.length].x * q.y, 0)) / 2;
+  const treads = (w.treadOutlines ?? []).map((ps) => (ps ? polyArea(ps) : 0));
+  check(treads.length === 13 && treads.slice(0, 12).every((a) => a > 0.29) && Math.abs(treads.reduce((t, a) => t + a, 0) - 5.4) < 1e-6, `its treads, the landing's two turning the outline's corners, cover it from the first line to the last (${treads.map((a) => a.toFixed(2)).join(" ")})`);
 }
 
 // a railing node attached to a stair stores no point: it is where the railing's lines through its neighbours,
