@@ -188,6 +188,8 @@ export const SUBTYPE = {
   stairTread: "67D5BED0-B0D1-4A6B-8B1A-F96539D4715D",
   stairRiser: "0E7556FF-E931-4E29-A31B-0FF0DFA71CDF",
   stairStructure: "C49562BE-4476-4E27-972E-43873A9CC930",
+  /** a flight's or landing's beam under it (Water Educational Center's "Belka biegu 23", "Belka spocznika 23") */
+  stairBeam: "F938E33A-329D-4A36-BE3E-85E126820996",
 } as const;
 
 // ---- types ----------------------------------------------------------------------------------------

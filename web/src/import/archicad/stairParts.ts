@@ -85,7 +85,7 @@ export function stairPartBodies(read: ArchicadRead, part: PlacedObject): GdlBody
   const subtype = part.libPart?.subtype?.toUpperCase();
   const isTread = subtype === SUBTYPE.stairTread || /tread/.test(name);
   const isRiser = subtype === SUBTYPE.stairRiser || /riser/.test(name);
-  const isStructure = subtype === SUBTYPE.stairStructure || /stringer|structure|support|cantilever/.test(name);
+  const isStructure = subtype === SUBTYPE.stairStructure || subtype === SUBTYPE.stairBeam || /stringer|structure|support|cantilever|beam/.test(name);
   const bmat = numOf(param(part, "structureBMat"), NaN);
   const material = Number.isFinite(bmat) ? surfaceOfBuildingMaterial(read, bmat) : undefined;
 
@@ -122,7 +122,8 @@ export function stairPartBodies(read: ArchicadRead, part: PlacedObject): GdlBody
 
   const path = g.get("STAIR_STRUCTURE_GEOMETRY");
   if (isStructure && isArr(path) && path.rows >= 2) {
-    const w = Math.max(numOf(param(part, "ac_stairStructureWidth"), 0.05), 0.001);
+    // a stringer's width, or a beam's (its top flange's)
+    const w = Math.max(numOf(param(part, "ac_stairStructureWidth"), numOf(param(part, "wBeamTop"), 0.05)), 0.001);
     const depth = Math.max(numOf(param(part, "ac_stairStructureThickness"), 0.2), 0.001);
     const surface = numOf(param(part, "matBeamLeft"), NaN);
     const bm = numOf(param(part, "bmatBeam"), NaN);

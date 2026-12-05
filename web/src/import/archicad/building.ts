@@ -818,7 +818,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
             // ran and drew, but all at one point, is left so: a landing's beam, given no landing outline,
             // draws its end plates at its origin, where the stair's data would make it a stringer the
             // stair's whole length.
-            const drewAtAPoint = run !== null && run.via !== "builtin" && run.bodies.some((b) => b.faces.length) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
+            // (a run whose every point is the same point drew nothing: a profiled landing stringer whose end
+            // plates' transform is zero puts them all at its origin, with no size)
+            const drewAtAPoint = run !== null && run.via !== "builtin" && hasSize(run.bodies) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
             const stairPart = drewAtAPoint ? [] : stairPartBodies(r, o);
             const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
             const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
@@ -1199,6 +1201,18 @@ function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
 }
 
 /** An Archicad arc or circle as a Rodeo arc, or as points when it is a turned ellipse. */
+/** Whether a part's bodies have any extent: some face point stands apart from the first. */
+function hasSize(bodies: readonly { readonly faces: readonly { readonly pts: readonly (readonly number[])[] }[] }[]): boolean {
+  let first: readonly number[] | null = null;
+  for (const b of bodies)
+    for (const f of b.faces)
+      for (const p of f.pts) {
+        if (!first) first = p;
+        else if (Math.abs(p[0] - first[0]) + Math.abs(p[1] - first[1]) + Math.abs(p[2] - first[2]) > 1e-9) return true;
+      }
+  return false;
+}
+
 /**
  * A revolved shell's faces in plan millimetres: its profile (x along the axis, y out from it) turned
  * about the local z by its angle, in its segments for a full circle, through its 3x4 matrix (z above the

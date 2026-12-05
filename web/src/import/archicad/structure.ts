@@ -119,6 +119,8 @@ const CLASS = {
   stairScheme: "9c2b80871011ba4dbf9c9eb8278960b0",
   /** the stair's structure objects (its flight and landing stringers, stepped stringers, beams): the owners of the stringer Symbs */
   stairStructure: "9db37a3173e252488ab31223970e418f",
+  /** a stair's beam supports (a flight's or landing's beam under it, Water Educational Center's 114): the owners of the beam Symbs, linked from the stair as its stringers are */
+  stairBeam: "63437f9ffb866041addc97d674a7a64f",
   tread: "af5e42b03c166c41b030050e538b85e0",
   riser: "81aed3bfc0d25f4dbadaa005458c7c3e",
   railing: "1ae65a4c17af854b93e0005c987d5f5b",
@@ -156,6 +158,7 @@ const NAME: Readonly<Record<string, string>> = {
   [CLASS.stair]: "VBElem::Stair",
   [CLASS.stairScheme]: "VBElem::StairSchemeGeometry",
   [CLASS.stairStructure]: "stair structure (class name not stored in any sample)",
+  [CLASS.stairBeam]: "stair beam support (class name not stored in any sample)",
   [CLASS.tread]: "VBElem::Tread",
   [CLASS.riser]: "VBElem::Riser",
   [CLASS.railing]: "VBElem::Railing",
@@ -1347,7 +1350,7 @@ function readStair(o: ArchicadObject, byGuid: ReadonlyMap<string, ArchicadObject
     placement: placementAfter(d, h.end, f.end, true),
     symbols: [...linked(links, LINK.stairSymbol), ...linked(links, LINK.stairSymbol2)],
     treadThickness: treadThicknesses(parts.get(CLASS.tread) ?? [], byGuid),
-    structures: ownedOfClass(links, byGuid, CLASS.stairStructure),
+    structures: [...ownedOfClass(links, byGuid, CLASS.stairStructure), ...ownedOfClass(links, byGuid, CLASS.stairBeam)],
     riserThickness: riserFields(parts.get(CLASS.riser) ?? [], byGuid, 163, 0.2),
     riserSlant: riserFields(parts.get(CLASS.riser) ?? [], byGuid, 179, Math.PI / 2),
   };
