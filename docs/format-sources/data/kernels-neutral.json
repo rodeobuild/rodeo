@@ -1,0 +1,2266 @@
+{
+  "group": "kernels-neutral",
+  "apps": [
+    {
+      "app": "Parasolid",
+      "vendor": "Siemens Digital Industries Software",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".x_t",
+            ".x_b",
+            ".xmt_txt",
+            ".xmt_bin",
+            ".x_p",
+            ".x_d"
+          ],
+          "what": "B-rep part transmit files (text .x_t/.xmt_txt, binary .x_b/.xmt_bin; partition .x_p; delta .x_d)",
+          "container": "custom text or binary; ASCII header of **PART1; / **PART2; / **PART3; lines ending in **END_OF_HEADER, then a schema-keyed node stream",
+          "spec": "partial: https://www.q-solid.com/Parasolid_Docs_V35/xt_index.html (third-party mirror of Parasolid XT V35 docs, cited by khoanguyen-3fc/ps-parser and monozukuri-ai/parasolid-kit); XT Format Reference (Oct 2006 PDF, third-party archived copy, cited on Wikipedia's .x_t page)",
+          "versions": [
+            {
+              "label": "Transmit files keyed by schema SCH_<modeller>_<effective>[_<base>]",
+              "app_releases": "Parasolid builds from roughly 2000s to 2026; each CAD release writes its own build number",
+              "marker": "GUISE=transmit in the header, then SCH=<key>; binary files have the PS\\0\\0 magic after END_OF_HEADER and a length-prefixed schema name (xtopen docs/FORMAT.md). Base schema 13006 is the common base for embedded schemas.",
+              "covered_by": [
+                "monozukuri-ai/parasolid-kit",
+                "khoanguyen-3fc/ps-parser",
+                "41Opty41/xtopen",
+                "41Opty41/solidcraft-parasolid"
+              ],
+              "source": "monozukuri-ai/parasolid-kit docs/format-support.md (profiles for SCH_3000000_30000, SCH_1300000_13006, SCH_2700199_26105_13006 ... SCH_3701229_37102_13006, Parasolid 8 to 16 and schema 25001 per its README); 41Opty41/xtopen docs/FORMAT.md section 1"
+            },
+            {
+              "label": "Parasolid schema 13006 (base schema for embedded schemas)",
+              "app_releases": "all embedded-schema keys",
+              "marker": "the SCH_..._13006 base key; khoanguyen-3fc/ps-parser ships assets/sch_13006.s_t as its default base schema (schema 13006)",
+              "covered_by": [
+                "khoanguyen-3fc/ps-parser",
+                "monozukuri-ai/parasolid-kit"
+              ],
+              "source": "khoanguyen-3fc/ps-parser README (default base schema) and parasolid-kit docs/format-support.md"
+            },
+            {
+              "label": "Parasolid 26 to 37 keys (SolidWorks 2014 to 2024, Onshape, iCAD, Inventor)",
+              "app_releases": "2014-2024 era exports, by key",
+              "marker": "exact keys such as SCH_2700199_26105_13006 (SolidWorks), SCH_3701229_37102_13006 (SolidWorks), SCH_3401212_34101_13006 (iCAD); a key with no exact profile is matched by schema family",
+              "covered_by": [
+                "monozukuri-ai/parasolid-kit"
+              ],
+              "source": "parasolid-kit docs/format-support.md 'Supported profiles' table and 'Schema families' section (a SolidWorks 2024 export carries SCH_3501251_35102_13006)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".prt"
+          ],
+          "what": "Siemens NX part files with an embedded Parasolid B-rep (not the XT file itself)",
+          "container": "SPLMSSTR (zlib) or legacy OLE2/CFB holding the Parasolid stream",
+          "spec": "closed (NX container); XT stream reads as above",
+          "versions": [
+            {
+              "label": "NX .prt with SPLMSSTR and OLE2/CFB containers",
+              "app_releases": "NX releases with Parasolid inside .prt (year range not checked)",
+              "marker": "SPLMSSTR signature or OLE2 (CFB) header, then the embedded XT stream",
+              "covered_by": [
+                "41Opty41/xtopen",
+                "41Opty41/solidcraft-parasolid"
+              ],
+              "source": "41Opty41/xtopen README ('Siemens NX .prt (SPLMSSTR & legacy OLE2/CFB)')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Parasolid SDK (Siemens)",
+          "url": "",
+          "notes": "commercial licensed kernel; akiselev/parasolid-rs wraps its C API (licence needed); the vendor page was not checked"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/monozukuri-ai/parasolid-kit",
+          "formats": [
+            ".x_t",
+            ".x_b"
+          ],
+          "role": "read+write",
+          "versions": "exact transmit keys: Onshape SCH_3000000_30000 and 13006 family, iCAD 34101 and 37102, SolidWorks 26105 to 37102 (SolidWorks 2024 keys), NX and Parasolid 24/26 test keys, Parasolid 8 to 16 and schema 25001 standard keys; schema families derived from exact profiles",
+          "evidence": "docs/format-support.md 'Supported profiles' table and 'Schema families'; README 'Supported inputs'",
+          "language": "Python",
+          "approach": "own parser (Python package parasolid_kit; a Rust crate parasolid-core is also in the repo, plus optional OCCT conversion)",
+          "useful_for_rodeo": "The most complete schema-key catalogue for XT found: which key each modeller writes, and how an unknown key falls back to its family. Good reference for the SCH key parsing in Rodeo's cadmpeg-xt path. MIT, so code can be ported.",
+          "notes": "Active (pushed 2026-12-03). Says it is not a guarantee for every Parasolid version. Schema JSON profiles and a viewer are in the repo."
+        },
+        {
+          "url": "https://github.com/khoanguyen-3fc/ps-parser",
+          "formats": [
+            ".x_b"
+          ],
+          "role": "read+write",
+          "versions": "schema-aware: reads XT binary against the base schema 13006 (assets/sch_13006.s_t) and per-node embedded schemas; a file's schema must match the base or parsing aborts",
+          "evidence": "README: 'dynamic, schema-aware library for Parasolid XT binary part files', default base schema 13006, '--schema' option",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Shows how embedded schema deltas (form-1 vs form-2 edits) are applied to node layouts. Logic to compare against cadmpeg-xt, which Rodeo already uses for Vectorworks bodies. MIT.",
+          "notes": "Binary .x_b only, no text .x_t. Active (pushed 2026-07-07)."
+        },
+        {
+          "url": "https://github.com/41Opty41/xtopen",
+          "formats": [
+            ".x_b",
+            ".x_t",
+            ".x_p",
+            ".x_d",
+            ".prt"
+          ],
+          "role": "read+write",
+          "versions": "Form-1 and Form-2 binary, text, partition, delta PMARK streams; built-in schema from public XT documentation; NX .prt via SPLMSSTR and OLE2/CFB; STEP AP214/AP242 export",
+          "evidence": "README feature list; docs/FORMAT.md sections 1 (header, PS\\0\\0 magic, SCH names) and 4 (form-1 vs form-2 edits)",
+          "language": "Python",
+          "approach": "own parser (clean-room, zero dependencies); optional OCCT bridge",
+          "useful_for_rodeo": "The clearest written description of the XT framing (header keys, 4-part SCH_a_b_c with max_node, length-prefixed names, form-1 vs form-2 edits) and a STEP AP214/242 writer for the solids. Useful as a second reference for Rodeo's cadmpeg-xt path. MIT.",
+          "notes": "Clean-room, pushed 2026-11-27, one star. Has a FreeCAD macro (freecad/ImportParasolid.FCMacro)."
+        },
+        {
+          "url": "https://github.com/41Opty41/solidcraft-parasolid",
+          "formats": [
+            ".x_b",
+            ".x_t",
+            ".x_p",
+            ".xmt_txt",
+            ".xmt_bin",
+            ".prt"
+          ],
+          "role": "read+write",
+          "versions": "same XT coverage as xtopen (pure-Rust port), with NX .prt; writes .x_b and .x_t",
+          "evidence": "README: 'pure-Rust port of xtopen'; plugin test cases (box, cylinder, nurbs_sheet, colored_box, nx_plate.prt)",
+          "language": "Rust",
+          "approach": "own parser (Rust WebAssembly plugin for the SolidCraft CAD app)",
+          "useful_for_rodeo": "A WebAssembly Rust XT reader and writer with tests on real parts, and a note on coplanar face merging for export. Only the code's facts can be learned: the licence is not stated (NOASSERTION).",
+          "notes": "Pushed 2026-12-02, 0 stars. Licence not stated, so facts only."
+        },
+        {
+          "url": "https://github.com/akiselev/xt-parser",
+          "formats": [
+            ".x_t",
+            ".x_b"
+          ],
+          "role": "spec/notes",
+          "versions": "WIP alpha Rust parser; repo ships xt-reference.md, a manual-style reference for XT logical layout, schema, embedded schemas and field types",
+          "evidence": "repo contents: xt-reference.md (sections 2.1.1 Schema, 2.1.2 Embedded schemas, 2.1.4 Field types) read through the GitHub contents listing; repo has no README (readme endpoint 404)",
+          "language": "Rust",
+          "approach": "own parser (WIP)",
+          "useful_for_rodeo": "A reference document in Markdown to check field types and embedded schema rules against. Facts only if its licence stays unstated.",
+          "notes": "No licence (none). Created 2026-10. The xt-reference.md text was not read in full."
+        },
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [
+            ".x_t",
+            ".x_b",
+            ".sldprt",
+            ".ipt",
+            ".prt",
+            ".f3d",
+            ".FCStd"
+          ],
+          "role": "read",
+          "versions": "Parasolid bodies read as the XT reader vendored by Rodeo (web/vendor/cadmpeg-xt); coverage by key not checked here",
+          "evidence": "Rodeo vendors web/vendor/cadmpeg-xt (cadmpeg_xt.js, cadmpeg_xt_bg.wasm); docs/guide/import-export.md 'Import CAD Parts' names cadmpeg as Apache-2.0 WebAssembly",
+          "language": "Rust",
+          "approach": "own parser (Rust, compiled to WASM)",
+          "useful_for_rodeo": "Rodeo already ships its XT reader. The repo adds the source for updates and for the schema coverage Rodeo gets from its vendored copy. Apache-2.0, so code can be bundled.",
+          "notes": "Active (pushed 2026-12-05, 390 stars). The main repo for Parasolid already used in Rodeo."
+        },
+        {
+          "url": "https://github.com/djbarrow/freecad_solidworks_plugin",
+          "formats": [
+            ".x_t",
+            ".x_b",
+            ".SLDPRT",
+            ".SLDASM"
+          ],
+          "role": "add-on",
+          "versions": "not checked against schema keys",
+          "evidence": "repo description: FreeCAD addon that opens SolidWorks parts, assemblies and Parasolid files",
+          "language": "Python",
+          "approach": "wraps another library (not inspected)",
+          "useful_for_rodeo": "Limited: it is a FreeCAD add-on. Worth checking only for which library it calls for Parasolid.",
+          "notes": "Active (pushed 2026-11-24). Only the description was read, not the code."
+        },
+        {
+          "url": "https://github.com/deGravity/verisolid",
+          "formats": [
+            ".x_t",
+            ".x_b"
+          ],
+          "role": "spec/notes",
+          "versions": "not checked",
+          "evidence": "repo description: Parasolid file checker and fingerprinter (only the description was read)",
+          "language": "C++",
+          "approach": "own parser (not inspected)",
+          "useful_for_rodeo": "A checker of Parasolid topology, which could help test Rodeo's XT reader against a second reader.",
+          "notes": "No licence; last push 2022. Not read in detail."
+        },
+        {
+          "url": "https://github.com/Arshak1988/CAD_converter",
+          "formats": [
+            ".x_t",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "not checked",
+          "evidence": "repo description: converts .x_t to STEP and back (only the description was read)",
+          "language": "C++",
+          "approach": "not inspected",
+          "useful_for_rodeo": "Minor: a second .x_t to STEP path to compare against cadmpeg-xt's output.",
+          "notes": "No licence; pushed 2026-09-08, 3 stars. Not read in detail."
+        }
+      ],
+      "gaps": "The official Siemens XT Format Reference was not reached: the only copies found are a third-party archive (Oct 2006) and the q-solid.com V35 mirror, and no page on Siemens' own site showed up. Most open readers cover only the schemas their authors had samples for, so XT versions between about 2006 and the 2026 builds are not fully covered. Parasolid 9 to 12 and the pre-2000 text forms are not covered by any repo found. Text .x_t gets less coverage than binary .x_b across the repos.",
+      "searched": [
+        "parasolid",
+        "x_t parser",
+        "parasolid xt",
+        "parasolid xt file",
+        "parasolid-rs",
+        "Parasolid XT Format Reference",
+        "xt-reference",
+        "SCH_ schema key",
+        "solidworks parasolid import",
+        "sldprt parser"
+      ]
+    },
+    {
+      "app": "ACIS",
+      "vendor": "Spatial (Dassault Systemes)",
+      "status": "active (Spatial ACIS SDK; newer versions use a modified SAT that is not public)",
+      "formats": [
+        {
+          "ext": [
+            ".sat",
+            ".sab",
+            ".asat",
+            ".asab",
+            ".smb",
+            ".smbh"
+          ],
+          "what": "B-rep solid model: .sat/.asat text, .sab/.asab binary (the .asat/.asab forms and .smb/.smbh are named in the brief; not checked here)",
+          "container": "text records (SAT) or tagged binary records (SAB); binary starts with a 15-byte ACIS BinaryFile signature",
+          "spec": "partial: the SAT save-file specification for ACIS 7.0 (2001-era; copy seen only on Scribd and a CSDN translation, not an official Spatial page); newer SAT versions are not public per Wikipedia's ACIS article",
+          "versions": [
+            {
+              "label": "SAT/SAB 4.0 to 7.0 (ACIS 4.0 to 7.0+)",
+              "app_releases": "ACIS 4.0 to 7.0 era, about 1990s-2000s; used in DXF/DWG ACDSDATA for older files",
+              "marker": "first header number is the encoded version (400 to 700; 100 x major + minor per the Spatial-derived document); from version 700 each record has an id and a pattern pointer, and edges carry parameters and convexity (per Rodeo's acis.ts comments)",
+              "covered_by": [
+                "mozman/ezdxf"
+              ],
+              "source": "web/src/import/acis.ts lines 1-29 (field order from version 700 'as ezdxf reads them'); VERSIONS.md ACIS 1.5 to 7.0 = 400 to 700"
+            },
+            {
+              "label": "SAT/SAB 'R8 and newer' (version 20800 and up)",
+              "app_releases": "ACIS R8 onward, many years",
+              "marker": "first header number 20800 or higher; SAB files begin with the 15-byte ACIS BinaryFile signature",
+              "covered_by": [],
+              "source": "Rodeo docs/VERSIONS.md (ACIS R8 and newer, 20800 and up); no open repo found that reads these headers"
+            },
+            {
+              "label": "Newest SAT numbering (21800 and up; Spatial 2026 release)",
+              "app_releases": "ACIS 21 and later (not checked against Spatial's own release notes)",
+              "marker": "unverified: a parser library lists 21800 for ACIS 21.0+; Spatial's glossary lists ACIS 2026 1.0 as version 36.0, which does not match the 21800 scheme",
+              "covered_by": [],
+              "source": "WebSearch results (acadrust docs.rs parser; Spatial glossary) - the two numbering schemes conflict and were not resolved"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Spatial ACIS SDK",
+          "url": "https://www.spatial.com/",
+          "notes": "commercial; bezierC0/SatModelViewer is an MFC sample built on it and states that a licence is needed"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/jmplonka/InventorLoader",
+          "formats": [
+            ".sat",
+            ".sab",
+            ".smb"
+          ],
+          "role": "read",
+          "versions": "SAT text and SAB binary across ACIS versions, plus Autodesk ShapeManager (ASM) as embedded in Inventor .ipt, Fusion .f3d and DXF 3D solids; version gates in Acis.py (getVersion() > 4.0 / 10.0 / 15.0, isASM(), getAsmMajor())",
+          "evidence": "README 'ACIS (sat) Native Import', 'As Fusion360 files contains a complete ACIS model representation'; Acis.py, importerSAT.py, Acis2Step.py (read by the planner, 2026-12-05)",
+          "language": "Python",
+          "approach": "own parser (FreeCAD workbench), SAT/SAB entities to FreeCAD faces or to STEP",
+          "useful_for_rodeo": "The only open reader of SAB and of Autodesk's ASM variant (Inventor, Fusion, AutoCAD 3D solids): its tag table and version gates are a cross-check for Rodeo's acis.ts on binary and ASM data. GPL-2.0 per GitHub, so learn the format from it unless its files say 'or later'.",
+          "notes": "Added by the planner: the mcad-native group lists it under Inventor and Fusion."
+        },
+        {
+          "url": "https://github.com/mozman/ezdxf",
+          "formats": [
+            ".sat",
+            ".sab"
+          ],
+          "role": "read",
+          "versions": "SAT field order from version 700 on (id and pattern pointer per record; edge parameters and convexity); earlier versions not checked in the repo",
+          "evidence": "web/src/import/acis.ts comment names ezdxf (MIT) as the source of the SAT/SAB notes; the ezdxf README does not mention ACIS (checked)",
+          "language": "Python",
+          "approach": "own parser (DXF/DWG ACIS entity payloads)",
+          "useful_for_rodeo": "The SAT/SAB field-order notes Rodeo's own reader follows come from here; MIT means code can be ported if a gap needs it.",
+          "notes": "Active (pushed 2026-12-05, 1563 stars). Its ACIS code is in the DXF entity parsers, not the README."
+        },
+        {
+          "url": "https://github.com/bezierC0/SatModelViewer",
+          "formats": [
+            ".sat"
+          ],
+          "role": "read",
+          "versions": "not checked (loads SAT through the Spatial SDK, so the reader is closed)",
+          "evidence": "README: 'loads ACIS SAT models using the Spatial ACIS SDK'",
+          "language": "C++",
+          "approach": "wraps Spatial ACIS SDK (closed)",
+          "useful_for_rodeo": "Context only: a viewer sample that needs the SDK, so nothing to copy beyond the viewer layout. Facts only.",
+          "notes": "Pushed 2025-08-14. Commercial SDK required; NOASSERTION licence."
+        }
+      ],
+      "gaps": "Nothing open reads the ASAT/ASAB or SMB/SMBH containers on their own, and no open reader states support for the newest ACIS releases (2021 on). The Spatial SAT specification isn't public past old versions.",
+      "searched": [
+        "acis",
+        "sat sab",
+        "sat parser",
+        "acis sat",
+        "sab acis",
+        "spatial acis",
+        "sab file reader",
+        "asat sab",
+        "smb solid modeling kernel",
+        "ACIS solid modeler file",
+        "3d sat file",
+        "dwg acis",
+        "sat to step",
+        "ACIS SAT file format version history",
+        "SAT header version"
+      ]
+    },
+    {
+      "app": "JT",
+      "vendor": "Siemens Digital Industries Software",
+      "status": "active (ISO 14306 is the standard; 14306-3 Version 2 published June 2025)",
+      "formats": [
+        {
+          "ext": [
+            ".jt"
+          ],
+          "what": "3D visualisation and PMI data: a JT file holds tessellated geometry and product structure (the brief's 'JT 8.x, 9.x, 10.x' lines)",
+          "container": "custom binary: a file header with the version as ASCII text, a table of contents, then data segments (compressed with zlib/lzma in JT 10)",
+          "spec": "published: Siemens JT v10 file format reference rev B (https://www.plm.automation.siemens.com/en_us/Images/JT-v10-file-format-reference-rev-B_tcm1023-233786.pdf); JT-V10.5 Format Description (cited in bitbybit3d/dxjt_toolkit); JT-v8.1 and JT-v95 references (cited there). ISO 14306 itself is paid (ISO 14306:2012 = JT 9.5; ISO 14306:2017 = JT 10.5 Rev-A; ISO 14306-3:2025 = Version 2)",
+          "versions": [
+            {
+              "label": "JT 8.0 and 8.1",
+              "app_releases": "Siemens JT 8 era, about 2006-2010",
+              "marker": "file header 'Version 8.x' in ASCII at the start (header layout in the JT 8.1 reference; byte layout not verified here)",
+              "covered_by": [
+                "bitbybit3d/dxjt_toolkit",
+                "ian-wigley/JT-Reader"
+              ],
+              "source": "bitbybit3d/dxjt_toolkit README ('read a JT file (JT 8.0 - JT 10.5 format)', 'write to a JT file (saved as JT 8.1 format)'); ian-wigley/JT-Reader README ('partial implementations of the reader at version 8.1')"
+            },
+            {
+              "label": "JT 9.5",
+              "app_releases": "about 2010-2015",
+              "marker": "file header 'Version 9.5' (per the JT 9.5 reference cited by dxjt_toolkit; not checked)",
+              "covered_by": [
+                "bitbybit3d/dxjt_toolkit",
+                "cbsghost/oce-jt"
+              ],
+              "source": "dxjt_toolkit README reference list (JT-v95_File_Format_Reference_Rev-D.pdf); ISO 14306:2012 is based on JT 9.5 per the ISO preview"
+            },
+            {
+              "label": "JT 10.0 and 10.5",
+              "app_releases": "about 2015-2026",
+              "marker": "file header 'Version 10.x' ASCII; JT 10 uses Move-to-Front decoding (fixed in dxjt_toolkit 2023/06/15), 10.5 is the ISO 14306:2017 basis",
+              "covered_by": [
+                "bitbybit3d/dxjt_toolkit"
+              ],
+              "source": "dxjt_toolkit README change log ('fix the Move-to-Front decodec problem in JT 10 version', '2023/06/15') and reference list (JT-V10.5 Format Description)"
+            },
+            {
+              "label": "JT Version 2 (ISO 14306-3:2025)",
+              "app_releases": "not checked",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "WebSearch: ISO 14306-3:2025 'Part 3: Version 2' listed on iteh.ai standards catalogue; no open reader found for it"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Siemens JT Open toolkit",
+          "url": "https://www.plm.automation.siemens.com/",
+          "notes": "not searched for in this pass; name only"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/bitbybit3d/dxjt_toolkit",
+          "formats": [
+            ".jt"
+          ],
+          "role": "closed binary (no source)",
+          "versions": "reads JT 8.0 to JT 10.5; writes JT 8.1; JT 10 Move-to-Front decoder fixed 2023",
+          "evidence": "README 'read a JT file (JT 8.0 - JT 10.5 format)', 'saved as JT 8.1 format', change log 2023/06/15 and 2026/09/04, and reference list of Siemens PDFs",
+          "language": "HTML",
+          "approach": "own parser (C++ with OpenSceneGraph plug-in; zlib and liblzma statically linked since 2026)",
+          "useful_for_rodeo": "Not open source: its LICENSE says it ships as a prebuilt DLL with no source. Its README's list of JT versions (8.0 to 10.5) is a fact worth having; nothing can be ported.",
+          "notes": "Active (pushed 2026-10-14). Code tree is C++ with OSG plug-in; the language field shows HTML because of the README-led repo. Planner check 2026-12-05: LICENSE reads \"distributed as closed-source prebuilt binary (DLL)\"."
+        },
+        {
+          "url": "https://github.com/cbsghost/oce-jt",
+          "formats": [
+            ".jt"
+          ],
+          "role": "read",
+          "versions": "JT reader forked from OCCT's jt.git; the README names no version (not checked in the source)",
+          "evidence": "README: 'An open source implementation of JT viewer and reader. Forked from Open CASCADE repository (git.dev.opencascade.org jt.git)'",
+          "language": "C++",
+          "approach": "own parser (OCCT JT reader fork)",
+          "useful_for_rodeo": "Facts and structure of OCCT's JT reader. GPL-2.0, so facts only, nothing copied.",
+          "notes": "Last push 2019-08-04. Old fork."
+        },
+        {
+          "url": "https://github.com/Open-Cascade-SAS/JT-Assistant",
+          "formats": [
+            ".jt"
+          ],
+          "role": "read",
+          "versions": "not checked (README returned 404 through the readme endpoint)",
+          "evidence": "repo exists (confirmed via gh api); repo description 'JT Assistant & JT Reader publication'",
+          "language": "C++",
+          "approach": "own parser (OCCT's own JT reader and assistant)",
+          "useful_for_rodeo": "The publisher's own version of the JT reader; GPL-2.0, facts only.",
+          "notes": "Pushed 2025-01-28. Only the description was read."
+        },
+        {
+          "url": "https://github.com/ian-wigley/JT-Reader",
+          "formats": [
+            ".jt"
+          ],
+          "role": "read",
+          "versions": "JT 8.1 only (partial implementation, per README)",
+          "evidence": "README: 'partial implementations of the reader at version 8.1'; C++ and C# readers",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small JT 8.1 reader (MIT) to compare a header and segment layout against; partial, so it cannot be relied on for 9.5 or 10.",
+          "notes": "Pushed 2026-04-02, 1 star. Partial."
+        },
+        {
+          "url": "https://github.com/0x-jerry/jt_reader",
+          "formats": [
+            ".jt"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "repo exists (confirmed via gh api); only the repo description was seen",
+          "language": "Rust",
+          "approach": "own parser (not inspected)",
+          "useful_for_rodeo": "Possibly a Rust JT reader to compare with truck-stepio's approach; not read.",
+          "notes": "No licence; pushed 2026-02-12. Not read."
+        },
+        {
+          "url": "https://github.com/Kaicom-Solution/jt-reader",
+          "formats": [
+            ".jt"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "repo exists (confirmed via gh api); repo description 'read jt file using manual binary (c++)'",
+          "language": "C++",
+          "approach": "own parser (not inspected)",
+          "useful_for_rodeo": "Minor: a manual binary reader, could confirm header offsets.",
+          "notes": "No licence; pushed 2026-02-02. Not read."
+        },
+        {
+          "url": "https://github.com/KhakiSalad/jtReader",
+          "formats": [
+            ".jt"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "repo exists (confirmed via gh api); only the name was seen",
+          "language": "Python",
+          "approach": "own parser (not inspected)",
+          "useful_for_rodeo": "Minor.",
+          "notes": "No licence; pushed 2025-12-02. Not read."
+        }
+      ],
+      "gaps": "JT 10.x sub-versions below 10.5 and JT Version 2 (ISO 14306-3:2025) have no reader found. Writers for JT 9.x and 10.x are absent (dxjt_toolkit writes only 8.1). Byte-level header layouts were not verified from the Siemens PDFs in this pass (the PDFs were located but not opened).",
+      "searched": [
+        "jt file format",
+        "jt reader",
+        "jt format",
+        "jt 3d",
+        "jt file viewer",
+        "ISO 14306",
+        "JT-V10.5 format",
+        "Siemens JT file format reference",
+        "dxjt"
+      ]
+    },
+    {
+      "app": "STEP (ISO 10303)",
+      "vendor": "ISO TC 184 (standard); implemented by many CAD apps",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".stpz",
+            ".stpx"
+          ],
+          "what": "exchange of B-rep, product structure and PMI in STEP Part 21 text (.stp/.step), zipped (.stpz) and XML (.stpx, Part 28)",
+          "container": "ISO 10303-21 clear-text (ASCII) exchange structure; .stpz is zipped Part 21; .stpx is XML",
+          "spec": "closed: ISO 10303 parts are paid. Free schemas and the STEP library at the NIST STEP repository and CAx-IF test-file library are the usual open references (not reached in this pass)",
+          "versions": [
+            {
+              "label": "AP203 (configuration controlled 3D design, 1994 and 2011 editions)",
+              "app_releases": "about 1994 onward",
+              "marker": "FILE_SCHEMA(('CONFIG_CONTROL_DESIGN ...')) in the header; first line ISO-10303-21;",
+              "covered_by": [
+                "stepcode/stepcode",
+                "fougue/mayo",
+                "ricosjp/ruststep"
+              ],
+              "source": "fougue/mayo README (AP203, 214, 242 import and export); ricosjp/ruststep README ('AP203 is most famous one in CAD')"
+            },
+            {
+              "label": "AP214 (automotive design)",
+              "app_releases": "about 1998 onward",
+              "marker": "FILE_SCHEMA(('AUTOMOTIVE_DESIGN ...')) in the header",
+              "covered_by": [
+                "stepcode/stepcode",
+                "fougue/mayo"
+              ],
+              "source": "fougue/mayo README (AP214); stepcode NEWS lists its schemas"
+            },
+            {
+              "label": "AP242 (managed model-based 3D engineering, editions 1 to 4)",
+              "app_releases": "about 2014 onward",
+              "marker": "FILE_SCHEMA with an AP242 MIM name (edition-specific string; edition-by-edition marker not verified here)",
+              "covered_by": [
+                "stepcode/stepcode",
+                "fougue/mayo",
+                "41Opty41/xtopen"
+              ],
+              "source": "fougue/mayo README (AP242); stepcode NEWS 'update AP209, 210e3, 242, IFC2'; xtopen README (AP242 export)"
+            },
+            {
+              "label": "Other schemas stepcode regenerates (AP209, AP210e3, AP219, AP238, IFC2, PDM)",
+              "app_releases": "not checked",
+              "marker": "schema name in FILE_SCHEMA",
+              "covered_by": [
+                "stepcode/stepcode"
+              ],
+              "source": "stepcode NEWS ('Add AP219, AP238, PDM schema, AP203a1')"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stpx"
+          ],
+          "what": "STEP Part 28 XML form",
+          "container": "XML",
+          "spec": "closed (ISO 10303-28)",
+          "versions": [
+            {
+              "label": "ISO 10303-28 XML",
+              "app_releases": "not checked",
+              "marker": "XML root element (not checked)",
+              "covered_by": [],
+              "source": "gap: no XML STEP reader found in this pass"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/stepcode/stepcode",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "generates readers and writers from EXPRESS schemas: AP203, AP203a1, AP209, AP210e3, AP214, AP219, AP238, AP242, IFC2, PDM (per NEWS)",
+          "evidence": "README 'STEPcode (formerly NIST's STEP Class Library) reads ISO10303-11 EXPRESS schemas and generates C++'; NEWS version entries",
+          "language": "C",
+          "approach": "generated C/C++ from EXPRESS (own code generator)",
+          "useful_for_rodeo": "The reference Part 21 and EXPRESS toolchain. Facts only (licence NOASSERTION; check COPYING before any port). Useful as the schema reference for AP242 entity names.",
+          "notes": "Active (pushed 2026-09-28). A successor to NIST's SCL."
+        },
+        {
+          "url": "https://github.com/LaurentBauer/SCView",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read",
+          "versions": "Express-G viewer built on STEPcode; versions not stated",
+          "evidence": "repo description: 'Simple Express-G Viewer. Tiny implementation. Based on STEPCode'",
+          "language": "C++",
+          "approach": "wraps STEPcode",
+          "useful_for_rodeo": "Limited: a schema viewer, not a B-rep reader.",
+          "notes": "Last push 2022-12. No licence."
+        },
+        {
+          "url": "https://github.com/usnistgov/STP2OWL",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "STEP to OWL translation; AP coverage not checked",
+          "evidence": "repo description 'Translator from STEP format to OWL format'",
+          "language": "C++",
+          "approach": "wraps STEPcode (not inspected)",
+          "useful_for_rodeo": "Not useful for geometry; a semantic mapping reference.",
+          "notes": "NIST, last push 2022-07. Licence NOASSERTION."
+        },
+        {
+          "url": "https://github.com/usnistgov/STP2X3D",
+          "formats": [
+            ".stp",
+            ".step",
+            ".x3d"
+          ],
+          "role": "write",
+          "versions": "STEP to X3D; AP coverage not checked",
+          "evidence": "repo description 'Translator from STEP format to X3D format'",
+          "language": "C++",
+          "approach": "wraps STEPcode (not inspected)",
+          "useful_for_rodeo": "A STEP tessellation to X3D reference, useful for the X3D entry.",
+          "notes": "NIST, pushed 2026-10-15. Licence NOASSERTION."
+        },
+        {
+          "url": "https://github.com/41Opty41/xtopen",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "write",
+          "versions": "native STEP AP214 and AP242 export of Parasolid solids (planes, cylinders, cones, spheres, tori, extruded/revolved/offset surfaces, NURBS)",
+          "evidence": "README 'Native STEP AP214 / AP242 export' and command 'xtopen convert ... --schema AP214'",
+          "language": "Python",
+          "approach": "own writer (clean-room)",
+          "useful_for_rodeo": "An open STEP AP214/AP242 writer for B-rep surfaces, a comparison point for Rodeo's STEP export. MIT.",
+          "notes": "Same repo as the Parasolid entry."
+        },
+        {
+          "url": "https://github.com/ricosjp/ruststep",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "AP203 named in README; AP214/AP242 coverage not checked",
+          "evidence": "README: EXPRESS to Rust compiler (espr) and ISO 10303-21 reader/writer; 'AP203 is most famous one in CAD'",
+          "language": "Rust",
+          "approach": "own parser (EXPRESS compiler generates Rust)",
+          "useful_for_rodeo": "Rust STEP reader used by truck. Apache-2.0, so code can be ported if Rodeo ever goes native Rust.",
+          "notes": "Last push 2025-03-19. Ruststep is the base of truck's STEP I/O."
+        },
+        {
+          "url": "https://github.com/virtualritz/step-p21",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "ISO 10303-21 reader and writer; the README names AP203, AP214 and AP242 vocabulary",
+          "evidence": "README 'reads and writes ISO 10303-21... (AP203, AP214, AP242)'; a maintained fork of ruststep",
+          "language": "Rust",
+          "approach": "own parser (Part 21 only)",
+          "useful_for_rodeo": "A maintained Part 21 parser with defect fixes written down; Apache-2.0.",
+          "notes": "Pushed 2026-08-18, 1 star."
+        },
+        {
+          "url": "https://github.com/ricosjp/truck",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "truck-stepio crate reads and writes STEP; AP coverage not checked",
+          "evidence": "repo contents list truck-stepio; crate built on ruststep (per the repo's ruststep relation)",
+          "language": "Rust",
+          "approach": "own parser (uses ruststep)",
+          "useful_for_rodeo": "A B-rep kernel that reads and writes STEP in Rust; Apache-2.0.",
+          "notes": "Active (pushed 2026-11-29, 1708 stars)."
+        },
+        {
+          "url": "https://github.com/Formlabs/foxtrot",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "README: 'A fast, experimental STEP file viewer' (Rust)",
+          "language": "Rust",
+          "approach": "own parser or ruststep (not inspected)",
+          "useful_for_rodeo": "A Rust STEP viewer; facts only, read first.",
+          "notes": "Last push 2022-09-06, 348 stars. Apache-2.0."
+        },
+        {
+          "url": "https://github.com/fougue/mayo",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".stl"
+          ],
+          "role": "read+write",
+          "versions": "STEP AP203, AP214, AP242; IGES v5.3 (per README table)",
+          "evidence": "README 'Supported formats' table: STEP 'AP203, 214, 242'; IGES 'v5.3'",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "A working OCCT-based STEP and IGES reader and writer with a format table; BSD-2-Clause, so code can be bundled if wanted.",
+          "notes": "Active (pushed 2026-12-02, 2380 stars)."
+        },
+        {
+          "url": "https://github.com/tpaviot/pythonocc-core",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read+write",
+          "versions": "via OpenCASCADE (STEP and IGES per OCCT)",
+          "evidence": "repo description 'Python package for 3D geometry CAD/BIM/CAM'; wraps OCCT",
+          "language": "SWIG",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "OCCT bindings in Python; used to compare STEP reads with occt-import-js.",
+          "notes": "Active (pushed 2026-12-01, LGPL-3.0)."
+        },
+        {
+          "url": "https://github.com/gumyr/build123d",
+          "formats": [
+            ".stp",
+            ".step",
+            ".stl",
+            ".3mf"
+          ],
+          "role": "read+write",
+          "versions": "via OCP (OCCT) for STEP; 3MF and STL export from its CAD exporters",
+          "evidence": "repo description 'A python CAD programming library'; OCCT-based",
+          "language": "Python",
+          "approach": "wraps OpenCASCADE (OCP)",
+          "useful_for_rodeo": "Limited: code-CAD on OCCT. Its STEP writer is another comparison point for AP214/242 output.",
+          "notes": "Active (pushed 2026-12-04, 3977 stars, Apache-2.0)."
+        },
+        {
+          "url": "https://github.com/CadQuery/cadquery",
+          "formats": [
+            ".stp",
+            ".step",
+            ".stl",
+            ".amf",
+            ".3mf",
+            ".dxf",
+            ".svg"
+          ],
+          "role": "read+write",
+          "versions": "via OCCT; AMF and 3MF exporters in cadquery/occ_impl/exporters (amf.py, threemf.py)",
+          "evidence": "exporters directory listing: amf.py, threemf.py, dxf.py, svg.py, vtk.py",
+          "language": "Python",
+          "approach": "wraps OpenCASCADE (OCP)",
+          "useful_for_rodeo": "Working AMF and 3MF writers over OCCT: a small reference for writing both.",
+          "notes": "Active (pushed 2026-12-04, 6216 stars). Licence NOASSERTION in the API."
+        },
+        {
+          "url": "https://github.com/Open-Cascade-SAS/OCCT",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".stl",
+            ".obj",
+            ".ply",
+            ".wrl",
+            ".gltf",
+            ".brep"
+          ],
+          "role": "read+write",
+          "versions": "STEP AP203 and AP214/AP242 (via TKDESTEP), IGES (TKDEIGES), STL (TKDESTL), OBJ (TKDEOBJ), PLY (TKDEPLY), VRML (TKDEVRML), glTF (TKDEGLTF); version coverage per module not checked",
+          "evidence": "src/DataExchange module names: TKDESTEP, TKDEIGES, TKDESTL, TKDEOBJ, TKDEPLY, TKDEVRML, TKDEGLTF, TKRWMesh (gh api contents)",
+          "language": "C++",
+          "approach": "own parser (OpenCASCADE's data-exchange modules)",
+          "useful_for_rodeo": "The reference reader Rodeo's STEP and IGES imports use (through occt-import-js). Its DataExchange modules are the place to check STEP and IGES details; LGPL-2.1, so code can be bundled.",
+          "notes": "Active (pushed 2026-11-23, 3250 stars)."
+        },
+        {
+          "url": "https://github.com/kovacsv/occt-import-js",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read",
+          "versions": "STEP and IGES through OCCT 7.6.1 as built (per katachimo's copy)",
+          "evidence": "README: 'emscripten interface for OpenCASCADE import functionalities... brep, step and iges'; katachimo/occt-import-js-source README: built from OCCT 7.6.1",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE (WASM build)",
+          "useful_for_rodeo": "Rodeo's own STEP and IGES import is this package. The repo is the build recipe; LGPL-2.1.",
+          "notes": "Pushed 2024-12-03 on this repo, 299 stars."
+        }
+      ],
+      "gaps": "STEP AP242 editions 2 to 4 and the AP242 MIM Long Form marker were not confirmed in an open reader's source. XML (.stpx) and zipped (.stpz) STEP readers were not found beyond the generic zip tooling. AP214 year-by-year edition markers were not checked.",
+      "searched": [
+        "step parser",
+        "stepcode",
+        "ruststep",
+        "step-p21",
+        "foxtrot step",
+        "opencascade step",
+        "pythonocc",
+        "cadquery",
+        "build123d",
+        "mayo cad",
+        "stp parser",
+        "step to x3d",
+        "STEP AP242 reader",
+        "express schema",
+        "stpx"
+      ]
+    },
+    {
+      "app": "IGES",
+      "vendor": "ANSI/US PRO (NIST-maintained spec)",
+      "status": "legacy; IGES 5.3 (1996) is the last version",
+      "formats": [
+        {
+          "ext": [
+            ".igs",
+            ".iges"
+          ],
+          "what": "surfaces, wireframe and B-rep in IGES entities (Fixed-format 80-column ASCII, plus compressed and binary forms in some tools)",
+          "container": "80-column fixed-format ASCII with Start, Global, Directory Entry, Parameter Data and Terminate sections",
+          "spec": "published: IGES 5.3 full specification at uspro.org (http://www.uspro.org/documents/IGES5-3_forDownload.pdf, cited by ixmilia/iges README)",
+          "versions": [
+            {
+              "label": "IGES 4.0 (version flag 6)",
+              "app_releases": "1988",
+              "marker": "version flag 6 in the Global section",
+              "covered_by": [],
+              "source": "Rodeo docs/VERSIONS.md (IGES 4.0 version flag 6, not readable by Rodeo)"
+            },
+            {
+              "label": "IGES 5.1 (version flag 9)",
+              "app_releases": "1991",
+              "marker": "version flag 9 in the Global section",
+              "covered_by": [
+                "pyvista/pyiges"
+              ],
+              "source": "Rodeo docs/VERSIONS.md (IGES 5.1, flag 9); pyiges reads IGES entities (version flag not checked)"
+            },
+            {
+              "label": "IGES 5.2 (version flag 10)",
+              "app_releases": "1993",
+              "marker": "version flag 10 in the Global section",
+              "covered_by": [],
+              "source": "Rodeo docs/VERSIONS.md (IGES 5.2, flag 10); no repo separated out 5.2 in this pass"
+            },
+            {
+              "label": "IGES 5.3 (version flag 11)",
+              "app_releases": "1996",
+              "marker": "version flag 11 in the Global section; Entity 406 Form 15 supported in libIGES",
+              "covered_by": [
+                "cbernardo/libIGES",
+                "ixmilia/iges",
+                "pyvista/pyiges",
+                "fougue/mayo"
+              ],
+              "source": "cbernardo/libIGES README ('Implementation of the IGESv5.3 specification', added entity type 406 form 15); ixmilia/iges README (full 5.3 spec link); fougue/mayo README (v5.3)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/cbernardo/libIGES",
+          "formats": [
+            ".igs",
+            ".iges"
+          ],
+          "role": "read+write",
+          "versions": "IGES 5.3, including entity type 406 form 15 (README change log)",
+          "evidence": "README 'Implementation of the IGESv5.3 specification' and change log",
+          "language": "C++",
+          "approach": "own parser; optional SISL",
+          "useful_for_rodeo": "A 5.3 reader and writer with entity-level detail; LGPL-2.1 so code can be bundled or read; its tools derive from idf2vrml (useful for IGES to VRML).",
+          "notes": "Last push 2021-05. Some tools need SISL (AGPL-3 applies to SISL builds per README)."
+        },
+        {
+          "url": "https://github.com/pyvista/pyiges",
+          "formats": [
+            ".igs",
+            ".iges"
+          ],
+          "role": "read",
+          "versions": "reads all IGES entities as parsed by the module; per-version flags not checked",
+          "evidence": "README 'Python IGES reader ... read in and perform basic parsing of all entities' and 'Loop (for specifying a bounded face for BREP geometries)'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A readable Python IGES reader to check entity parsing rules against (MIT).",
+          "notes": "Active (pushed 2026-11-04, 40 stars)."
+        },
+        {
+          "url": "https://github.com/ixmilia/iges",
+          "formats": [
+            ".igs",
+            ".iges"
+          ],
+          "role": "read+write",
+          "versions": "IGES 5.3 full specification (README links the 5.3 document); writer version not checked",
+          "evidence": "README 'portable .NET library for reading and writing IGES files'; links IGES5-3 spec and wiz-worx sample files by class",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "A MIT-licensed reader and writer with a sample-file index (wiz-worx IGES classes 1 and 2) for testing.",
+          "notes": "Pushed 2026-08-02, 29 stars."
+        },
+        {
+          "url": "https://github.com/fougue/mayo",
+          "formats": [
+            ".igs",
+            ".iges"
+          ],
+          "role": "read+write",
+          "versions": "IGES v5.3 (per README table)",
+          "evidence": "README 'Supported formats' table: IGES 'v5.3'",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "A second IGES 5.3 path through OCCT to compare with Rodeo's import; BSD-2-Clause.",
+          "notes": "Same repo as the STEP entry."
+        },
+        {
+          "url": "https://github.com/Derek-yfqiu/OCCReader",
+          "formats": [
+            ".stp",
+            ".step",
+            ".brep",
+            ".igs",
+            ".iges"
+          ],
+          "role": "read",
+          "versions": "via OCCT (version not checked)",
+          "evidence": "repo description: ParaView plugin for CAD in STEP, BREP, IGES",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "Minor: an OCCT-based visualiser; facts only, licence not stated.",
+          "notes": "Last push 2015-08."
+        }
+      ],
+      "gaps": "IGES 4.0, 5.1 and 5.2 readers that check the version flag: none found with an explicit version table. Writers for 4.0 to 5.2 are absent. The IGES binary and compressed forms have no open reader found.",
+      "searched": [
+        "iges parser",
+        "iges reader",
+        "igs reader",
+        "pyiges",
+        "libIGES",
+        "ixmilia iges",
+        "IGES 5.3"
+      ]
+    },
+    {
+      "app": "VDA-FS",
+      "vendor": "VDA (German automotive industry association)",
+      "status": "discontinued (superseded by STEP, per Wikipedia)",
+      "formats": [
+        {
+          "ext": [
+            ".vda"
+          ],
+          "what": "surface model exchange (surfaces only, not solids)",
+          "container": "text, fixed records with a header and per-entity blocks",
+          "spec": "closed (VDA recommendation; no free copy found)",
+          "versions": [
+            {
+              "label": "VDA-FS 1.0",
+              "app_releases": "about 1986-1990s",
+              "marker": "header records (not verified)",
+              "covered_by": [
+                "chiefenne/OpenVDAFS"
+              ],
+              "source": "chiefenne/OpenVDAFS README 'VDA-FS reader for format versions 1.0 and 2.0'"
+            },
+            {
+              "label": "VDA-FS 2.0",
+              "app_releases": "not found",
+              "marker": "not verified (repo claims 2.0 support; no official 2.0 document found on the web)",
+              "covered_by": [
+                "chiefenne/OpenVDAFS"
+              ],
+              "source": "chiefenne/OpenVDAFS README; WebSearch found no VDA-FS 2.0 document"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/chiefenne/OpenVDAFS",
+          "formats": [
+            ".vda"
+          ],
+          "role": "read",
+          "versions": "1.0 and 2.0 (per README); SURF entity evaluation",
+          "evidence": "README 'VDA-FS reader for format versions 1.0 and 2.0', entity support list, SURF evaluation functions",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open VDA-FS reader found. MIT, so ports are allowed. Its 2.0 claim cannot be checked against a published spec.",
+          "notes": "Pushed 2025-09-02, 0 stars."
+        }
+      ],
+      "gaps": "No VDA-FS writer found. No published VDA-FS 2.0 document found. The Wikipedia article says it relies largely on one source.",
+      "searched": [
+        "vda-fs",
+        "vdafs",
+        "VDA-FS 2.0",
+        "vda fs",
+        "VDA surface format",
+        "OpenVDAFS"
+      ]
+    },
+    {
+      "app": "PRC (3D PDF)",
+      "vendor": "ISO 14739 (PDF Association / ISO TC 171)",
+      "status": "active (ISO 14739-1:2014; a second edition is in draft)",
+      "formats": [
+        {
+          "ext": [
+            ".prc"
+          ],
+          "what": "3D model (B-rep, tessellation, PMI) embedded in PDF; also the stream inside PDF 2.0 3D annotations",
+          "container": "custom binary stream (magic 'PRC' then a version number), embedded in a PDF 3D stream",
+          "spec": "closed: ISO 14739-1 (paid). PDF Association's 3D formats page links to it.",
+          "versions": [
+            {
+              "label": "PRC 10001 (ISO 14739-1:2014 Edition 1)",
+              "app_releases": "2014 onward; PDF 2.0 added PRC support",
+              "marker": "version number in the PRC header (ISO 14739-1; not read from the spec here)",
+              "covered_by": [
+                "XenonofArcticus/libPRC",
+                "vectorgraphics/asymptote",
+                "moethu/SharpPRC"
+              ],
+              "source": "WebSearch: PDF Association 'PRC now published as ISO 14739-1:2014' and the ISO page; libPRC README (asymptote's PRC-generation code)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Tech Soft 3D HOOPS Exchange (PRC export)",
+          "url": "",
+          "notes": "commercial SDK that exports PRC; named from memory, not verified in this pass"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/XenonofArcticus/libPRC",
+          "formats": [
+            ".prc"
+          ],
+          "role": "write",
+          "versions": "PRC generation (README: 'PRC file format library and utilities'); version constant not checked",
+          "evidence": "README lists asymptote (PRC-generation code), libPRC (alternate PRC library, under development), osgdb_prc (OpenSceneGraph plug-in), prcconvert, prctopdf (PDF with embedded PRC)",
+          "language": "C++",
+          "approach": "own writer",
+          "useful_for_rodeo": "A PRC writer and a PRC-into-PDF tool. Licence NOASSERTION, so check before porting; facts about the stream layout are the useful part.",
+          "notes": "Pushed 2015-01-01 (old). Rodeo's Render Studio could export a 3D PDF through this path."
+        },
+        {
+          "url": "https://github.com/vectorgraphics/asymptote",
+          "formats": [
+            ".prc"
+          ],
+          "role": "write",
+          "versions": "PRC writer in prc/ and prcfile.h (verified in the tree); version constant not checked",
+          "evidence": "gh api contents of src: 'prc' directory and prcfile.h; libPRC README names asymptote as its source",
+          "language": "C++",
+          "approach": "own writer",
+          "useful_for_rodeo": "A working PRC writer in a mature project (GPL-3.0). Facts only, nothing copied into Rodeo.",
+          "notes": "Active (pushed 2026-12-05, 700 stars)."
+        },
+        {
+          "url": "https://github.com/moethu/SharpPRC",
+          "formats": [
+            ".prc"
+          ],
+          "role": "write",
+          "versions": "not checked",
+          "evidence": "repo description: C# library for producing 3D content in the PRC format",
+          "language": "C#",
+          "approach": "own writer (not inspected)",
+          "useful_for_rodeo": "Minor; LGPL-3.0, could be ported if the writer is small.",
+          "notes": "Pushed 2015-06, 0 stars."
+        }
+      ],
+      "gaps": "No open PRC reader found, so the read side of PRC has no open implementation. PRC version numbers above 10001 are not covered. ISO 14739 text was not reached.",
+      "searched": [
+        "prc 3d pdf",
+        "libPRC",
+        "prc format",
+        "PRC file",
+        "ISO 14739",
+        "3d pdf",
+        "PRC writer"
+      ]
+    },
+    {
+      "app": "U3D (3D PDF)",
+      "vendor": "Intel (original); Ecma International (ECMA-363)",
+      "status": "legacy (ECMA-363 4th edition June 2007; committee inactive)",
+      "formats": [
+        {
+          "ext": [
+            ".u3d"
+          ],
+          "what": "3D model in PDF (before PRC) and in some older 3D tools",
+          "container": "custom binary blocks with a file header (magic 'U3D') and block types",
+          "spec": "published free: ECMA-363 (Ecma International download; 4th edition, June 2007, copyright Ecma)",
+          "versions": [
+            {
+              "label": "ECMA-363 4th edition (U3D 1.x)",
+              "app_releases": "2007 onward; PDF 2.0 does not use U3D",
+              "marker": "file header 'U3D' magic (ECMA-363; not read from the PDF here)",
+              "covered_by": [
+                "ralovich/u3d",
+                "dns-0/igz_pdf3d",
+                "alexcool-project/mesh2u3d"
+              ],
+              "source": "WebSearch: Ecma's ECMA-363 4th edition PDF; ralovich/u3d README 'U3D (Universal 3D, ECMA-363)'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/ralovich/u3d",
+          "formats": [
+            ".u3d"
+          ],
+          "role": "read",
+          "versions": "ECMA-363 U3D; README says its C API for parsing/reading is still open on the status list",
+          "evidence": "README 'Rust crate implementation of the U3D (ECMA-363) file format, most commonly found embedded in 3D PDFs'; status checklist",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Rust U3D reader (MIT) with a status list; a way to read 3D PDF meshes without a PDF library.",
+          "notes": "Active (pushed 2026-11-27); zero stars; partial status."
+        },
+        {
+          "url": "https://github.com/dns-0/igz_pdf3d",
+          "formats": [
+            ".u3d",
+            ".pdf"
+          ],
+          "role": "write",
+          "versions": "ECMA-363 U3D writer (version not checked)",
+          "evidence": "repo description: '3D PDF export for IngeTrazo (U3D, pure Python)'",
+          "language": "Python",
+          "approach": "own writer",
+          "useful_for_rodeo": "A pure-Python U3D writer embedded in PDF; facts only (no licence).",
+          "notes": "Pushed 2026-10-20."
+        },
+        {
+          "url": "https://github.com/alexcool-project/mesh2u3d",
+          "formats": [
+            ".u3d",
+            ".pdf"
+          ],
+          "role": "write",
+          "versions": "ECMA-363 U3D writer; HTML 3D and PDF output",
+          "evidence": "repo description: 'Convert 3D meshes to U3D (ECMA-363), HTML 3D (three.js) and PDF with embedded 3D'",
+          "language": "Python",
+          "approach": "own writer",
+          "useful_for_rodeo": "A mesh-to-U3D path with an embedded-PDF output; facts only (no licence).",
+          "notes": "Pushed 2026-10-04, 0 stars."
+        },
+        {
+          "url": "https://github.com/3D-PDF-Consortium/3DPDF-IF-Epic-1",
+          "formats": [
+            ".pdf",
+            ".u3d",
+            ".prc"
+          ],
+          "role": "spec/notes",
+          "versions": "3D PDF Interoperability Forum repository (test files and notes; contents not read)",
+          "evidence": "repo description 'Repository for the 3D PDF Interoperability Forum'",
+          "language": "not specified",
+          "approach": "n/a",
+          "useful_for_rodeo": "Possibly sample files and interoperability notes for U3D and PRC; check contents before use (MIT licence).",
+          "notes": "Last push 2021-03-02. Contents not read."
+        }
+      ],
+      "gaps": "No open U3D reader that is complete (ralovich/u3d lists its C API as unfinished). Intel's original U3D library was not located on GitHub (not searched on SourceForge in this pass). ECMA-363 later editions do not exist.",
+      "searched": [
+        "u3d",
+        "u3d format",
+        "ecma-363",
+        "ECMA-363",
+        "u3d pdf",
+        "3d pdf",
+        "U3D writer"
+      ]
+    },
+    {
+      "app": "VRML and X3D",
+      "vendor": "VRML: Web3D Consortium (VRML 1.0 and 97); X3D: Web3D Consortium and ISO/IEC 19775",
+      "status": "VRML superseded by X3D; X3D is maintained (ISO/IEC 19775 editions)",
+      "formats": [
+        {
+          "ext": [
+            ".wrl",
+            ".x3d",
+            ".x3dv"
+          ],
+          "what": "scene graphs: geometry, materials, animation (VRML); XML and classic-text scene graphs (X3D)",
+          "container": "VRML: plain text (ascii header line); X3D: XML (.x3d) or classic VRML-like text (.x3dv)",
+          "spec": "published: VRML 97 (ISO/IEC 14772) and X3D (ISO/IEC 19775) at web3d.org (not checked in this pass)",
+          "versions": [
+            {
+              "label": "VRML 1.0",
+              "app_releases": "1994",
+              "marker": "header line '#VRML V1.0 ascii'",
+              "covered_by": [],
+              "source": "Rodeo docs/VERSIONS.md (VRML 1.0 marker '#VRML V1.0', not read)"
+            },
+            {
+              "label": "VRML 97 (2.0)",
+              "app_releases": "1997",
+              "marker": "header line '#VRML V2.0 utf8'",
+              "covered_by": [
+                "bartmcleod/VrmlParser",
+                "kerrambit/vrmlx",
+                "create3000/x_ite"
+              ],
+              "source": "Rodeo docs/VERSIONS.md (VRML 97 '#VRML V2.0'); bartmcleod/VrmlParser README (PEG.js grammar vrml.pegjs); kerrambit/vrmlx README (VRML parser)"
+            },
+            {
+              "label": "X3D 3.x and 4.0",
+              "app_releases": "2004 onward (3.x); 4.0 in 2023",
+              "marker": "XML root <X3D profile=... version=...>",
+              "covered_by": [
+                "create3000/x_ite",
+                "x3dom/x3dom",
+                "usnistgov/STP2X3D"
+              ],
+              "source": "Rodeo docs/VERSIONS.md (X3D 3.x and 4.0); x_ite README (X3D, VRML and glTF browser); x3dom README (X3D as HTML5/DOM)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/create3000/x_ite",
+          "formats": [
+            ".x3d",
+            ".wrl",
+            ".gltf"
+          ],
+          "role": "read",
+          "versions": "X3D and VRML 97 browser (version tables not checked)",
+          "evidence": "README 'X_ITE X3D Browser and VRML Viewer'; supported nodes page linked",
+          "language": "JavaScript",
+          "approach": "own parser and renderer (WebGL)",
+          "useful_for_rodeo": "A JS VRML and X3D reader that runs in the browser (MIT), so it could be bundled for a web import.",
+          "notes": "Active (pushed 2026-12-05, 89 stars)."
+        },
+        {
+          "url": "https://github.com/x3dom/x3dom",
+          "formats": [
+            ".x3d"
+          ],
+          "role": "read",
+          "versions": "X3D scene graph in HTML5 DOM (version tables not checked)",
+          "evidence": "README 'X3DOM. A framework for integrating and manipulating X3D scenes as HTML5/DOM elements'",
+          "language": "HTML",
+          "approach": "own parser (DOM)",
+          "useful_for_rodeo": "A DOM-based X3D reader; licence NOASSERTION, so facts only.",
+          "notes": "Active (pushed 2026-11-29, 857 stars)."
+        },
+        {
+          "url": "https://github.com/bartmcleod/VrmlParser",
+          "formats": [
+            ".wrl"
+          ],
+          "role": "read",
+          "versions": "VRML 97 grammar (vrml.pegjs); version coverage not verified",
+          "evidence": "README: PEG.js grammar in vrml.pegjs; test wrl/test.wrl",
+          "language": "JavaScript",
+          "approach": "own parser (PEG.js)",
+          "useful_for_rodeo": "A PEG grammar for VRML 97 that could be read for its rules; no licence stated.",
+          "notes": "Pushed 2022-01-27, 23 stars. No licence."
+        },
+        {
+          "url": "https://github.com/kerrambit/vrmlx",
+          "formats": [
+            ".wrl",
+            ".stl"
+          ],
+          "role": "read+write",
+          "versions": "VRML parser (vrmlproc) and conversion to STL (togeom); version coverage not checked",
+          "evidence": "README: 'standalone VRML parser library (vrmlproc) and a conversion library ... such as STL (togeom)'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A VRML-to-STL converter, GPL-3.0 (facts only).",
+          "notes": "Pushed 2026-07-29, 3 stars."
+        },
+        {
+          "url": "https://github.com/usnistgov/STP2X3D",
+          "formats": [
+            ".stp",
+            ".step",
+            ".x3d"
+          ],
+          "role": "write",
+          "versions": "X3D output; the X3D version emitted is not checked",
+          "evidence": "repo description: STEP to X3D translator",
+          "language": "C++",
+          "approach": "wraps STEPcode (not inspected)",
+          "useful_for_rodeo": "A STEP-to-X3D path to compare with Rodeo's STEP import.",
+          "notes": "NIST, pushed 2026-10-15, 100 stars, licence NOASSERTION."
+        }
+      ],
+      "gaps": "No open VRML 1.0 reader found. X3D 4.0 readers and writers beyond the browsers were not found. X3D binary (.x3db) has no open reader in this pass.",
+      "searched": [
+        "vrml parser",
+        "vrml97",
+        "x3d",
+        "x3d parser",
+        "x3d to gltf",
+        "VRML 1.0 reader",
+        "wrl parser"
+      ]
+    },
+    {
+      "app": "3MF",
+      "vendor": "3MF Consortium",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".3mf"
+          ],
+          "what": "3D printing package: model XML plus materials and extensions, in a zip",
+          "container": "zip (OPC) with 3D/3dmodel.model XML",
+          "spec": "published free: 3MF Core specification (github.com/3MFConsortium/spec_core, BSD-2-Clause)",
+          "versions": [
+            {
+              "label": "3MF Core 1.x",
+              "app_releases": "2015 onward",
+              "marker": "model namespace http://schemas.microsoft.com/3dmanufacturing/core/2015/02 in 3D/3dmodel.model",
+              "covered_by": [
+                "3MFConsortium/lib3mf",
+                "hannobraun/3mf-rs",
+                "Ghostkeeper/Blender3mfFormat",
+                "3MFConsortium/3mf-samples",
+                "3MFConsortium/spec_core"
+              ],
+              "source": "3MFConsortium/lib3mf README (3MF file standard implementation); 3MFConsortium/spec_core repo (core specification); cadquery exporters threemf.py"
+            },
+            {
+              "label": "3MF extensions (materials, beam lattice, slices, secure content)",
+              "app_releases": "2017 onward",
+              "marker": "extension namespaces in the model XML",
+              "covered_by": [
+                "3MFConsortium/lib3mf",
+                "3MFConsortium/3mf-samples"
+              ],
+              "source": "lib3mf README and 3mf-samples (sample and conformance tests); Rodeo's docs/VERSIONS.md says textures and beam lattices are left out on import"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/3MFConsortium/lib3mf",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "read+write",
+          "versions": "3MF Core 1.x and the extensions the consortium ships (per lib3mf README, version 2.4.1)",
+          "evidence": "README 'lib3mf is a C++ implementation of the 3D Manufacturing Format file standard'; version badge 2.4.1",
+          "language": "C",
+          "approach": "own parser (C/C++ library with bindings)",
+          "useful_for_rodeo": "The reference 3MF reader and writer; BSD-2-Clause, so it could be bundled. Its extension list is the place to check beam lattice and texture support.",
+          "notes": "Active (pushed 2026-12-03, 322 stars)."
+        },
+        {
+          "url": "https://github.com/3MFConsortium/spec_core",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "spec/notes",
+          "versions": "3MF Core specification source",
+          "evidence": "repo exists (confirmed); the specification text is the repo's content (not read in this pass)",
+          "language": "not specified",
+          "approach": "n/a",
+          "useful_for_rodeo": "The published core spec in a repo; read the core model XML rules from it.",
+          "notes": "Pushed 2026-10-28, BSD-2-Clause."
+        },
+        {
+          "url": "https://github.com/3MFConsortium/3mf-samples",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "test-files",
+          "versions": "sample files and conformance tests for 3MF (versions covered not listed in the README)",
+          "evidence": "README 'The 3MF Samples repository contains implementation guidance, 3MF sample files and conformance tests'",
+          "language": "PowerShell",
+          "approach": "n/a",
+          "useful_for_rodeo": "Conformance and sample 3MF files for testing Rodeo's 3MF import; BSD-2-Clause.",
+          "notes": "Pushed 2024-09-03, 59 stars."
+        },
+        {
+          "url": "https://github.com/hannobraun/3mf-rs",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "read+write",
+          "versions": "3MF Core (crate threemf); extensions not checked",
+          "evidence": "README '3MF (3D Manufacturing Format) support for Rust'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Rust 3MF reader and writer, a small alternative to lib3mf; licence NOASSERTION (facts or check the file).",
+          "notes": "Pushed 2026-10-20, 50 stars."
+        },
+        {
+          "url": "https://github.com/Ghostkeeper/Blender3mfFormat",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "read+write",
+          "versions": "Blender add-on; 3MF Core and the materials extension (not checked)",
+          "evidence": "README: Blender add-on to import and export 3MF; repo licence GPL-2.0",
+          "language": "Python",
+          "approach": "own parser (Python add-on)",
+          "useful_for_rodeo": "Facts only (GPL-2.0): how a 3MF's build items and objects map to a scene.",
+          "notes": "Last push 2024-06-14, 375 stars. GPL-2.0, facts only."
+        },
+        {
+          "url": "https://github.com/CadQuery/cadquery",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "write",
+          "versions": "3MF writer in exporters/threemf.py; version not checked",
+          "evidence": "exporters directory: threemf.py (gh api contents)",
+          "language": "Python",
+          "approach": "wraps OpenCASCADE (OCP)",
+          "useful_for_rodeo": "A small 3MF writer to compare with lib3mf's output.",
+          "notes": "Listed in the STEP entry too."
+        }
+      ],
+      "gaps": "Beam lattice and slice extensions, and 3MF secure content, need a per-extension version check that was not done. No Rodeo-side 3MF export beyond what the import table lists.",
+      "searched": [
+        "3mf",
+        "3mf parser",
+        "3mf writer",
+        "3mf rust",
+        "lib3mf",
+        "3MF consortium"
+      ]
+    },
+    {
+      "app": "AMF",
+      "vendor": "ASTM / ISO (ISO/ASTM 52915)",
+      "status": "active but little used",
+      "formats": [
+        {
+          "ext": [
+            ".amf"
+          ],
+          "what": "additive manufacturing model, XML with optional zip container",
+          "container": "XML (optionally zipped)",
+          "spec": "closed: ISO/ASTM 52915 (paid)",
+          "versions": [
+            {
+              "label": "AMF 1.1",
+              "app_releases": "2013 onward",
+              "marker": "root <amf unit=\"...\"> element; version marker not verified",
+              "covered_by": [
+                "CadQuery/cadquery"
+              ],
+              "source": "Rodeo docs/VERSIONS.md lists AMF 1.1 (2013); CadQuery's exporter (amf.py) writes it"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/lua-amf/lua-amf",
+          "formats": [
+            ".amf"
+          ],
+          "role": "read+write",
+          "versions": "AMF library (version coverage not checked)",
+          "evidence": "repo description 'A library to work with AMF format'",
+          "language": "Lua",
+          "approach": "own parser (not inspected)",
+          "useful_for_rodeo": "Minor: an older AMF library to compare the XML handling.",
+          "notes": "Last push 2010-05-10. Licence NOASSERTION."
+        },
+        {
+          "url": "https://github.com/ohjeongwook/AMFParser",
+          "formats": [
+            ".amf"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "repo description: 'Fiddler2 Plugin for AMF format parsing'",
+          "language": "C#",
+          "approach": "own parser (not inspected)",
+          "useful_for_rodeo": "Minor; a web-traffic AMF parser (not the format). Probably not useful.",
+          "notes": "Last push 2016-05. No licence."
+        },
+        {
+          "url": "https://github.com/CadQuery/cadquery",
+          "formats": [
+            ".amf"
+          ],
+          "role": "write",
+          "versions": "AMF writer in exporters/amf.py; version not checked",
+          "evidence": "exporters directory listing: amf.py",
+          "language": "Python",
+          "approach": "wraps OpenCASCADE (OCP)",
+          "useful_for_rodeo": "A working AMF writer to compare with Rodeo's own needs (none yet).",
+          "notes": "Listed in the STEP entry too."
+        }
+      ],
+      "gaps": "No AMF reader with a version table. No AMF 1.0 coverage. Rodeo has no AMF import or export.",
+      "searched": [
+        "amf format",
+        "amf parser",
+        "amf file",
+        "ISO/ASTM 52915"
+      ]
+    },
+    {
+      "app": "STL",
+      "vendor": "3D Systems (originally); de facto standard",
+      "status": "active (1987 format, no revisions)",
+      "formats": [
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "triangle mesh, ASCII or binary",
+          "container": "ASCII 'solid' or 80-byte header plus 32-bit count binary",
+          "spec": "published informally (3D Systems 1987 format description)",
+          "versions": [
+            {
+              "label": "STL ASCII and binary (one format, no versions)",
+              "app_releases": "1987 onward",
+              "marker": "text file starts with 'solid'; binary has an 80-byte header and a triangle count",
+              "covered_by": [
+                "amandaghassaei/stl-parser",
+                "dillonhuff/stl_parser",
+                "assimp/assimp"
+              ],
+              "source": "Rodeo docs/VERSIONS.md (STL text 'solid', binary 1987); amandaghassaei/stl-parser README (binary and ASCII parser in TypeScript)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/amandaghassaei/stl-parser",
+          "formats": [
+            ".stl"
+          ],
+          "role": "read",
+          "versions": "binary and ASCII STL",
+          "evidence": "repo description: 'Standalone module for parsing binary and ASCII STL files, written in TypeScript'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A TypeScript STL parser with binary and ASCII paths in one module (MIT), a direct fit for Rodeo's web code to compare with its own reader.",
+          "notes": "Pushed 2026-04-04, 19 stars."
+        },
+        {
+          "url": "https://github.com/dillonhuff/stl_parser",
+          "formats": [
+            ".stl"
+          ],
+          "role": "read",
+          "versions": "binary STL",
+          "evidence": "repo description: 'A simple parser for binary .stl files'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Minor: a small binary STL reader (MIT).",
+          "notes": "Last push 2017-01-13, 50 stars."
+        },
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".stl",
+            ".obj",
+            ".ply",
+            ".3ds",
+            ".fbx",
+            ".dae",
+            ".gltf"
+          ],
+          "role": "read",
+          "versions": "many formats in one library; per-format versions not checked",
+          "evidence": "repo exists (confirmed); the Blender and assimp test-model list (Rodeo docs/guide/import-export.md names assimp's test models)",
+          "language": "C++",
+          "approach": "own parser (multi-format library)",
+          "useful_for_rodeo": "A multi-format reader with many test models; licence NOASSERTION (check the LICENSE before bundling).",
+          "notes": "Active (pushed 2026-12-04, 13360 stars)."
+        }
+      ],
+      "gaps": "STL needs no version work. Coloured STL extensions (e.g. the 3MF-era colour extensions and VisCAM) were not checked.",
+      "searched": [
+        "stl parser",
+        "stl reader",
+        "stl binary",
+        "stl ascii parser"
+      ]
+    },
+    {
+      "app": "OBJ (Wavefront)",
+      "vendor": "Wavefront Technologies (1990)",
+      "status": "active (de facto; no revision)",
+      "formats": [
+        {
+          "ext": [
+            ".obj",
+            ".mtl"
+          ],
+          "what": "triangle and polygon mesh with materials in a separate .mtl file",
+          "container": "ASCII text",
+          "spec": "published informally (Wavefront 1990 description)",
+          "versions": [
+            {
+              "label": "OBJ (single format)",
+              "app_releases": "1990 onward",
+              "marker": "text lines starting v, vt, vn, f; no version string",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "Rodeo docs/VERSIONS.md (OBJ 1990, one version); assimp test models list in docs/guide/import-export.md"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".obj"
+          ],
+          "role": "read+write",
+          "versions": "single OBJ format",
+          "evidence": "repo exists (confirmed); see the STL entry",
+          "language": "C++",
+          "approach": "own parser (multi-format library)",
+          "useful_for_rodeo": "Reference OBJ reader with many test models.",
+          "notes": "Listed in the STL entry too."
+        }
+      ],
+      "gaps": "No version gap; OBJ has no versions.",
+      "searched": [
+        "obj parser",
+        "wavefront obj"
+      ]
+    },
+    {
+      "app": "OpenCASCADE (OCCT)",
+      "vendor": "Open CASCADE SAS",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".brep",
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".stl",
+            ".obj",
+            ".ply",
+            ".wrl",
+            ".gltf",
+            ".glb",
+            ".vtk"
+          ],
+          "what": "OCCT data-exchange modules for B-rep and mesh formats (STEP, IGES, STL, OBJ, PLY, VRML, glTF, native BREP)",
+          "container": "per format (text or XML); native BREP is text",
+          "spec": "per format (STEP, IGES as above)",
+          "versions": [
+            {
+              "label": "OCCT data-exchange modules by name",
+              "app_releases": "OCCT 7.x onward; the module list is the repo's src/DataExchange tree",
+              "marker": "module names: TKDESTEP, TKDEIGES, TKDESTL, TKDEOBJ, TKDEPLY, TKDEVRML, TKDEGLTF, TKRWMesh",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT",
+                "kovacsv/occt-import-js",
+                "katachimo/occt-import-js-source"
+              ],
+              "source": "gh api repos/Open-Cascade-SAS/OCCT/contents/src/DataExchange (confirmed); katachimo/occt-import-js-source README (OCCT 7.6.1)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Open-Cascade-SAS/OCCT",
+          "formats": [
+            ".brep",
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".stl",
+            ".obj",
+            ".ply",
+            ".wrl",
+            ".gltf"
+          ],
+          "role": "read+write",
+          "versions": "module-by-module; STEP AP203/214/242 per STEP readers in TKDESTEP",
+          "evidence": "src/DataExchange module list (gh api contents)",
+          "language": "C++",
+          "approach": "own parser (OCCT data exchange)",
+          "useful_for_rodeo": "Rodeo's STEP and IGES imports run this code through occt-import-js. Its DataExchange modules are where to check any STEP or IGES detail. LGPL-2.1, so code can be bundled.",
+          "notes": "Active (pushed 2026-11-23, 3250 stars)."
+        },
+        {
+          "url": "https://github.com/kovacsv/occt-import-js",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read",
+          "versions": "OCCT import functions in WebAssembly",
+          "evidence": "README",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "Rodeo's own import path (already in use). LGPL-2.1.",
+          "notes": "Listed in the STEP entry too."
+        },
+        {
+          "url": "https://github.com/katachimo/occt-import-js-source",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges"
+          ],
+          "role": "read",
+          "versions": "OCCT 7.6.1 plus occt-import-js 0.0.23",
+          "evidence": "repo description: 'Unmodified source of occt-import-js 0.0.23 + Open CASCADE Technology 7.6.1 (LGPL-2.1)'",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "Source of a known-version build, useful when matching Rodeo's build to an OCCT version.",
+          "notes": "Pushed 2026-10-23, no licence field (the description says LGPL-2.1)."
+        },
+        {
+          "url": "https://github.com/tegos/cad-3d-viewer",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read",
+          "versions": "via occt-import-js",
+          "evidence": "repo description: 'Browser-based STEP/IGES/BREP viewer Babylon.js + occt-import-js WASM'",
+          "language": "JavaScript",
+          "approach": "wraps occt-import-js",
+          "useful_for_rodeo": "A browser viewer built on the same WASM, MIT; useful for how it loads the WASM.",
+          "notes": "Pushed 2026-12-01, 11 stars."
+        }
+      ],
+      "gaps": "The DataExchange version coverage per module (for example STEP AP242 editions in TKDESTEP) was not checked against the source. OCCT's VRML reader and writer age is not recorded here.",
+      "searched": [
+        "opencascade",
+        "opencascade step",
+        "occt",
+        "occt-import-js"
+      ]
+    },
+    {
+      "app": "STEPcode (EXPRESS toolkit)",
+      "vendor": "NIST (originally); community",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "EXPRESS schema compiler and Part 21 reader and writer generator (the toolkit, not an app)",
+          "container": "ISO 10303-21 text",
+          "spec": "closed (ISO); toolkit documentation in the repo",
+          "versions": [
+            {
+              "label": "Schemas stepcode regenerates",
+              "app_releases": "toolkit releases",
+              "marker": "schema name in FILE_SCHEMA",
+              "covered_by": [
+                "stepcode/stepcode"
+              ],
+              "source": "stepcode NEWS (AP209, 210e3, 242, IFC2, AP219, AP238, PDM, AP203a1)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/stepcode/stepcode",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "see the STEP entry",
+          "evidence": "README and NEWS",
+          "language": "C",
+          "approach": "own generator from EXPRESS",
+          "useful_for_rodeo": "See the STEP entry.",
+          "notes": "Listed in the STEP entry."
+        }
+      ],
+      "gaps": "No toolkit-level version table beyond NEWS.",
+      "searched": [
+        "stepcode",
+        "step class library",
+        "express compiler"
+      ]
+    },
+    {
+      "app": "truck (Rust B-rep kernel)",
+      "vendor": "RICOS (Japan), open source",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "STEP I/O in the truck-stepio crate (B-rep kernel I/O)",
+          "container": "ISO 10303-21 text (via ruststep)",
+          "spec": "closed (ISO)",
+          "versions": [
+            {
+              "label": "truck-stepio (AP coverage not checked)",
+              "app_releases": "truck 0.x and later",
+              "marker": "FILE_SCHEMA in the header",
+              "covered_by": [
+                "ricosjp/truck"
+              ],
+              "source": "repo contents (truck-stepio crate)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/ricosjp/truck",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "truck-stepio; AP coverage not checked",
+          "evidence": "repo contents list truck-stepio",
+          "language": "Rust",
+          "approach": "own parser (built on ruststep)",
+          "useful_for_rodeo": "A Rust B-rep kernel with STEP I/O that could replace OCCT for some paths; Apache-2.0.",
+          "notes": "Active (pushed 2026-11-29, 1708 stars)."
+        }
+      ],
+      "gaps": "AP coverage and whether truck-stepio reads assemblies were not checked.",
+      "searched": [
+        "truck cad rust",
+        "truck stepio",
+        "ruststep truck"
+      ]
+    },
+    {
+      "app": "ruststep",
+      "vendor": "RICOS (Japan), open source",
+      "status": "active (last push 2025)",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "EXPRESS to Rust compiler (espr) and ISO 10303-21 reader and writer",
+          "container": "ISO 10303-21 text",
+          "spec": "closed (ISO)",
+          "versions": [
+            {
+              "label": "AP203 and the EXPRESS schemas espr compiles",
+              "app_releases": "not applicable (toolkit)",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "ricosjp/ruststep",
+                "virtualritz/step-p21"
+              ],
+              "source": "ricosjp/ruststep README (AP203 named; espr)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/ricosjp/ruststep",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "AP203 named; others not checked",
+          "evidence": "README table and 'AP203 is most famous one in CAD'",
+          "language": "Rust",
+          "approach": "own parser and generator",
+          "useful_for_rodeo": "See the STEP entry.",
+          "notes": "Listed in the STEP entry too."
+        },
+        {
+          "url": "https://github.com/virtualritz/step-p21",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read+write",
+          "versions": "ISO 10303-21 with AP203, AP214, AP242 vocabulary",
+          "evidence": "README",
+          "language": "Rust",
+          "approach": "own parser (fork of ruststep)",
+          "useful_for_rodeo": "See the STEP entry.",
+          "notes": "Listed in the STEP entry too."
+        }
+      ],
+      "gaps": "AP coverage not checked.",
+      "searched": [
+        "ruststep",
+        "step-p21",
+        "espr"
+      ]
+    },
+    {
+      "app": "Foxtrot (Formlabs STEP viewer)",
+      "vendor": "Formlabs",
+      "status": "stalled (last push 2022-09)",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "a fast experimental STEP viewer in Rust",
+          "container": "ISO 10303-21 text",
+          "spec": "closed (ISO)",
+          "versions": [
+            {
+              "label": "not checked",
+              "app_releases": "n/a",
+              "marker": "n/a",
+              "covered_by": [
+                "Formlabs/foxtrot"
+              ],
+              "source": "repo description only"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Formlabs/foxtrot",
+          "formats": [
+            ".stp",
+            ".step"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "not inspected",
+          "useful_for_rodeo": "Probably limited; a viewer, not a reader to reuse.",
+          "notes": "Apache-2.0; not read."
+        }
+      ],
+      "gaps": "Versions not checked.",
+      "searched": [
+        "foxtrot step",
+        "foxtrot"
+      ]
+    },
+    {
+      "app": "pythonocc",
+      "vendor": "T. Paviot (community)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".stl"
+          ],
+          "what": "Python bindings for OpenCASCADE (formats come from OCCT)",
+          "container": "per OCCT module",
+          "spec": "per format",
+          "versions": [
+            {
+              "label": "OCCT-bound formats",
+              "app_releases": "tracks OCCT",
+              "marker": "per OCCT",
+              "covered_by": [
+                "tpaviot/pythonocc-core"
+              ],
+              "source": "repo description and OCCT module list"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/tpaviot/pythonocc-core",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".stl"
+          ],
+          "role": "read+write",
+          "versions": "tracks OCCT",
+          "evidence": "repo description; wraps OCCT",
+          "language": "SWIG",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "OCCT bindings to check STEP reads from Python.",
+          "notes": "Active (pushed 2026-12-01, LGPL-3.0)."
+        }
+      ],
+      "gaps": "None beyond OCCT's.",
+      "searched": [
+        "pythonocc",
+        "pythonocc-core"
+      ]
+    },
+    {
+      "app": "CadQuery",
+      "vendor": "CadQuery community",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".stl",
+            ".amf",
+            ".3mf",
+            ".dxf",
+            ".svg",
+            ".vtk",
+            ".json"
+          ],
+          "what": "code-CAD (Python) on OCCT; exporters for STEP, STL, AMF, 3MF, DXF, SVG, VTK and JSON",
+          "container": "per exporter",
+          "spec": "per format",
+          "versions": [
+            {
+              "label": "Exporters by file",
+              "app_releases": "tracks cadquery releases",
+              "marker": "per exporter",
+              "covered_by": [
+                "CadQuery/cadquery"
+              ],
+              "source": "exporters directory listing (amf.py, threemf.py, dxf.py, svg.py, vtk.py)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/CadQuery/cadquery",
+          "formats": [
+            ".stp",
+            ".step",
+            ".stl",
+            ".amf",
+            ".3mf",
+            ".dxf",
+            ".svg"
+          ],
+          "role": "write",
+          "versions": "tracks OCCT and the per-exporter modules",
+          "evidence": "gh api exporters directory listing",
+          "language": "Python",
+          "approach": "wraps OpenCASCADE (OCP)",
+          "useful_for_rodeo": "Small AMF and 3MF writers over OCCT as references.",
+          "notes": "Listed in several entries."
+        }
+      ],
+      "gaps": "Writers only; reads go through OCCT.",
+      "searched": [
+        "cadquery",
+        "cadquery exporter"
+      ]
+    },
+    {
+      "app": "build123d",
+      "vendor": "gumyr (community)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".stl",
+            ".3mf"
+          ],
+          "what": "Python code-CAD on OCP (OCCT)",
+          "container": "per exporter",
+          "spec": "per format",
+          "versions": [
+            {
+              "label": "OCCT-bound formats",
+              "app_releases": "tracks build123d releases",
+              "marker": "per OCCT",
+              "covered_by": [
+                "gumyr/build123d"
+              ],
+              "source": "repo description"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/gumyr/build123d",
+          "formats": [
+            ".stp",
+            ".step",
+            ".stl",
+            ".3mf"
+          ],
+          "role": "read+write",
+          "versions": "tracks OCCT",
+          "evidence": "repo description; OCCT-based",
+          "language": "Python",
+          "approach": "wraps OpenCASCADE (OCP)",
+          "useful_for_rodeo": "Limited.",
+          "notes": "Listed in the STEP entry too."
+        }
+      ],
+      "gaps": "Not checked for exporter versions.",
+      "searched": [
+        "build123d",
+        "build123d step"
+      ]
+    },
+    {
+      "app": "Mayo",
+      "vendor": "Fougue (community)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".stl",
+            ".brep"
+          ],
+          "what": "Qt CAD viewer and converter on OCCT, with a CLI",
+          "container": "per format",
+          "spec": "per format",
+          "versions": [
+            {
+              "label": "STEP AP203, AP214, AP242; IGES 5.3",
+              "app_releases": "tracks Mayo releases",
+              "marker": "per format",
+              "covered_by": [
+                "fougue/mayo"
+              ],
+              "source": "fougue/mayo README 'Supported formats' table"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/fougue/mayo",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".stl",
+            ".brep"
+          ],
+          "role": "read+write",
+          "versions": "STEP AP203, AP214, AP242; IGES v5.3",
+          "evidence": "README table",
+          "language": "C++",
+          "approach": "wraps OpenCASCADE",
+          "useful_for_rodeo": "A working OCCT converter with a format table and a CLI, BSD-2-Clause; useful to compare conversions.",
+          "notes": "Active (pushed 2026-12-02, 2380 stars)."
+        }
+      ],
+      "gaps": "Its own format list in the wiki was not read.",
+      "searched": [
+        "mayo cad",
+        "mayo step",
+        "fougue mayo"
+      ]
+    }
+  ]
+}

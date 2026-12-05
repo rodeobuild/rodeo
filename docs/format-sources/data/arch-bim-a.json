@@ -1,0 +1,716 @@
+{
+  "group": "arch-bim-a",
+  "apps": [
+    {
+      "app": "Vectorworks",
+      "vendor": "Nemetschek (Vectorworks, Inc.)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".vwx", ".sta"],
+          "what": "drawing and template (.sta is the same container as .vwx)",
+          "container": "custom binary: 0x94-byte big-endian preamble, document header, then blocks of raw Snappy; records with a 0x50-byte header",
+          "spec": "closed; partial clean-room notes: https://github.com/OpenAEC-Foundation/vectorworks-dll/blob/main/docs/FORMAT.md and https://github.com/lkraider/vwx-export/tree/main/docs/format",
+          "versions": [
+            {
+              "label": "Vectorworks 2008-2027 (format tokens VW13 to VW32)",
+              "app_releases": "2008-2027",
+              "marker": "bytes 0x0E: two NUL-terminated tokens 'VW<created> VW<saved>' (e.g. VW24.0.0 VW32.0.0); u32 build number at 0x50; 'BUILD: <n>' at 0x62. Vectorworks 2008 (VW13) was the first .vwx. Format token 'VW24.0.0' is what all 2027-saved corpus files carry",
+              "covered_by": ["lkraider/vwx-export", "OpenAEC-Foundation/vectorworks-dll", "lkraider/vwx-rosetta"],
+              "source": "vwx-export docs/format/versions.md; vectorworks-dll docs/FORMAT.md (header table, 'corpus' of 787 files saved by VW 32.x and VW 28.0.4, first made with VW 12.0 to 32.0); vwx-rosetta README 'File versions' table"
+            },
+            {
+              "label": "Vectorworks 2022-2026 copies saved by Vectorworks 2027",
+              "app_releases": "2022-2026",
+              "marker": "version string 'VectorWorks 214' (2022), '217' (2023), '220' (2024), '223' (2025), '228' (2026) at 0x0E, no BUILD string, writer build 885363 at 0x50; layer name length moves to +658/+676/+674",
+              "covered_by": ["lkraider/vwx-rosetta", "lkraider/vwx-export"],
+              "source": "vwx-rosetta README 'File versions (ledger/versions.tsv)'; vwx-export docs/format/versions.md section 'VectorWorks <n> at offset 14'"
+            },
+            {
+              "label": "Vectorworks 9 to 11",
+              "app_releases": "2002-2004",
+              "marker": "'VectorWorks 9' / 'VectorWorks 10' / 'VectorWorks 11' at offset 14; PRONOM fmt/1139 to fmt/1141",
+              "covered_by": ["lkraider/vwx-export"],
+              "source": "vwx-export docs/format/versions.md, table 'Earlier containers (PRONOM signatures)'. Not checked on samples"
+            },
+            {
+              "label": "Vectorworks 12.5, 2009, 2010",
+              "app_releases": "2005-2010",
+              "marker": "u32 BE 2034 then 'VW12.5' tokens with a 84-byte preamble (PRONOM fmt/450); 2009 and 2010 use preamble 148 with 'VW14.0' / 'VW15.0' (fmt/451, fmt/686)",
+              "covered_by": ["lkraider/vwx-export", "OpenAEC-Foundation/vectorworks-dll"],
+              "source": "vwx-export docs/format/versions.md (PRONOM table); vectorworks-dll docs/FORMAT.md 'Older files' paragraph (signatures from PRONOM, not checked on samples)"
+            },
+            {
+              "label": "MiniCAD 6 to 8 / VectorWorks 8 (.mcd)",
+              "app_releases": "1985-1999",
+              "marker": "u32 BE 2076 (MiniCAD 6), 2082 (MiniCAD 7), 2382 (MiniCAD/VectorWorks 8), each followed by u32 0 (PRONOM fmt/1136, fmt/1137, fmt/1138)",
+              "covered_by": [],
+              "source": "vwx-export docs/format/versions.md, table 'Earlier containers (PRONOM signatures)'. No open reader found for the body of these files"
+            },
+            {
+              "label": "Vectorworks 2009 to 2027 plug-in and resource files (.vso, .vsm, .vst)",
+              "app_releases": "2008-2027",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "not read by any open project found"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Vectorworks SDK (Plug-in SDK, C/C++ headers)",
+          "url": "https://github.com/VectorworksDeveloper/SDKExamples",
+          "notes": "The SDK distribution and examples are on GitHub under a non-standard licence (API reports NOASSERTION). The SDK is for plug-ins inside Vectorworks, not for reading files"
+        },
+        {
+          "name": "Vectorworks Scripting reference (Python and Vectorworks scripts)",
+          "url": "https://github.com/Vectorworks/developer-scripting",
+          "notes": "Public scripting docs. Its object type numbers (GetTypeN, Function Reference Appendix D) are what vectorworks-dll and vwx-export use for record types. Vendor documentation, no file-format content"
+        },
+        {
+          "name": "Vectorworks Worksheets developer docs",
+          "url": "https://github.com/Vectorworks/developer-worksheets",
+          "notes": "Public, for worksheet/schedule plug-ins; not checked for file layout"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/lkraider/vwx-export",
+          "formats": [".vwx"],
+          "role": "read",
+          "versions": "Reads .vwx of the 2027 layout (format token VW24.0.0, writer VW29 to VW32) and the 2022-2026 copies; 'VectorWorks <n>' 214 to 228; documents the pre-2008 and 12.5 / 2009 / 2010 PRONOM layouts, which it reports as partial and does not export",
+          "evidence": "README 'Use' and docs/format/versions.md (format token table, 'VectorWorks <n> at offset 14'); src/vwx_container.zig is the container reader",
+          "language": "Zig",
+          "approach": "own parser",
+          "useful_for_rodeo": "The best independent description of the .vwx container and record layouts (docs/format/*.md, CC-BY-4.0 docs; code Apache-2.0). Its DXF writer maps objects and ACIS 3D solids to DXF 3DSOLID, which Rodeo could compare with its own DXF path. Its version table of format tokens against writer tokens is a useful test list.",
+          "notes": "Apache-2.0 code, CC-BY-4.0 docs. Pushed 2026-12-03. Exports DXF only. Clean-room, built from files and Vectorworks' own exports. Repo is 0 stars"
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/vectorworks-dll",
+          "formats": [".vwx", ".sta"],
+          "role": "read",
+          "versions": "Reads .vwx and .sta saved by Vectorworks 2023 and later; the corpus is 786 files saved by VW 32.x and one by VW 28.0.4, first made with VW 12.0 to 32.0. Older versions are checked only as PRONOM signatures. Reads 419 of 787 corpus files to meshes; open: free-form faces, polylines, text, records, saved views, sheets",
+          "evidence": "README 'Scope' ('.vwx documents and .sta templates as saved by Vectorworks 2023 and later'); docs/FORMAT.md header section ('corpus' of 787 files, 'version 13 is Vectorworks 2008; year = major + 1995')",
+          "language": "Rust",
+          "approach": "own parser (clean-room; Parasolid XT bodies read by its own vwx-xt crate)",
+          "useful_for_rodeo": "Facts for the Parasolid bodies inside .vwx (walls, CSG solids, sweeps) and for the record tree from parent addresses (FORMAT.md 'Addresses and the tree'). Rodeo's reader covers much more already (VERSIONS.md), so the main use is cross-checking the body and record layouts.",
+          "notes": "Pre-alpha, licence NOASSERTION, README says not to make the repo public without a maintainer decision and a legal review. Treat as facts only and do not copy code. Public via the API at check time. Pushed 2026-11-24"
+        },
+        {
+          "url": "https://github.com/lkraider/vwx-rosetta",
+          "formats": [".vwx", ".dxf", ".dwg", ".ifc", ".obj", ".stl", ".fbx", ".gltf", ".3ds", ".sat", ".pdf", ".png"],
+          "role": "test-files",
+          "versions": "Source .vwx from Vectorworks 2027 (32.1.0) plus each one saved back as 2022 to 2026 (profiles vwx.2022 to vwx.2026); 141 cases in the manifest, 1555 pairs with Vectorworks' own exports",
+          "evidence": "README 'File versions (ledger/versions.tsv)' table: VectorWorks 214/217/220/223/228 and their 2027 sources",
+          "language": "Python (driver), Zig (native driver CLI)",
+          "approach": "generated with Vectorworks 2027 by script (oracle)",
+          "useful_for_rodeo": "The only open reference set of .vwx files with the program's own exports beside them, and of the older-year copies. Rodeo's version ledger (VERSIONS.md) already uses a Rodeo-made version of this; this repo's ledger/manifest is the independent check.",
+          "notes": "Apache-2.0. Sample files are Vectorworks output, so they are test data only. The licence of the expired Vectorworks install is not settled, the README says. The repo says it is final and no new exports will be made. Pushed 2026-11-09"
+        },
+        {
+          "url": "https://github.com/vicquick/vwx-mcp",
+          "formats": [],
+          "role": "add-on",
+          "versions": "Vectorworks 2026 only; it drives the running application through its SDK, does not read files",
+          "evidence": "README: VwxBridge.vlb native palette and Python vs.* API",
+          "language": "Python, C++",
+          "approach": "wraps Vectorworks SDK / scripting (closed application)",
+          "useful_for_rodeo": "Nothing for file reading. Listed because it is the only open project that reaches Vectorworks' own API from outside",
+          "notes": "MIT. Not a format project; include only as context"
+        }
+      ],
+      "gaps": "MiniCAD .mcd and VectorWorks 8 to 12.5 bodies: no open reader. PRONOM signatures are known for MiniCAD 6-8 and VW 9-12.5, but nothing reads the record data. VW 2009 and 2010 layouts are checked only as signatures. Plug-in files (.vso, .vsm, .vst) and Vectorworks resource libraries: no open reader or spec found; vwx-rosetta has resource cases but their formats are not documented. Vectorworks 2014, 2015 and 2020 have no sample file in any open repo (the VERSIONS.md ❔ rows). The libmwaw library (Document Liberation Project) does not cover MiniCAD, VectorWorks or ClarisCAD; its wiki lists only word processors, drawing, presentation and spreadsheet formats. The .vwx Parasolid bodies outside a .vwx file (.x_t) are covered by other groups",
+      "searched": [
+        "gh search repos: vwx, vectorworks, minicad, mcd minicad, vectorworks reader, vectorworks file format (no hits), vectorworks parser (no hits), vwx vectorworks file parser (no hits), vwx-rosetta, lkraider",
+        "gh search code: 'VectorWorks 228', 'MiniCAD' (C noise only)",
+        "gh api confirm: lkraider/vwx-rosetta, lkraider/vwx-export, OpenAEC-Foundation/vectorworks-dll, VectorworksDeveloper/SDKExamples, Vectorworks/developer-scripting, Vectorworks/developer-sdk, dietergeerts/dlibrary (2016 Python plug-in library, no format), zenith391/vwxml (archived XML parser, no format)",
+        "WebSearch: libmwaw Document Liberation Project MiniCAD Vectorworks ClarisCAD; WebFetch sourceforge.net/p/libmwaw/wiki/Home (no CAD format listed)",
+        "WebSearch: PRONOM and Vectorworks file-formats knowledgebase (Vectorworks forum: .MCD until 2008, .VWX from 2008)"
+      ]
+    },
+    {
+      "app": "Archicad",
+      "vendor": "Graphisoft (Nemetschek)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".pln", ".pla"],
+          "what": "project (.pln) and archive (.pla) of the whole project, with views and the element database",
+          "container": "custom binary container of 16-byte items; QuickLZ compressed blocks; object records with GUIDs (ROF, ODB records per innerscene notes)",
+          "spec": "partial: clean-room SPEC v0.9 from the OpenAEC open-bim-suite loader (document not in the repo); PlaIO and pla-open document the container",
+          "versions": [
+            {
+              "label": "Archicad 25 to 29 (project and archive)",
+              "app_releases": "2021-2025",
+              "marker": "header fields layoutVersion and formatVersion (PlaIO reads them as raw hex values); element class GUIDs are the same in Archicad 24 to 29 (OpenAEC loader comment 'the same in Archicad 24 to 29')",
+              "covered_by": ["IOExtend/PlaIO", "helenkwok/pla-open", "OpenAEC-Foundation/open-bim-suite"],
+              "source": "IOExtend/PlaIO README 'info' command (header fields); crates/suite-domain/src/loaders/archicad.rs module doc and class GUID constants; pla-open README"
+            },
+            {
+              "label": "Archicad 17 to 24 (container shared, records differ)",
+              "app_releases": "2013-2020",
+              "marker": "same container header; per OpenAEC PR #40, Archicad 17 to 24 share the container but not the records",
+              "covered_by": ["OpenAEC-Foundation/open-bim-suite"],
+              "source": "PR #40 description (OpenAEC-Foundation/open-3d-viewer, the older repo name): search snippet only, not opened. The loader itself says 24 to 29"
+            },
+            {
+              "label": "Archicad 8 to 16 (.pln)",
+              "app_releases": "2002-2010",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "no open reader found"
+            }
+          ]
+        },
+        {
+          "ext": [".bimx"],
+          "what": "BIMx model package (read-only viewer format), cover image and container",
+          "container": "custom binary; PNG cover image at the start, then the content",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "BIMx (any version)",
+              "app_releases": "not known",
+              "marker": "PNG cover image at the start of the file; content offset after it",
+              "covered_by": ["IOExtend/PlaIO"],
+              "source": "IOExtend/PlaIO README ('Reads the cover image of .bimx files and reports where the rest of the content begins')"
+            }
+          ]
+        },
+        {
+          "ext": [".tpl", ".pmk", ".mod", ".lcf"],
+          "what": "template (.tpl), project-level master-library or module (.pmk, .mod) and the library container (.lcf)",
+          "container": "probably the same container as .pln (not verified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "any",
+              "app_releases": "not known",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "no open reader for these found; .tpl is in the OpenAEC loader's extension list only as a note in VERSIONS.md (Rodeo reads Archicad .pln, .pla, .tpl)"
+            }
+          ]
+        },
+        {
+          "ext": [".gsm"],
+          "what": "library part (GDL script plus the parameters, 2D and 3D scripts of an object, door, window or lamp)",
+          "container": "custom binary (Archicad library part); has an XML/HSF textual form via Graphisoft's LP_XMLConverter",
+          "spec": "closed; GDL language reference is Graphisoft's (vendor help), not a file format spec",
+          "versions": [
+            {
+              "label": "Archicad 29 GDL / LP_XMLConverter XML and HSF",
+              "app_releases": "2025",
+              "marker": "GDL-XML files have a <Symbol> root tag; GDL-HSF is the plain text form (GRAPHISOFT/vscode-gdl README)",
+              "covered_by": ["GRAPHISOFT/vscode-gdl", "byewind1/openbrep"],
+              "source": "GRAPHISOFT/vscode-gdl README ('.xml files with <Symbol> root tag ... GDL-XML'); byewind1/openbrep README (converts .gsm to HSF with LP_XMLConverter bundled in the Archicad 29 app)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Archicad API Development Kit (add-on API, JSON/Python commands)",
+          "url": "https://github.com/GRAPHISOFT/archicad-api-devkit",
+          "notes": "Official Graphisoft devkit (API reports NOASSERTION). It is for add-ons and the JSON command API, not for reading .pln or .gsm files directly"
+        },
+        {
+          "name": "LP_XMLConverter (Graphisoft, inside the Archicad app)",
+          "url": "https://github.com/byewind1/openbrep",
+          "notes": "Converts .gsm to XML/HSF; ships in the Archicad app bundle (path in openbrep README). Closed, read-only facts only. Not installed here, nothing run"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/IOExtend/PlaIO",
+          "formats": [".pla", ".pln", ".bimx"],
+          "role": "read",
+          "versions": "Container only: detects .pla/.pln by first bytes, reads header fields layoutVersion, formatVersion and field12, indexes BL and DY blocks, decodes modes 0 (raw), 1 (zero masks) and 2 (LZ). Lists object directories. Reads .bimx cover image. Does not decode elements or geometry yet",
+          "evidence": "README 'What it does' and the 'info' command description (fields layoutVersion, formatVersion)",
+          "language": "C# (.NET 8 and 10)",
+          "approach": "own parser",
+          "useful_for_rodeo": "Container facts for the raw block tags, the mode 0/1/2 payloads and the 30-byte object directory records (class, position, count, GUID). Cross-checks Rodeo's pln.ts block reader against a second implementation.",
+          "notes": "MIT. Packages on nuget.org. Pushed 2026-11-26. No stars. Element decoding is not yet written"
+        },
+        {
+          "url": "https://github.com/helenkwok/pla-open",
+          "formats": [".pln", ".pla"],
+          "role": "read",
+          "versions": "Read from its own study of files it made itself. Container (QuickLZ level 1, 1 MiB chunks), stories, walls with their reference line, composites, openings (doors, windows). Says a file with more than one story table (hotlinked modules) is not supported yet. No version list; tested on the files its author made",
+          "evidence": "README 'What it reads' and 'Tests' (test files are .pln with .details.json expected values)",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The story-table and wall/opening record layouts, with the note that hotlinked modules need a second story table. Rodeo's pln reader already covers these; use it as a second opinion on the wall reference-line codes and the composite index rule.",
+          "notes": "Apache-2.0. Pushed 2026-11-25. No stars. Other elements (slabs, roofs, objects) not read"
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [".pln", ".pla", ".ndw", ".vwx", ".sta"],
+          "role": "read",
+          "versions": "Archicad 24 to 29 (walls, slabs, columns, beams, roofs, library boxes, meshes, zones; spec v0.9). Allplan .ndw from the clean-room spec v0.3 (3D bodies, macros, colours, project folders in later spec versions per PRs #39 to #65, not opened). Vectorworks through the OpenAEC vwx reader",
+          "evidence": "crates/suite-domain/src/loaders/archicad.rs module doc ('SPEC v0.9', 'Archicad 24 to 29'); loaders/allplan.rs module doc ('Allplan-tekenbestand (.ndw) v0.3'); loaders/vwx.rs uses vwx_read",
+          "language": "Rust",
+          "approach": "own parser (clean-room specs; Vectorworks via the vwx-dll crate)",
+          "useful_for_rodeo": "The only open reader that gets Archicad walls, slabs, roofs and their wall cross-sections in 3D, and Allplan's .ndw 3D bodies (bodies keyed to element records 0xC6 / 0xEF / 0x6F, macros 0x5A / 0xEB). Rodeo's pln reader and Allplan (none) could compare against these record classes.",
+          "notes": "LGPL-3.0. Pushed 2026-12-03. Repo was renamed: PR links say OpenAEC-Foundation/open-3d-viewer, the README is the open-bim-suite name, and fluitpc/open-bim-suite is a fork. Allplan spec and Archicad SPEC v0.9 are not in the repo (checked the tree). Allplan's loader says colours and 2D elements are not read yet"
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/vectorworks-dll",
+          "formats": [".vwx", ".sta"],
+          "role": "read",
+          "versions": "Listed under Vectorworks above (2023 and later)",
+          "evidence": "see Vectorworks entry",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "Also listed under Vectorworks",
+          "notes": "Listed under Vectorworks; repeated here because open-bim-suite depends on it"
+        },
+        {
+          "url": "https://github.com/malamalca/vscode-gdl-syntax-highlighter",
+          "formats": [".gdl", ".gsm (text form)"],
+          "role": "spec/notes",
+          "versions": "GDL keyword set as of 2020 (no version markers in the repo)",
+          "evidence": "repo tmLanguage grammar; not opened in detail",
+          "language": "TypeScript (VS Code extension)",
+          "approach": "own grammar",
+          "useful_for_rodeo": "A keyword list for GDL command names (ADD, PRISM_, SUBGROUP, etc.) to check the interpreter's command coverage",
+          "notes": "MIT. Pushed 2020-06-17, so older than the Archicad 29 GDL in GRAPHISOFT/vscode-gdl. Stale"
+        },
+        {
+          "url": "https://github.com/GRAPHISOFT/vscode-gdl",
+          "formats": [".gdl", ".xml (GDL-XML, Symbol root)", ".hsf"],
+          "role": "spec/notes",
+          "versions": "Archicad 29 GDL (its README says so)",
+          "evidence": "README first line: 'Development environment for Archicad 29 GDL language (XML, HSF and GDL source code)'; the marketplace description says MIT",
+          "language": "TypeScript",
+          "approach": "own grammar and snippets",
+          "useful_for_rodeo": "Graphisoft's own GDL keyword set and the GDL-XML / HSF file split, the current reference for syntax",
+          "notes": "API reports NOASSERTION but the Copyright in the LICENSE is 'MIT License, Copyright 2021 Graphisoft'. Pushed 2026-10-08"
+        },
+        {
+          "url": "https://github.com/runxel/GDL-sublime",
+          "formats": [".gdl"],
+          "role": "spec/notes",
+          "versions": "GDL syntax; no version markers checked",
+          "evidence": "README: Sublime Text package for GDL (syntax, completion, snippets, build system)",
+          "language": "Python / Sublime syntax",
+          "approach": "own grammar",
+          "useful_for_rodeo": "Completion lists for GDL commands; the build system shows how GDL scripts are run through LP_XMLConverter",
+          "notes": "MIT. Pushed 2026-11-10. 40 stars"
+        },
+        {
+          "url": "https://github.com/byewind1/openbrep",
+          "formats": [".gdl", ".gsm (via LP_XMLConverter)", ".txt (GDL source)"],
+          "role": "spec/notes",
+          "versions": "Archicad 28 and 29 (compile checks need Archicad 28/29 installed; LP_XMLConverter path given for Archicad 29)",
+          "evidence": "README: 'the real compile (.gsm output) needs ArchiCAD 28/29'; path /Applications/GRAPHISOFT/Archicad 29/.../LP_XMLConverter",
+          "language": "Python",
+          "approach": "wraps LP_XMLConverter (Graphisoft closed tool) for gsm to HSF; GDL text parsed in its own code",
+          "useful_for_rodeo": "Shows the four-script structure of a library part (1d.gdl master, 2d.gdl, 3d.gdl, vl.gdl, ui.gdl) that Rodeo's gdl/host.ts runs. Also an example of HSF text, which Rodeo's GDL interpreter could be tested against",
+          "notes": "MIT. Pushed 2026-10-09. 27 stars. An AI workbench; the parser part is incidental"
+        },
+        {
+          "url": "https://github.com/archilau0315/GDL_Tutorial",
+          "formats": [".gdl"],
+          "role": "spec/notes",
+          "versions": "not stated",
+          "evidence": "README: bilingual interactive tutorial with a small GDL interpreter and 2D/3D renderers for the chapters' commands",
+          "language": "JavaScript",
+          "approach": "own minimal interpreter",
+          "useful_for_rodeo": "Only a teaching sandbox; the interpreter covers only the chapter commands. Could serve as a list of worked GDL examples",
+          "notes": "No licence file found (API licence null). Pushed 2026-11-11. Not verified beyond the search snippet"
+        },
+        {
+          "url": "https://github.com/runxel/archicad-objects",
+          "formats": [".gsm", ".gdl"],
+          "role": "test-files",
+          "versions": "not stated",
+          "evidence": "repo description: 'Archicad (GDL) objects made by me'",
+          "language": "GDL",
+          "approach": "hand-written GDL scripts",
+          "useful_for_rodeo": "Example GDL library parts to test the interpreter against, if their licence allows",
+          "notes": "Licence not checked. Pushed 2026-10-26. 16 stars. Not cloned or downloaded"
+        }
+      ],
+      "gaps": "Archicad 8 to 16 (.pln): no open reader. Archicad 17 to 24: the container is shared but records differ, and only the OpenAEC loader targets 24 to 29. .tpl, .pmk, .mod, .lcf and .gsm binary (not the HSF/XML text): no open reader found for the binary of any of them beyond what GDL text tools touch. The GDL interpreter side: among open projects only Rodeo's own interpreter in web/src/import/gdl runs library-part scripts; the others are syntax tools, tutorials or Archicad API wrappers. Name collisions to avoid: AlexLandau/gdl-perf and mehdibolourian/gdl_interpreter are for Game Description Language (GGP), not Archicad GDL, and were not counted. Archicad's own element records (ODB, class GUIDs for elements past 24) are covered only by OpenAEC and PlaIO",
+      "searched": [
+        "gh search repos: archicad (several pages), gdl, gdl interpreter, gdl archicad, archicad library part, archicad file format (no hits), pln archicad parser, pln file, gsm archicad library",
+        "gh search code: QuickLZ archicad (no hits), calibz (noise)",
+        "gh api confirm: IOExtend/PlaIO, helenkwok/pla-open, GRAPHISOFT/archicad-api-devkit, GRAPHISOFT/vscode-gdl, malamalca/vscode-gdl-syntax-highlighter, runxel/GDL-sublime, archimatika/gdl-sublime (2014), archilau0315/GDL_Tutorial, byewind1/openbrep, runxel/archicad-objects",
+        "WebSearch: Archicad .pln file format reverse engineering open source parser; GDL syntax highlighter Archicad library part interpreter github; innerscene PLN file format write-up (QuickLZ, ODB records; not opened)"
+      ]
+    },
+    {
+      "app": "Allplan",
+      "vendor": "Nemetschek (Allplan GmbH)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".ndw"],
+          "what": "drawing file (German 'Teilbild'): 3D bodies, macros and 2D elements of one drawing; several drawing files make a project",
+          "container": "custom binary: 12-byte header, pages of 32760 bytes; element records with 40-byte headers",
+          "spec": "partial: clean-room 'Allplan-tekenbestand (.ndw) v0.3' and later versions, used by OpenAEC; not public in the repo",
+          "versions": [
+            {
+              "label": "Allplan drawing file, spec v0.3 to v0.5",
+              "app_releases": "not known",
+              "marker": "12-byte header; page size 0x7FF8 (32760 bytes); drawing name in UTF-16 at offset 12 + PAGE + 4; element stream starts at the third page",
+              "covered_by": ["OpenAEC-Foundation/open-bim-suite"],
+              "source": "crates/suite-domain/src/loaders/allplan.rs module doc and constants (PAGE, NAME_OFFSET, STREAM_START); PR #39 (spec v0.1), #47 (v0.2), #62 (v0.4), #65 (v0.5), found by search only"
+            },
+            {
+              "label": "Allplan project folder (*.prj, .npl layouts)",
+              "app_releases": "not known",
+              "marker": "folder with the .prj extension; colours from the folder file (spec v0.4 section 10)",
+              "covered_by": ["OpenAEC-Foundation/open-bim-suite"],
+              "source": "crates/suite-domain/src/loaders/allplan.rs (folder_extensions = prj; read_project); layouts (.npl) listed in the module doc as not read yet"
+            }
+          ]
+        },
+        {
+          "ext": [".npl"],
+          "what": "layouts (sheet and plot setup) of a project",
+          "container": "not known",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "any",
+              "app_releases": "not known",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "named as not read in open-bim-suite allplan.rs"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Allplan PythonParts SDK",
+          "url": "https://github.com/NemetschekAllplan/pythonparts-sdk",
+          "notes": "Vendor SDK for Python parts (scripts inside Allplan). Does not describe .ndw. Seen as a search result only; not opened"
+        },
+        {
+          "name": "Allplan Python API examples",
+          "url": "https://github.com/NemetschekAllplan/PythonPartsExamples",
+          "notes": "Vendor examples for the Python API; no file layout"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [".ndw", ".prj"],
+          "role": "read",
+          "versions": "Drawing file per the clean-room spec v0.3, with later spec versions (PRs v0.2, v0.4, v0.5) for element names, colours and project folders; reads 3D bodies (prism or boundary, class 0xC6), element records (0xEF or 0x6F), macros (0x5A and placements 0xEB). Not read: 2D elements, layouts (.npl). The app page says Allplan .ndw is beta and that it cannot save",
+          "evidence": "crates/suite-domain/src/loaders/allplan.rs module doc; README table (Allplan listed as beta, read only)",
+          "language": "Rust",
+          "approach": "own parser (clean-room spec)",
+          "useful_for_rodeo": "The only open reader of .ndw: the 40-byte element header, the 0xC6 body records, and how macros are placed. Use it to check any Rodeo import of Allplan drawings",
+          "notes": "LGPL-3.0. Repo renamed from open-3d-viewer, see Archicad entry. Allplan also saves DWG and IFC, which Rodeo already reads (VERSIONS.md note)"
+        }
+      ],
+      "gaps": "2D elements, colours and materials (partly from the project folder), layouts (.npl), and the .ndw files of Allplan 2010 to 2026 by version: no spec or file version marker is public. No open project covers Allplan's own project database or PythonParts. Allplan's DWG and IFC output is covered by other groups",
+      "searched": [
+        "gh search repos: allplan (returned PythonParts SDK, examples and spam), ndw allplan (search failed on rate limit; retried with allplan only)",
+        "gh search repos: allplan BIM and Python parts repositories",
+        "WebSearch: Allplan .ndw file format reader open source github (surfaced open-3d-viewer PR #39, #47, #62, #65 and issue #31 on OpenAEC-Foundation)",
+        "gh api confirm: OpenAEC-Foundation/open-bim-suite, fluitpc/open-bim-suite (fork)"
+      ]
+    },
+    {
+      "app": "Chief Architect",
+      "vendor": "Chief Architect, Inc.",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".plan", ".layout", ".calibz"],
+          "what": ".plan is the building model; .layout is the sheet set; .calibz is named in the task brief but not found in any source checked",
+          "container": "not known (not verified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Chief Architect X-series (plan files)",
+              "app_releases": "2010s-2026",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "Chief Architect Viewer reference manual (official, does not describe the file layout); Chief Architect KB-00013 (DWG/DXF export only)"
+            },
+            {
+              "label": "Chief Architect 9 and earlier (.pl1)",
+              "app_releases": "pre-2010",
+              "marker": "extension .pl1; per third-party sites, not opened in a new version without conversion",
+              "covered_by": [],
+              "source": "WebSearch snippet of filext-style pages; not verified"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing open for .plan, .layout or .calibz. Only export paths are documented (DWG/DXF via the program). Third-party 'PLAN' pages describing JSON are about other programs. Home Designer (Chief's sister program, which uses the same .plan extension per search snippets) has no open reader either",
+      "searched": [
+        "gh search repos: chief architect (only X16 spam and unrelated repos)",
+        "gh search code: calibz (only unrelated code)",
+        "WebSearch: Chief Architect .plan .calibz file format open source reader parser (only Chief's viewer manual, KB article, and third-party extension sites)"
+      ]
+    },
+    {
+      "app": "Home Designer",
+      "vendor": "Chief Architect, Inc.",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".plan"],
+          "what": "home plan (same family as Chief Architect's .plan; search snippets say they share the extension)",
+          "container": "not known",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Home Designer 2026 and earlier",
+              "app_releases": "not known",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "search snippets only"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or spec. Home Designer is searched here because the brief names it with Chief Architect; the search snippets for it are spam",
+      "searched": [
+        "gh search repos: home designer (spam only), home designer plan",
+        "WebSearch: Chief Architect .plan file format (covers Home Designer's extension)"
+      ]
+    },
+    {
+      "app": "Sweet Home 3D",
+      "vendor": "eTeks (Emmanuel Puybaret), open source",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".sh3d"],
+          "what": "home (plan, levels, walls, furniture, rooms, dimensions, labels) and the models and textures it uses",
+          "container": "ZIP archive: entry 'Home' (Java serialization of the Home object), entry 'Home.xml' from 5.3 (DTD SweetHome3D.dtd), optional 'ContentDigests' (SHA-1, from 4.4), numbered entries for models and images",
+          "spec": "published: https://www.sweethome3d.com/SweetHome3D.dtd is the XML DTD (named in the source); open source code (GPL-2.0 or later per source headers)",
+          "versions": [
+            {
+              "label": "Sweet Home 3D 7.4 (current in the mirror)",
+              "app_releases": "2024",
+              "marker": "Home.CURRENT_VERSION = 7400 written to the 'version' attribute of the root element of Home.xml (and the Java-serialized Home)",
+              "covered_by": ["keich/SweetHome3D", "leandrodaf/3d-new-era-ai"],
+              "source": "keich/SweetHome3D src/com/eteks/sweethome3d/model/Home.java (CURRENT_VERSION = 7400); io/HomeXMLExporter.java (writeAttribute version); io/HomeXMLHandler.java (DTD: version CDATA #IMPLIED)"
+            },
+            {
+              "label": "Sweet Home 3D 5.3 to 7.3",
+              "app_releases": "2016-2024",
+              "marker": "Home.xml entry present beside Home; reader prefers Home.xml when present, falls back to Home",
+              "covered_by": ["keich/SweetHome3D", "rostskadat/FreeCAD-SH3D", "leandrodaf/3d-new-era-ai"],
+              "source": "io/HomeFileRecorder.java (preferXmlEntry); FreeCAD-SH3D import_sh3d.py reads only Home.xml ('missing Home.xml' error); Sweet Home 3D forum thread on the 5.3 Home.xml entry (search snippet)"
+            },
+            {
+              "label": "Sweet Home 3D 4.4 to 5.2",
+              "app_releases": "2013-2016",
+              "marker": "Home entry only (Java serialization); ContentDigests entry from 4.4 for repair; Home had to be the first ZIP entry in old versions",
+              "covered_by": ["leandrodaf/3d-new-era-ai", "keich/SweetHome3D"],
+              "source": "WebSearch snippet of the sweethome3d.com forum on the .sh3d format; keich test resources (damagedHomeWithContentDigests.sh3d, home1.sh3d in src/test)"
+            },
+            {
+              "label": "Sweet Home 3D 1.x to 4.x",
+              "app_releases": "2005-2012",
+              "marker": "Home entry (Java serialization), older class versions",
+              "covered_by": [],
+              "source": "not checked; ralic/sweethome-3d is the 5.4 tree, no old tree found"
+            }
+          ]
+        },
+        {
+          "ext": [".sh3f"],
+          "what": "furniture library (furniture catalogue packaged as ZIP)",
+          "container": "ZIP archive",
+          "spec": "partial: Just Solve File Format wiki (archiveteam) describes the layout; not an official spec",
+          "versions": [
+            {
+              "label": "furniture library, any version",
+              "app_releases": "2007-2026",
+              "marker": "must contain PluginFurnitureCatalog.properties (metadata); models and icons as JPEG, PNG, OBJ and MTL",
+              "covered_by": ["ralic/sweethome-3d", "lcorbasson/sh3d-importedfurniture"],
+              "source": "WebSearch: justsolve.archiveteam.org Sweet Home 3D Furniture Library; GitHub code search hits for PluginFurnitureCatalog.properties in ralic/sweethome-3d and AlbrechtL/Symbols-electrical-de (sample library contents, not read)"
+            }
+          ]
+        },
+        {
+          "ext": [".sh3t"],
+          "what": "texture library (textures with their descriptions, ZIP)",
+          "container": "ZIP archive",
+          "spec": "closed/official usage only; sweethome3d.com says it is a ZIP that any archive tool opens",
+          "versions": [
+            {
+              "label": "texture library, any version",
+              "app_releases": "not known",
+              "marker": "ZIP; texture images with a description (official page)",
+              "covered_by": [],
+              "source": "sweethome3d.com/import-textures (WebSearch snippet); SourceForge SweetHome3D-textures/Textures-1.1 listing"
+            }
+          ]
+        },
+        {
+          "ext": [".sh3p"],
+          "what": "plug-in package (Java plug-in jar, not a document)",
+          "container": "JAR",
+          "spec": "open source (SDK in the source tree)",
+          "versions": [
+            {
+              "label": "plug-in API",
+              "app_releases": "2007-2026",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "not read"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/keich/SweetHome3D",
+          "formats": [".sh3d", ".sh3f", ".sh3t", ".sh3p"],
+          "role": "spec/notes",
+          "versions": "Source of Sweet Home 3D 7.4 (Home.CURRENT_VERSION = 7400); has HomeFileRecorder (Home and Home.xml, ContentDigests), HomeXMLExporter and HomeXMLHandler (DTD version attribute), the example homes as XML (src/com/eteks/sweethome3d/io/resources/examples/*.xml) and test .sh3d files with damaged content",
+          "evidence": "src/com/eteks/sweethome3d/model/Home.java line 49 (CURRENT_VERSION = 7400); io/HomeFileRecorder.java; io/ContentDigestManager.java (SHA-1)",
+          "language": "Java",
+          "approach": "own parser (the program itself)",
+          "useful_for_rodeo": "The reference for everything in .sh3d: the Home.xml element and attribute names, the ContentDigests repair rule, and how Home and Home.xml are both written. The source is GPL-2.0 or later, so Rodeo (AGPL-3.0) may read and learn from it, and port logic with attribution. Test homes in src/test are a read-test set",
+          "notes": "UNOFFICIAL mirror of the SVN repo (official is SourceForge, not checked here). Last push 2024-11-07, so it stops at 7.4. Licence API says NOASSERTION; source headers say GPL-2.0 or later"
+        },
+        {
+          "url": "https://github.com/ralic/sweethome-3d",
+          "formats": [".sh3d", ".sh3f"],
+          "role": "test-files",
+          "versions": "Sweet Home 3D 5.4 tree (repo description); 3DModels folder has PluginFurnitureCatalog.properties files (furniture library contents)",
+          "evidence": "repo description: 'Sweet Home 3D version 5.4'; code search hits 3DModels/*/PluginFurnitureCatalog.properties",
+          "language": "Java",
+          "approach": "own (the program)",
+          "useful_for_rodeo": "Old 5.4 tree, useful to compare a pre-Home.xml writer with the 7.4 one. Furniture library contents to test .sh3f reads",
+          "notes": "Pushed 2017-05-02, no licence file checked"
+        },
+        {
+          "url": "https://github.com/rostskadat/FreeCAD-SH3D",
+          "formats": [".sh3d"],
+          "role": "read",
+          "versions": "Home.xml only (Sweet Home 3D 5.3 and later); raises 'Invalid SweetHome3D file: missing Home.xml' for older files",
+          "evidence": "sh3d/import_sh3d.py: 'if \"Home.xml\" not in entries: raise ValueError(...)'; docstring cites SweetHome3D.dtd",
+          "language": "Python",
+          "approach": "own parser (ElementTree over Home.xml)",
+          "useful_for_rodeo": "A small reader of Home.xml's walls, rooms and furniture that could check Rodeo's sh3d reader if Rodeo gets one; shows the DTD-to-element mapping",
+          "notes": "LGPL-3.0. Archived 2024-10-10. Read Home.xml only, no Java serialization"
+        },
+        {
+          "url": "https://github.com/leandrodaf/3d-new-era-ai",
+          "formats": [".sh3d"],
+          "role": "read",
+          "versions": "Home (Java serialization stream, version 5 of the stream protocol) and Home.xml (5.3 and later); models, textures and icons it references are unpacked",
+          "evidence": "crates/newera-sh3d/src/lib.rs (doc: 'a Java serialization stream named Home, and in recent versions also Home.xml'); crates/newera-sh3d/src/javaser.rs (stream magic 0xACED, version 5, handles 0x7E0000)",
+          "language": "Rust",
+          "approach": "own parser (its own Java serialization reader)",
+          "useful_for_rodeo": "A Java-serialization reader written from the public stream protocol, not from SH3D code, so it shows how to read the old Home entry without Java. Its javaser.rs keeps every field and custom writeObject, which is what Home needs",
+          "notes": "Apache-2.0 Rust app (open-source home design editor, 302 stars). Pushed 2026-12-05. The crate says it contains no Sweet Home 3D code. Covers the pre-5.3 Home entry as well"
+        },
+        {
+          "url": "https://github.com/lcgamboa/sh3dtoblender",
+          "formats": [".sh3d (via plug-in export XML/OBJ zip)"],
+          "role": "read",
+          "versions": "Reads the XML/OBJ zip made by the SH3D export plug-in (version 1.3.1 and later no longer exports structure); does not read .sh3d directly",
+          "evidence": "README: 'Version 1.3.1 and above of the HTML export plugin no longer exports the object of the house structure'; script sh3d_xml_to_blender.py",
+          "language": "Python (Blender 2.79 script)",
+          "approach": "reads an export, not the file",
+          "useful_for_rodeo": "Light only: a Blender route for walls and furniture from the export",
+          "notes": "GPL-2.0, Blender 2.79 era, pushed 2020-01-07"
+        },
+        {
+          "url": "https://github.com/DrSkunk/sh3d-ikea-models",
+          "formats": [".sh3f"],
+          "role": "add-on",
+          "versions": "not checked",
+          "evidence": "repo description only: 'Import IKEA models into Sweet Home 3D'",
+          "language": "Java",
+          "approach": "not checked",
+          "useful_for_rodeo": "Probably nothing for file reading; listed because it writes furniture entries into a library",
+          "notes": "GPL-2.0. Pushed 2026-10-21. Not read"
+        },
+        {
+          "url": "https://github.com/lcorbasson/sh3d-importedfurniture",
+          "formats": [".sh3f"],
+          "role": "test-files",
+          "versions": "not stated",
+          "evidence": "repo description: additional furniture libraries",
+          "language": "none",
+          "approach": "library content",
+          "useful_for_rodeo": "Furniture library sample content for .sh3f reads",
+          "notes": "No licence. Pushed 2016-10-28. Not downloaded"
+        }
+      ],
+      "gaps": "Sweet Home 3D 1.x to 4.x (Home entry, older class versions): no open tree checked here, the keich mirror starts at the 4.4+ layout. .sh3t texture file layout beyond 'ZIP of images and descriptions' is not documented in any open repo found. .sh3p plug-in API: not checked. A 2026 or 7.5+ file version: not found (the mirror stops at 7.4). Rodeo has no .sh3d reader on the current VERSIONS.md list",
+      "searched": [
+        "gh search repos: sweet home 3d furniture, sweethome3d, sh3d, sh3d parser, sh3f, sweet home 3d (several pages)",
+        "gh search code: PluginFurnitureCatalog.properties, Home.xml sweethome (noise filtered)",
+        "gh api confirm: keich/SweetHome3D, ralic/sweethome-3d, rostskadat/FreeCAD-SH3D, lcgamboa/sh3dtoblender, DrSkunk/sh3d-ikea-models, lcorbasson/sh3d-importedfurniture, leandrodaf/3d-new-era-ai, sweethome3d/sweethome3d and GraphisoftDev (both 404, no official GitHub org repo for SH3D)",
+        "WebSearch: Sweet Home 3D file format .sh3d Home.xml version history serialized Home entry; Sweet Home 3D .sh3f furniture library and .sh3t textures library format (Just Solve, sweethome3d.com)"
+      ]
+    },
+    {
+      "app": "ACCA Edificius",
+      "vendor": "ACCA software",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".edf"],
+          "what": "BIM project (not verified)",
+          "container": "not known",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "any",
+              "app_releases": "not known",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "nothing found"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing open found for .edf. Quick check only",
+      "searched": [
+        "gh search repos: edificius acca (no hits), edificius",
+        "WebSearch: not run separately; the repo search returned nothing"
+      ]
+    },
+    {
+      "app": "Envisioneer",
+      "vendor": "Envisioneer (Fan, Marketing; now Ruby/Anasazi)",
+      "status": "discontinued (not verified)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing open for Envisioneer files. Search results were spam (unrelated 'envisioneer' marketing text). Not verified whether the product is still sold",
+      "searched": [
+        "gh search repos: envisioneer (spam only)"
+      ]
+    },
+    {
+      "app": "Punch! Home Design Studio",
+      "vendor": "Punch Software (ImagiSoft)",
+      "status": "active (not verified)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing open for Punch's own file formats. The only hit is an install guide (ChartBossBlaze/Punch-Home-Design-Studio-Install-Guide), which is not a format project and was not read",
+      "searched": [
+        "gh search repos: punch home design (install guides only)",
+        "gh search repos: home designer (spam)"
+      ]
+    }
+  ]
+}

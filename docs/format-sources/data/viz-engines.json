@@ -1,0 +1,1274 @@
+{
+  "group": "viz-engines",
+  "apps": [
+    {
+      "app": "Unreal Engine",
+      "vendor": "Epic Games",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".uasset", ".umap", ".uexp", ".ubulk", ".uptnl"],
+          "what": "package (assets, maps, bulk data; .uexp holds export data, .ubulk and .uptnl streamed mips or bulk payloads)",
+          "container": "custom binary (package summary, name/import/export tables, tagged properties)",
+          "spec": "closed (Epic publishes no spec; community reverse engineering only)",
+          "versions": [
+            {
+              "label": "UE4.0 to UE5.x package file versions",
+              "app_releases": "UE 4.0 (2014) to UE 5.7",
+              "marker": "package magic and the file-version fields in the package summary (UE4 and UE5 version numbers; a legacy file version); unversioned packages carry zeroed version fields and need the engine release passed in",
+              "covered_by": ["atenfyr/UAssetAPI", "atenfyr/UAssetGUI", "FabianFG/CUE4Parse", "4sval/FModel", "jokelbaf/uasset-parser", "jorgenpt/uasset-rs", "tera8m4/rust-uasset", "itsakeyfut/uasset-lens", "ThreeNativeHQ/threenative-engine"],
+              "source": "UAssetAPI README ('~4.13 to 5.7'); CUE4Parse README (UE4 and UE5); jokelbaf/uasset-parser README (PackageFileVersion.from_release(4, 25) for zeroed version fields)"
+            },
+            {
+              "label": "UE1 to UE4 packages (classic viewer)",
+              "app_releases": "UE1 to UE4",
+              "marker": "same package family, older layout; not re-read here",
+              "covered_by": ["gildor2/UEViewer"],
+              "source": "UE Viewer README ('all engine versions (from 1 to 4) are supported')"
+            },
+            {
+              "label": "Mesh payload layouts (UE4.6 to UE5.x)",
+              "app_releases": "UE4.6 to UE5.x",
+              "marker": "three serialized source-model layouts: raw-mesh (FRawMesh, UE4.6 to 4.2x), mesh-description-ue4 (FMeshDescription, UE4.2x) and mesh-description (UE5.x, named element containers)",
+              "covered_by": ["ThreeNativeHQ/threenative-engine"],
+              "source": "packages/raw-unreal README table in ThreeNativeHQ/threenative-engine"
+            }
+          ]
+        },
+        {
+          "ext": [".pak"],
+          "what": "archive of cooked packages (UE4-era container)",
+          "container": "custom binary archive with footer and index (index may be encrypted or compressed)",
+          "spec": "closed (community notes only)",
+          "versions": [
+            {
+              "label": "Pak versions 1, 2, 3, 4 and 7",
+              "app_releases": "UE4.x (older paks) to UE4/UE5-era paks",
+              "marker": "footer: u32 magic, u32 version, index offset, index size, 20-byte SHA-1 index hash; version 1 has no encryption, version 2 no encryption, versions 3, 4 and 7 add later fields",
+              "covered_by": ["panzi/u4pak", "trumank/repak", "jashking/UnrealPakViewer"],
+              "source": "panzi/u4pak u4pak.py (version branches 1, 2, 3, 4, 7; footer unpack '<IIQQ20s'); trumank/repak repak/src/footer.rs (VersionMajor and Version::V8A/V8B tables, 'wide range of versions' in README)"
+            }
+          ]
+        },
+        {
+          "ext": [".utoc", ".ucas"],
+          "what": "IoStore container (UE4.25+ and UE5 cooked content; table of contents and chunk data)",
+          "container": "custom binary (TOC plus chunk blob)",
+          "spec": "closed (community notes only)",
+          "versions": [
+            {
+              "label": "IoStore container and TOC versions",
+              "app_releases": "UE4.25 onward",
+              "marker": "TOC version and container header version fields (retoc overrides them with PreInitial, Initial, LocalizedPackages, OptionalSegmentPackages, NoExportInfo, SoftPackageReferences, SoftPackageReferencesOffset)",
+              "covered_by": ["trumank/retoc"],
+              "source": "trumank/retoc README (--override-container-header-version and --override-toc-version possible values)"
+            }
+          ]
+        },
+        {
+          "ext": [".usmap"],
+          "what": "mappings file (unofficial type schema used to read unversioned properties)",
+          "container": "binary",
+          "spec": "closed (community format)",
+          "versions": [
+            {
+              "label": "usmap mappings",
+              "app_releases": "UE4 and UE5 games (community tools)",
+              "marker": "not re-read here",
+              "covered_by": ["atenfyr/UAssetAPI"],
+              "source": "UAssetAPI README ('reading capability for the unofficial .usmap format')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Unreal Engine source (Epic EULA)", "url": "https://github.com/EpicGames/UnrealEngine", "notes": "source is gated behind Epic's GitHub access request; engine binaries are closed; the .uasset format is not published as a spec" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/atenfyr/UAssetAPI",
+          "formats": [".uasset", ".umap", ".uexp", ".usmap"],
+          "role": "read+write",
+          "versions": "UE ~4.13 to 5.7, cooked and uncooked; JSON round trip with binary equality checks",
+          "evidence": "README 'Low-level read/write capability for a wide variety of cooked and uncooked .uasset files from ~4.13 to 5.7'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "The most complete open read and write model of the package format and its property types; useful as a reference for tagged-property and export-table logic. C# so it cannot be bundled, but its structure and version branches can be learned from.",
+          "notes": "MIT. Its README says it does not accept AI-generated code. A companion GUI is in atenfyr/UAssetGUI."
+        },
+        {
+          "url": "https://github.com/atenfyr/UAssetGUI",
+          "formats": [".uasset", ".umap"],
+          "role": "read+write",
+          "versions": "same as UAssetAPI (wraps it)",
+          "evidence": "README: graphical wrapper around UAssetAPI",
+          "language": "C#",
+          "approach": "wraps UAssetAPI",
+          "useful_for_rodeo": "Only a wrapper; useful as a test harness for checking how a package round-trips.",
+          "notes": "MIT, active 2026-11."
+        },
+        {
+          "url": "https://github.com/FabianFG/CUE4Parse",
+          "formats": [".uasset", ".umap", ".uexp", ".ubulk", ".pak", ".utoc", ".ucas"],
+          "role": "read",
+          "versions": "UE4 and UE5 packages, pak and IoStore archives; game-specific versions set by an EGame enum",
+          "evidence": "README 'parsing library ... generated by Unreal Engine 4 and 5'; its version container is set per game (for example GAME_UE4_27)",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "The broadest open reader of UE4 and UE5 archives and packages, including IoStore and texture and mesh decoding. Its per-game version table is the best open map of which UE releases changed which file versions.",
+          "notes": "Apache-2.0. Used by FModel. Pushed 2026-12-02."
+        },
+        {
+          "url": "https://github.com/4sval/FModel",
+          "formats": [".pak", ".utoc", ".ucas", ".uasset", ".umap"],
+          "role": "read",
+          "versions": "UE4 and UE5 (through CUE4Parse)",
+          "evidence": "README: 'opens UE4 and UE5 game archives'",
+          "language": "C#",
+          "approach": "wraps CUE4Parse",
+          "useful_for_rodeo": "A working archive explorer and exporter for meshes, maps, textures and animations; its export paths show what a usable mesh and material import needs.",
+          "notes": "GPL-3.0 application; copy nothing, learn from behaviour only. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/gildor2/UEViewer",
+          "formats": [".pak", ".uasset", ".umap", ".psk", ".pskx", ".ps"],
+          "role": "read",
+          "versions": "Unreal Engine 1 to 4",
+          "evidence": "README 'Currently all engine versions (from 1 to 4) are supported'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Covers the old UE1 to UE3 packages nobody else reads, and exports meshes and textures; the older layouts are the gap in the newer tools.",
+          "notes": "MIT, last pushed 2024-03-16, so no UE5 coverage."
+        },
+        {
+          "url": "https://github.com/trumank/retoc",
+          "formats": [".utoc", ".ucas", ".pak"],
+          "role": "read+write",
+          "versions": "IoStore container and TOC versions (selectable header and TOC overrides); converts Zen to Legacy assets",
+          "evidence": "README CLI: --override-container-header-version and --override-toc-version possible values from PreInitial to SoftPackageReferencesOffset",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The clearest open description of IoStore container versions and of how Zen and Legacy assets relate.",
+          "notes": "MIT, Rust. Pushed 2026-08-13."
+        },
+        {
+          "url": "https://github.com/trumank/repak",
+          "formats": [".pak"],
+          "role": "read+write",
+          "versions": "wide range of pak versions, with footer version_major enum",
+          "evidence": "README 'Supports reading and writing a wide range of versions'; repak/src/footer.rs (VersionMajor, Version::V8A and V8B compression tables)",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Clean Rust pak reader and writer with the version tables in the source; can rewrite an index in place.",
+          "notes": "Apache-2.0. Pushed 2026-02-20."
+        },
+        {
+          "url": "https://github.com/panzi/u4pak",
+          "formats": [".pak"],
+          "role": "read+write",
+          "versions": "pak versions 1, 2, 3, 4 and 7",
+          "evidence": "u4pak.py: 'if self.version == 1 ... elif self.version == 2 ... 3 ... 4 ... 7', else unsupported",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Short, readable pak parser; its version branches are the quickest way to see which pak versions differ.",
+          "notes": "No licence detected by GitHub. Pushed 2022-10-30. Has a Rust rewrite at panzi/rust-u4pak (not listed here)."
+        },
+        {
+          "url": "https://github.com/jashking/UnrealPakViewer",
+          "formats": [".pak", ".ucas", ".utoc"],
+          "role": "read",
+          "versions": "UE4 pak and ucas files (per its description)",
+          "evidence": "repo description: 'supports UE4 pak/ucas files'",
+          "language": "C++",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "GUI for listing pak contents; small, but shows a second independent reader.",
+          "notes": "MIT, Chinese-language README. Pushed 2026-03-06."
+        },
+        {
+          "url": "https://github.com/jokelbaf/uasset-parser",
+          "formats": [".uasset", ".umap", ".uexp", ".ubulk", ".uptnl"],
+          "role": "read",
+          "versions": "UE4 and UE5 packages; from_release(4, 25) for zeroed version fields; IoStore not supported",
+          "evidence": "README: 'Parser and decoder for Unreal Engine 4/5 .uasset packages'; 'PackageFileVersion.from_release(4, 25)'; 'Not supported: IoStore containers'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Pure-Python package reader that handles the uexp and ubulk split and the unversioned-package case; a readable reference for the same parts UAssetAPI covers.",
+          "notes": "MIT. Pushed 2026-08-05; small (3 stars)."
+        },
+        {
+          "url": "https://github.com/tera8m4/rust-uasset",
+          "formats": [".uasset", ".umap"],
+          "role": "read",
+          "versions": "UE4 and UE5 (not checked version by version)",
+          "evidence": "repo description: reads .uasset and .umap as text or JSON with Blueprint graphs",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Modest, but a compact Rust reader that prints the package in a readable form.",
+          "notes": "MIT-0. Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/jorgenpt/uasset-rs",
+          "formats": [".uasset"],
+          "role": "read",
+          "versions": "UE asset files (version range not checked)",
+          "evidence": "repo description 'Parsing of Unreal Engine asset files (uassets) in Rust'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Small Rust reader; a possible cross-check for the header fields.",
+          "notes": "Apache-2.0. Last pushed 2025-06-25."
+        },
+        {
+          "url": "https://github.com/itsakeyfut/uasset-lens",
+          "formats": [".uasset", ".umap"],
+          "role": "read",
+          "versions": "UE5 assets (per description)",
+          "evidence": "repo description: 'hand-written parser for Unreal Engine 5 .uasset / .umap binary files'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "UE5 static analysis (lint, size budgets); the lint rules say what a clean UE5 package looks like.",
+          "notes": "Apache-2.0. Archived 2026-08-18."
+        },
+        {
+          "url": "https://github.com/ThreeNativeHQ/threenative-engine",
+          "formats": [".uasset"],
+          "role": "read",
+          "versions": "UE4.6 to UE4.2x raw-mesh and mesh-description-ue4 layouts; UE5.x mesh-description",
+          "evidence": "packages/raw-unreal/README.md table (mesh-description, mesh-description-ue4, raw-mesh and the payload stores)",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "Reads static-mesh geometry straight from .uasset into typed arrays, with every path self-validating. Directly relevant to pulling UE meshes into a browser editor.",
+          "notes": "MIT. The repo is a game framework; the relevant part is packages/raw-unreal (@threenative/raw-unreal on npm, MIT, 0.1.35, published 2026-12-05). Meshes only, no materials."
+        },
+        {
+          "url": "https://github.com/Geomappit/ModelConstructor",
+          "formats": [".udatasmith", ".udsmesh"],
+          "role": "read",
+          "versions": "Datasmith files from BIM and Twin Sync exports (version not stated)",
+          "evidence": "README: 'imports a Datasmith file into its own folder and level, prepares it for Nanite'",
+          "language": "C++",
+          "approach": "Unreal Engine plugin (uses Epic's Datasmith importer)",
+          "useful_for_rodeo": "Shows the Unreal-side expectations for Datasmith from BIM tools (large meshes, instancing); useful for shaping a Datasmith export.",
+          "notes": "Apache-2.0. Version 1.0.0. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/botero-dev/bl_datasmith",
+          "formats": [".udatasmith", ".udsmesh"],
+          "role": "read+write",
+          "versions": "Datasmith as written by Blender add-on; Unreal plugin versions per release",
+          "evidence": "README: 'Blender add-on to import and export Epic Games Datasmith format from Blender, and a corresponding plugin for Unreal Engine'",
+          "language": "Python",
+          "approach": "own writer (Datasmith SDK conventions)",
+          "useful_for_rodeo": "The most direct open Datasmith writer and reader; shows the scene hierarchy, mesh and material records an exporter must produce for Twinmotion and Unreal users.",
+          "notes": "Licence file present, SPDX not detected by GitHub. Pushed 2026-02-10. Imports into Blender too."
+        },
+        {
+          "url": "https://github.com/Fraxul/UnityDatasmithImporter",
+          "formats": [".udatasmith"],
+          "role": "read",
+          "versions": "Datasmith bundles (version not stated)",
+          "evidence": "repo description: 'Unity ScriptedImporter for Unreal Datasmith bundles'",
+          "language": "C#",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Only a reader for Datasmith bundles in Unity; useful as a second independent reader.",
+          "notes": "No licence. Pushed 2020-12-06."
+        },
+        {
+          "url": "https://github.com/vimaec/vim-datasmith",
+          "formats": [".udatasmith"],
+          "role": "write",
+          "versions": "Datasmith output from VIM (version not stated)",
+          "evidence": "repo description: 'A VIM to DataSmith converter'",
+          "language": "C++",
+          "approach": "own writer",
+          "useful_for_rodeo": "Writer for BIM scene data into Datasmith; shows the element to actor mapping.",
+          "notes": "MIT. Pushed 2021-08-19."
+        }
+      ],
+      "gaps": "No open reader for UE5 IoStore assets beyond retoc, CUE4Parse and FModel; no open writer for .uasset Blueprint or material graphs at UE5.4+; nothing open documents .uexp/.ubulk sizing rules across UE4.20 to UE5.7 in one place. UE3 and older packages are read only by UEViewer.",
+      "searched": ["UAssetAPI", "CUE4Parse", "FModel", "UEViewer umodel", "uasset", "udatasmith", "datasmith", "datasmith unreal", "unreal pak parser", "unreal pak", "unreal uasset", "UE4 pak reader", "unreal engine uasset parser python", "UnrealPakViewer", "retoc", "npm uasset", "crates uasset", "web: Epic Datasmith exporter SDK github udatasmith format"]
+    },
+    {
+      "app": "Unreal Datasmith",
+      "vendor": "Epic Games",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".udatasmith", ".udsmesh"],
+          "what": "scene (.udatasmith: actor hierarchy, instances, materials references) and mesh payload (.udsmesh)",
+          "container": "text (.udatasmith, XML-based per FME's description) and binary (.udsmesh)",
+          "spec": "closed (Epic SDK in the Unreal Engine source, gated)",
+          "versions": [
+            {
+              "label": "Datasmith as shipped with Unreal Engine",
+              "app_releases": "Unreal Engine 4.x and 5.x; Epic warns the format can change between engine versions",
+              "marker": "not read here (format header inside .udatasmith)",
+              "covered_by": ["botero-dev/bl_datasmith", "Geomappit/ModelConstructor", "vimaec/vim-datasmith", "Fraxul/UnityDatasmithImporter"],
+              "source": "web: FME UDATASMITH writer doc (scene hierarchy of Unreal actors, 32-bit coordinates); web: Epic Datasmith export SDK guidelines (format may change between engine versions)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Datasmith Export SDK", "url": "https://dev.epicgames.com/documentation/unreal-engine/datasmith-export-sdk-guidelines", "notes": "ships in the Unreal Engine source under Engine/Source/Programs/Enterprise/Datasmith; needs Epic's GitHub access request; the Windows exporter plugins also need the host app SDK (Trimble or Autodesk)" },
+        { "name": "Datasmith Revit, SketchUp and 3ds Max exporter plugins", "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/datasmith-supported-software-and-file-types", "notes": "exporter plugin source lives in the same gated engine repo; Epic lists the supported host apps" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/botero-dev/bl_datasmith",
+          "formats": [".udatasmith", ".udsmesh"],
+          "role": "read+write",
+          "versions": "Datasmith written by the Blender add-on; matched to the Unreal plugin release",
+          "evidence": "README: Blender add-on and Unreal Engine plugin for Datasmith; releases ship a zip per engine version",
+          "language": "Python",
+          "approach": "own writer (Datasmith SDK conventions)",
+          "useful_for_rodeo": "The most direct open Datasmith exporter; use it as the reference for a Datasmith export from Rodeo that Twinmotion or Unreal users can import.",
+          "notes": "Licence file present, SPDX not detected. Pushed 2026-02-10."
+        },
+        {
+          "url": "https://github.com/Geomappit/ModelConstructor",
+          "formats": [".udatasmith", ".udsmesh"],
+          "role": "read",
+          "versions": "Datasmith from BIM and Twin Sync exports (not stated)",
+          "evidence": "README: Datasmith import and model preparation tools for Unreal Engine",
+          "language": "C++",
+          "approach": "Unreal Engine plugin",
+          "useful_for_rodeo": "Shows what large Datasmith scenes (thousands of meshes) need on import, which matters for Rodeo's own export size.",
+          "notes": "Apache-2.0. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/vimaec/vim-datasmith",
+          "formats": [".udatasmith"],
+          "role": "write",
+          "versions": "not stated",
+          "evidence": "repo description: 'A VIM to DataSmith converter'",
+          "language": "C++",
+          "approach": "own writer",
+          "useful_for_rodeo": "A second example of writing the scene hierarchy from BIM elements.",
+          "notes": "MIT. Pushed 2021-08-19."
+        },
+        {
+          "url": "https://github.com/Fraxul/UnityDatasmithImporter",
+          "formats": [".udatasmith"],
+          "role": "read",
+          "versions": "Datasmith bundles (not stated)",
+          "evidence": "repo description: 'Unity ScriptedImporter for Unreal Datasmith bundles'",
+          "language": "C#",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Independent reader for Datasmith bundles; a cross-check on the scene records.",
+          "notes": "No licence. Pushed 2020-12-06."
+        }
+      ],
+      "gaps": "No open .udsmesh spec; the Datasmith SDK source is gated and its file-format version history is not published; no open reader checked for Datasmith materials beyond bl_datasmith.",
+      "searched": ["udatasmith", "datasmith", "datasmith unreal", "unreal datasmith importer", "web: Epic Datasmith exporter SDK github udatasmith format", "web: FME udatasmith writer"]
+    },
+    {
+      "app": "Unity",
+      "vendor": "Unity Technologies",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".unity", ".prefab", ".asset", ".meta", ".controller", ".mat"],
+          "what": "scene, prefab, asset and meta files (Unity YAML when text-serialized; binary SerializedFile when built)",
+          "container": "text (Unity YAML) or binary SerializedFile",
+          "spec": "closed (Unity documents the YAML form only in part)",
+          "versions": [
+            {
+              "label": "SerializedFile versions 5 to 23",
+              "app_releases": "Unity 3.x (old SerializedFile) to Unity 6.x",
+              "marker": "SerializedFile header: metadata size, file size, version (u32), data offset, endianness; the version field gates type-tree and object-id layouts",
+              "covered_by": ["K0lb3/UnityPy", "ata4/disunity", "Unity-Technologies/UnityDataTools", "AssetRipper/AssetRipper", "Latias94/unity-asset", "jtk18/unity-bundle-assets", "fatal10110/unity-asset-reader"],
+              "source": "UnityPy UnityPy/files/SerializedFile.py (header.version branches at 5, 6, 13, 14, 16, 17, 21, 23); UnityDataTools v1.3.5 release (version 23 supported, Unity 6.6) via web search; disunity README (0.3 for Unity 3.x; 0.5 for Unity 2 to 5)"
+            },
+            {
+              "label": "Unity 6.x serialized file format",
+              "app_releases": "Unity 6000.x",
+              "marker": "version 23 and later",
+              "covered_by": ["Unity-Technologies/UnityDataTools"],
+              "source": "UnityDataTools release notes (secondhand, via web search): UnityFileSystem updated to 6000.5.0a8 build, supports format version 23, Unity 6.6 support added"
+            }
+          ]
+        },
+        {
+          "ext": [".unity3d", ".bundle", ".assetbundle"],
+          "what": "AssetBundle (container of serialized files and resources)",
+          "container": "UnityFS archive (header, block table, compressed blocks)",
+          "spec": "closed (community and Unity tool sources only)",
+          "versions": [
+            {
+              "label": "UnityFS archives",
+              "app_releases": "Unity 5.3 onward (UnityFS); older UnityRaw bundles in Unity 3 to 4",
+              "marker": "not re-read here (UnityFS signature at the start of the file)",
+              "covered_by": ["K0lb3/UnityPy", "Perfare/AssetStudio", "Latias94/unity-asset", "fatal10110/unity-asset-reader", "Unity-Technologies/UnityDataTools"],
+              "source": "UnityDataTools README (reads AssetBundles and Player content via UnityFileSystemApi); UnityPy README (asset extraction)"
+            }
+          ]
+        },
+        {
+          "ext": [".unitypackage"],
+          "what": "package of assets for import into the editor",
+          "container": "gzip-compressed tar with per-asset folders (pathname, asset, asset.meta)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "unitypackage (tar.gz)",
+              "app_releases": "Unity 4 to 6",
+              "marker": "not re-read here",
+              "covered_by": [],
+              "source": "not verified in this pass"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "UnityFileSystemApi (native library shipped with the Editor)", "url": "https://github.com/Unity-Technologies/UnityDataTools", "notes": "copied from the editor's Data/Tools folder; the library is closed, but UnityDataTools is its public driver and reference" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/K0lb3/UnityPy",
+          "formats": [".unity", ".assets", ".unity3d", ".bundle"],
+          "role": "read+write",
+          "versions": "SerializedFile versions with branches at 5, 6, 13, 14, 16, 17, 21, 22 and 23; type trees and blob type trees",
+          "evidence": "UnityPy/files/SerializedFile.py: 'if header.version < 14', 'version >= 16', 'version >= 23', 'version >= 12 or version == 10' branches; Python 3.8+",
+          "language": "Python",
+          "approach": "own parser (based on AssetStudio)",
+          "useful_for_rodeo": "The most complete open reader and editor for Unity serialized files and bundles, with object-type and mesh and texture decoding. Its version branches are the best open map of serialized-file changes.",
+          "notes": "MIT. Pushed 2026-11-22. README asks for version pinning because breaking changes can happen between minor versions."
+        },
+        {
+          "url": "https://github.com/Perfare/AssetStudio",
+          "formats": [".unity3d", ".assets", ".bundle"],
+          "role": "read+write",
+          "versions": "Unity serialized files and bundles (versions per its own release notes)",
+          "evidence": "repo description: 'a tool for exploring, extracting and exporting assets and assetbundles'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference implementation that UnityPy is based on; useful for mesh and texture export rules.",
+          "notes": "MIT, archived (last pushed 2022-12-08). Historical reference."
+        },
+        {
+          "url": "https://github.com/AssetRipper/AssetRipper",
+          "formats": [".unity", ".prefab", ".asset", ".assets", ".unity3d", ".meta"],
+          "role": "read+write",
+          "versions": "Unity 3.5.0 up to 6000.4.x (quality varies by version)",
+          "evidence": "README: 'AssetRipper supports global Unity versions from 3.5.0 to 6000.4.X'",
+          "language": "C#",
+          "approach": "own parser; converts to Unity-editor project format",
+          "useful_for_rodeo": "Turns serialized binaries back into YAML scenes and prefabs; the converter logic is the best open map of how binary objects map to YAML.",
+          "notes": "GPL-3.0; copy nothing, learn from behaviour only. Pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/Unity-Technologies/UnityDataTools",
+          "formats": [".unity3d", ".assets", ".bundle", ".unitypackage"],
+          "role": "read",
+          "versions": "serialized file format version 23 (v1.3.5); Unity 6.6 support; files without TypeTrees (v1.3.5)",
+          "evidence": "README and release notes (via web search): 'supports version 23 of the serialized file format'; 'parse files directly ... work on files without TypeTrees'",
+          "language": "C#",
+          "approach": "wraps UnityFileSystemApi (closed native library from Unity)",
+          "useful_for_rodeo": "Official Unity tool; its per-release notes are the most reliable source for serialized-file version changes.",
+          "notes": "Licence NOASSERTION (the repo has its own licence file). Pushed 2026-11-26."
+        },
+        {
+          "url": "https://github.com/ata4/disunity",
+          "formats": [".assets", ".unity3d", ".bundle"],
+          "role": "read",
+          "versions": "Unity 2 to 5 (0.5); Unity 3.x (0.3); Unity 4 and 5 (0.4, incomplete)",
+          "evidence": "README 'A note about the versions': 0.3 works best with Unity 3.x; 0.5 'properly support all Unity games from 2 to 5'; asset objectids 'Unity 5 and higher only'",
+          "language": "Java",
+          "approach": "own parser",
+          "useful_for_rodeo": "Clean Java reader of the old serialized layout with a wiki on the format (Serialized file format wiki page).",
+          "notes": "Unlicense. Archived; last pushed 2018-10-08."
+        },
+        {
+          "url": "https://github.com/Latias94/unity-asset",
+          "formats": [".unity", ".asset", ".assets", ".unity3d", ".bundle"],
+          "role": "read",
+          "versions": "Unity YAML and binary SerializedFile (version range not checked)",
+          "evidence": "README: 'Rust toolkit for inspecting, indexing, extracting and making guarded changes to Unity YAML and binary assets'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Rust library covering YAML and binary in one place; a second reader for cross-checking.",
+          "notes": "MIT. Pushed 2026-08-19. README says it does not claim full Unity serialization coverage."
+        },
+        {
+          "url": "https://github.com/jtk18/unity-bundle-assets",
+          "formats": [".unity3d", ".assets", ".bundle"],
+          "role": "read",
+          "versions": "serialized files and bundles (version range not stated)",
+          "evidence": "repo description: 'Pure-Rust reader for Unity asset bundles: textures, sprites, atlases'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Small pure-Rust bundle reader for textures and sprites.",
+          "notes": "MIT. Pushed 2026-09-29."
+        },
+        {
+          "url": "https://github.com/fatal10110/unity-asset-reader",
+          "formats": [".unity3d", ".assets"],
+          "role": "read",
+          "versions": "AssetBundles and serialized files (version range not stated)",
+          "evidence": "repo description: 'Read Unity AssetBundles in the browser and Node.js'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A browser-first reader, the closest to Rodeo's TypeScript stack; relevant to reading bundles in the browser.",
+          "notes": "Licence NOASSERTION, npm package unity-asset-reader 2.0.0 (MIT per npm). Pushed 2026-12-02."
+        }
+      ],
+      "gaps": "No open reader or spec for .unitypackage version history; no open version table for serialized-file versions below 5 or for Unity 6 point releases beyond version 23 in one place; the TypeTree blob layout at version 23 is only in source code.",
+      "searched": ["UnityPy", "AssetStudio", "AssetRipper", "UnityDataTools", "UnityFS", "unity-asset", "unity asset bundle parser", "unitypy", "npm unity-asset-reader", "crates unity-asset", "pypi UnityPy", "web: UnityDataTool Unity-Technologies github serialized file version"]
+    },
+    {
+      "app": "Godot Engine",
+      "vendor": "Godot Foundation (open source, MIT)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".tscn", ".tres"],
+          "what": "scene (.tscn) and resource (.tres) as text",
+          "container": "text (INI-like sections with gd_scene and gd_resource headers)",
+          "spec": "published: https://docs.godotengine.org/en/stable/ (text resource format, documented in the engine source)",
+          "versions": [
+            {
+              "label": "Godot 4 text format (format=3 on the header, FORMAT_VERSION 4 in the engine source)",
+              "app_releases": "Godot 4.x",
+              "marker": "[gd_scene format=N uid=...] header; engine source writes format_version and reads compatible formats",
+              "covered_by": ["godotengine/godot", "Vortiago/textscene-inspector", "MihaMarkic/godot-tscn-parser", "stevearc/godot_parser", "PrestonKnopp/tree-sitter-godot-resource"],
+              "source": "godotengine/godot scene/resources/resource_format_text.h (FORMAT_VERSION = 4, FORMAT_VERSION_COMPAT = 3); scene/resources/resource_format_text.cpp (writes format=, reads fmt and refuses newer formats)"
+            },
+            {
+              "label": "Godot 3 text format (format=2)",
+              "app_releases": "Godot 3.x",
+              "marker": "[gd_scene load_steps=N format=2] header",
+              "covered_by": ["stevearc/godot_parser", "saperio/tscn2json", "GDRETools/gdsdecomp"],
+              "source": "stevearc/godot_parser README example: GDSectionHeader('gd_scene', load_steps=2, format=2); GDRE tools README covers Godot 2.x to 4.x projects"
+            }
+          ]
+        },
+        {
+          "ext": [".scn", ".res"],
+          "what": "scene (.scn) and resource (.res) in binary form",
+          "container": "binary (Godot binary resource format)",
+          "spec": "published: engine source (core/io/resource_format_binary.cpp); not fetched in this pass",
+          "versions": [
+            {
+              "label": "Godot binary resource format (4.x)",
+              "app_releases": "Godot 4.x (3.x binary files differ)",
+              "marker": "binary header magic (RSRC) and version fields; not re-read here",
+              "covered_by": ["GDRETools/gdsdecomp"],
+              "source": "GDRE tools README (decompiling Godot 4.x, 3.x and 2.x projects)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/godotengine/godot",
+          "formats": [".tscn", ".tres", ".scn", ".res"],
+          "role": "read+write",
+          "versions": "text format 4 writes, 3 compat; reads newer formats only as far as FORMAT_VERSION",
+          "evidence": "scene/resources/resource_format_text.h: FORMAT_VERSION = 4, FORMAT_VERSION_COMPAT = 3; resource_format_text.cpp line 1123 'if (format_version > FORMAT_VERSION)'",
+          "language": "C++",
+          "approach": "own parser (the engine itself)",
+          "useful_for_rodeo": "The authority on the text and binary formats; the .tscn writer is the best model for any Godot import or export. Nothing should be copied into Rodeo because MIT allows it, but the engine code is large and the text format is what matters.",
+          "notes": "MIT. Pushed 2026-12-03."
+        },
+        {
+          "url": "https://github.com/GDRETools/gdsdecomp",
+          "formats": [".pck", ".scn", ".res", ".tscn", ".tres", ".gdc"],
+          "role": "read",
+          "versions": "Godot 4.x, 3.x and 2.x projects; bytecode versions listed per engine version",
+          "evidence": "README: 'support for decompiling Godot 4.x, 3.x, and 2.x projects'; --list-bytecode-versions and --pck-version options",
+          "language": "C++",
+          "approach": "fork of Godot engine plus patches (modules/gdsdecomp)",
+          "useful_for_rodeo": "The widest open coverage of old Godot formats, including the binary resource and bytecode versions; a reference for old-version handling.",
+          "notes": "MIT. Pushed 2026-10-14. Builds inside a Godot source tree, so use it to read facts rather than to link."
+        },
+        {
+          "url": "https://github.com/Vortiago/textscene-inspector",
+          "formats": [".tscn", ".tres"],
+          "role": "read",
+          "versions": "Godot 4.6.3 node types (240 instantiable types parsed and linted)",
+          "evidence": "README: 'All 240 of Godot 4.6.3's instantiable node types are parsed and linted, and most render.'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "Browser-capable TypeScript parser and renderer for .tscn; a direct fit for Rodeo's TypeScript code base as a reference for parsing and drawing a Godot scene.",
+          "notes": "MIT. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/stevearc/godot_parser",
+          "formats": [".tscn", ".tres"],
+          "role": "read+write",
+          "versions": "Godot 3 format=2 in its examples; Godot 4 text (not stated)",
+          "evidence": "README: 'Python library for parsing Godot scene files'; example GDSectionHeader(format=2)",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Clean Python reader and writer of the text format; the writer side shows the exact section layout.",
+          "notes": "MIT. Pushed 2026-11-02."
+        },
+        {
+          "url": "https://github.com/MihaMarkic/godot-tscn-parser",
+          "formats": [".tscn"],
+          "role": "read",
+          "versions": "Godot text scene files (version not stated)",
+          "evidence": "repo description: 'Parser for Godot engine's .tscn scene files'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Second independent .tscn parser; cross-check only.",
+          "notes": "MIT. Pushed 2025-12-28."
+        },
+        {
+          "url": "https://github.com/saperio/tscn2json",
+          "formats": [".tscn"],
+          "role": "read",
+          "versions": "Godot 3 scenes (inferred from 2020 date; not checked)",
+          "evidence": "repo description: 'Tool to convert Godot tscn files to json'",
+          "language": "PEG.js",
+          "approach": "own parser (PEG grammar)",
+          "useful_for_rodeo": "A PEG grammar for the text scene format that could be checked against the engine's rules.",
+          "notes": "MIT. Pushed 2025-07-27."
+        },
+        {
+          "url": "https://github.com/PrestonKnopp/tree-sitter-godot-resource",
+          "formats": [".tscn", ".tres", ".godot"],
+          "role": "spec/notes",
+          "versions": "Godot text resources (version not stated)",
+          "evidence": "repo description: 'Godot resource grammar for tree-sitter. Parses tscn, tres, and project.godot files'",
+          "language": "C",
+          "approach": "grammar",
+          "useful_for_rodeo": "A formal grammar for the text formats, useful as a parser test oracle.",
+          "notes": "MIT. Pushed 2025-09-27."
+        }
+      ],
+      "gaps": "Binary .scn and .res version history is not in one place outside the engine source; no open spec table for Godot 4.0 to 4.6 text-format changes beyond the FORMAT_VERSION constant.",
+      "searched": ["godot tscn parser", "godot tscn", "godot scn binary", "gdsdecomp", "godot_parser", "tscn2json", "godotengine/godot", "npm godot-tscn", "web: Godot text resource format"]
+    },
+    {
+      "app": "Twinmotion",
+      "vendor": "Epic Games",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".tm"],
+          "what": "project file (scene, camera, materials, imported Datasmith content)",
+          "container": "custom binary (not documented)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Twinmotion project files",
+              "app_releases": "2019 to 2026 (per public releases; not checked)",
+              "marker": "not known",
+              "covered_by": ["Begalov/BlenderDirectLinkTwinmotion"],
+              "source": "no open reader found; the Blender add-on is a live link, not a file reader"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Twinmotion Direct Link", "url": "https://www.twinmotion.com/", "notes": "live link into Twinmotion, not a file format; the Direct Link protocol is closed" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/Begalov/BlenderDirectLinkTwinmotion",
+          "formats": [".tm"],
+          "role": "add-on",
+          "versions": "not applicable (live link, no file read)",
+          "evidence": "repo description: 'Blender Direct Link to Twinmotion'",
+          "language": "Python",
+          "approach": "wraps Twinmotion Direct Link (closed)",
+          "useful_for_rodeo": "Shows how Blender pushes geometry and materials into Twinmotion without a file; a model for a live-link export if Rodeo ever targets Twinmotion.",
+          "notes": "No licence. Pushed 2020-06-08."
+        }
+      ],
+      "gaps": "No open reader or writer for the .tm project file. Twinmotion users import Datasmith (.udatasmith), which is the practical route (see Unreal Datasmith).",
+      "searched": ["twinmotion", "twinmotion file format", "twinmotion tm reader", "Blender Direct Link Twinmotion"]
+    },
+    {
+      "app": "Lumion",
+      "vendor": "Act-3D B.V.",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".ls10"],
+          "what": "project file (Lumion 10 scene: geometry, surfaces, world transforms, lights)",
+          "container": "tagged binary (4-byte tag, 32-bit little-endian length, payload), with control words and instance grammar inside",
+          "spec": "partial: https://github.com/JamesAugustus/ctlux-ls10 (method notes, inferred from one file)",
+          "versions": [
+            {
+              "label": "Lumion 10 project files (.ls10)",
+              "app_releases": "Lumion 10",
+              "marker": "tag + length container; the grammar notes list the schemas supported",
+              "covered_by": ["JamesAugustus/ctlux-ls10"],
+              "source": "ctlux-ls10 README: 'These notes describe a grammar inferred from one .ls10 project file saved by Lumion 10'"
+            },
+            {
+              "label": "Lumion .lsf files (Lumion 2023 and later)",
+              "app_releases": "Lumion 2023 onward",
+              "marker": "not covered",
+              "covered_by": [],
+              "source": "ctlux-ls10 README (Not covered: .lsf files, Lumion 2023 and later; the file structure introduced with Lumion 2025)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/JamesAugustus/ctlux-ls10",
+          "formats": [".ls10"],
+          "role": "spec/notes",
+          "versions": "Lumion 10 .ls10 only",
+          "evidence": "README 'Scope': input is a Lumion .ls10 project file; Not covered: .lsf and the Lumion 2025 structure",
+          "language": "Python",
+          "approach": "notes plus reader code (not checked)",
+          "useful_for_rodeo": "Clear method notes for a tagged-binary scene with geometry, surfaces and light records, including what could and could not be read.",
+          "notes": "Licence NOASSERTION, marked as independent of Act-3D. Pushed 2026-10-27, one star."
+        }
+      ],
+      "gaps": "Lumion 2023 onward (.lsf) and the 2025 structure are not covered by any open project; cameras, animation, terrain and calibrated materials are not covered.",
+      "searched": ["lumion ls file", "lumion ls10", "lumion lsf", "ctlux-ls10"]
+    },
+    {
+      "app": "Enscape",
+      "vendor": "Enscape GmbH (ownership not checked)",
+      "status": "active (not checked)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or spec for any Enscape project or asset file found. Extension and version history not verified.",
+      "searched": ["enscape file format", "enscape", "enscape asset library format"]
+    },
+    {
+      "app": "D5 Render",
+      "vendor": "D5 Render (not checked)",
+      "status": "active (not checked)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for any D5 Render project file found. Extension and version history not verified.",
+      "searched": ["d5 render format", "d5 render file"]
+    },
+    {
+      "app": "V-Ray (Chaos)",
+      "vendor": "Chaos",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".vrscene"],
+          "what": "scene (ASCII V-Ray scene description; portable between hosts)",
+          "container": "text (ASCII)",
+          "spec": "closed (Chaos docs describe it; no spec found)",
+          "versions": [
+            {
+              "label": "V-Ray scene files (V-Ray 2.x and later; V-Ray 3.0+ incompatible with some readers)",
+              "app_releases": "V-Ray 2.x to 6.x",
+              "marker": "not re-read here (ASCII header and plugin blocks)",
+              "covered_by": ["nilss0n/vrscene_parser", "ChaosGroup/vraygolaem_max", "AndrewHazelden/Vray-Scene-Syntax-Highlighter", "Andrewson3D/blender-for-vray"],
+              "source": "web: Clara.io vrscene import note (V-Ray 2.x only; files made with V-Ray 3.0 or later often fail); web: a database marks the format obsolete while existing workflows still use it"
+            }
+          ]
+        },
+        {
+          "ext": [".vrmesh"],
+          "what": "mesh proxy (binary, loaded on demand at render time)",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": ".vrmesh proxy meshes",
+              "app_releases": "V-Ray 3.x onward (not checked)",
+              "marker": "not re-read here",
+              "covered_by": [],
+              "source": "web: ply2vrmesh converts .ply, .obj, .geo, .bgeo, .abc to .vrmesh (not open source as far as found)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "V-Ray SDK (Chaos)", "url": "https://www.chaos.com/", "notes": "closed; availability and licence not checked in this pass" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/nilss0n/vrscene_parser",
+          "formats": [".vrscene"],
+          "role": "read",
+          "versions": "not stated in README",
+          "evidence": "README: 'Header only C++ parser for VRay .vrscene file.' (no version list found)",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A single-header reader for the ASCII scene; the only open .vrscene parser found, so a candidate for a read-only import.",
+          "notes": "MIT. Pushed 2019-01-02. Version coverage unverified."
+        },
+        {
+          "url": "https://github.com/ChaosGroup/vraygolaem_max",
+          "formats": [".vrscene"],
+          "role": "read",
+          "versions": "V-Ray 3.30 (repo states it targets V-Ray 3.30)",
+          "evidence": "repo description: '3ds Max plugin for V-Ray 3.30 that allows rendering of Golaem .vrscene files'",
+          "language": "C++",
+          "approach": "wraps V-Ray SDK (closed)",
+          "useful_for_rodeo": "Official Chaos code for V-Ray 3.30 .vrscene files, a sample of how the host loads the scene; not a standalone parser.",
+          "notes": "MIT. Pushed 2024-06-17."
+        },
+        {
+          "url": "https://github.com/AndrewHazelden/Vray-Scene-Syntax-Highlighter",
+          "formats": [".vrscene"],
+          "role": "spec/notes",
+          "versions": "not stated",
+          "evidence": "repo description: 'The Vray Scene Syntax Highlighter modules make it easier to compose and edit Chaos V-Ray'",
+          "language": "not checked",
+          "approach": "syntax definition",
+          "useful_for_rodeo": "Syntax rules for the scene language; a lexer reference.",
+          "notes": "No licence. Pushed 2020-01-15."
+        },
+        {
+          "url": "https://github.com/Andrewson3D/blender-for-vray",
+          "formats": [".vrscene"],
+          "role": "write",
+          "versions": "a 2015 Blender fork writing .vrscene (V-Ray 3 era)",
+          "evidence": "repo description: 'Blender with patches for *.vrscene export'",
+          "language": "not checked",
+          "approach": "patches to Blender",
+          "useful_for_rodeo": "Shows one exporter's output layout; old and patch-only.",
+          "notes": "NOASSERTION licence. Pushed 2015-06-02."
+        }
+      ],
+      "gaps": "No open reader for .vrmesh, .vrmat or .vrimg found; no open version table for .vrscene beyond the 2.x and 3.x notes; Chaos docs describe the format, but no spec was found.",
+      "searched": ["vrscene", "vrmesh", "vrmesh reader", "vrscene parser", "vrscene vrmesh V-Ray file format parser open source github", "V-Ray vrscene github"]
+    },
+    {
+      "app": "Corona Renderer",
+      "vendor": "Chaos",
+      "status": "active (not checked)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": ".cxr (Corona scene) has no open reader or spec found in this pass; version history unknown.",
+      "searched": ["corona renderer cxr", "corona cxr"]
+    },
+    {
+      "app": "Chaos Vantage",
+      "vendor": "Chaos",
+      "status": "active (not checked)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No project or scene format for Vantage found in open sources. Search results were installer and licence pages only, which are excluded.",
+      "searched": ["chaos vantage", "chaos vantage file format"]
+    },
+    {
+      "app": "KeyShot",
+      "vendor": "Luxion",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".bip", ".ksp"],
+          "what": ".bip is a KeyShot scene (project with models, materials, lights, studio); .ksp is a packaged project with its referenced assets",
+          "container": "binary (not documented; .ksp is a package of the scene and its assets)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "KeyShot .bip scenes",
+              "app_releases": "KeyShot 6 onward (not checked)",
+              "marker": "not known",
+              "covered_by": ["HackerHarry/biprip"],
+              "source": "biprip README: 'Extract KeyShot Scene files'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "KeyShot SDK", "url": "https://www.keyshot.com/", "notes": "closed; availability not checked in this pass" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/HackerHarry/biprip",
+          "formats": [".bip"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: 'Extract KeyShot Scene files'; code is described by its author as 'VERY cheesy'",
+          "language": "C",
+          "approach": "own parser (undocumented, not checked)",
+          "useful_for_rodeo": "Only open .bip extractor found; it recovers embedded scene files, so it is a starting point for the scene layout, not a spec.",
+          "notes": "MIT. Pushed 2018-04-21, five stars."
+        }
+      ],
+      "gaps": "No open spec or version table for .bip or .ksp; the .ksp package layout is not covered by any project found.",
+      "searched": ["keyshot bip", "keyshot ksp", "biprip", "KeyShot .bip format", "keyshot-mcp npm (not a format reader)"]
+    },
+    {
+      "app": "Octane Render",
+      "vendor": "OTOY",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".orbx"],
+          "what": "ORBX container: scene packaged with models, textures and animation so links do not break",
+          "container": "zip (per OTOY forum comment; secondhand, verify on a sample)",
+          "spec": "closed (OTOY documentation describes the packager; no layout spec)",
+          "versions": [
+            {
+              "label": "ORBX (Octane 1.5 onward; zip-packaged form)",
+              "app_releases": "Octane 1.5 (2014) onward",
+              "marker": "not re-read here",
+              "covered_by": ["brendisurfs/OrbxBatchExport"],
+              "source": "web: OTOY docs (The ORBX File Format; The Packager and the ORBX File); OTOY forum note that the format is a zip (secondhand)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Octane ORBX packager (in Octane)", "url": "https://docs.otoy.com/StandaloneH_DEV/StandaloneDEV/TheORBXFileFormat.htm", "notes": "closed; OTOY's own docs describe what is inside; zip-packaged ORBX lacks some features (embedded MP4, encryption)" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/brendisurfs/OrbxBatchExport",
+          "formats": [".orbx"],
+          "role": "add-on",
+          "versions": "not stated",
+          "evidence": "repo description: 'A batch exporter from Octane for Houdini to ORBX files'",
+          "language": "Python",
+          "approach": "wraps Octane (Houdini side)",
+          "useful_for_rodeo": "Shows how Octane's Houdini side writes ORBX; no reader.",
+          "notes": "No licence. Pushed 2021-05-30."
+        }
+      ],
+      "gaps": "No open ORBX reader found on GitHub; the zip layout is unverified; the Octane scene (.ocs) format has no open reader found.",
+      "searched": ["octane orbx", "orbx", "orbx parser", "web: Octane ORBX file format zip contents reader github"]
+    },
+    {
+      "app": "Redshift",
+      "vendor": "Maxon",
+      "status": "active (not checked)",
+      "formats": [
+        {
+          "ext": [".rs"],
+          "what": "Redshift proxy file (exported geometry and scene data loaded at render time)",
+          "container": "binary (not documented)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Redshift proxy (.rs)",
+              "app_releases": "not checked",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "web: RenderHub .rs guide (describes the proxy's role; no reader or layout)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or spec for .rs found. The search returned Amazon Redshift database tools and an unrelated PostgreSQL proxy (takada-at/rsproxy), which are excluded.",
+      "searched": ["redshift proxy", "redshift proxy .rs file format reader open source", "rsproxy", "Redshift .rs format"]
+    },
+    {
+      "app": "Arnold",
+      "vendor": "Autodesk",
+      "status": "active (not checked)",
+      "formats": [
+        {
+          "ext": [".ass"],
+          "what": "Arnold scene description (text; nodes, shaders, procedural and file references)",
+          "container": "text (ASCII)",
+          "spec": "closed (Arnold SDK docs describe the nodes; no full grammar found)",
+          "versions": [
+            {
+              "label": ".ass scene files",
+              "app_releases": "Arnold 5 to 8 (not checked)",
+              "marker": "not known in this pass",
+              "covered_by": ["JasonNero/ass_bundle"],
+              "source": "ass_bundle README: 'Bundle AutoDesk Arnolds .ass files to be portable'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Arnold SDK (Autodesk)", "url": "https://www.autodesk.com/", "notes": "closed; availability and licence not checked in this pass" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/JasonNero/ass_bundle",
+          "formats": [".ass"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: 'Usage: python -m ass_bundle run [OPTIONS] SOURCE TARGET' bundles .ass files and their resources",
+          "language": "Python",
+          "approach": "own parser (finds file references)",
+          "useful_for_rodeo": "Shows how to find every file a .ass refers to (textures, geometry), which is the part a portable export needs.",
+          "notes": "MIT. Pushed 2022-12-07."
+        }
+      ],
+      "gaps": "No open full reader or grammar for .ass found; version coverage not verified.",
+      "searched": ["arnold ass file", "arnold ass parser", "ass file format arnold"]
+    },
+    {
+      "app": "NVIDIA Omniverse",
+      "vendor": "NVIDIA",
+      "status": "active (not checked)",
+      "formats": [
+        {
+          "ext": [".usd", ".usda", ".usdc", ".usdz"],
+          "what": "Omniverse scenes are OpenUSD; note only (USD readers and writers are covered by another group)",
+          "container": "OpenUSD (text or crate binary, zip for .usdz)",
+          "spec": "published: OpenUSD (Pixar; see USD group)",
+          "versions": [
+            {
+              "label": "USD as used by Omniverse",
+              "app_releases": "not checked",
+              "marker": "see USD group",
+              "covered_by": [],
+              "source": "note only"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Omniverse Kit SDK", "url": "https://developer.nvidia.com/omniverse", "notes": "closed binaries; not checked" }
+      ],
+      "repos": [],
+      "gaps": "Omniverse-specific extensions (.omni layers and Omniverse material bindings) not checked; use the USD group for the file layer.",
+      "searched": ["omniverse", "omniverse usd"]
+    },
+    {
+      "app": "NVIDIA MDL",
+      "vendor": "NVIDIA",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".mdl"],
+          "what": "Material Definition Language module (material source; compiled by the MDL SDK)",
+          "container": "text (MDL language source)",
+          "spec": "published: NVIDIA MDL language reference in the NVIDIA/MDL-SDK repository documentation (not fetched)",
+          "versions": [
+            {
+              "label": "MDL language versions",
+              "app_releases": "MDL 1.x onward (exact revision list not checked)",
+              "marker": "module version directive at the start of the .mdl source (not re-read here)",
+              "covered_by": ["NVIDIA/MDL-SDK", "rdeioris/shadewire", "gonsolo/MdlPegParser"],
+              "source": "NVIDIA/MDL-SDK repository (SDK covers the language); rdeioris/shadewire description: 'NVIDIA MDL reader and writer ... MDL modules to the IR'; gonsolo/MdlPegParser description: 'PEG Parser ... for the Material Definition Language from NVIDIA'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/NVIDIA/MDL-SDK",
+          "formats": [".mdl"],
+          "role": "read+write",
+          "versions": "MDL language as the SDK implements it (revision not checked in this pass)",
+          "evidence": "repo description: 'NVIDIA Material Definition Language SDK'",
+          "language": "C++",
+          "approach": "own compiler (the SDK itself)",
+          "useful_for_rodeo": "Authoritative MDL compiler and language reference; BSD-3 makes its code usable, but it is large and built for GPU rendering, so use it for the language rules.",
+          "notes": "BSD-3-Clause. Pushed 2026-08-31."
+        },
+        {
+          "url": "https://github.com/rdeioris/shadewire",
+          "formats": [".mdl"],
+          "role": "read+write",
+          "versions": "MDL modules to the IR (revision not stated)",
+          "evidence": "crates.io shadewire-mdl 0.4.0 description: 'NVIDIA MDL reader and writer for Shadewire'",
+          "language": "Rust",
+          "approach": "own parser (MDL to an intermediate representation)",
+          "useful_for_rodeo": "Open MDL reader and writer that maps MDL to a graph IR; a pattern for mapping material graphs into Rodeo's material library.",
+          "notes": "MIT. Pushed 2026-12-01. Early project (0 stars)."
+        },
+        {
+          "url": "https://github.com/gonsolo/MdlPegParser",
+          "formats": [".mdl"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: 'PEG Parser in Swift for the Material Definition Language from NVIDIA'",
+          "language": "Swift",
+          "approach": "own parser (PEG grammar)",
+          "useful_for_rodeo": "A grammar for the MDL language, useful as a parser cross-check.",
+          "notes": "No licence. Pushed 2025-03-12."
+        }
+      ],
+      "gaps": "No open MDL version history by revision found; compiled MDL archives (.mdr) and MDL 1.x vs later differences not verified.",
+      "searched": ["mdl material definition language parser", "nvidia mdl", "mdl sdk", "MdlPegParser", "crates shadewire-mdl"]
+    },
+    {
+      "app": "MaterialX",
+      "vendor": "Academy Software Foundation",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".mtlx", ".mtlx.zip"],
+          "what": "material and look-development document (XML node graphs, shader and material nodes)",
+          "container": "XML (zipped form for packages)",
+          "spec": "published: https://github.com/AcademySoftwareFoundation/MaterialX (specification in the repository docs)",
+          "versions": [
+            {
+              "label": "MaterialX 1.3x to 1.39",
+              "app_releases": "MaterialX 1.38 and 1.39 are current; PyPI MaterialX 1.39.6 is the latest seen",
+              "marker": "version attribute on the materialx root element (not re-read here)",
+              "covered_by": ["AcademySoftwareFoundation/MaterialX", "bhouston/mtlx"],
+              "source": "PyPI MaterialX 1.39.6 metadata; MaterialX repository README; bhouston/mtlx README (mtlx-core 0.13.0, .mtlx and .mtlx.zip)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/AcademySoftwareFoundation/MaterialX",
+          "formats": [".mtlx"],
+          "role": "read+write",
+          "versions": "MaterialX 1.3x to 1.39 (as the library implements; revision list in the repo)",
+          "evidence": "repo description: 'MaterialX is an open standard for the exchange of rich material and look-development content'; PyPI MaterialX 1.39.6",
+          "language": "C++",
+          "approach": "own parser (reference implementation)",
+          "useful_for_rodeo": "The reference MaterialX library with its standard node library; the node definitions are the best open list of portable material nodes for Rodeo's material library.",
+          "notes": "Apache-2.0. Pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/bhouston/mtlx",
+          "formats": [".mtlx", ".mtlx.zip"],
+          "role": "read+write",
+          "versions": "mtlx-core 0.13.0 (per npm)",
+          "evidence": "README: 'A TypeScript/JavaScript suite of tools for viewing, converting, validating Materi...'; npm mtlx-core 0.13.0 description 'Parse, validate, package, and transform MaterialX (.mtlx, .mtlx.zip)'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A TypeScript MaterialX parser, validator and converter, which fits Rodeo's stack directly for reading .mtlx materials in the browser.",
+          "notes": "MIT. Pushed 2026-11-08. Nine stars. Needle's MaterialX-for-three.js package (needle-tools/needle-engine-materialx) is PolyForm Noncommercial and is excluded."
+        }
+      ],
+      "gaps": "No open reader for MaterialX 1.40+ (not checked); the .mtlx.zip packaging details are only in mtlx-core.",
+      "searched": ["materialx", "mtlx", "MaterialX parser", "npm materialx", "npm mtlx-core", "pypi MaterialX", "crates materialx"]
+    },
+    {
+      "app": "X-Rite AxF",
+      "vendor": "X-Rite (Pantone)",
+      "status": "active (not checked)",
+      "formats": [
+        {
+          "ext": [".axf"],
+          "what": "appearance (measured BRDF and texture data for material appearance; system-independent)",
+          "container": "binary; described as HDF5-based by a Eurographics paper (secondhand)",
+          "spec": "closed (X-Rite SDK; no public spec found)",
+          "versions": [
+            {
+              "label": "AxF 1.x (versions not checked)",
+              "app_releases": "not checked",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "web: X-Rite AxF pages; Eurographics paper on AxF (HDF5 data model, related to CxF)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "AxF SDK (X-Rite)", "url": "https://www.xrite.com/appearance-exchange-format-axf", "notes": "closed; availability and licence not checked in this pass" }
+      ],
+      "repos": [],
+      "gaps": "No open AxF reader found on GitHub or the web. The colour (Python) library's X-Rite reader handles X-Rite text spectral files, not AxF, so it is excluded.",
+      "searched": ["axf reader hdf5", "axf appearance", "axf reader", "web: X-Rite AxF file format reader open source github"]
+    },
+    {
+      "app": "OpenPBR and Autodesk Standard Surface",
+      "vendor": "Academy Software Foundation (OpenPBR); Autodesk (Standard Surface)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [],
+          "what": "shading models (not files); carried in MaterialX and glTF material data",
+          "container": "specification and reference code",
+          "spec": "published: https://github.com/AcademySoftwareFoundation/OpenPBR; https://github.com/Autodesk/standard-surface",
+          "versions": [
+            {
+              "label": "OpenPBR Surface (ASWF spec)",
+              "app_releases": "current spec (version not checked)",
+              "marker": "spec version in the repository",
+              "covered_by": ["AcademySoftwareFoundation/OpenPBR", "adobe/openpbr-bsdf"],
+              "source": "AcademySoftwareFoundation/OpenPBR repository description: 'Specification and reference implementation for the OpenPBR Surface shading model'"
+            },
+            {
+              "label": "Autodesk Standard Surface (white paper)",
+              "app_releases": "not applicable",
+              "marker": "white paper version not checked",
+              "covered_by": ["Autodesk/standard-surface"],
+              "source": "repo description: 'White paper describing the Autodesk Standard Surface shader'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/AcademySoftwareFoundation/OpenPBR",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "current OpenPBR Surface spec (revision not checked)",
+          "evidence": "repo description: 'Specification and reference implementation for the OpenPBR Surface shading model'",
+          "language": "CSS (spec site)",
+          "approach": "spec and reference implementation",
+          "useful_for_rodeo": "The open shading model that MaterialX and glTF now target; the parameter list is the one Rodeo's material library should map onto.",
+          "notes": "Apache-2.0. Pushed 2026-11-16."
+        },
+        {
+          "url": "https://github.com/adobe/openpbr-bsdf",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "OpenPBR BSDF reference (revision not checked)",
+          "evidence": "repo description: 'Adobe's reference implementation of the OpenPBR BSDF'",
+          "language": "C",
+          "approach": "reference implementation",
+          "useful_for_rodeo": "A small BSDF reference for checking Rodeo's path-tracer against OpenPBR.",
+          "notes": "Apache-2.0. Pushed 2026-08-24."
+        },
+        {
+          "url": "https://github.com/Autodesk/standard-surface",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "Standard Surface white paper",
+          "evidence": "repo description: 'White paper describing the Autodesk Standard Surface shader'",
+          "language": "CSS (document site)",
+          "approach": "spec",
+          "useful_for_rodeo": "The older shading model many archviz materials were authored against; useful for mapping legacy parameters.",
+          "notes": "Apache-2.0. Pushed 2023-02-28."
+        }
+      ],
+      "gaps": "No version history for OpenPBR revisions is checked here; Standard Surface versions not listed.",
+      "searched": ["openpbr", "autodesk standard surface", "web: OpenPBR spec"]
+    },
+    {
+      "app": "glTF material extensions",
+      "vendor": "Khronos Group",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".gltf", ".glb"],
+          "what": "glTF 2.0 with material extensions (KHR_materials_*); extensions cover clearcoat, sheen, transmission, volume, IOR, specular and others",
+          "container": "JSON or binary (GLB)",
+          "spec": "published: https://github.com/KhronosGroup/glTF (extension specs in the repository)",
+          "versions": [
+            {
+              "label": "glTF 2.0 material extensions",
+              "app_releases": "2017 onward (glTF 2.0); extensions added per release",
+              "marker": "extensionsUsed and extensions keys in the asset JSON",
+              "covered_by": ["KhronosGroup/glTF"],
+              "source": "not re-read in this pass; the Khronos repository lists the extensions"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/KhronosGroup/glTF",
+          "formats": [".gltf", ".glb"],
+          "role": "spec/notes",
+          "versions": "glTF 2.0 and its KHR_materials extensions (list not checked in this pass)",
+          "evidence": "repository is the Khronos glTF specification",
+          "language": "HTML (spec site)",
+          "approach": "spec",
+          "useful_for_rodeo": "Rodeo already imports and exports glTF; the material extensions are the part of the import that carries materials into the Render Studio, so the list says which parameters are standard.",
+          "notes": "Licence NOASSERTION (the repo carries its own licence files). Pushed 2026-12-04."
+        }
+      ],
+      "gaps": "Per-extension version history and which extensions Rodeo's glTF importer reads were not checked in this pass.",
+      "searched": ["gltf material extensions", "KhronosGroup glTF", "KHR_materials"]
+    }
+  ]
+}

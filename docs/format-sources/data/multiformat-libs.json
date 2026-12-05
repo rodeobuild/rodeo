@@ -1,0 +1,4574 @@
+{
+  "group": "multiformat-libs",
+  "apps": [
+    {
+      "app": "Assimp",
+      "vendor": "Open Asset Import Library (community)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "model",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS (all)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "code/AssetLib/3DS in assimp/assimp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "model",
+          "container": "custom binary or ASCII",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "FBX (experimental)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md marks FBX experimental"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dae"
+          ],
+          "what": "model",
+          "container": "XML",
+          "spec": "published: https://www.khronos.org/collada/",
+          "versions": [
+            {
+              "label": "COLLADA",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "model",
+          "container": "text",
+          "spec": "published: ISO 10303",
+          "versions": [
+            {
+              "label": "STEP (import)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md lists STEP; the AssetLib folder has STEPParser"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".x3d",
+            ".wrl"
+          ],
+          "what": "model",
+          "container": "XML / text",
+          "spec": "published: ISO/IEC 19775",
+          "versions": [
+            {
+              "label": "X3D / VRML",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "code/AssetLib/X3D, VRML"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "model",
+          "container": "Blender binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "BLEND (deprecated)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md says BLEND support is deprecated"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3mf"
+          ],
+          "what": "model",
+          "container": "zip",
+          "spec": "published: 3MF Consortium",
+          "versions": [
+            {
+              "label": "3MF (experimental)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".3ds",
+            ".fbx",
+            ".dae",
+            ".stp",
+            ".step",
+            ".x3d",
+            ".wrl",
+            ".blend",
+            ".3mf",
+            ".obj",
+            ".stl",
+            ".ply",
+            ".ifc",
+            ".usd",
+            ".gltf",
+            ".lwo",
+            ".md2",
+            ".md3",
+            ".md5",
+            ".ms3d",
+            ".off",
+            ".dxf",
+            ".b3d",
+            ".ogex",
+            ".q3bsp",
+            ".xgl"
+          ],
+          "role": "read+write",
+          "versions": "README says 40+ import formats and a growing export set. The AssetLib folder lists 3DS 3MF AC AMF ASE B3D BVH Blender C4D COB CSM Collada DXF FBX HMP IFC IQM Irr LWO LWS M3D MD2-MD5 MDC MDL MMD MS3D NDO NFF OFF Obj Ogre OpenGEX Ply Q3BSP Q3D Raw SIB SMD Step Terragen USD Unreal VRML X X3D XGL glTF glTF2. Per-format version handling was not checked.",
+          "evidence": "README 'more than 40 file formats'; code/AssetLib directory listing; doc/Fileformats.md",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Broadest open importer set in one place. Rodeo can use it as a fallback reader for legacy 3DS, MS3D, MD*, Irrlicht and similar mesh-only formats it does not read. Version details need checking in each importer before reuse.",
+          "notes": "Licence reported by GitHub as NOASSERTION; read the LICENSE file before reuse. Blender-era BLEND support is deprecated."
+        },
+        {
+          "url": "https://github.com/kovacsv/assimpjs",
+          "formats": [
+            ".3ds",
+            ".fbx",
+            ".dae",
+            ".obj",
+            ".stl",
+            ".ply",
+            ".x3d",
+            ".step",
+            ".gltf"
+          ],
+          "role": "read",
+          "versions": "Emscripten build of assimp; inherits the assimp version set. Last push 2024-04-01.",
+          "evidence": "README: 'import 40+ 3D file formats in the browser'",
+          "language": "C++ / JavaScript",
+          "approach": "wraps assimp (emscripten)",
+          "useful_for_rodeo": "Shows a working assimp-to-wasm build and its JS glue; a browser fallback reader for mesh formats.",
+          "notes": "MIT, same author as occt-import-js. Last npm release 0.0.10 (2023)."
+        },
+        {
+          "url": "https://github.com/taucad/libassimp",
+          "formats": [
+            ".3ds",
+            ".fbx",
+            ".dae",
+            ".obj",
+            ".stl",
+            ".ply",
+            ".step",
+            ".gltf",
+            ".usd",
+            ".3mf"
+          ],
+          "role": "read+write",
+          "versions": "README: import 69 formats, export 15 formats, native Node-API and WebAssembly backends.",
+          "evidence": "README and npm description 'import 69 3D formats and export 15'",
+          "language": "C++ / TypeScript",
+          "approach": "wraps assimp (native + WASM)",
+          "useful_for_rodeo": "A current assimp WASM build with an export path; useful if Rodeo needs assimp-based export.",
+          "notes": "Apache-2.0. Pushed 2026-11-14. The npm package carries the per-platform binaries."
+        },
+        {
+          "url": "https://github.com/Fripe070/assimpts",
+          "formats": [],
+          "role": "wraps-closed-sdk",
+          "versions": "not checked",
+          "evidence": "npm package description: TypeScript wrapper around Assimp compiled to WASM",
+          "language": "TypeScript",
+          "approach": "wraps assimp (WASM)",
+          "useful_for_rodeo": "Minimal example of a TypeScript assimp WASM wrapper.",
+          "notes": "Last push 2025-11-12; MIT per npm. Not a format reader of its own."
+        }
+      ],
+      "gaps": "Per-format version tables for FBX, 3DS, STEP and 3MF were not verified from source. The BLEND reader is deprecated.",
+      "searched": [
+        "gh api repos/assimp/assimp README and doc/Fileformats.md",
+        "npm search assimp",
+        "gh api code/AssetLib listing"
+      ]
+    },
+    {
+      "app": "OpenCASCADE (OCCT) and occt-import-js",
+      "vendor": "Open CASCADE SAS",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "model (B-rep, AP203/AP214/AP242)",
+          "container": "text (ISO 10303-21)",
+          "spec": "published: ISO 10303",
+          "versions": [
+            {
+              "label": "STEP AP203, AP214, AP242",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA in the header",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT",
+                "kovacsv/occt-import-js"
+              ],
+              "source": "src/DataExchange/TKDESTEP (RWStepAP203, RWStepAP214, RWStepAP242) in Open-Cascade-SAS/OCCT"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".igs",
+            ".iges"
+          ],
+          "what": "model (B-rep)",
+          "container": "text (fixed-column IGES)",
+          "spec": "published: IGES 5.3",
+          "versions": [
+            {
+              "label": "IGES 5.3",
+              "app_releases": "current",
+              "marker": "'S', 'G', 'D' sections; start section says version",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT",
+                "kovacsv/occt-import-js"
+              ],
+              "source": "src/DataExchange/TKDEIGES (IGESControl, IGESData) in OCCT; Mayo README lists IGES v5.3"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".brep"
+          ],
+          "what": "model (B-rep, OCCT native)",
+          "container": "text",
+          "spec": "closed (OCCT format)",
+          "versions": [
+            {
+              "label": "OCCT BREP",
+              "app_releases": "current",
+              "marker": "'DBRep_DrawableShape' header",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT"
+              ],
+              "source": "OCCT TKBRep; occt-import-js ReadBrepFile"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "mesh",
+          "container": "binary or ASCII",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "STL",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT"
+              ],
+              "source": "src/DataExchange/TKDESTL (RWStl)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj"
+          ],
+          "what": "mesh",
+          "container": "text",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "OBJ",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT"
+              ],
+              "source": "src/DataExchange/TKDEOBJ (RWObj)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ply"
+          ],
+          "what": "mesh",
+          "container": "text or binary",
+          "spec": "published (Stanford)",
+          "versions": [
+            {
+              "label": "PLY",
+              "app_releases": "current",
+              "marker": "'ply' magic",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT"
+              ],
+              "source": "src/DataExchange/TKDEPLY (RWPly)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gltf",
+            ".glb"
+          ],
+          "what": "mesh with materials",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF 2.0",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT"
+              ],
+              "source": "src/DataExchange/TKDEGLTF (RWGltf)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".wrl"
+          ],
+          "what": "mesh",
+          "container": "text",
+          "spec": "published: VRML97",
+          "versions": [
+            {
+              "label": "VRML 2.0 (VRML97)",
+              "app_releases": "current",
+              "marker": "#VRML V2.0 utf8 header",
+              "covered_by": [
+                "Open-Cascade-SAS/OCCT"
+              ],
+              "source": "src/DataExchange/TKDEVRML"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Open-Cascade-SAS/OCCT",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".stl",
+            ".obj",
+            ".ply",
+            ".gltf",
+            ".wrl"
+          ],
+          "role": "read+write",
+          "versions": "STEP AP203/AP214/AP242 (RWStepAP*), IGES (IGESControl), glTF (RWGltf), OBJ, PLY, STL and VRML 2.0 modules in src/DataExchange (TKDESTEP, TKDEIGES, TKDEGLTF, TKDEOBJ, TKDEPLY, TKDESTL, TKDEVRML, TKRWMesh, TKXCAF). XBF was not checked.",
+          "evidence": "src/DataExchange directory listing; README: 'CAD data exchange' and LGPL-2.1 with exception",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference STEP/IGES reader Rodeo already relies on through occt-import-js. Its XCAF layer keeps colours, names and assembly structure, and the glTF writer shows a clean mesh export path.",
+          "notes": "LGPL-2.1 with OCCT exception. Pushed 2026-11-23."
+        },
+        {
+          "url": "https://github.com/kovacsv/occt-import-js",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read",
+          "versions": "ReadStepFile, ReadIgesFile and ReadBrepFile over the OCCT release it is built from; the STEP AP set and IGES 5.3 come from OCCT.",
+          "evidence": "README: 'import brep, step and iges files' with ReadBrepFile, ReadStepFile, ReadIgesFile",
+          "language": "C++ (emscripten)",
+          "approach": "wraps OCCT (emscripten)",
+          "useful_for_rodeo": "Rodeo's current STEP and IGES path. It returns JSON meshes plus the product tree, and its linearDeflection options show how to set tessellation.",
+          "notes": "LGPL-2.1. Last push 2024-12-03, so it lags OCCT. Also used by Online 3D Viewer."
+        },
+        {
+          "url": "https://github.com/andymai/occt-wasm",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read+write",
+          "versions": "Tracks OCCT 5.24.x (npm 5.24.1). STEP, IGES and BREP via the TypeScript API.",
+          "evidence": "README: 'OpenCascade (OCCT) compiled to WebAssembly, with a TypeScript API and Web Worker support'",
+          "language": "C++ / TypeScript",
+          "approach": "wraps OCCT (emscripten)",
+          "useful_for_rodeo": "A newer OCCT build than occt-import-js, with a worker API. Worth comparing if Rodeo moves to a newer kernel.",
+          "notes": "Dual MIT / Apache-2.0 with LGPL-2.1 OCCT. Pushed 2026-12-03."
+        },
+        {
+          "url": "https://github.com/tx-code/occt-js",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "npm description: 'read STEP/IGES/BREP files in the browser'",
+          "language": "C++ / JavaScript",
+          "approach": "wraps OCCT (emscripten)",
+          "useful_for_rodeo": "Another OCCT import build; check its OCCT version before using it as a reference.",
+          "notes": "LGPL-2.1 per npm. Last push 2026-06-07."
+        },
+        {
+          "url": "https://github.com/taucad/opencascade.js",
+          "formats": [],
+          "role": "wraps-closed-sdk",
+          "versions": "OCCT port, version not checked",
+          "evidence": "repo description: port of OpenCascade to JavaScript and WebAssembly via Emscripten",
+          "language": "C++ / JavaScript",
+          "approach": "wraps OCCT (emscripten)",
+          "useful_for_rodeo": "A full OCCT WASM build, if the whole kernel is needed in the browser.",
+          "notes": "LGPL-2.1. Pushed 2026-11-12."
+        }
+      ],
+      "gaps": "OCCT's BRep and XCAF readers are open. Its native readers for CATIA, NX and Parasolid are not in OCCT's own data-exchange set and need separate work. The OCCT 'Draw' test scripts were not checked.",
+      "searched": [
+        "gh api repos/Open-Cascade-SAS/OCCT/contents/src/DataExchange",
+        "gh api repos/kovacsv/occt-import-js/readme",
+        "npm search occt wasm",
+        "npm search occt-import-js"
+      ]
+    },
+    {
+      "app": "FreeCAD",
+      "vendor": "FreeCAD community",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".FCStd"
+          ],
+          "what": "document (parametric)",
+          "container": "zip",
+          "spec": "published: FreeCAD source",
+          "versions": [
+            {
+              "label": "FreeCAD 0.19 to 1.0",
+              "app_releases": "2020-2025",
+              "marker": "Document.xml Version attribute",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/App (Document.xml); not checked version by version"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published: ISO 10303",
+          "versions": [
+            {
+              "label": "STEP AP203/AP214/AP242",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/Import/App/ReaderStep.cpp, WriterStep.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".igs",
+            ".iges"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published: IGES",
+          "versions": [
+            {
+              "label": "IGES",
+              "app_releases": "current",
+              "marker": "fixed-column IGES",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/Import/App/ReaderIges.cpp, WriterIges.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gltf",
+            ".glb"
+          ],
+          "what": "mesh",
+          "container": "JSON or binary",
+          "spec": "published: Khronos glTF",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/Import/App/ReaderGltf.cpp, WriterGltf.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ifc"
+          ],
+          "what": "BIM model",
+          "container": "text (ISO 10303-21)",
+          "spec": "published: buildingSMART IFC",
+          "versions": [
+            {
+              "label": "IFC2X3 and IFC4 via IfcOpenShell",
+              "app_releases": "0.19+",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/BIM/importers/importIFC.py; not checked which schemas"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dae"
+          ],
+          "what": "model",
+          "container": "XML",
+          "spec": "published: COLLADA",
+          "versions": [
+            {
+              "label": "COLLADA",
+              "app_releases": "current",
+              "marker": "version attribute",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/BIM/importers/importDAE.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "model",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/BIM/importers/import3DS.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj"
+          ],
+          "what": "mesh",
+          "container": "text",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "OBJ",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/BIM/importers/importOBJ.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".jt"
+          ],
+          "what": "model (JT)",
+          "container": "binary",
+          "spec": "published: ISO 14306",
+          "versions": [
+            {
+              "label": "JT (reader)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/Import/JtReader directory listing"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "2D/3D drawing",
+          "container": "text",
+          "spec": "published: AutoCAD DXF",
+          "versions": [
+            {
+              "label": "DXF",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "FreeCAD/FreeCAD"
+              ],
+              "source": "src/Mod/Import/App/dxf directory"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/FreeCAD/FreeCAD",
+          "formats": [
+            ".FCStd",
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".gltf",
+            ".glb",
+            ".ifc",
+            ".dae",
+            ".3ds",
+            ".obj",
+            ".jt",
+            ".dxf",
+            ".stl",
+            ".ply"
+          ],
+          "role": "read+write",
+          "versions": "STEP, IGES, glTF readers/writers under src/Mod/Import/App; BIM importers (IFC, DAE, OBJ, 3DS, GBXML, SH3D, SHP, JSON, WebGL) in src/Mod/BIM/importers; JT reader in src/Mod/Import/JtReader; dxf folder in Import/App. Version handling not checked file by file.",
+          "evidence": "directory listings of src/Mod/Import/App and src/Mod/BIM/importers",
+          "language": "C++ / Python",
+          "approach": "own parser (OCCT-based B-rep I/O)",
+          "useful_for_rodeo": "The BIM importer folder is a second opinion on IFC, SH3D and gbXML. The JT reader is a concrete source for JT, which Rodeo has no reader for.",
+          "notes": "LGPL-2.1. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/FreeCAD/FreeCAD-addons",
+          "formats": [],
+          "role": "add-on",
+          "versions": "legacy index for FreeCAD below 1.0 (its README says so)",
+          "evidence": "repo description: 'Legacy index for FreeCAD < 1.0.0'",
+          "language": "Python",
+          "approach": "index only",
+          "useful_for_rodeo": "Lists add-ons by name; the current add-on list is in the FreeCAD Addon Manager.",
+          "notes": "Pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/easyw/ezDXF-FreeCAD-importer",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "add-on",
+          "versions": "not checked",
+          "evidence": "repo name and description",
+          "language": "Python",
+          "approach": "wraps ezdxf (Python)",
+          "useful_for_rodeo": "A DXF import route through ezdxf that fills gaps in FreeCAD's own DXF reader.",
+          "notes": "GPL-3.0. Last push 2023-10-17."
+        },
+        {
+          "url": "https://github.com/trots/FreecadImportMod",
+          "formats": [],
+          "role": "add-on",
+          "versions": "example only",
+          "evidence": "repo description: 'Short example of FreeCAD importing plugin'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A minimal template for an importer add-on.",
+          "notes": "MIT. Last push 2023-09-02."
+        },
+        {
+          "url": "https://github.com/KeithSloan/FreeCAD_ImportGPSlog",
+          "formats": [],
+          "role": "add-on",
+          "versions": "not checked",
+          "evidence": "repo description: 'FreeCAD import of Glider GPS log for 3D viewing'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Off-topic for CAD; listed for the add-on pattern only.",
+          "notes": "No licence. Last push 2017-04-30."
+        }
+      ],
+      "gaps": "FreeCAD's own BIM importer for IFC versions and its FCStd Document.xml version history were not checked. Add-ons for Revit, SketchUp and DWG were not found in the search; the BIM workbench covers IFC.",
+      "searched": [
+        "gh api repos/FreeCAD/FreeCAD/contents/src/Mod/Import/App",
+        "gh api repos/FreeCAD/FreeCAD/contents/src/Mod/BIM/importers",
+        "gh search repos 'freecad importer'",
+        "gh api repos/FreeCAD/FreeCAD-addons"
+      ]
+    },
+    {
+      "app": "BRL-CAD",
+      "vendor": "US Army Research Laboratory (BRL-CAD project)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".g"
+          ],
+          "what": "model (BRL-CAD database, combinatorial solids)",
+          "container": "custom binary",
+          "spec": "published: BRL-CAD docs",
+          "versions": [
+            {
+              "label": "BRL-CAD database",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "BRL-CAD/brlcad"
+              ],
+              "source": "src/conv/gcv (converter root)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3dm"
+          ],
+          "what": "model (Rhino)",
+          "container": "openNURBS archive",
+          "spec": "published: openNURBS",
+          "versions": [
+            {
+              "label": "Rhino 3DM via openNURBS",
+              "app_releases": "current",
+              "marker": "archive version",
+              "covered_by": [
+                "BRL-CAD/brlcad"
+              ],
+              "source": "src/conv/3dm/3dm-g.c (Rhino 3DM to BRL-CAD)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "model (STEP AP203/AP214/AP242, IFC via ifc-g)",
+          "container": "text",
+          "spec": "published: ISO 10303",
+          "versions": [
+            {
+              "label": "STEP AP203, AP214, AP242",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "BRL-CAD/brlcad"
+              ],
+              "source": "src/conv/step (ap203, ap214, ap242 folders)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "drawing",
+          "container": "text",
+          "spec": "published: AutoCAD DXF",
+          "versions": [
+            {
+              "label": "DXF",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "BRL-CAD/brlcad"
+              ],
+              "source": "src/conv/dxf (Formats.csv: importer and exporter)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".iges",
+            ".igs"
+          ],
+          "what": "model",
+          "container": "text",
+          "spec": "published: IGES",
+          "versions": [
+            {
+              "label": "IGES",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "BRL-CAD/brlcad"
+              ],
+              "source": "src/conv/iges"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".stl",
+            ".ply",
+            ".off",
+            ".vrml",
+            ".wrl",
+            ".x3d",
+            ".gltf",
+            ".nff",
+            ".egg",
+            ".shp",
+            ".nastran",
+            ".bdf"
+          ],
+          "what": "mesh and other",
+          "container": "various",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various (see Formats.csv)",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "BRL-CAD/brlcad"
+              ],
+              "source": "src/conv/Formats.csv lists importers and exporters, e.g. OBJ export, PLY import, STL both, VRML export, X3D export, ComGeom (several versions), Patch, Tankill, Jack"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/BRL-CAD/brlcad",
+          "formats": [
+            ".g",
+            ".3dm",
+            ".stp",
+            ".step",
+            ".iges",
+            ".dxf",
+            ".obj",
+            ".stl",
+            ".ply",
+            ".off",
+            ".vrml",
+            ".x3d",
+            ".gltf",
+            ".nff",
+            ".egg",
+            ".shp",
+            ".nastran"
+          ],
+          "role": "read+write",
+          "versions": "Converter folder src/conv holds the gcv driver (gcv.c), 3dm-g.c (Rhino 3DM), step (ap203, ap214, ap242, ifc-g, g-step), iges, stl, dxf, obj, ply, off, shp, gltf, vrml, nastran, and many g-* converters. Formats.csv gives importer and exporter per format; per-version details are GIFT ComGeom versions and the STEP APs.",
+          "evidence": "gh api repos/BRL-CAD/brlcad/contents/src/conv; src/conv/Formats.csv; src/conv/3dm/3dm-g.c header 'Conversion of Rhino models (.3dm files) into BRL-CAD databases'",
+          "language": "C / C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "src/conv/step shows STEP AP203/214/242 import with repair passes (B-rep seam and loop fixes), and the 3dm converter shows Rhino's archive mapped into a solid model. Both are useful for Rodeo's CSG handling.",
+          "notes": "The header of 3dm-g.c says LGPL-2.1. GitHub reports NOASSERTION. The GitHub repo is the live source (pushed 2026-12-05). The older brlcad/brlcad repo is a profile README and is not the source."
+        }
+      ],
+      "gaps": "Version history of the BRL-CAD database (.g) format was not checked. The gcv importers for Pro/Engineer and Unigraphics (Formats.csv lists them as importers only) were not read.",
+      "searched": [
+        "gh api repos/BRL-CAD/brlcad/contents/src/conv",
+        "gh search repos 'BRL-CAD'",
+        "gh search repos 'gcv brlcad'"
+      ]
+    },
+    {
+      "app": "Blender",
+      "vendor": "Blender Foundation",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "scene (native)",
+          "container": "custom binary, optionally zstd-packed",
+          "spec": "partial: Blender source (DNA)",
+          "versions": [
+            {
+              "label": "Blender 2.8 to 4.x",
+              "app_releases": "2019-2025",
+              "marker": "BLENDER-v28x header",
+              "covered_by": [
+                "blender/blender"
+              ],
+              "source": "see Rodeo docs/VERSIONS.md (Blender rows)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "model",
+          "container": "binary or ASCII",
+          "spec": "closed (Autodesk)",
+          "versions": [
+            {
+              "label": "FBX (io_scene_fbx)",
+              "app_releases": "current",
+              "marker": "FBXVersion in header",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_scene_fbx in blender-addons"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gltf",
+            ".glb"
+          ],
+          "what": "model",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF 2.0",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_scene_gltf2 in blender-addons"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".x3d",
+            ".wrl"
+          ],
+          "what": "model",
+          "container": "XML",
+          "spec": "published: ISO/IEC 19775",
+          "versions": [
+            {
+              "label": "X3D",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_scene_x3d in blender-addons"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "model",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_scene_3ds in blender-addons"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "drawing",
+          "container": "text",
+          "spec": "published: AutoCAD DXF",
+          "versions": [
+            {
+              "label": "DXF import and export",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_import_dxf and io_export_dxf in blender-addons"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "mesh",
+          "container": "binary or ASCII",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "STL",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_mesh_stl in blender-addons"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".svg"
+          ],
+          "what": "curve",
+          "container": "XML",
+          "spec": "published: W3C SVG",
+          "versions": [
+            {
+              "label": "SVG",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "blender/blender-addons"
+              ],
+              "source": "io_curve_svg in blender-addons"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/blender/blender",
+          "formats": [
+            ".blend"
+          ],
+          "role": "read+write",
+          "versions": "Blender's own file-version headers (BLENDER-v28x through v45x and the Blender 5 header in Rodeo's docs/VERSIONS.md). Core OBJ, PLY and USD importers are C++ in this repo.",
+          "evidence": "repo is the official Blender source; Rodeo's docs/VERSIONS.md Blender table",
+          "language": "C / C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The DNA and blend-file reader is the reference for .blend. Rodeo already reads these versions (see VERSIONS.md).",
+          "notes": "Licence reported by GitHub as NOASSERTION (Blender is GPL); read the LICENSE file before reuse. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/blender/blender-addons",
+          "formats": [
+            ".fbx",
+            ".gltf",
+            ".glb",
+            ".x3d",
+            ".3ds",
+            ".dxf",
+            ".stl",
+            ".svg"
+          ],
+          "role": "read+write",
+          "versions": "Add-ons for FBX, glTF 2.0, X3D, 3DS, DXF (import and export), STL, SVG curves. Versions were not checked file by file.",
+          "evidence": "directory listing: io_scene_fbx, io_scene_gltf2, io_scene_x3d, io_scene_3ds, io_import_dxf, io_export_dxf, io_mesh_stl, io_curve_svg",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Python readers for FBX, DXF and 3DS are a second opinion on the same formats. The DXF importer may help with DXF entity mapping.",
+          "notes": "Licence reported by GitHub as NOASSERTION (Blender is GPL); read the LICENSE file before reuse. Read-only official mirror, archived 2025-06-17; the active add-on set moved to the extensions platform."
+        }
+      ],
+      "gaps": "The extensions platform at extensions.blender.org was not searched through its API, and no third-party Blender format add-on was confirmed. A GitHub search for 'blender importer format' returned nothing usable.",
+      "searched": [
+        "gh api repos/blender/blender-addons contents",
+        "gh api repos/blender/blender readme",
+        "gh search repos 'blender importer format'"
+      ]
+    },
+    {
+      "app": "three.js loaders",
+      "vendor": "three.js community",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "model",
+          "container": "binary or ASCII",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "FBX",
+              "app_releases": "current",
+              "marker": "FBXVersion",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/FBXLoader.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dae"
+          ],
+          "what": "model",
+          "container": "XML",
+          "spec": "published: COLLADA",
+          "versions": [
+            {
+              "label": "COLLADA",
+              "app_releases": "current",
+              "marker": "version attribute",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/ColladaLoader.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3dm"
+          ],
+          "what": "model (Rhino)",
+          "container": "openNURBS archive",
+          "spec": "published: openNURBS",
+          "versions": [
+            {
+              "label": "3DM",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/3DMLoader.js (uses rhino3dm)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3mf"
+          ],
+          "what": "mesh",
+          "container": "zip",
+          "spec": "published: 3MF",
+          "versions": [
+            {
+              "label": "3MF",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/3MFLoader.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".usd",
+            ".usdz",
+            ".usda",
+            ".usdc"
+          ],
+          "what": "scene",
+          "container": "text or crate",
+          "spec": "published: OpenUSD",
+          "versions": [
+            {
+              "label": "USD / USDZ",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/USDLoader.js, USDZLoader.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gltf",
+            ".glb"
+          ],
+          "what": "model",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF 2.0",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/GLTFLoader.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".lwo"
+          ],
+          "what": "model",
+          "container": "IFF",
+          "spec": "published: LightWave",
+          "versions": [
+            {
+              "label": "LWO (LightWave)",
+              "app_releases": "current",
+              "marker": "FORM header",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders/LWOLoader.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".mtl",
+            ".stl",
+            ".ply",
+            ".3ds",
+            ".vtk",
+            ".pcd",
+            ".xyz",
+            ".wrl",
+            ".gcode",
+            ".amf",
+            ".svg",
+            ".md2",
+            ".mdd",
+            ".kmz"
+          ],
+          "what": "mesh, point cloud or other",
+          "container": "various",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "mrdoob/three.js"
+              ],
+              "source": "examples/jsm/loaders: OBJLoader, MTLLoader, STLLoader, PLYLoader, TDSLoader, VTKLoader, PCDLoader, XYZLoader, VRMLLoader, GCodeLoader, AMFLoader, SVGLoader, MD2Loader, MDDLoader, KMZLoader"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/mrdoob/three.js",
+          "formats": [
+            ".fbx",
+            ".dae",
+            ".3dm",
+            ".3mf",
+            ".usd",
+            ".usdz",
+            ".gltf",
+            ".glb",
+            ".lwo",
+            ".obj",
+            ".stl",
+            ".ply",
+            ".3ds",
+            ".vtk",
+            ".pcd",
+            ".xyz",
+            ".wrl",
+            ".gcode",
+            ".amf",
+            ".svg",
+            ".md2",
+            ".mdd",
+            ".kmz",
+            ".splat",
+            ".ksplat",
+            ".spz"
+          ],
+          "role": "read",
+          "versions": "Loader list in examples/jsm/loaders, including Gaussian-splat loaders (GaussianSplatPLYLoader, SPLATLoader, KSPLATLoader, SPZLoader). Version handling is per loader; not checked file by file.",
+          "evidence": "directory listing examples/jsm/loaders",
+          "language": "JavaScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "Rodeo already uses three.js. Its loaders are a ready browser reader for the mesh formats above, including the splat formats and a 3DM loader through rhino3dm.",
+          "notes": "MIT. Pushed 2026-12-05."
+        }
+      ],
+      "gaps": "Per-loader version coverage was not checked.",
+      "searched": [
+        "gh api repos/mrdoob/three.js/contents/examples/jsm/loaders"
+      ]
+    },
+    {
+      "app": "Babylon.js loaders",
+      "vendor": "Babylon.js (Microsoft-backed open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".glb",
+            ".gltf"
+          ],
+          "what": "model",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF 2.0",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "BabylonJS/Babylon.js"
+              ],
+              "source": "packages/dev/loaders/src/glTF"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "model",
+          "container": "binary or ASCII",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "FBX",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "BabylonJS/Babylon.js"
+              ],
+              "source": "packages/dev/loaders/src/FBX"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".stl"
+          ],
+          "what": "mesh",
+          "container": "text or binary",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "OBJ, STL",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "BabylonJS/Babylon.js"
+              ],
+              "source": "packages/dev/loaders/src/OBJ, STL"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".usd",
+            ".usdz"
+          ],
+          "what": "scene",
+          "container": "text or crate",
+          "spec": "published: OpenUSD",
+          "versions": [
+            {
+              "label": "USD / USDZ",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "BabylonJS/Babylon.js"
+              ],
+              "source": "packages/dev/loaders/src/USD"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".splat"
+          ],
+          "what": "point cloud (Gaussian splat)",
+          "container": "binary",
+          "spec": "de facto",
+          "versions": [
+            {
+              "label": "SPLAT",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "BabylonJS/Babylon.js"
+              ],
+              "source": "packages/dev/loaders/src/SPLAT"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".bvh"
+          ],
+          "what": "animation",
+          "container": "text",
+          "spec": "published (Biovision)",
+          "versions": [
+            {
+              "label": "BVH",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "BabylonJS/Babylon.js"
+              ],
+              "source": "packages/dev/loaders/src/BVH"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/BabylonJS/Babylon.js",
+          "formats": [
+            ".glb",
+            ".gltf",
+            ".fbx",
+            ".obj",
+            ".stl",
+            ".usd",
+            ".usdz",
+            ".splat",
+            ".bvh"
+          ],
+          "role": "read",
+          "versions": "Loader folders BVH, FBX, OBJ, SPLAT, STL, USD, glTF and legacy. Version handling per loader not checked.",
+          "evidence": "directory listing packages/dev/loaders/src",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second WebGL FBX and USD reader in TypeScript, for comparison with three.js.",
+          "notes": "Apache-2.0. Pushed 2026-12-05."
+        }
+      ],
+      "gaps": "Loader version coverage not checked.",
+      "searched": [
+        "gh api repos/BabylonJS/Babylon.js/contents/packages/dev/loaders/src"
+      ]
+    },
+    {
+      "app": "OpenSceneGraph plugins",
+      "vendor": "OpenSceneGraph community",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".osg",
+            ".ive",
+            ".osgb",
+            ".osgt"
+          ],
+          "what": "scene",
+          "container": "binary or text",
+          "spec": "published: OSG source",
+          "versions": [
+            {
+              "label": "OSG native",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/osg, src/osgPlugins/ive"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "model",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/3ds"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "model",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "FBX",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/fbx"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dae"
+          ],
+          "what": "model",
+          "container": "XML",
+          "spec": "published: COLLADA",
+          "versions": [
+            {
+              "label": "COLLADA",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/dae"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "drawing",
+          "container": "text",
+          "spec": "published: AutoCAD DXF",
+          "versions": [
+            {
+              "label": "DXF",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/dxf"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".iv",
+            ".wrl"
+          ],
+          "what": "model",
+          "container": "text",
+          "spec": "published: Open Inventor / VRML",
+          "versions": [
+            {
+              "label": "Inventor",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/Inventor"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ply",
+            ".stl",
+            ".obj",
+            ".lwo",
+            ".lws",
+            ".md2",
+            ".mdl",
+            ".p3d",
+            ".x",
+            ".ac",
+            ".shp",
+            ".las",
+            ".gdal",
+            ".svg",
+            ".dicom",
+            ".bvh",
+            ".bsp",
+            ".pdf"
+          ],
+          "what": "mesh, scene, GIS and other",
+          "container": "various",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins directory listing"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".iges",
+            ".igs",
+            ".step",
+            ".stp",
+            ".brep"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "via OpenCASCADE plugin",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "openscenegraph/OpenSceneGraph"
+              ],
+              "source": "src/osgPlugins/OpenCASCADE"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/openscenegraph/OpenSceneGraph",
+          "formats": [
+            ".osg",
+            ".ive",
+            ".3ds",
+            ".fbx",
+            ".dae",
+            ".dxf",
+            ".iv",
+            ".wrl",
+            ".ply",
+            ".stl",
+            ".obj",
+            ".lwo",
+            ".lws",
+            ".md2",
+            ".mdl",
+            ".p3d",
+            ".x",
+            ".ac",
+            ".shp",
+            ".las",
+            ".svg",
+            ".bvh",
+            ".bsp",
+            ".pdf",
+            ".iges",
+            ".step",
+            ".brep"
+          ],
+          "role": "read",
+          "versions": "Plugin folders in src/osgPlugins: 3ds, fbx, dae, dxf, ac, obj, ply, stl, lwo, lws, md2, mdl, p3d, x, bvh, bsp, Inventor, OpenCASCADE (STEP/IGES/BREP), ogr/gdal (GIS), las, shp, svg, pdf, dicom, osgjs, ive. Versions not checked file by file.",
+          "evidence": "directory listing src/osgPlugins",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The OpenCASCADE plugin is a second route from OCCT to a scene graph. The FBX and DXF plugins are alternative readers.",
+          "notes": "Licence reported by GitHub as NOASSERTION; read the LICENSE file before reuse. Pushed 2026-11-10."
+        }
+      ],
+      "gaps": "Per-plugin version coverage not checked.",
+      "searched": [
+        "gh api repos/openscenegraph/OpenSceneGraph/contents/src/osgPlugins"
+      ]
+    },
+    {
+      "app": "VTK",
+      "vendor": "Kitware",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".vtk",
+            ".vtu",
+            ".vtp",
+            ".vts",
+            ".vtr",
+            ".vti",
+            ".pvd",
+            ".vtm"
+          ],
+          "what": "scientific mesh and field data",
+          "container": "XML or legacy text/binary",
+          "spec": "published: VTK file formats",
+          "versions": [
+            {
+              "label": "VTK legacy and XML",
+              "app_releases": "current",
+              "marker": "'# vtk DataFile' header or XML VTKFile version",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/Legacy and IO/XML"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ifc"
+          ],
+          "what": "BIM model",
+          "container": "text (ISO 10303-21)",
+          "spec": "published: buildingSMART IFC",
+          "versions": [
+            {
+              "label": "IFC",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/IFC/vtkIFCReader.cxx"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "via OCCT",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/OCCT/vtkOCCTReader.cxx"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".citygml",
+            ".gml"
+          ],
+          "what": "city model",
+          "container": "XML",
+          "spec": "published: OGC CityGML",
+          "versions": [
+            {
+              "label": "CityGML",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/CityGML"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".geojson"
+          ],
+          "what": "GIS",
+          "container": "JSON",
+          "spec": "published: RFC 7946",
+          "versions": [
+            {
+              "label": "GeoJSON",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/GeoJSON"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".las",
+            ".laz"
+          ],
+          "what": "point cloud",
+          "container": "binary",
+          "spec": "published: ASPRS LAS",
+          "versions": [
+            {
+              "label": "LAS (via PDAL)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/LAS, IO/PDAL"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".usd",
+            ".usda",
+            ".usdc"
+          ],
+          "what": "scene",
+          "container": "text or crate",
+          "spec": "published: OpenUSD",
+          "versions": [
+            {
+              "label": "USD",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/USD"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ply"
+          ],
+          "what": "mesh",
+          "container": "text or binary",
+          "spec": "published (Stanford)",
+          "versions": [
+            {
+              "label": "PLY",
+              "app_releases": "current",
+              "marker": "ply magic",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/PLY"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".exo",
+            ".e",
+            ".cgns",
+            ".ensight",
+            ".h5"
+          ],
+          "what": "simulation results",
+          "container": "HDF5 or text",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "Exodus, CGNS, EnSight, Xdmf",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "Kitware/VTK"
+              ],
+              "source": "IO/Exodus, IO/CGNS, IO/EnSight, IO/Xdmf3"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Kitware/VTK",
+          "formats": [
+            ".vtk",
+            ".vtu",
+            ".vtp",
+            ".vts",
+            ".vtr",
+            ".vti",
+            ".pvd",
+            ".ifc",
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".gml",
+            ".geojson",
+            ".las",
+            ".laz",
+            ".usd",
+            ".ply",
+            ".exo",
+            ".cgns",
+            ".h5"
+          ],
+          "role": "read",
+          "versions": "IO folders: Legacy and XML (VTK file versions), IFC (vtkIFCReader), OCCT (vtkOCCTReader and vtkOCCTPDCReader), CityGML, GeoJSON, LAS and PDAL, USD, PLY, Exodus, CGNS, EnSight, Xdmf2/Xdmf3, Alembic. Versions not checked file by file.",
+          "evidence": "directory listing IO/ (OCCT, IFC, CityGML, USD, Alembic)",
+          "language": "C++",
+          "approach": "own parser (OCCT and IFC readers wrap the OCCT and IFC libraries)",
+          "useful_for_rodeo": "vtkIFCReader and vtkOCCTReader are reference readers for mesh extraction from IFC and STEP, and VTK's CityGML and GeoJSON readers are small references.",
+          "notes": "Licence reported by GitHub as NOASSERTION; read the LICENSE file before reuse. Mirror, pushed 2026-12-05. The IFC reader is listed as a module."
+        }
+      ],
+      "gaps": "Version coverage for each IO module was not checked.",
+      "searched": [
+        "gh api repos/Kitware/VTK/contents/IO"
+      ]
+    },
+    {
+      "app": "MeshLab and VCGlib",
+      "vendor": "CNR ISTI Visual Computing Lab",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".ply",
+            ".stl",
+            ".obj",
+            ".off",
+            ".ctm",
+            ".asc",
+            ".ptx",
+            ".raw",
+            ".smf",
+            ".vmi",
+            ".nvm",
+            ".gts",
+            ".fbx",
+            ".dae",
+            ".vrml",
+            ".iv",
+            ".u3d",
+            ".idtf",
+            ".dxf",
+            ".3ds",
+            ".3mf",
+            ".x3d",
+            ".json",
+            ".gltf",
+            ".e57",
+            ".pdb"
+          ],
+          "what": "mesh and point cloud",
+          "container": "various",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various (VCGlib import/export set)",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "cnr-isti-vclab/vcglib",
+                "cnr-isti-vclab/meshlab"
+              ],
+              "source": "wrap/io_trimesh/import_*.h and export_*.h in vcglib; src/meshlabplugins/io_* in meshlab"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/cnr-isti-vclab/vcglib",
+          "formats": [
+            ".ply",
+            ".stl",
+            ".obj",
+            ".off",
+            ".ctm",
+            ".asc",
+            ".ptx",
+            ".raw",
+            ".smf",
+            ".vmi",
+            ".nvm",
+            ".gts",
+            ".fbx",
+            ".dae",
+            ".dxf",
+            ".3ds",
+            ".vrml",
+            ".iv",
+            ".u3d",
+            ".idtf"
+          ],
+          "role": "read+write",
+          "versions": "wrap/io_trimesh has import_ and export_ headers for ASC, CTM, COLLADA (dae), DXF, FBX, FIELD, GTS, NVM, OBJ, OFF, PLY, PTX, RAW, SMF, STL, VMI and VRML, and export headers for 3DS, DAE, DXF, FBX, IDTF, IV, OBJ, OFF, PLY, SMF, STL, U3D and VRML. Version handling not checked.",
+          "evidence": "directory listing wrap/io_trimesh",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Header-only, GPL-3.0 readers for FBX, DXF, Collada and PTX that could be checked as a second source for those formats. Rodeo cannot copy them.",
+          "notes": "GPL-3.0. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/cnr-isti-vclab/meshlab",
+          "formats": [
+            ".3ds",
+            ".3mf",
+            ".dae",
+            ".e57",
+            ".gltf",
+            ".x3d",
+            ".u3d",
+            ".ctm",
+            ".pdb",
+            ".json",
+            ".txt",
+            ".tri",
+            ".bre",
+            ".nxs",
+            ".expe"
+          ],
+          "role": "read+write",
+          "versions": "io_ plugins: 3ds, 3mf, base, bre, collada, ctm, e57, expe, gltf, json, pdb, tri, txt, u3d, x3d. io_e57 is the one that uses E57's own library.",
+          "evidence": "directory listing src/meshlabplugins io_* (io_e57 files io_e57.cpp and io_e57.h)",
+          "language": "C++",
+          "approach": "own parser (E57 via libE57Format)",
+          "useful_for_rodeo": "The E57 import plugin is a plain example of the point-cloud reader pattern.",
+          "notes": "GPL-3.0. Pushed 2026-11-02."
+        }
+      ],
+      "gaps": "Version coverage for the VCGlib readers was not checked.",
+      "searched": [
+        "gh api repos/cnr-isti-vclab/vcglib/contents/wrap/io_trimesh",
+        "gh api repos/cnr-isti-vclab/meshlab/contents/src/meshlabplugins"
+      ]
+    },
+    {
+      "app": "CloudCompare",
+      "vendor": "Daniel Girardeau-Montaut (EDF)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".e57"
+          ],
+          "what": "point cloud",
+          "container": "XML plus binary",
+          "spec": "published: ASTM E2807",
+          "versions": [
+            {
+              "label": "E57 ASTM E2807",
+              "app_releases": "current",
+              "marker": "E57 file header",
+              "covered_by": [
+                "CloudCompare/CloudCompare"
+              ],
+              "source": "plugins/core/IO/qE57IO"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".las",
+            ".laz"
+          ],
+          "what": "point cloud",
+          "container": "binary",
+          "spec": "published: ASPRS LAS",
+          "versions": [
+            {
+              "label": "LAS 1.x",
+              "app_releases": "current",
+              "marker": "LASF header",
+              "covered_by": [
+                "CloudCompare/CloudCompare"
+              ],
+              "source": "plugins/core/IO/qLASIO and qLASFWFIO (wave form), qPDALIO"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "model",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "FBX",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "CloudCompare/CloudCompare"
+              ],
+              "source": "plugins/core/IO/qFBXIO"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".drc"
+          ],
+          "what": "mesh",
+          "container": "binary",
+          "spec": "published: Google Draco",
+          "versions": [
+            {
+              "label": "Draco",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "CloudCompare/CloudCompare"
+              ],
+              "source": "plugins/core/IO/qDracoIO"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published: ISO 10303",
+          "versions": [
+            {
+              "label": "STEP",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "CloudCompare/CloudCompare"
+              ],
+              "source": "plugins/core/IO/qStepCADImport (via OCCT)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ptx",
+            ".pts",
+            ".ply",
+            ".obj",
+            ".stl",
+            ".vtk",
+            ".dxf",
+            ".mesh",
+            ".rdb",
+            ".csv"
+          ],
+          "what": "point cloud or mesh",
+          "container": "various",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "CloudCompare/CloudCompare"
+              ],
+              "source": "plugins/core/IO/qAdditionalIO, qCoreIO, qRDBIO, qCSVMatrixIO, MeshIO"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Autodesk FBX SDK",
+          "url": "https://www.autodesk.com/developer-network/platform-technologies/fbx-sdk-overview",
+          "notes": "free, licence needed; qFBXIO links it"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/CloudCompare/CloudCompare",
+          "formats": [
+            ".e57",
+            ".las",
+            ".laz",
+            ".fbx",
+            ".drc",
+            ".stp",
+            ".step",
+            ".ptx",
+            ".pts",
+            ".ply",
+            ".obj",
+            ".stl",
+            ".vtk",
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "Plugins in plugins/core/IO: qE57IO (E57), qLASIO and qLASFWFIO (LAS with waveform), qPDALIO, qFBXIO (FBX SDK), qDracoIO, qStepCADImport (OCCT), qPhotoscanIO, qRDBIO, qCSVMatrixIO, qAdditionalIO, MeshIO. Versions not checked file by file.",
+          "evidence": "directory listing plugins/core/IO",
+          "language": "C++",
+          "approach": "own parser (E57, LAS, Draco); wraps FBX SDK and OCCT",
+          "useful_for_rodeo": "A plugin set per format. qE57IO and qLASIO are the readers to compare with the E57 and LAS readers Rodeo may need. qStepCADImport shows an OCCT import used inside a viewer.",
+          "notes": "Licence reported by GitHub as NOASSERTION; read the LICENSE file before reuse. Pushed 2026-12-02."
+        }
+      ],
+      "gaps": "Version coverage of qE57IO and qLASIO not checked against E57 and LAS version tables.",
+      "searched": [
+        "gh api repos/CloudCompare/CloudCompare/contents/plugins/core/IO"
+      ]
+    },
+    {
+      "app": "Open3D",
+      "vendor": "Intel-led open source (isl-org)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".ply"
+          ],
+          "what": "point cloud or mesh",
+          "container": "text or binary",
+          "spec": "published (Stanford)",
+          "versions": [
+            {
+              "label": "PLY",
+              "app_releases": "current",
+              "marker": "ply magic",
+              "covered_by": [
+                "isl-org/Open3D"
+              ],
+              "source": "cpp/open3d/io/file_format/FilePLY.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pcd"
+          ],
+          "what": "point cloud",
+          "container": "text or binary",
+          "spec": "published: PCL PCD",
+          "versions": [
+            {
+              "label": "PCD",
+              "app_releases": "current",
+              "marker": "VERSION line",
+              "covered_by": [
+                "isl-org/Open3D"
+              ],
+              "source": "cpp/open3d/io/file_format/FilePCD.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gltf",
+            ".glb"
+          ],
+          "what": "mesh",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "isl-org/Open3D"
+              ],
+              "source": "cpp/open3d/io/file_format/FileGLTF.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".stl",
+            ".off",
+            ".pts",
+            ".xyz",
+            ".xyzn",
+            ".xyzrgb"
+          ],
+          "what": "mesh or point cloud",
+          "container": "text or binary",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "isl-org/Open3D"
+              ],
+              "source": "cpp/open3d/io/file_format: FileOBJ, FileSTL, FileOFF, FilePTS, FileXYZ, FileXYZN, FileXYZRGB"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx",
+            ".dae",
+            ".3ds"
+          ],
+          "what": "model",
+          "container": "various",
+          "spec": "closed or published",
+          "versions": [
+            {
+              "label": "via ASSIMP",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "isl-org/Open3D"
+              ],
+              "source": "cpp/open3d/io/file_format/FileASSIMP.cpp"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/isl-org/Open3D",
+          "formats": [
+            ".ply",
+            ".pcd",
+            ".gltf",
+            ".glb",
+            ".obj",
+            ".stl",
+            ".off",
+            ".pts",
+            ".xyz",
+            ".fbx",
+            ".dae",
+            ".3ds",
+            ".json",
+            ".png",
+            ".jpg",
+            ".log"
+          ],
+          "role": "read+write",
+          "versions": "file_format folder: FileASSIMP (assimp), FileBIN, FileGLTF, FileJPG, FileJSON, FileLOG, FileOBJ, FileOFF, FilePCD, FilePLY, FilePNG, FilePTS, FileSTL, FileTUM, FileXYZ, FileXYZN, FileXYZRGB. Versions not checked.",
+          "evidence": "directory listing cpp/open3d/io/file_format",
+          "language": "C++",
+          "approach": "own parser (ASSIMP for the rest)",
+          "useful_for_rodeo": "Clean point-cloud readers for PLY and PCD with binary and ASCII branches.",
+          "notes": "Licence reported by GitHub as NOASSERTION; read the LICENSE file before reuse. Pushed 2026-12-02."
+        }
+      ],
+      "gaps": "Version coverage not checked.",
+      "searched": [
+        "gh api repos/isl-org/Open3D/contents/cpp/open3d/io/file_format"
+      ]
+    },
+    {
+      "app": "trimesh",
+      "vendor": "Michael Dawson-Haggerty (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".obj"
+          ],
+          "what": "mesh",
+          "container": "text",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "OBJ",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/obj.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "mesh",
+          "container": "binary or ASCII",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "STL",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/stl.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ply"
+          ],
+          "what": "mesh",
+          "container": "text or binary",
+          "spec": "published (Stanford)",
+          "versions": [
+            {
+              "label": "PLY",
+              "app_releases": "current",
+              "marker": "ply magic",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/ply.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".glb",
+            ".gltf"
+          ],
+          "what": "mesh",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF 2.0",
+          "versions": [
+            {
+              "label": "glTF 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/gltf"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dae"
+          ],
+          "what": "model",
+          "container": "XML",
+          "spec": "published: COLLADA",
+          "versions": [
+            {
+              "label": "COLLADA",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/dae.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3mf"
+          ],
+          "what": "mesh",
+          "container": "zip",
+          "spec": "published: 3MF",
+          "versions": [
+            {
+              "label": "3MF",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/threemf.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges"
+          ],
+          "what": "model (B-rep, via cascade)",
+          "container": "text",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "via cascadio (OCCT)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange/cascade.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".urdf",
+            ".xaml",
+            ".off",
+            ".xyz",
+            ".binvox"
+          ],
+          "what": "robot, UI and voxel formats",
+          "container": "various",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "various",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "mikedh/trimesh"
+              ],
+              "source": "trimesh/exchange: urdf.py, xaml.py, off.py, xyz.py, binvox.py"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/mikedh/trimesh",
+          "formats": [
+            ".obj",
+            ".stl",
+            ".ply",
+            ".glb",
+            ".gltf",
+            ".dae",
+            ".3mf",
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".urdf",
+            ".xaml",
+            ".off",
+            ".xyz",
+            ".binvox"
+          ],
+          "role": "read+write",
+          "versions": "exchange folder: obj, stl, ply, gltf (glTF 2.0), dae, threemf, cascade (STEP and IGES through OCCT), off, xyz, urdf, xaml, binvox. Versions not checked.",
+          "evidence": "directory listing trimesh/exchange",
+          "language": "Python",
+          "approach": "own parser, cascade uses OCCT via cascadio",
+          "useful_for_rodeo": "Small, readable Python readers for OBJ, PLY and STL. cascade.py is a clean example of calling OCCT for STEP/IGES.",
+          "notes": "MIT. Pushed 2026-12-02."
+        }
+      ],
+      "gaps": "Version coverage not checked.",
+      "searched": [
+        "gh api repos/mikedh/trimesh/contents/trimesh/exchange"
+      ]
+    },
+    {
+      "app": "meshio",
+      "vendor": "Nico Schlömer (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".vtk",
+            ".vtu"
+          ],
+          "what": "FE mesh",
+          "container": "text or binary",
+          "spec": "published: VTK",
+          "versions": [
+            {
+              "label": "VTK legacy and VTU",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "nschloe/meshio"
+              ],
+              "source": "src/meshio/vtk, vtu"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".msh"
+          ],
+          "what": "FE mesh",
+          "container": "text",
+          "spec": "published: Gmsh MSH 2 and 4",
+          "versions": [
+            {
+              "label": "Gmsh MSH",
+              "app_releases": "current",
+              "marker": "$MeshFormat header",
+              "covered_by": [
+                "nschloe/meshio"
+              ],
+              "source": "src/meshio/gmsh"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".xdmf",
+            ".h5"
+          ],
+          "what": "FE mesh",
+          "container": "HDF5 + XML",
+          "spec": "published: XDMF",
+          "versions": [
+            {
+              "label": "XDMF",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "nschloe/meshio"
+              ],
+              "source": "src/meshio/xdmf"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".ply",
+            ".stl",
+            ".off"
+          ],
+          "what": "mesh",
+          "container": "various",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "various",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "nschloe/meshio"
+              ],
+              "source": "src/meshio/obj, ply, stl, off"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".exo",
+            ".med",
+            ".cgns",
+            ".mdpa",
+            ".inp",
+            ".bdf",
+            ".su2",
+            ".ugrid",
+            ".tec",
+            ".avs",
+            ".svg"
+          ],
+          "what": "FE mesh and simulation",
+          "container": "various",
+          "spec": "published or de facto",
+          "versions": [
+            {
+              "label": "many FE solver formats",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "nschloe/meshio"
+              ],
+              "source": "src/meshio folders abaqus, ansys, cgns, exodus, med, nastran, su2, ugrid, tecplot, avsucd, svg"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/nschloe/meshio",
+          "formats": [
+            ".vtk",
+            ".vtu",
+            ".msh",
+            ".xdmf",
+            ".obj",
+            ".ply",
+            ".stl",
+            ".off",
+            ".exo",
+            ".med",
+            ".cgns",
+            ".mdpa",
+            ".inp",
+            ".bdf",
+            ".su2",
+            ".ugrid",
+            ".tec",
+            ".avs",
+            ".svg",
+            ".h5"
+          ],
+          "role": "read+write",
+          "versions": "Folders for abaqus, ansys, cgns, dolfin, exodus, flac3d, gmsh (MSH), h5m, hmf, mdpa, med, medit, nastran, netgen, neuroglancer, obj, off, permas, ply, stl, su2, svg, tecplot, tetgen, ugrid, vtk, vtu, wkt, xdmf. Version handling not checked.",
+          "evidence": "directory listing src/meshio",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Finite-element mesh formats (Abaqus, Nastran, Ansys, Exodus) that Rodeo's FEM path could use for solver-deck export.",
+          "notes": "MIT. Last push 2024-07-23, so it is no longer active."
+        }
+      ],
+      "gaps": "Version coverage not checked.",
+      "searched": [
+        "gh api repos/nschloe/meshio/contents/src/meshio"
+      ]
+    },
+    {
+      "app": "Mayo",
+      "vendor": "Fougue (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published: ISO 10303",
+          "versions": [
+            {
+              "label": "STEP AP203, AP214, AP242",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "fougue/mayo"
+              ],
+              "source": "README table: AP203, 214, 242 import and export"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".igs",
+            ".iges"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published: IGES",
+          "versions": [
+            {
+              "label": "IGES 5.3",
+              "app_releases": "current",
+              "marker": "start section",
+              "covered_by": [
+                "fougue/mayo"
+              ],
+              "source": "README table: v5.3"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".brep"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "closed (OCCT)",
+          "versions": [
+            {
+              "label": "OCCT BREP",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "fougue/mayo"
+              ],
+              "source": "README table"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".glb",
+            ".gltf"
+          ],
+          "what": "mesh",
+          "container": "JSON or GLB",
+          "spec": "published: Khronos glTF",
+          "versions": [
+            {
+              "label": "glTF 1.0 and 2.0",
+              "app_releases": "current",
+              "marker": "asset.version",
+              "covered_by": [
+                "fougue/mayo"
+              ],
+              "source": "README table: 1.0, 2.0 and GLB"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".stl",
+            ".ply"
+          ],
+          "what": "mesh",
+          "container": "text or binary",
+          "spec": "published (de facto)",
+          "versions": [
+            {
+              "label": "OBJ, STL, PLY",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "fougue/mayo"
+              ],
+              "source": "README table"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/fougue/mayo",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".obj",
+            ".glb",
+            ".gltf",
+            ".stl",
+            ".ply"
+          ],
+          "role": "read+write",
+          "versions": "README table: STEP AP203/214/242, IGES v5.3, BREP (OCCT), OBJ, glTF 1.0/2.0 and GLB, STL and PLY in ASCII and binary. The wiki lists more CAD formats; not checked.",
+          "evidence": "README 'Supported formats' table",
+          "language": "C++",
+          "approach": "wraps OCCT",
+          "useful_for_rodeo": "A working reference for OCCT's XCAF and STEP import with a product tree, and a clean example of a CAD converter CLI.",
+          "notes": "BSD-2-Clause. Pushed 2026-12-02."
+        }
+      ],
+      "gaps": "Wiki-listed formats not checked.",
+      "searched": [
+        "gh api repos/fougue/mayo/readme"
+      ]
+    },
+    {
+      "app": "f3d",
+      "vendor": "Kitware",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "via OCCT plugin",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/occt"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gltf",
+            ".glb",
+            ".fbx",
+            ".obj",
+            ".dae",
+            ".3ds",
+            ".stl",
+            ".ply",
+            ".wrl",
+            ".x3d"
+          ],
+          "what": "mesh and scene",
+          "container": "various",
+          "spec": "published or closed",
+          "versions": [
+            {
+              "label": "via Assimp plugin",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/assimp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".usd",
+            ".usda",
+            ".usdc",
+            ".usdz"
+          ],
+          "what": "scene",
+          "container": "text or crate",
+          "spec": "published: OpenUSD",
+          "versions": [
+            {
+              "label": "USD",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/usd"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ifc"
+          ],
+          "what": "BIM model",
+          "container": "text",
+          "spec": "published: buildingSMART IFC",
+          "versions": [
+            {
+              "label": "IFC via web-ifc",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/webifc"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".drc"
+          ],
+          "what": "mesh",
+          "container": "binary",
+          "spec": "published: Google Draco",
+          "versions": [
+            {
+              "label": "Draco",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/draco"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".vdb"
+          ],
+          "what": "volume",
+          "container": "binary",
+          "spec": "published: OpenVDB",
+          "versions": [
+            {
+              "label": "OpenVDB",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/vdb"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".abc"
+          ],
+          "what": "animated scene",
+          "container": "HDF5 (Ogawa)",
+          "spec": "published: Alembic",
+          "versions": [
+            {
+              "label": "Alembic",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/alembic"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".las",
+            ".laz",
+            ".e57"
+          ],
+          "what": "point cloud",
+          "container": "binary",
+          "spec": "published: ASPRS LAS, ASTM E57",
+          "versions": [
+            {
+              "label": "via PDAL plugin",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "f3d-app/f3d"
+              ],
+              "source": "plugins/pdal"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/f3d-app/f3d",
+          "formats": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep",
+            ".gltf",
+            ".glb",
+            ".fbx",
+            ".obj",
+            ".dae",
+            ".3ds",
+            ".stl",
+            ".ply",
+            ".wrl",
+            ".x3d",
+            ".usd",
+            ".usdz",
+            ".ifc",
+            ".drc",
+            ".vdb",
+            ".abc",
+            ".las",
+            ".laz",
+            ".e57"
+          ],
+          "role": "read",
+          "versions": "Plugins: occt, assimp, usd, webifc (IFC), draco, vdb (OpenVDB), alembic, pdal (LAS/LAZ/E57), hdf, native. Versions not checked.",
+          "evidence": "directory listing plugins/",
+          "language": "C++",
+          "approach": "wraps OCCT, Assimp, OpenUSD, web-ifc, Alembic, PDAL, OpenVDB",
+          "useful_for_rodeo": "The only desktop viewer here that wraps web-ifc (the library Rodeo uses), so it shows how web-ifc is driven from a viewer. Its plugin split is a model for Rodeo's reader layout.",
+          "notes": "BSD-3-Clause. Pushed 2026-12-05."
+        }
+      ],
+      "gaps": "Version coverage not checked.",
+      "searched": [
+        "gh api repos/f3d-app/f3d/readme",
+        "gh api repos/f3d-app/f3d/contents/plugins"
+      ]
+    },
+    {
+      "app": "Online 3D Viewer",
+      "vendor": "Viktor Kovacs (kovacsv)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".3dm"
+          ],
+          "what": "model (Rhino)",
+          "container": "openNURBS archive",
+          "spec": "published: openNURBS",
+          "versions": [
+            {
+              "label": "Rhino 3DM via rhino3dm",
+              "app_releases": "current",
+              "marker": "archive version",
+              "covered_by": [
+                "kovacsv/Online3DViewer"
+              ],
+              "source": "source/engine/import/importer3dm.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ifc"
+          ],
+          "what": "BIM model",
+          "container": "text",
+          "spec": "published: buildingSMART IFC",
+          "versions": [
+            {
+              "label": "IFC via web-ifc",
+              "app_releases": "current",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "kovacsv/Online3DViewer"
+              ],
+              "source": "source/engine/import/importerifc.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fcstd"
+          ],
+          "what": "document (FreeCAD)",
+          "container": "zip",
+          "spec": "published: FreeCAD source",
+          "versions": [
+            {
+              "label": "FCStd",
+              "app_releases": "current",
+              "marker": "Document.xml",
+              "covered_by": [
+                "kovacsv/Online3DViewer"
+              ],
+              "source": "source/engine/import/importerfcstd.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".bim"
+          ],
+          "what": "BIM model",
+          "container": "JSON",
+          "spec": "closed (Online 3D Viewer format)",
+          "versions": [
+            {
+              "label": "BIM (JSON)",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "kovacsv/Online3DViewer"
+              ],
+              "source": "source/engine/import/importerbim.js"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stp",
+            ".step",
+            ".igs",
+            ".iges",
+            ".brep"
+          ],
+          "what": "model (B-rep)",
+          "container": "text",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "via occt-import-js",
+              "app_releases": "current",
+              "marker": "not checked",
+              "covered_by": [
+                "kovacsv/Online3DViewer"
+              ],
+              "source": "source/engine/import/importerocct.js (read through occt-import-js, listed under OpenCASCADE)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3dm",
+            ".3ds",
+            ".3mf",
+            ".amf",
+            ".brep",
+            ".dae",
+            ".fbx",
+            ".gltf",
+            ".ifc",
+            ".iges",
+            ".obj",
+            ".off",
+            ".ply",
+            ".stl",
+            ".step",
+            ".wrl",
+            ".fcstd",
+            ".bim"
+          ],
+          "what": "list from README",
+          "container": "various",
+          "spec": "various",
+          "versions": [
+            {
+              "label": "README import list",
+              "app_releases": "current",
+              "marker": "none",
+              "covered_by": [
+                "kovacsv/Online3DViewer"
+              ],
+              "source": "README 'Supported file formats'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/kovacsv/Online3DViewer",
+          "formats": [
+            ".3dm",
+            ".3ds",
+            ".3mf",
+            ".amf",
+            ".brep",
+            ".dae",
+            ".fbx",
+            ".fcstd",
+            ".gltf",
+            ".ifc",
+            ".iges",
+            ".step",
+            ".obj",
+            ".off",
+            ".ply",
+            ".stl",
+            ".wrl",
+            ".bim",
+            ".svg"
+          ],
+          "role": "read",
+          "versions": "README: import 3dm, 3ds, 3mf, amf, bim, brep, dae, fbx, fcstd, gltf, ifc, iges, step, stl, obj, off, ply, wrl; export 3dm, bim, gltf, obj, off, stl, ply. Import modules importer3dm, importerifc, importerfcstd, importerocct, importerbim, importer3ds, importerfiles, importerbase. Per-version not checked.",
+          "evidence": "README 'Supported file formats'; source/engine/import directory",
+          "language": "JavaScript",
+          "approach": "wraps rhino3dm, web-ifc, occt-import-js, three.js loaders",
+          "useful_for_rodeo": "Rodeo's closest comparison: the same mix of three.js, web-ifc, rhino3dm and occt-import-js in a browser app. Its FCStd and BIM importers show how to read FreeCAD and its own BIM JSON.",
+          "notes": "MIT. Pushed 2026-06-24. The occt-import-js author maintains it."
+        }
+      ],
+      "gaps": "Version coverage not checked.",
+      "searched": [
+        "gh api repos/kovacsv/Online3DViewer/readme",
+        "gh api repos/kovacsv/Online3DViewer/contents/source/engine/import"
+      ]
+    },
+    {
+      "app": "open-bim-suite and OpenAEC readers",
+      "vendor": "OpenAEC Foundation (Netherlands)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".rvt",
+            ".rfa"
+          ],
+          "what": "BIM project and family",
+          "container": "OLE/CFB with compression",
+          "spec": "closed (Autodesk)",
+          "versions": [
+            {
+              "label": "Revit 2014-2026",
+              "app_releases": "2014-2026",
+              "marker": "file version in the basic-file-info stream",
+              "covered_by": [
+                "OpenAEC-Foundation/revit-dll"
+              ],
+              "source": "revit-dll README: 'Input: .rvt project files (Revit 2014–2026)'"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skp"
+          ],
+          "what": "model",
+          "container": "classic MFC archive (3 to 2020), ZIP/VFF (2021+)",
+          "spec": "closed (Trimble)",
+          "versions": [
+            {
+              "label": "SketchUp 3 to 2020",
+              "app_releases": "2000-2020",
+              "marker": "classic header",
+              "covered_by": [
+                "OpenAEC-Foundation/sketchup-dll"
+              ],
+              "source": "sketchup-dll README: classic 3-2020 MFC archives"
+            },
+            {
+              "label": "SketchUp 2021+",
+              "app_releases": "2020-2026",
+              "marker": "ZIP/VFF container",
+              "covered_by": [
+                "OpenAEC-Foundation/sketchup-dll"
+              ],
+              "source": "sketchup-dll README: 2021+ ZIP/VFF containers"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dgn"
+          ],
+          "what": "design file",
+          "container": "OLE/CFB with zlib",
+          "spec": "closed (Bentley)",
+          "versions": [
+            {
+              "label": "V7 (ISFF)",
+              "app_releases": "1990s-2000s",
+              "marker": "IGDS / ISFF header",
+              "covered_by": [
+                "OpenAEC-Foundation/microstation-dll"
+              ],
+              "source": "microstation-dll README"
+            },
+            {
+              "label": "V8 2004, V8i (rev 103/104)",
+              "app_releases": "2004-2013",
+              "marker": "revision number",
+              "covered_by": [
+                "OpenAEC-Foundation/microstation-dll"
+              ],
+              "source": "microstation-dll README version table"
+            },
+            {
+              "label": "CONNECT and 2023+ (rev 202)",
+              "app_releases": "2016-2026",
+              "marker": "revision 202",
+              "covered_by": [
+                "OpenAEC-Foundation/microstation-dll"
+              ],
+              "source": "microstation-dll README version table"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3dm"
+          ],
+          "what": "model (Rhino)",
+          "container": "openNURBS archive",
+          "spec": "published: openNURBS",
+          "versions": [
+            {
+              "label": "Rhino 1 to 9",
+              "app_releases": "1998-2025",
+              "marker": "archive version 1, 2, 3, 4, 5, 50, 60, 70, 80, 90",
+              "covered_by": [
+                "OpenAEC-Foundation/rhino-dll"
+              ],
+              "source": "rhino-dll README: 'Rhino 1 to 9 (archive versions 1, 2, 3, 4, 5, 50, 60, 70, 80 and 90)'"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".vwx",
+            ".sta"
+          ],
+          "what": "Vectorworks document and template",
+          "container": "custom",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Vectorworks 2023+",
+              "app_releases": "2023-2027",
+              "marker": "not checked",
+              "covered_by": [
+                "OpenAEC-Foundation/vectorworks-dll"
+              ],
+              "source": "vectorworks-dll README: 'as saved by Vectorworks 2023 and later' (pre-alpha)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".sldprt",
+            ".sldasm"
+          ],
+          "what": "SolidWorks part and assembly",
+          "container": "OLE2 compound file",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SolidWorks up to 2016",
+              "app_releases": "up to 2016",
+              "marker": "OLE2 container",
+              "covered_by": [
+                "OpenAEC-Foundation/solidworks-dll"
+              ],
+              "source": "solidworks-dll README: 'as SolidWorks wrote them up to at least 2016'"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".par",
+            ".psm",
+            ".asm"
+          ],
+          "what": "Solid Edge part, sheet metal and assembly",
+          "container": "OLE2 compound file",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Solid Edge (version not stated)",
+              "app_releases": "not stated",
+              "marker": "OLE2 container, Preview stream in newer files",
+              "covered_by": [
+                "OpenAEC-Foundation/solidedge-dll"
+              ],
+              "source": "solidedge-dll README"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "AutoCAD Architecture objects",
+          "container": "DWG",
+          "spec": "published: ODA/Autodesk DWG spec, plus open codec",
+          "versions": [
+            {
+              "label": "AutoCAD Architecture 2008 and 2025",
+              "app_releases": "2008, 2025",
+              "marker": "not checked",
+              "covered_by": [
+                "OpenAEC-Foundation/autocad-dll"
+              ],
+              "source": "autocad-dll README: 111 sample drawings of AutoCAD Architecture 2008 and 2025"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ipt",
+            ".iam"
+          ],
+          "what": "Inventor part and assembly",
+          "container": "OLE2 compound file",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Inventor (version not stated)",
+              "app_releases": "not stated",
+              "marker": "not checked",
+              "covered_by": [
+                "OpenAEC-Foundation/inventor-dll"
+              ],
+              "source": "inventor-dll README: 'pre-alpha'"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".vxz",
+            ".vxm",
+            ".btl"
+          ],
+          "what": "Vertex BD project and BTL timber machine file",
+          "container": "closed (Vertex BD)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "BTL V10.5 (named in the code's sample)",
+              "app_releases": "not stated",
+              "marker": "VERSION line 'BTL V10.5'",
+              "covered_by": [],
+              "source": "crates/suite-domain/src/loaders/vertex.rs; read by the closed vertex.dll v0.7.0 binary (vendor/vertex/README.md)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ndw"
+          ],
+          "what": "Allplan drawing file (Teilbild)",
+          "container": "paged binary (32760-byte pages)",
+          "spec": "partial: OpenAEC clean-room spec 'Allplan-tekenbestand (.ndw) v0.3' (not public)",
+          "versions": [
+            {
+              "label": "Allplan (version not stated)",
+              "app_releases": "not stated",
+              "marker": "12-byte header",
+              "covered_by": [
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "crates/suite-domain/src/loaders/allplan.rs header comment"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pln",
+            ".pla"
+          ],
+          "what": "Archicad project and archive",
+          "container": "16-byte items with QuickLZ groups",
+          "spec": "partial: OpenAEC clean-room spec 'SPEC v0.9' (not public)",
+          "versions": [
+            {
+              "label": "Archicad 24 to 29",
+              "app_releases": "2021-2025",
+              "marker": "not checked",
+              "covered_by": [
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "crates/suite-domain/src/loaders/archicad.rs header comment"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".db1"
+          ],
+          "what": "Tekla Structures model",
+          "container": "DB1 (Tekla)",
+          "spec": "closed (Trimble)",
+          "versions": [
+            {
+              "label": "Tekla 19.0, 20.0, 2020, 2021, 2026",
+              "app_releases": "2017-2026",
+              "marker": "database version string",
+              "covered_by": [
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "open-bim-suite README: 'Tekla Structures (19.0, 20.0, 2020, 2021 and 2026)'. The tekla-read crate is pinned from OpenAEC-Foundation/tekla-dll, which GitHub returns 404 for (private)."
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ifcx"
+          ],
+          "what": "IFC5 (IFCX, alpha)",
+          "container": "JSON",
+          "spec": "published: buildingSMART IFC5 alpha",
+          "versions": [
+            {
+              "label": "IFCX (alpha)",
+              "app_releases": "2025-",
+              "marker": "header",
+              "covered_by": [
+                "OpenAEC-Foundation/ifcx-rs"
+              ],
+              "source": "ifcx-rs README"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Revit API",
+          "url": "https://www.autodesk.com/developer-network/platform-technologies/revit",
+          "notes": "not used by revit-dll; the reader parses the file"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".rvt",
+            ".rfa",
+            ".skp",
+            ".dgn",
+            ".3dm",
+            ".vwx",
+            ".sldprt",
+            ".sldasm",
+            ".par",
+            ".psm",
+            ".asm",
+            ".dwg",
+            ".dxf",
+            ".ipt",
+            ".iam",
+            ".vxz",
+            ".vxm",
+            ".btl",
+            ".ndw",
+            ".pln",
+            ".pla",
+            ".db1",
+            ".ifc",
+            ".ifcx",
+            ".step",
+            ".stp",
+            ".iges",
+            ".igs",
+            ".fcstd",
+            ".fbx",
+            ".3ds",
+            ".3mf",
+            ".amf",
+            ".obj",
+            ".stl",
+            ".ply",
+            ".gltf",
+            ".dae",
+            ".usd",
+            ".e57",
+            ".las",
+            ".laz",
+            ".copc.laz",
+            ".pts",
+            ".ptx",
+            ".pcd",
+            ".xodr",
+            ".urdf",
+            ".vox",
+            ".dcm",
+            ".inp",
+            ".bdf",
+            ".msh",
+            ".s2k",
+            ".xlsx",
+            ".vtk",
+            ".splat",
+            ".spz",
+            ".svx.json",
+            ".3dtiles",
+            ".citygml",
+            ".cityjson",
+            ".geojson",
+            ".shp",
+            ".landxml",
+            ".vrml",
+            ".x3d",
+            ".off",
+            ".amf"
+          ],
+          "role": "read",
+          "versions": "App README claims: Revit (.rvt, .rfa) via revit-dll; SketchUp 3 and later (classic and ZIP/VFF); Tekla 19.0, 20.0, 2020, 2021, 2026; Archicad 24 to 29 (crates/suite-domain/src/loaders/archicad.rs); Allplan .ndw (clean-room spec v0.3); DGN V7, V8, V8i, CONNECT; Rhino 1 to 9 (per rhino-dll); Vertex BD and BTL (vertex.dll v0.7.0); Inventor parts and assemblies (inventor-dll, pre-alpha); Vectorworks 2023+ (vwx-dll, pre-alpha); SolidWorks up to 2016; AutoCAD Architecture 2008 and 2025 objects (autocad-dll, pre-alpha). Crates in crates/suite-domain/src/loaders/ are the adapters.",
+          "evidence": "README 'Opens what you get sent' and 'Revit' section; docs/architecture/readers.md (44 readers and per-format status); Cargo.toml git dependencies (skp-reader, tekla-read, ply-reader, threemf-read, svx-read, fem-read, saf-read, splat-read, aec-read, vwx-read, sldw-read, sedge-read, threedm-read, inventor-read, dgn-read)",
+          "language": "Rust",
+          "approach": "own parser (adapters) plus OpenAEC -dll readers",
+          "useful_for_rodeo": "Covers Tekla, Allplan, Archicad, Vertex BD and BTL, DGN V8 and CONNECT, Inventor assemblies and SolidWorks parts, none of which Rodeo reads (see docs/VERSIONS.md). Its readers are the most direct comparison for Rodeo's own rvt-rs and Archicad work. Its readers are the most direct map of which Revit and DGN versions another open project reads. Repos for Tekla, Archicad, Allplan and Vertex are not public.",
+          "notes": "LGPL-3.0 (README). Repo pushed 2026-12-03. Format knowledge is moving out of the app into per-format -dll repos (docs/architecture/readers.md); the planned tekla-dll, archicad-dll, allplan-dll and vertex-dll repos do not exist publicly (GitHub 404)."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/revit-dll",
+          "formats": [
+            ".rvt",
+            ".rfa"
+          ],
+          "role": "read",
+          "versions": "Revit 2014 to 2026 (README). Levels, grids, rooms, views, schedules, phases, fonts and images read through rvt_read and rvt_export (as open-bim-suite's docs say).",
+          "evidence": "README: 'Input: .rvt project files (Revit 2014–2026)'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second Revit reader to check against rvt-rs, which Rodeo already uses. Its README says it exports to IFC, STEP and DWG.",
+          "notes": "Licence NOASSERTION in GitHub API. Pushed 2026-11-24. Repo README warns against committing Autodesk samples."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/sketchup-dll",
+          "formats": [
+            ".skp"
+          ],
+          "role": "read",
+          "versions": "Classic SketchUp 3 to 2020 (MFC archives) and 2021+ (ZIP/VFF containers); crate skp-reader, ported from openskp 1.3 and 1.4.0",
+          "evidence": "README: 'classic SketchUp 3–2020 MFC archives and 2021+ ZIP/VFF containers'",
+          "language": "Rust",
+          "approach": "own parser (ported from openskp)",
+          "useful_for_rodeo": "A Rust port of the openskp logic (Rodeo already uses openskp). Use it to cross-check the 2021+ container.",
+          "notes": "Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/microstation-dll",
+          "formats": [
+            ".dgn"
+          ],
+          "role": "read",
+          "versions": "V7 (ISFF, IGDS), V8 2004 (rev 5), V8i (rev 103/104), CONNECT and 2023+ (rev 202); 2D and 3D; cell libraries (.cel) read as design files",
+          "evidence": "README version table: V7 2D/3D, V8 2004 (rev 5), V8i (rev 103/104), CONNECT and 2023+ (rev 202)",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "The only open DGN reader here with V8i and CONNECT revision numbers. Rodeo does not read DGN at all.",
+          "notes": "Pushed 2026-11-24. Its README describes the readers as clean-room."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/rhino-dll",
+          "formats": [
+            ".3dm"
+          ],
+          "role": "read",
+          "versions": "Rhino 1 to 9 (archive versions 1, 2, 3, 4, 5, 50, 60, 70, 80, 90); meshes, SubD, curves, texts and hatches",
+          "evidence": "README: 'Input: .3dm files of Rhino 1 to 9 (archive versions 1, 2, 3, 4, 5, 50, 60, 70, 80 and 90)'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Its explicit archive-version list (1 to 90) is a version map Rodeo can compare with rhino3dm.",
+          "notes": "Pushed 2026-11-24. Status alpha."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/vectorworks-dll",
+          "formats": [
+            ".vwx",
+            ".sta"
+          ],
+          "role": "read",
+          "versions": "Vectorworks 2023 and later (pre-alpha); the README reports open-rate figures for a 2027 install that were not checked in full",
+          "evidence": "README status and input line",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second VWX reader. Rodeo already reads VWX (docs/VERSIONS.md).",
+          "notes": "Pushed 2026-11-24. Pre-alpha."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/solidworks-dll",
+          "formats": [
+            ".sldprt",
+            ".sldasm"
+          ],
+          "role": "read",
+          "versions": "SolidWorks files up to at least 2016 (OLE2 container)",
+          "evidence": "README: 'as SolidWorks wrote them up to at least 2016'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A SolidWorks reader that does not need SolidWorks. Rodeo has the solidworks-part row unticked; this reader's version limit is a fact to check.",
+          "notes": "Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/solidedge-dll",
+          "formats": [
+            ".par",
+            ".psm",
+            ".asm"
+          ],
+          "role": "read",
+          "versions": "Solid Edge parts, sheet metal and assemblies; newer assemblies carry a Preview stream. Version range not stated.",
+          "evidence": "README input list and 'Preview' note",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Adds Solid Edge, which Rodeo has no reader for.",
+          "notes": "Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/autocad-dll",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read",
+          "versions": "AutoCAD Architecture objects from 111 sample drawings of AutoCAD Architecture 2008 and 2025 (README)",
+          "evidence": "README: 'Of the 111 sample drawings (AutoCAD Architecture 2008 and 2025)'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Object-level reading of AEC DWG (walls, doors, slabs) that Rodeo's DWG reader does not do.",
+          "notes": "Pre-alpha. Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/inventor-dll",
+          "formats": [
+            ".ipt",
+            ".iam"
+          ],
+          "role": "read",
+          "versions": "Not stated; pre-alpha",
+          "evidence": "README: 'Native library that reads Autodesk Inventor files (.ipt, .iam). Pre-alpha.'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Inventor parts and assemblies, which Rodeo does not read (Inventor part row is unticked).",
+          "notes": "Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/ifcx-rs",
+          "formats": [
+            ".ifcx"
+          ],
+          "role": "read+write",
+          "versions": "IFC5 IFCX (alpha)",
+          "evidence": "repo description: parsing, editing, validating and visualizing IFCX (IFC5) files",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "An IFC5 reader and validator in Rust. Rodeo's IFC path goes through web-ifc (IFC4 and earlier).",
+          "notes": "Pushed 2026-11-19. Licence NOASSERTION. Also a git dependency of open-bim-suite."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/ifccad",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "IFCCAD open 2D drawing model with DXF/DWG conversion (repo description)",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open DXF/DWG conversion code, MPL-2.0, so it can be ported with notice.",
+          "notes": "Pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/3d-tiles-dll",
+          "formats": [
+            ".3dtiles",
+            ".b3dm",
+            ".i3dm",
+            ".pnts",
+            ".cmpt",
+            ".terrain"
+          ],
+          "role": "read",
+          "versions": "3D Tiles 1.0 and 1.1 plus quantized-mesh terrain (README)",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "3D Tiles and compressed glTF (Draco, meshopt, KTX2) in plain Rust.",
+          "notes": "LGPL-3.0. Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/splat-dll",
+          "formats": [
+            ".ply",
+            ".spz",
+            ".gltf"
+          ],
+          "role": "read",
+          "versions": "Splat PLY, SPZ and glTF with KHR_gaussian_splatting",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Gaussian splat reader in Rust that uses no other library.",
+          "notes": "Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/fem-dll",
+          "formats": [
+            ".inp",
+            ".bdf",
+            ".msh",
+            ".s2k",
+            ".vtk"
+          ],
+          "role": "read",
+          "versions": "FEM input decks (.inp), bulk data (.bdf), finite element meshes (.msh), structural text models (.s2k) and VTK meshes",
+          "evidence": "repo description and docs/architecture/readers.md",
+          "language": "Rust",
+          "approach": "own parser (VTK through vtkio)",
+          "useful_for_rodeo": "FEM input readers that meshio does not cover (for example .s2k).",
+          "notes": "LGPL-3.0. Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/saf-dll",
+          "formats": [
+            ".xlsx"
+          ],
+          "role": "read",
+          "versions": "SAF, the open Structural Analysis Format (xlsx)",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "An open structural analysis format reader.",
+          "notes": "LGPL-3.0. Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/3mf-dll",
+          "formats": [
+            ".3mf"
+          ],
+          "role": "read",
+          "versions": "3MF core with its extensions (materials, beam lattice, slices) and slicer project files",
+          "evidence": "repo description and docs/architecture/readers.md",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "3MF extensions beyond core.",
+          "notes": "LGPL-3.0. Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/svx-dll",
+          "formats": [
+            ".svx.json"
+          ],
+          "role": "read",
+          "versions": "Smithsonian Voyager scenes (SVX)",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Voyager scene reader.",
+          "notes": "LGPL-3.0. Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/ply-dll",
+          "formats": [
+            ".ply"
+          ],
+          "role": "read",
+          "versions": "PLY ASCII, binary little endian and big endian",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Compact PLY reader covering all three encodings.",
+          "notes": "Pushed 2026-11-24."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/OpenCADStudio",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "DWG and DXF support (repo description)",
+          "evidence": "repo description",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Rust CAD app with DWG and DXF support, possibly useful for comparison.",
+          "notes": "GPL-3.0, so facts only. Pushed 2026-11-09."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/tekla-dll",
+          "formats": [
+            ".db1"
+          ],
+          "role": "read",
+          "versions": "Tekla 19.0 to 2026 (named in open-bim-suite README); the repo itself could not be read",
+          "evidence": "Cargo.toml git dependency tekla-read pinned to OpenAEC-Foundation/tekla-dll (rev 904769e); GitHub API returns 404, so the repo is private or not published",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open-looking Tekla reader found; it cannot be read or checked here, so it is listed as not public.",
+          "notes": "Not public (GitHub 404). The tekla-read crate is used by open-bim-suite, so a public copy may appear."
+        }
+      ],
+      "gaps": "Versions for Allplan, Archicad, Vertex BD and BTL, Inventor, SolidWorks, Solid Edge and AutoCAD Architecture are claims without public readers to check. The Archicad, Allplan, Tekla and Vertex readers are in open-bim-suite or private repos. Revit versions beyond 2026, and SketchUp versions after 2026, are not claimed. DGN V7 and V8 coverage is claimed but its version table was not verified against sample files.",
+      "searched": [
+        "gh api repos/OpenAEC-Foundation/open-bim-suite/readme",
+        "gh api repos/OpenAEC-Foundation/open-bim-suite/contents/docs/architecture/readers.md",
+        "gh api orgs/OpenAEC-Foundation/repos",
+        "gh api repos/OpenAEC-Foundation/tekla-dll",
+        "gh api repos/OpenAEC-Foundation/vertex-dll",
+        "gh api repos/OpenAEC-Foundation/archicad-dll",
+        "gh api repos/OpenAEC-Foundation/allplan-dll",
+        "gh api repos/OpenAEC-Foundation/open-bim-suite/contents/vendor/vertex/README.md",
+        "gh api repos/OpenAEC-Foundation/open-bim-suite/contents/tools/format-dashboard/index.html",
+        "gh api repos/OpenAEC-Foundation/open-bim-suite/contents/Cargo.toml"
+      ]
+    },
+    {
+      "app": "Speckle",
+      "vendor": "Speckle Systems",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".rvt"
+          ],
+          "what": "host application (via Revit API)",
+          "container": "closed (Autodesk)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Revit 2023-2027",
+              "app_releases": "2023-2027",
+              "marker": "host API version",
+              "covered_by": [
+                "specklesystems/speckle-sharp-connectors"
+              ],
+              "source": "speckle-sharp-connectors README: Revit connector 2023-2027"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3dm"
+          ],
+          "what": "host application (via Rhino SDK)",
+          "container": "openNURBS",
+          "spec": "published: openNURBS",
+          "versions": [
+            {
+              "label": "Rhino 7-9",
+              "app_releases": "2019-2025",
+              "marker": "host API",
+              "covered_by": [
+                "specklesystems/speckle-sharp-connectors"
+              ],
+              "source": "speckle-sharp-connectors README: Rhino 7 to 9"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "host application (via AutoCAD API)",
+          "container": "DWG",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AutoCAD and Civil 3D 2023-2027",
+              "app_releases": "2023-2027",
+              "marker": "host API",
+              "covered_by": [
+                "specklesystems/speckle-sharp-connectors"
+              ],
+              "source": "speckle-sharp-connectors README: AutoCAD Connector 2023 - 2027"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skp"
+          ],
+          "what": "host application (via SketchUp API)",
+          "container": "SKP",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SketchUp (version not stated)",
+              "app_releases": "not stated",
+              "marker": "host API",
+              "covered_by": [
+                "specklesystems/speckle-sketchup"
+              ],
+              "source": "speckle-sketchup repo (Apache-2.0)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pln",
+            ".pla"
+          ],
+          "what": "host application (via Archicad API)",
+          "container": "PLN",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Archicad (version not stated)",
+              "app_releases": "not stated",
+              "marker": "host API",
+              "covered_by": [
+                "specklesystems/speckle-archicad"
+              ],
+              "source": "speckle-archicad repo (Apache-2.0)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".db1"
+          ],
+          "what": "host application (via Tekla Open API)",
+          "container": "DB1",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Tekla 2023-2026",
+              "app_releases": "2023-2026",
+              "marker": "host API",
+              "covered_by": [
+                "specklesystems/speckle-sharp-connectors"
+              ],
+              "source": "speckle-sharp-connectors README: Tekla 2023 - 2026"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ifc"
+          ],
+          "what": "IFC import",
+          "container": "text",
+          "spec": "published: buildingSMART IFC",
+          "versions": [
+            {
+              "label": "IFC via IfcOpenShell",
+              "app_releases": "2025",
+              "marker": "FILE_SCHEMA",
+              "covered_by": [
+                "specklesystems/speckleifc"
+              ],
+              "source": "speckleifc repo description (archived)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Autodesk Revit API",
+          "url": "https://www.autodesk.com/developer-network/platform-technologies/revit",
+          "notes": "Speckle connectors wrap host APIs, not file formats"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/specklesystems/speckle-sharp-connectors",
+          "formats": [
+            ".rvt",
+            ".3dm",
+            ".dwg",
+            ".db1"
+          ],
+          "role": "wraps-closed-sdk",
+          "versions": "Connectors: AutoCAD and Civil 3D 2023-2027, Rhino 7-9 (macOS beta for 8 and 9), Revit 2023-2027, CSi ETABS 21-23, Tekla 2023-2026. Importers: Rhino.",
+          "evidence": "README 'Repo structure'",
+          "language": "C#",
+          "approach": "wraps host application APIs (Revit API, AutoCAD .NET, Rhino SDK, Tekla Open API)",
+          "useful_for_rodeo": "Reveals which object types each host exposes (walls, levels, grids, Tekla parts and drawings) and the version set each host API was tested on. It does not read files directly.",
+          "notes": "Apache-2.0 per SDK. Pushed 2026-12-03."
+        },
+        {
+          "url": "https://github.com/specklesystems/speckle-sharp",
+          "formats": [],
+          "role": "wraps-closed-sdk",
+          "versions": "Older .NET SDK and connectors (Revit, Rhino, Grasshopper, Dynamo, ETABS, AutoCAD, Civil3D)",
+          "evidence": "repo description",
+          "language": "C#",
+          "approach": "wraps host APIs",
+          "useful_for_rodeo": "Earlier generation of the same connectors; archived.",
+          "notes": "Apache-2.0, archived 2025-07-11."
+        },
+        {
+          "url": "https://github.com/specklesystems/speckle-sketchup",
+          "formats": [
+            ".skp"
+          ],
+          "role": "wraps-closed-sdk",
+          "versions": "SketchUp host API (version not stated)",
+          "evidence": "repo description",
+          "language": "Ruby",
+          "approach": "wraps SketchUp Ruby API",
+          "useful_for_rodeo": "Shows the SketchUp object model a connector sees.",
+          "notes": "Apache-2.0. Pushed 2026-11-26."
+        },
+        {
+          "url": "https://github.com/specklesystems/speckle-archicad",
+          "formats": [
+            ".pln",
+            ".pla"
+          ],
+          "role": "wraps-closed-sdk",
+          "versions": "Archicad host API (version not stated)",
+          "evidence": "repo description",
+          "language": "C# / C++",
+          "approach": "wraps Archicad add-on API",
+          "useful_for_rodeo": "Archicad element types as exposed through its API.",
+          "notes": "Apache-2.0. Pushed 2026-11-26."
+        },
+        {
+          "url": "https://github.com/specklesystems/speckleifc",
+          "formats": [
+            ".ifc"
+          ],
+          "role": "read",
+          "versions": "IFC via IfcOpenShell (version not stated)",
+          "evidence": "repo description: third iteration of IFC importer based on IfcOpenShell",
+          "language": "Python",
+          "approach": "wraps IfcOpenShell",
+          "useful_for_rodeo": "A reference of IFC element mapping onto Speckle objects.",
+          "notes": "Archived 2025-07-28."
+        },
+        {
+          "url": "https://github.com/specklesystems/speckle-bundle-spec",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "Speckle's own bundle format (eav, envelope, geometries)",
+          "evidence": "repo description",
+          "language": "n/a",
+          "approach": "spec",
+          "useful_for_rodeo": "Not a CAD format; listed as the neutral model that connectors write.",
+          "notes": "Pushed 2026-12-04."
+        }
+      ],
+      "gaps": "Speckle does not read most CAD formats itself; it reads through host APIs. Versions for SketchUp, Archicad, Tekla beyond the stated ranges and Revit beyond 2027 were not stated.",
+      "searched": [
+        "gh search repos 'speckle' --owner specklesystems",
+        "gh api repos/specklesystems/speckle-sharp-connectors/readme",
+        "gh api repos/specklesystems/speckle-sharp-connectors/contents/Connectors"
+      ]
+    },
+    {
+      "app": "Bentley iTwin connectors",
+      "vendor": "Bentley Systems",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".rvt",
+            ".dgn",
+            ".dwg",
+            ".3dm",
+            ".ifc",
+            ".sldprt"
+          ],
+          "what": "host application (via closed connectors)",
+          "container": "various",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "connector-specific",
+              "app_releases": "not checked",
+              "marker": "not checked",
+              "covered_by": [
+                "iTwin/connector-framework"
+              ],
+              "source": "framework README; the connectors that read each format are closed"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "iModel connectors (Revit, MicroStation, AutoCAD, Rhino, IFC and others)",
+          "url": "https://www.itwinjs.org/learning/imodel-connectors/",
+          "notes": "closed; only the framework is open"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/iTwin/connector-framework",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "Framework version 2.x on iTwin.js 4.x",
+          "evidence": "README: 'the classes which comprise the framework necessary to author iModel Connectors'",
+          "language": "TypeScript",
+          "approach": "framework (no file reader)",
+          "useful_for_rodeo": "Nothing format-specific; the framework's sync model is an example of connector design.",
+          "notes": "Licence MIT (GitHub API). Pushed 2026-09-10."
+        },
+        {
+          "url": "https://github.com/iTwin/connector-samples",
+          "formats": [
+            ".xlsx"
+          ],
+          "role": "spec/notes",
+          "versions": "COBie Excel and tag-elements samples",
+          "evidence": "README table of samples",
+          "language": "TypeScript",
+          "approach": "samples",
+          "useful_for_rodeo": "Sample connectors (COBie Excel); not a CAD format reader.",
+          "notes": "Pushed 2026-02-03."
+        }
+      ],
+      "gaps": "The Revit, MicroStation, AutoCAD and Rhino connectors that read those formats are closed. No open reader for them was found in iTwin.",
+      "searched": [
+        "gh search repos 'itwin connector'",
+        "gh api repos/iTwin/connector-framework/readme",
+        "gh api repos/iTwin/connector-samples/readme"
+      ]
+    },
+    {
+      "app": "ODA (Open Design Alliance) SDKs",
+      "vendor": "Open Design Alliance",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "drawing",
+          "container": "DWG",
+          "spec": "closed (ODA publishes version table)",
+          "versions": [
+            {
+              "label": "AutoCAD R12 (AC1009) to AutoCAD 2025 (AC1032)",
+              "app_releases": "1992-2024",
+              "marker": "AC10xx header string",
+              "covered_by": [],
+              "source": "opendesign.com/node/3463 'Supported Versions of .dwg Files and ODA releases'; Drawings Datasheet 2025 (opendesign.com) says AC1009 to AC1032"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf",
+            ".dxb"
+          ],
+          "what": "drawing",
+          "container": "text or binary",
+          "spec": "closed (ODA version table)",
+          "versions": [
+            {
+              "label": "DXF / DXB from ACAD9 and ACAD10 to ACAD2018 (per an older ODA FAQ)",
+              "app_releases": "older",
+              "marker": "$ACADVER",
+              "covered_by": [],
+              "source": "ODA FAQ quoted in the search result; older than the Datasheet's range, so may be stale"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "ODA Drawings SDK",
+          "url": "https://www.opendesign.com/products/drawings",
+          "notes": "commercial licence; reads and writes DWG and DXF; the published version table is the ground truth for DWG versions"
+        },
+        {
+          "name": "ODA Mechanical SDK",
+          "url": "https://docs.intellicad.org/files/oda/2023_10/oda_mechanical_docs/mech_versions.html",
+          "notes": "per-release table of mechanical formats"
+        },
+        {
+          "name": "ODA Civil SDK",
+          "url": "https://docs.intellicad.org/files/oda/2023_10/oda_civil_docs/TC_Versions.html",
+          "notes": "per-release table of civil formats"
+        }
+      ],
+      "repos": [],
+      "gaps": "Only a published version list was reached; ODA's own table is the ground truth and was not read in full. Its formats beyond DWG and DXF (IFC, RVT, SKP) are not in the ODA set.",
+      "searched": [
+        "web: ODA Drawings SDK supported DWG versions table"
+      ]
+    },
+    {
+      "app": "CAD Exchanger SDK",
+      "vendor": "CAD Exchanger",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".sldprt",
+            ".sldasm"
+          ],
+          "what": "model (SolidWorks)",
+          "container": "OLE2",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SOLIDWORKS 2004 to 2025",
+              "app_releases": "2004-2025",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "cadexchanger.com SDK formats page (CAD Exchanger's own page; polygonal representations limited for 2004, 2007, 2008)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".rvt"
+          ],
+          "what": "BIM (Revit)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Revit 2025 (read)",
+              "app_releases": "2023-2025",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "CAD Exchanger 3.24.13 release notes, via search"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ipt",
+            ".iam"
+          ],
+          "what": "model (Inventor)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Inventor 2022 (3.22.0) and 2026 (3.24.13)",
+              "app_releases": "2022-2026",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "CAD Exchanger release notes, via search"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".prt"
+          ],
+          "what": "model (NX and Creo)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "NX 2506 and Creo 12 (3.24.13)",
+              "app_releases": "2025",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "CAD Exchanger 3.24.13 release notes, via search"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "CAD Exchanger SDK",
+          "url": "https://docs.cadexchanger.com/sdk/sdk_supported_formats.html",
+          "notes": "commercial; the supported-formats page is the ground truth for the version table"
+        }
+      ],
+      "repos": [],
+      "gaps": "The search gave release notes and a formats page, not a complete version table. The SDK formats page at docs.cadexchanger.com was not fetched in full. Revit to Inventor conversion is not supported, per their page.",
+      "searched": [
+        "web: CAD Exchanger supported formats versions Revit SolidWorks Inventor"
+      ]
+    },
+    {
+      "app": "HOOPS Exchange",
+      "vendor": "Tech Soft 3D",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".prt"
+          ],
+          "what": "model (NX, Parasolid)",
+          "container": "closed (Parasolid)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Parasolid up to version 39; NX UG11 to UG18, NX5 to NX12, NX1847 to NX2512, Designcenter 2606",
+              "app_releases": "various",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "docs.techsoft3d.com/exchange/latest/start/supported-formats.html (search snippet)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".jt"
+          ],
+          "what": "model (JT)",
+          "container": "binary",
+          "spec": "published: ISO 14306",
+          "versions": [
+            {
+              "label": "JT 8.1, 9.5, 10 (writer); reader up to v10.9",
+              "app_releases": "2019-2025",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "HOOPS Exchange 2025.4.0 release page and export footnote (search snippets)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".catpart",
+            ".catproduct"
+          ],
+          "what": "model (CATIA V5)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "CATIA V5 2025 (2025.4.0)",
+              "app_releases": "2025",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "HOOPS Exchange 2025.4.0 release notes (search snippet)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ipt",
+            ".iam"
+          ],
+          "what": "model (Inventor)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Inventor 2026 (2025.4.0)",
+              "app_releases": "2026",
+              "marker": "not checked",
+              "covered_by": [],
+              "source": "HOOPS Exchange 2025.4.0 release notes (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "HOOPS Exchange",
+          "url": "https://docs.techsoft3d.com/exchange/latest/start/supported-formats.html",
+          "notes": "commercial; its File Formats page has import and export tables by version"
+        }
+      ],
+      "repos": [],
+      "gaps": "The search returned fragments only, so the full version table was not read. Its USD writer is experimental (2025.4.0).",
+      "searched": [
+        "web: HOOPS Exchange supported file formats versions list"
+      ]
+    }
+  ]
+}

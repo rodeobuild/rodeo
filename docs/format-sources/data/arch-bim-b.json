@@ -1,0 +1,1104 @@
+{
+  "group": "arch-bim-b",
+  "apps": [
+    {
+      "app": "Revit",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".rvt", ".rfa", ".rte", ".rft"],
+          "what": "project (.rvt), family (.rfa), project template (.rte), family template (.rft)",
+          "container": "OLE/CFB",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Revit 2008 to 2014",
+              "app_releases": "2008-2014",
+              "marker": "BasicFileInfo states the release year (2010-2014); 2008 and 2009 state the build year plus one. No Partitions/NN stream in the corpus. Only partly read.",
+              "covered_by": ["DrunkOnJava/rvt-rs"],
+              "source": "https://github.com/DrunkOnJava/rvt-rs/blob/main/docs/compatibility.md (section 1 table, 2008-2014 row; cites RE-259)"
+            },
+            {
+              "label": "Revit 2015",
+              "app_releases": "2015",
+              "marker": "BasicFileInfo year 2015; container, streams, schema and BasicFileInfo read, PartAtom and preview not measured. No Partitions/NN marker in the corpus.",
+              "covered_by": ["DrunkOnJava/rvt-rs"],
+              "source": "docs/compatibility.md section 1 table (2015 row); Autodesk's six 2015 sample projects"
+            },
+            {
+              "label": "Revit 2016",
+              "app_releases": "2016",
+              "marker": "Partitions/58 stream; BasicFileInfo has 'Revit Build: Autodesk Revit 2016 (Build: ...)' (2016-2018 wording); first stream-layout marker in the corpus.",
+              "covered_by": ["DrunkOnJava/rvt-rs", "ricaun-io/ricaun.Revit.FileInfo"],
+              "source": "rvt-rs docs/compatibility.md (Partitions/58); rvt-rs src/basic_file_info.rs doc comment; ricaun Utils/RevitFileUtils.cs TryMatchRevitBuild regex '^Revit Build:.*?(\\d{4})'"
+            },
+            {
+              "label": "Revit 2017",
+              "app_releases": "2017",
+              "marker": "Partitions/60; 'Revit Build: Autodesk Revit 2017 (Build: ...)'. phi-ag fileVersion 10 (its comment says 2017/2018).",
+              "covered_by": ["DrunkOnJava/rvt-rs", "phi-ag/rvt", "ricaun-io/ricaun.Revit.FileInfo"],
+              "source": "rvt-rs docs/compatibility.md; phi-ag/rvt src/info.ts (FileVersion comment: '10 -> Revit 2017/2018'); ricaun RevitFileUtils.cs"
+            },
+            {
+              "label": "Revit 2018",
+              "app_releases": "2018",
+              "marker": "Partitions/61; 'Revit Build: ... 2018' wording. Same BasicFileInfo fileVersion 10 as 2017 in phi-ag.",
+              "covered_by": ["DrunkOnJava/rvt-rs", "phi-ag/rvt", "ricaun-io/ricaun.Revit.FileInfo"],
+              "source": "rvt-rs docs/compatibility.md; phi-ag/rvt src/info.ts"
+            },
+            {
+              "label": "Revit 2019 to 2020",
+              "app_releases": "2019-2020",
+              "marker": "BasicFileInfo text block has 'Format: 2019' (or 2020) instead of 'Revit Build:' wording; phi-ag fileVersion 13. Partitions/62 (2019), /63 (2020).",
+              "covered_by": ["DrunkOnJava/rvt-rs", "phi-ag/rvt", "ricaun-io/ricaun.Revit.FileInfo"],
+              "source": "rvt-rs src/basic_file_info.rs ('Format: 2024 (2019+; 2016-2018 write Revit Build...)'); phi-ag/rvt src/info.ts ('13 -> Revit 2019/2020'); rvt-rs compatibility.md"
+            },
+            {
+              "label": "Revit 2021 to 2025",
+              "app_releases": "2021-2025",
+              "marker": "phi-ag fileVersion 14 (its comment says 2021-2025): an extra app-name string and a 2-or-5-byte content padding flag. Partitions/64 (2021) to /68 (2025). Revit 2025 alone puts its mini-FAT at CFB sector 4 instead of 2 (2016-2024 and 2026 use 2).",
+              "covered_by": ["DrunkOnJava/rvt-rs", "phi-ag/rvt"],
+              "source": "phi-ag/rvt src/info.ts (parseAppName, contentBounds, FileVersion comment); rvt-rs docs/cfb-structural-layout-2026.md (2025 first mini-FAT sector 4 divergence); rvt-rs compatibility.md"
+            },
+            {
+              "label": "Revit 2026",
+              "app_releases": "2026",
+              "marker": "Partitions/69; 'Format: 2026' in BasicFileInfo; the BasicFileInfo key/value block starts at an odd byte offset on some 2026 files (rvt-rs decodes both alignments). phi-ag's fileVersion list stops at 2025, so 2026 is read by rvt-rs only.",
+              "covered_by": ["DrunkOnJava/rvt-rs"],
+              "source": "rvt-rs src/basic_file_info.rs (alignment note); rvt-rs compatibility.md (2026 row)"
+            },
+            {
+              "label": "Revit 2027",
+              "app_releases": "2027",
+              "marker": "Partitions/70. 325 schema fields carry a flag whose meaning is not measured (RE-264). Opens and reads; elements measured against the 2026 copy of Autodesk's sample projects, not a 2027 Revit export.",
+              "covered_by": ["DrunkOnJava/rvt-rs"],
+              "source": "rvt-rs docs/compatibility.md (2027 row); rvt-rs docs/supported-profile.md ('Revit 2015 to 2022 and 2027 ones ... measured against ... 2026 (for 2027)')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Revit API (.NET)", "url": "https://www.autodesk.com/developer-network/platform-technologies/revit", "notes": "Needs Revit installed and running; one API per Revit release. Not used by any open reader here, which work from the file bytes." }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/DrunkOnJava/rvt-rs",
+          "formats": [".rvt", ".rfa", ".rte", ".rft"],
+          "role": "read",
+          "versions": "Opens Revit 2016-2027 (full metadata), 2015 partly, 2008-2014 partly on local files. Elements/geometry measured on 2024-2026 (and 2015-2022 via 2019/2023 copies). Exports IFC4, glTF, SVG, CSV.",
+          "evidence": "README ('reads a file's metadata ... on the Revit releases it supports ... exports them as IFC4'); docs/compatibility.md section 1 table; docs/supported-profile.md; src/basic_file_info.rs (Partitions and Format markers). Vendored into web/vendor/rvt-rs (v0.15.0, Apache-2.0).",
+          "language": "Rust (WASM build vendored)",
+          "approach": "own parser",
+          "useful_for_rodeo": "Already in use: Rodeo vendors v0.15.0 (rvt-rs-detail is a second build). Upstream is now at v0.27.0 with 2016-2027 version gates in src/basic_file_info.rs and src/streams.rs, plus the 2025 mini-FAT note and per-year Partitions markers. Worth diffing against the vendored 0.15.0 for version gates added since.",
+          "notes": "Upstream is well ahead of the vendored build (README says latest release v0.27.0). Apache-2.0 with a trademark notice in public/licences/rvt-rs.txt."
+        },
+        {
+          "url": "https://github.com/phi-ag/rvt",
+          "formats": [".rvt", ".rfa", ".rte", ".rft"],
+          "role": "metadata/preview",
+          "versions": "BasicFileInfo fileVersion 10 (2017/2018), 13 (2019/2020), 14 (2021-2025) per its doc comment; thumbnail extraction for all four extensions.",
+          "evidence": "src/info.ts: FileVersion type (10 | 13 | 14) and the 'File versions' doc comment; README shows basicFileInfo() and thumbnail() on .rfa and .rvt",
+          "language": "TypeScript",
+          "approach": "own parser (its own cfb/ module)",
+          "useful_for_rodeo": "A small, MIT-licensed TypeScript reader of BasicFileInfo and the RevitPreview thumbnail, with the field layout per fileVersion. The fileVersion-to-year table is the quickest way to tell a file's release without the rest of rvt-rs.",
+          "notes": "Its own comment says the parser was 'implemented while staring at a hex editor' and is likely incomplete. Stops at 2025 in its version comment."
+        },
+        {
+          "url": "https://github.com/ricaun-io/ricaun.Revit.FileInfo",
+          "formats": [".rvt", ".rfa", ".rte", ".rft"],
+          "role": "metadata/preview",
+          "versions": "Release year from 'Revit Build: ... YYYY' (2016-2018 wording) or 'Format: YYYY' (2019 on). Test files in the repo cover 2014-2022 Family.rfa and FamilyTemplate.rft.",
+          "evidence": "ricaun.Revit.FileInfo/Utils/RevitFileUtils.cs (TryMatchRevitBuild regex and TryMatchFormat); Tests/Files/2014 ... 2021 directory listing",
+          "language": "C#",
+          "approach": "own parser (StructuredStorage/ classes)",
+          "useful_for_rodeo": "Confirms the two BasicFileInfo strings Revit uses for the release year, in code. Useful as a cross-check on any year table Rodeo builds.",
+          "notes": "Last push 2023-04. MIT."
+        },
+        {
+          "url": "https://github.com/Tereami/ShowRevitVersion",
+          "formats": [".rvt", ".rfa"],
+          "role": "metadata/preview",
+          "versions": "RVT: release from BasicFileInfo via OpenMcdf; RFA: <product-version> XML attribute read as text in the family file. Reads worksharing flag.",
+          "evidence": "README ('Opening a file as OLE using the OpenMcdf library and reading a byte stream from BasicFileInfo (for RVT files)'; 'searching for the xml attribute <product-version> (for RFA files)')",
+          "language": "C#",
+          "approach": "own parser on OpenMcdf",
+          "useful_for_rodeo": "Gives the RFA version route (a plain-text product-version attribute) that the OLE-only readers do not mention.",
+          "notes": "MIT. Windows shell tool, not a library."
+        },
+        {
+          "url": "https://github.com/KennanChan/RevitFileUtility",
+          "formats": [".rvt", ".rfa", ".rte", ".rft"],
+          "role": "metadata/preview",
+          "versions": "BasicFileInfo and thumbnail; no version table in its README.",
+          "evidence": "README (usage: BasicFileInfo and Thumbnail properties); code-search hit BasicFileInfo.cs",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Facts only (no licence). Shows the thumbnail stream location for all four extensions.",
+          "notes": "No licence on GitHub: facts only, nothing copied. Last push 2023-09."
+        },
+        {
+          "url": "https://github.com/GGJason/OpenRevitOleStorage",
+          "formats": [".rvt", ".rfa"],
+          "role": "metadata/preview",
+          "versions": "BasicFileInfo for old and new releases; no version table in the repo summary.",
+          "evidence": "code-search hit StructuredStorage/BasicFileInfo.cs; description credits Jeremy Tammik's blog post on opening Revit OLE storage",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Historical reference for the OLE approach (the Building Coder 2010 post it is based on).",
+          "notes": "No licence. Last push 2020-11. Not opened beyond the search hit."
+        },
+        {
+          "url": "https://github.com/kmorin/rfaThumbnailCreator",
+          "formats": [".rfa"],
+          "role": "metadata/preview",
+          "versions": "Old releases; the repo last changed 2013.",
+          "evidence": "code-search hit BasicFileInfo.cs; README not read",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Thumbnail extraction for RFA libraries, pre-2014 era.",
+          "notes": "MIT. Stale (2013)."
+        },
+        {
+          "url": "https://github.com/RomanLavrov/RevitFamilyBrowser",
+          "formats": [".rfa"],
+          "role": "metadata/preview",
+          "versions": "Not checked.",
+          "evidence": "repo description ('Browser for .rfa Revit family files') only; not opened",
+          "language": "unknown",
+          "approach": "unknown",
+          "useful_for_rodeo": "Possibly a family parameter reader; not verified.",
+          "notes": "No licence. Last push 2022-01. Only the description was read."
+        },
+        {
+          "url": "https://github.com/hemanth1986/rvt-holdout-models",
+          "formats": [".rvt"],
+          "role": "test-files",
+          "versions": "Held-out Revit models for 2022 and 2024-2027 (per description).",
+          "evidence": "repo description; not downloaded",
+          "language": "n/a",
+          "approach": "n/a",
+          "useful_for_rodeo": "Named by rvt-rs as the held-out validation set for 2022 and 2027 gaps in its version table.",
+          "notes": "CC-BY-4.0. Data repo, nothing run."
+        },
+        {
+          "url": "https://github.com/KazuhiroTakahashiAQ/rvt-viewer",
+          "formats": [".rvt"],
+          "role": "read",
+          "versions": "Inherits rvt-rs's coverage (its description says it uses rvt-rs compiled to WebAssembly).",
+          "evidence": "repo description (PWA viewer built on rvt-rs / WebAssembly)",
+          "language": "JavaScript",
+          "approach": "wraps rvt-rs",
+          "useful_for_rodeo": "A second browser user of the same rvt-rs WASM build; a comparison point for load time and memory.",
+          "notes": "Licence reported as NOASSERTION. Not opened."
+        },
+        {
+          "url": "https://github.com/Autodesk/revit-ifc",
+          "formats": [".rvt", ".rfa"],
+          "role": "write",
+          "versions": "IFC export inside Revit 2019 and later (README); Navisworks import 2019-2024. Only the IFC output is in scope.",
+          "evidence": "README ('IFC for Revit (2019+) and Navisworks (2019-2024)'; 'This is the .NET code used by Revit and Revit LT 2019 and later to support IFC')",
+          "language": "C#",
+          "approach": "wraps Revit API (runs inside Revit)",
+          "useful_for_rodeo": "The reference for how Revit categories map to IFC entities and property sets, from the source that runs inside Revit. Useful when checking rvt-rs's IFC output against Autodesk's own mapping.",
+          "notes": "LGPL-2.0 per README (GitHub shows no licence). Bundles Autodesk.SteelConnections.ASIFC.DLL under Autodesk terms, which is not open."
+        }
+      ],
+      "gaps": "No open reader for Revit 2008-2014 full structure (rvt-rs covers the container and metadata only). No reader for 2015 PartAtom or preview. Per-year changes in the element stream (not the container) are documented only inside rvt-rs. Revit 2027 flagged schema fields are unexplained. No open source for .rte/.rft beyond rvt-rs's shared reader is confirmed.",
+      "searched": ["revit file format", "rvt parser", "revit file info", "revit thumbnail extractor", "rvt-rs", "rfa family parser", "BasicFileInfo", "revit", "rvt", "rfa", "revit parser", "Revit Autodesk file", "revit family", "revit olefile (no hits)"]
+    },
+    {
+      "app": "Navisworks",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".nwd", ".nwc", ".nwf"],
+          "what": ".nwc = geometry cache of one source model; .nwd = document with all geometry plus review data; .nwf = federated list of models",
+          "container": "custom binary (LcUStream chunk stream)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Navisworks Document, generic (2010-2012 era)",
+              "app_releases": "2010-2012 (file signature)",
+              "marker": "Offset 0: '#LcUStream-V1.1 binary double release C lichunk-' followed by a three-digit number (007 and 008 seen). PRONOM 'Navisworks NWD Generic' fmt/857.",
+              "covered_by": ["IOExtend/NwcIO"],
+              "source": "https://pronom.nationalarchives.gov.uk/fmt/857.xml (signature and BOF bytes, dated 09 Jan 2016)"
+            },
+            {
+              "label": "Navisworks Document 2012 (V84)",
+              "app_releases": "2012 onward (V84 in the PRONOM changelog)",
+              "marker": "Offset 0 as above; end of file within the first 1024 bytes: '#LcUStream-V1.1 binary double release utf8 navisworks:238'. Changelog gives V84, 21 January 2016.",
+              "covered_by": ["IOExtend/NwcIO"],
+              "source": "https://pronom.nationalarchives.gov.uk/fmt/860 (signature hex decoded in the fetched page; version notes; variants list)"
+            },
+            {
+              "label": "Navisworks 2016 to 2026 (all formats tested)",
+              "app_releases": "2016-2026",
+              "marker": "The lichunk number and the 'navisworks:NNN' trailer string are the only public markers. Exact per-release mapping not published.",
+              "covered_by": ["IOExtend/NwcIO"],
+              "source": "NwcIO.Scene package page: 'tested against models saved across Navisworks 2016 through 2026' (read via https://www.nuget.org/packages/NwcIO.Scene, search summary only)"
+            },
+            {
+              "label": "Navisworks 2027",
+              "app_releases": "2027",
+              "marker": "Not checked. No open project states 2027 coverage.",
+              "covered_by": [],
+              "source": "none"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Navisworks API (.NET)", "url": "https://aps.autodesk.com/developer/overview/navisworks-api", "notes": "Needs Navisworks installed; reads the open model, not the file bytes." },
+        { "name": "ODA BimNv SDK", "url": "https://www.opendesign.com/products/bimnv.md", "notes": "Commercial; reads NWD, NWC and NWF, per the ODA product page." },
+        { "name": "Techsoft3D Exchange Navisworks reader", "url": "https://docs.techsoft3d.com/exchange/2025.5.0/start/format/navisworks_reader.html", "notes": "Commercial reader; described in its docs, not tested." },
+        { "name": "FME Navisworks reader (Tech Preview)", "url": "https://docs.safe.com/fme/html/FME-Form-Documentation/FME-ReadersWriters/navisworks/navisworks.htm", "notes": "Commercial FME reader, tech preview; not tested." }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/IOExtend/NwcIO",
+          "formats": [".nwc", ".nwd", ".nwf"],
+          "role": "read+write",
+          "versions": "Reads NWC, NWD and NWF without Navisworks; tested on Navisworks 2016-2026 files per its NuGet pages. Writes .nwc only (native .nwd writing not supported). Decodes triangle strips, polylines and stored normals; point records and quantised positions not supported.",
+          "evidence": "Repo description (reads cache and document files, no Navisworks API); NuGet package and NwcIO.Scene text (via WebSearch) for the 2016-2026 testing and the write limit; limits from the same summary. Not opened in the source tree.",
+          "language": "C#",
+          "approach": "own parser (no Autodesk code)",
+          "useful_for_rodeo": "The only open reader of NWD/NWC/NWF found. Its list of decoded record types (triangle strips, polylines, stored normals) and its unsupported ones (point records, quantised positions) are the first things to compare with Rodeo's import needs. MIT, so its parser logic can be read and ported.",
+          "notes": "NuGet reports version 0.10.0 for the core package and 0.17.0 for NwcIO.Cli and NwcIO.Scene. Docs site at ioextend.github.io/NwcIO. Active (pushed 2026-12-05)."
+        },
+        {
+          "url": "https://github.com/Vinny-Environment/nwcreate2swig",
+          "formats": [".nwc"],
+          "role": "write",
+          "versions": "Not stated in README; write-side wrapper only.",
+          "evidence": "README ('SWIG-wrapper for Autodesk Navisworks NWC format (nwcreate lib). Focus on write-procedures')",
+          "language": "C++/C#",
+          "approach": "wraps Autodesk NWcreate SDK (closed)",
+          "useful_for_rodeo": "Shows the NWcreate write calls Autodesk exposes (LcNwc* classes). It needs the closed Autodesk library to run, so facts only.",
+          "notes": "GPL-3.0. Only the write side. Partial (its README says 'Partially')."
+        }
+      ],
+      "gaps": "No open format spec for NWF. Record types beyond triangle strips and polylines (point records, quantised positions) are unread by NwcIO. No public per-release change log for NWD/NWC; the lichunk number is the only documented marker. 2027 is not covered by any open project found.",
+      "searched": ["navisworks nwc", "navisworks format", "nwd parser", "navisworks nwd", "nwd", "navisworks reader", "navisworks file format reverse engineering (web)", "NwcIO (web)", "PRONOM Navisworks fmt/857 and fmt/860 (web)"]
+    },
+    {
+      "app": "Tekla Structures",
+      "vendor": "Trimble",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".db1", ".db2", ".db6", ".tsc", ".tsep"],
+          "what": ".db1 = model database (the model itself); .db2 = numbering database; .tsc = exported shape file; .tsep = extension package (Tekla Warehouse); .db6 (analysis model database) per a 2026 Chinese-language support page only",
+          "container": "custom binary (Xsteel database; may be gzip-wrapped); .tsc and .tsep are not documented here",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Xsteel internal formats 8.74, 8.95, 9.08, 9.21, 9.52, 9.66",
+              "app_releases": "not mapped to Tekla releases in any open source",
+              "marker": "File starts with ASCII 'Xsteel' (bytes 0-5); byte 6 is a kind byte in 0x80-0x8F; byte 7 is a space; then a dotted internal format string (for example 8.74) ending in a space; then a 36-character hyphenated UUID. Optional gzip wrapper (magic 1F 8B). Table end delimiter 66 C0 CE DB; footer 4F 61 BC 00.",
+              "covered_by": ["SchoolerN1/tekla-db1-sdk"],
+              "source": "https://github.com/SchoolerN1/tekla-db1-sdk src/container.cpp (parse_header, gzip_magic, table_end_magic, table_footer_magic); docs/support-matrix.md (Exact schemas for 8.74, 8.95, 9.08, 9.21, 9.52, 9.66)"
+            },
+            {
+              "label": "Model-level version metadata (TeklaStructuresModel.xml)",
+              "app_releases": "2021-2026 docs (file name differs between pages)",
+              "marker": "A separate XML file in the model folder records the model name and the Tekla version last saved with. It is not inside the .db1.",
+              "covered_by": [],
+              "source": "https://support.tekla.com/doc/tekla-structures/2026/sys_files_and_file_extensions (via WebSearch; model-folder file list)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Tekla Structures Open API (.NET)", "url": "https://github.com/TrimbleSolutionsCorporation/TSOpenAPIExamples", "notes": "Needs Tekla Structures running. Examples repo is BSD-3-Clause; the API itself is closed." },
+        { "name": "Headless Tekla Structures", "url": "https://github.com/TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample", "notes": "Runs Tekla without its UI; still needs a Tekla install." }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/SchoolerN1/tekla-db1-sdk",
+          "formats": [".db1", ".tsc"],
+          "role": "read",
+          "versions": "Exact schemas for Xsteel internal formats 8.74, 8.95, 9.08, 9.21, 9.52, 9.66; unknown internal structure variants fail explicitly. Reads model objects, user-defined attributes, materials, relationships, joints and macros, and geometry (straight, polyline, arc, plate, shapes). Reads xslib.db1 component catalogs and LIS profile catalogs.",
+          "evidence": "docs/support-matrix.md (Model database formats row); src/container.cpp parse_header (Xsteel header, internal format and UUID); codegen/README.md (generated schemas for the manifest formats)",
+          "language": "C++20",
+          "approach": "own parser (read-only; no Tekla install needed)",
+          "useful_for_rodeo": "Only open reader of .db1 found. Its header parse and its generated schema tables (by internal format) are the facts to take. Its xslib.db1 and LIS profile handling shows how sections resolve from model-local catalogs, which a Tekla import needs.",
+          "notes": "Early alpha (0.1.0, per README). AGPL-3.0. Its own status says full visual parity is not reached and some profiles and rebar encodings are unsupported. Pushed 2026-09-11."
+        },
+        {
+          "url": "https://github.com/razorcx/ifc-export",
+          "formats": [".ifc"],
+          "role": "write",
+          "versions": "Not verified.",
+          "evidence": "repo description ('Tekla Structures Extension using Tekla Open API'); not opened",
+          "language": "C#",
+          "approach": "wraps Tekla Open API (closed)",
+          "useful_for_rodeo": "An example of how Tekla itself is driven to write IFC through its API. Facts only.",
+          "notes": "No licence. Last push 2018-01-15 (per GitHub API; stale)."
+        }
+      ],
+      "gaps": "No public spec for the .db1 header or record layout by Tekla release. No open reader for any Tekla release outside the six internal formats listed. No open reader or spec for .tsep packages (only Tekla Warehouse's file-type reference). Xsteel's own formats (a separate Tekla product) are not checked. .db6 analysis database is unconfirmed (its own support pages disagree)."
+      ,
+      "searched": ["tekla db1", "tekla structures file format", "tekla-db1 (web)", "Tekla Structures .db1 .tsep .tsc (web)", "Opening a *.db1 file in Tekla Structures (web, support page listed only)"]
+    },
+    {
+      "app": "MicroStation (with OpenBuildings and AECOsim)",
+      "vendor": "Bentley Systems",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".dgn"],
+          "what": "design file (2D/3D drawing); V7 = Intergraph ISFF; V8 and later = OLE compound file",
+          "container": "V7: ISFF binary element stream; V8+: OLE/CFB (MS-CFB) with zlib-compressed streams",
+          "spec": "partial: https://github.com/OpenAEC-Foundation/microstation-dll (clean-room spec referenced as SPEC_v0.3.md, not in its repo tree)",
+          "versions": [
+            {
+              "label": "MicroStation V7 (ISFF)",
+              "app_releases": "1987 onward",
+              "marker": "Intergraph Standard File Format element stream (not a CFB container). The byte-level start of a V7 file was not checked in the sources read; the readers recognise it by its ISFF element stream.",
+              "covered_by": ["omni360/dgnlib-1.1", "OSGeo/gdal", "dgreen52/dgn-v7-toolchain", "OpenAEC-Foundation/microstation-dll"],
+              "source": "omni360/dgnlib-1.1 README (ISFF reader); GDAL ogr/ogrsf_frmts/dgn (dgnlib.h, dgnread.cpp, seed_2d.dgn/seed_3d.dgn names only); microstation-dll README 'V7 (IGDS / ISFF)'"
+            },
+            {
+              "label": "MicroStation V8 2004 Edition",
+              "app_releases": "2001-2004 (V8 2004 Edition)",
+              "marker": "OLE/CFB container; revision 5 per microstation-dll's version table.",
+              "covered_by": ["OpenAEC-Foundation/microstation-dll", "OSGeo/gdal"],
+              "source": "microstation-dll README version table ('V8 2004 (rev 5)'); GDAL doc/source/drivers/vector/dgnv8.rst ('Microstation DGN files from Microstation version 8.0 are supported')"
+            },
+            {
+              "label": "MicroStation V8i",
+              "app_releases": "V8i era (release years not verified)",
+              "marker": "Format revision 103 or 104 per microstation-dll's table. Revision is written in the file, not the release year.",
+              "covered_by": ["OpenAEC-Foundation/microstation-dll"],
+              "source": "microstation-dll README version table ('V8i (rev 103/104)')"
+            },
+            {
+              "label": "MicroStation CONNECT Edition and 2023+ (and OpenRoads Designer 2024)",
+              "app_releases": "CONNECT and 2023+ (release years not verified); microstation-dll has not seen MicroStation 2023-2025 files without OpenRoads",
+              "marker": "Format revision 202 per microstation-dll. Unknown higher revisions are read the same way and reported.",
+              "covered_by": ["OpenAEC-Foundation/microstation-dll"],
+              "source": "microstation-dll README ('CONNECT and 2023+ (rev 202)'; 'OpenRoads Designer 2024 writes revision 202 like CONNECT')"
+            }
+          ]
+        },
+        {
+          "ext": [".dgnlib"],
+          "what": "design library (named library of DGN resources: levels, text styles, line styles)",
+          "container": "OLE/CFB (V8 family); not checked for V7",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "V8-family DGN library",
+              "app_releases": "V8 onward",
+              "marker": "Not verified.",
+              "covered_by": [],
+              "source": "none read; the name only appeared in the search for omni360/dgnlib"
+            }
+          ]
+        },
+        {
+          "ext": [".cel"],
+          "what": "cell library; V8 cell libraries are DGN files with one model per cell; pre-V8 cell libraries keep the .cel extension and convert on attach",
+          "container": "V7: ISFF; V8+: OLE/CFB DGN",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "V8 cell library",
+              "app_releases": "V8 onward",
+              "marker": "Same as the V8 DGN revision of the file (the library is a DGN file).",
+              "covered_by": ["OpenAEC-Foundation/microstation-dll"],
+              "source": "microstation-dll README ('V8 cell libraries (.cel) open as design files with one model per cell'); WebSearch summary of Bentley's PowerDraft help"
+            }
+          ]
+        },
+        {
+          "ext": [".i.dgn"],
+          "what": "iModel as a read-only DGN file (Bentley's design-file form of the iModel)",
+          "container": "OLE/CFB DGN",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": ".i.dgn iModel",
+              "app_releases": "MicroStation V8i onward (per Bentley help)",
+              "marker": "Not verified. Per Bentley's help summary, always saved with the .i.dgn extension and read-only.",
+              "covered_by": [],
+              "source": "WebSearch summary of Bentley MicroStation help (docs.bentley.com 'Advantages of the iModel')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "MicroStation DGN library / MDL and .NET API", "url": "https://www.bentley.com/", "notes": "Needs MicroStation installed. Not checked for its file-read interface." }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/omni360/dgnlib-1.1",
+          "formats": [".dgn"],
+          "role": "read",
+          "versions": "V7 ISFF only. README says V8 is not recognised.",
+          "evidence": "README: 'Does DGNLib support Microstation V8 DGN Files? No, they are a substantially different format'; supports lines, line strings, curves, B-splines, ellipses, arcs, text, colour table, master coordinates",
+          "language": "C",
+          "approach": "own parser (author: Frank Warmerdam, 2014 MapTools)",
+          "useful_for_rodeo": "A small MIT V7 reader and the clearest description of the ISFF element stream. Element types it reads are the list to check against Rodeo's V7 import.",
+          "notes": "Same code was copied into GDAL (ogr/ogrsf_frmts/dgn/dgnlib.h). Stale (2014)."
+        },
+        {
+          "url": "https://github.com/omni360/dgnlib",
+          "formats": [".dgn"],
+          "role": "read",
+          "versions": "V7 ISFF, earlier version of dgnlib-1.1.",
+          "evidence": "repo description ('Microstation DGN file Library'); README not read",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Older copy of the same reader; prefer dgnlib-1.1 or GDAL's copy.",
+          "notes": "No licence on GitHub. Stale (2014)."
+        },
+        {
+          "url": "https://github.com/OSGeo/gdal",
+          "formats": [".dgn", ".dgnlib"],
+          "role": "read+write",
+          "versions": "V7 ISFF: read and write (dgnlib copy in ogr/ogrsf_frmts/dgn; seed_2d.dgn and seed_3d.dgn seeds). V8 (MicroStation 8.0 onward): driver DGNv8, read and write, built against the Open Design Alliance Teigha library (closed).",
+          "evidence": "ogr/ogrsf_frmts/dgn/ (dgnread.cpp, dgnwrite.cpp, dgnlib.h, data/seed_*.dgn); doc/source/drivers/vector/dgn.rst and dgnv8.rst (V8 'requires ... Open Design Alliance Teigha library'); ogr/ogrsf_frmts/dwg/ogr_dgnv8.h",
+          "language": "C++",
+          "approach": "own parser for V7; wraps ODA Teigha for V8",
+          "useful_for_rodeo": "The V7 reader and writer are the most used open implementation. The GDAL driver's supported element list is a checklist for V7. The V8 path shows which elements Teigha reads, but Teigha is closed, so take the list, not the code.",
+          "notes": "GDAL is MIT/X. Only V7 is in-tree; V8 needs Teigha at build time. Active (pushed 2026-12-05)."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/microstation-dll",
+          "formats": [".dgn", ".cel", ".i.dgn"],
+          "role": "read",
+          "versions": "V7 2D and 3D; V8 2004 (rev 5); V8i (rev 103/104); CONNECT and 2023+ (rev 202). Ticked 'read and tested' for V7 and V8 2004 and V8i per its table; CONNECT and 2023+ partly. Cell libraries open as design files.",
+          "evidence": "README version-support table (with its legend: read and tested / partly / no sample / not specified); README 'Input: MicroStation design files, V7 (IGDS / ISFF) and V8 (V8 2004 Edition, V8i, CONNECT Edition, 2023 and later)'. The spec it cites (SPEC_v0.3.md) is not in its repo tree.",
+          "language": "Rust (C ABI dgn.dll/libdgn.so)",
+          "approach": "own parser from a clean-room spec",
+          "useful_for_rodeo": "The only open reader that names revision numbers per MicroStation generation (103/104, 202) and covers V8 through to 2023+. Its element coverage table (cells, shared cells, B-splines, meshes, Parasolid counted but not read) is the list to compare with Rodeo's DGN plans.",
+          "notes": "Pre-alpha. Licence not recognised by GitHub (NOASSERTION): read LICENSE.md before reusing any code. Pushed 2026-11-24. Its clean-room spec is not in the repo."
+        },
+        {
+          "url": "https://github.com/dgreen52/dgn-v7-toolchain",
+          "formats": [".dgn"],
+          "role": "read+write",
+          "versions": "MicroStation V7 design files only (README: 'MicroStation DGN v7 files').",
+          "evidence": "README (dgn_editor_gui.py, dgnedit.py extract/rebuild/add/new, dgn2pdf.py; 'saves real, valid .dgn files'); depends on GDAL",
+          "language": "Python (uses GDAL)",
+          "approach": "wraps GDAL",
+          "useful_for_rodeo": "A scripted V7 round trip (extract to JSON, rebuild) that shows which element fields a V7 writer must set to produce a valid file.",
+          "notes": "MIT. Pushed 2026-07-29. Writes V7 only."
+        },
+        {
+          "url": "https://github.com/peeveen/tika-dgn-detector",
+          "formats": [".dgn"],
+          "role": "metadata/preview",
+          "versions": "Detects V7 and V8 DGN drawings by signature.",
+          "evidence": "repo description ('An Apache Tika Detector ... for MicroStation DGN drawings (v7 & v8)'); code not opened",
+          "language": "Java",
+          "approach": "own signature check",
+          "useful_for_rodeo": "A signature test for V7 vs V8 in one place, for file-type detection on drop.",
+          "notes": "No licence on GitHub. 2022."
+        },
+        {
+          "url": "https://github.com/barisariburnu/vb-dgn-element-extractor",
+          "formats": [".dgn"],
+          "role": "read",
+          "versions": "Not stated.",
+          "evidence": "repo description ('Extract and analyze MicroStation DGN elements into PostgreSQL/PostGIS using VBA + Python'); not opened",
+          "language": "VBA, Python",
+          "approach": "wraps MicroStation (VBA) or own parser (unknown)",
+          "useful_for_rodeo": "Element-level extraction example; facts only unless its approach is confirmed.",
+          "notes": "GPL-3.0. Last push 2025-10."
+        }
+      ],
+      "gaps": "No open reader for .i.dgn iModels or for MicroStation 2023-2025 files saved without OpenRoads (microstation-dll says not seen). Parasolid smart solids are counted but not read by microstation-dll. Dimensions, multi-line and tag elements are missing in microstation-dll for V7 and V8 (its table). No open source covers OpenBuildings-specific objects or AECOsim files beyond DGN. Revision numbers beyond 202 are not documented. The DGN library (.dgnlib) V7 form is not verified."
+      ,
+      "searched": ["microstation dgn", "dgn", "dgnlib", "libdgn", "microstation v8 cell", ".cel cell library .i.dgn (web)", "MicroStation .dgn V7 V8 V8i CONNECT revision (web)", "GDAL dgn driver tree"]
+    },
+    {
+      "app": "iTwin iModel (.bim)",
+      "vendor": "Bentley Systems (iTwin platform)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".bim"],
+          "what": "iModel: a SQLite database with BIS and EC tables (ECDb profile) holding the model",
+          "container": "SQLite (BeSQLite profile)",
+          "spec": "partial: the profile source in https://github.com/iTwin/imodel-native (iModelCore/BeSQLite, iModelCore/ECDb) and ECSQL docs (closed-doc)",
+          "versions": [
+            {
+              "label": "BeSQLite profile versions",
+              "app_releases": "iTwin.js / imodeljs series",
+              "marker": "A property in the be_Prop table named ProfileVersion, stored as JSON. Upgrader steps for files older than 3.1.0.2.",
+              "covered_by": ["iTwin/imodel-native"],
+              "source": "https://github.com/iTwin/imodel-native iModelCore/BeSQLite/BeSQLiteProfileManager.cpp (ReadProfileVersion, AssignProfileVersion, GetUpgraderSequence)"
+            },
+            {
+              "label": "ECDb profile versions 4.0.0.x",
+              "app_releases": "iTwin.js series (4.0.0.1 onward)",
+              "marker": "The same ProfileVersion property on the ECDb profile; ProfileManager upgrades from 4.0.0.1 through 4.0.0.5 by version comparison.",
+              "covered_by": ["iTwin/imodel-native"],
+              "source": "https://github.com/iTwin/imodel-native iModelCore/ECDb/ECDb/ProfileManager.cpp (versionBeforeUpgrade < ProfileVersion(4, 0, 0, N))"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/iTwin/imodel-native",
+          "formats": [".bim"],
+          "role": "read+write",
+          "versions": "ECDb profile upgraders from 4.0.0.1 to 4.0.0.5; BeSQLite profile upgrade from 3.1.0.2. Reads and writes iModel files through BeSQLite and ECDb.",
+          "evidence": "ECDb/ProfileManager.cpp and BeSQLite/BeSQLiteProfileManager.cpp (profile version checks and upgraders); README ('native C++ engine ... iModel file I/O')",
+          "language": "C++ (N-API addon)",
+          "approach": "own engine (BeSQLite over SQLite)",
+          "useful_for_rodeo": "Tells the profile version a .bim carries, so a reader can tell a file it can open from one it must refuse. The schema-level BIS tables are the data Rodeo would map.",
+          "notes": "Apache-2.0. Pushed 2026-12-04. Only C++ source; it is the engine behind itwinjs-core."
+        },
+        {
+          "url": "https://github.com/iTwin/itwinjs-core",
+          "formats": [".bim"],
+          "role": "read+write",
+          "versions": "TypeScript API over the native engine: ECDb.ts and docs/learning/ECDbMeta.ecschema.md. Same profile versions as imodel-native.",
+          "evidence": "core/backend/src/ECDb.ts; docs/learning/ECDbMeta.ecschema.md (repo tree)",
+          "language": "TypeScript",
+          "approach": "wraps imodel-native",
+          "useful_for_rodeo": "The ECDb meta-schema doc is a readable description of the EC tables; use it to read the .bim schema, not the code.",
+          "notes": "MIT. Pushed 2026-12-05."
+        }
+      ],
+      "gaps": "No open reader of .bim outside the iTwin engine found (a plain sqlite3 open works, per WebSearch, but the data needs the BIS and EC meaning). No public per-release table of ProfileVersion values; only the upgrader steps in source. Not checked for the .bim files written by iTwin Design Review or other Bentley apps."
+      ,
+      "searched": ["imodel-native", "itwin bim", "imodel sqlite", "iTwin iModel .bim file SQLite format open source reader python (web)"]
+    },
+    {
+      "app": "Solibri",
+      "vendor": "Solibri (Nemetschek)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".smc", ".smct"],
+          "what": ".smc = Solibri model (native project of geometry from one or more imported sources); .smct = trial-version model, open only on the registered machine or with a licence after the trial",
+          "container": "proprietary (not documented)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SMC model files",
+              "app_releases": "not mapped",
+              "marker": "Not verified. A forum error message quotes the string '25 6 0 68' for a read error, which may be a Solibri version; not confirmed.",
+              "covered_by": [],
+              "source": "WebSearch summaries of help.solibri.com and society.solibri.com (no format spec found)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Solibri Developer Platform / APIs", "url": "https://github.com/Solibri/api-examples", "notes": "The API examples are MIT, but they need Solibri and its licence." }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/Solibri/api-examples",
+          "formats": [".smc"],
+          "role": "add-on",
+          "versions": "Not a format reader; calls Solibri's own API.",
+          "evidence": "repo description ('Solibri Developer Platform APIs examples'); not opened",
+          "language": "various",
+          "approach": "wraps Solibri API (closed)",
+          "useful_for_rodeo": "Nothing to port for the file format; only shows the API surface.",
+          "notes": "MIT. Pushed 2026-11-18."
+        },
+        {
+          "url": "https://github.com/EdvardGK/solibri-toolkit",
+          "formats": [".smc"],
+          "role": "add-on",
+          "versions": "Not a format reader. Drives Solibri through its REST service and a superuser SDK plugin.",
+          "evidence": "repo description ('Python toolkit to operate Solibri via REST. Drives the Skiplum superuser SDK plugin')",
+          "language": "Python",
+          "approach": "wraps Solibri REST (closed)",
+          "useful_for_rodeo": "Not useful for the file format.",
+          "notes": "No licence on GitHub. Pushed 2026-10-27."
+        }
+      ],
+      "gaps": "No open reader or spec for .smc or .smct. Solibri's own help says it does not export SMC to other formats; IFC is the usual source. Nothing found that reads the file bytes."
+      ,
+      "searched": ["solibri smc", "solibri", "Solibri .smc file format (web)"]
+    },
+    {
+      "app": "Advance Steel",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".dwg", ".mdf"],
+          "what": ".dwg = Advance Steel model (DWG with Advance Steel objects); .mdf = companion SQL Server database with the same name (bills of material, preferred sizes, project data)",
+          "container": "DWG (AutoCAD) plus SQL Server MDF",
+          "spec": "closed (Advance Steel's object data and MDF schema are not published; the DWG container is not covered by the sources read)",
+          "versions": [
+            {
+              "label": "Advance Steel 2024 onward",
+              "app_releases": "2024-2027",
+              "marker": "SQL version of the MDF changed in 2024; the upgrade creates a '_backup' database, and a project saved in 2024 cannot be opened by older versions.",
+              "covered_by": [],
+              "source": "https://help.autodesk.com/cloudhelp/2026/ENU/AdvSteel-GetStarted/files/GUID-25AEAD93-535F-4EB9-849E-D1C1077B4AE8.htm (Model Database Upgrade, via WebSearch)"
+            },
+            {
+              "label": "Advance Steel pre-2024",
+              "app_releases": "earlier",
+              "marker": "MDF compatibility level 120 (SQL Server 2014) or 130 (2016), per a user forum thread.",
+              "covered_by": [],
+              "source": "https://forums.autodesk.com/t5/advance-steel-forum/do-mdf-file-have-versions-how-can-i-know-that-what-precautions/m-p/10411340 (WebSearch summary)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Advance Steel API (.NET)", "url": "https://www.autodesk.com/products/advance-steel", "notes": "Needs Advance Steel running; not checked in detail." }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/DynamoDS/Dynamo-Advance-Steel",
+          "formats": [".dwg"],
+          "role": "add-on",
+          "versions": "Not verified.",
+          "evidence": "repo description ('Dynamo libraries for Advance Steel'); not opened",
+          "language": "C#",
+          "approach": "wraps Advance Steel API (closed)",
+          "useful_for_rodeo": "Not a file reader; shows which Advance Steel objects are exposed to scripting.",
+          "notes": "Apache-2.0. Pushed 2026-06-24."
+        },
+        {
+          "url": "https://github.com/redmeros/dbswitcher",
+          "formats": [".mdf"],
+          "role": "add-on",
+          "versions": "Not verified.",
+          "evidence": "repo description ('dbswitcher for advance steel'); not opened",
+          "language": "unknown",
+          "approach": "unknown",
+          "useful_for_rodeo": "Possibly points an Advance Steel project at another MDF; facts only if it is confirmed.",
+          "notes": "No licence. Pushed 2026-11-12."
+        },
+        {
+          "url": "https://github.com/meistro57/Advance_Catalog_Studio",
+          "formats": [".mdf"],
+          "role": "add-on",
+          "versions": "Not verified.",
+          "evidence": "repo description ('handling your Advance Steel Bolt and Anchor data'); not opened",
+          "language": "unknown",
+          "approach": "unknown",
+          "useful_for_rodeo": "Would show the catalog tables inside the MDF if it reads them directly; not verified.",
+          "notes": "MIT. Pushed 2026-11-19."
+        }
+      ],
+      "gaps": "No open reader for Advance Steel .dwg object data or for the .mdf model database by release. The search found only scripting and API add-ons. Advance Steel's SQL Server version per release is not published in the sources read."
+      ,
+      "searched": ["advance steel", "advance steel native file format extension .dwg database version (web)", "advance steel repos (gh search)"]
+    },
+    {
+      "app": "IFC (openBIM standard)",
+      "vendor": "buildingSMART International",
+      "status": "active (IFC4.3 ADD2 current; IFC5 in development)",
+      "formats": [
+        {
+          "ext": [".ifc"],
+          "what": "building model exchange (STEP Part 21 text, ISO 10303-21)",
+          "container": "text (STEP SPF)",
+          "spec": "published: https://github.com/buildingSMART/IFC4.x-development (IFC4.x EXPRESS); IFC4.3 docs https://ifc43-docs.standards.buildingsmart.org",
+          "versions": [
+            {
+              "label": "IFC2X3 (TC1)",
+              "app_releases": "2007 onward",
+              "marker": "HEADER FILE_SCHEMA(('IFC2X3')) (PRONOM identifies IFC2x3 this way).",
+              "covered_by": ["IfcOpenShell/IfcOpenShell", "xBimTeam/XbimEssentials", "ThatOpen/engine_web-ifc"],
+              "source": "IfcOpenShell src/ifcopenshell-python (Schemas via express rules); XbimEssentials Schemas/IFC2X3_TC1.exp; engine_web-ifc src/schema-generator/IFC2X3.exp; WebSearch on the FILE_SCHEMA header"
+            },
+            {
+              "label": "IFC4 (ADD2 TC1)",
+              "app_releases": "2017 onward",
+              "marker": "HEADER FILE_SCHEMA(('IFC4')).",
+              "covered_by": ["IfcOpenShell/IfcOpenShell", "xBimTeam/XbimEssentials", "ThatOpen/engine_web-ifc"],
+              "source": "XbimEssentials Schemas/IFC4_ADD2.exp, IFC4.exp; engine_web-ifc src/schema-generator/IFC4.exp; WebSearch (FILE_SCHEMA header)"
+            },
+            {
+              "label": "IFC4X3 (ADD2)",
+              "app_releases": "IFC4X3 ADD2 in the 2024-2026 era; buildingSMART's docs label IFC 4.3.2.20241204 (ADD2) as under development",
+              "marker": "HEADER FILE_SCHEMA(('IFC4X3_ADD2')); the EXPRESS name is 'SCHEMA IFC4X3_ADD2;'.",
+              "covered_by": ["IfcOpenShell/IfcOpenShell", "xBimTeam/XbimEssentials", "ThatOpen/engine_web-ifc"],
+              "source": "XbimEssentials Schemas/IFC4X3_ADD2.exp; IfcOpenShell src/ifcopenshell-python/ifcopenshell/express/rules/IFC4X3_ADD2.py; engine_web-ifc src/schema-generator/IFC4X3.exp; WebSearch (ifc43-docs)"
+            },
+            {
+              "label": "IFC4X1 and IFC4X2 (withdrawn)",
+              "app_releases": "2018-2019 (withdrawn)",
+              "marker": "HEADER FILE_SCHEMA(('IFC4X1')) and related; not in the current release list.",
+              "covered_by": ["xBimTeam/XbimEssentials", "IfcOpenShell/IfcOpenShell"],
+              "source": "XbimEssentials Schemas/IFC4x1_FINAL.exp; Rodeo VERSIONS.md lists IFC 4.1 and 4.2 as withdrawn"
+            }
+          ]
+        },
+        {
+          "ext": [".ifcxml", ".ifcXML"],
+          "what": "IFC in XML (ISO 10303-28)",
+          "container": "XML",
+          "spec": "published: buildingSMART IFC XML schema (same IFC4.x-development repo)",
+          "versions": [
+            {
+              "label": "IFC-XML for IFC2X3 and IFC4",
+              "app_releases": "per schema",
+              "marker": "XML root element per schema; not verified.",
+              "covered_by": ["IfcOpenShell/IfcOpenShell"],
+              "source": "WebSearch (IFC encodings); IfcOpenShell support not verified"
+            }
+          ]
+        },
+        {
+          "ext": [".ifczip"],
+          "what": "IFC in ZIP: an embedded .ifc (SPF) or .ifcXML file",
+          "container": "zip",
+          "spec": "published: as for IFC-SPF and IFC-XML",
+          "versions": [
+            {
+              "label": "IFC-ZIP",
+              "app_releases": "per schema",
+              "marker": "A zip whose member is an IFC-SPF or IFC-XML file; not verified beyond the encoding description.",
+              "covered_by": [],
+              "source": "WebSearch summary of IFC encodings (secondary source)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/IfcOpenShell/IfcOpenShell",
+          "formats": [".ifc", ".ifcxml", ".ifczip"],
+          "role": "read+write",
+          "versions": "Schemas in the repo: IFC2X3 (TC1), IFC4 (ADD1, ADD2), IFC4X1, IFC4X3 (RC1-RC4, TC1, ADD1, ADD2) with rules per schema. Also ships reference libraries and property-set templates per schema (Pset_IFC2X3, Pset_IFC4X3, Pset_IFC4_ADD2).",
+          "evidence": "src/ifcopenshell-python/ifcopenshell/express/rules/IFC4X3_ADD2.py (and IFC4X3_*, IFC4X3_RC*.py); src/ifcopenshell-python/ifcopenshell/util/schema/ (Pset_IFC2X3.ifc, Pset_IFC4X3.ifc, Pset_IFC4_ADD2.ifc, ifc2x3_entities.json)",
+          "language": "C++ and Python",
+          "approach": "own parser (EXPRESS-driven), geometry via OpenCascade",
+          "useful_for_rodeo": "Reference parser and geometry engine with the most schema versions in one place (IFC2X3 through IFC4X3). Its express rules files and per-schema entity lists are the best source for which entities exist in each version, and the IDS checker lives in the same monorepo (src/ifctester).",
+          "notes": "LGPL-3.0 (cannot copy into Rodeo unless the licence allows; read for facts or use as a dependency). Pushed 2026-12-05. 3,023 stars."
+        },
+        {
+          "url": "https://github.com/ThatOpen/engine_web-ifc",
+          "formats": [".ifc"],
+          "role": "read+write",
+          "versions": "IFC2X3, IFC4, IFC4X3 schemas compiled from src/schema-generator (IFC2X3.exp, IFC4.exp, IFC4X3.exp); src/cpp/web-ifc/schema has the IfcSchemaManager for those.",
+          "evidence": "src/cpp/web-ifc/schema/IfcSchemaManager.cpp and schema-names.h; src/schema-generator/IFC2X3.exp, IFC4.exp, IFC4X3.exp (repo tree)",
+          "language": "C++ compiled to WebAssembly (JS API)",
+          "approach": "own parser (C++/WASM)",
+          "useful_for_rodeo": "Already the IFC reader Rodeo uses (web-ifc). Its schema-generator inputs cover the three versions Rodeo imports; check its schema-names.h for the STEP header name handling.",
+          "notes": "MPL-2.0 (file-level copyleft, can be bundled). Pushed 2026-12-04. Rodeo already uses it."
+        },
+        {
+          "url": "https://github.com/xBimTeam/XbimEssentials",
+          "formats": [".ifc"],
+          "role": "read+write",
+          "versions": "Schemas folder: IFC2X3_TC1, IFC4, IFC4_ADD1, IFC4_ADD2, IFC4X1_FINAL, IFC4X3_ADD1, IFC4X3_ADD2, IFC4x3_RC1, IFC4x3_RC2, IfcAlignmentExtension (repo tree).",
+          "evidence": "repo tree listing: Schemas/IFC2X3_TC1.exp, IFC4_ADD2.exp, IFC4X3_ADD2.exp, IFC4X1_FINAL.exp and others",
+          "language": "C#",
+          "approach": "own parser (.NET)",
+          "useful_for_rodeo": "Another EXPRESS schema set to cross-check entity lists; its IfcAlignmentExtension.exp is the only one found for the road/alignment extension.",
+          "notes": "Licence reported as NOASSERTION; check LICENSE before copying. Pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/ifcquery/ifcplusplus",
+          "formats": [".ifc"],
+          "role": "read+write",
+          "versions": "Not verified in its README (which says the project is no longer developed).",
+          "evidence": "README ('reader and writer for IFC files in STEP' and 'no longer actively developed')",
+          "language": "C++",
+          "approach": "own parser (generated classes)",
+          "useful_for_rodeo": "Older C++ reader with generated classes per schema; a comparison for entity coverage.",
+          "notes": "MIT. Pushed 2026-10-26. Inactive per its README; points to xeoIFC as the successor (not checked)."
+        },
+        {
+          "url": "https://github.com/LTplus-AG/ifc-lite",
+          "formats": [".ifc"],
+          "role": "read+write",
+          "versions": "Not verified beyond its README (parse, view, query, edit, validate, export). The schema files were not checked.",
+          "evidence": "README ('Parse, view, query, edit, validate and export ... Rust core compiled to WASM')",
+          "language": "Rust (WASM) and TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A recent Rust/WASM IFC reader that also validates; compare its validation rules with IDS checks.",
+          "notes": "MPL-2.0. Pushed 2026-12-05."
+        },
+        {
+          "url": "https://github.com/buildingSMART/IFC4.x-development",
+          "formats": [".ifc"],
+          "role": "spec/notes",
+          "versions": "IFC4.x EXPRESS schema development (IFC4.3 ADD2 in the current docs).",
+          "evidence": "repo description ('Repository to collect updates to the IFC4.x specification')",
+          "language": "EXPRESS",
+          "approach": "spec",
+          "useful_for_rodeo": "The schema source of truth for IFC4.x entities, read by every parser above.",
+          "notes": "buildingSMART licence (NOASSERTION). Pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/buildingSMART/IFC5-development",
+          "formats": [".ifc"],
+          "role": "spec/notes",
+          "versions": "IFC5 (next generation) in development; no reader in this group checked it.",
+          "evidence": "repo description ('Development of the next generation of Industry Foundation Classes')",
+          "language": "spec",
+          "approach": "spec",
+          "useful_for_rodeo": "Watch item: IFC5 is not in the file formats Rodeo has yet.",
+          "notes": "No licence on GitHub. Pushed 2026-09-08."
+        },
+        {
+          "url": "https://github.com/buildingsmart-community/ifcJSON",
+          "formats": [".ifcjson"],
+          "role": "spec/notes",
+          "versions": "IFC.JSON specification (IFC4-era JSON form).",
+          "evidence": "repo description ('Repository containing the specification for IFC.JSON')",
+          "language": "spec",
+          "approach": "spec",
+          "useful_for_rodeo": "The JSON encoding of IFC for a web reader, if Rodeo ever needs one.",
+          "notes": "MIT. Pushed 2024-04-08."
+        },
+        {
+          "url": "https://github.com/Autodesk/revit-ifc",
+          "formats": [".ifc"],
+          "role": "write",
+          "versions": "IFC exporter in Revit 2019+ (IFC2x3 and IFC4 files per its releases; not verified here).",
+          "evidence": "README ('IFC for Revit (2019+) and Navisworks (2019-2024)')",
+          "language": "C#",
+          "approach": "wraps Revit API",
+          "useful_for_rodeo": "Real IFC files from Autodesk's own exporter, useful as test output and for the category mapping.",
+          "notes": "LGPL-2.0 per README. Listed under Revit too."
+        }
+      ],
+      "gaps": "IFC5 (in development) has no reader in these results. IFC4.1 and 4.2 are withdrawn and have no reader focus. IFC-XML and IFC-ZIP support is not verified for any reader here except by encoding description. Schema-to-release mapping for web-ifc and ifc-lite is not verified.",
+      "searched": ["ifc parser", "ifc reader", "ifcopenshell", "web-ifc", "xbim", "ifc rust", "ifc golang (failed: rate limit)", "ifc4x3 (failed: rate limit, re-run after reset via search)", "IFC SPF STEP FILE_SCHEMA header (web)", "IFC2X3 IFC4 IFC4X3 schema versions"]
+    },
+    {
+      "app": "BCF (BIM Collaboration Format)",
+      "vendor": "buildingSMART International",
+      "status": "active (BCF 3.0 current; BCF-API for web services)",
+      "formats": [
+        {
+          "ext": [".bcf", ".bcfzip"],
+          "what": "issue and markup exchange: a zip of XML files (markup.bcf per topic, viewpoints .bcfv, optional snapshot images)",
+          "container": "zip (BCF-XML)",
+          "spec": "published: https://github.com/buildingSMART/BCF-XML (Documentation/, Schemas/)",
+          "versions": [
+            {
+              "label": "BCF-XML 2.0 and 2.1",
+              "app_releases": "2.0 earlier, 2.1 then",
+              "marker": "bcf.version file in the zip with a Version element whose VersionId attribute is 2.1 (or 2.0).",
+              "covered_by": ["parametricos/BCF.js"],
+              "source": "buildingSMART/BCF-XML repo tree: Test Cases/v2.0 and Test Cases/v2.1 folders each with bcf.version; BCF.js README ('read and write both BCF 2.1 and 3.0')"
+            },
+            {
+              "label": "BCF-XML 3.0",
+              "app_releases": "3.0 (buildingSMART release_3_0 branch)",
+              "marker": "bcf.version with <Version VersionId=\"3.0\" ...>, schema location release_3_0/Schemas/version.xsd.",
+              "covered_by": ["parametricos/BCF.js", "buildingSMART/BCF-XML"],
+              "source": "buildingSMART/BCF-XML Documentation/bcf.version (read directly); Schemas/version.xsd (attribute VersionId, required)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/buildingSMART/BCF-XML",
+          "formats": [".bcf"],
+          "role": "spec/notes",
+          "versions": "BCF-XML 2.0, 2.1 and 3.0 sample test cases (Test Cases/v2.0, v2.1, v3.0) and the XSDs (Schemas/markup.xsd, project.xsd, version.xsd, visinfo.xsd, documents.xsd, extensions.xsd, shared-types.xsd).",
+          "evidence": "repo tree (Test Cases/v2.0, v2.1, v3.0; Schemas/*.xsd; Documentation/bcf.version showing VersionId 3.0)",
+          "language": "XML",
+          "approach": "spec + test-files",
+          "useful_for_rodeo": "Official XSDs and sample .bcf test files for all three BCF-XML versions. Best source for a BCF importer test set.",
+          "notes": "buildingSMART licence (NOASSERTION). Pushed 2026-11-17."
+        },
+        {
+          "url": "https://github.com/buildingSMART/BCF-API",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "Web service API for BCF (REST), not the file format.",
+          "evidence": "repo description ('Web service specification for BIM Collaboration Format')",
+          "language": "spec",
+          "approach": "spec",
+          "useful_for_rodeo": "Only relevant if Rodeo syncs issues with a BCF server.",
+          "notes": "buildingSMART licence (NOASSERTION). Pushed 2026-11-22."
+        },
+        {
+          "url": "https://github.com/xBimTeam/XbimBCF",
+          "formats": [".bcf"],
+          "role": "read+write",
+          "versions": "Serialises and deserialises BCF files (BCF 2.1 and 3.0 per xBIM docs; not verified in source).",
+          "evidence": "repo description ('Serializing/Deserializing BCF files'); not opened",
+          "language": "C#",
+          "approach": "own parser (xBIM)",
+          "useful_for_rodeo": "A second BCF reader to diff against the spec XSDs.",
+          "notes": "NOASSERTION licence. Last push 2023-05."
+        },
+        {
+          "url": "https://github.com/parametricos/BCF.js",
+          "formats": [".bcf"],
+          "role": "read+write",
+          "versions": "BCF-XML 2.1 and 3.0 (README: 'This fork was made to read and write both BCF 2.1 and 3.0 versions'); import paths @parametricos/bcf-js/2.1 and default 3.0.",
+          "evidence": "README (BcfReader, BcfWriter; 2.1 import path)",
+          "language": "JavaScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "MPL-2.0 JS reader and writer for both 2.1 and 3.0, so it could be ported or bundled. Good for Rodeo's JS side.",
+          "notes": "Archived (per GitHub). Fork of an earlier bcf-js."
+        },
+        {
+          "url": "https://github.com/teocomi/BCFier",
+          "formats": [".bcf"],
+          "role": "read+write",
+          "versions": "Not verified.",
+          "evidence": "README ('Extensible BCF client and tools', archived 2024)",
+          "language": "C#",
+          "approach": "own parser (plugins for BIM tools)",
+          "useful_for_rodeo": "Desktop BCF client; facts only.",
+          "notes": "GPL-3.0. Archived. Points to Speckle."
+        }
+      ],
+      "gaps": "No open reader verified for BCF 2.0 beyond the test-case folder. The BCF-XML 2.0 versus 2.1 markers differ in the bcf.version VersionId only, not verified in readers. BCF-API (web service) is not a file format.",
+      "searched": ["bcf reader (failed: rate limit)", "bcf", "BCF-XML (repo)", "BCF.js", "BCFier", "BIM Collaboration Format versions (web)"]
+    },
+    {
+      "app": "IDS (Information Delivery Specification)",
+      "vendor": "buildingSMART International",
+      "status": "active (IDS 1.0)",
+      "formats": [
+        {
+          "ext": [".ids"],
+          "what": "XML rule set that states which IFC entities, properties and values a model must have",
+          "container": "XML",
+          "spec": "published: https://github.com/buildingSMART/IDS (Schema/ids.xsd)",
+          "versions": [
+            {
+              "label": "IDS 1.0",
+              "app_releases": "IDS 1.0 (release year not verified)",
+              "marker": "The root ids element with xmlns http://standards.buildingsmart.org/IDS and the schema version attribute 1.0.0 in Schema/ids.xsd.",
+              "covered_by": ["xBimTeam/Xbim.IDS.Validator", "IfcOpenShell/IfcOpenShell"],
+              "source": "buildingSMART/IDS Schema/ids.xsd (targetNamespace and version=\"1.0.0\", read directly)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/buildingSMART/IDS",
+          "formats": [".ids"],
+          "role": "spec/notes",
+          "versions": "IDS 1.0 (Schema/ids.xsd, version 1.0.0); user manual and implementer docs.",
+          "evidence": "Schema/ids.xsd (read directly); README (links to ids.xsd and the user manual)",
+          "language": "XSD / XML",
+          "approach": "spec",
+          "useful_for_rodeo": "The schema to validate an IDS file against, and the implementer docs for how checks map to IFC.",
+          "notes": "buildingSMART licence (NOASSERTION). Pushed 2026-11-26."
+        },
+        {
+          "url": "https://github.com/xBimTeam/Xbim.IDS.Validator",
+          "formats": [".ids", ".ifc"],
+          "role": "read",
+          "versions": "IDS 1.0, validating IFC and COBie models (per its description).",
+          "evidence": "repo description ('Library to validate IFC and COBie models using IDS1.0 and xbim Toolkit')",
+          "language": "C#",
+          "approach": "own validator (xBIM)",
+          "useful_for_rodeo": "An IDS 1.0 checker in code, with its facet logic; the checks Rodeo would run on an IFC export.",
+          "notes": "AGPL-3.0. Pushed 2026-04-10."
+        },
+        {
+          "url": "https://github.com/IfcOpenShell/IfcOpenShell",
+          "formats": [".ids"],
+          "role": "read",
+          "versions": "IDS checker (src/ifctester, module ifctester with ids.py, facet.py, reporter.py); IDS version is not stated in what was read.",
+          "evidence": "repo tree: src/ifctester/ifctester/ids.py, facet.py, reporter.py, __main__.py",
+          "language": "Python",
+          "approach": "own validator (IfcOpenShell)",
+          "useful_for_rodeo": "The facet and reporter modules show how IDS specifications map onto IFC entities per schema version.",
+          "notes": "LGPL-3.0 (see IFC entry)."
+        }
+      ],
+      "gaps": "Only IDS 1.0 in the sources read. No open tool checked for IDS 1.1 (none found). No separate IDS test-file collection found in this search."
+      ,
+      "searched": ["ids validator (failed: rate limit)", "IDS", "buildingSMART IDS repo tree"]
+    },
+    {
+      "app": "COBie (Construction Operations Building information exchange)",
+      "vendor": "buildingSMART / NBS (standard), xBIM and BIMserver (open tools)",
+      "status": "active (COBie 2.4)",
+      "formats": [
+        {
+          "ext": [".xlsx", ".xml", ".ifc"],
+          "what": "facility handover data (assets, spaces, systems) in one of three encodings: spreadsheet, XML, or IFC-based",
+          "container": "spreadsheet (xlsx, not verified here), XML, or IFC",
+          "spec": "published (COBie 2.4 per xBIM docs; standard text not fetched)",
+          "versions": [
+            {
+              "label": "COBie 2.4",
+              "app_releases": "current",
+              "marker": "Not verified in this pass; the xBIM README names COBie 2.4.",
+              "covered_by": ["xBimTeam/XbimCobieExpress"],
+              "source": "xBimTeam/XbimCobieExpress README ('COBieExpress is a .NET library ... for working with COBie2.4')"
+            },
+            {
+              "label": "COBie 2.x (earlier)",
+              "app_releases": "older",
+              "marker": "Not verified.",
+              "covered_by": ["xBimTeam/XbimExchange"],
+              "source": "xBimTeam/XbimExchange description ('several COBie schemas ... serialisation functions')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/xBimTeam/XbimCobieExpress",
+          "formats": [".xlsx", ".xml"],
+          "role": "read+write",
+          "versions": "COBie 2.4 (per README).",
+          "evidence": "README ('COBieExpress is a .NET library and high integrity data model for working with COBie2.4 and related s...')",
+          "language": "C#",
+          "approach": "own parser (xBIM)",
+          "useful_for_rodeo": "A COBie 2.4 data model with serialisers; its entity list is the checklist for a COBie export from an IFC model.",
+          "notes": "NOASSERTION licence. Pushed 2026-02-13."
+        },
+        {
+          "url": "https://github.com/xBimTeam/XbimExchange",
+          "formats": [".xlsx", ".xml"],
+          "role": "read+write",
+          "versions": "Several COBie schemas (versions not stated in the description).",
+          "evidence": "repo description",
+          "language": "C#",
+          "approach": "own parser (xBIM)",
+          "useful_for_rodeo": "Older COBie schema set; compare with COBieExpress.",
+          "notes": "NOASSERTION. Archived (per GitHub). Last push 2022-05."
+        },
+        {
+          "url": "https://github.com/opensourceBIM/COBie-plugins",
+          "formats": [".xlsx", ".xml"],
+          "role": "read+write",
+          "versions": "Not verified.",
+          "evidence": "repo description ('COBie import/export plugins for the open source BIMserver.org platform')",
+          "language": "Java",
+          "approach": "own parser (BIMserver plugin)",
+          "useful_for_rodeo": "Facts only, as a BIMserver plugin.",
+          "notes": "No licence on GitHub. Last push 2017-01."
+        },
+        {
+          "url": "https://github.com/theNBS/COBie-Test-Files",
+          "formats": [".xlsx", ".ifc"],
+          "role": "test-files",
+          "versions": "Sample COBie files for the BIM Toolkit verification (versions not listed).",
+          "evidence": "repo description ('Sample files to use with the BIM Toolkit verification functionality')",
+          "language": "n/a",
+          "approach": "n/a",
+          "useful_for_rodeo": "A test set of COBie files to validate an export against.",
+          "notes": "No licence on GitHub. Last push 2016-10."
+        }
+      ],
+      "gaps": "COBie 2.x versions before 2.4 are not checked. The spreadsheet encoding's column layout per version is not verified. No open COBie reader verified in this pass beyond xBIM."
+      ,
+      "searched": ["cobie", "COBie-plugins", "xbim cobie"]
+    }
+  ]
+}

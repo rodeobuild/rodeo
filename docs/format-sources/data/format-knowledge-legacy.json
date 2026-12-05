@@ -1,0 +1,3734 @@
+{
+  "group": "format-knowledge-legacy",
+  "apps": [
+    {
+      "app": "PRONOM (format registry)",
+      "vendor": "The National Archives (UK)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "AutoCAD drawing (PRONOM family, one PUID per release)",
+          "container": "custom binary",
+          "spec": "partial: https://www.nationalarchives.gov.uk/PRONOM/ (records; the site returned 403 to WebFetch, so records were read through the Siegfried copy)",
+          "versions": [
+            {
+              "label": "AutoCAD 1.3 (fmt/23)",
+              "app_releases": "1983",
+              "marker": "AC1.3 at offset 0 (libmagic cad)",
+              "covered_by": [
+                "file/file",
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt23.xml (FormatName 'AutoCAD Drawing', version 1.3, ext dwg); libmagic magic/Magdir/cad"
+            },
+            {
+              "label": "AutoCAD 1.4 (fmt/24), 2.0 (fmt/25), 2.1 (fmt/26), 2.2 (fmt/27)",
+              "app_releases": "1983-1986",
+              "marker": "AC1.40 / AC2.10 / AC2.21 / AC2.22 at offset 0 (libmagic cad)",
+              "covered_by": [
+                "file/file",
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt24/25/26/27.xml; libmagic cad rules"
+            },
+            {
+              "label": "AutoCAD R9 (fmt/30), R10 (fmt/31), R11/12 (fmt/32), R14 (fmt/34), 2000-2002 (fmt/35), 2004-2005 (fmt/36)",
+              "app_releases": "1987-2004",
+              "marker": "AC1004 (R9), AC1006 (R10), AC1009 (R11/12), AC1014 (R14), AC1015 (2000), AC1018 (2004)",
+              "covered_by": [
+                "file/file",
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt30/31/32/34/35/36.xml; libmagic cad rules"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "AutoCAD drawing interchange (ASCII and binary, one PUID per version)",
+          "container": "text (ASCII) or custom binary (binary DXF)",
+          "spec": "published: https://www.nationalarchives.gov.uk/PRONOM/ (records only); Autodesk DXF reference is vendor-published",
+          "versions": [
+            {
+              "label": "DXF ASCII 1.0 (fmt/64), 1.2 (fmt/65), 2.0 (fmt/68), 2.1 (fmt/69), 2.2 (fmt/70), 2.5 (fmt/71), 2.6 (fmt/72), R9 (fmt/73), R10 (fmt/74), R13 (fmt/76), 2000-2002 (fmt/78), 2004-2006 (fmt/79)",
+              "app_releases": "1983-2006",
+              "marker": "text header '  0 / SECTION' pairs; the $ACADVER variable gives the release (not checked here)",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt64..79.xml (FormatName 'Drawing Interchange File Format (ASCII)')"
+            },
+            {
+              "label": "DXF binary R10 (fmt/80), R11/12 (fmt/81), R13 (fmt/82), R14 (fmt/83), 2000-2002 (fmt/84), 2004-2006 (fmt/85)",
+              "app_releases": "1988-2006",
+              "marker": "byte sequence not fetched; see the binary records fmt80-85 in the Siegfried copy",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt80..85.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skp"
+          ],
+          "what": "SketchUp model (one PUID per SketchUp major version)",
+          "container": "custom binary (UTF-16 header; from SketchUp 2013 a zip after the version string)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SketchUp Version 1, 2, 3, 4, 5, 8, 13, 16, 18, 19 (fmt/1259, 1260, 1261, 1262, 1263, 1266, 1267, 1270, 1272, 1273)",
+              "app_releases": "SketchUp 1 to 19 (release years not verified)",
+              "marker": "UTF-16LE 'SketchUp Model' then a UTF-16 version string starting '{' and the number, e.g. FFFE FF0E ... 'SketchUp Model' FFFE FF {1} 7B 0031 (version 1) and 7B 00 31 00 38 (version 18); version bytes 7B 0031 0036 for 16",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "apache/tika"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1259..1273.xml (ByteSequenceValue per fmt); Tika tika-parser-cad-module SketchUpParser.java class comment"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".cob",
+            ".scn"
+          ],
+          "what": "Caligari trueSpace object and scene",
+          "container": "custom binary or ASCII (two flavours, same extension)",
+          "spec": "partial: web.archive.org copy of the 'scncob4.zip' Caligari spec, linked from PRONOM (not fetched)",
+          "versions": [
+            {
+              "label": "trueSpace ASCII flavour (fmt/913)",
+              "app_releases": "trueSpace 1.x to 7.x (years not verified) (years not verified)",
+              "marker": "ASCII 'Caligari V00.01A' at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "assimp/assimp"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt913.xml (ByteSequenceValue 43616C69676172692056303030 31 41); Assimp code/AssetLib/COB importer accepts text and binary flavours"
+            },
+            {
+              "label": "trueSpace binary flavour (fmt/914)",
+              "app_releases": "trueSpace 1.x to 7.x (years not verified)",
+              "marker": "ASCII 'Caligari V00.01B' at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "assimp/assimp"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt914.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".wire"
+          ],
+          "what": "Alias wire (model) file",
+          "container": "custom binary (compressed, per Autodesk help)",
+          "spec": "closed (Autodesk OpenModel library is the documented route)",
+          "versions": [
+            {
+              "label": "Alias Studio Wire 8.5 (fmt/1170)",
+              "app_releases": "Alias Studio 8.5 (year not verified)",
+              "marker": "'Alias Studio' at offset 0, 13 variable bytes, then '8.5'",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1170.xml (ByteSequenceValue 416C6961732053747564696F {13} 382E35)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".mcd"
+          ],
+          "what": "MiniCAD / early Vectorworks drawing",
+          "container": "custom binary (Mac)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MiniCAD 7 (fmt/1137)",
+              "app_releases": "MiniCAD 7 (late 1990s, Mac)",
+              "marker": "bytes 00 00 08 22 00 00 00 00 at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1137.xml (ByteSequenceValue 0000082200000000)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pln",
+            ".pla"
+          ],
+          "what": "Archicad project and library part",
+          "container": "custom binary (Mac and Windows variants)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Archicad 6 to 9 (fmt/1955)",
+              "app_releases": "Archicad 6.5 to 9 (1997-2003)",
+              "marker": "'mm' (Intel Mac), 'MM' (big-endian), or 'WW' (Windows) at offset 0, then 4 bytes, then 'ArchiCAD' (41 72 63 68 69 43 41 44)",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1955.xml; the PRONOM record covers 6-9 only"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "MacDraw drawings (one PUID per release, Mac)",
+          "container": "custom binary (Mac resource-style data fork)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MacDraw 0.9 (fmt/1425)",
+              "app_releases": "1984-1985",
+              "marker": "bytes 4D 44 00 04 00 00 00 00 at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "Distrotech/libmwaw"
+              ],
+              "source": "siegfried fmt1425.xml; libmwaw src/lib/MacDrawParser.cxx (m_version)"
+            },
+            {
+              "label": "MacDraw 1.x (fmt/1426)",
+              "app_releases": "1987-1989",
+              "marker": "'DRWGMD' then 00 06 at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "Distrotech/libmwaw"
+              ],
+              "source": "siegfried fmt1426.xml"
+            },
+            {
+              "label": "MacDraw II (fmt/1427)",
+              "app_releases": "1990-1991",
+              "marker": "'DRWG' then 00 00 or 'D2' at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "Distrotech/libmwaw"
+              ],
+              "source": "siegfried fmt1427.xml"
+            },
+            {
+              "label": "MacDraw Pro (fmt/1428)",
+              "app_releases": "1993-1996",
+              "marker": "'dDocD2' then FF FF at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "Distrotech/libmwaw"
+              ],
+              "source": "siegfried fmt1428.xml; libmwaw src/lib/MacDrawProParser.cxx"
+            }
+          ]
+        },
+        {
+          "ext": [],
+          "what": "PowerCADD drawing (no extension in PRONOM)",
+          "container": "custom binary (Mac)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "PowerCADD (fmt/1201)",
+              "app_releases": "unspecified",
+              "marker": "'????' then 02 57 02 57 at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1201.xml (ByteSequenceValue 3F3F3F3F02570257)"
+            }
+          ]
+        },
+        {
+          "ext": [],
+          "what": "Strata StudioPro Vis (model file)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "StrataPro Vis (fmt/1204)",
+              "app_releases": "StudioPro (1990s)",
+              "marker": "'Vis3' at offset 0, then 7-64 bytes, then one of TATTRIBUTE, TGROUP, TMODEL or TPOLYGON",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1204.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".lw",
+            ".lwo"
+          ],
+          "what": "LightWave 3D object (IFF FORM)",
+          "container": "IFF (FORM chunks)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "LightWave 3D object (fmt/1205)",
+              "app_releases": "LightWave 3D",
+              "marker": "'FORM' then 4 bytes then 'LWOB' at offset 0 (LWOB is the older object format; LWO2 is the newer, see Assimp)",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "assimp/assimp"
+              ],
+              "source": "siegfried fmt1205.xml; Assimp code/AssetLib/LWO/LWOFileData.h (AI_LWO_FOURCC_LWOB, AI_LWO_FOURCC_LWO2)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pic"
+          ],
+          "what": "Softimage 3D picture (not a model)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Softimage PIC (fmt/1167)",
+              "app_releases": "Softimage 3D",
+              "marker": "bytes 53 80 F6 34 at offset 0, then 84 bytes, then 'PICT'",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1167.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".obj",
+            ".mtl"
+          ],
+          "what": "Wavefront OBJ geometry and MTL material library",
+          "container": "text",
+          "spec": "published: partial (no official spec; the PRONOM signature is the public description)",
+          "versions": [
+            {
+              "label": "Wavefront OBJ (fmt/1210)",
+              "app_releases": "Wavefront Advanced Visualizer (1990s)",
+              "marker": "text 'v <num> <num> <num>' and 'f' lines near the start (PRONOM regex signature)",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "assimp/assimp"
+              ],
+              "source": "siegfried fmt1210.xml"
+            },
+            {
+              "label": "Wavefront MTL (fmt/1211)",
+              "app_releases": "Wavefront Advanced Visualizer",
+              "marker": "text starting 'newmtl'",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1211.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".prj",
+            ".lft"
+          ],
+          "what": "3D Studio DOS project and loft object",
+          "container": "custom binary (3DS DOS era)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3D Studio (DOS) Project (fmt/1831)",
+              "app_releases": "3D Studio DOS (1990-1996)",
+              "marker": "bytes 3D C2 at offset 0, then 3 bytes, then 00",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1831.xml"
+            },
+            {
+              "label": "3D Studio (DOS) 2D/3D Loft (fmt/1830)",
+              "app_releases": "3D Studio DOS",
+              "marker": "bytes 3D 2D at offset 0, then 2 bytes, then 00 00",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1830.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fmz"
+          ],
+          "what": "form-Z project",
+          "container": "unknown (no signature in PRONOM)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "form*Z Project File (x-fmt/442)",
+              "app_releases": "form-Z (1990s on)",
+              "marker": "none: PRONOM record has no byte signature, only the extension",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/x-fmt442.xml (no ByteSequence)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "Blender scene (for comparison)",
+          "container": "custom binary (blocks with DNA1)",
+          "spec": "published: https://projects.blender.org/blender/blender (source only)",
+          "versions": [
+            {
+              "label": "Blender 3D 32-bit (fmt/902, PRONOM id 1707)",
+              "app_releases": "Blender 2.x onwards",
+              "marker": "'BLENDER' then '_' or '-' (32/64-bit pointers), 'v' or 'V' (endian), then 3 version digits",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "file/file"
+              ],
+              "source": "siegfried fmt902.xml (FormatID 1707, 'Blender 3D' 32 bit); libmagic magic/Magdir/blender"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".dwg",
+            ".dxf",
+            ".skp",
+            ".cob",
+            ".scn",
+            ".wire",
+            ".mcd",
+            ".pln",
+            ".pla",
+            ".fmz",
+            ".obj",
+            ".mtl",
+            ".prj",
+            ".lft",
+            ".blend",
+            ".stu"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "cmd/roy/data/pronom/fmt1259.xml to fmt1273.xml (SketchUp), fmt21-36 and fmt64-85 (DWG/DXF names), fmt913/914 (trueSpace), fmt1170, fmt1137, fmt1955, fmt1425-1428, fmt1201, fmt1204, fmt1205, fmt1210, fmt1211, fmt1830, fmt1831, x-fmt442",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259)."
+        },
+        {
+          "url": "https://github.com/Distrotech/libmwaw",
+          "formats": [
+            ".blend",
+            ".cob",
+            ".dwg",
+            ".dxf",
+            ".fmz",
+            ".lft",
+            ".lw",
+            ".lwo",
+            ".mcd",
+            ".mtl",
+            ".obj",
+            ".pic",
+            ".pla",
+            ".pln",
+            ".prj",
+            ".scn",
+            ".skp",
+            ".wire"
+          ],
+          "role": "spec/notes",
+          "versions": "MacDraw 0.9-1.7, MacDraw II 1.0-1.1, MacDraw Pro 1.0-1.5 (per the SourceForge wiki table); the 2015 GitHub mirror has MacDrawParser.cxx and MacDrawProParser.cxx with a m_version state, and no Canvas or Cricket parser",
+          "evidence": "see the entry that holds this repo as its main source; cited here for PRONOM (format registry)",
+          "language": "C++",
+          "approach": "own parser (Document Liberation Project)",
+          "useful_for_rodeo": "The only open reader for MacDraw found; its MacDraw Pro parser shows the header and record layout to check against PRONOM signatures, and the same library reads Canvas (see Canvas).",
+          "notes": "The GitHub mirror is from 2015 (Mirror of git://git.code.sf.net/p/libmwaw/libmwaw); the current code is on SourceForge and was not cloned. License on file headers: MPL 2.0 / LGPL 2.1+. Mirror licence reported as LGPL-2.1. Added to this app so covered_by agrees with repos."
+        },
+        {
+          "url": "https://github.com/apache/tika",
+          "formats": [
+            ".blend",
+            ".cob",
+            ".dwg",
+            ".dxf",
+            ".fmz",
+            ".lft",
+            ".lw",
+            ".lwo",
+            ".mcd",
+            ".mtl",
+            ".obj",
+            ".pic",
+            ".pla",
+            ".pln",
+            ".prj",
+            ".scn",
+            ".skp",
+            ".wire"
+          ],
+          "role": "spec/notes",
+          "versions": "DWG 2000-2010 and 2013+ (AC1027, AC1032 test files), DGN 8 (DGN7 test file present), SketchUp through the 2020 CDib preview and the zip thumbnails after, Blender (compressed and plain), CADKEY PRT text",
+          "evidence": "see the entry that holds this repo as its main source; cited here for PRONOM (format registry)",
+          "language": "Java",
+          "approach": "own parsers (DWG via LibreDWG-style reading is not confirmed; check DWGParser)",
+          "useful_for_rodeo": "SketchUp's UTF-16 header and the CDib-then-zip thumbnail split is the clearest description read so far of how to get a preview out of an .skp file, and the Tika DWG tests list which AutoCAD releases have been read.",
+          "notes": "Apache-2.0. Tika's DWG parser may depend on LibreDWG or a Java reader; not confirmed in the files read. Added to this app so covered_by agrees with repos."
+        },
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".blend",
+            ".cob",
+            ".dwg",
+            ".dxf",
+            ".fmz",
+            ".lft",
+            ".lw",
+            ".lwo",
+            ".mcd",
+            ".mtl",
+            ".obj",
+            ".pic",
+            ".pla",
+            ".pln",
+            ".prj",
+            ".scn",
+            ".skp",
+            ".wire"
+          ],
+          "role": "read",
+          "versions": "COB/SCN text and binary, LWO (LWOB and LWO2), 3DS (version not separated), XSI (version not checked), DXF, OBJ",
+          "evidence": "see the entry that holds this repo as its main source; cited here for PRONOM (format registry)",
+          "language": "C++",
+          "approach": "own parser per format",
+          "useful_for_rodeo": "Only route in this group to read trueSpace .cob/.scn; its LWO loader gives the LWOB and LWO2 markers; its 3DS loader is a second check for Rodeo's 3DS v3 reader.",
+          "notes": "GitHub reports NOASSERTION; the project is a BSD-style licence (check LICENSE before shipping code). Last push 2026-12-05. Added to this app so covered_by agrees with repos."
+        },
+        {
+          "url": "https://github.com/file/file",
+          "formats": [
+            ".blend",
+            ".cob",
+            ".dwg",
+            ".dxf",
+            ".fmz",
+            ".lft",
+            ".lw",
+            ".lwo",
+            ".mcd",
+            ".mtl",
+            ".obj",
+            ".pic",
+            ".pla",
+            ".pln",
+            ".prj",
+            ".scn",
+            ".skp",
+            ".wire"
+          ],
+          "role": "spec/notes",
+          "versions": "DWG releases to AC1035, DGN v8 and v7 markers, Kompas 5.8 to 12.0, Blender pointer size and version digits, glTF/FBX/PLY/VRML",
+          "evidence": "see the entry that holds this repo as its main source; cited here for PRONOM (format registry)",
+          "language": "C",
+          "approach": "magic rules (database)",
+          "useful_for_rodeo": "The DWG marker table (every AutoCAD release string from AC1.2 to AC1035 with its year) is the cheapest source of version markers for docs/VERSIONS.md; the Blender rule shows the 3-digit version in bytes 9-11.",
+          "notes": "GitHub mirror is read-only and says not to send pull requests; the bug tracker is authoritative. GitHub licence reported as NOASSERTION (file's own BSD-2-style licence). Mirror pushed 2026-12-03. Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "PRONOM has no records for Ashlar Vellum (.vc6/.vlm), DataCAD, Ray Dream (.rds), Infini-D, Electric Image (.fact), Lightscape, Sculpt 3D, Swivel 3D, Bryce, Generic CADD, DesignCAD, AutoSketch, TurboCAD, ClarisCAD or Canvas in the copy read (searches for Vellum, Canvas, Bryce, Infini returned nothing). The live TNA pages returned 403 to WebFetch, so the field list is from the Siegfried copy (a Siegfried release may lag TNA).",
+      "searched": [
+        "siegfried code search: AutoCAD, 3D Studio, SketchUp, trueSpace, Alias, form*Z, Lightwave, Softimage, Caligari, MacDraw, PowerCADD, Wavefront, Strata, Vellum, Canvas, Bryce, Infini",
+        "WebSearch: PRONOM trueSpace, PRONOM Alias wire"
+      ]
+    },
+    {
+      "app": "DROID",
+      "vendor": "The National Archives (UK)",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/digital-preservation/droid",
+          "formats": [
+            ".dwg",
+            ".dxf",
+            ".skp",
+            ".cob",
+            ".scn",
+            ".wire",
+            ".mcd",
+            ".pln",
+            ".pla",
+            ".fmz",
+            ".obj",
+            ".blend"
+          ],
+          "role": "spec/notes",
+          "versions": "the DROID tool reads the PRONOM signature file (the binary signature file is distributed by TNA, not in this repo as far as the tree showed); the repo has no CAD-specific signatures of its own",
+          "evidence": "repository description 'DROID (Digital Record and Object Identification)'; repo tree search for 'sig' returned nothing at master; signature file not fetched",
+          "language": "Java",
+          "approach": "wraps PRONOM signature file (TNA)",
+          "useful_for_rodeo": "Only useful if we need DROID's own signature file to match PUIDs for CAD files; the same signatures are in the Siegfried copy of PRONOM.",
+          "notes": "BSD-3-Clause. The DROID signature file (DROID_SignatureFile_V*.xml) is published by TNA and was not fetched here."
+        }
+      ],
+      "gaps": "The DROID signature file was not downloaded (brief says do not download binaries). Its CAD entries are assumed to match PRONOM.",
+      "searched": [
+        "GitHub tree of digital-preservation/droid for 'sig' and '.xml' (no hits at master)",
+        "WebSearch DROID CAD signatures (not run)"
+      ]
+    },
+    {
+      "app": "Siegfried",
+      "vendor": "Richard Lehane",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".dwg",
+            ".dxf",
+            ".skp",
+            ".cob",
+            ".scn",
+            ".mcd",
+            ".pln",
+            ".pla",
+            ".prj",
+            ".lft",
+            ".obj",
+            ".blend"
+          ],
+          "role": "spec/notes",
+          "versions": "its default.sig and PRONOM records (cmd/roy/data/pronom/) cover the CAD PUIDs listed under PRONOM; cmd/roy/data/default.sig is the compiled signature set",
+          "evidence": "cmd/roy/data/default.sig, cmd/roy/data/pronom/fmt1259.xml..fmt1273.xml (SketchUp), fmt913/914, fmt1955",
+          "language": "Go",
+          "approach": "own identification engine over PRONOM data",
+          "useful_for_rodeo": "An identifier to test our CAD version markers against the PRONOM set: run siegfried on a folder of CAD samples and check which PUID each file gets.",
+          "notes": "Apache-2.0. Same repo as the PRONOM entry; listed here as the tool. Not run on samples (brief: do not download samples)."
+        }
+      ],
+      "gaps": "Siegfried identifies by PRONOM; anything PRONOM lacks (see PRONOM gaps) it cannot name.",
+      "searched": [
+        "GitHub code search in richardlehane/siegfried for AutoCAD, 3D Studio, SketchUp, trueSpace, Alias, LightWave, Softimage, form*Z, Strata, MacDraw, PowerCADD, Wavefront"
+      ]
+    },
+    {
+      "app": "Library of Congress Sustainability of Digital Formats",
+      "vendor": "Library of Congress",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "AutoCAD drawing (format description FDD000445)",
+          "container": "custom binary",
+          "spec": "published: https://www.loc.gov/preservation/digital/formats/fdd/fdd000445.shtml (description; not a spec)",
+          "versions": [
+            {
+              "label": "AutoCAD R13 to 2018 (AC1032)",
+              "app_releases": "R13 (1994) to 2018",
+              "marker": "not given on the LOC page; see libmagic cad rules",
+              "covered_by": [],
+              "source": "LOC fdd000445 page (search snippet; page text quoted only in part)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "AutoCAD DXF, ASCII variant (FDD000446)",
+          "container": "text",
+          "spec": "published: https://www.loc.gov/preservation/digital/formats/fdd/fdd000446.shtml",
+          "versions": [
+            {
+              "label": "DXF ASCII (all releases)",
+              "app_releases": "1983-2026",
+              "marker": "text '  0' SECTION pairs",
+              "covered_by": [],
+              "source": "LOC fdd000446 (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "LOC has no 3D model format description beyond DWG and DXF in the pages read. Its recommendation (2025-2026 statement) lists DWG and DXF as acceptable but not preferred. The DWG page dates from 2020, so its version coverage is old.",
+      "searched": [
+        "WebSearch: Library of Congress Sustainability of Digital Formats CAD AutoCAD DWG 3D model"
+      ]
+    },
+    {
+      "app": "Archive Team Just Solve the File Format Problem (fileformats.archiveteam.org)",
+      "vendor": "Archive Team",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".skd",
+            ".skf",
+            ".skt"
+          ],
+          "what": "AutoSketch drawing (.skd DOS/Windows 2.x, .skf Windows 5-10) and template .skt",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AutoSketch .skd (DOS 1-3, Windows 2.x)",
+              "app_releases": "DOS 1-3, Windows 2.x",
+              "marker": "ASCII 'AutoSketch drawing database' at offset 0",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/AutoSketch (fetched)"
+            },
+            {
+              "label": "AutoSketch .skf (Windows 5-10)",
+              "app_releases": "Windows 5-10",
+              "marker": "bytes 0A 00 00 00 00 0B 03 34 at offset 0, then 2 bytes that give the version",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/AutoSketch (fetched; which 2 bytes map to which version is not given)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".tcw",
+            ".tct"
+          ],
+          "what": "TurboCAD for Windows drawing and template",
+          "container": "OLE2 (Microsoft Compound File)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "TurboCAD TCW",
+              "app_releases": "TurboCAD for Windows (versions not listed)",
+              "marker": "none listed; OLE2 container magic D0 CF 11 E0 A1 B1 1A E1 applies",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/TCW (fetched): 'based on the OLE2 document container format'"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".vc6",
+            ".vlm"
+          ],
+          "what": "Ashlar Vellum drawing (.vlm) and Graphite drawing (.vc6)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Vellum .vlm (older)",
+              "app_releases": "Vellum (1990s)",
+              "marker": "not given",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/VLM (search snippet, not fetched)"
+            },
+            {
+              "label": "Graphite .vc6",
+              "app_releases": "Graphite (later)",
+              "marker": "bytes 00 AB CD E0 00 at offset 0 (Archive Team, 'appear to start'; not checked against a file)",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/VC6 (search snippet, not fetched)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".mcd"
+          ],
+          "what": "MiniCAD drawing (Vectorworks predecessor)",
+          "container": "custom binary (Mac)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MiniCAD 7",
+              "app_releases": "late 1990s",
+              "marker": "header 00000822 (Archive Team); PRONOM fmt/1137 gives 00 00 08 22 00 00 00 00",
+              "covered_by": [],
+              "source": "Archive Team MiniCAD page (search snippet); PRONOM fmt/1137"
+            },
+            {
+              "label": "MiniCAD 6",
+              "app_releases": "mid 1990s",
+              "marker": "header 0000081C (Archive Team)",
+              "covered_by": [],
+              "source": "Archive Team MiniCAD page (search snippet, not fetched)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fmz"
+          ],
+          "what": "form-Z project",
+          "container": "unknown",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "form*Z Project File",
+              "app_releases": "unspecified",
+              "marker": "version 'n/a'; PRONOM PUID x-fmt/442; no magic",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/Ext:fmz (fetched)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Archive Team has no Strata, Electric Image, Ray Dream, Imagine, DesignCAD or Generic CADD page reached by these searches; the Strata page returned 404 at the wiki path tried.",
+      "searched": [
+        "WebFetch fileformats.archiveteam.org: AutoSketch, TCW, Ext:fmz, Strata_StudioPro (404)",
+        "WebSearch: Archive Team VC6, VLM, MiniCAD"
+      ]
+    },
+    {
+      "app": "Kaitai Struct formats gallery",
+      "vendor": "Kaitai Struct project",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".glb"
+          ],
+          "what": "glTF 2.0 binary container",
+          "container": "binary chunks (JSON + BIN)",
+          "spec": "published: Khronos glTF spec (Kaitai file names it)",
+          "versions": [
+            {
+              "label": "glTF 2 binary",
+              "app_releases": "2017-",
+              "marker": "'glTF' at offset 0, then uint32 version, then uint32 length (3d/gltf_binary.ksy)",
+              "covered_by": [
+                "kaitai-io/kaitai_struct_formats"
+              ],
+              "source": "3d/gltf_binary.ksy meta (file-extension glb, xref mime model/gltf-binary)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "STL mesh (binary)",
+          "container": "binary",
+          "spec": "published (informal)",
+          "versions": [
+            {
+              "label": "STL binary",
+              "app_releases": "-",
+              "marker": "80-byte header then uint32 triangle count",
+              "covered_by": [
+                "kaitai-io/kaitai_struct_formats"
+              ],
+              "source": "media/stl.ksy (read for path only)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "Blender scene",
+          "container": "custom binary (blocks, DNA1 schema)",
+          "spec": "published: Blender source (writefile.cc) cited in the .ksy",
+          "versions": [
+            {
+              "label": "Blender 2.x to 4.x",
+              "app_releases": "all",
+              "marker": "'BLENDER' at offset 0, ptr size byte ('-' 64-bit, '_' 32-bit), endian byte ('v' LE, 'V' BE), 3 digit version (e.g. '402')",
+              "covered_by": [
+                "kaitai-io/kaitai_struct_formats"
+              ],
+              "source": "media/blender_blend.ksy header type; license CC0-1.0; xref pronom fmt/902, fmt/903"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".chg"
+          ],
+          "what": "MONOMAKH-SAPR project container (reinforced-concrete design; CAD in the broad sense)",
+          "container": "custom binary (title plus blocks)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MONOMAKH-SAPR CHG",
+              "app_releases": "2017 tests",
+              "marker": "10-byte ASCII title at offset 0",
+              "covered_by": [
+                "kaitai-io/kaitai_struct_formats"
+              ],
+              "source": "cad/monomakh_sapr_chg.ksy"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/kaitai-io/kaitai_struct_formats",
+          "formats": [
+            ".glb",
+            ".stl",
+            ".blend",
+            ".chg"
+          ],
+          "role": "spec/notes",
+          "versions": "gltf_binary (glTF 2), stl (binary), blender_blend (2.x-4.x via header), monomakh_sapr_chg; no DWG, DXF, SKP, 3DS, MAX, trueSpace, LightWave or Softimage parser in the 263-path tree",
+          "evidence": "git tree at master: 3d/gltf_binary.ksy, media/stl.ksy, media/blender_blend.ksy, cad/monomakh_sapr_chg.ksy (only CAD-named paths)",
+          "language": "Kaitai Struct",
+          "approach": "declarative spec (.ksy) compiled to readers",
+          "useful_for_rodeo": "Blender header layout is a clean reference for version checks (pointer size, endian, 3-digit version), and the glTF binary header is what Rodeo's glb reader should match.",
+          "notes": "Repo has no single licence; .ksy files carry their own (blender_blend says CC0-1.0). Brief names this repo; it has no DWG or SKP spec."
+        }
+      ],
+      "gaps": "No Kaitai spec for DWG, DXF, SketchUp, 3DS, trueSpace, Alias, Softimage, LightWave, Strata, MiniCAD or Archicad in the repo tree read.",
+      "searched": [
+        "GitHub tree of kaitai-io/kaitai_struct_formats (263 paths) for cad, 3d, media, dwg, dxf, skp, 3ds, max, rhino, step, iges, ifc, revit"
+      ]
+    },
+    {
+      "app": "ImHex-Patterns",
+      "vendor": "WerWolv (ImHex project)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "3D Studio (.3ds) chunk tree",
+          "container": "chunked binary (u16 type, u32 size)",
+          "spec": "closed (pattern says heavily based on ZiZi's 010 Editor template)",
+          "versions": [
+            {
+              "label": "3DS mesh and editor chunks",
+              "app_releases": "3D Studio R3 (1994) on",
+              "marker": "main chunk 0x4D4D at offset 0; version chunk 0x0002 with value (3 in files Rodeo reads)",
+              "covered_by": [
+                "WerWolv/ImHex-Patterns"
+              ],
+              "source": "patterns/3ds.hexpat (ChunkIdentifier enum)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "Blender scene",
+          "container": "custom binary",
+          "spec": "published: source references in the pattern (projects.blender.org)",
+          "versions": [
+            {
+              "label": "Blender (incl. zstd-compressed files)",
+              "app_releases": "2.5+",
+              "marker": "magic 'BLENDER' (#pragma magic at 0); version digits in header; zstd variant tested",
+              "covered_by": [
+                "WerWolv/ImHex-Patterns"
+              ],
+              "source": "patterns/blend.hexpat; tests/patterns/test_data/blend.hexpat/blend_zstd.hexpat.blend"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".fbx"
+          ],
+          "what": "Autodesk FBX (binary)",
+          "container": "binary records",
+          "spec": "closed (Autodesk FBX SDK)",
+          "versions": [
+            {
+              "label": "FBX binary",
+              "app_releases": "6.x on",
+              "marker": "'Kaydara FBX Binary  ' then version uint32 (see patterns/fbx.hexpat)",
+              "covered_by": [
+                "WerWolv/ImHex-Patterns"
+              ],
+              "source": "patterns/fbx.hexpat; tests/patterns/test_data/fbx.hexpat.fbx"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".glb",
+            ".gltf"
+          ],
+          "what": "glTF",
+          "container": "JSON or binary",
+          "spec": "published: Khronos",
+          "versions": [
+            {
+              "label": "glTF 2 binary",
+              "app_releases": "2017-",
+              "marker": "'glTF' magic",
+              "covered_by": [
+                "WerWolv/ImHex-Patterns"
+              ],
+              "source": "patterns/gltf.hexpat; tests/patterns/test_data/gltf.hexpat.glb"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "STL (ASCII and binary)",
+          "container": "text or binary",
+          "spec": "published (informal)",
+          "versions": [
+            {
+              "label": "STL binary and EBU STL",
+              "app_releases": "-",
+              "marker": "80-byte header and count",
+              "covered_by": [
+                "WerWolv/ImHex-Patterns"
+              ],
+              "source": "patterns/stl.hexpat, patterns/ebu_stl.hexpat"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/WerWolv/ImHex-Patterns",
+          "formats": [
+            ".3ds",
+            ".blend",
+            ".fbx",
+            ".glb",
+            ".stl"
+          ],
+          "role": "spec/notes",
+          "versions": "3ds: chunk-level (3DS mesh/editor/version chunks); blend: header plus DNA; fbx: binary header; gltf: glb; stl: binary and EBU",
+          "evidence": "patterns/3ds.hexpat (ChunkIdentifier enum), patterns/blend.hexpat (#pragma magic [42 4C 45 4E 44 45 52] @ 0x00), tests/patterns/test_data/3ds.hexpat.3ds",
+          "language": "ImHex Pattern Language",
+          "approach": "pattern files (.hexpat) for the ImHex editor",
+          "useful_for_rodeo": "The 3DS chunk enum is the quickest list of chunk IDs to check Rodeo's 3DS reader against; the blend pattern shows the block layout incl. the thumbnail.",
+          "notes": "GPL-2.0 (GitHub). Not 3ds Max: patterns/max_v104.hexpat is a Mechanized Assault and Exploration game save (its name matches 'max' only). The ImHex magic/ folder has no CAD signatures (only Arma 3, Nintendo Switch and PE)."
+        }
+      ],
+      "gaps": "No ImHex pattern for DWG, SKP, RVT, 3DM, SLDPRT or any legacy app above.",
+      "searched": [
+        "git tree of WerWolv/ImHex-Patterns for cad, dwg, dxf, skp, 3ds, max, blend, fbx, stl, step, iges, revit, rhino, vw, mcd, macdraw, canvas",
+        "read patterns/max_v104.hexpat and 3ds.hexpat"
+      ]
+    },
+    {
+      "app": "SweetScape 010 Editor templates",
+      "vendor": "SweetScape Software",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "3D Studio (3DS) scene (the official template says 3D Studio MAX scene files)",
+          "container": "chunked binary",
+          "spec": "closed (community templates derived from it)",
+          "versions": [
+            {
+              "label": "3DS chunked files",
+              "app_releases": "-",
+              "marker": "chunk tree from offset 0 (official template 'CAD 3DS.bt')",
+              "covered_by": [],
+              "source": "https://www.sweetscape.com/010editor/repository/templates/ (search snippet, not fetched)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".stl"
+          ],
+          "what": "binary STL",
+          "container": "binary",
+          "spec": "published (informal)",
+          "versions": [
+            {
+              "label": "binary STL",
+              "app_releases": "-",
+              "marker": "80-byte header",
+              "covered_by": [],
+              "source": "official repository STL.bt (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/jandk/010-templates",
+          "formats": [
+            ".3ds",
+            ".stl"
+          ],
+          "role": "spec/notes",
+          "versions": "game archives, models and asset formats per the description; 3DS or STL templates not checked in the tree",
+          "evidence": "repository description; the tree was not read",
+          "language": "010 Editor templates (.bt)",
+          "approach": "templates (.bt) for 010 Editor",
+          "useful_for_rodeo": "Only as a check for 3DS chunk layout if a 3DS template is in the tree; the official SweetScape repository is the better source.",
+          "notes": "MIT (GitHub). The official SweetScape repository is not on GitHub."
+        },
+        {
+          "url": "https://github.com/Synide/010-Editor-Templates",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "Modo and games per the description; no CAD template confirmed",
+          "evidence": "repository description only",
+          "language": "010 Editor templates (.bt)",
+          "approach": "templates (.bt)",
+          "useful_for_rodeo": "Not useful for CAD on what was read.",
+          "notes": "No licence on GitHub; last push 2020."
+        },
+        {
+          "url": "https://github.com/henrygab/010editor_binary_templates",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "not read",
+          "evidence": "repository description only",
+          "language": "010 Editor templates (.bt)",
+          "approach": "templates (.bt)",
+          "useful_for_rodeo": "Possible 3DS or DWG template; not checked.",
+          "notes": "No licence on GitHub; last push 2019. Not an official SweetScape repository (the official search snippet said so)."
+        },
+        {
+          "url": "https://github.com/ViRb3/010-editor-templates",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "not read",
+          "evidence": "repository description only",
+          "language": "010 Editor templates (.bt)",
+          "approach": "templates (.bt)",
+          "useful_for_rodeo": "Possible CAD template; not checked.",
+          "notes": "No licence on GitHub; last push 2022."
+        }
+      ],
+      "gaps": "No open DWG or SKP 010 template was found in these results.",
+      "searched": [
+        "WebSearch: 010 Editor template CAD dwg 3ds sketchup skp github"
+      ]
+    },
+    {
+      "app": "Synalyze It! grammars",
+      "vendor": "Synalysis",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/synalysis/Grammars",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "no CAD or 3D grammar seen in the results (bplist, bson, bitmap, pyc, cv, elm and others)",
+          "evidence": "repository description 'Grammars for Synalyze It! and Hexinator'; file names from search results",
+          "language": "",
+          "approach": "grammar files (XML, UFWB format)",
+          "useful_for_rodeo": "None for CAD on what was read.",
+          "notes": "MIT (GitHub). Grammar tree not fully read. Third-party grammars found by search (tibiamaps/tibia-map-grammar, nidem/kerberosgrammar) are not CAD."
+        }
+      ],
+      "gaps": "No Synalyze It! grammar for DWG, DXF, SKP, 3DS or any app in this group was found.",
+      "searched": [
+        "WebSearch: Synalyze It! binary grammar CAD dwg 3ds",
+        "GitHub guessed names SynalyzeIt/Grammars and Synalyze/Grammars (404)"
+      ]
+    },
+    {
+      "app": "Hachoir",
+      "vendor": "Victor Stinner (community)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "3D Studio chunk file",
+          "container": "chunked binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS file format version chunk",
+              "app_releases": "-",
+              "marker": "chunk 0x0002 'File version' (UInt32) inside main chunk 0x4D4D",
+              "covered_by": [
+                "vstinner/hachoir"
+              ],
+              "source": "hachoir/parser/misc/file_3ds.py readVersion(), chunk_id_by_type"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/vstinner/hachoir",
+          "formats": [
+            ".3ds"
+          ],
+          "role": "read",
+          "versions": "3DS: reads the file-version chunk value and the main, materials/objects and other chunk types; per-version behaviour not separated",
+          "evidence": "hachoir/parser/misc/file_3ds.py (chunk type names incl. 0x4D4D main, 0x0002 version, 0x3D3D materials; readVersion)",
+          "language": "Python",
+          "approach": "own parser (field-by-field)",
+          "useful_for_rodeo": "A short 3DS chunk parser that reads the version field, a second reference for Rodeo's 3DS reader alongside Blender's.",
+          "notes": "GPL-2.0 (GitHub). The repo has no DWG, SKP or Max parser; 'file_3do' is a different (game-console) format."
+        }
+      ],
+      "gaps": "No DWG, SKP, MAX, MiniCAD or other app format parser in Hachoir.",
+      "searched": [
+        "GitHub tree of vstinner/hachoir for cad, dwg, 3ds, blend, dxf, skp, autocad, 3d, mesh, obj"
+      ]
+    },
+    {
+      "app": "Apache Tika (CAD parsers)",
+      "vendor": "Apache Software Foundation",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "AutoCAD drawing (metadata and text)",
+          "container": "custom binary",
+          "spec": "partial: LibreDWG notes and Tika code",
+          "versions": [
+            {
+              "label": "AutoCAD DWG 2000 to 2010 and mechanical 2004-2007",
+              "app_releases": "2000-2010",
+              "marker": "version release names come from the test file names (AC1015, AC1018, AC1021, AC1024, AC1027, AC1032); the parser was not read for the byte check",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "tika-parser-cad-module test resources testDWG2000.dwg, testDWG2004.dwg, testDWG2007.dwg, testDWG2010.dwg, testDWGmech2004..2007.dwg, testDWG-AC1027.dwg, testDWG-AC1032.dwg; DWGParser.java"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dgn"
+          ],
+          "what": "MicroStation DGN v8 drawing",
+          "container": "OLE2 (POIFS) for v8",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MicroStation DGN 8 (image/vnd.dgn; version=8)",
+              "app_releases": "MicroStation 95 and later (v8 files)",
+              "marker": "OLE2 container with v8 streams; DGN7 test file kept as a separate case",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "DGN8Parser.java (SUPPORTED_TYPES image/vnd.dgn; version=8; POIFS container branch); test testDGN7.dgn and testDGN8.dgn"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skp"
+          ],
+          "what": "SketchUp model",
+          "container": "UTF-16 header then OLE-like CDib (to 2020) or zip (later)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SketchUp to 2020 (CDib preview)",
+              "app_releases": "SketchUp 1-2020",
+              "marker": "'SketchUp Model' as length-prefixed UTF-16LE, then the version string; CDib record (class tag ff ff, schema 3) holds the preview",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "SketchUpParser.java class comment"
+            },
+            {
+              "label": "SketchUp 2021 and later (zip)",
+              "app_releases": "2021-",
+              "marker": "zip begins a few bytes after the version string; meta/model_thumbnail.png and meta/preview_thumbnail.png inside",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "SketchUpParser.java class comment"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "Blender scene",
+          "container": "custom binary (blocks)",
+          "spec": "published: Blender source",
+          "versions": [
+            {
+              "label": "Blender (incl. compressed)",
+              "app_releases": "2.x-4.x",
+              "marker": "BLENDER header; BlendCompression handles compressed blends",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "tika-parser-cad-module BlenderDetector.java, BlenderParser.java, BlendCompression.java"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".prt"
+          ],
+          "what": "CADKEY part/drawing (text extraction only)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "CADKEY PRT (test files testCADKEY.prt, testCADKEY2.prt)",
+              "app_releases": "CADKEY (1990s)",
+              "marker": "not documented in the parser",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "prt/PRTParser.java (class comment: 'basic text extracting parser for the CADKey PRT')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/apache/tika",
+          "formats": [
+            ".dwg",
+            ".dgn",
+            ".skp",
+            ".blend",
+            ".prt"
+          ],
+          "role": "metadata/preview",
+          "versions": "DWG 2000-2010 and 2013+ (AC1027, AC1032 test files), DGN 8 (DGN7 test file present), SketchUp through the 2020 CDib preview and the zip thumbnails after, Blender (compressed and plain), CADKEY PRT text",
+          "evidence": "tika-parser-cad-module test resources list; SketchUpParser.java comment; DGN8Parser.java SUPPORTED_TYPES",
+          "language": "Java",
+          "approach": "own parsers (DWG via LibreDWG-style reading is not confirmed; check DWGParser)",
+          "useful_for_rodeo": "SketchUp's UTF-16 header and the CDib-then-zip thumbnail split is the clearest description read so far of how to get a preview out of an .skp file, and the Tika DWG tests list which AutoCAD releases have been read.",
+          "notes": "Apache-2.0. Tika's DWG parser may depend on LibreDWG or a Java reader; not confirmed in the files read."
+        }
+      ],
+      "gaps": "Tika has no Rhino, Revit, Archicad, Vectorworks, 3DS or LightWave parser in the cad module tree.",
+      "searched": [
+        "GitHub tree of apache/tika (8,209 paths) for cad, dwg, 3ds, sketchup, autocad, dgn, ifc, max, dwf, prt"
+      ]
+    },
+    {
+      "app": "ExifTool",
+      "vendor": "Phil Harvey",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/exiftool/exiftool",
+          "formats": [],
+          "role": "metadata/preview",
+          "versions": "no CAD or 3D module found",
+          "evidence": "lib/Image/ExifTool directory listing filtered for CAD/3D names returned only JPEGDigest.pm and MacOS.pm; code search for 'AutoCAD' in the repo returned no hits; a '3DS' search returned only html/models.html, FlashPix.pm, Nintendo.pm and Olympus.pm",
+          "language": "Perl",
+          "approach": "own parser (Perl modules)",
+          "useful_for_rodeo": "None for CAD on what was checked; ExifTool's generic OLE and XMP tags could read a Rodeo file's document properties if we ever need them.",
+          "notes": "GPL-3.0 (GitHub). Code search may miss tags inside ExifTool.pm itself; not read end to end."
+        }
+      ],
+      "gaps": "ExifTool does not appear to read DWG, SKP, 3DS, RVT, 3DM or SLDPRT metadata.",
+      "searched": [
+        "GitHub directory listing of lib/Image/ExifTool (CAD and 3D names)",
+        "gh search code 'AutoCAD' and '3DS' in exiftool/exiftool"
+      ]
+    },
+    {
+      "app": "libmagic (file)",
+      "vendor": "Christos Zoulas and file developers",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "AutoCAD drawing, one magic string per release",
+          "container": "custom binary",
+          "spec": "partial: LibreDWG notes",
+          "versions": [
+            {
+              "label": "AutoCAD releases 1.0 to 2021 (AC1.2 to AC1035)",
+              "app_releases": "1982-2020",
+              "marker": "6-char ASCII at offset 0: MC0.0, AC1.2, AC1.3, AC1.40, AC1.50, AC2.10, AC2.21, AC2.22, AC1001, AC1002, AC1003, AC1004 (R9), AC1006 (R10), AC1009 (R11/12), AC1012 (R13), AC1013 (R13c3), AC1014 (R14), AC1015 (2000), AC1018 (2004), AC1021 (2007), AC1024 (2010), AC1027 (2013), AC1032 (2018), AC1035 (2021)",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad (file 1.33 rules, 2026/10/22)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dgn"
+          ],
+          "what": "Bentley/Intergraph MicroStation drawing and cell library",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MicroStation DGN 2D or 3D",
+              "app_releases": "MicroStation (1990s-)",
+              "marker": "binary rules in magic/Magdir/cad: a 0x0809 short at the start and 0x02FE at offset 2 of the sub-record; 2D or 3D from bit 0x40 of the byte at 1214 (rule-based, not tested on a file)",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad rules 'Bentley/Intergraph Microstation CAD drawing'"
+            }
+          ]
+        },
+        {
+          "ext": [],
+          "what": "Kompas-3D drawing (Russian CAD)",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Kompas drawing 5.8 to 12.0 SP1",
+              "app_releases": "5.8-12.0",
+              "marker": "'KF' at 0, then a 32-bit version value at offset 2 (e.g. 0x4E00000C for 12.0 SP1)",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad 'Kompas drawing' rules"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".step",
+            ".stp"
+          ],
+          "what": "STEP (ISO 10303-21) exchange file",
+          "container": "text",
+          "spec": "published: ISO 10303-21",
+          "versions": [
+            {
+              "label": "STEP Part 21",
+              "app_releases": "-",
+              "marker": "'ISO-10303-21;' at offset 0",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad 'STEP File'"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".glb",
+            ".fbx",
+            ".ply",
+            ".wrl",
+            ".x3d",
+            ".dae",
+            ".3mf",
+            ".amf"
+          ],
+          "what": "3D interchange formats (glTF, FBX binary, PLY, VRML, X3D, COLLADA, 3MF, AMF)",
+          "container": "binary or XML",
+          "spec": "published",
+          "versions": [
+            {
+              "label": "glTF binary",
+              "app_releases": "2.0",
+              "marker": "'glTF' then uint32 version (4) and length (8)",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad"
+            },
+            {
+              "label": "FBX binary",
+              "app_releases": "6.x-",
+              "marker": "'Kaydara FBX Binary  ' then uint32 version",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad"
+            },
+            {
+              "label": "PLY",
+              "app_releases": "-",
+              "marker": "'ply' newline then 'format ascii' or 'format binary' and version",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad"
+            },
+            {
+              "label": "VRML 1.0 and VRML 97",
+              "app_releases": "-",
+              "marker": "'#VRML V1.0 ascii' and '#VRML V2.0 utf8'",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad"
+            },
+            {
+              "label": "X3D and COLLADA (XML)",
+              "app_releases": "-",
+              "marker": "XML with '<!DOCTYPE X3D' or '<COLLADA' within 1000 bytes",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".blend"
+          ],
+          "what": "Blender scene with version",
+          "container": "binary",
+          "spec": "published: Blender source",
+          "versions": [
+            {
+              "label": "Blender 2.5 to 4.x (32-bit and 64-bit pointers)",
+              "app_releases": "2.5+",
+              "marker": "'BLENDER' at 0, then '_' or '-' (pointer size), 'v' or 'V' (endian), then the 3-digit version",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/blender"
+            }
+          ]
+        },
+        {
+          "ext": [],
+          "what": "AutoCAD slide",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AutoCAD Slide version 2",
+              "app_releases": "AutoCAD (1990s)",
+              "marker": "'AutoCAD Slide' then CR LF, 1A, 00 at 0; version 2 byte at offset 17",
+              "covered_by": [
+                "file/file"
+              ],
+              "source": "magic/Magdir/cad"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/file/file",
+          "formats": [
+            ".dwg",
+            ".dgn",
+            ".step",
+            ".glb",
+            ".fbx",
+            ".ply",
+            ".wrl",
+            ".x3d",
+            ".dae",
+            ".3mf",
+            ".amf",
+            ".blend",
+            ".kdw"
+          ],
+          "role": "spec/notes",
+          "versions": "DWG releases to AC1035, DGN v8 and v7 markers, Kompas 5.8 to 12.0, Blender pointer size and version digits, glTF/FBX/PLY/VRML",
+          "evidence": "magic/Magdir/cad (file 1.33, $File: cad,v 1.33 2026/10/22), magic/Magdir/blender",
+          "language": "C",
+          "approach": "magic rules (database)",
+          "useful_for_rodeo": "The DWG marker table (every AutoCAD release string from AC1.2 to AC1035 with its year) is the cheapest source of version markers for docs/VERSIONS.md; the Blender rule shows the 3-digit version in bytes 9-11.",
+          "notes": "GitHub mirror is read-only and says not to send pull requests; the bug tracker is authoritative. GitHub licence reported as NOASSERTION (file's own BSD-2-style licence). Mirror pushed 2026-12-03."
+        }
+      ],
+      "gaps": "magic/Magdir/cad has no 3DS, SKP, 3DM, RVT, SLDPRT, MAX or Archicad rule; the broader Magdir list was not fully searched (a full grep over every Magdir file timed out).",
+      "searched": [
+        "magic/Magdir/cad (full read)",
+        "magic/Magdir/blender (read)",
+        "grep of the Magdir listing for 3DS, sketchup, rhino, archicad, vectorworks, revit, solidworks, lightwave, softimage (timed out; not complete)"
+      ]
+    },
+    {
+      "app": "TrID",
+      "vendor": "Marco Pontello",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/dubfr33/trid",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "triddefs.trd mirror; CAD definitions not checked",
+          "evidence": "repository description 'TrID Scan Repo'",
+          "language": "Python",
+          "approach": "mirror of TrID definitions",
+          "useful_for_rodeo": "Possible CAD signatures, unverified; the definitions file is large and was not read.",
+          "notes": "No licence on GitHub; last push 2016."
+        },
+        {
+          "url": "https://github.com/Byxs20/trid",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "triddefs.trd only (per search snippet); not read",
+          "evidence": "search snippet",
+          "language": "",
+          "approach": "mirror of TrID definitions",
+          "useful_for_rodeo": "Same as above.",
+          "notes": "No licence on GitHub; last push 2022."
+        },
+        {
+          "url": "https://github.com/attilabuti/trid",
+          "formats": [],
+          "role": "read",
+          "versions": "none (Go package that calls TrID)",
+          "evidence": "repository description",
+          "language": "Go",
+          "approach": "wrapper",
+          "useful_for_rodeo": "None; a wrapper around the TrID program.",
+          "notes": "MIT (GitHub)."
+        }
+      ],
+      "gaps": "Definitions for SketchUp, 3DS or DWG were not found in any open repo read; the official definitions archive (mark0.net, 22,898 XML definitions) was not downloaded.",
+      "searched": [
+        "WebSearch: TrID TRID.DEF sketchup 3ds dwg definitions github"
+      ]
+    },
+    {
+      "app": "Preview and thumbnail extractors (CAD)",
+      "vendor": "various (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "AutoCAD preview bitmap (BMP/WMF in the header)",
+          "container": "custom binary",
+          "spec": "partial: LibreDWG",
+          "versions": [
+            {
+              "label": "DWG preview section (2000 and later with preview)",
+              "app_releases": "2000-",
+              "marker": "THUMBNAILIMAGE section in the DWG header (LibreDWG dwgbmp)",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "IOExtend/DwgIO",
+                "mattmy/laravel-dwg-converter"
+              ],
+              "source": "mattmy/laravel-dwg-converter README (dwgbmp thumbnail); IOExtend/DwgIO README ('dwgio preview')"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".sldprt",
+            ".sldasm",
+            ".slddrw"
+          ],
+          "what": "SolidWorks saved preview (PNG or DIB)",
+          "container": "OLE/CFB (pre-2015) and a section container (2015+)",
+          "spec": "closed (projects read the stream)",
+          "versions": [
+            {
+              "label": "SolidWorks OLE files (before 2015)",
+              "app_releases": "to 2014",
+              "marker": "root stream 'PreviewPNG' (or length-prefixed 'Preview' DIB)",
+              "covered_by": [
+                "cmeister2/catwalk3d",
+                "weianweigan/sldfile",
+                "markwoozley/Icon-image"
+              ],
+              "source": "catwalk3d PR #36 description; sldfile README (CFB and section archive); Icon-image README"
+            },
+            {
+              "label": "SolidWorks 2015 and later container",
+              "app_releases": "2015-",
+              "marker": "section archive with the preview image (not OLE)",
+              "covered_by": [
+                "weianweigan/sldfile",
+                "schwitters/openswx",
+                "MeKo-Tech/sw-viewer-core"
+              ],
+              "source": "sldfile README; openswx README (stored full-sheet preview); sw-viewer-core README (thumbnail fallback)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3dm"
+          ],
+          "what": "Rhino saved preview (ON_WindowsBitmap)",
+          "container": "OpenNURBS archive",
+          "spec": "published: OpenNURBS (McNeel, source)",
+          "versions": [
+            {
+              "label": "Rhino 3 to 8 saved viewport preview",
+              "app_releases": "Rhino 3-8",
+              "marker": "preview chunk in the OpenNURBS properties block (Rhino saves it only when 'Save Small' is unchecked)",
+              "covered_by": [
+                "kartikddoshi/Rhino3dmViewer",
+                "cmeister2/catwalk3d",
+                "rudalabs/TeamCraft"
+              ],
+              "source": "kartikddoshi/Rhino3dmViewer README (ON_WindowsBitmap via OpenNURBS CLI, Save Small note); cmeister2/catwalk3d PR #37; TeamCraft PR #205; developer.rhino3d.com extracting-thumbnail-preview-images (search snippet)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skp"
+          ],
+          "what": "SketchUp preview (CDib to 2020, zip thumbnails 2021+)",
+          "container": "custom binary then zip",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SketchUp to 2020 and 2021+",
+              "app_releases": "all",
+              "marker": "see Apache Tika entry",
+              "covered_by": [
+                "apache/tika"
+              ],
+              "source": "SketchUpParser.java class comment"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "RhinoCommon File3dm.ReadPreviewImage / GetPreviewImage",
+          "url": "https://developer.rhino3d.com/guides/cpp/extracting-thumbnail-preview-images/",
+          "notes": "McNeel SDK, free with Rhino developer tools; needs Rhino for RhinoCommon"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/IOExtend/DwgIO",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "metadata/preview",
+          "versions": "reads DWG files without AutoCAD and exports the stored preview",
+          "evidence": "repo description; README 'dwgio preview' command (search snippet)",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Another DWG reader with a preview command, for cross-checking our DWG preview extraction.",
+          "notes": "MIT (GitHub); pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "metadata/preview",
+          "versions": "DWG releases R13 to 2018 (per the dwg-2d group file); dwgbmp command writes the preview",
+          "evidence": "mattmy/laravel-dwg-converter README (uses LibreDWG dwgbmp); version table already in docs/format-sources/data/dwg-2d.json",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference DWG preview extractor (dwgbmp) and the DWG header parser.",
+          "notes": "GPL-3.0 (GitHub). Mirror of the upstream project."
+        },
+        {
+          "url": "https://github.com/mattmy/laravel-dwg-converter",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "metadata/preview",
+          "versions": "via LibreDWG dwgbmp (versions as LibreDWG)",
+          "evidence": "repo description (thumbnail extraction via LibreDWG)",
+          "language": "PHP",
+          "approach": "wraps LibreDWG",
+          "useful_for_rodeo": "Confirms dwgbmp is the thumbnail route; no own code to take.",
+          "notes": "MIT (GitHub)."
+        },
+        {
+          "url": "https://github.com/cmeister2/catwalk3d",
+          "formats": [
+            ".sldprt",
+            ".sldasm",
+            ".slddrw",
+            ".3dm"
+          ],
+          "role": "metadata/preview",
+          "versions": "SolidWorks saved previews (OLE PreviewPNG, Preview DIB), Rhino 3 to 8 viewport images; snapshot tests per format",
+          "evidence": "PR #36 (SolidWorks), PR #37 (3DM saved viewport)",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Clear split of SolidWorks preview streams (PreviewPNG first, DIB fallback) and the Rhino viewport-image reader with CRC and DIB checks.",
+          "notes": "Licence NOASSERTION on GitHub; check LICENSE before reuse."
+        },
+        {
+          "url": "https://github.com/weianweigan/sldfile",
+          "formats": [
+            ".sldprt",
+            ".sldasm",
+            ".slddrw"
+          ],
+          "role": "read+write",
+          "versions": "legacy CFB and section-archive (2015+) SolidWorks containers, PNG and BMP preview export",
+          "evidence": "repo README (search snippet)",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Reference for both SolidWorks containers in one library.",
+          "notes": "Licence NOASSERTION on GitHub."
+        },
+        {
+          "url": "https://github.com/schwitters/openswx",
+          "formats": [
+            ".sldprt",
+            ".sldasm",
+            ".slddrw"
+          ],
+          "role": "metadata/preview",
+          "versions": "2015+ section container as implied by the description; pre-2015 not stated",
+          "evidence": "repo description (stored full-sheet preview export)",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "C++ reference for the 2015+ SolidWorks preview.",
+          "notes": "MIT (GitHub); last push 2026-10-26."
+        },
+        {
+          "url": "https://github.com/MeKo-Tech/sw-viewer-core",
+          "formats": [
+            ".sldprt",
+            ".sldasm"
+          ],
+          "role": "metadata/preview",
+          "versions": "display meshes and the embedded thumbnail; versions not stated",
+          "evidence": "repo description",
+          "language": "TypeScript",
+          "approach": "clean-room decoder",
+          "useful_for_rodeo": "Browser-side decoder; the thumbnail fallback is a short route for a Rodeo preview.",
+          "notes": "MIT (GitHub)."
+        },
+        {
+          "url": "https://github.com/markwoozley/Icon-image",
+          "formats": [
+            ".sldprt",
+            ".sldasm",
+            ".slddrw"
+          ],
+          "role": "metadata/preview",
+          "versions": "old OLE and 2015+ container (per search snippet)",
+          "evidence": "search snippet of README",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Windows Explorer thumbnail provider for both containers.",
+          "notes": "No licence on GitHub."
+        },
+        {
+          "url": "https://github.com/kartikddoshi/Rhino3dmViewer",
+          "formats": [
+            ".3dm"
+          ],
+          "role": "metadata/preview",
+          "versions": "reads the saved ON_WindowsBitmap preview with OpenNURBS; versions per OpenNURBS",
+          "evidence": "README (bundled C++ CLI built on OpenNURBS; 'Save Small' note)",
+          "language": "C#",
+          "approach": "wraps OpenNURBS (C++ CLI)",
+          "useful_for_rodeo": "Confirms that a Rhino preview comes out of the OpenNURBS property block and that Save Small removes it.",
+          "notes": "MIT (GitHub)."
+        },
+        {
+          "url": "https://github.com/rudalabs/TeamCraft",
+          "formats": [
+            ".3dm",
+            ".sldprt"
+          ],
+          "role": "read",
+          "versions": "Rhino 1-8 through the OpenNURBS archive (per PR #205 snippet); SolidWorks 2015+ previews; pre-2015 OLE not covered",
+          "evidence": "PR #205 and PR #197 snippets",
+          "language": "Rust",
+          "approach": "own parser (Rust) over OpenNURBS-compatible reading",
+          "useful_for_rodeo": "Fallback to a stored bitmap when a model was saved without meshes; compare with Rodeo's own 3dm reader.",
+          "notes": "MPL-2.0 (GitHub). An open-source PDM/PLM app, so it is more than a preview tool."
+        },
+        {
+          "url": "https://github.com/LunarWerxs/SageThumbs-2k",
+          "formats": [
+            ".dwg",
+            ".skp",
+            ".3dm"
+          ],
+          "role": "metadata/preview",
+          "versions": "claims CAD thumbnails for 366 file types (CAD list not read)",
+          "evidence": "repo description (Rust shell extension; GitHub lists PowerShell as language)",
+          "language": "Rust (GitHub reports PowerShell)",
+          "approach": "wraps other readers (not checked)",
+          "useful_for_rodeo": "Shows which CAD types a thumbnail provider covers; not read in detail.",
+          "notes": "GitHub licence NOASSERTION; the listed CAD formats were not confirmed."
+        },
+        {
+          "url": "https://github.com/apache/tika",
+          "formats": [
+            ".3dm",
+            ".dwg",
+            ".skp",
+            ".sldasm",
+            ".slddrw",
+            ".sldprt"
+          ],
+          "role": "spec/notes",
+          "versions": "DWG 2000-2010 and 2013+ (AC1027, AC1032 test files), DGN 8 (DGN7 test file present), SketchUp through the 2020 CDib preview and the zip thumbnails after, Blender (compressed and plain), CADKEY PRT text",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Preview and thumbnail extractors (CAD)",
+          "language": "Java",
+          "approach": "own parsers (DWG via LibreDWG-style reading is not confirmed; check DWGParser)",
+          "useful_for_rodeo": "SketchUp's UTF-16 header and the CDib-then-zip thumbnail split is the clearest description read so far of how to get a preview out of an .skp file, and the Tika DWG tests list which AutoCAD releases have been read.",
+          "notes": "Apache-2.0. Tika's DWG parser may depend on LibreDWG or a Java reader; not confirmed in the files read. Added to this app so covered_by agrees with repos. Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open Revit (.rvt) thumbnail extractor found. No open Vectorworks (.vwx) or Archicad (.pln) preview route found in these searches (Rodeo's own reader is the closest). The Shell-Thumbs DWG shell extension named in one search result returned 404 on GitHub and was dropped.",
+      "searched": [
+        "WebSearch: github DWG thumbnail extractor preview from dwg",
+        "WebSearch: github SolidWorks sldprt preview thumbnail PreviewPNG",
+        "WebSearch: github rhino 3dm preview thumbnail opennurbs",
+        "gh search repos 'dwg thumbnail extractor', 'sldprt thumbnail', 'sketchup skp thumbnail', 'vectorworks vwx thumbnail preview', 'rhino 3dm thumbnail', 'revit rvt thumbnail extractor' (empty)"
+      ]
+    },
+    {
+      "app": "3ds Max",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".max"
+          ],
+          "what": "3ds Max scene (also Autodesk Viz scene; unverified)",
+          "container": "OLE/CFB (Compound File Binary) with named streams and nested chunks",
+          "spec": "partial: https://github.com/Tzeentchnet/BlenderMax/blob/main/docs/file-structure.md (researcher notes; the .max serialization is proprietary)",
+          "versions": [
+            {
+              "label": "ClassDirectory (oldest, unnumbered class table)",
+              "app_releases": "not mapped by sources",
+              "marker": "stream named 'ClassDirectory' in the CFB directory",
+              "covered_by": [
+                "Tzeentchnet/BlenderMax",
+                "nrgsille76/io_scene_max"
+              ],
+              "source": "Tzeentchnet/BlenderMax docs/file-structure.md (Common named streams table, 'Confirmed')"
+            },
+            {
+              "label": "ClassDirectory2 (legacy numbered variant)",
+              "app_releases": "not mapped by sources",
+              "marker": "stream 'ClassDirectory2'",
+              "covered_by": [
+                "Tzeentchnet/BlenderMax",
+                "nrgsille76/io_scene_max"
+              ],
+              "source": "Tzeentchnet/BlenderMax docs/file-structure.md"
+            },
+            {
+              "label": "ClassDirectory3 (newer per-file class table)",
+              "app_releases": "not mapped by sources",
+              "marker": "stream 'ClassDirectory3' (probed first by BlenderMax)",
+              "covered_by": [
+                "Tzeentchnet/BlenderMax",
+                "nrgsille76/io_scene_max"
+              ],
+              "source": "Tzeentchnet/BlenderMax docs/file-structure.md"
+            },
+            {
+              "label": "3ds Max 2010 and later (asset table)",
+              "app_releases": "2010-",
+              "marker": "streams 'FileAssetMetaData2' or 'FileAssetMetaData3' (asset GUID to path table)",
+              "covered_by": [
+                "Tzeentchnet/BlenderMax"
+              ],
+              "source": "Tzeentchnet/BlenderMax docs/file-structure.md (common streams table; scene-data.md texture paths)"
+            },
+            {
+              "label": "Compressed .max (zip wrapper, 3ds Max up to 2023)",
+              "app_releases": "to 2023",
+              "marker": "stream envelope root value 0x8B1F and zlib/gzip-compatible data (BlenderMax, 'tentative')",
+              "covered_by": [
+                "Tzeentchnet/BlenderMax",
+                "nrgsille76/io_scene_max"
+              ],
+              "source": "Blender Extensions page for io-scene-max (compressed files only as .zip and 3ds Max up to 2023; search snippet); BlenderMax file-structure.md 'Stream envelope and compression'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Autodesk 3ds Max SDK",
+          "url": "https://help.autodesk.com/view/3DSMAX/ (SDK is in the 3ds Max install)",
+          "notes": "Class_ID constants referenced by BlenderMax; needs a 3ds Max install to get the headers; not used"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/nrgsille76/io_scene_max",
+          "formats": [
+            ".max"
+          ],
+          "role": "read",
+          "versions": "Extension page: compressed files only as .zip and only up to 3ds Max 2023; 'legacy MAX files' and 2026 metadata added in later versions (version history, search snippet); no version table in the README",
+          "evidence": "repo README (Blender extension, 'Import Autodesk MAX (.max)'); Blender Extensions page and version history (search snippets, not fetched)",
+          "language": "Python",
+          "approach": "own parser (Blender add-on)",
+          "useful_for_rodeo": "A working Blender reader for .max that Rodeo could cross-check against for meshes, materials and UV; its README says textures must sit beside the .max file.",
+          "notes": "GPL-2.0 on GitHub (the extension page says GPL v3 or later in one search result, not confirmed). Blender 4.2 LTS and later. Extension version 1.9.2 on Blender's page vs 1.9.4 on GitHub. Free: no 3ds Max install needed."
+        },
+        {
+          "url": "https://github.com/Tzeentchnet/BlenderMax",
+          "formats": [
+            ".max"
+          ],
+          "role": "read+write",
+          "versions": "ClassDirectory, ClassDirectory2 and ClassDirectory3 scene variants; 3ds Max 2010+ asset tables; editable mesh and poly, modifiers, XRef; compressed streams tentative; 'version-specific' support stated in its limitations",
+          "evidence": "README 'Support for ClassDirectory, ClassDirectory2, and ClassDirectory3 scene variants'; docs/file-structure.md (CFB magic D0 CF 11 E0 A1 B1 1A E1; stream table; chunk framing); 'Support is necessarily class- and version-specific'",
+          "language": "Python",
+          "approach": "own parser (native OLE and chunk decoding, no 3ds Max install)",
+          "useful_for_rodeo": "The best written description of the .max container so far: CFB streams, the three class-directory variants and the chunk framing (2-byte type, signed 4-byte size with container bit). The docs warn that the CFB header version is not a 3ds Max release number.",
+          "notes": "GPL-3.0 (GitHub); pushed 2026-12-05. Targets Blender 5.2 LTS (so it is a fork of nrgsille76/io_scene_max). Docs are researcher-facing and mark some parts tentative."
+        }
+      ],
+      "gaps": "No source maps the ClassDirectory variants or the chunk types to 3ds Max release years, so the version column for .max stays open. Autodesk Viz .max files were not checked separately. Stream-level compression beyond 0x8B1F is tentative in BlenderMax. The Blender add-on question is answered: an open Blender add-on imports .max (NRGSille's io_scene_max, and BlenderMax as a fork).",
+      "searched": [
+        "gh search repos 'import 3ds max .max blender' and 'Import Autodesk MAX blender' (rate-limited, then retried)",
+        "WebSearch: Blender extension import Autodesk 3ds Max .max; Import Autodesk MAX blender NRGSille",
+        "Blender extensions page for io-scene-max (403 to WebFetch; facts from search snippets)",
+        "GitHub search for ImHex max_v104 false positive",
+        "gh api Tzeentchnet/BlenderMax docs/file-structure.md and README",
+        "gh api nrgsille76/io_scene_max README"
+      ]
+    },
+    {
+      "app": "Assimp (import reference for legacy 3D)",
+      "vendor": "Open Asset Import Library project",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".cob",
+            ".scn"
+          ],
+          "what": "trueSpace (Caligari) object and scene (importer)",
+          "container": "text and binary flavours",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "trueSpace COB/SCN importer (text and binary flavours)",
+              "app_releases": "trueSpace 1-7",
+              "marker": "see the trueSpace entry (V00.01A, V00.01B)",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "code/AssetLib/COB/COBLoader.cpp ('TrueSpace COB/SCN importer', aiImporterFlags_SupportTextFlavour | aiImporterFlags_SupportBinaryFlavour)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".lwo",
+            ".lws"
+          ],
+          "what": "LightWave object and scene",
+          "container": "IFF",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "LWOB and LWO2",
+              "app_releases": "LightWave 3D",
+              "marker": "FORM then 'LWOB' or 'LWO2' (AI_LWO_FOURCC_LWOB, AI_LWO_FOURCC_LWO2)",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "code/AssetLib/LWO/LWOFileData.h; LWOBLoader.cpp; LWOLoader.cpp"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "3D Studio mesh",
+          "container": "chunked binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS importer",
+              "app_releases": "-",
+              "marker": "chunk tree; version not separated in this pass",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md importer list"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".xsi"
+          ],
+          "what": "Softimage XSI (ASCII) scene",
+          "container": "text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "XSI importer",
+              "app_releases": "Softimage XSI 3-7",
+              "marker": "text header; version not checked",
+              "covered_by": [
+                "assimp/assimp"
+              ],
+              "source": "doc/Fileformats.md ('X' importer)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".cob",
+            ".scn",
+            ".lwo",
+            ".lws",
+            ".3ds",
+            ".xsi",
+            ".obj",
+            ".dxf",
+            ".fbx",
+            ".dae",
+            ".ply",
+            ".stl"
+          ],
+          "role": "read",
+          "versions": "COB/SCN text and binary, LWO (LWOB and LWO2), 3DS (version not separated), XSI (version not checked), DXF, OBJ",
+          "evidence": "doc/Fileformats.md importer list; code/AssetLib/COB/COBLoader.cpp; code/AssetLib/LWO/LWOFileData.h",
+          "language": "C++",
+          "approach": "own parser per format",
+          "useful_for_rodeo": "Only route in this group to read trueSpace .cob/.scn; its LWO loader gives the LWOB and LWO2 markers; its 3DS loader is a second check for Rodeo's 3DS v3 reader.",
+          "notes": "GitHub reports NOASSERTION; the project is a BSD-style licence (check LICENSE before shipping code). Last push 2026-12-05."
+        },
+        {
+          "url": "https://github.com/jrbedard/3d-converter",
+          "formats": [
+            ".3ds",
+            ".xsi",
+            ".lwo",
+            ".ma",
+            ".mb",
+            ".dxf",
+            ".obj"
+          ],
+          "role": "read",
+          "versions": "not stated beyond the README list; 3DS and XSI versions not checked",
+          "evidence": "repo description (C++ converter for OBJ, 3DS, MA, MB, XSI, LWO, DXF, STL, MAT, DAE)",
+          "language": "C++",
+          "approach": "own parsers",
+          "useful_for_rodeo": "A small C++ converter that reads 3DS and XSI; useful as a third 3DS and XSI reference.",
+          "notes": "MIT (GitHub). Last push 2014; abandoned."
+        }
+      ],
+      "gaps": "Assimp does not read .max, Ray Dream, Infini-D, Electric Image, Imagine .iob, form-Z, Strata, Bryce or Lightscape.",
+      "searched": [
+        "Assimp doc/Fileformats.md importer list",
+        "code/AssetLib/COB/COBLoader.cpp",
+        "code/AssetLib/LWO/LWOFileData.h",
+        "gh search repos 3d converter (jrbedard)"
+      ]
+    },
+    {
+      "app": "Blender add-ons for 3D Studio and Autodesk MAX (3DS and .max)",
+      "vendor": "Blender Foundation and community",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/blender/blender-addons",
+          "formats": [
+            ".3ds"
+          ],
+          "role": "read+write",
+          "versions": "3DS import and export (version 2.5.1 of the add-on, Blender 4.2.0 minimum per bl_info); chunk version not separated",
+          "evidence": "io_scene_3ds/__init__.py bl_info ('version': (2, 5, 1), 'blender': (4, 2, 0)); io_scene_3ds/import_3ds.py and export_3ds.py",
+          "language": "Python",
+          "approach": "own parser and writer",
+          "useful_for_rodeo": "Blender's own 3DS reader and writer are the most used open 3DS code; a reference for the 3DS chunk layout Rodeo reads (v3).",
+          "notes": "GPL-2.0-or-later (SPDX header in __init__.py)."
+        },
+        {
+          "url": "https://github.com/nrgsille76/io_scene_max",
+          "formats": [
+            ".max"
+          ],
+          "role": "read",
+          "versions": "see the 3ds Max entry",
+          "evidence": "see the 3ds Max entry",
+          "language": "Python",
+          "approach": "own parser (Blender extension)",
+          "useful_for_rodeo": "See the 3ds Max entry.",
+          "notes": "Same repo as in the 3ds Max entry."
+        }
+      ],
+      "gaps": "No Blender add-on for legacy 3D formats of this group (Ray Dream, Imagine, Infini-D, Electric Image, Strata, Lightscape, Softimage HRC) was found.",
+      "searched": [
+        "blender/blender-addons tree (io_scene_3ds)",
+        "WebSearch: Blender add-on 3ds Max .max extensions"
+      ]
+    },
+    {
+      "app": "BlenderMax (3ds Max .max fork)",
+      "vendor": "community",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Tzeentchnet/BlenderMax",
+          "formats": [
+            ".max"
+          ],
+          "role": "read+write",
+          "versions": "see the 3ds Max entry",
+          "evidence": "see the 3ds Max entry",
+          "language": "Python",
+          "approach": "own parser (fork of io_scene_max)",
+          "useful_for_rodeo": "The most detailed .max container notes found; see the 3ds Max entry.",
+          "notes": "GPL-3.0. Blender 5.2 LTS. Listed again so a reader of this group sees the fork."
+        }
+      ],
+      "gaps": "No version table from any source for .max releases.",
+      "searched": [
+        "Tzeentchnet/BlenderMax README and docs"
+      ]
+    },
+    {
+      "app": "TurboCAD",
+      "vendor": "IMSI (IMSI Design)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".tcw",
+            ".tct"
+          ],
+          "what": "2D and 3D drawing (TCW) and drawing template (TCT)",
+          "container": "OLE2 (Microsoft Compound File)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "TurboCAD for Windows TCW",
+              "app_releases": "TurboCAD for Windows (version list not in source)",
+              "marker": "OLE2 magic D0 CF 11 E0 A1 B1 1A E1; no version string listed",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/TCW (fetched)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Turuboviewer",
+          "url": "https://www.turbocad.com/content/turboviewer",
+          "notes": "free viewer by TurboCAD; reads TCW among other formats; not a format SDK"
+        }
+      ],
+      "repos": [],
+      "gaps": "No open reader or spec of TCW/TCT versions was found. OLE2 streams could be exposed with any CFB reader (the Archive Team page says the format is OLE2), but the drawing streams are undocumented. Export to DXF, DWG or STEP from TurboCAD is the documented route.",
+      "searched": [
+        "WebFetch fileformats.archiveteam.org/wiki/TCW",
+        "WebSearch: TurboCAD .tcw .tct file format specification reader open source"
+      ]
+    },
+    {
+      "app": "DesignCAD",
+      "vendor": "Upperspace (DesignCAD)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dc",
+            ".dw2",
+            ".dc2",
+            ".dc3"
+          ],
+          "what": "2D drawing (binary .dc, .dw2 'DesignCAD 2D Version 8 Drawing'; ASCII .dc2/.dc3 variants reported by one site, unverified)",
+          "container": "custom binary (ASCII variants reported)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DesignCAD 2D version 8 (.dw2)",
+              "app_releases": "DesignCAD 8",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "PC Matic file-extension listing (search snippet; low confidence)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "DesignCAD Viewer",
+          "url": "https://www.upperspace.com/",
+          "notes": "free viewer and printer for DW2 files (forum post); not open source"
+        }
+      ],
+      "repos": [],
+      "gaps": "No open reader, spec or version marker for DesignCAD .dc or .dw2 was found. Export to DXF or DWG from DesignCAD is the route suggested in forum posts (not verified).",
+      "searched": [
+        "WebSearch: DesignCAD .dc .dw2 file format open source reader"
+      ]
+    },
+    {
+      "app": "Generic CADD (General CADD Pro)",
+      "vendor": "Generic Software (later General CADD Pro)",
+      "status": "unclear (replaced by General CADD Pro; discontinuation date not found)",
+      "formats": [
+        {
+          "ext": [
+            ".gcd",
+            ".gxd"
+          ],
+          "what": "Generic CADD drawing (.gcd) and General CADD Pro drawing (.gxd)",
+          "container": "unknown (no spec found)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Generic CADD .gcd",
+              "app_releases": "1990s (users report files back to 1992 read by General CADD)",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "search snippets (fileinfo.com, Autodesk community; not fetched)"
+            },
+            {
+              "label": "General CADD Pro .gxd",
+              "app_releases": "later",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "search snippet"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader, spec or magic for .gcd or .gxd. Note that .gcd is also a disc-image extension (Prassi), so an extension check alone misleads.",
+      "searched": [
+        "WebSearch: Generic CADD .gcd .gxd file format reader open source"
+      ]
+    },
+    {
+      "app": "AutoSketch",
+      "vendor": "Autodesk (discontinued 2016)",
+      "status": "discontinued (2016)",
+      "formats": [
+        {
+          "ext": [
+            ".skd"
+          ],
+          "what": "AutoSketch drawing database (DOS and early Windows)",
+          "container": "custom binary (ASCII header line)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AutoSketch DOS 1-3 and Windows 2.x (.skd)",
+              "app_releases": "DOS 1-3, Windows 2.x (1980s-1990s)",
+              "marker": "'AutoSketch drawing database' ASCII at offset 0; a blog reports a version value at byte 0x1D9 (unverified)",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/AutoSketch (fetched); preservation.tylerthorsted.com blog (search snippet)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skf"
+          ],
+          "what": "AutoSketch drawing (Windows)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AutoSketch Windows 5-10 (.skf)",
+              "app_releases": "Windows 5-10 (1990s-2000s)",
+              "marker": "bytes 0A 00 00 00 00 0B 03 34 at offset 0, then 2 bytes of version",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/AutoSketch (fetched)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".skt"
+          ],
+          "what": "AutoSketch template",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "template",
+              "app_releases": "-",
+              "marker": "as .skf (not checked)",
+              "covered_by": [],
+              "source": "Archive Team AutoSketch page"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader. The .skd version byte (0x1D9 per a blog) and the .skf version bytes are not mapped to releases by any source found. The AutoSketch 2.1 patch converts old .skd files (per Archive Team) but is not open.",
+      "searched": [
+        "WebFetch fileformats.archiveteam.org/wiki/AutoSketch",
+        "WebSearch: AutoSketch .skd .skf file format reader open source Autodesk"
+      ]
+    },
+    {
+      "app": "Ashlar Vellum and Graphite",
+      "vendor": "Ashlar-Vellum",
+      "status": "active (Graphite is current)",
+      "formats": [
+        {
+          "ext": [
+            ".vlm"
+          ],
+          "what": "Vellum 2D and 3D drawing (older)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Vellum (VLM)",
+              "app_releases": "Vellum (1990s)",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/VLM (search snippet)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".vc6"
+          ],
+          "what": "Graphite 2D and 3D drawing",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Graphite (VC6)",
+              "app_releases": "Graphite (2000s-)",
+              "marker": "bytes 00 AB CD E0 00 at offset 0 (Archive Team; not checked against a file)",
+              "covered_by": [],
+              "source": "https://fileformats.archiveteam.org/wiki/VC6 (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Graphite Share",
+          "url": "https://ashlar.com/products/share.html",
+          "notes": "free viewer that opens, views, prints and exports Graphite and older Vellum 2D and 3D files (vendor page)"
+        }
+      ],
+      "repos": [],
+      "gaps": "No open reader or spec for VC6 or VLM. The VC6 magic is from an Archive Team page and was not checked against any file.",
+      "searched": [
+        "WebSearch: Ashlar Vellum .vc6 .vlm reader open source Graphite",
+        "WebFetch fileformats.archiveteam.org VC6 (search snippet only)"
+      ]
+    },
+    {
+      "app": "PowerCADD",
+      "vendor": "Engineered Software",
+      "status": "active (PowerCADD 2020s)",
+      "formats": [
+        {
+          "ext": [
+            ".pc6",
+            ".pc7"
+          ],
+          "what": "PowerCADD drawing (extensions reported by directory sites; no plain .pc confirmed)",
+          "container": "custom binary (Mac)",
+          "spec": "closed (a PowerCADD forum post says the format is not well documented)",
+          "versions": [
+            {
+              "label": "PowerCADD (PRONOM fmt/1201)",
+              "app_releases": "PowerCADD (1990s on)",
+              "marker": "'????' then 02 57 02 57 at offset 0",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1201.xml"
+            },
+            {
+              "label": "PowerCADD 6 and 7 (.pc6, .pc7)",
+              "app_releases": "6, 7",
+              "marker": "not known",
+              "covered_by": [],
+              "source": "file-extension sites (low confidence)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".pc6",
+            ".pc7"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for PowerCADD",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader for PowerCADD. The only route found is PowerCADD itself on Mac, plus a forum suggestion that the vendor export an XML translator (not known to exist).",
+      "searched": [
+        "WebSearch: PowerCADD file format .pc Mac CAD version reader open source"
+      ]
+    },
+    {
+      "app": "ClarisCAD",
+      "vendor": "Claris",
+      "status": "discontinued (1990s)",
+      "formats": [
+        {
+          "ext": [],
+          "what": "ClarisCAD drawing (Mac; extension not known)",
+          "container": "custom binary (Mac file type CAD2, creator CCAD)",
+          "spec": "closed (a RealCADD forum post says it is not public)",
+          "versions": [
+            {
+              "label": "ClarisCAD (file type CAD2, creator CCAD)",
+              "app_releases": "1990s",
+              "marker": "Mac file type 'CAD2' and creator 'CCAD' (not the file bytes; a blog post)",
+              "covered_by": [],
+              "source": "cad-3d.blogspot.com 'Digital Archeology' (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Claris translator (ClarisCAD to DXF)",
+          "url": "http://cad-3d.blogspot.com/2013/03/digital-archeology-recovering-old.html",
+          "notes": "original Claris utility, Mac; a commercial one-step translator also exists (price per search snippet)"
+        }
+      ],
+      "repos": [],
+      "gaps": "No open reader or spec for ClarisCAD. The route is the original app (run in Classic emulation or SheepShaver, an open-source emulator) and DXF export.",
+      "searched": [
+        "WebSearch: ClarisCAD file format reader open source"
+      ]
+    },
+    {
+      "app": "MacDraw, MacDraw Pro, MacDraw II",
+      "vendor": "Apple (MacDraw), Claris (MacDraw Pro)",
+      "status": "discontinued (1990s)",
+      "formats": [
+        {
+          "ext": [],
+          "what": "MacDraw drawing (no extension on Mac; PRONOM has no extension)",
+          "container": "custom binary (Mac)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MacDraw 0.9 to 1.7",
+              "app_releases": "1984-1989",
+              "marker": "4D 44 00 04 at offset 0 (0.9); 'DRWGMD' 00 06 (1.x)",
+              "covered_by": [
+                "Distrotech/libmwaw",
+                "richardlehane/siegfried"
+              ],
+              "source": "PRONOM fmt1425/fmt1426 via Siegfried; libmwaw wiki table 'MacDraw v0.9 to v1.7, vector Yes'"
+            },
+            {
+              "label": "MacDraw II 1.0 to 1.1",
+              "app_releases": "1990-1991",
+              "marker": "'DRWG' then 00 00 or 'D2' (PRONOM)",
+              "covered_by": [
+                "Distrotech/libmwaw",
+                "richardlehane/siegfried"
+              ],
+              "source": "PRONOM fmt1427; libmwaw wiki table"
+            },
+            {
+              "label": "MacDraw Pro 1.0 to 1.5",
+              "app_releases": "1993-1996",
+              "marker": "'dDocD2' then FF FF (PRONOM fmt1428)",
+              "covered_by": [
+                "Distrotech/libmwaw",
+                "richardlehane/siegfried"
+              ],
+              "source": "PRONOM fmt1428; libmwaw src/lib/MacDrawProParser.cxx; libmwaw SourceForge wiki table 'MacDraw Pro v1.0 to v1.5 Vector Yes'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Distrotech/libmwaw",
+          "formats": [],
+          "role": "read",
+          "versions": "MacDraw 0.9-1.7, MacDraw II 1.0-1.1, MacDraw Pro 1.0-1.5 (per the SourceForge wiki table); the 2015 GitHub mirror has MacDrawParser.cxx and MacDrawProParser.cxx with a m_version state, and no Canvas or Cricket parser",
+          "evidence": "src/lib/MacDrawParser.cxx (State m_version); src/lib/MacDrawProParser.cxx (State m_version, m_isStationery, m_numPages); SourceForge wiki https://sourceforge.net/p/libmwaw/wiki/Home/ (fetched)",
+          "language": "C++",
+          "approach": "own parser (Document Liberation Project)",
+          "useful_for_rodeo": "The only open reader for MacDraw found; its MacDraw Pro parser shows the header and record layout to check against PRONOM signatures, and the same library reads Canvas (see Canvas).",
+          "notes": "The GitHub mirror is from 2015 (Mirror of git://git.code.sf.net/p/libmwaw/libmwaw); the current code is on SourceForge and was not cloned. License on file headers: MPL 2.0 / LGPL 2.1+. Mirror licence reported as LGPL-2.1."
+        },
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for MacDraw, MacDraw Pro, MacDraw II",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "MacDraw 1.x and II have no version marker in the parser that was read, only the PRONOM strings. Mac-only; no Windows versions.",
+      "searched": [
+        "WebFetch sourceforge.net/p/libmwaw/wiki/Home/ (drawing table)",
+        "gh search repos libmwaw (mirrors)",
+        "gh api Distrotech/libmwaw src/lib MacDraw* files",
+        "WebSearch: libmwaw supported formats MacDraw Canvas ClarisWorks PowerCADD"
+      ]
+    },
+    {
+      "app": "Canvas",
+      "vendor": "Deneba Systems (later ACD Systems)",
+      "status": "discontinued (2000s, Canvas now sold by ACD)",
+      "formats": [
+        {
+          "ext": [
+            ".cvs",
+            ".cnv"
+          ],
+          "what": "Canvas drawing (vector and raster)",
+          "container": "custom binary (Mac, with Windows variants)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Canvas 2 to 10 (vector)",
+              "app_releases": "Canvas 2-10 (1989-2000s)",
+              "marker": "not checked",
+              "covered_by": [
+                "Distrotech/libmwaw"
+              ],
+              "source": "SourceForge libmwaw wiki table 'Canvas v2 to v10, vector Yes, raster Yes (v5 to v10)'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Distrotech/libmwaw",
+          "formats": [
+            ".cvs"
+          ],
+          "role": "read",
+          "versions": "Canvas 2-10 vector per the SourceForge wiki table; the 2015 mirror has no Canvas parser file in src/lib, so the Canvas reader is in the current SourceForge tree only",
+          "evidence": "SourceForge wiki table (fetched); absence of canvas files in the Distrotech tree (checked by name)",
+          "language": "C++",
+          "approach": "own parser (Document Liberation Project)",
+          "useful_for_rodeo": "If the current libmwaw reads Canvas, it is the only open reader for it; check the SourceForge tree before relying on it.",
+          "notes": "Stale mirror; see the MacDraw entry."
+        }
+      ],
+      "gaps": "The Canvas version table is from the wiki only; the parser was not located in an up-to-date tree. No Canvas PRONOM record found.",
+      "searched": [
+        "SourceForge libmwaw wiki (fetched)",
+        "WebSearch: libmwaw supported formats Canvas"
+      ]
+    },
+    {
+      "app": "MiniCAD",
+      "vendor": "Diehl Graphsoft (renamed Vectorworks in 1998)",
+      "status": "discontinued (renamed to Vectorworks)",
+      "formats": [
+        {
+          "ext": [
+            ".mcd"
+          ],
+          "what": "MiniCAD drawing (Mac, 2D and 3D)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MiniCAD 7",
+              "app_releases": "late 1990s",
+              "marker": "00 00 08 22 00 00 00 00 at offset 0 (PRONOM fmt/1137); Archive Team header 00000822",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1137.xml"
+            },
+            {
+              "label": "MiniCAD 6",
+              "app_releases": "mid 1990s",
+              "marker": "0000081C (Archive Team)",
+              "covered_by": [],
+              "source": "Archive Team MiniCAD page (search snippet)"
+            },
+            {
+              "label": "MiniCAD 5 and earlier",
+              "app_releases": "early 1990s",
+              "marker": "a Vectorworks forum post says a converter handles 5 and later",
+              "covered_by": [],
+              "source": "Vectorworks community forum thread (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Vectorworks (older versions as converters)",
+          "url": "https://forum.vectorworks.net/index.php?/topic/55685-how-to-convert-old-minicad-mcd-files/",
+          "notes": "vendor advice: open old MiniCAD files in an intermediate Vectorworks version, then save"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".mcd"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for MiniCAD",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader for MiniCAD. Rodeo's VERSIONS lists MiniCAD 7 (.mcd) as unticked, so the header bytes above could go in as the marker. Beta-file caveat from a forum thread: some MC 7 files from beta builds differ.",
+      "searched": [
+        "WebSearch: MiniCAD .mcd file format version 7 6 reader open source parser",
+        "PRONOM fmt/1137 via Siegfried"
+      ]
+    },
+    {
+      "app": "DataCAD",
+      "vendor": "DataCAD (Data Technologies)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dc5",
+            ".aec",
+            ".dc3",
+            ".dbk",
+            ".arf"
+          ],
+          "what": "DataCAD drawing (DC3, DC5, AEC), backup (DBK), autorecover (ARF)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DC3 and DC5",
+              "app_releases": "DataCAD 3-5 era",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "DataCAD reference manual (search snippet)"
+            },
+            {
+              "label": "AEC (DataCAD 16 and later)",
+              "app_releases": "DataCAD 16-21",
+              "marker": "not found; DataCAD 16 converts DC3/DC5 to AEC on first open (one-way)",
+              "covered_by": [],
+              "source": "DataCAD 16 manual (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or spec. DCViewer (a free AEC viewer) is gone; the forum suggests PDF export or the o2c plug-in. Current DataCAD reads DC3, DC5 and AEC.",
+      "searched": [
+        "WebSearch: DataCAD .dc5 .aec file format reader open source"
+      ]
+    },
+    {
+      "app": "Drafix",
+      "vendor": "Foresight Resources (Drafix)",
+      "status": "unclear",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "One search returned nothing for Drafix .drw; no reader, spec or marker found.",
+      "searched": [
+        "WebSearch: ClarisCAD file format reader open source OR Drafix .drw file format reader (Drafix part returned nothing)"
+      ]
+    },
+    {
+      "app": "Archicad for Mac (pre-8)",
+      "vendor": "Graphisoft",
+      "status": "active (Archicad 29 and later); pre-8 versions discontinued",
+      "formats": [
+        {
+          "ext": [
+            ".pln",
+            ".pla"
+          ],
+          "what": "Archicad project and library part (pre-8 Mac and Windows)",
+          "container": "custom binary",
+          "spec": "closed (Graphisoft does not publish the layout, per a third-party site)",
+          "versions": [
+            {
+              "label": "Archicad 6.5 to 9 (PRONOM)",
+              "app_releases": "6.5-9 (1997-2003)",
+              "marker": "'mm' / 'MM' / 'WW' at offset 0, 4 bytes, then 'ArchiCAD'",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "PRONOM fmt/1955 via Siegfried"
+            },
+            {
+              "label": "Archicad 4 and 5",
+              "app_releases": "1990s",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "no source found"
+            },
+            {
+              "label": "Archicad 7 and 8.0 (up-saved by the Archicad 10 converter)",
+              "app_releases": "7.0-8.0",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "Graphisoft support (search snippet): the Archicad 10 File Converter up-saves 6.5, 7.0 and 8.0 files"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Archicad 10 File Converter",
+          "url": "https://support.graphisoft.com/hc/en-us/articles/18840473910801-Archicad-File-Converter",
+          "notes": "free Graphisoft converter: up-saves 6.5, 7.0 and 8.0 files to version 10; files older than 8.1 must be opened and saved in Archicad 10 first (vendor text via search snippet); Intel Macs and macOS 10.13 or older per user report"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".pla",
+            ".pln"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Archicad for Mac (pre-8)",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader for pre-8 Archicad, and no source gives a header layout for versions 4-7. Rodeo's own Archicad reader (see docs/VERSIONS.md Archicad rows 25-29 ticked, 8-16 unticked) is the only reader in this area; the pre-8 route is the converter on a Mac or Windows PC.",
+      "searched": [
+        "WebSearch: Archicad pre-8 .pln file format version 4 5 6 7 Mac header reader",
+        "PRONOM fmt/1955 via Siegfried"
+      ]
+    },
+    {
+      "app": "form-Z",
+      "vendor": "AutoDesSys",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".fmz"
+          ],
+          "what": "form-Z project",
+          "container": "unknown",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "form*Z Project File",
+              "app_releases": "unspecified (form-Z 6.73 reads some older files, per a French archive guide)",
+              "marker": "none in PRONOM; Archive Team says version 'n/a'",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried x-fmt442.xml; Archive Team Ext:fmz (fetched)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".fmz"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for form-Z",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader, spec or signature for .fmz. PRONOM has the extension only.",
+      "searched": [
+        "WebSearch: form-Z .fmz file format reader open source specification",
+        "WebFetch fileformats.archiveteam.org/wiki/Ext:fmz",
+        "gh search repos 'form-z fmz' (no results)"
+      ]
+    },
+    {
+      "app": "Strata StudioPro",
+      "vendor": "Strata Inc.",
+      "status": "discontinued (StudioPro 1990s; Strata 3D later)",
+      "formats": [
+        {
+          "ext": [],
+          "what": "Strata StudioPro Vis (model or scene)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "StrataPro Vis (PRONOM fmt/1204)",
+              "app_releases": "StudioPro (1990s)",
+              "marker": "'Vis3' at offset 0, then 7-64 bytes, then one of TATTRIBUTE, TGROUP, TMODEL, TPOLYGON",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried cmd/roy/data/pronom/fmt1204.xml"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Strata StudioPro",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader. The Archive Team page for Strata is not in the wiki at the path tried (404). Strata's own .stu or .sp extensions are not confirmed by any source found.",
+      "searched": [
+        "WebSearch: Strata StudioPro file format reader open source .stu .sp Bryce .br",
+        "PRONOM fmt/1204 via Siegfried",
+        "WebFetch fileformats.archiveteam.org/wiki/Strata_StudioPro (404)"
+      ]
+    },
+    {
+      "app": "Alias PowerAnimator (wire)",
+      "vendor": "Alias Research (now Autodesk)",
+      "status": "discontinued as PowerAnimator (Alias Studio and Maya lines continue)",
+      "formats": [
+        {
+          "ext": [
+            ".wire"
+          ],
+          "what": "Alias wire model (PowerAnimator and Studio)",
+          "container": "custom binary (compressed, per Autodesk help)",
+          "spec": "closed (Autodesk OpenModel library)",
+          "versions": [
+            {
+              "label": "Alias Studio Wire 8.5 (PRONOM fmt/1170)",
+              "app_releases": "Alias Studio 8.5 (year not verified)",
+              "marker": "'Alias Studio' then 13 bytes then '8.5'",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1170.xml"
+            },
+            {
+              "label": "Alias wire v.7 (PRONOM, per a search snippet; not confirmed)",
+              "app_releases": "Alias PowerAnimator era",
+              "marker": "'Alias PowerAnimator' at offset 12 (search snippet, not fetched)",
+              "covered_by": [],
+              "source": "PRONOM record via WebSearch snippet (PRONOM blocked)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Autodesk OpenModel",
+          "url": "https://knowledge.autodesk.com/support/alias-products/learn-explore/caas/CloudHelp/cloudhelp/2014/ENU/Alias/files/GUID-3A8E451E-F937-4637-9976-0FBB383DB46E-htm.html",
+          "notes": "Autodesk library that reads, writes and queries wire files; the documented route (via Autodesk help snippet)"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".wire"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Alias PowerAnimator (wire)",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader or spec for .wire. Okino PolyTrans reads it commercially (per a MoI forum post). The v.7 marker is unconfirmed.",
+      "searched": [
+        "WebSearch: Alias PowerAnimator .wire file format reader open source",
+        "PRONOM fmt/1170 via Siegfried",
+        "WebSearch: Autodesk Alias wire format help"
+      ]
+    },
+    {
+      "app": "Softimage 3D",
+      "vendor": "Softimage Co. (later Avid, then Autodesk)",
+      "status": "discontinued (Softimage 3D; Softimage|XSI discontinued 2014)",
+      "formats": [
+        {
+          "ext": [
+            ".hrc",
+            ".dsc",
+            ".ani",
+            ".cam"
+          ],
+          "what": "Softimage 3D scene (.dsc), hierarchy (.hrc) and animation and camera files",
+          "container": "custom binary (per soft2scene issue text)",
+          "spec": "closed (Okino says .hrc and .dsc are obsolete)",
+          "versions": [
+            {
+              "label": "Softimage 3D .dsc (SDSC3.7)",
+              "app_releases": "Softimage 3D (1990s)",
+              "marker": "'SDSC3.7' (soft2scene issue #1 text)",
+              "covered_by": [
+                "theclashingfritz/soft2scene"
+              ],
+              "source": "https://github.com/theclashingfritz/soft2scene/issues/1 (search snippet)"
+            },
+            {
+              "label": "Softimage 3D .hrc (HRCH00)",
+              "app_releases": "Softimage 3D (1990s)",
+              "marker": "'HRCH00' (soft2scene issue #1 text)",
+              "covered_by": [
+                "theclashingfritz/soft2scene"
+              ],
+              "source": "soft2scene issue #1 (search snippet)"
+            },
+            {
+              "label": "Softimage 3D PIC (picture, not model)",
+              "app_releases": "Softimage 3D",
+              "marker": "53 80 F6 34 then 84 bytes then 'PICT' (PRONOM fmt/1167)",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1167.xml"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Okino PolyTrans (Softimage 3D importer)",
+          "url": "https://www.okino.com/conv/impsft5.htm",
+          "notes": "commercial converter; Okino says .hrc and .dsc are obsolete and the last practical reader is Softimage 2010 SP1 or earlier (vendor page)"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/theclashingfritz/soft2scene",
+          "formats": [
+            ".dsc",
+            ".hrc",
+            ".ani",
+            ".cam"
+          ],
+          "role": "read",
+          "versions": "Softimage 3D .dsc (SDSC3.7) and .hrc (HRCH00) per the issue text; the code depends on an SAA.h header (not in repo, per the issue); no maintainer answer found",
+          "evidence": "https://github.com/theclashingfritz/soft2scene/issues/1 (search snippet); repo description 'Conversion tool to convert a Softimage|3D scene into a standard format'",
+          "language": "C",
+          "approach": "wraps the Softimage SAA (Softimage Application API) header, not own parser",
+          "useful_for_rodeo": "The only open code for .dsc and .hrc found; the SAA.h dependency means its parsing is not visible, so treat it as a lead for the file layout, not as a reader to port.",
+          "notes": "BSD-3-Clause (GitHub); last push 2026-05-31."
+        },
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".ani",
+            ".cam",
+            ".dsc",
+            ".hrc"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Softimage 3D",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open .hrc or .dsc reader that does not depend on the SAA header. Assimp's XSI reader is for Softimage XSI (ASCII), not Softimage 3D.",
+      "searched": [
+        "WebSearch: Softimage 3D .hrc .dsc file format parser open source",
+        "gh api theclashingfritz/soft2scene (BSD-3-Clause)",
+        "gh issue text via search snippet"
+      ]
+    },
+    {
+      "app": "Wavefront Advanced Visualizer",
+      "vendor": "Wavefront Technologies (now Autodesk)",
+      "status": "discontinued (merged into Alias|Wavefront, 1990s)",
+      "formats": [
+        {
+          "ext": [
+            ".obj",
+            ".mtl"
+          ],
+          "what": "Wavefront geometry (OBJ) and material library (MTL)",
+          "container": "text",
+          "spec": "published: informal (Wavefront's OBJ spec is not in the search results; the PRONOM signature describes the common form)",
+          "versions": [
+            {
+              "label": "Wavefront OBJ (one version)",
+              "app_releases": "1990s on",
+              "marker": "text 'v <n> <n> <n>' lines and 'f' lines near the start (PRONOM regex)",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "assimp/assimp"
+              ],
+              "source": "siegfried fmt1210.xml; Rodeo VERSIONS.md (OBJ 'has one version')"
+            },
+            {
+              "label": "Wavefront MTL",
+              "app_releases": "1990s on",
+              "marker": "text 'newmtl'",
+              "covered_by": [
+                "richardlehane/siegfried",
+                "assimp/assimp"
+              ],
+              "source": "siegfried fmt1211.xml"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".obj"
+          ],
+          "role": "read",
+          "versions": "OBJ and MTL (one version in practice)",
+          "evidence": "doc/Fileformats.md importer list ('OBJ')",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "OBJ readers are everywhere; Rodeo already reads OBJ (VERSIONS.md). Nothing new for version markers.",
+          "notes": "See the Assimp entry."
+        },
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".mtl",
+            ".obj"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Wavefront Advanced Visualizer",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "None for OBJ. Advanced Visualizer-only extensions (for example, Wavefront's own 'Advanced' keywords) are not documented in what was read.",
+      "searched": [
+        "PRONOM fmt1210, fmt1211 via Siegfried",
+        "Assimp doc/Fileformats.md"
+      ]
+    },
+    {
+      "app": "Imagine (Impulse)",
+      "vendor": "Impulse Inc.",
+      "status": "discontinued (2000s)",
+      "formats": [
+        {
+          "ext": [
+            ".iob"
+          ],
+          "what": "Imagine object (3D mesh, IFF TDDD)",
+          "container": "IFF (FORM chunks, TDDD type)",
+          "spec": "closed (the ipr repo says its spec is unknown; the format is derived from Impulse's TurboSilver)",
+          "versions": [
+            {
+              "label": "Imagine TDDD object (IFF)",
+              "app_releases": "Imagine (era not verified; Impulse IFF TDDD lineage)",
+              "marker": "'FORM' then size then 'TDDD' (IobTags.h: ID_FORM, ID_TDDD); chunks OBJ, DESC, EXTR, TOBJ, INFO (cell files only)",
+              "covered_by": [
+                "ipr/Imagine-object-loader"
+              ],
+              "source": "ipr/Imagine-object-loader IobTags.h and IobReader.cpp (handleChunk switch)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/ipr/Imagine-object-loader",
+          "formats": [
+            ".iob"
+          ],
+          "role": "read",
+          "versions": "TDDD object files (OBJ, DESC, EXTR, TOBJ chunks) and TurboSilver cell files (INFO); the README says the spec is 'unknown - find out' and the project is a placeholder",
+          "evidence": "IobTags.h (tag definitions, 'Tags found in TDDD-FORM specification'); IobReader.cpp handleChunk cases ID_INFO, ID_OBJ, ID_EXTR, ID_DESC, ID_TOBJ",
+          "language": "C++",
+          "approach": "own parser (IFF chunk reader)",
+          "useful_for_rodeo": "The only open Imagine reader; its IFF chunk names (OBJ, DESC, EXTR, TOBJ) and FORM/TDDD header are the markers to test a sample against.",
+          "notes": "MIT-style licence (repo says MIT; LICENSE.txt present). Last push 2012; placeholder."
+        }
+      ],
+      "gaps": "No open Imagine .iob reader beyond this placeholder; the 'Pygott' program named on Wikipedia was not checked. Sculpt 3D and Swivel 3D share none of this.",
+      "searched": [
+        "WebSearch: Imagine 3D Impulse .iob file format reader open source",
+        "gh api ipr/Imagine-object-loader (README, IobTags.h, IobReader.cpp)"
+      ]
+    },
+    {
+      "app": "Ray Dream Studio and Infini-D",
+      "vendor": "Ray Dream (MetaCreations); Infini-D by Specular (MetaCreations)",
+      "status": "discontinued (merged into Carrara)",
+      "formats": [
+        {
+          "ext": [
+            ".rds",
+            ".id4",
+            ".inf"
+          ],
+          "what": "Ray Dream Studio scene (.rds); Infini-D scene and object library (Infini-D 3.0 to 3.5 per Bourke)",
+          "container": "custom binary (Infini-D object library: tagged blocks)",
+          "spec": "partial: Specular R&D 1996 document hosted by Paul Bourke (https://paulbourke.net/dataformats/infini/), covers Infini-D 3.0 to 3.5 scene and object library (search snippet, not fetched)",
+          "versions": [
+            {
+              "label": "Infini-D 3.0 to 3.5 object library",
+              "app_releases": "Infini-D 3.0-3.5 (1996-1997)",
+              "marker": "file header block, then path model, profile and outline blocks (Bourke summary)",
+              "covered_by": [],
+              "source": "paulbourke.net/dataformats/infini/ (search snippet)"
+            },
+            {
+              "label": "Ray Dream Studio .rds (final 5.5.1)",
+              "app_releases": "1999 final",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "Wikipedia / filext snippets; not verified"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .rds, or for Infini-D 4.0 (.id4). The Archive Team page for Ray Dream was suggested by a search result but not reached. Bryce exports .rds and .id4 (DAZ support article) so Bryce can convert.",
+      "searched": [
+        "WebSearch: Ray Dream Studio .rds Infini-D file format specification reader",
+        "WebSearch: Sculpt 3D Swivel 3D Bryce Infini-D file format open source parser"
+      ]
+    },
+    {
+      "app": "Electric Image Animation System",
+      "vendor": "Electric Image Inc.",
+      "status": "discontinued (2000s)",
+      "formats": [
+        {
+          "ext": [
+            ".fact"
+          ],
+          "what": "Electric Image FACT 3D model (IFF FORM container)",
+          "container": "IFF (FORM chunks, big-endian)",
+          "spec": "partial: https://paulbourke.net/dataformats/fact/ (structure notes; some inconsistency noted in the page's own group header description)",
+          "versions": [
+            {
+              "label": "FACT 3DFL",
+              "app_releases": "EIAS (1990s-2000s)",
+              "marker": "'FORM' then size then '3DFL'; file header FORM with FHDR; groups GRUP; vertices in CORD (size/12 = vertex count; X, Y, Z float32); faces index the vertices",
+              "covered_by": [],
+              "source": "paulbourke.net/dataformats/fact/ (search snippet, not fetched)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader in the search. Bourke's page links a Perl script (by Edward Smith-Rowland) that converts FACT to Inventor/VRML, which is a converter, not a reader in this group. EIAS reads the format; LightWave-like layout per the page.",
+      "searched": [
+        "WebSearch: Electric Image .fact file format reader Imagine .iob",
+        "WebSearch: Electric Image FACT format Paul Bourke header 3DFL"
+      ]
+    },
+    {
+      "app": "Lightscape",
+      "vendor": "Lightscape Technologies (later Discreet, then Autodesk)",
+      "status": "discontinued (retired; 3ds Max 2012 had the last import)",
+      "formats": [
+        {
+          "ext": [
+            ".lp",
+            ".ls"
+          ],
+          "what": "Lightscape project (.lp) and solution (.ls) with radiosity and ray-tracing data",
+          "container": "unknown",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Lightscape .lp and .ls",
+              "app_releases": "Lightscape 3.x (1990s-2000s)",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "Autodesk 3ds Max 2012 reference page (search snippet)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "3ds Max 2012 Lightscape import",
+          "url": "https://download.autodesk.com/us/3dsmax/2012help/files/GUID-4F1AA0DC-4D76-498F-802B-A1F4EB7AFFF-2836.htm",
+          "notes": "Autodesk 3ds Max 2012 or earlier had the import utility; later versions removed it (search snippet)"
+        }
+      ],
+      "repos": [],
+      "gaps": "No open reader. The only open lead was an SGI Performer reader for .lsb (a different format), in a pastebin, unverified.",
+      "searched": [
+        "WebSearch: Lightscape .lp .ls file format radiosity reader open source",
+        "gh search repos lightscape (name collisions only)"
+      ]
+    },
+    {
+      "app": "3D Studio DOS",
+      "vendor": "Autodesk (3D Studio, originally Yost Group)",
+      "status": "discontinued (DOS 3D Studio R4 1994-1996)",
+      "formats": [
+        {
+          "ext": [
+            ".3ds"
+          ],
+          "what": "3D Studio DOS mesh and scene",
+          "container": "chunked binary (u16 type, u32 size)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "3DS mesh version 3",
+              "app_releases": "3D Studio R3 and R4 (1994-1996)",
+              "marker": "main chunk 0x4D4D; version chunk 0x0002 with value 3 (Hachoir readVersion; ImHex 3ds.hexpat)",
+              "covered_by": [
+                "vstinner/hachoir",
+                "WerWolv/ImHex-Patterns",
+                "blender/blender-addons",
+                "assimp/assimp",
+                "jrbedard/3d-converter"
+              ],
+              "source": "hachoir/parser/misc/file_3ds.py; ImHex patterns/3ds.hexpat; Blender io_scene_3ds (import_3ds.py); Rodeo VERSIONS.md (3DS mesh version 3 ticked)"
+            },
+            {
+              "label": "3DS project (.prj)",
+              "app_releases": "3D Studio DOS",
+              "marker": "bytes 3D C2 at offset 0 (PRONOM fmt/1831)",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1831.xml"
+            },
+            {
+              "label": "3D Studio loft object (.lft)",
+              "app_releases": "3D Studio DOS",
+              "marker": "bytes 3D 2D at offset 0 (PRONOM fmt/1830)",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1830.xml"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".prj"
+          ],
+          "what": "3D Studio DOS project",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "project file (see above)",
+              "app_releases": "3D Studio DOS",
+              "marker": "3D C2",
+              "covered_by": [
+                "richardlehane/siegfried"
+              ],
+              "source": "siegfried fmt1831.xml"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/blender/blender-addons",
+          "formats": [
+            ".3ds",
+            ".prj"
+          ],
+          "role": "read+write",
+          "versions": "3DS mesh chunks (version chunk read; which versions beyond 3 are not stated); exports 3DS",
+          "evidence": "io_scene_3ds/import_3ds.py, export_3ds.py (bl_info version 2.5.1, Blender 4.2.0+)",
+          "language": "Python",
+          "approach": "own parser and writer",
+          "useful_for_rodeo": "The main open 3DS reader and writer; check its chunk handling against Rodeo's v3 reader.",
+          "notes": "GPL-2.0-or-later (SPDX header)."
+        },
+        {
+          "url": "https://github.com/vstinner/hachoir",
+          "formats": [
+            ".3ds"
+          ],
+          "role": "read",
+          "versions": "3DS version chunk value and main chunk types",
+          "evidence": "hachoir/parser/misc/file_3ds.py",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Short reference for 3DS chunk names and the version field.",
+          "notes": "GPL-2.0."
+        },
+        {
+          "url": "https://github.com/WerWolv/ImHex-Patterns",
+          "formats": [
+            ".3ds"
+          ],
+          "role": "spec/notes",
+          "versions": "ChunkIdentifier enum (mesh, editor and version chunks)",
+          "evidence": "patterns/3ds.hexpat",
+          "language": "ImHex Pattern Language",
+          "approach": "pattern file",
+          "useful_for_rodeo": "Full chunk ID list.",
+          "notes": "GPL-2.0. Based on ZiZi's 010 template."
+        },
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [
+            ".3ds"
+          ],
+          "role": "read",
+          "versions": "3DS importer; version not separated",
+          "evidence": "doc/Fileformats.md importer list",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Another 3DS reader to test against.",
+          "notes": "See Assimp entry."
+        },
+        {
+          "url": "https://github.com/jrbedard/3d-converter",
+          "formats": [
+            ".3ds"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Small C++ 3DS reader.",
+          "notes": "MIT; abandoned 2014."
+        },
+        {
+          "url": "https://github.com/richardlehane/siegfried",
+          "formats": [
+            ".3ds",
+            ".prj"
+          ],
+          "role": "spec/notes",
+          "versions": "every PRONOM record it ships (cmd/roy/data/pronom/fmtN.xml, about 1,500 records), with byte signatures; the CAD records above were read from it",
+          "evidence": "see the entry that holds this repo as its main source; cited here for 3D Studio DOS",
+          "language": "Go",
+          "approach": "wraps PRONOM XML export (copy of TNA data)",
+          "useful_for_rodeo": "The fastest way to read PRONOM byte signatures for CAD versions without the blocked TNA site: SketchUp UTF-16 version markers, trueSpace 'Caligari V00.01A/B', MiniCAD 7 and Archicad 6-9 magic, and Strata 'Vis3' markers can go straight into docs/VERSIONS.md as signatures to test.",
+          "notes": "Siegfried is Apache-2.0. Its data is a copy of PRONOM, so the TNA site is the authority when they differ. The filename number is the PRONOM PUID number (fmt1259.xml is fmt/1259). Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No open reader for 3D Studio DOS .prj or .lft in the repos read (PRONOM gives the magic only). 3DS chunk versions other than 3 are not documented in what was read.",
+      "searched": [
+        "gh api Blender io_scene_3ds",
+        "gh api hachoir file_3ds.py",
+        "PRONOM fmt1830, fmt1831 via Siegfried",
+        "WebSearch: 3dsmax dos prj file parser (not run; gh search empty)"
+      ]
+    },
+    {
+      "app": "Autodesk Viz",
+      "vendor": "Autodesk (Discreet)",
+      "status": "discontinued (Viz 2008 was the last)",
+      "formats": [
+        {
+          "ext": [
+            ".max"
+          ],
+          "what": "Viz scene (3ds Max based; same extension as 3ds Max, not verified)",
+          "container": "OLE/CFB (assumed from 3ds Max)",
+          "spec": "partial: BlenderMax docs (same family, unverified for Viz)",
+          "versions": [
+            {
+              "label": "Viz .max",
+              "app_releases": "Viz 2005-2008",
+              "marker": "not checked",
+              "covered_by": [
+                "Tzeentchnet/BlenderMax"
+              ],
+              "source": "assumption only; see the 3ds Max entry"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Tzeentchnet/BlenderMax",
+          "formats": [
+            ".max"
+          ],
+          "role": "spec/notes",
+          "versions": "ClassDirectory, ClassDirectory2 and ClassDirectory3 scene variants; 3ds Max 2010+ asset tables; editable mesh and poly, modifiers, XRef; compressed streams tentative; 'version-specific' support stated in its limitations",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Autodesk Viz",
+          "language": "Python",
+          "approach": "own parser (native OLE and chunk decoding, no 3ds Max install)",
+          "useful_for_rodeo": "The best written description of the .max container so far: CFB streams, the three class-directory variants and the chunk framing (2-byte type, signed 4-byte size with container bit). The docs warn that the CFB header version is not a 3ds Max release number.",
+          "notes": "GPL-3.0 (GitHub); pushed 2026-12-05. Targets Blender 5.2 LTS (so it is a fork of nrgsille76/io_scene_max). Docs are researcher-facing and mark some parts tentative. Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No source checked for Viz-specific files. The .max readers in this group may or may not read Viz scenes; test with a real Viz file.",
+      "searched": [
+        "WebSearch: 3ds Max .max Viz (not run; covered by .max searches)"
+      ]
+    },
+    {
+      "app": "Bryce",
+      "vendor": "MetaCreations (later DAZ 3D)",
+      "status": "active (DAZ Bryce)",
+      "formats": [
+        {
+          "ext": [
+            ".br",
+            ".br5",
+            ".br7"
+          ],
+          "what": "Bryce scene (native format not identified in this pass)",
+          "container": "unknown",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Bryce native scene",
+              "app_releases": "not verified",
+              "marker": "not found",
+              "covered_by": [],
+              "source": "no source found"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No native Bryce format, spec or reader found. Bryce exports Ray Dream (.rds), RayShade (.hf), Infini-D 4.0 (.id4) and OBJ, per the DAZ support article (search snippet), so those are the only routes.",
+      "searched": [
+        "WebSearch: Strata StudioPro file format and Bryce .br",
+        "WebSearch: Sculpt 3D Swivel 3D Bryce Infini-D file format",
+        "gh search repos bryce (unrelated results only)"
+      ]
+    },
+    {
+      "app": "Sculpt 3D",
+      "vendor": "Byte by Byte (Amiga; later Sculpt 4D and Sculpt Animate)",
+      "status": "discontinued",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No format, spec or reader found. A search lead is the freeware Noesis tool (reverse-engineers many formats; coverage of Sculpt not confirmed) and Amiga preservation forums.",
+      "searched": [
+        "WebSearch: Sculpt 3D Swivel 3D Bryce Infini-D file format open source parser reverse engineered"
+      ]
+    },
+    {
+      "app": "Swivel 3D",
+      "vendor": "not verified",
+      "status": "discontinued (not verified)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No format, spec or reader found (searches returned nothing specific).",
+      "searched": [
+        "WebSearch: Sculpt 3D Swivel 3D Bryce Infini-D file format open source parser reverse engineered"
+      ]
+    },
+    {
+      "app": "Autodesk AutoCAD for Mac (1990s)",
+      "vendor": "Autodesk",
+      "status": "discontinued (Mac release ended about 1994; the sources read say no Mac AutoCAD from 1994 to 2010)",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "AutoCAD drawing and interchange of the Mac releases (same DWG and DXF as Windows)",
+          "container": "custom binary (DWG), text (DXF)",
+          "spec": "partial: LibreDWG and the ODA DWG spec notes; PRONOM records",
+          "versions": [
+            {
+              "label": "AutoCAD Mac releases of the 1990s (R12 and R13 era)",
+              "app_releases": "1990-1994",
+              "marker": "same AC1009 (R12) and AC1012 (R13) strings at offset 0 (libmagic cad rules); the Mac build is not separated in the marker",
+              "covered_by": [
+                "file/file",
+                "LibreDWG/libredwg"
+              ],
+              "source": "magic/Magdir/cad; LibreDWG (dwg-2d group file)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read",
+          "versions": "DWG from R13 to 2018 per dwg-2d.json (R12 and earlier partly); the Mac releases use the same markers",
+          "evidence": "docs/format-sources/data/dwg-2d.json (LibreDWG include/dwg.h enum)",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Reads the Mac-era DWG files, since they share the Windows marker strings.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/file/file",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "spec/notes",
+          "versions": "DWG releases to AC1035, DGN v8 and v7 markers, Kompas 5.8 to 12.0, Blender pointer size and version digits, glTF/FBX/PLY/VRML",
+          "evidence": "see the entry that holds this repo as its main source; cited here for Autodesk AutoCAD for Mac (1990s)",
+          "language": "C",
+          "approach": "magic rules (database)",
+          "useful_for_rodeo": "The DWG marker table (every AutoCAD release string from AC1.2 to AC1035 with its year) is the cheapest source of version markers for docs/VERSIONS.md; the Blender rule shows the 3-digit version in bytes 9-11.",
+          "notes": "GitHub mirror is read-only and says not to send pull requests; the bug tracker is authoritative. GitHub licence reported as NOASSERTION (file's own BSD-2-style licence). Mirror pushed 2026-12-03. Added to this app so covered_by agrees with repos. Added to this app so covered_by agrees with repos."
+        }
+      ],
+      "gaps": "No Mac-specific DWG marker or difference was found; Mac-only AutoCAD file differences are unverified.",
+      "searched": [
+        "libmagic cad (DWG strings)",
+        "LibreDWG via dwg-2d.json",
+        "AutoCAD DWG Mac version search (not run)"
+      ]
+    },
+    {
+      "app": "CCA Digital Archives Processing Manual (format guide)",
+      "vendor": "California College of the Arts",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf",
+            ".dwf",
+            ".rvt",
+            ".max",
+            ".3ds",
+            ".fmz",
+            ".wire",
+            ".skp",
+            ".stl",
+            ".iges",
+            ".step",
+            ".ifc",
+            ".dae",
+            ".sldprt"
+          ],
+          "what": "archive handling notes for CAD and 3D formats (guide, not a spec)",
+          "container": "mixed",
+          "spec": "notes only",
+          "versions": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/CCA-Public/digital-archives-manual",
+          "formats": [
+            ".dwg",
+            ".dxf",
+            ".rvt",
+            ".max",
+            ".3ds",
+            ".fmz",
+            ".wire",
+            ".skp"
+          ],
+          "role": "spec/notes",
+          "versions": "no version tables; the guide says DWG can be read by AutoCAD 2014 and DWG TrueView, and that Revit files open in Revit 2014",
+          "evidence": "guides/cadformats.md (read)",
+          "language": "",
+          "approach": "guide (Markdown)",
+          "useful_for_rodeo": "A practical list of which viewers the archive uses per format, and a DWG note that backup .bak files are older copies renamed to .dwg.",
+          "notes": "No licence on GitHub. The guide has some placeholder text ('lorem ipsum') in the Revit section."
+        }
+      ],
+      "gaps": "No version tables; the guide is about viewing and handling rather than format versions.",
+      "searched": [
+        "gh api CCA-Public/digital-archives-manual guides/cadformats.md"
+      ]
+    }
+  ]
+}

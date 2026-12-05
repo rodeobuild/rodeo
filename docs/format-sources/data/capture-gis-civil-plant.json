@@ -1,0 +1,2736 @@
+{
+  "group": "capture-gis-civil-plant",
+  "apps": [
+    {
+      "app": "E57 (open point-cloud standard)",
+      "vendor": "ASTM International (E2807)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".e57"
+          ],
+          "what": "point cloud (scans, images, pose), XML section plus binary point data",
+          "container": "custom binary (CRC-paged blocks) with an XML section",
+          "spec": "published: https://www.astm.org/e2807-11r19e01.html (ASTM E2807, paid copy)",
+          "versions": [
+            {
+              "label": "E57 1.0 (ASTM E2807-11)",
+              "app_releases": "2011-present (standard)",
+              "marker": "file header signature 'ASTM-E57' at offset 0, then major/minor version fields in the header",
+              "covered_by": [
+                "asmaloney/libE57Format",
+                "cry-inc/e57",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "libE57Format README (names ASTM E2807 standard, links the ASTM page); signature and version fields from the E57 standard, not re-read in a repo"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/asmaloney/libE57Format",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read+write",
+          "versions": "E57 1.0 (ASTM E2807); library is at 3.x, README says version 2.0 started the library line",
+          "evidence": "README: 'C++ library which provides read & write support for the ASTM-standard E57 file format'; CHANGELOG for v3 linked",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference C++ reader and writer for E57. Its CRC-paged container and XML section layout is the thing to check a Rodeo E57 reader against. Logic is the thing to learn from; copy only if the license allows (check the repo).",
+          "notes": "Active, last push 2026-11-16."
+        },
+        {
+          "url": "https://github.com/asmaloney/libE57Format-test-data",
+          "formats": [
+            ".e57"
+          ],
+          "role": "test-files",
+          "versions": "E57 1.0 sample files",
+          "evidence": "repo is the test data set for libE57Format; license CC0-1.0 (GitHub API)",
+          "language": "none",
+          "approach": "wraps none (sample files)",
+          "useful_for_rodeo": "CC0 E57 sample files to test an E57 reader against without downloading anything from a vendor.",
+          "notes": "Sample files only; not checked file by file."
+        },
+        {
+          "url": "https://github.com/cry-inc/e57",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read+write",
+          "versions": "E57 1.0 (as its README says: reading and writing E57)",
+          "evidence": "README: 'A pure Rust library for reading and writing E57 point cloud files'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A pure Rust reader and writer with no C++ dependency, the same crate line (e57 0.11) that OpenAEC's open-bim-suite pins. Rodeo is TypeScript and WebAssembly, so a Rust crate could be compiled to WASM if the license fits.",
+          "notes": "Active, last push 2026-12-04. The link to this repo is by the crate name e57 0.11 in open-bim-suite's Cargo.toml; the crate's source repo was confirmed by its README, not by the crates.io page."
+        },
+        {
+          "url": "https://github.com/davidcaron/pye57",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read+write",
+          "versions": "E57 1.0 via its bindings (not checked in source)",
+          "evidence": "repo description: 'Read and write e57 point clouds from Python'",
+          "language": "Python",
+          "approach": "not checked",
+          "useful_for_rodeo": "A Python-side reference for reading E57 structure in a scripting context; little use to a browser app beyond checking results.",
+          "notes": "Active, last push 2026-10-14."
+        },
+        {
+          "url": "https://github.com/ryanfb/e57tools",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read+write",
+          "versions": "E57 1.0 via libE57Format",
+          "evidence": "repo description: 'Tools for working with E57 format 3D data, based on libE57Format'",
+          "language": "C++",
+          "approach": "wraps libE57Format",
+          "useful_for_rodeo": "Command-line tools built on libE57Format, useful as a conversion check.",
+          "notes": "Small project."
+        },
+        {
+          "url": "https://github.com/sariug/E57Viewer",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: 'A quick implementation of E57 reader to inspect what the file contains'",
+          "language": "not checked",
+          "approach": "own parser (per description)",
+          "useful_for_rodeo": "A small independent reader, a second opinion on how E57 structure is walked.",
+          "notes": "Last push 2023-11-30; not maintained."
+        },
+        {
+          "url": "https://github.com/DURAARK/E57Lib.NET",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read+write",
+          "versions": "E57 1.0 per repo description ('CITA E57Lib.NET / E57 reader/writer')",
+          "evidence": "repo description",
+          "language": "C#",
+          "approach": "own parser (per description)",
+          "useful_for_rodeo": "A .NET reader for comparison only.",
+          "notes": "Last push 2021-03-06; probably stale."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read",
+          "versions": "E57 1.0 via the e57 0.11 crate",
+          "evidence": "README lists E57 among the formats it opens; crates/suite-domain/src/loaders/e57.rs; Cargo.toml: 'e57 = \"0.11\"', 'Point clouds: LAS and LAZ ... and E57 (MIT), all pure Rust'",
+          "language": "Rust",
+          "approach": "wraps the e57 crate (adapter only)",
+          "useful_for_rodeo": "The adapter is the example of how a Rodeo reader could call a Rust crate and copy its model into the app. Its reader is in a crate, not the app.",
+          "notes": "Repo's license file is LGPL-3.0 (LICENSE text), GitHub API shows NOASSERTION."
+        },
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read+write",
+          "versions": "E57 read and write (versions not stated in the README)",
+          "evidence": "README: 'Opens and saves LAS, LAZ, COPC, E57, PTS, XYZ, PLY, PCD, Potree, EPT and RCS'",
+          "language": "Rust",
+          "approach": "not checked",
+          "useful_for_rodeo": "A converter that handles E57 with the other point formats; useful to check output against.",
+          "notes": "Apache-2.0 or MIT (LICENSE-APACHE and LICENSE-MIT files)."
+        },
+        {
+          "url": "https://github.com/PDAL/PDAL",
+          "formats": [
+            ".e57"
+          ],
+          "role": "read",
+          "versions": "E57 1.0 via its e57 plugin (plugins/e57 in the repo tree)",
+          "evidence": "repo tree contains plugins/e57",
+          "language": "C++",
+          "approach": "own plugin (not checked in source)",
+          "useful_for_rodeo": "PDAL is a point-cloud pipeline library; its E57 plugin is another reader to compare against.",
+          "notes": "Large project; the plugin is optional."
+        }
+      ],
+      "gaps": "E57 extensions (e.g. image and pose extensions beyond the base 1.0 schema) are not separated in any repo found here; no repo tested against E57 files written by Faro, Leica or Trimble specifically.",
+      "searched": [
+        "gh search repos 'e57 reader'",
+        "gh search repos 'libe57format'",
+        "gh search repos 'pye57' (via search results)",
+        "WebSearch for E57 readers"
+      ]
+    },
+    {
+      "app": "LAS / LAZ / COPC (ASPRS, LASzip, Hobu)",
+      "vendor": "ASPRS (LAS), LASzip (LAZ), Hobu (COPC)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".las",
+            ".laz"
+          ],
+          "what": "point cloud (lidar and scan points with attributes)",
+          "container": "custom binary (header + VLRs + point records); LAZ is the LASzip-compressed variant",
+          "spec": "published: ASPRS LAS specification (repo ASPRSorg/LAS holds the spec); LASzip is public",
+          "versions": [
+            {
+              "label": "LAS 1.0-1.4",
+              "app_releases": "2003-2011 (ASPRS spec versions)",
+              "marker": "bytes 0-3 are 'LASF'; version major at byte 24 and minor at byte 25 of the public header block",
+              "covered_by": [
+                "gadomski/las-rs",
+                "laspy/laspy",
+                "LAStools/LAStools",
+                "EPCCdev/EPCC",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "LAS spec repo ASPRSorg/LAS (existence checked; byte offsets from the ASPRS spec, not re-read in a repo); laspy README: 'matching specification 1.0-1.4'; EPCC README: 'Versions 1.0 to 1.4 are read; 1.2 or 1.4 is written'"
+            },
+            {
+              "label": "LAZ (LASzip compressed LAS)",
+              "app_releases": "2011-present",
+              "marker": "LAS header with a LASzip VLR (user id 'laszip encoded')",
+              "covered_by": [
+                "LASzip/LASzip",
+                "laz-rs/laz-rs",
+                "hobuinc/laz-perf",
+                "tmontaigu/laszip-python",
+                "EPCCdev/EPCC"
+              ],
+              "source": "repo descriptions (laz-rs: 'Rust implementation/translation of LAZ (Laszip) compression'); VLR user id from the LASzip docs, not re-read"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".copc.laz"
+          ],
+          "what": "point cloud, cloud-optimised octree of LAZ",
+          "container": "LAZ with COPC VLRs",
+          "spec": "published: https://copc.io (repo copcio/copcio.github.io, COPC 1.0)",
+          "versions": [
+            {
+              "label": "COPC 1.0",
+              "app_releases": "2022-present (spec)",
+              "marker": "a COPC info VLR (user id 'copc') at the start of the VLRs; octree in its EVLRs",
+              "covered_by": [
+                "copcio/copcio.github.io",
+                "connormanning/copc.js",
+                "pka/copc-rs",
+                "RockRobotic/copc-lib",
+                "360-geo/copc-converter",
+                "hobuinc/copc-validator",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "copcio spec README: 'This document defines Cloud Optimized Point Cloud (COPC) version 1.0'; open-bim-suite architecture doc: 'COPC ... the las crate's COPC reader'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/gadomski/las-rs",
+          "formats": [
+            ".las",
+            ".laz"
+          ],
+          "role": "read+write",
+          "versions": "LAS 1.0-1.4 (ASPRS)",
+          "evidence": "repo description: 'Read and write ASPRS las files, Rust edition'; crate las 0.11 with laz feature pinned in open-bim-suite",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The Rust LAS reader that open-bim-suite pins; a model for a Rodeo LAS reader's header and point-format handling.",
+          "notes": "MIT, last push 2026-11-23."
+        },
+        {
+          "url": "https://github.com/laspy/laspy",
+          "formats": [
+            ".las",
+            ".laz"
+          ],
+          "role": "read+write",
+          "versions": "LAS 1.0-1.4 (README: 'matching specification 1.0-1.4')",
+          "evidence": "README description",
+          "language": "Python",
+          "approach": "own parser (with laz backends)",
+          "useful_for_rodeo": "Clean Python reference for point formats and header fields in LAS 1.0-1.4.",
+          "notes": "511 stars, last push 2026-11-28."
+        },
+        {
+          "url": "https://github.com/LASzip/LASzip",
+          "formats": [
+            ".laz"
+          ],
+          "role": "read+write",
+          "versions": "LASzip (LAZ) compression for LAS 1.0-1.4",
+          "evidence": "repo is the LASzip reference codec; description empty in API",
+          "language": "C++",
+          "approach": "own codec",
+          "useful_for_rodeo": "The reference LAZ compressor. A Rodeo LAZ reader has to match its arithmetic-coding layout.",
+          "notes": "Active, last push 2026-11-28."
+        },
+        {
+          "url": "https://github.com/laz-rs/laz-rs",
+          "formats": [
+            ".laz"
+          ],
+          "role": "read+write",
+          "versions": "LAZ (LASzip) as the README describes; LAS 1.0-1.4 point formats",
+          "evidence": "repo description: 'Rust implementation/translation of LAZ (Laszip) compression'",
+          "language": "Rust",
+          "approach": "own codec (translation of LASzip)",
+          "useful_for_rodeo": "A Rust LAZ codec, the one the las crate uses for its laz feature; could be compiled to WASM.",
+          "notes": "Last push 2026-11-08."
+        },
+        {
+          "url": "https://github.com/hobuinc/laz-perf",
+          "formats": [
+            ".laz"
+          ],
+          "role": "read+write",
+          "versions": "LAZ (LASzip) format",
+          "evidence": "repo description: 'Alternative LAZ implementation for C++ and JavaScript'",
+          "language": "C++ and JavaScript",
+          "approach": "own codec",
+          "useful_for_rodeo": "A JavaScript-capable LAZ decoder: the one most relevant to a browser build of Rodeo.",
+          "notes": "Last push 2026-12-05."
+        },
+        {
+          "url": "https://github.com/tmontaigu/laszip-python",
+          "formats": [
+            ".laz"
+          ],
+          "role": "read+write",
+          "versions": "LASzip",
+          "evidence": "repo description: 'Python bindings for LASzip'",
+          "language": "Python",
+          "approach": "wraps LASzip",
+          "useful_for_rodeo": "Python bindings only; a way to test LAZ output against the reference.",
+          "notes": "Last push 2025-12-31."
+        },
+        {
+          "url": "https://github.com/LAStools/LAStools",
+          "formats": [
+            ".las",
+            ".laz",
+            ".pts",
+            ".ptx"
+          ],
+          "role": "read+write",
+          "versions": "LAS 1.0-1.4 and LAZ; PTS and PTX converted to LAS by txt2las with input-type flags",
+          "evidence": "repo root has LAStools tools; txt2las usage named in the LAStools mailing-list thread linked from the Leica search",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Tools for point-cloud conversions; txt2las shows how PTS and PTX are mapped to LAS fields.",
+          "notes": "License is a custom one (GitHub API NOASSERTION); check LICENSE before reusing code. Last push 2026-11-23."
+        },
+        {
+          "url": "https://github.com/ASPRSorg/LAS",
+          "formats": [
+            ".las"
+          ],
+          "role": "spec/notes",
+          "versions": "LAS 1.0-1.4 spec text",
+          "evidence": "repo description: 'LAS Specification' (API existence check)",
+          "language": "none",
+          "approach": "spec",
+          "useful_for_rodeo": "The primary source for every LAS header and point-record field.",
+          "notes": "Last push 2026-05-21."
+        },
+        {
+          "url": "https://github.com/copcio/copcio.github.io",
+          "formats": [
+            ".copc.laz"
+          ],
+          "role": "spec/notes",
+          "versions": "COPC 1.0",
+          "evidence": "README: 'Cloud Optimized Point Cloud Specification – 1.0'",
+          "language": "none",
+          "approach": "spec",
+          "useful_for_rodeo": "The COPC spec itself; the octree and info VLR layout Rodeo would need to stream a LAZ file.",
+          "notes": "Last push 2026-12-02."
+        },
+        {
+          "url": "https://github.com/connormanning/copc.js",
+          "formats": [
+            ".copc.laz"
+          ],
+          "role": "read",
+          "versions": "COPC 1.0 (range reads in the browser)",
+          "evidence": "repo is a JavaScript COPC reader; license MIT from GitHub API",
+          "language": "TypeScript",
+          "approach": "own reader",
+          "useful_for_rodeo": "The most relevant reader for Rodeo: TypeScript, MIT, reads COPC by HTTP range request, so a huge scan can open without loading all of it.",
+          "notes": "Last push 2026-08-10."
+        },
+        {
+          "url": "https://github.com/pka/copc-rs",
+          "formats": [
+            ".copc.laz"
+          ],
+          "role": "read+write",
+          "versions": "COPC 1.0",
+          "evidence": "repo description: 'Cloud Optimized Point Cloud (COPC) reader and writer'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Rust COPC writer; a model for writing the info VLR and octree.",
+          "notes": "Last push 2026-11-06."
+        },
+        {
+          "url": "https://github.com/RockRobotic/copc-lib",
+          "formats": [
+            ".copc.laz"
+          ],
+          "role": "read+write",
+          "versions": "COPC 1.0",
+          "evidence": "repo description: 'copc-lib provides an easy-to-use reader and writer interface for creating and reading Cloud Optimized Point Cloud'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A C++ reader and writer, a second opinion on the octree layout.",
+          "notes": "Last push 2026-11-06."
+        },
+        {
+          "url": "https://github.com/360-geo/copc-converter",
+          "formats": [
+            ".las",
+            ".laz",
+            ".copc.laz"
+          ],
+          "role": "write",
+          "versions": "LAS/LAZ to COPC 1.0",
+          "evidence": "repo description: 'converts LAS/LAZ point cloud files into COPC'",
+          "language": "not checked",
+          "approach": "not checked",
+          "useful_for_rodeo": "A fast LAS-to-COPC writer; useful to make COPC test files.",
+          "notes": "MIT, last push 2026-12-01."
+        },
+        {
+          "url": "https://github.com/hobuinc/copc-validator",
+          "formats": [
+            ".copc.laz"
+          ],
+          "role": "read",
+          "versions": "COPC 1.0 validation",
+          "evidence": "repo description: 'TypeScript package to validate COPC files in NodeJS or Browser environments'",
+          "language": "TypeScript",
+          "approach": "own validator",
+          "useful_for_rodeo": "A TypeScript validator that can run in a browser: checks a COPC file against the spec.",
+          "notes": "Last push 2026-08-27."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".las",
+            ".laz",
+            ".copc.laz",
+            ".pts",
+            ".ptx",
+            ".pcd",
+            ".xyz"
+          ],
+          "role": "read",
+          "versions": "LAS 1.0-1.4 and LAZ via the las crate, COPC via the crate's COPC reader; point counts limited by the app",
+          "evidence": "README: 'LAS, LAZ (also cloud-optimised COPC), E57, PTS, PTX, PCD and ASCII XYZ'; crates/suite-domain/src/loaders/las.rs and ptx.rs exist; architecture doc names las and COPC",
+          "language": "Rust (WebGPU viewer)",
+          "approach": "adapter over the las crate; PTX and PTS readers in the app",
+          "useful_for_rodeo": "Shows how a viewer chooses octree levels for a point limit on COPC and reads PTX in the app itself. PTX and PTS logic is the part to compare with a Rodeo reader.",
+          "notes": "LGPL-3.0 per the LICENSE file; GitHub API shows NOASSERTION."
+        },
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".las",
+            ".laz",
+            ".copc.laz"
+          ],
+          "role": "read+write",
+          "versions": "LAS 1.0-1.4 read; 1.2 or 1.4 written; LAZ and COPC read and written",
+          "evidence": "README: 'LAS 1.0 to 1.4 are read; 1.2 or 1.4 is written' and 'Opens and saves LAS, LAZ, COPC ...'",
+          "language": "Rust",
+          "approach": "not checked",
+          "useful_for_rodeo": "A converter across LAS, LAZ and COPC; output to check against.",
+          "notes": "Apache-2.0 or MIT."
+        }
+      ],
+      "gaps": "No open LAS 1.4 extra-bytes or waveform-packet test files were found in these repos; no repo covers LAS 1.0 files written by old scanners specifically.",
+      "searched": [
+        "gh search repos 'copc'",
+        "gh search repos 'laszip'",
+        "gh search repos 'laz-perf'",
+        "gh search repos 'las point cloud parser' (no results)",
+        "gh api verification of LASzip, laz-rs, laz-perf, laspy, las-rs, copc.js, copc-rs, copc-lib, copc-converter, copc-validator, copcio spec"
+      ]
+    },
+    {
+      "app": "Autodesk ReCap",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".rcs",
+            ".rcp"
+          ],
+          "what": ".rcs = one indexed single-scan point cloud; .rcp = project file linking scans",
+          "container": "custom binary (.rcs); .rcp is a project file (reported as a zip with XML inside by a forum user, unverified)",
+          "spec": "closed (Autodesk Reality SDK, registered developers only); no published spec found",
+          "versions": [
+            {
+              "label": "ReCap RCS/RCP (current)",
+              "app_releases": "not stated",
+              "marker": "not established from public sources",
+              "covered_by": [
+                "hallko1234/rcs-export-plugin",
+                "EPCCdev/EPCC"
+              ],
+              "source": "EPCC README: 'RCS ... An indexed single-scan point cloud format' and 'One scan per file; project files that group several scans are not written'; hallko1234 README: reads RCS through Autodesk's AdskRcExport.dll"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Autodesk Reality Solutions SDK (RCP/RCS)",
+          "url": "https://help.autodesk.com/cloudhelp/ENU/Reality-Capture/files/Product_Overview/recap_sdk.html",
+          "notes": "Reads spatial data, range images and metadata in RCP/RCS; a separate read-write DLL was free for registered ADN members (2017-era forum post)"
+        },
+        {
+          "name": "AdskRcExport.dll (ReCap point iterator)",
+          "url": "https://github.com/hallko1234/rcs-export-plugin",
+          "notes": "shipped with AutoCAD; the plugin calls it by P/Invoke, reads points without ReCap Pro"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/hallko1234/rcs-export-plugin",
+          "formats": [
+            ".rcs"
+          ],
+          "role": "read",
+          "versions": "RCS as read by Autodesk's own DLL; no version table in the repo",
+          "evidence": "README: 'reads RCS files directly through Autodesk's native AdskRcExport.dll and exports the point data to PTS, XYZ, or CSV'",
+          "language": "C# (AutoCAD .NET plug-in)",
+          "approach": "wraps Autodesk's closed DLL",
+          "useful_for_rodeo": "Facts only: confirms the RCS point data can be read without ReCap Pro through the shipped DLL. Nothing here is a format reader Rodeo can reuse.",
+          "notes": "MIT, last push 2026-02-18. Wraps a closed vendor DLL; do not ship the DLL."
+        },
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".rcs"
+          ],
+          "role": "read+write",
+          "versions": "RCS read and written by EPCC; its own fixed layout for written files; 'tested with one consuming application only'",
+          "evidence": "README 'About RCS support': 'RCS stores positions on a 1 mm grid and keeps about one point per small cell'; 'developed independently by studying the file format'",
+          "language": "Rust",
+          "approach": "own reader and writer (studied from the file)",
+          "useful_for_rodeo": "The only open RCS reader and writer found; grid and cell facts (1 mm position grid) are the thing to check against Rodeo's own reader if one is written.",
+          "notes": "Apache-2.0 or MIT. RCP project files are not read."
+        }
+      ],
+      "gaps": ".rcp project layout and all RCS version markers are not public; no open reader handles .rcp.",
+      "searched": [
+        "gh search repos 'rcs point cloud' (hallko1234, EPCC)",
+        "gh search repos 'rcs recap' (rate limit, no result)",
+        "WebSearch 'Autodesk ReCap .rcs .rcp file format reader open source github'"
+      ]
+    },
+    {
+      "app": "FARO SCENE",
+      "vendor": "FARO",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".fls",
+            ".fws",
+            ".lsproj"
+          ],
+          "what": ".fls = scan (points); .fws = workspace; .lsproj = SCENE project",
+          "container": "closed binary",
+          "spec": "closed (FARO LS SDK, Developer Manual on knowledge.faro.com)",
+          "versions": [
+            {
+              "label": "FARO FLS (scanner firmware generations)",
+              "app_releases": "not stated publicly",
+              "marker": "not established from public sources",
+              "covered_by": [],
+              "source": "FARO warned that a newer FocusS/FocusM revision brought a new raw format (per the Leica import note cited in search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "FARO LS SDK",
+          "url": "https://knowledge.faro.com/Software/FARO_SCENE/SCENE/Developer_Manual_for_the_FARO_LS_SDK",
+          "notes": "reads FLS and FWS scan points; CloudCompare reports the bundled copy is old and deprecated"
+        },
+        {
+          "name": "FARO SCENE Standalone API",
+          "url": "https://knowledge.faro.com/Software/FARO_SCENE/SCENE/FARO_SCENE_Standalone_API",
+          "notes": "import and export of LSProj, FLS and CPE per FARO"
+        }
+      ],
+      "repos": [],
+      "gaps": "No open reader or writer for .fls, .fws or .lsproj found; the newer raw scanner format is said to need the SDK, which the vendor no longer shares (per Leica's import note). Navisworks and CloudCompare read it through their own or old SDK copies.",
+      "searched": [
+        "WebSearch 'FARO .fls scan file format reader github'",
+        "gh search repos 'faro fls scan' (rate limit, no result)",
+        "gh search repos 'fls faro' (no result after reset)"
+      ]
+    },
+    {
+      "app": "Leica Cyclone",
+      "vendor": "Leica Geosystems (Hexagon)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".lgs",
+            ".ptx",
+            ".pts",
+            ".ptg"
+          ],
+          "what": ".lgs = Cyclone project/HDS container (REGISTER 360 PLUS publishes it); .ptx = text scan with transform; .pts = text points; .ptg = binary points",
+          "container": ".ptx and .pts are text; .ptg is binary; .lgs is a single-file project container",
+          "spec": "partial: Leica Cyclone docs list the formats (https://rcdocs.leica-geosystems.com/cyclone-register-360/latest/supported-file-formats); LGSX SDK is closed (https://rcsdk.leica-geosystems.com)",
+          "versions": [
+            {
+              "label": "PTX / PTS text clouds",
+              "app_releases": "long-standing",
+              "marker": "PTX: first line point count and column count, then 4x4 transform matrices, then rows of points; PTS: first line point count",
+              "covered_by": [
+                "LAStools/LAStools",
+                "EPCCdev/EPCC",
+                "OpenAEC-Foundation/open-bim-suite",
+                "Zakir0vT/PTXSegmentator"
+              ],
+              "source": "LAStools mailing-list thread on PTX/PTS layout (linked from the search results); open-bim-suite README lists PTS and PTX; EPCC README lists PTS"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "LGSX SDK",
+          "url": "https://rcsdk.leica-geosystems.com/available-sdks/latest/lgsx-sdk",
+          "notes": "Leica's SDK page for LGS/LGSX; no format detail in the snippet seen"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".ptx",
+            ".pts"
+          ],
+          "role": "read",
+          "versions": "PTX and PTS as the README lists them; no version table",
+          "evidence": "README: 'PTS, PTX, PCD and ASCII XYZ point clouds'; crates/suite-domain/src/loaders/ptx.rs in the repo tree",
+          "language": "Rust",
+          "approach": "own parser in the app",
+          "useful_for_rodeo": "A PTX reader in the same kind of app Rodeo is; the adapter can be compared with Rodeo's own import path.",
+          "notes": "LGPL-3.0 (LICENSE file)."
+        },
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".pts"
+          ],
+          "role": "read+write",
+          "versions": "PTS read and written (text)",
+          "evidence": "README table lists PTS among the formats it opens and saves",
+          "language": "Rust",
+          "approach": "not checked",
+          "useful_for_rodeo": "Converter that writes PTS, useful to produce test PTS files.",
+          "notes": "Apache-2.0 or MIT."
+        },
+        {
+          "url": "https://github.com/Zakir0vT/PTXSegmentator",
+          "formats": [
+            ".ptx"
+          ],
+          "role": "read+write",
+          "versions": "PTX (large files split into pieces)",
+          "evidence": "repo description: 'Separator for large PTX point clouds.'",
+          "language": "not checked",
+          "approach": "not checked",
+          "useful_for_rodeo": "Shows how big PTX files are split: useful for a streaming PTX reader.",
+          "notes": "GPL-3.0; last push 2019-10-08; old."
+        },
+        {
+          "url": "https://github.com/LAStools/LAStools",
+          "formats": [
+            ".pts",
+            ".ptx"
+          ],
+          "role": "read",
+          "versions": "PTS and PTX as input to txt2las",
+          "evidence": "mailing-list thread names txt2las with PTS/PTX input-type flags",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Conversion mapping into LAS fields.",
+          "notes": "Custom license; check before reusing."
+        }
+      ],
+      "gaps": "No open reader for .lgs or .ptg; the PTX layout is described only in forum and mailing-list posts, not an official public spec. The LGSX SDK is closed.",
+      "searched": [
+        "WebSearch 'Leica Cyclone .lgs .ptx .pts .ptg format specification parser github'",
+        "gh search repos 'ptx point cloud' (found PTXSegmentator)",
+        "gh search repos 'leica ptx cyclone' (rate limit, no result)"
+      ]
+    },
+    {
+      "app": "Trimble RealWorks / Trimble Access",
+      "vendor": "Trimble",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".tzf",
+            ".rwcx",
+            ".rwp",
+            ".sdb"
+          ],
+          "what": ".tzf = one scan; .rwcx = RealWorks cloud; .rwp = RealWorks project; SdeDatabase.sdb = Trimble Access scan database",
+          "container": "TZF: structured scan with JPEG and zlib tiles; RWCX: point cloud; RWP: project file; SDB: database",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "TZF / RWCX / RWP / SDB as read by EPCC",
+              "app_releases": "not stated",
+              "marker": "not established from public sources",
+              "covered_by": [
+                "EPCCdev/EPCC"
+              ],
+              "source": "EPCC README 'About the Trimble formats (experimental, read only)'; says tiles compressed other than zlib or JPEG are refused"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".tzf",
+            ".rwcx",
+            ".rwp",
+            ".sdb"
+          ],
+          "role": "read",
+          "versions": "TZF, RWCX, RWP and SDB read; experimental; tested on a small number of projects",
+          "evidence": "README: 'TZF (.tzf, one scan from a Trimble scanner) ... RWCX ... Project files (.rwp from RealWorks, SdeDatabase.sdb from a Trimble Access job)'",
+          "language": "Rust",
+          "approach": "own reader (studied from the file, per README)",
+          "useful_for_rodeo": "The only open reader found for TZF and RWCX: a reference for how a Rodeo TZF reader would treat the JPEG and zlib tiles and the placed-station model of RWP.",
+          "notes": "Read only; RealWorks' pieces-of-cloud duplicate rule is documented in the README."
+        }
+      ],
+      "gaps": "No open writer; no open reader for files beyond TZF, RWCX and project files; SDB version markers unknown.",
+      "searched": [
+        "gh search repos 'trimble tzf' (rate limit, no result)",
+        "gh search repos 'rwcx' (via EPCC README)"
+      ]
+    },
+    {
+      "app": "Bentley Pointools",
+      "vendor": "Bentley Systems",
+      "status": "unknown (Bentley product; not checked)",
+      "formats": [
+        {
+          "ext": [
+            ".pod"
+          ],
+          "what": "point cloud database (POD)",
+          "container": "closed binary",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .pod found; Pointools' SDK is not checked here.",
+      "searched": [
+        "gh search repos 'pod pointools' (no result)",
+        "gh search repos 'pointools' (not run after rate limit)"
+      ]
+    },
+    {
+      "app": "Matterport",
+      "vendor": "Matterport",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".e57 export",
+            "mesh/point export"
+          ],
+          "what": "3D capture exports from the Matterport cloud (E57 and mesh exports per the product)",
+          "container": "exports only; the capture itself is a cloud service",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open Matterport capture reader found; the only route found is E57 export, covered under the E57 entry.",
+      "searched": [
+        "gh search repos 'matterport e57' (no result)"
+      ]
+    },
+    {
+      "app": "Potree",
+      "vendor": "Potree project (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".potree folder (metadata.json, octree.bin, hierarchy.bin)"
+          ],
+          "what": "point cloud octree folder for the Potree web viewer",
+          "container": "folder of binary octree and JSON metadata",
+          "spec": "partial: PotreeConverter README on version 2.0 layout",
+          "versions": [
+            {
+              "label": "Potree 2.0 format (PotreeConverter 2.0)",
+              "app_releases": "2020-present",
+              "marker": "metadata.json with version field (not checked)",
+              "covered_by": [
+                "potree/PotreeConverter",
+                "potree/potree",
+                "EPCCdev/EPCC"
+              ],
+              "source": "PotreeConverter README: 'Version 2.0 is a complete rewrite'; 'Potree viewer is scheduled to make the major step to version 2.0'; the 2.0 converter output is said to be read by Potree 1.7"
+            },
+            {
+              "label": "Potree 1.7 format",
+              "app_releases": "2016-2020",
+              "marker": "not checked",
+              "covered_by": [
+                "potree/PotreeConverter"
+              ],
+              "source": "PotreeConverter README: 'a very different format than previous iterations'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/potree/PotreeConverter",
+          "formats": [
+            ".potree folder"
+          ],
+          "role": "write",
+          "versions": "Potree 2.0 (current), older 1.x converters referenced in the README",
+          "evidence": "README: 'Version 2.0 is a complete rewrite...'; 'Create multi res point cloud to use with potree'",
+          "language": "C++",
+          "approach": "own writer",
+          "useful_for_rodeo": "The octree layout for a web point cloud viewer; the one Rodeo would compare to COPC for browser streaming.",
+          "notes": "BSD-2-Clause (GitHub API)."
+        },
+        {
+          "url": "https://github.com/potree/potree",
+          "formats": [
+            ".potree folder"
+          ],
+          "role": "read",
+          "versions": "Potree 2.x viewer format",
+          "evidence": "repo description: 'WebGL point cloud viewer for large datasets'",
+          "language": "JavaScript",
+          "approach": "own reader",
+          "useful_for_rodeo": "A browser reader for the octree folder; compare its loader to copc.js.",
+          "notes": "Last push 2026-11-20."
+        },
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".potree folder"
+          ],
+          "role": "read+write",
+          "versions": "Potree output as a folder",
+          "evidence": "README table: 'Potree | ✓ | ✓ | For viewing large clouds in a web browser. Saved as a folder'",
+          "language": "Rust",
+          "approach": "not checked",
+          "useful_for_rodeo": "Another writer to compare against.",
+          "notes": "Apache-2.0 or MIT."
+        }
+      ],
+      "gaps": "Potree 1.7 readers and the 1.x metadata version field were not checked in source.",
+      "searched": [
+        "gh search repos 'potree' (via PotreeConverter/potree verification)",
+        "gh api verification of potree/PotreeConverter and potree/potree"
+      ]
+    },
+    {
+      "app": "PCD (Point Cloud Library)",
+      "vendor": "Point Cloud Library (PCL)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".pcd"
+          ],
+          "what": "point cloud (ASCII, binary, compressed binary)",
+          "container": "text header then ASCII or binary data",
+          "spec": "published: PCL docs (pcd format), repo PointCloudLibrary/pcl",
+          "versions": [
+            {
+              "label": "PCD 0.7 (PCL)",
+              "app_releases": "2011-present",
+              "marker": "first line '# .PCD v0.7 - Point Cloud Data file format' (not re-read here)",
+              "covered_by": [
+                "PointCloudLibrary/pcl",
+                "EPCCdev/EPCC",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "PCL repo existence checked; header line from PCL's public PCD documentation; EPCC README lists PCD binary or text and compressed files read"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/PointCloudLibrary/pcl",
+          "formats": [
+            ".pcd"
+          ],
+          "role": "read+write",
+          "versions": "PCD 0.7 header (ASCII, binary, binary_compressed)",
+          "evidence": "repo exists (API check); PCL is the owner of the format",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference PCD reader and writer; the header fields and the compressed layout are the facts to learn from.",
+          "notes": "Last push 2026-11-14."
+        },
+        {
+          "url": "https://github.com/EPCCdev/EPCC",
+          "formats": [
+            ".pcd"
+          ],
+          "role": "read+write",
+          "versions": "PCD binary, text, compressed read",
+          "evidence": "README table row PCD",
+          "language": "Rust",
+          "approach": "not checked",
+          "useful_for_rodeo": "Converter for PCD test files.",
+          "notes": "Apache-2.0 or MIT."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".pcd"
+          ],
+          "role": "read",
+          "versions": "PCD as the README lists it",
+          "evidence": "README: 'PCD ... point clouds'; crates/suite-domain/src/loaders/pcd.rs in the tree",
+          "language": "Rust",
+          "approach": "own reader in the app",
+          "useful_for_rodeo": "Another in-app PCD reader to compare.",
+          "notes": "LGPL-3.0."
+        }
+      ],
+      "gaps": "No version history for PCD beyond the 0.7 header; PCL's own docs are the only source.",
+      "searched": [
+        "gh search repos 'pcd' (via PCL verification)",
+        "gh api verification of PointCloudLibrary/pcl"
+      ]
+    },
+    {
+      "app": "3D Tiles and I3S",
+      "vendor": "OGC / Cesium (3D Tiles); Esri and OGC (I3S)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".json (tileset.json)",
+            ".b3dm",
+            ".i3dm",
+            ".pnts",
+            ".cmpt",
+            ".slpk"
+          ],
+          "what": "streaming 3D tiles (meshes, instances, points); I3S scene layers (.slpk package)",
+          "container": "tileset JSON plus binary tile files; .slpk is a zip package of I3S resources",
+          "spec": "published: https://github.com/CesiumGS/3d-tiles (3D Tiles 1.0/1.1); https://github.com/Esri/i3s-spec (I3S)",
+          "versions": [
+            {
+              "label": "3D Tiles 1.0 and 1.1",
+              "app_releases": "not stated",
+              "marker": "tileset.json asset.version field ('1.0' or '1.1')",
+              "covered_by": [
+                "CesiumGS/3d-tiles",
+                "OpenAEC-Foundation/3d-tiles-dll",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "3d-tiles-dll README: 'Rust reader for 3D Tiles 1.0 and 1.1 (b3dm, i3dm, pnts, cmpt, glTF tiles)'; asset.version from the 3D Tiles spec"
+            },
+            {
+              "label": "I3S scene layer packages (.slpk)",
+              "app_releases": "2017-present (spec)",
+              "marker": "I3S version field in the layer JSON (not checked)",
+              "covered_by": [
+                "Esri/i3s-spec",
+                "jasper-gis/i3s-slpk-inspector"
+              ],
+              "source": "Esri/i3s-spec repo exists; jasper-gis/i3s-slpk-inspector README (a Chinese-language SLPK quality checker, no version table seen)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/CesiumGS/3d-tiles",
+          "formats": [
+            ".json (tileset.json)",
+            ".b3dm",
+            ".i3dm",
+            ".pnts",
+            ".cmpt"
+          ],
+          "role": "spec/notes",
+          "versions": "3D Tiles 1.0 and 1.1",
+          "evidence": "repo description: 'Specification for streaming massive heterogeneous 3D geospatial datasets'",
+          "language": "none",
+          "approach": "spec",
+          "useful_for_rodeo": "The spec for tileset and tile formats Rodeo would read or write.",
+          "notes": "Last push 2026-12-04."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/3d-tiles-dll",
+          "formats": [
+            ".json (tileset.json)",
+            ".b3dm",
+            ".i3dm",
+            ".pnts",
+            ".cmpt",
+            ".terrain"
+          ],
+          "role": "read",
+          "versions": "3D Tiles 1.0 and 1.1; quantized-mesh terrain",
+          "evidence": "repo description: 'Rust reader for 3D Tiles 1.0 and 1.1 (b3dm, i3dm, pnts, cmpt, glTF tiles) and quantized-mesh terrain'",
+          "language": "Rust",
+          "approach": "own reader (tiles-read, tiles-model, tiles-core crates)",
+          "useful_for_rodeo": "A pure Rust reader laid out as core/model/read crates; the open-bim-suite architecture doc names it as the model for moving formats out of the app.",
+          "notes": "LGPL-3.0 (GitHub API). Pinned by git revision in open-bim-suite."
+        },
+        {
+          "url": "https://github.com/Esri/i3s-spec",
+          "formats": [
+            ".slpk"
+          ],
+          "role": "spec/notes",
+          "versions": "I3S (Scene Layer) spec",
+          "evidence": "repo description: 'This repository hosts the specification for Scene Layers which are containers for arbitrary...'",
+          "language": "none",
+          "approach": "spec",
+          "useful_for_rodeo": "The spec for SLPK contents; the only I3S reference found.",
+          "notes": "Last push 2025-01-31."
+        },
+        {
+          "url": "https://github.com/jasper-gis/i3s-slpk-inspector",
+          "formats": [
+            ".slpk"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: 'I3S-SLPK-数据质检工具' (I3S SLPK data quality tool)",
+          "language": "not checked",
+          "approach": "not checked",
+          "useful_for_rodeo": "A quality checker for SLPK packages: shows which files a valid package holds.",
+          "notes": "Last push 2026-04-03; license none."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".json (tileset.json)",
+            ".b3dm",
+            ".i3dm",
+            ".pnts",
+            ".cmpt"
+          ],
+          "role": "read",
+          "versions": "3D Tiles 1.0 and 1.1 through 3d-tiles-dll",
+          "evidence": "README lists 3D Tiles and quantized-mesh terrain; Cargo.toml pins tiles-read and tiles-model from 3d-tiles-dll; crates/suite-domain/src/loaders/tiles.rs",
+          "language": "Rust",
+          "approach": "adapter over 3d-tiles-dll",
+          "useful_for_rodeo": "Shows the adapter pattern and how it places glTF tiles.",
+          "notes": "LGPL-3.0 (LICENSE file)."
+        }
+      ],
+      "gaps": "I3S beyond the spec and one SLPK checker: no open I3S reader found. No open reader found for 3D Tiles 1.1 implicit tiling beyond 3d-tiles-dll.",
+      "searched": [
+        "gh search repos 'i3s slpk' (one result)",
+        "gh search repos '3d tiles reader' (rate limit, no result)",
+        "gh api verification of CesiumGS/3d-tiles, Esri/i3s-spec, 3d-tiles-dll"
+      ]
+    },
+    {
+      "app": "RealityCapture",
+      "vendor": "Capturing Reality (Epic Games)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".rcproj",
+            ".dat (per-model data)",
+            ".rcalign",
+            ".rcm"
+          ],
+          "what": "photogrammetry project: image paths, camera, mesh and point data",
+          "container": "project file plus companion .dat files; .rcproj is text-like (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for .rcproj or its .dat files. Epic's knowledge base notes image paths can be re-linked by editing the .rcproj file (vendor/community note, not a format spec).",
+      "searched": [
+        "WebSearch 'RealityCapture rcproj file format reverse engineering github'",
+        "gh search repos 'rcproj realitycapture' (rate limit, no result)"
+      ]
+    },
+    {
+      "app": "Agisoft Metashape",
+      "vendor": "Agisoft (Metashape, formerly PhotoScan)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".psx",
+            ".psz"
+          ],
+          "what": ".psx = project XML; .psz = project archive",
+          "container": ".psx is XML; .psz is a zip archive with doc.xml inside (PRONOM describes it as zip-based)",
+          "spec": "partial: PRONOM entries fmt/1502 (.psz) and fmt/1503 (.psx); DANS page on the format",
+          "versions": [
+            {
+              "label": "Metashape / PhotoScan PSX projects",
+              "app_releases": "PhotoScan through Metashape (not separated by release here)",
+              "marker": "PSX XML header pointing to project.zip (PRONOM fmt/1503)",
+              "covered_by": [
+                "gitlab.com/dodgyville/pypsxlib"
+              ],
+              "source": "PRONOM fmt/1502 and fmt/1503 (WebSearch); pypsxlib GitLab project page (WebFetch): 'Unofficial python library for reading, writing and managing Agisoft Photoscan/Metashape PSX projects'; MIT; README on the page says PSX only, not PSZ"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Metashape Python API",
+          "url": "https://www.agisoft.com/",
+          "notes": "a documented scripting API for the app itself, not a file SDK"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://gitlab.com/dodgyville/pypsxlib",
+          "formats": [
+            ".psx"
+          ],
+          "role": "read+write",
+          "versions": "Metashape/PhotoScan PSX projects (PSZ not stated)",
+          "evidence": "GitLab project page (WebFetch): 'Unofficial python library for reading, writing and managing Agisoft Photoscan/Metashape PSX projects'; MIT",
+          "language": "Python",
+          "approach": "own parser (per description)",
+          "useful_for_rodeo": "The only open PSX reader found; reading a PSX XML tree and its chunk zips is the fact to take from it.",
+          "notes": "Off GitHub (GitLab). Off-GitHub URL recorded so covered_by matches."
+        }
+      ],
+      "gaps": "Only pypsxlib found; it is on GitLab, not GitHub, and covers PSX only. PSZ (zip with doc.xml) is described by PRONOM but no open reader was found. No GitHub repo found. Its GitLab URL is recorded in repos and covered_by.",
+      "searched": [
+        "WebSearch 'Agisoft Metashape psx psz file format parser github'",
+        "gh search repos 'psx metashape' (no result)",
+        "WebFetch https://gitlab.com/dodgyville/pypsxlib (page loads)"
+      ]
+    },
+    {
+      "app": "Pix4D (Pix4Dmapper / Pix4Dcloud)",
+      "vendor": "Pix4D",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".p4d"
+          ],
+          "what": "Pix4D project (images, settings, outputs)",
+          "container": "closed (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .p4d found. dmckinno/pix4d_client is a client for the Pix4D Cloud API, not a project reader, so it is not listed as a format repo.",
+      "searched": [
+        "gh search repos 'pix4d' (no project-format repo found)",
+        "gh search repos 'pix4d p4d' (rate limit, no result)"
+      ]
+    },
+    {
+      "app": "Esri Shapefile",
+      "vendor": "Esri",
+      "status": "active (old format, still common)",
+      "formats": [
+        {
+          "ext": [
+            ".shp",
+            ".shx",
+            ".dbf",
+            ".prj"
+          ],
+          "what": "vector features (points, lines, polygons) with a dBASE attribute table",
+          "container": "custom binary (.shp), dBASE (.dbf)",
+          "spec": "published: Esri Shapefile Technical Description (1998)",
+          "versions": [
+            {
+              "label": "ESRI Shapefile",
+              "app_releases": "1998-present",
+              "marker": "file code 9994 big-endian at offset 0 in .shp",
+              "covered_by": [
+                "OSGeo/shapelib",
+                "georust/shapefile",
+                "OpenAEC-Foundation/open-bim-suite",
+                "OSGeo/gdal"
+              ],
+              "source": "Rodeo VERSIONS.md lists one version; shapefile crate description in open-bim-suite Cargo.toml: 'Shapefiles with their .dbf attributes'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/OSGeo/shapelib",
+          "formats": [
+            ".shp",
+            ".shx",
+            ".dbf"
+          ],
+          "role": "read+write",
+          "versions": "the one Esri shapefile format",
+          "evidence": "repo description: 'Official repository of shapelib'",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "The C reference reader for .shp and .dbf; the file rules Rodeo's own reader needs (big-endian code, record layout) are here.",
+          "notes": "Last push 2026-11-13; OSGeo."
+        },
+        {
+          "url": "https://github.com/georust/shapefile",
+          "formats": [
+            ".shp",
+            ".dbf"
+          ],
+          "role": "read+write",
+          "versions": "one format",
+          "evidence": "repo description: 'Rust read/write support for shapefiles'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small Rust reader; reference only.",
+          "notes": "Archived since 2019-01-27."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".shp",
+            ".dbf"
+          ],
+          "role": "read",
+          "versions": "one format",
+          "evidence": "README lists Shapefile; crates/suite-domain/src/loaders/shapefile.rs; Cargo.toml 'shapefile = 0.9' with encoding_rs",
+          "language": "Rust",
+          "approach": "adapter over the shapefile crate",
+          "useful_for_rodeo": "Shows the code-page handling for .dbf via encoding_rs.",
+          "notes": "LGPL-3.0."
+        },
+        {
+          "url": "https://github.com/OSGeo/gdal",
+          "formats": [
+            ".shp",
+            ".dbf"
+          ],
+          "role": "read+write",
+          "versions": "one format",
+          "evidence": "GDAL's OGR tree holds the Shapefile driver (ogr/ogrsf_frmts)",
+          "language": "C++",
+          "approach": "own driver",
+          "useful_for_rodeo": "Reference for the many attribute and projection edge cases.",
+          "notes": "MIT-style license per GDAL README."
+        }
+      ],
+      "gaps": "None known for the base format; no open project covers the .shp.xml or other Esri sidecars beyond GDAL.",
+      "searched": [
+        "gh api verification of OSGeo/shapelib, georust/shapefile",
+        "open-bim-suite Cargo.toml grep"
+      ]
+    },
+    {
+      "app": "Esri File Geodatabase (.gdb) and ArcGIS packages",
+      "vendor": "Esri",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".gdb (folder)"
+          ],
+          "what": "geodatabase of feature classes and tables",
+          "container": "folder of .gdbtable and .gdbtablx files (SQLite-like container not used)",
+          "spec": "closed; Esri publishes the File Geodatabase API SDK",
+          "versions": [
+            {
+              "label": "File Geodatabase API 1.4",
+              "app_releases": "ArcGIS 10.x onward (SDK label)",
+              "marker": "not checked",
+              "covered_by": [
+                "Esri/file-geodatabase-api",
+                "frett27/jfgdb",
+                "cartologic/fgdb2postgis",
+                "philiporlando/fgdb_to_gpkg",
+                "OSGeo/gdal"
+              ],
+              "source": "repo 'FileGeodatabaseAPI_1.4 (1.4.0.183)' in its description; jfgdb README embeds FileGeodatabaseAPI 1.4"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".lpk",
+            ".mpk",
+            ".aprx"
+          ],
+          "what": ".lpk = layer package; .mpk = map package; .aprx = ArcGIS Pro project",
+          "container": ".lpk/.mpk are zip packages; .aprx is a project package (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Esri File Geodatabase API",
+          "url": "https://github.com/Esri/file-geodatabase-api",
+          "notes": "Apache-2.0 repo; the API binaries are under Esri's File Geodatabase licence, which jfgdb's README says must be agreed to"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/Esri/file-geodatabase-api",
+          "formats": [
+            ".gdb"
+          ],
+          "role": "read+write",
+          "versions": "FileGeodatabaseAPI 1.4 (1.4.0.183)",
+          "evidence": "repo description: 'FileGeodatabaseAPI_1.4 (1.4.0.183) The File Geodatabase C++ API for Windows, Mac'",
+          "language": "C++ (closed binaries)",
+          "approach": "wraps Esri's closed API",
+          "useful_for_rodeo": "Facts only: the API defines the feature class and field types. Its code is a closed SDK; do not copy binaries.",
+          "notes": "Apache-2.0 repo; last push 2026-11-25."
+        },
+        {
+          "url": "https://github.com/OSGeo/gdal",
+          "formats": [
+            ".gdb"
+          ],
+          "role": "read",
+          "versions": "the OpenFileGDB driver reads .gdb without the Esri SDK",
+          "evidence": "ogr/ogrsf_frmts/openfilegdb exists in the repo tree (API check)",
+          "language": "C++",
+          "approach": "own parser (OpenFileGDB)",
+          "useful_for_rodeo": "The open reader that needs no Esri SDK: the best place to learn the .gdbtable layout from.",
+          "notes": "MIT-style per GDAL."
+        },
+        {
+          "url": "https://github.com/cartologic/fgdb2postgis",
+          "formats": [
+            ".gdb"
+          ],
+          "role": "read",
+          "versions": "Esri File Geodatabase (version not stated)",
+          "evidence": "repo description: 'Python library providing functionality for converting ESRI file geodatabase to PostGIS'",
+          "language": "Python",
+          "approach": "wraps the Esri SDK or GDAL (not checked)",
+          "useful_for_rodeo": "A converter that shows feature-class listing; reference only.",
+          "notes": "MIT, last push 2025-03-17."
+        },
+        {
+          "url": "https://github.com/frett27/jfgdb",
+          "formats": [
+            ".gdb"
+          ],
+          "role": "read+write",
+          "versions": "FileGeodatabaseAPI 1.4",
+          "evidence": "README: 'a java library wrapper and ESRI FileGeodatabaseAPI (1.4) embedding'",
+          "language": "Java",
+          "approach": "wraps Esri's closed API",
+          "useful_for_rodeo": "Wrapper only; not a format reader Rodeo can use.",
+          "notes": "Apache-2.0; last push 2022-06-06."
+        },
+        {
+          "url": "https://github.com/philiporlando/fgdb_to_gpkg",
+          "formats": [
+            ".gdb"
+          ],
+          "role": "read",
+          "versions": "Esri File Geodatabase to GeoPackage",
+          "evidence": "repo description: 'converts all feature classes within an Esri FileGeoDataBase'",
+          "language": "Python",
+          "approach": "not checked",
+          "useful_for_rodeo": "Converts gdb to gpkg; useful as a conversion check.",
+          "notes": "GPL-3.0; last push 2026-10-25."
+        },
+        {
+          "url": "https://github.com/bgtdevhub/fgdb-mcp-server",
+          "formats": [
+            ".gdb"
+          ],
+          "role": "read",
+          "versions": "Esri databases (SDE and GDB)",
+          "evidence": "repo description: 'Model Context Protocol server for Esri Databases (SDE and GDB)'",
+          "language": "not checked",
+          "approach": "not checked",
+          "useful_for_rodeo": "Not a format reader for Rodeo; listed for completeness.",
+          "notes": "MIT, last push 2026-04-09."
+        }
+      ],
+      "gaps": "No open reader for .lpk, .mpk or .aprx. The .gdb layout per version is only known through GDAL's OpenFileGDB and the closed API.",
+      "searched": [
+        "gh search repos 'file geodatabase reader' (no result)",
+        "gh search repos 'fgdb' (found fgdb2postgis, jfgdb, fgdb_to_gpkg, fgdb-mcp-server)",
+        "gh search repos 'lpk arcgis' (no result)",
+        "gh api verification of Esri/file-geodatabase-api, OSGeo/gdal openfilegdb path"
+      ]
+    },
+    {
+      "app": "CityGML",
+      "vendor": "OGC",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".gml",
+            ".xml"
+          ],
+          "what": "3D city model (GML application schema)",
+          "container": "XML (GML)",
+          "spec": "published: OGC CityGML standard (3.0 conceptual model cited by citygml4j README)",
+          "versions": [
+            {
+              "label": "CityGML 1.0",
+              "app_releases": "2008",
+              "marker": "namespace http://www.opengis.net/citygml/1.0",
+              "covered_by": [
+                "citygml4j/citygml4j",
+                "3dcitydb/importer-exporter"
+              ],
+              "source": "citygml4j README: 'CityGML 3.0, 2.0, and 1.0'; 3DCityDB README: 'Support for CityGML 2.0 and 1.0'"
+            },
+            {
+              "label": "CityGML 2.0",
+              "app_releases": "2012",
+              "marker": "namespace http://www.opengis.net/citygml/2.0",
+              "covered_by": [
+                "citygml4j/citygml4j",
+                "3dcitydb/importer-exporter",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "citygml4j and 3DCityDB READMEs; open-bim-suite README lists CityGML; crates/suite-domain/src/loaders/citygml.rs"
+            },
+            {
+              "label": "CityGML 3.0",
+              "app_releases": "2021",
+              "marker": "namespace http://www.opengis.net/citygml/3.0",
+              "covered_by": [
+                "citygml4j/citygml4j"
+              ],
+              "source": "citygml4j README: 'the CityGML 3.0 Conceptual Model'; 3DCityDB README lists 2.0 and 1.0 only"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/citygml4j/citygml4j",
+          "formats": [
+            ".gml",
+            ".xml"
+          ],
+          "role": "read+write",
+          "versions": "CityGML 3.0, 2.0 and 1.0",
+          "evidence": "README: 'The Open Source Java API for CityGML'; 'CityGML 3.0, 2.0, and 1.0'",
+          "language": "Java",
+          "approach": "own parser (JAXB-style model)",
+          "useful_for_rodeo": "The only open repo found that covers CityGML 3.0 in code; its model is the list of classes for each version.",
+          "notes": "Apache-2.0; last push 2026-11-24."
+        },
+        {
+          "url": "https://github.com/3dcitydb/importer-exporter",
+          "formats": [
+            ".gml",
+            ".xml"
+          ],
+          "role": "read+write",
+          "versions": "CityGML 2.0 and 1.0 (and CityJSON 1.0 per the README)",
+          "evidence": "README: 'Support for CityGML 2.0 and 1.0'",
+          "language": "Java",
+          "approach": "own parser into the 3D City Database",
+          "useful_for_rodeo": "How CityGML maps to a database; reference for the 2.0 geometry handling.",
+          "notes": "Apache-2.0 from 3.3.0 (earlier releases LGPL-3.0); last push 2026-08-11."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".gml"
+          ],
+          "role": "read",
+          "versions": "CityGML 2.0 (version handling not checked in source)",
+          "evidence": "README lists CityGML; crates/suite-domain/src/loaders/citygml.rs exists",
+          "language": "Rust",
+          "approach": "own reader in the app",
+          "useful_for_rodeo": "An in-browser-capable CityGML reader in the same language stack as Rodeo; it could be a model for a Rodeo CityGML import.",
+          "notes": "LGPL-3.0 (LICENSE file)."
+        }
+      ],
+      "gaps": "No open CityGML 1.0 writer; CityGML 3.0 readers beyond citygml4j not found; no open Rust or TypeScript CityGML 3.0 reader found.",
+      "searched": [
+        "gh api verification of citygml4j/citygml4j, 3dcitydb/importer-exporter",
+        "gh search repos 'citygml 3.0 reader' (no result)",
+        "gh search repos 'cityjson python reader' (no result)",
+        "tudelft3d/citygml-tools and ISO-TC211/citygml checked by API (not found)"
+      ]
+    },
+    {
+      "app": "CityJSON",
+      "vendor": "CityJSON community (3D BAG / TU Delft origin)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".json",
+            ".city.json"
+          ],
+          "what": "3D city model as JSON (CityGML-compatible)",
+          "container": "JSON",
+          "spec": "published: CityJSON specs repo (CC0)",
+          "versions": [
+            {
+              "label": "CityJSON 1.0 / 1.1",
+              "app_releases": "2019-2021",
+              "marker": "top-level 'version' field",
+              "covered_by": [
+                "cityjson/cjio",
+                "cityjson/specs",
+                "3dcitydb/importer-exporter"
+              ],
+              "source": "cjio README: 'v1.1 and v1.0 files can be upgraded automatically'; 3DCityDB README 'Support for CityJSON 1.0'"
+            },
+            {
+              "label": "CityJSON 2.0",
+              "app_releases": "2023-present",
+              "marker": "'version': '2.0'",
+              "covered_by": [
+                "cityjson/cjio",
+                "cityjson/specs",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "cjio README: 'Currently it supports CityJSON v2.0'; cityjson/specs repo holds schemas and specs folders"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/cityjson/specs",
+          "formats": [
+            ".json"
+          ],
+          "role": "spec/notes",
+          "versions": "CityJSON 1.0, 1.1, 2.0 spec and schemas",
+          "evidence": "repo contains schemas and specs folders plus a changelog",
+          "language": "none",
+          "approach": "spec",
+          "useful_for_rodeo": "Schemas for validating CityJSON; the best source for the JSON structure.",
+          "notes": "CC0-1.0; last push 2026-05-12."
+        },
+        {
+          "url": "https://github.com/cityjson/cjio",
+          "formats": [
+            ".json"
+          ],
+          "role": "read+write",
+          "versions": "CityJSON 2.0 read, 1.0 and 1.1 upgraded",
+          "evidence": "README: 'Currently it supports CityJSON v2.0, but v1.1 and v1.0 files can be upgraded automatically'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Reference for upgrading 1.x to 2.0.",
+          "notes": "MIT; last push 2025-05-09."
+        },
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".json"
+          ],
+          "role": "read",
+          "versions": "CityJSON as the README lists it (version not stated)",
+          "evidence": "README lists CityJSON; crates/suite-domain/src/loaders/cityjson.rs exists",
+          "language": "Rust",
+          "approach": "own reader in the app",
+          "useful_for_rodeo": "A CityJSON reader in a Rust viewer, close to what Rodeo could copy the logic of.",
+          "notes": "LGPL-3.0."
+        },
+        {
+          "url": "https://github.com/tudelft3d/val3dity",
+          "formats": [
+            ".json",
+            ".gml"
+          ],
+          "role": "read",
+          "versions": "validation of 3D primitives (ISO 19107) in CityJSON and CityGML inputs",
+          "evidence": "repo description: 'Validation of 3D primitives according to the international standard ISO19107'",
+          "language": "C++",
+          "approach": "own validator",
+          "useful_for_rodeo": "Geometry validation rules for solids; checks a model before export.",
+          "notes": "GPL-3.0; last push 2026-11-21. Not a format reader."
+        },
+        {
+          "url": "https://github.com/3dcitydb/importer-exporter",
+          "formats": [
+            ".json"
+          ],
+          "role": "read+write",
+          "versions": "CityJSON 1.0 (per README)",
+          "evidence": "README: 'Support for CityJSON 1.0'",
+          "language": "Java",
+          "approach": "own parser into the 3D City Database",
+          "useful_for_rodeo": "CityJSON 1.0 to database mapping; reference only.",
+          "notes": "Apache-2.0 from 3.3.0."
+        }
+      ],
+      "gaps": "No open CityJSON 1.0 writer; the 'Extensions' and 'Appearance' extensions in cityjson/specs were not checked against any reader.",
+      "searched": [
+        "gh api verification of cityjson/specs, cityjson/cjio, tudelft3d/val3dity",
+        "gh search repos 'cityjson python reader' (no result)"
+      ]
+    },
+    {
+      "app": "KML / KMZ",
+      "vendor": "Google (KML), OGC (KML 2.2 standard)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".kml",
+            ".kmz"
+          ],
+          "what": "geographic placemarks, paths and overlays (KMZ is zipped KML)",
+          "container": "XML (KML); KMZ is a zip with doc.kml",
+          "spec": "published: OGC KML 2.2 (libkml README: 'Reference implementation of OGC KML 2.2')",
+          "versions": [
+            {
+              "label": "KML 2.2",
+              "app_releases": "2008-present",
+              "marker": "root <kml xmlns='http://www.opengis.net/kml/2.2'>",
+              "covered_by": [
+                "google/libkml",
+                "mathieu17g/FastKML.jl",
+                "OSGeo/gdal"
+              ],
+              "source": "libkml description (reference implementation of OGC KML 2.2); FastKML.jl README: 'KMZ (zipped KML) support via a ZipArchives weak-dependency extension'"
+            },
+            {
+              "label": "KML 2.3",
+              "app_releases": "2015 (OGC standard)",
+              "marker": "namespace kml/2.3 (not checked)",
+              "covered_by": [],
+              "source": "not verified in any repo here"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/google/libkml",
+          "formats": [
+            ".kml",
+            ".kmz"
+          ],
+          "role": "read+write",
+          "versions": "KML 2.2",
+          "evidence": "repo description: 'Reference implementation of OGC KML 2.2'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference KML and KMZ reader and writer; Rodeo's KML export already writes 2.2, so the reference is what to test against.",
+          "notes": "Archived since 2016-10-25."
+        },
+        {
+          "url": "https://github.com/mathieu17g/FastKML.jl",
+          "formats": [
+            ".kml",
+            ".kmz"
+          ],
+          "role": "read+write",
+          "versions": "KML 2.2 (KMZ via ZipArchives)",
+          "evidence": "README: 'A high-performance KML/KMZ reader and writer for Julia'",
+          "language": "Julia",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second KML and KMZ reader to compare.",
+          "notes": "MIT; last push 2026-11-10."
+        },
+        {
+          "url": "https://github.com/kf4x/KML-KMZ-Parser",
+          "formats": [
+            ".kml",
+            ".kmz"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: 'This parser takes KML/KMZ and parses it into JSON'",
+          "language": "not checked",
+          "approach": "own parser",
+          "useful_for_rodeo": "Small JSON-output parser; reference only.",
+          "notes": "No license; last push 2014-04-05; stale."
+        },
+        {
+          "url": "https://github.com/OSGeo/gdal",
+          "formats": [
+            ".kml",
+            ".kmz"
+          ],
+          "role": "read+write",
+          "versions": "KML 2.2 via GDAL's KML and libkml drivers",
+          "evidence": "GDAL's ogr/ogrsf_frmts tree holds kml and libkml directories (API check)",
+          "language": "C++",
+          "approach": "own driver",
+          "useful_for_rodeo": "Another reader and writer to test KML output against.",
+          "notes": "MIT-style per GDAL."
+        }
+      ],
+      "gaps": "No open KML 2.3 reader found; libkml is archived.",
+      "searched": [
+        "gh search repos 'kml kmz parser' (two results)",
+        "gh api verification of google/libkml"
+      ]
+    },
+    {
+      "app": "GeoPackage",
+      "vendor": "OGC",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".gpkg"
+          ],
+          "what": "SQLite container for vector and raster geospatial data",
+          "container": "SQLite",
+          "spec": "published: https://www.geopackage.org/spec/ (repo opengeospatial/geopackage tracks the latest)",
+          "versions": [
+            {
+              "label": "GeoPackage 1.0 (OGC adopted) and later revisions",
+              "app_releases": "2014-present",
+              "marker": "application_id 'GPKG' and user_version in the SQLite header (per the spec, not re-read)",
+              "covered_by": [
+                "opengeospatial/geopackage",
+                "OSGeo/gdal"
+              ],
+              "source": "repo README: 'the GitHub repository ... tracks the latest version of the standard as it evolves ... version 1.0 has been adopted'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/opengeospatial/geopackage",
+          "formats": [
+            ".gpkg"
+          ],
+          "role": "spec/notes",
+          "versions": "GeoPackage 1.0 and later revisions as the spec evolves",
+          "evidence": "README: 'An asciidoc version of the GeoPackage specification'; 'version 1.0 has been adopted'",
+          "language": "none",
+          "approach": "spec",
+          "useful_for_rodeo": "The spec for the tables Rodeo would read; a SQLite reader in the browser (sql.js) could read a gpkg.",
+          "notes": "NOASSERTION (OGC); last push 2026-11-10."
+        },
+        {
+          "url": "https://github.com/OSGeo/gdal",
+          "formats": [
+            ".gpkg"
+          ],
+          "role": "read+write",
+          "versions": "GeoPackage 1.x as GDAL supports it",
+          "evidence": "GDAL's ogr/ogrsf_frmts tree holds the GPKG driver (API existence of OSGeo/gdal confirmed)",
+          "language": "C++",
+          "approach": "own driver",
+          "useful_for_rodeo": "The reference reader and writer for GPKG features.",
+          "notes": "MIT-style."
+        }
+      ],
+      "gaps": "No separate GeoPackage library for TypeScript found in this search; the spec and GDAL are the open routes.",
+      "searched": [
+        "gh api verification of opengeospatial/geopackage",
+        "gh search repos 'geopackage' (not run after rate limit)"
+      ]
+    },
+    {
+      "app": "LandXML",
+      "vendor": "LandXML.org (LandXML 1.x and 2.0)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".xml (LandXML)"
+          ],
+          "what": "civil design exchange: surfaces (TIN), alignments, profiles, parcels",
+          "container": "XML",
+          "spec": "published: LandXML schema at landxml.org (not re-read)",
+          "versions": [
+            {
+              "label": "LandXML 1.0",
+              "app_releases": "2002",
+              "marker": "root <LandXML version='1.0'> or no version attribute",
+              "covered_by": [
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "Rodeo docs/VERSIONS.md lists LandXML 1.0 to 2.0 (4 versions) as not yet supported"
+            },
+            {
+              "label": "LandXML 1.2 and 2.0",
+              "app_releases": "2008-present",
+              "marker": "root <LandXML version='1.2'> or '2.0'",
+              "covered_by": [
+                "mac999/landxml_parser",
+                "nathancrews/LandXML2glTF",
+                "lekks/tin2dem",
+                "iskandern/KoTIN",
+                "lutraconsulting/qgis-landxml-mesh-plugin",
+                "OpenAEC-Foundation/open-bim-suite"
+              ],
+              "source": "nathancrews/LandXML2glTF README: 'Converts LandXML files versions 1.x-2.0'; open-bim-suite README lists LandXML and its loader landxml.rs"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/OpenAEC-Foundation/open-bim-suite",
+          "formats": [
+            ".xml"
+          ],
+          "role": "read",
+          "versions": "LandXML 1.x and 2.0 as the README lists it; surfaces through the mesher",
+          "evidence": "README 'LandXML'; crates/suite-domain/src/loaders/landxml.rs; Cargo.toml comment 'Polygon triangulation, LandXML surfaces and native CAD mesh import'",
+          "language": "Rust",
+          "approach": "own reader in the app",
+          "useful_for_rodeo": "Reads LandXML surfaces into meshes in a Rust viewer: the closest comparison for a Rodeo LandXML import.",
+          "notes": "LGPL-3.0."
+        },
+        {
+          "url": "https://github.com/nathancrews/LandXML2glTF",
+          "formats": [
+            ".xml"
+          ],
+          "role": "read",
+          "versions": "LandXML 1.x to 2.0",
+          "evidence": "README: 'Converts LandXML files versions 1.x-2.0 to glTF for fast 3D viewing'",
+          "language": "not checked",
+          "approach": "own parser",
+          "useful_for_rodeo": "Shows how surfaces and faces map into glTF.",
+          "notes": "NOASSERTION license; last push 2024-06-30."
+        },
+        {
+          "url": "https://github.com/mac999/landxml_parser",
+          "formats": [
+            ".xml"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: 'LandXML parser'",
+          "language": "not checked",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small parser for comparison.",
+          "notes": "No license; last push 2026-07-13."
+        },
+        {
+          "url": "https://github.com/lekks/tin2dem",
+          "formats": [
+            ".xml"
+          ],
+          "role": "read",
+          "versions": "LandXML TIN surfaces",
+          "evidence": "repo description: 'LandXML TIN files to DEM files converter'",
+          "language": "not checked",
+          "approach": "own parser",
+          "useful_for_rodeo": "TIN to DEM logic; surface reading.",
+          "notes": "MIT; last push 2025-11-10."
+        },
+        {
+          "url": "https://github.com/iskandern/KoTIN",
+          "formats": [
+            ".xml",
+            ".dxf"
+          ],
+          "role": "read",
+          "versions": "LandXML (version not stated)",
+          "evidence": "repo description: '3D viewer for DXF and LandXML'",
+          "language": "not checked",
+          "approach": "own parser",
+          "useful_for_rodeo": "A viewer that reads LandXML surfaces; reference.",
+          "notes": "Apache-2.0; last push 2026-10-26."
+        },
+        {
+          "url": "https://github.com/lutraconsulting/qgis-landxml-mesh-plugin",
+          "formats": [
+            ".xml"
+          ],
+          "role": "read+write",
+          "versions": "LandXML surfaces both ways",
+          "evidence": "repo description: 'Imports and Exports LandXML surfaces into QGIS mesh layers'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Surface export to LandXML in a GIS mesh form.",
+          "notes": "GPL-2.0-only (cannot copy, facts only); last push 2023-12-07."
+        }
+      ],
+      "gaps": "LandXML 1.0 and 1.1 readers beyond open-bim-suite not found; no writer apart from the QGIS plug-in and CivilCraft (not checked for LandXML output).",
+      "searched": [
+        "gh search repos 'landxml' (ten results, verified)",
+        "gh api verification of LandXML repos"
+      ]
+    },
+    {
+      "app": "12d Solution",
+      "vendor": "12d Solutions",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".12da"
+          ],
+          "what": "12d project (surfaces, alignments, design data)",
+          "container": "closed (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader found. 12d exports LandXML, but that route is covered under LandXML.",
+      "searched": [
+        "not searched directly after the GitHub rate limit; LandXML searches cover its export route"
+      ]
+    },
+    {
+      "app": "Trimble Business Center",
+      "vendor": "Trimble",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".tbc (project)",
+            ".tbp (project package)"
+          ],
+          "what": "survey and civil project (points, surfaces, alignments)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .tbc. Note: '.tbp' in open-bim-suite is Project packages (Trimble-like) in the app's own reader, not verified as TBC. The tbc tree at github.com/jeremytammik/tbc is a blog about Autodesk APIs, not a reader.",
+      "searched": [
+        "gh search repos 'trimble tbc' (not run after rate limit)",
+        "WebSearch 'Trimble Business Center file format'"
+      ]
+    },
+    {
+      "app": "Bentley OpenRoads / InRoads",
+      "vendor": "Bentley Systems",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".alg",
+            ".dtm",
+            ".tin"
+          ],
+          "what": ".alg = alignments; .dtm/.tin = terrain surfaces; OpenRoads project data in the .dgn or ProjectWise",
+          "container": "closed (InRoads .dtm and .tin are binary)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .alg, .dtm or .tin. Only LandXML export exists as the open route (covered under LandXML).",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "Autodesk InfraWorks",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".sqlite"
+          ],
+          "what": "InfraWorks model (SQLite database of features and surfaces)",
+          "container": "SQLite",
+          "spec": "closed (schema not published)",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for the InfraWorks .sqlite schema found. It is SQLite, so any SQLite reader opens the file; the schema is Autodesk's.",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "Carlson",
+      "vendor": "Carlson Software",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".crd (survey)",
+            ".dwg/.dxf exports"
+          ],
+          "what": "survey and civil (raw survey data, surfaces)",
+          "container": "closed (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for Carlson's native files found; its LandXML and DXF exports are covered elsewhere.",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "AVEVA PDMS / E3D / Review",
+      "vendor": "AVEVA (Schneider)",
+      "status": "active (PDMS retired in favour of E3D; Review continues)",
+      "formats": [
+        {
+          "ext": [
+            ".rvm",
+            ".att",
+            ".rev"
+          ],
+          "what": ".rvm = binary model geometry; .att = attributes; .rev = review model with markups",
+          "container": "custom binary (RVM, ATT); REV is binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "RVM / ATT (PDMS export)",
+              "app_releases": "2000s-present",
+              "marker": "RVM header record 'HEAD' and version string in the first record (per cdyk parser sources)",
+              "covered_by": [
+                "cdyk/rvmparser",
+                "Anehta/PPEngine",
+                "Formal-Systems-Laboratory/rvm-parser",
+                "vegarringdal/rvm_parser_glb"
+              ],
+              "source": "cdyk/rvmparser README: 'Reads AVEVA PDMS binary RVM and attribute files'; its src has ParserRVM.cpp and ParserAtt.cpp; PPEngine README lists REV, RVM and VUE"
+            },
+            {
+              "label": "REV (Review model)",
+              "app_releases": "not stated",
+              "marker": "not checked",
+              "covered_by": [
+                "Anehta/PPEngine"
+              ],
+              "source": "PPEngine README 'Supported formats: REV · RVM · STEP · VUE'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/cdyk/rvmparser",
+          "formats": [
+            ".rvm",
+            ".att"
+          ],
+          "role": "read+export",
+          "versions": "AVEVA PDMS binary RVM and ATT files as the README states; PDMS version range not stated",
+          "evidence": "README: 'Code to work with AVEVA PDMS RVM files ... Reads AVEVA PDMS binary RVM and attribute files ... Exports geometry as Wavefront OBJ files'; src has ParserRVM.cpp, ParserAtt.cpp and ExportGLTF.cpp, ExportRev.cpp",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The best open RVM and ATT reader: the primitive set and grouping rules are the facts to learn from, and it is MIT so the logic can be copied.",
+          "notes": "MIT, last push 2025-08-25. Writes glTF and REV in the tree (ExportRev.cpp)."
+        },
+        {
+          "url": "https://github.com/Anehta/PPEngine",
+          "formats": [
+            ".rev",
+            ".rvm",
+            ".vue"
+          ],
+          "role": "read",
+          "versions": "REV, RVM and VUE as the README lists them",
+          "evidence": "README: 'Supported formats: REV · RVM · STEP · VUE'; 'PDMS rvm parser, rev parser, Aveva Marine, PDMS, TribonM3 Model Viewer'",
+          "language": "not checked (closed binaries)",
+          "approach": "closed-source viewer, free binaries",
+          "useful_for_rodeo": "Facts only: confirms REV and VUE are read by a free viewer, and gives a second check on RVM layout. No source to copy.",
+          "notes": "License field 'Free' with no OSS license; binaries on the Releases page; source not in this repo. Last push 2026-05-13."
+        },
+        {
+          "url": "https://github.com/Formal-Systems-Laboratory/rvm-parser",
+          "formats": [
+            ".rvm"
+          ],
+          "role": "spec/notes",
+          "versions": "RVM and MOP specifications as formal grammars",
+          "evidence": "repo description: 'Parsing RVM and MOP specifications using K framework'",
+          "language": "K framework",
+          "approach": "formal spec",
+          "useful_for_rodeo": "A formal grammar of the RVM layout, a second reading of the record structure.",
+          "notes": "No license; last push 2016-05-12; old."
+        },
+        {
+          "url": "https://github.com/vegarringdal/rvm_parser_glb",
+          "formats": [
+            ".rvm"
+          ],
+          "role": "read",
+          "versions": "RVM as the README states",
+          "evidence": "repo description: 'parse rvm files into merged glb file'",
+          "language": "not checked",
+          "approach": "not checked",
+          "useful_for_rodeo": "Merges RVM groups into one glTF; reference for grouping.",
+          "notes": "No license; last push 2025-11-14."
+        }
+      ],
+      "gaps": "No open reader or writer for .rev's full markup, nor .att version markers beyond cdyk's parser. Autodesk-style E3D formats (.pml, .pmlxml) are not in this group's list.",
+      "searched": [
+        "gh search repos 'rvm parser' (found PPEngine, rvm-parser, rvm_parser_glb)",
+        "gh api verification of cdyk/rvmparser",
+        "WebSearch for PDMS RVM readers"
+      ]
+    },
+    {
+      "app": "Intergraph / Hexagon SmartPlant Review",
+      "vendor": "Hexagon (Intergraph)",
+      "status": "active (SmartPlant Review, Hexagon)",
+      "formats": [
+        {
+          "ext": [
+            ".vue",
+            ".dri"
+          ],
+          "what": ".vue = Review view file (3D model view); .dri = SmartPlant Review drawing or model index",
+          "container": "closed binary",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Anehta/PPEngine",
+          "formats": [
+            ".vue"
+          ],
+          "role": "read",
+          "versions": "VUE as the README lists it; version not stated",
+          "evidence": "README 'Supported formats: REV · RVM · STEP · VUE'",
+          "language": "not checked (closed binaries)",
+          "approach": "closed-source viewer, free binaries",
+          "useful_for_rodeo": "Facts only that a free viewer opens VUE. No source.",
+          "notes": "No OSS license."
+        }
+      ],
+      "gaps": "No open reader for .dri and no open VUE format description found. Only PPEngine's claim that it opens VUE.",
+      "searched": [
+        "gh search repos 'smartplant vue' (no result)",
+        "WebSearch for SmartPlant Review file formats (not run)"
+      ]
+    },
+    {
+      "app": "Autodesk Plant 3D",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dcf"
+          ],
+          "what": "Plant 3D drawing data (project component file)",
+          "container": "closed (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .dcf found. Plant 3D exports to DWG and IFC (both covered elsewhere in Rodeo's table).",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "CADWorx",
+      "vendor": "Hexagon (CADWorx & Analysis)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg (CADWorx drawings)",
+            ".dcf (CADWorx project)"
+          ],
+          "what": "piping design drawings and project data",
+          "container": "DWG (AutoCAD-based) and closed project files",
+          "spec": "closed (project files)",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for CADWorx-specific project data found. Its drawings are DWG, which is covered by other groups.",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "Autodesk Fabrication (ESTmep, CADmep)",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".maj",
+            ".itm",
+            ".cxm"
+          ],
+          "what": ".maj = project; .itm = item (fitting or part); .cxm = catalogue",
+          "container": "closed binary",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for .maj, .itm or .cxm found; no ITM reader in the searches.",
+      "searched": [
+        "gh search repos 'fabrication itm' (no result)"
+      ]
+    },
+    {
+      "app": "MagiCAD",
+      "vendor": "MagiCAD Group",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg/.rvt (hosted in Revit and AutoCAD)"
+          ],
+          "what": "MEP (HVAC, electrical, plumbing) model data; native data is in the host app",
+          "container": "host app files plus MagiCAD's own data tables",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open MagiCAD-specific reader found. Its model is held in Revit or AutoCAD files, covered by those apps' groups.",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "DDS-CAD",
+      "vendor": "DDS (Data Design System)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dds"
+          ],
+          "what": "DDS-CAD drawing and model",
+          "container": "closed (not verified)",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for DDS-CAD files found.",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    },
+    {
+      "app": "gbXML",
+      "vendor": "GBXML.org (Green Building XML)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".gbxml",
+            ".xml"
+          ],
+          "what": "building energy model exchange (geometry, zones, materials, schedules)",
+          "container": "XML",
+          "spec": "published: XSD schemas in GreenBuildingXML/gbXML_Schemas",
+          "versions": [
+            {
+              "label": "gbXML 5.10, 5.11, 5.12",
+              "app_releases": "not stated",
+              "marker": "root element <gbXML> with a xmlns attribute naming the schema version (per XSD file name)",
+              "covered_by": [
+                "GreenBuildingXML/gbXML_Schemas",
+                "gbxml/gbXMLReadWrite"
+              ],
+              "source": "schema file names in GreenBuildingXML_Ver5.10.xsd, 5.11, 5.12; gbXMLReadWrite README: 'XSD 5.11'"
+            },
+            {
+              "label": "gbXML 6.00, 6.01",
+              "app_releases": "not stated",
+              "marker": "same root with version 6.00/6.01 in the XSD name",
+              "covered_by": [
+                "GreenBuildingXML/gbXML_Schemas"
+              ],
+              "source": "schema files GreenBuildingXML_Ver6.00.xsd and 6.01.xsd in the repo"
+            },
+            {
+              "label": "gbXML 7.02, 7.03, 7.04",
+              "app_releases": "not stated",
+              "marker": "same root with version 7.x in the XSD name",
+              "covered_by": [
+                "GreenBuildingXML/gbXML_Schemas"
+              ],
+              "source": "schema files Ver7.02.xsd, 7.03.xsd, 7.04.xsd in the repo"
+            },
+            {
+              "label": "gbXML 8.01 (current)",
+              "app_releases": "not stated",
+              "marker": "same root with version 8.01 in the XSD name",
+              "covered_by": [
+                "GreenBuildingXML/gbXML_Schemas"
+              ],
+              "source": "gbXML_Schemas README: 'The current version is 8.01'; file GreenBuildingXML_Ver8.01.xsd"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/GreenBuildingXML/gbXML_Schemas",
+          "formats": [
+            ".gbxml",
+            ".xml"
+          ],
+          "role": "spec/notes",
+          "versions": "5.10, 5.11, 5.12, 6.00, 6.01, 7.02, 7.03, 7.04, 8.01",
+          "evidence": "repo tree lists each XSD; README: 'Includes current and previous gbXML .xsd files. The current version is 8.01'",
+          "language": "none",
+          "approach": "schemas",
+          "useful_for_rodeo": "All nine schema versions; Rodeo's gbXML export (if it adds one) can validate against them. The version list is the fastest route to the version table.",
+          "notes": "Last push 2026-06-23; license none."
+        },
+        {
+          "url": "https://github.com/GreenBuildingXML/Sample_gbXML_Files",
+          "formats": [
+            ".gbxml"
+          ],
+          "role": "test-files",
+          "versions": "a wide variety of vendor files (versions not listed)",
+          "evidence": "repo description: 'Includes a wide variety of sample gbXML files from different vendors and organizations.'",
+          "language": "none",
+          "approach": "sample files",
+          "useful_for_rodeo": "Real sample gbXML files from many vendors to test an import against.",
+          "notes": "Last push 2020-06-20; no license file in the API result."
+        },
+        {
+          "url": "https://github.com/gbxml/gbXMLReadWrite",
+          "formats": [
+            ".gbxml"
+          ],
+          "role": "read+write",
+          "versions": "XSD 5.11",
+          "evidence": "repo description: 'an open source project in C# that properly creates gbXML as per XSD 5.11'",
+          "language": "C#",
+          "approach": "own writer",
+          "useful_for_rodeo": "A writer for gbXML 5.11; a model for element order.",
+          "notes": "Last push 2021-10-09; no license in the API result."
+        },
+        {
+          "url": "https://github.com/ladybug-tools/spider-gbxml-tools",
+          "formats": [
+            ".gbxml"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: 'Scripts to help you view and manage gbXML files'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Read and manage gbXML scripts under MIT.",
+          "notes": "MIT; last push 2021-09-21."
+        },
+        {
+          "url": "https://github.com/weilixu/gbEplus",
+          "formats": [
+            ".gbxml"
+          ],
+          "role": "read+write",
+          "versions": "gbXML to EnergyPlus; gbXML version not stated",
+          "evidence": "repo description: 'Open source gbXML to EnergyPlus convertor'",
+          "language": "not checked",
+          "approach": "own parser",
+          "useful_for_rodeo": "Maps gbXML zones and surfaces to IDF objects; a bridge between gbXML and EnergyPlus.",
+          "notes": "No license; last push 2017-07-28."
+        },
+        {
+          "url": "https://github.com/NatLabRockies/gbxml-to-openstudio",
+          "formats": [
+            ".gbxml",
+            ".osm"
+          ],
+          "role": "read+write",
+          "versions": "gbXML from Revit Systems Analysis (version not stated)",
+          "evidence": "repo description: 'Releases of the OpenStudio CLI for Revit Systems Analysis'",
+          "language": "not checked",
+          "approach": "wraps OpenStudio",
+          "useful_for_rodeo": "A bridge from gbXML to OpenStudio's model; reference.",
+          "notes": "Last push 2026-10-01; no license in the API result."
+        },
+        {
+          "url": "https://github.com/ladybug-tools/spider",
+          "formats": [
+            ".gbxml"
+          ],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description: '3D interactive analysis in your browser mostly written around the Three.js'",
+          "language": "JavaScript",
+          "approach": "not checked",
+          "useful_for_rodeo": "A browser 3D viewer in Three.js; reads gbXML per its project; not checked in source.",
+          "notes": "MIT? license not checked in this pass."
+        }
+      ],
+      "gaps": "No open gbXML 5.10 or 6.x reader with a verified version table. The GreenBuildingXML schemas exist but no reader was checked against all nine.",
+      "searched": [
+        "gh search repos 'gbxml' (ten results)",
+        "gh api verification of GreenBuildingXML repos and gbXMLReadWrite"
+      ]
+    },
+    {
+      "app": "EnergyPlus (IDF and epJSON)",
+      "vendor": "US DOE / NREL (now NatLabRockies)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".idf",
+            ".epJSON"
+          ],
+          "what": "building energy simulation input (IDF text, epJSON JSON)",
+          "container": "text (IDF); JSON (epJSON)",
+          "spec": "published: EnergyPlus I/O reference; epJSON schema in NatLabRockies/EnergyPlus",
+          "versions": [
+            {
+              "label": "IDF (EnergyPlus text input; version range not checked)",
+              "app_releases": "not stated",
+              "marker": "'Version,X.Y;' object at the top of the IDF",
+              "covered_by": [
+                "NatLabRockies/EnergyPlus",
+                "santoshphilip/eppy",
+                "idfkit/idfkit",
+                "stevenkfirth/eprun"
+              ],
+              "source": "eppy and idfkit READMEs describe IDF; the 'Version' object is the EnergyPlus IDF convention (not checked in a repo file)"
+            },
+            {
+              "label": "epJSON",
+              "app_releases": "2019-present",
+              "marker": "JSON object with 'Version' key in the top level",
+              "covered_by": [
+                "NatLabRockies/EnergyPlus",
+                "idfkit/idfkit-js",
+                "pyenergyplus/eppy3000",
+                "SchildCode/EpXL",
+                "ORNL-BTRIC/epJSON-Editor"
+              ],
+              "source": "eppy3000 README: 'E+ Scripting Language using the epJSON file format'; idfkit README: 'IDF/epJSON toolkit'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/NatLabRockies/EnergyPlus",
+          "formats": [
+            ".idf",
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "IDF and epJSON as the simulation engine reads them; per the release line",
+          "evidence": "repo description: 'EnergyPlus is a whole building energy simulation program'",
+          "language": "C++",
+          "approach": "own parser (the engine)",
+          "useful_for_rodeo": "The authoritative IDF and epJSON reader; its schema files define every object and field.",
+          "notes": "Repo moved from NREL to NatLabRockies; NOASSERTION (BSD-style); last push 2026-12-04."
+        },
+        {
+          "url": "https://github.com/idfkit/idfkit",
+          "formats": [
+            ".idf",
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "IDF and epJSON per its README; EnergyPlus version range not checked",
+          "evidence": "README: 'an EnergyPlus IDF and epJSON toolkit for Python, with no third-party dependencies'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A fast IDF and epJSON parser under MIT; the best reference for writing a Rodeo export of the building energy model.",
+          "notes": "MIT; last push 2026-12-02."
+        },
+        {
+          "url": "https://github.com/idfkit/idfkit-js",
+          "formats": [
+            ".idf",
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "IDF and epJSON for JavaScript and TypeScript",
+          "evidence": "repo description: 'EnergyPlus IDF and epJSON parsing and manipulation for JavaScript and TypeScript'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "The most useful one for Rodeo: TypeScript, MIT, same language stack.",
+          "notes": "MIT; last push 2026-12-02."
+        },
+        {
+          "url": "https://github.com/santoshphilip/eppy",
+          "formats": [
+            ".idf"
+          ],
+          "role": "read+write",
+          "versions": "IDF (EnergyPlus versions per its README)",
+          "evidence": "repo description: 'scripting language for E+, EnergyPlus'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A long-running IDF editor; reference for IDF object structure.",
+          "notes": "MIT; last push 2026-08-26."
+        },
+        {
+          "url": "https://github.com/pyenergyplus/eppy3000",
+          "formats": [
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "epJSON",
+          "evidence": "repo description: 'E+ Scripting Language using the epJSON file format'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A scripting layer over epJSON; reference for field names.",
+          "notes": "MPL-2.0; last push 2024-06-05."
+        },
+        {
+          "url": "https://github.com/stevenkfirth/eprun",
+          "formats": [
+            ".idf",
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "runs the engine on IDF and epJSON; version range not stated",
+          "evidence": "repo description: 'Python functions & classes for running EnergyPlus simulations and working with Energy'",
+          "language": "Python",
+          "approach": "wraps the EnergyPlus engine",
+          "useful_for_rodeo": "Runs simulations; reference for driving the engine.",
+          "notes": "MIT; last push 2022-03-09."
+        },
+        {
+          "url": "https://github.com/SchildCode/EpXL",
+          "formats": [
+            ".idf",
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "IDF and epJSON through Excel",
+          "evidence": "repo description: 'EnergyPlus Microsoft Excel user-interface, enabling import/export of both .epJSON and ...'",
+          "language": "VBA",
+          "approach": "own parser (VBA)",
+          "useful_for_rodeo": "Reference only: a spreadsheet view of the objects.",
+          "notes": "GPL-3.0; last push 2023-12-13."
+        },
+        {
+          "url": "https://github.com/ORNL-BTRIC/epJSON-Editor",
+          "formats": [
+            ".epJSON"
+          ],
+          "role": "read+write",
+          "versions": "epJSON",
+          "evidence": "repo description: 'epJSON Editor is a cross-platform GUI application designed to edit EnergyPlus epJSON'",
+          "language": "not checked",
+          "approach": "not checked",
+          "useful_for_rodeo": "An editor UI, reference only.",
+          "notes": "NOASSERTION; last push 2022-12-29."
+        }
+      ],
+      "gaps": "EnergyPlus IDF versions before 8.x are not separated by any repo here; no repo checked against each release's object list.",
+      "searched": [
+        "gh search repos 'epjson' (eight results)",
+        "gh api verification of NatLabRockies/EnergyPlus, idfkit, eppy, eppy3000, eprun"
+      ]
+    },
+    {
+      "app": "OpenStudio",
+      "vendor": "NatLabRockies (formerly NREL)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".osm",
+            ".osw"
+          ],
+          "what": ".osm = OpenStudio model; .osw = workflow file",
+          "container": "text (Ruby-readable OSM syntax, not JSON)",
+          "spec": "published: OpenStudio SDK docs in NatLabRockies/OpenStudio",
+          "versions": [
+            {
+              "label": "OpenStudio model (OSM)",
+              "app_releases": "2010-present",
+              "marker": "first line 'OS:Version,X.Y.Z' (not checked)",
+              "covered_by": [
+                "NatLabRockies/OpenStudio",
+                "NatLabRockies/gbxml-to-openstudio"
+              ],
+              "source": "repo exists (API check); marker is the OpenStudio convention, not re-read"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/NatLabRockies/OpenStudio",
+          "formats": [
+            ".osm",
+            ".osw"
+          ],
+          "role": "read+write",
+          "versions": "OSM as the SDK reads and writes it",
+          "evidence": "repo description: 'OpenStudio is a cross-platform collection of software tools to support whole building ener...'",
+          "language": "C++ (with Ruby and Python bindings)",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference OSM reader and writer; reference for energy model object types.",
+          "notes": "NOASSERTION (BSD-style); last push 2026-12-03."
+        },
+        {
+          "url": "https://github.com/NatLabRockies/gbxml-to-openstudio",
+          "formats": [
+            ".osm",
+            ".gbxml"
+          ],
+          "role": "read+write",
+          "versions": "OSM from gbXML from Revit Systems Analysis",
+          "evidence": "repo description: 'Releases of the OpenStudio CLI for Revit Systems Analysis'",
+          "language": "C++",
+          "approach": "wraps OpenStudio",
+          "useful_for_rodeo": "The gbXML-to-OSM bridge; reference.",
+          "notes": "Last push 2026-10-01."
+        }
+      ],
+      "gaps": "No open OSM reader in TypeScript found; OSM is Ruby-syntax text and the reader is in OpenStudio's C++ SDK.",
+      "searched": [
+        "gh search repos 'openstudio osm parser' (no result)",
+        "gh api verification of NatLabRockies/OpenStudio"
+      ]
+    },
+    {
+      "app": "eQUEST",
+      "vendor": "DOE-2 / Building Design Consortium (eQUEST)",
+      "status": "unknown (not checked)",
+      "formats": [
+        {
+          "ext": [
+            ".inp",
+            ".pd2",
+            ".bdl"
+          ],
+          "what": ".inp = DOE-2 input; .pd2 = project data; .bdl = building description",
+          "container": "text (DOE-2 input syntax); binary (.pd2)",
+          "spec": "partial: DOE-2 input manual (not checked)",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for eQUEST .pd2 or .inp found. The .inp is DOE-2 syntax; no open DOE-2 parser found in the searches.",
+      "searched": [
+        "gh search repos 'eQUEST inp parser' (no result)",
+        "gh search repos 'pd2 equest' (no result)"
+      ]
+    },
+    {
+      "app": "IES VE (Integrated Environmental Solutions Virtual Environment)",
+      "vendor": "Integrated Environmental Solutions",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".ve"
+          ],
+          "what": "IES VE project (model and simulation data)",
+          "container": "closed",
+          "spec": "closed",
+          "versions": [],
+          "repos": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open IES VE reader found. Its gbXML import is covered under gbXML.",
+      "searched": [
+        "not searched directly after the GitHub rate limit"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1251 @@
+{
+  "group": "mcad-native",
+  "apps": [
+    {
+      "app": "SolidWorks",
+      "vendor": "Dassault Systemes",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".sldprt"],
+          "what": "part model (Parasolid B-rep, display mesh, feature tree, configurations, properties, preview)",
+          "container": "OLE2/CFB up to SolidWorks 2014; custom block/zip-like container from SolidWorks 2015 (per-file signature, 14 00 06 00 08 00 stream headers, zlib/deflate members)",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/sldprt.md (cadmpeg clean-room, CC-BY-4.0); partial: https://github.com/blussyya/sldprt-format-research (format/ pages, CC-BY-SA-4.0)",
+          "versions": [
+            {
+              "label": "SolidWorks 2015 and later (modern container)",
+              "app_releases": "2015-2026",
+              "marker": "Block envelope: 8-byte header, u32 file_id then u32 version big-endian (observed 0x00000004); stream headers carry 14 00 06 00 08 00 (version 20, flags 6, deflate 8). Last save in _MO_VERSION_<n>/History where n is the release code (2015 = 2007 + n/1000 from 2013 on; 19000 = 2026).",
+              "covered_by": ["cadmpeg/cadmpeg", "schwitters/openswx", "blussyya/sldprt-format-research", "blussyya/solidworks-converters"],
+              "source": "cadmpeg docs/formats/sldprt.md section 1 and 1.1; openswx README format table; blussyya format/1-container.md and format/6-version-history.md"
+            },
+            {
+              "label": "SolidWorks 2014 and earlier (OLE2 compound file)",
+              "app_releases": "1995-2014 (2011 sample decoded by blussyya)",
+              "marker": "OLE2 magic d0 cf 11 e0 a1 b1 1a e1; empty storage _MO_VERSION_<n> (n = release code: 44 SW95, 822 98, 1500 2000, 1750 2001, 2200 2003, 3400 2007, 3800 2008, 4100 2009, 4400 2010, 4700 2011, 5000 2012, 6000 2013); History stream lists every save with a build date YYYDDD",
+              "covered_by": ["schwitters/openswx", "blussyya/sldprt-format-research", "blussyya/solidworks-converters", "cadmpeg/cadmpeg"],
+              "source": "openswx README (OLE2 magic, SW 2014 and earlier); blussyya format/6-version-history.md release code table; blussyya format/1-container.md (legacy OLE2 2011)"
+            },
+            {
+              "label": "SolidWorks 1997-2010 files with PKWARE implode streams",
+              "app_releases": "approximately 1997-2010, three real samples in the blussyya corpus",
+              "marker": "Stream bodies begin 01 06 (PKWARE DCL implode, dictionary 4/5/6 = 1/2/4 KB); Config-0-Body holds a PS transmit file (schema 13006 = Parasolid 13.0) or a Parasolid 9 bare transmit file in a stream named Default",
+              "covered_by": ["blussyya/sldprt-format-research"],
+              "source": "blussyya format/5-pre-2011.md (chainwheel, plate4, SW2000-s01 samples)"
+            }
+          ]
+        },
+        {
+          "ext": [".sldasm"],
+          "what": "assembly (component references, placements, BOM, configurations)",
+          "container": "same as .sldprt (OLE2 or modern container)",
+          "spec": "closed (no published spec found; covered by open readers)",
+          "versions": [
+            {
+              "label": "SolidWorks 2015 and later assemblies",
+              "app_releases": "2015-2026",
+              "marker": "same as .sldprt modern container; document type in the model header",
+              "covered_by": ["schwitters/openswx", "cehaho/OpenSW", "dsandall/sld2step", "weianweigan/sldfile"],
+              "source": "openswx README (libopenswx: document type, assembly component references); cehaho/OpenSW README (SLDASM read, BOM); dsandall/sld2step README (sldasm2step)"
+            }
+          ]
+        },
+        {
+          "ext": [".slddrw"],
+          "what": "drawing (sheets, views, dimensions, title block)",
+          "container": "same as .sldprt",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SolidWorks drawings, modern and OLE2",
+              "app_releases": "not measured",
+              "marker": "document type part/assembly/drawing read from the model header",
+              "covered_by": ["schwitters/openswx", "cehaho/OpenSW", "weianweigan/sldfile"],
+              "source": "openswx README (per drawing sheet: name, preview, view references); cehaho/OpenSW README (sheets, views, dimensions, title block)"
+            }
+          ]
+        },
+        {
+          "ext": [".eprt", ".easm", ".edrw"],
+          "what": "eDrawings package: lightweight viewing copy of a part, assembly or drawing",
+          "container": "ZIP (DEFLATE members; first member eModel)",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/edrawings.md (CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "eDrawings package (.eprt, .easm)",
+              "app_releases": "not measured",
+              "marker": "ZIP with members eModel, preview.jpg, OLE (12 bytes 38 4a 00 00 and zeros), scene.xml; materials.xml for assemblies",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg docs/formats/edrawings.md section 1.1 and 1.2"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "SolidWorks API", "url": "", "notes": "Windows COM API, needs a licensed SolidWorks install; not read" },
+        { "name": "eDrawings Viewer", "url": "", "notes": "free Dassault viewer for .eprt/.easm/.sldprt; viewer, not an SDK" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".sldprt", ".eprt", ".easm"],
+          "role": "read",
+          "versions": "SolidWorks 2015 and newer parts per docs/VERSIONS.md (Rodeo's current row); spec covers the OLE2 envelope and the block envelope; eDrawings package L2",
+          "evidence": "docs/formats/sldprt.md sections 1 and 1.1; README capability list 'SolidWorks .sldprt: L3', 'SolidWorks eDrawings .eprt and .easm: L2'",
+          "language": "Rust",
+          "approach": "own parser (clean-room decoders, Apache-2.0)",
+          "useful_for_rodeo": "This is the reader Rodeo already runs (pinned c688932a); the spec pages give byte-level SolidWorks container and Parasolid stream facts Rodeo can check its importer against. Assemblies and drawings are not in its SolidWorks list.",
+          "notes": "Pinned Rodeo commit is older than HEAD (pushed 2026-12-05). Its corpus/ folder takes CC0 test files; NIST PMI specimens sit on a separate track."
+        },
+        {
+          "url": "https://github.com/schwitters/openswx",
+          "formats": [".sldprt", ".sldasm", ".slddrw"],
+          "role": "read",
+          "versions": "SolidWorks 2015 and later (modern chunk format, marker 14 00 06 00 08 00); SolidWorks 2014 and earlier reported as unsupported OLE2 legacy",
+          "evidence": "README table 'Modern chunk format | SW 2015 and later | byte scan for 14 00 06 00 08 00' and 'OLE2 Compound Document | SW 2014 and earlier | magic D0 CF 11 E0 A1 B1 1A E1'",
+          "language": "C++",
+          "approach": "own parser (libopenswx, libopenparasolid, libopenswstep, libopenbom, asmbox server)",
+          "useful_for_rodeo": "Its split of container detection, Parasolid stream decoding and exact STEP export is the closest open design to a native SolidWorks path; the assembly BOM and drawing-sheet extraction cover what cadmpeg leaves out.",
+          "notes": "MIT. Exact STEP export from Parasolid streams. Feature tree not decoded (README scope)."
+        },
+        {
+          "url": "https://github.com/cehaho/OpenSW",
+          "formats": [".sldprt", ".sldasm", ".slddrw"],
+          "role": "read",
+          "versions": "not stated in README; examples are NIST FTC 08 part, NIST MTC CRADA assembly and a LEGO brick drawing",
+          "evidence": "README 'What it reads, and what it doesn't' table",
+          "language": "Python",
+          "approach": "own parser; uses OpenCASCADE for the 3D view only",
+          "useful_for_rodeo": "Reads DimXpert PMI (dimensions, tolerances, datums) and drawing sheets with their linked texts, which no other repo here does; facts only if Rodeo wants to use the AGPL code.",
+          "notes": "AGPL-3.0 (portable to Rodeo, which is AGPL-3.0). Also a web app that converts in the browser."
+        },
+        {
+          "url": "https://github.com/cehaho/sldprt2xt",
+          "formats": [".sldprt"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: part.SLDPRT to part.x_t",
+          "language": "Python",
+          "approach": "not checked",
+          "useful_for_rodeo": "Small CLI sibling of OpenSW for Parasolid .x_t output; no extra format facts found.",
+          "notes": "AGPL-3.0; 2 stars."
+        },
+        {
+          "url": "https://github.com/dsandall/sld2step",
+          "formats": [".sldprt", ".sldasm"],
+          "role": "read",
+          "versions": "not stated; vendored patch referenced in setup.sh",
+          "evidence": "README usage lines (sld2step.py, sldasm2step.py, --glb)",
+          "language": "Python",
+          "approach": "not checked (README mentions a vendored patch)",
+          "useful_for_rodeo": "Assembly walk with sub-assemblies and STEP/GLB output on Linux; a check target for Rodeo's assemblies gap, not a format source.",
+          "notes": "AGPL-3.0; cross-checked with FreeCAD in fccheck.py."
+        },
+        {
+          "url": "https://github.com/BlinkingSun/sldprt2step",
+          "formats": [".sldprt"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: pure Python 3.9+, stdlib only, ISO 10303-21 AP214 output",
+          "language": "Python",
+          "approach": "own parser (stdlib only)",
+          "useful_for_rodeo": "A stdlib-only SLDPRT to STEP route, a second opinion on the Parasolid read; logic not checked.",
+          "notes": "Apache-2.0; not verified against samples."
+        },
+        {
+          "url": "https://github.com/blussyya/sldprt-format-research",
+          "formats": [".sldprt"],
+          "role": "spec/notes",
+          "versions": "SolidWorks 1997-2024 saves (release codes 44 to 19000); files from SW 2011 (OLE2), 2015+ (modern), and pre-2011 implode streams",
+          "evidence": "format/1-container.md, format/5-pre-2011.md, format/6-version-history.md (release-code table; History stream layout)",
+          "language": "JavaScript (documentation repository)",
+          "approach": "documentation; code moved to blussyya/solidworks-converters",
+          "useful_for_rodeo": "The most complete open version history for SLDPRT: release codes, the History and Biography stream layouts, and the implode streams of 2000-era files. Facts to check against Rodeo's importer.",
+          "notes": "CC-BY-SA-4.0 (text: facts only, do not copy). Says a 73-part test corpus exists, 49 built in SW 2011 and 2022."
+        },
+        {
+          "url": "https://github.com/blussyya/solidworks-converters",
+          "formats": [".sldprt"],
+          "role": "read",
+          "versions": "SolidWorks 2015 and later (modern) and OLE2 from SolidWorks 2011",
+          "evidence": "README: 'It reads modern parts (SolidWorks 2015 and later) and the older OLE2 parts from SolidWorks 2011.'",
+          "language": "JavaScript",
+          "approach": "own parser (plain Node, no dependencies)",
+          "useful_for_rodeo": "A JavaScript reader that turns the Parasolid body into STEP and STL, the same job Rodeo's cadmpeg path does; plain JavaScript under Apache-2.0, so its logic is easy to port into Rodeo's TypeScript.",
+          "notes": "Companion to blussyya/sldprt-format-research; supports exact STEP and exact volume."
+        },
+        {
+          "url": "https://github.com/blussyya/sldprt-research-dump",
+          "formats": [".sldprt"],
+          "role": "test-files",
+          "versions": "2011 and 2022 test parts per the research repo",
+          "evidence": "sldprt-format-research README: test corpus of 73 part files, 49 built in SW 2011 and 2022",
+          "language": "JavaScript",
+          "approach": "research dump (not reviewed in detail)",
+          "useful_for_rodeo": "Pointer to the research corpus and its START_HERE notes; do not download sample files for Rodeo without checking the rules first.",
+          "notes": "CC-BY-SA-4.0; described as the working repository behind the format research."
+        },
+        {
+          "url": "https://github.com/daeken/SLDPRT",
+          "formats": [".sldprt"],
+          "role": "spec/notes",
+          "versions": "SolidWorks 2015 file format (repository description)",
+          "evidence": "repository description 'Picking apart the Solidworks 2015 sldprt file format.' (no README found, 404)",
+          "language": "not recorded",
+          "approach": "not checked",
+          "useful_for_rodeo": "Early notes on the 2015 container switch; no content read.",
+          "notes": "No license, last push 2015-10. Treat as historical."
+        },
+        {
+          "url": "https://github.com/weianweigan/sldfile",
+          "formats": [".sldprt", ".sldasm", ".slddrw", ".ske"],
+          "role": "read+write",
+          "versions": "not stated; the README warns compatibility across SolidWorks versions is limited",
+          "evidence": "README 'Work in Progress' note and feature list",
+          "language": "C#",
+          "approach": "own managed implementation (.NET Standard 2.0)",
+          "useful_for_rodeo": "One of the few open projects that writes SolidWorks files; useful only as a fact source for the write side.",
+          "notes": "License NOASSERTION on GitHub; check the LICENSE file before any reuse."
+        },
+        {
+          "url": "https://github.com/espresso3389/sldprt-glb",
+          "formats": [".sldprt", ".sldasm"],
+          "role": "read",
+          "versions": "not stated; uses saved display meshes and regenerates them from B-rep when stale",
+          "evidence": "README: 'SOLIDWORKS SLDPRT/SLDASM to GLB converter (C++)' and the description of stale display-mesh detection",
+          "language": "C++",
+          "approach": "own parser; OpenCASCADE for B-rep rebuild",
+          "useful_for_rodeo": "Shows how to read SolidWorks display meshes without STEP; its 73-file validation matches the blussyya corpus.",
+          "notes": "Apache-2.0. Replaces a cadmpeg-based path in its own pipeline."
+        },
+        {
+          "url": "https://github.com/yanarof/blender-solidworks-importer",
+          "formats": [".sldprt", ".sldasm"],
+          "role": "add-on",
+          "versions": "not stated; Blender 4.2+ tested on 5.2",
+          "evidence": "README: reads the display meshes SolidWorks saves in each file",
+          "language": "Python",
+          "approach": "reads display meshes (no B-rep)",
+          "useful_for_rodeo": "Confirms that the display mesh is the easy path for assemblies without part files.",
+          "notes": "License NOASSERTION on GitHub; 2 stars."
+        },
+        {
+          "url": "https://github.com/djbarrow/freecad_solidworks_plugin",
+          "formats": [".sldprt", ".sldasm"],
+          "role": "add-on",
+          "versions": "not stated",
+          "evidence": "repository description: FreeCAD addon to open and import SolidWorks parts and assemblies",
+          "language": "Python",
+          "approach": "not checked",
+          "useful_for_rodeo": "FreeCAD-side import path; no format facts checked.",
+          "notes": "LGPL-2.1."
+        }
+      ],
+      "gaps": "SolidWorks 95 to 2010 files other than the three pre-2011 samples (not decoded at scale); feature tree and sketches (cadmpeg and openswx leave them out; blussyya lists feature tree as in progress); sketch dimensions and relations; configurations other than the saved one; .sldasm and .slddrw container details; eDrawings version markers.",
+      "searched": ["gh search repos sldprt (results returned)", "gh search repos sldasm (results returned)", "gh search repos solidworks (results returned)", "gh search repos eDrawings (rate-limited, not run)", "gh search repos \"solidworks parser\" (rate-limited)", "WebSearch github SolidWorks reader"]
+    },
+    {
+      "app": "Autodesk Inventor",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".ipt"],
+          "what": "part model (ACIS B-rep in SAB, feature history in RSe database, parameters, sketches)",
+          "container": "OLE2/CFB with RSeStorage (RSeDb, RSeSegInfo, RSeDbRevisionInfo, M<token>/B<token> metadata and bulk stream pairs)",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/inventor.md (cadmpeg, CC-BY-4.0); partial: https://github.com/monozukuri-ai/inventor-kit (docs/support.md, non-OSI license)",
+          "versions": [
+            {
+              "label": "Inventor RSe database, schema 31 (current registry grammar)",
+              "app_releases": "not mapped to years by these sources",
+              "marker": "RSeDb header: 16-byte identifier, u32 schema (31), 8-byte creation-version tuple, 8-byte save-version tuple (revision, minor, major, five state bytes); metadata stream begins RSe Meta Stream Version 8",
+              "covered_by": ["cadmpeg/cadmpeg", "monozukuri-ai/inventor-kit", "TWiesendanger/ExtrabbitCode.Inventor.MetaReader"],
+              "source": "cadmpeg docs/formats/inventor.md sections 2 and 3; inventor-kit docs/support.md"
+            },
+            {
+              "label": "Inventor segment majors 15 to 31 (ACIS kernel SAB versions 22000 to 23200)",
+              "app_releases": "not mapped to years by these sources",
+              "marker": "Segment major in the RSe segment header (cadmpeg footer rule: majors 15-22 use 17-byte footer, 23+ use 18-byte footer); kernel bytes start ASM BinaryFile4 or ASM BinaryFile8 (ACIS SAB), or ACIS BinaryFile for the 32-bit header",
+              "covered_by": ["cadmpeg/cadmpeg", "monozukuri-ai/inventor-kit"],
+              "source": "cadmpeg inventor.md sections 1 and 3; inventor-kit docs/support.md (PmBRep majors 19/20/23/25/26/28/30/31 validated; 21/22/24/27/29 candidates; SAB 22000-23200)"
+            },
+            {
+              "label": "Inventor 2026 saves",
+              "app_releases": "2026",
+              "marker": "reserved u32 in the occurrence table is 0 before 2026 and 0 or 1 from 2026 onward (assemblies; see .iam)",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg docs/formats/inventor.md section 2 occurrence table"
+            }
+          ]
+        },
+        {
+          "ext": [".iam"],
+          "what": "assembly (saved occurrences, placements, supported constraints)",
+          "container": "OLE2/CFB with RSeStorage, UFRx schema records",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/inventor.md (cadmpeg lists .ipt and .iam at L3)",
+          "versions": [
+            {
+              "label": "Inventor assemblies, UFRx schema 12 and 15",
+              "app_releases": "not mapped to years by these sources",
+              "marker": "UFRx schema 12 (segment major 21 and 25) and schema 15 (majors 30 and 31); section-version table governs optional headers",
+              "covered_by": ["monozukuri-ai/inventor-kit", "cadmpeg/cadmpeg"],
+              "source": "inventor-kit docs/support.md (IAM row); cadmpeg inventor.md section 2 (UFRxDoc schemas 11 through 15)"
+            }
+          ]
+        },
+        {
+          "ext": [".idw"],
+          "what": "drawing (sheets, views)",
+          "container": "OLE2/CFB with RSeStorage (same family as .ipt)",
+          "spec": "partial: cadmpeg docs/formats/inventor.md (title covers IPT/IAM/IDW)",
+          "versions": [
+            {
+              "label": "Inventor drawings",
+              "app_releases": "not measured",
+              "marker": "RSeStorage present; document type from the RSe database",
+              "covered_by": ["monozukuri-ai/inventor-kit", "TWiesendanger/ExtrabbitCode.Inventor.MetaReader"],
+              "source": "inventor-kit README (saved sheets, SVG export, experimental); ExtrabbitCode README (metadata of .idw)"
+            }
+          ]
+        },
+        {
+          "ext": [".ipn"],
+          "what": "presentation (exploded views, animations)",
+          "container": "OLE2/CFB",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Inventor presentations",
+              "app_releases": "not measured",
+              "marker": "not documented in sources read",
+              "covered_by": ["TWiesendanger/ExtrabbitCode.Inventor.MetaReader"],
+              "source": "ExtrabbitCode README (reads .ipn metadata)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Autodesk Inventor API", "url": "", "notes": "COM and .NET add-in API inside a licensed Inventor; not read" },
+        { "name": "Autodesk Shape Manager (ASM) kernel", "url": "", "notes": "kernel that writes the SAB/ACIS streams; SDK licence not checked" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".ipt", ".iam", ".idw"],
+          "role": "read",
+          "versions": "Inventor RSe schema 31, segment majors 15 to 31, kernel SAB; .iam occurrence table with 2026 reserved bit",
+          "evidence": "docs/formats/inventor.md; README 'Autodesk Inventor .ipt and .iam: L3'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "The reader Rodeo runs for .ipt; its spec gives RSeDb, RSeSegInfo and metadata-stream layouts for checking Rodeo's importer. Rodeo refuses .iam, and cadmpeg has an L3 .iam row that could back that up.",
+          "notes": "Apache-2.0; the spec says the segment footer changes at major 23."
+        },
+        {
+          "url": "https://github.com/monozukuri-ai/inventor-kit",
+          "formats": [".ipt", ".iam", ".idw"],
+          "role": "read",
+          "versions": "RSeDb schema 31, Meta 8, PmBRep majors 19/20/23/25/26/28/30/31 validated (21/22/24/27/29 candidates); SAB 22000-23200; IAM UFRx schema 12 and 15",
+          "evidence": "docs/support.md table; README 'Reader profiles' and 'Saved IPT geometry' row",
+          "language": "Rust (with Python API)",
+          "approach": "own parser; builds on acis-core and acis-py-bridge 0.4.3 from crates.io",
+          "useful_for_rodeo": "Only open reader that also gives the ordered Inventor feature tree (python -m inventor_kit --history) and IAM placements; its version table is the best per-major map of what is stored.",
+          "notes": "GitHub reports licence as Other; a web summary says PolyForm Noncommercial 1.0.0 (not verified here). Treat as facts only, copy nothing."
+        },
+        {
+          "url": "https://github.com/TWiesendanger/ExtrabbitCode.Inventor.MetaReader",
+          "formats": [".ipt", ".iam", ".idw", ".ipn"],
+          "role": "metadata/preview",
+          "versions": "not stated",
+          "evidence": "README: reads metadata from .ipt, .iam, .idw and .ipn bytes without Inventor; no geometry",
+          "language": "C#",
+          "approach": "own parser (metadata only)",
+          "useful_for_rodeo": "Metadata fields (title, part number, author) from the Inventor container, for the file-info panel.",
+          "notes": "MIT, last push 2026-11-30."
+        },
+        {
+          "url": "https://github.com/jmplonka/InventorLoader",
+          "formats": [".ipt", ".sat", ".sab", ".f3d"],
+          "role": "add-on",
+          "versions": "FreeCAD 0.18 or later; Inventor parts (IPT); released 1.5; no version table",
+          "evidence": "README: loads/imports Autodesk Inventor IPT files into FreeCAD; assemblies and drawings not supported",
+          "language": "Python",
+          "approach": "own parser; olefile for OLE2 reads",
+          "useful_for_rodeo": "An early ACIS-in-RSe reader and the origin of the RSe stream names; read it for facts only.",
+          "notes": "GPL-2.0 (treat as GPL-2.0-only: facts only for Rodeo). Last push 2024-12-17. README claims ACIS SAT and SAB import too, not verified here."
+        },
+        {
+          "url": "https://github.com/SamDecrock/iptreader",
+          "formats": [".ipt"],
+          "role": "read+write",
+          "versions": "not stated; reverse engineered (author note)",
+          "evidence": "README: reads and changes the license data of IPT files",
+          "language": "JavaScript",
+          "approach": "own reverse-engineered parser",
+          "useful_for_rodeo": "Shows where license data sits in IPT files; little else.",
+          "notes": "No license; last push 2015."
+        },
+        {
+          "url": "https://github.com/slughot/solidcraft-ipt-importer",
+          "formats": [".ipt"],
+          "role": "add-on",
+          "versions": "not stated",
+          "evidence": "repository description: Autodesk Inventor (.ipt) importer plugin for SolidCraft, built on cadmpeg",
+          "language": "Rust",
+          "approach": "wraps cadmpeg",
+          "useful_for_rodeo": "Confirms the cadmpeg Inventor path is used by a second host; no new facts.",
+          "notes": "Apache-2.0; 0 stars."
+        },
+        {
+          "url": "https://github.com/patrickiel/solidcraft-autodesk-import",
+          "formats": [".ipt", ".iam", ".f3d", ".f3z"],
+          "role": "add-on",
+          "versions": "not stated",
+          "evidence": "README: opens Inventor parts and assemblies (exact solids in place, feature history next) and Fusion designs; checks against the stored solid",
+          "language": "Rust",
+          "approach": "not checked which decoder it uses",
+          "useful_for_rodeo": "Its check of rebuilt geometry against the solid each file stores is a test pattern Rodeo could copy.",
+          "notes": "Apache-2.0. Redirects from patrickiel/solidcraft-inventor-import. Uses the SolidCraft host (tangency-labs/solidcraft)."
+        },
+        {
+          "url": "https://github.com/LeonardoNardiko/TurboCAD",
+          "formats": [".ipt", ".iam", ".par", ".psm", ".asm"],
+          "role": "metadata/preview",
+          "versions": "not stated; detects by stream signature (RSeStorage, UFRxDoc, Protein for Inventor; PARASOLID, PSM for Solid Edge)",
+          "evidence": "README: FreeCAD addon that inspects Solid Edge and Inventor files by stream signature",
+          "language": "Python",
+          "approach": "stream-signature inspector",
+          "useful_for_rodeo": "Stream-name list for telling Inventor and Solid Edge apart; no geometry.",
+          "notes": "GPL-2.0 (facts only)."
+        }
+      ],
+      "gaps": "Feature tree and parameters on Rodeo's current path (cadmpeg reads ACIS only, inventor-kit reads history under a non-OSI licence); Inventor year mapping for schemas 31 and majors 15 to 31; IPN presentations (metadata only); IDW sheet geometry beyond inventor-kit's experimental SVG; Inventor versions before the RSe schema 31 grammar.",
+      "searched": ["gh search repos ipt (rate-limited, not run)", "gh search repos \"inventor file format\" (rate-limited)", "WebSearch github Autodesk Inventor IPT file reader open source", "WebSearch github Autodesk Inventor RSeStorage ipt format github parser version", "gh api repos checks on inventor-kit, InventorLoader, ExtrabbitCode", "file(1) magic patch 2023 (Magdir/ole2compounddocs, Inventor part): https://mailman.astron.com/pipermail/file/2023-July/001211.html"]
+    },
+    {
+      "app": "Autodesk Fusion 360",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".f3d"],
+          "what": "design (ASM/ACIS B-rep, timeline recipes, sketches, components, appearances, canvases)",
+          "container": "ZIP (stored, DEFLATE, or zstd ZIP method 93)",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/f3d.md (cadmpeg, CC-BY-4.0, large)",
+          "versions": [
+            {
+              "label": "Fusion designs with zstd-compressed entries (current)",
+              "app_releases": "current Fusion; the year of the switch is not stated in sources",
+              "marker": "ZIP entries with method 93 (zstd); Manifest.dat holds {module: schema_version}; Properties.dat holds JSON docstruct with version, type (assembly-design or part-design) and subtype",
+              "covered_by": ["cadmpeg/cadmpeg", "AlexSabaka/ezf3d", "monozukuri-ai/buildf3d", "Bake-Ware/fission"],
+              "source": "cadmpeg docs/formats/f3d.md section 1 and Properties.dat note; ezf3d README; buildf3d README"
+            },
+            {
+              "label": "Fusion designs with DEFLATE-only entries (older)",
+              "app_releases": "older Fusion (not dated by sources)",
+              "marker": "DEFLATE (method 8) members only; per ezf3d, InventorLoader fails on current files because they predate the zstd switch",
+              "covered_by": ["AlexSabaka/ezf3d", "cadmpeg/cadmpeg"],
+              "source": "ezf3d README 'Why this exists'; cadmpeg f3d.md section 1"
+            }
+          ]
+        },
+        {
+          "ext": [".f3z"],
+          "what": "package of several linked .f3d documents with XREF and DERIVED references",
+          "container": "ZIP",
+          "spec": "partial: cadmpeg docs/formats/f3d.md (linked documents)",
+          "versions": [
+            {
+              "label": "Fusion packages (.f3z)",
+              "app_releases": "current Fusion",
+              "marker": "root document identified in the package; XREF and DERIVED reference records",
+              "covered_by": ["monozukuri-ai/buildf3d", "AlexSabaka/ezf3d"],
+              "source": "buildf3d README (inspect --package, --assembly, verify); ezf3d README (XREF graph)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Fusion API (Python and C++ add-ins)", "url": "", "notes": "runs inside a live Fusion instance; no headless mode (per ezf3d README)" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".f3d", ".f3z"],
+          "role": "read",
+          "versions": "zstd and DEFLATE ZIP entries; Manifest and Properties schemas; L5 support level in the README",
+          "evidence": "docs/formats/f3d.md section 1.1 payload families; README 'Fusion 360 .f3d: L5'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "The reader Rodeo runs for .f3d today; its payload table (Breps.BlobParts, Design1/BulkStream.dat, MetaStream.dat) is the map for any future timeline work.",
+          "notes": "Apache-2.0. Rodeo lists Fusion as one 🟡 version."
+        },
+        {
+          "url": "https://github.com/AlexSabaka/ezf3d",
+          "formats": [".f3d", ".f3z"],
+          "role": "read",
+          "versions": "current zstd-era files; info reports schema table, Manifest versions; four real designs tested by the author",
+          "evidence": "README: 'Exercised against four real designs: 42 B-Rep bodies, 99.8 MB of Shape Manager data'; command list (info, tree, bodies, dump, render, mesh, export)",
+          "language": "Python",
+          "approach": "own clean-room parser",
+          "useful_for_rodeo": "Headless ASM body walk with a check of every edge endpoint against its curve (2.2e-07 cm worst miss); a test idea for Rodeo's f3d import.",
+          "notes": "MIT. Alpha. Feature graph and spline surfaces still on its roadmap."
+        },
+        {
+          "url": "https://github.com/monozukuri-ai/buildf3d",
+          "formats": [".f3d", ".f3z"],
+          "role": "read",
+          "versions": "current zstd-era files; verifies ZIP members by CRC; f3z packages",
+          "evidence": "README: ZIP Stored, Deflate and Zstandard; inspect --document --json and verify commands",
+          "language": "Rust (with Python API)",
+          "approach": "own Rust parser",
+          "useful_for_rodeo": "Clean ZIP and zstd member reader with CRC checks, plus appearance and placement reads (body colours, canvases) that cadmpeg does not expose.",
+          "notes": "MIT, pushed 2026-12-04, 0 stars."
+        },
+        {
+          "url": "https://github.com/Bake-Ware/fission",
+          "formats": [".f3d"],
+          "role": "read",
+          "versions": "current .f3d timelines (one sample design: 147 features, 133 replay as native parametric features)",
+          "evidence": "README: 'opens .f3d timelines'; 'All 147 timeline features were read, and 133 of them replay'",
+          "language": "Rust",
+          "approach": "clean-room reader; built with an AI coding agent per its README",
+          "useful_for_rodeo": "The only open reader found that replays the Fusion timeline into parametric features; a fact source for the feature-history gap.",
+          "notes": "No licence on GitHub: facts only, nothing copied. Its README says it decoded the format from sample files."
+        },
+        {
+          "url": "https://github.com/halfn0rmal/fission540",
+          "formats": [".f3d"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "search snippet (not read): components placed, sketches and timeline not decoded",
+          "language": "Python",
+          "approach": "not checked",
+          "useful_for_rodeo": "Early attempt that stops at components; no new facts.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/FabianSchurig/OpenF3D",
+          "formats": [".f3d"],
+          "role": "add-on",
+          "versions": "not stated",
+          "evidence": "repository description: import an .f3d into an active Fusion design",
+          "language": "Python",
+          "approach": "wraps the Fusion API (needs Fusion running)",
+          "useful_for_rodeo": "None for file-format facts; shows the only in-app route.",
+          "notes": "No licence; last push 2017; repo name redirects from Bitfroest/OpenF3D."
+        }
+      ],
+      "gaps": "Fusion feature timeline (only Bake-Ware/fission replays it, with no licence; ezf3d lists feature graph as roadmap); sketches as editable data; Fusion version-to-release mapping; the date of the zstd switch.",
+      "searched": ["WebSearch github Fusion 360 f3d file reader parser open source", "gh api repos checks on ezf3d, buildf3d, fission, fission540, OpenF3D", "gh search repos f3d and fusion360 (rate-limited, not run)"]
+    },
+    {
+      "app": "CATIA",
+      "vendor": "Dassault Systemes",
+      "status": "active (V5 and 3DEXPERIENCE); V4 legacy",
+      "formats": [
+        {
+          "ext": [".model", ".exp", ".session"],
+          "what": "CATIA V4 model, export and session files",
+          "container": "binary, big-endian (per a web source; not verified against files)",
+          "spec": "closed (no public spec found)",
+          "versions": [
+            {
+              "label": "CATIA V4 (1993-era files)",
+              "app_releases": "V4 legacy; end-of-support date not checked",
+              "marker": "not documented in sources read",
+              "covered_by": [],
+              "source": "web search summaries of HOOPS Exchange and Ansys V4 reader docs (commercial readers, not open)"
+            }
+          ]
+        },
+        {
+          "ext": [".CATPart", ".CATProduct"],
+          "what": "V5 part and product (B-rep, feature tree, product structure)",
+          "container": "V5_CFV2 nested container inside an outer file; outer header bytes 0-32 and a CNEXTINFOS version marker",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/catia.md (cadmpeg, CC-BY-4.0); partial: https://github.com/MadManJohnSmith/catpart-parser (docs/format/)",
+          "versions": [
+            {
+              "label": "CATIA V5 R15 to R32",
+              "app_releases": "V5R15 to V5R32 (range covered by open corpus)",
+              "marker": "CNEXTINFOS marker in an 8 KB window of the header (64 KB fallback); catpart.version reads it; outer header bytes 24 to 32 in catpart.header",
+              "covered_by": ["MadManJohnSmith/catpart-parser", "cadmpeg/cadmpeg"],
+              "source": "catpart-parser README and docs/format/README.md (version scope R15-R32, header.md); cadmpeg catia.md section 1 (variant families)"
+            },
+            {
+              "label": "CATIA V5 with LastSaveVersion summary",
+              "app_releases": "all V5 releases that write the summary property",
+              "marker": "SummaryInformation LastSaveVersion field: <Version>, <Release>, <ServicePack>, <BuildDate>, <HotFix> tags",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg catia.md line 97"
+            }
+          ]
+        },
+        {
+          "ext": [".CATDrawing"],
+          "what": "V5 drawing",
+          "container": "V5_CFV2 family (presumed; not checked)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "CATIA V5 drawings",
+              "app_releases": "not measured",
+              "marker": "not documented in sources read",
+              "covered_by": [],
+              "source": "none (no open reader found)"
+            }
+          ]
+        },
+        {
+          "ext": [".cgr"],
+          "what": "CATIA graphical representation (tessellated visualisation of a part or product)",
+          "container": "not documented in sources read",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "CATIA CGR",
+              "app_releases": "not measured",
+              "marker": "not documented in sources read",
+              "covered_by": [],
+              "source": "web summaries only (eDrawings, CAD Exchanger, Glovius read it; no open reader found)"
+            }
+          ]
+        },
+        {
+          "ext": [".3dxml"],
+          "what": "V6 and 3DEXPERIENCE model (XML inside a ZIP)",
+          "container": "ZIP with XML",
+          "spec": "closed (Dassault provides documentation to requesters each year, royalty-free, per Wikipedia)",
+          "versions": [
+            {
+              "label": "3DXML (V6 and 3DEXPERIENCE)",
+              "app_releases": "not measured",
+              "marker": "ZIP member holds the main XML file; version attributes not checked",
+              "covered_by": ["sghr/iGeo"],
+              "source": "sghr/iGeo io/I3DXMLImporter.java (exists, read by name); Wikipedia 3DXML entry (format summary)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "CATIA Automation (COM)", "url": "", "notes": "needs a licensed CATIA instance (per catpart-parser README)" },
+        { "name": "HOOPS Exchange (Tech Soft 3D)", "url": "https://docs.techsoft3d.com/hoops/exchange/start/format/catia_v4_reader.html", "notes": "commercial; readers for CATIA V4 (.model, .exp, .session), with assembly, B-rep and PMI; not read in detail" },
+        { "name": "Ansys and Altair CATIA readers", "url": "", "notes": "commercial product readers for V4 .model/.exp; no SDK terms read" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/MadManJohnSmith/catpart-parser",
+          "formats": [".CATPart", ".CATProduct"],
+          "role": "read",
+          "versions": "V5R15 to V5R32 (corpus scope in docs/format/validation.md); L1 metadata 99.66% on the dev set, L2 mesh 90.44%, L3 exact B-rep 0 of 1,442 parts (quadrics fitted from tessellation)",
+          "evidence": "README 'What works today' table; L3 note on fitted quadrics",
+          "language": "Python (CLIs) with Rust to WebAssembly viewer",
+          "approach": "own parser",
+          "useful_for_rodeo": "Its per-version scope table and CNEXTINFOS marker work are the nearest thing to a V5 release map, and its mesh-only L2 output is a second reader for a CATIA path. Rodeo's current CATIA row is blank.",
+          "notes": "Apache-2.0, 2 stars, active (pushed 2026-12-02). Exact STEP not produced (faceted STEP only)."
+        },
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".CATPart", ".CATProduct"],
+          "role": "read",
+          "versions": "V5 variant families (standard nested V5_CFV2, FBB partial spine, E5 0D 03 stream, zero-entity a9 03, float-packed inner-no-FBB); LastSaveVersion summary",
+          "evidence": "docs/formats/catia.md section 1 table; README capability 'CATIA V5 .CATPart: L3'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "The only open project in this group whose CATIA reader covers B-rep and is wired to STEP output; Rodeo refuses CATIA today, so its L3 row is a candidate path to test on Rodeo's CATIA samples.",
+          "notes": "Apache-2.0. Not wired in Rodeo (VERSIONS.md CATIA row is blank)."
+        },
+        {
+          "url": "https://github.com/gcourchinoux/catia-sketch-cpp",
+          "formats": [".CATPart"],
+          "role": "read",
+          "versions": "V5 outer signature V5_CFV2 with null terminator; sketch records only",
+          "evidence": "repository description: C++ CATIA sketch parser prototype and reference layout code",
+          "language": "C++",
+          "approach": "own parser (prototype)",
+          "useful_for_rodeo": "Sketch layout notes for V5 parts; too small to take code from.",
+          "notes": "Apache-2.0, 0 stars, pushed 2026-09-24."
+        },
+        {
+          "url": "https://github.com/sghr/iGeo",
+          "formats": [".3dxml"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "file io/I3DXMLImporter.java reads the main XML from the ZIP (confirmed by path; contents not read)",
+          "language": "Java",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small ZIP-plus-XML reader that shows the 3DXML container; it is a Processing library, so take facts only.",
+          "notes": "LGPL-3.0 (portable to Rodeo under its rules), last push 2025-05-07."
+        }
+      ],
+      "gaps": "CATIA V4 .model and .exp (no open reader; V4 files are described as big-endian with no public signature); CATDrawing; CGR (no open reader); 3DXML version handling (no maintained reader); V5 releases after R32 (catpart-parser stops at R32); exact B-rep geometry in catpart-parser (0 of 1,442); V5 assemblies beyond the product file.",
+      "searched": ["WebSearch github open source CATIA V5 CATPart reader parser", "WebSearch github CATIA V4 .model .exp file format reader", "WebSearch github 3DXML file format reader Dassault 3DEXPERIENCE open source", "WebSearch Dassault CGR cgr file format reader github open source", "gh search repos catia (rate-limited, not run)", "gh search repos 3dxml, cgr (rate-limited, not run)"]
+    },
+    {
+      "app": "Siemens NX",
+      "vendor": "Siemens Digital Industries Software",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".prt"],
+          "what": "part (Parasolid B-rep in partition and deltas streams, feature history, assembly references in EXTREFSTREAM)",
+          "container": "SPLMSSTR (Siemens PLM Software Master Storage, hierarchical name to stream) or OLE2/CFB with UG_PART/UG_PART",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/siemens_nx.md (cadmpeg, CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "NX 8 parts (clear transmit sections)",
+              "app_releases": "NX 8",
+              "marker": "UG_PART/UG_PART sections stored as clear Parasolid transmit data",
+              "covered_by": ["cadmpeg/cadmpeg", "Hat000/nx2parasolid"],
+              "source": "cadmpeg siemens_nx.md line 630"
+            },
+            {
+              "label": "NX 9 parts (zlib members per section)",
+              "app_releases": "NX 9",
+              "marker": "each section stored as a zlib member; SPLMSSTR members zlib-compressed",
+              "covered_by": ["cadmpeg/cadmpeg", "41Opty41/solidcraft-parasolid"],
+              "source": "cadmpeg siemens_nx.md line 631 and section 1; solidcraft-parasolid README (SPLMSSTR zlib and OLE2/CFB)"
+            },
+            {
+              "label": "NX product header (any release)",
+              "app_releases": "not mapped to releases",
+              "marker": "self-framed header (04|05|06) 01 text_length \"NX \" version_text 00 in offset-only stores",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg siemens_nx.md section on offset-only stores"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Parasolid (Siemens)", "url": "", "notes": "kernel and transmit format; the XT reference is described as public in the nx2parasolid README (not checked)" },
+        { "name": "NX Open", "url": "", "notes": "Siemens automation API inside a licensed NX; not read" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".prt"],
+          "role": "read",
+          "versions": "NX 8 and NX 9 storage variants; SPLMSSTR and CFB; L1 support level in the README",
+          "evidence": "docs/formats/siemens_nx.md sections 1 and 'NX 8 parts / NX 9 parts'; README 'Siemens NX .prt: L1'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "Rodeo's current NX reader (one 🟡 row); the spec's byte layouts for SPLMSSTR members are the piece to check Rodeo's NX import against.",
+          "notes": "Apache-2.0. Rodeo tries NX then Creo for every .prt."
+        },
+        {
+          "url": "https://github.com/Hat000/nx2parasolid",
+          "formats": [".prt"],
+          "role": "read+write",
+          "versions": "not stated in README; reads NX .prt Parasolid streams and writes .x_b/.x_t",
+          "evidence": "README: converts solid and sheet bodies, copies the Parasolid transmit streams NX stores",
+          "language": "Python",
+          "approach": "own pure-Python parser, no dependencies",
+          "useful_for_rodeo": "Copies the Parasolid transmit streams unchanged, a clear model for a body-only NX path with self-checks (decodes its output and counts topology).",
+          "notes": "MIT, pushed 2026-11-26, 0 stars. Stops on encrypted model data."
+        },
+        {
+          "url": "https://github.com/41Opty41/solidcraft-parasolid",
+          "formats": [".prt", ".x_t", ".x_b", ".x_p"],
+          "role": "read+write",
+          "versions": "NX .prt with SPLMSSTR zlib and legacy OLE2/CFB containers",
+          "evidence": "repository description: pure Rust and WASM Parasolid XT and NX .prt importer and exporter for SolidCraft",
+          "language": "Rust",
+          "approach": "clean-room Rust and WebAssembly",
+          "useful_for_rodeo": "A Rust and WASM NX container reader that Rodeo could compare with its own; its licence needs checking (NOASSERTION on GitHub).",
+          "notes": "Pushed 2026-12-02, 0 stars."
+        },
+        {
+          "url": "https://github.com/tangency-labs/solidcraft",
+          "formats": [".prt", ".x_t"],
+          "role": "add-on",
+          "versions": "not stated; SolidCraft host for NX import plugins (an experimental NX import PR is open in the repo)",
+          "evidence": "repository description (open-source parametric CAD in pure Rust) and PR #15929 title 'File import: open and insert Siemens NX .prt geometry (experimental)'",
+          "language": "Rust",
+          "approach": "host application",
+          "useful_for_rodeo": "A large open Rust CAD host (about 20,000 stars) that other readers plug into; not a format source.",
+          "notes": "Apache-2.0, pushed 2026-12-05."
+        }
+      ],
+      "gaps": "NX releases after 9 are not mapped by any open source found; NX assembly storage beyond EXTREFSTREAM; feature history (no open reader decodes it); NX drawings; SPLMSSTR member encryption (nx2parasolid stops on it).",
+      "searched": ["WebSearch github Siemens NX prt file reader parasolid open source", "gh search repos nx prt (rate-limited, not run)", "gh api repos checks on nx2parasolid, solidcraft-parasolid, solidcraft"]
+    },
+    {
+      "app": "Solid Edge",
+      "vendor": "Siemens Digital Industries Software",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".par", ".psm", ".asm"],
+          "what": "part, sheet metal and assembly (Parasolid partition and deltas inside a compound file)",
+          "container": "Microsoft Compound File Binary (CFB); PARASOLID storage with STREAM<n> and KEY, FILE, SCH, USFLD_SIZE entries",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/solidedge.md (cadmpeg, CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "Solid Edge compound documents (Parasolid partition and deltas)",
+              "app_releases": "not mapped to releases by sources",
+              "marker": "root streams Versions, DocVersion2 and BuildVersions carry document version declarations; the Parasolid payload starts PS with a length-prefixed description and kernel schema token",
+              "covered_by": ["cadmpeg/cadmpeg", "LeonardoNardiko/TurboCAD"],
+              "source": "cadmpeg docs/formats/solidedge.md sections 1 and 5; TurboCAD README (stream signatures PARASOLID and PSM)"
+            }
+          ]
+        },
+        {
+          "ext": [".dft", ".pwd"],
+          "what": "Solid Edge draft (.dft) and .pwd files (the .pwd kind was not checked)",
+          "container": "CFB (presumed; not checked)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Solid Edge drawings",
+              "app_releases": "not measured",
+              "marker": "not documented in sources read",
+              "covered_by": [],
+              "source": "none (native-cad-viewer FORMAT_SUPPORT lists them, no reader named)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Solid Edge API (COM)", "url": "", "notes": "needs a licensed Solid Edge install; not read" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".par", ".psm", ".asm"],
+          "role": "read",
+          "versions": "Solid Edge compound documents with Parasolid schema tokens; L2 support in the README",
+          "evidence": "docs/formats/solidedge.md; README 'Solid Edge .par, .psm, and .asm: L2'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "Gives the CFB stream map and the Parasolid schema-token rule for Solid Edge; Rodeo's VERSIONS.md has no Solid Edge import row, so this is the candidate source.",
+          "notes": "Apache-2.0. Earlier cadmpeg PRs were skeletons; the README now lists it at L2."
+        },
+        {
+          "url": "https://github.com/SolidEdgeCommunity/SolidEdge.Community.Reader",
+          "formats": [".par", ".psm", ".asm"],
+          "role": "read",
+          "versions": "not stated; written for older Solid Edge releases (last push 2015)",
+          "evidence": "repository description and README: Reader.dll reads Solid Edge files through structured storage, without Solid Edge COM APIs",
+          "language": "C#",
+          "approach": "own parser using structured storage",
+          "useful_for_rodeo": "A small older CFB reader, useful to compare stream names against cadmpeg's spec.",
+          "notes": "MIT, archived (read-only since 2020 per search summary), 17 stars."
+        },
+        {
+          "url": "https://github.com/LeonardoNardiko/TurboCAD",
+          "formats": [".par", ".psm", ".asm", ".pwd"],
+          "role": "metadata/preview",
+          "versions": "not stated",
+          "evidence": "README: inspects Solid Edge and Inventor files by stream signature (PARASOLID or PSM)",
+          "language": "Python",
+          "approach": "stream-signature inspector",
+          "useful_for_rodeo": "Stream-signature detection rule; no geometry.",
+          "notes": "GPL-2.0 (facts only)."
+        },
+        {
+          "url": "https://github.com/dutchman-cad/dutchman",
+          "formats": [".par", ".psm", ".asm"],
+          "role": "read",
+          "versions": "not stated in README; lists Solid Edge among its import formats",
+          "evidence": "README: converts Solid Edge (with Fusion, Inventor, SolidWorks, CATIA, Creo, NX, and others) into SolidCraft designs",
+          "language": "Rust",
+          "approach": "wraps cadmpeg codecs",
+          "useful_for_rodeo": "Shows a multi-format converter built on the cadmpeg codecs, the same dependency Rodeo has.",
+          "notes": "Apache-2.0, 101 stars, pushed 2026-12-05."
+        }
+      ],
+      "gaps": "Solid Edge version-to-release mapping; .dft and .pwd (no reader found); Solid Edge feature history (synchronous or ordered features not decoded by any open reader); .asm assembly references beyond cadmpeg's read.",
+      "searched": ["WebSearch github Solid Edge .par .asm file format reader open source", "gh search repos solid edge (returned no results, rate limit)", "gh api repos checks on SolidEdge.Community.Reader and TurboCAD"]
+    },
+    {
+      "app": "PTC Creo (Pro/ENGINEER)",
+      "vendor": "PTC",
+      "status": "active (Pro/ENGINEER renamed Creo 1.0 after Wildfire 5.0, per a web summary)",
+      "formats": [
+        {
+          "ext": [".prt"],
+          "what": "part (PSB, Pro/E Session Binary: section directory with feature, geometry and regeneration sections)",
+          "container": "ASCII UGC header then either legacy ASCII P_OBJECT or binary named-section directory (ND generation)",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/creo_prt.md (cadmpeg, CC-BY-4.0, large)",
+          "versions": [
+            {
+              "label": "Creo 7 to 13 (binary ND generation)",
+              "app_releases": "Creo 7.0 to 13.4",
+              "marker": "banner line #Creo  TM  <release>  <copyright> <build>; release and build tokens: 7.0 (7.0.12.0), 8.0 (8.0.12.0), 9.0 (9.0.12.0), 10.0 (10.0.2.0, 10.0.11.0), 11.0 (11.0.9.0), 12 (12.4.1.0, 12.4.5.0), 13 (13.4.2.0)",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg docs/formats/creo_prt.md section 1 and 'ND release declarations' table"
+            },
+            {
+              "label": "Pro/ENGINEER and early Creo (legacy ASCII P_OBJECT)",
+              "app_releases": "Pro/ENGINEER up to Wildfire-era; release from the banner Version/Release forms",
+              "marker": "#UGC:1 or #UGC:2 header, #-END_OF_UGC_HEADER, #P_OBJECT <schema>, #END_OF_P_OBJECT, then #Pro/ENGINEER banner; @<name> field declarations",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg creo_prt.md section 1 (legacy ASCII layout)"
+            }
+          ]
+        },
+        {
+          "ext": [".pvz"],
+          "what": "Creo View package (lightweight visualization)",
+          "container": "PSB-family (per cadmpeg spec title)",
+          "spec": "partial: cadmpeg docs/formats/creo_view_pvz.md",
+          "versions": [
+            {
+              "label": "Creo View packages",
+              "app_releases": "not measured",
+              "marker": "not summarised here",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg README 'Creo View .pvz: L3'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Creo Parametric and Creo View APIs", "url": "", "notes": "run inside licensed Creo; not read" },
+        { "name": "HOOPS Exchange Creo reader", "url": "https://docs.techsoft3d.com/hoops/exchange/start/format/creo_reader.html", "notes": "commercial; lists Pro/ENGINEER 19.0 to Creo 13.4.0.0 support; not read in detail" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".prt", ".pvz"],
+          "role": "read",
+          "versions": "Creo 7 to 13 ND banners and legacy ASCII Pro/ENGINEER layout; L1 for .prt in the README",
+          "evidence": "docs/formats/creo_prt.md sections 1 and ND release table; README 'Creo Parametric .prt: L1' and 'Creo View .pvz: L3'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "Rodeo's current Creo reader (one 🟡 row, also used for .prt when NX fails); the release table is the way to say which Creo a file came from.",
+          "notes": "Apache-2.0. The spec says Creo 10 files may not open in Creo 8 or 9 (also stated by a web source)."
+        }
+      ],
+      "gaps": "Creo .asm, .drw, .xpr, .xas and .neu neutral files (no open reader found; cadmpeg covers .prt only); releases before Creo 7 in the binary generation (only the legacy ASCII layout is documented); Creo feature regeneration and parameters; release tokens for 13.x beyond 13.4.",
+      "searched": ["WebSearch github PTC Creo prt Pro/ENGINEER file format reader open source", "WebSearch Pro/ENGINEER prt PSB format reverse engineering github reader (returned Photoshop PSB results only)", "gh search repos creo and proe (rate-limited, not run)"]
+    },
+    {
+      "app": "Onshape",
+      "vendor": "PTC",
+      "status": "active (cloud service; offline bundles are an export)",
+      "formats": [
+        {
+          "ext": [".onshape-bundle"],
+          "what": "offline export of a Part Studio or document (ZIP of JSON plus geometry members)",
+          "container": "ZIP (stored or DEFLATE, one disk, complete central directory)",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/onshape.md (cadmpeg, CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "Onshape offline bundle schema 1",
+              "app_releases": "cloud releases; bundle schema is the versioned field",
+              "marker": "manifest.json with schema string dutchman.onshape-bundle/1; optional consistent Boolean (true pins one snapshot, false means mixed snapshots)",
+              "covered_by": ["cadmpeg/cadmpeg", "dutchman-cad/dutchman"],
+              "source": "cadmpeg docs/formats/onshape.md section 1"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Onshape REST API", "url": "", "notes": "cloud API with keys; the export is the only file form; not read" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".onshape-bundle"],
+          "role": "read",
+          "versions": "bundle schema 1 (dutchman.onshape-bundle/1); L4 in the README",
+          "evidence": "docs/formats/onshape.md section 1; README 'Onshape bundle: L4'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "The bundle manifest and member rules are needed to read Onshape exports at all; Rodeo does not import them today.",
+          "notes": "Apache-2.0."
+        },
+        {
+          "url": "https://github.com/dutchman-cad/dutchman",
+          "formats": [".onshape-bundle"],
+          "role": "read",
+          "versions": "bundle reader in-tree (issue #891 tracks moving it into cadmpeg as cadmpeg-codec-onshape)",
+          "evidence": "web search summary of dutchman issues #891 and #903 (not opened)",
+          "language": "Rust",
+          "approach": "own in-tree reader, with the cadmpeg split planned",
+          "useful_for_rodeo": "Offline Part Studio route through a second reader; check its bundle handling against cadmpeg's spec.",
+          "notes": "Apache-2.0. Downloads a Part Studio with the user's own API keys (per its README)."
+        }
+      ],
+      "gaps": "Onshape feature history (bundles keep editable history, but no open reader is verified to replay it); Onshape versions beyond schema 1; the consistent=false mixed-snapshot case in readers other than cadmpeg.",
+      "searched": ["WebSearch github Onshape file format offline bundle reader open source", "gh api repos checks on dutchman-cad/dutchman"]
+    },
+    {
+      "app": "SpaceClaim (Ansys Discovery)",
+      "vendor": "Ansys",
+      "status": "active as Ansys SpaceClaim (status not checked)",
+      "formats": [
+        {
+          "ext": [".scdoc", ".scdocx"],
+          "what": "document (OPC package with document.xml, SAB bodies and facets)",
+          "container": "ZIP (OPC) with XML and binary SAB geometry",
+          "spec": "closed (SpaceClaim help has a German file-format page for 2015.0.0: http://help.spaceclaim.com/2015.0.0/de/SpaceClaim_file_format.htm)",
+          "versions": [
+            {
+              "label": "SpaceClaim 2019 R3 documents",
+              "app_releases": "2019 R3 (target of the reverse-engineered reader)",
+              "marker": "OPC package; document.xml; SAB geometry blocks",
+              "covered_by": ["BHCLLBHCLL/scdocdecoding"],
+              "source": "scdocdecoding README (targets SpaceClaim 2019 R3; opens scdoc via scdoc_parser: OPC + document.xml + SAB + facets)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "SpaceClaim API (.NET)", "url": "", "notes": "described in scdocdecoding as the source of behavioural spec (reverse engineered); not read" },
+        { "name": "PyPrimeMesh and PyAnsys Geometry", "url": "", "notes": "Ansys Python clients that need a licensed SpaceClaim or Discovery" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/BHCLLBHCLL/scdocdecoding",
+          "formats": [".scdoc"],
+          "role": "read",
+          "versions": "SpaceClaim 2019 R3 (stated target); other versions not stated",
+          "evidence": "README: 'Target product: ANSYS SpaceClaim 2019 R3'; opens .scdoc via scdoc_parser (OPC + document.xml + SAB + facets)",
+          "language": "Python",
+          "approach": "own parser (SAB via OCCT through pythonocc-core)",
+          "useful_for_rodeo": "The only open .scdoc reader found; its OPC and document.xml notes are the starting facts for any SpaceClaim import.",
+          "notes": "No licence on GitHub: facts only. README calls it experimental and reverse engineered."
+        },
+        {
+          "url": "https://github.com/nesso-labs/mcp-spaceclaim",
+          "formats": [".scdocx"],
+          "role": "wraps-closed-sdk",
+          "versions": "SpaceClaim / Discovery 2025 R2 and later (repository description)",
+          "evidence": "repository description: MCP server for Ansys SpaceClaim / Discovery (2025 R2+); search summary: opens SCDOCX through PyAnsys Geometry, which needs a licensed SpaceClaim or Discovery",
+          "language": "not recorded",
+          "approach": "wraps Ansys PyAnsys Geometry (closed host)",
+          "useful_for_rodeo": "None for format facts; it only calls the licensed product.",
+          "notes": "MIT, pushed 2026-10-23. README not read."
+        }
+      ],
+      "gaps": "SpaceClaim releases other than 2019 R3; SAB geometry details beyond scdocdecoding; facets; SpaceClaim .scdm project files (not checked).",
+      "searched": ["WebSearch github SpaceClaim .scdoc file reader open source", "gh search repos scdoc (rate-limited, not run)", "gh api repos check on BHCLLBHCLL/scdocdecoding"]
+    },
+    {
+      "app": "IronCAD",
+      "vendor": "IronCAD LLC",
+      "status": "active (status not checked)",
+      "formats": [
+        {
+          "ext": [".ics"],
+          "what": "scene file (Brep Data, Shape Data and Document Data streams; Parasolid and ACIS bodies)",
+          "container": "Microsoft Compound File Binary; root CLSID 0002c52b-0000-0000-c000-000000000046",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/ironcad.md (cadmpeg, CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "IronCAD scene files",
+              "app_releases": "not measured",
+              "marker": "root CLSID 0002c52b-0000-0000-c000-000000000046 and streams Brep Data, Shape Data, Document Data",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg docs/formats/ironcad.md section 1.1 and 1.2"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".ics"],
+          "role": "read",
+          "versions": "not stated; L0 (detection and stream list only) in the README; Parasolid and ACIS body decoding in open pull requests (#2303, #2300) per search summary",
+          "evidence": "README 'IronCAD .ics: L0'; docs/formats/ironcad.md",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "Only open reader for .ics; stream map and root CLSID are enough to tell an IronCAD scene from other CFB files.",
+          "notes": "Apache-2.0. Body decoding is not confirmed merged (search summary only)."
+        }
+      ],
+      "gaps": "IronCAD body decoding (L0 only in the README); IronCAD versions; IronCAD feature history.",
+      "searched": ["WebSearch github IronCAD .ics file reader open source", "gh api repos check on tangency-labs and cadmpeg"]
+    },
+    {
+      "app": "Alibre Design",
+      "vendor": "Alibre",
+      "status": "active (status not checked)",
+      "formats": [
+        {
+          "ext": [".AD_PRT", ".AD_SMP"],
+          "what": "part and sheet-metal part (ACIS body and STEP feature model)",
+          "container": "Microsoft Compound File Binary, flat root with streams only",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/alibre.md (cadmpeg, CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "Alibre parts, ACIS save format 33",
+              "app_releases": "not mapped to releases",
+              "marker": "SAB_DATA stream holds an ACIS binary body (save format 33 per cadmpeg PR #2038 title); STEP_DATA holds an ALIBRE_SCHEMA feature model as STEP Part 21; VERSION stream is XML",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg docs/formats/alibre.md sections 1 and 2 (stream table)"
+            },
+            {
+              "label": "Alibre sheet-metal parts",
+              "app_releases": "not mapped",
+              "marker": "same streams as .AD_PRT; detected by streams, not extension",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg docs/formats/alibre.md opening paragraph"
+            }
+          ]
+        },
+        {
+          "ext": [".AD_ASM"],
+          "what": "assembly (occurrences of component files)",
+          "container": "CFB (presumed as for parts)",
+          "spec": "closed (cadmpeg tracks it in pull requests)",
+          "versions": [
+            {
+              "label": "Alibre assemblies",
+              "app_releases": "not mapped",
+              "marker": "not documented in sources read",
+              "covered_by": ["cadmpeg/cadmpeg"],
+              "source": "cadmpeg PR #2142 (title only; merge state not confirmed)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".AD_PRT", ".AD_SMP", ".AD_ASM"],
+          "role": "read",
+          "versions": "ACIS save format 33 in the body stream; L3 in the README for .AD_PRT",
+          "evidence": "docs/formats/alibre.md; README 'Alibre Design .AD_PRT: L3'",
+          "language": "Rust",
+          "approach": "own parser (clean-room, shares ASM/ACIS decoders with asm.md)",
+          "useful_for_rodeo": "The only open Alibre reader; its SAB reader is the same ACIS code path as Rodeo's Inventor and Fusion bodies, so one fix may cover all three.",
+          "notes": "Apache-2.0. Six CC0 specimens were used for the first codec (PR #2038 title). cadmpeg's .AD_ASM work is unmerged in the search summary."
+        },
+        {
+          "url": "https://github.com/100ideas/ucam-alibre-cad",
+          "formats": [".AD_PRT", ".AD_ASM"],
+          "role": "test-files",
+          "versions": "Alibre CAD files, circa 2010 (repository description)",
+          "evidence": "repository description: Alibre CAD files (circa 2010) of ucam microscope stage",
+          "language": "not recorded",
+          "approach": "sample files only",
+          "useful_for_rodeo": "A public sample set of old Alibre parts and assemblies; not downloaded for this survey.",
+          "notes": "No licence on GitHub; check before using any file."
+        }
+      ],
+      "gaps": "Alibre versions beyond the ACIS save format 33 files; .AD_ASM geometry (in review at cadmpeg); STEP_DATA feature history (cadmpeg decodes SAB only).",
+      "searched": ["WebSearch github Alibre .AD_PRT reader open source", "gh search repos AD_PRT (rate-limited, not run)"]
+    },
+    {
+      "app": "KeyCreator (CADKEY)",
+      "vendor": "Kubotek Kosmos",
+      "status": "active (KeyCreator 2026 SP1 help page seen)",
+      "formats": [
+        {
+          "ext": [".ckd", ".prt"],
+          "what": "KeyCreator document (.ckd); legacy CADKEY part (.prt)",
+          "container": "compound document (.ckd per FileExt; not verified against a file); legacy CADKEY .prt format not read",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "KeyCreator V4 and later .ckd",
+              "app_releases": "V4.0.0 onwards (from the version string)",
+              "marker": "application string such as KeyCreator V4.0.0 (0147) in the file (per FileExt summary; not verified)",
+              "covered_by": [],
+              "source": "web summaries: fileinfo/filext/fileformats.archiveteam.org (CKD); not read directly"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "KeyCreator CKD Viewer", "url": "https://www.kubotekkosmos.com/direct-cad/keycreator-ckd-viewer", "notes": "free read-only Windows viewer (requires an email address); a viewer, not an SDK" }
+      ],
+      "repos": [],
+      "gaps": "No open reader or parser for .ckd or the legacy CADKEY .prt found. Nothing is verified about the .ckd container beyond web summaries.",
+      "searched": ["WebSearch cadkey ckd file format reverse engineering github parser", "WebSearch github CADKEY .ckd KeyCreator file reader open source", "gh search repos cadkey, ckd, keycreator (rate-limited, not run)"]
+    },
+    {
+      "app": "Autodesk Alias",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".wire"],
+          "what": "Alias model (proprietary compressed binary)",
+          "container": "proprietary compressed binary (Autodesk description); the .wire extension is also used by an Adobe XD ZIP container, so it is not a safe identifier",
+          "spec": "closed (Autodesk says it is binary and proprietary; OpenModel library is the programmer route)",
+          "versions": [
+            {
+              "label": "Alias wire files",
+              "app_releases": "not measured",
+              "marker": "none documented in sources read",
+              "covered_by": [],
+              "source": "Autodesk Alias help 'Wire format' page (web search summary, not read)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Alias OpenModel", "url": "", "notes": "Autodesk library for Alias data; licence not checked" }
+      ],
+      "repos": [],
+      "gaps": "No open Alias .wire reader found. The file-format package on crates.io (mmalecot/file-format) identifies Alias WIRE by signature only; it does not parse it.",
+      "searched": ["WebSearch github Autodesk Alias .wire file format reader open source", "gh search repos alias wire (rate-limited, not run)"]
+    },
+    {
+      "app": "FreeCAD",
+      "vendor": "FreeCAD project (open source)",
+      "status": "active (LGPL-2.1)",
+      "formats": [
+        {
+          "ext": [".FCStd"],
+          "what": "document (Document.xml object graph, GuiDocument.xml view graph, plus stored payload entries)",
+          "container": "ZIP with Document.xml as the root entry",
+          "spec": "partial: https://github.com/cadmpeg/cadmpeg/blob/main/docs/formats/freecad_fcstd.md (cadmpeg, CC-BY-4.0)",
+          "versions": [
+            {
+              "label": "FreeCAD documents, schema 2 to 4",
+              "app_releases": "FreeCAD 0.19 to 1.0 (Rodeo's VERSIONS.md row)",
+              "marker": "Document.xml with SchemaVersion (canonical spelling; write 4, FileVersion 1), ProgramVersion attribute; decode accepts schemas 2, 3 and 4",
+              "covered_by": ["cadmpeg/cadmpeg", "FreeCAD/FreeCAD"],
+              "source": "cadmpeg docs/formats/freecad_fcstd.md lines 7-8 and 28 (SchemaVersion, FileVersion, ProgramVersion); FreeCAD/FreeCAD repository listed as the app's own source (not read for this entry)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/FreeCAD/FreeCAD",
+          "formats": [".FCStd"],
+          "role": "read+write",
+          "versions": "FCStd schema versions as written by the app; cadmpeg documents schemas 2 to 4",
+          "evidence": "repository is the app's own source (LGPL-2.1); schema facts taken from cadmpeg's spec, not from the FreeCAD source",
+          "language": "C++",
+          "approach": "own implementation (the app itself)",
+          "useful_for_rodeo": "The reference writer for FCStd. Rodeo has no FCStd export (the export column in docs/VERSIONS.md is blank), so this is the file to read before adding one.",
+          "notes": "LGPL-2.1, 36,122 stars, pushed 2026-12-05. The Inventor and SolidWorks importers listed here are separate add-ons (InventorLoader, djbarrow plugin)."
+        },
+        {
+          "url": "https://github.com/cadmpeg/cadmpeg",
+          "formats": [".FCStd"],
+          "role": "read",
+          "versions": "FCStd document schemas 2 to 4 (decode); writes schema 4",
+          "evidence": "docs/formats/freecad_fcstd.md lines 7-8 (SchemaVersion=4, FileVersion=1; decode accepts 2, 3 and 4); README 'FreeCAD .FCStd: L5'",
+          "language": "Rust",
+          "approach": "own parser (clean-room)",
+          "useful_for_rodeo": "The FCStd spec and read rules sit alongside the SolidWorks and Inventor specs in the same repo; Rodeo imports .FCStd through cadmpeg (one 🟡 row, no export).",
+          "notes": "Apache-2.0. Listed here for the FCStd read path only; the rest of cadmpeg is in the entries above."
+        },
+        {
+          "url": "https://github.com/djbarrow/freecad_solidworks_plugin",
+          "formats": [".FCStd"],
+          "role": "add-on",
+          "versions": "not stated",
+          "evidence": "repository description: FreeCAD addon for SolidWorks parts and assemblies (listed in the SolidWorks section)",
+          "language": "Python",
+          "approach": "not checked",
+          "useful_for_rodeo": "Shows a FreeCAD-side SolidWorks import; no FCStd facts added.",
+          "notes": "LGPL-2.1."
+        }
+      ],
+      "gaps": "FCStd schema versions above 4 (the spec decodes 2 to 4); FreeCAD 1.1 and later not checked; body data in GuiDocument.xml beyond presentation.",
+      "searched": ["WebSearch github FreeCAD FCStd format reader", "gh api repos check on FreeCAD/FreeCAD and djbarrow/freecad_solidworks_plugin"]
+    }
+  ]
+}

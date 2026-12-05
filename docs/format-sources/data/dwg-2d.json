@@ -1,0 +1,1923 @@
+{
+  "group": "dwg-2d",
+  "apps": [
+    {
+      "app": "AutoCAD",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg"
+          ],
+          "what": "drawing (2D and 3D, objects, layouts, blocks, xrefs)",
+          "container": "custom binary (R13 and later: section-based; R2004+ page-based with CRC and compression; R2007+ and later encrypted/encoded header pages)",
+          "spec": "partial: https://github.com/LibreDWG/libredwg/blob/master/doc/ODA-5.4.2-libredwg-diff.pdf (LibreDWG's diff against the ODA-5.4.2 DWG spec; the ODA spec itself was not fetched)",
+          "versions": [
+            {
+              "label": "MicroCAD R1 (MC0.0)",
+              "app_releases": "1982",
+              "marker": "ASCII 'MC0.0' at bytes 0-5",
+              "covered_by": [
+                "LibreDWG/libredwg"
+              ],
+              "source": "LibreDWG include/dwg.h enum R_MC0_0 comment 'MC0.0/1 MicroCAD Release 1'"
+            },
+            {
+              "label": "AutoCAD R1.2 / R1.40 / R1.50 / 2.10 / 2.5 / 2.6 / R9 / R10",
+              "app_releases": "1983-1988",
+              "marker": "AC1.2, AC1.40, AC1.50, AC2.10, AC1002, AC1003, AC1004, AC1006 (6-char ASCII at bytes 0-5)",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG include/dwg.h enum comments; libdxfrw src/drw_base.h DRW::Version list and its version-string map ('AC1.2', 'AC1.4', 'AC1.40', 'AC1.50')"
+            },
+            {
+              "label": "AutoCAD R11 / R12",
+              "app_releases": "1990-1992",
+              "marker": "AC1009",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_11 = R_12 'AC1009/0x10'; libdxfrw drw_base.h AC1009"
+            },
+            {
+              "label": "AutoCAD R13 (and LT95)",
+              "app_releases": "1994-1996",
+              "marker": "AC1012",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "mozman/ezdxf",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_13 'AC1012/0x13'; ezdxf addons/dwg/const.py ACAD_13; ACadSharp README table (DWG read/write not supported for AC1012 there, DXF yes)"
+            },
+            {
+              "label": "AutoCAD R14 (and LT97/LT98)",
+              "app_releases": "1997-1998",
+              "marker": "AC1014",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_14 'AC1014/0x15'; ACadSharp README table (DWG read+write); libdxfrw AC1014 comment 'Release 14/14.01 (LT97/LT98)'"
+            },
+            {
+              "label": "AutoCAD 2000 (2000i, 2002)",
+              "app_releases": "1999-2002",
+              "marker": "AC1015 (AC1500 was a beta code)",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "ebandal/jDwgParser",
+                "mozman/ezdxf",
+                "nextgis-borsch/lib_opencad",
+                "OSGeo/gdal",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_2000 'AC1015/0x17'; LibreDWG dwg.h R_2000i 'AC1800a' (2000i) as its own enum entry; lib_opencad README 'Now supported only the DWG R2000 format'"
+            },
+            {
+              "label": "AutoCAD 2004 to 2006",
+              "app_releases": "2003-2005",
+              "marker": "AC1018",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "ebandal/jDwgParser",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_2004 'AC1018/0x19'; libdxfrw AC1018 '2004/2005/2006'"
+            },
+            {
+              "label": "AutoCAD 2005 (AC1019 code, unused)",
+              "app_releases": "2004-2005",
+              "marker": "AC1019",
+              "covered_by": [
+                "LibreDWG/libredwg"
+              ],
+              "source": "LibreDWG dwg.h R_2005 'AC1019/0x19 AutoCAD 2005, Release 19'"
+            },
+            {
+              "label": "AutoCAD 2007 to 2009",
+              "app_releases": "2006-2008",
+              "marker": "AC1021",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "ebandal/jDwgParser",
+                "mozman/ezdxf",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_2007 'AC1021/0x1b'; LibreDWG src/decode_r2007.c; libdxfrw AC1021 '2007/2008/2009'"
+            },
+            {
+              "label": "AutoCAD 2010 to 2012",
+              "app_releases": "2009-2011",
+              "marker": "AC1024",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "ebandal/jDwgParser",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_2010 'AC1024/0x1c'; libdxfrw AC1024 '2010/2011/2012'"
+            },
+            {
+              "label": "AutoCAD 2013 to 2017",
+              "app_releases": "2012-2016",
+              "marker": "AC1027",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "ebandal/jDwgParser",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_2013 'AC1027/0x1f'; libdxfrw AC1027 '2013/2014/2015/2016/2017'"
+            },
+            {
+              "label": "AutoCAD 2018 and later (2018 to 2026 share the code)",
+              "app_releases": "2017-2026 (Autodesk says AC1032 runs through 2026; ODA's table lists 2018-2025)",
+              "marker": "AC1032 (byte 0x21 in the header version byte)",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp",
+                "yun-petrel/DwgParser",
+                "ebandal/jDwgParser",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreDWG dwg.h R_2018 'AC1032/0x21 AutoCAD Release 2018 - 2021' and commented 2019/2020/2021 as AC1032 too; libdxfrw AC1032 '2018/2019/2020'; Autodesk support article 'Drawing format version codes for AutoCAD' (web search, reading via Autodesk table); Civil 3D 2026 doc says AC1032 continues into 2026 (web search)"
+            },
+            {
+              "label": "AutoCAD 2027 or later (any new DWG code)",
+              "app_releases": "2027+",
+              "marker": "unknown; no open project has a sample of a new code",
+              "covered_by": [],
+              "source": "none verified; treat as a gap"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dxf"
+          ],
+          "what": "drawing interchange (ASCII group-code, or binary 'AutoCAD Binary DXF')",
+          "container": "text (group code / value pairs) or binary variant",
+          "spec": "published: https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-DXF/files/GUID-235B22E0-A567-4CF6-92D3-38A2306D73F3.htm (R2018 DXF reference, linked from IxMilia/dxf-rs README); older Autodesk DXF refs for R12, R13, R14, 2000, 2004, 2010, 2013 linked from the same README",
+          "versions": [
+            {
+              "label": "DXF R12 (AC1009)",
+              "app_releases": "1992",
+              "marker": "$ACADVER AC1009 in HEADER",
+              "covered_by": [
+                "mozman/ezdxf",
+                "IxMilia/dxf-rs",
+                "LibreCAD/libdxfrw",
+                "LibreCAD/LibreCAD"
+              ],
+              "source": "ezdxf README 'read/write support for DXF versions R12, R2000...'; LibreCAD README -V r12 output option"
+            },
+            {
+              "label": "DXF R13, R14",
+              "app_releases": "1994-1997",
+              "marker": "$ACADVER AC1012 / AC1014",
+              "covered_by": [
+                "mozman/ezdxf",
+                "DomCR/ACadSharp",
+                "IxMilia/dxf-rs"
+              ],
+              "source": "ezdxf README (R13/R14 read-only, upgraded to R2000); ACadSharp README table DxfReader/DxfWriter; dxf-rs README spec links"
+            },
+            {
+              "label": "DXF 2000 to 2018",
+              "app_releases": "1999-2017",
+              "marker": "$ACADVER AC1015, AC1018, AC1021, AC1024, AC1027, AC1032",
+              "covered_by": [
+                "mozman/ezdxf",
+                "DomCR/ACadSharp",
+                "IxMilia/dxf-rs",
+                "haplokuon/netDxf",
+                "LibreCAD/LibreCAD",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "netDxf README (AutoCad2000 through AutoCad2018); ezdxf README; LibreCAD README -V list r2000 to r2018"
+            },
+            {
+              "label": "DXF Binary (R10 on)",
+              "app_releases": "1988 on",
+              "marker": "sentinel 'AutoCAD Binary DXF' at file start",
+              "covered_by": [
+                "mozman/ezdxf",
+                "LibreDWG/libredwg"
+              ],
+              "source": "ezdxf README 'read/write support for ASCII DXF and Binary DXF'; LibreDWG src/out_dxfb.c"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dwt"
+          ],
+          "what": "drawing template (same DWG content, used as a starting drawing)",
+          "container": "custom binary (DWG)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DWT (DWG-based template)",
+              "app_releases": "all AutoCAD releases",
+              "marker": "same six-byte DWG version code as .dwg",
+              "covered_by": [
+                "LibreDWG/libredwg"
+              ],
+              "source": "treated as DWG; not verified separately"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dws"
+          ],
+          "what": "CAD standards file (layer, linetype, text style and dimension style definitions, checked by the Standards tool)",
+          "container": "DWG (same container; read with the drawing's own reader)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DWS (DWG-based standards)",
+              "app_releases": "AutoCAD 2000 and later (Standards tool)",
+              "marker": "same DWG version code",
+              "covered_by": [
+                "LibreDWG/libredwg"
+              ],
+              "source": "not verified in a repo; format details unverified"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dwf",
+            ".dwfx",
+            ".w2d"
+          ],
+          "what": "publish format for 2D/3D design data (sheets and models; W2D is a design-data payload type inside DWF, not its own container)",
+          "container": "DWF 6: ZIP with DWF sections (W2D, ZGL, JPG, PNG, XML...); DWFx: Open Packaging Conventions (ZIP, ISO/IEC 29500-2), XPS-based pages",
+          "spec": "closed (Autodesk published the DWF Toolkit with C++ source in the 2000s; not on GitHub and not verified online for this run)",
+          "versions": [
+            {
+              "label": "DWF 6",
+              "app_releases": "not verified",
+              "marker": "ZIP with manifest; PRONOM record fmt/977 lists DWF 6 as ZIP-backed",
+              "covered_by": [
+                "flyfish-dev/dwf-viewer"
+              ],
+              "source": "flyfish-dev/dwf-viewer README (parses DWF/DWFx locally); National Archives PRONOM fmt/977 (web search)"
+            },
+            {
+              "label": "DWFx",
+              "app_releases": "2007 on (per Autodesk help, web search)",
+              "marker": "OPC package (ZIP) with XPS page parts; Autodesk help says DWFx is XPS-based",
+              "covered_by": [
+                "flyfish-dev/dwf-viewer"
+              ],
+              "source": "flyfish-dev/dwf-viewer README 'DWF/DWFx'; Autodesk help 'About DWF and DWFx Files' (web search)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".shx"
+          ],
+          "what": "compiled shape/text font (also used for shape files .shp in the same family)",
+          "container": "custom binary (font header, then compiled shape bytecode)",
+          "spec": "partial: Autodesk ObjectARX 2023 docs link (cited by mlightcad/shx-parser README): https://help.autodesk.com/view/OARX/2023/ENU/?guid=GUID-06832147-16BE-4A66-A6D0-3ADF98DC8228",
+          "versions": [
+            {
+              "label": "SHX font (AutoCAD text and big-font)",
+              "app_releases": "AutoCAD R10 on",
+              "marker": "font header text 'AutoCAD-86 shapes' or 'AutoCAD-86 unifont' in the first bytes (verify on a sample)",
+              "covered_by": [
+                "mlightcad/shx-parser",
+                "cadsmith/shxio",
+                "yzylovepmn/YFonts.SHX",
+                "Kharabadze/SHX_font_converter"
+              ],
+              "source": "shx-parser README (ported from YFonts.SHX, cites the Autodesk doc); shxio README (reads shapes and fonts, compiles SHP sources); Kharabadze README (SHX to LFF for LibreCAD)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".ctb",
+            ".stb"
+          ],
+          "what": "plot style table: CTB = colour-dependent styles, STB = named styles",
+          "container": "plain-text header then zlib-compressed content",
+          "spec": "closed (Autodesk does not publish a binary spec; ezdxf docs and source are the de facto reference)",
+          "versions": [
+            {
+              "label": "CTB/STB 2.0 (PIAFILEVERSION_2.0)",
+              "app_releases": "AutoCAD 2000 on (Autodesk says unchanged since introduction)",
+              "marker": "header 'PIAFILEVERSION_2.0,CTBVER1' (CTB) or '...,STBVER1' (STB), then zlib data (PRONOM)",
+              "covered_by": [
+                "mozman/ezdxf"
+              ],
+              "source": "ezdxf addons/acadctb.py (read and write); ezdxf docs acadctb.rst; PRONOM fmt entries (web search)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".lin"
+          ],
+          "what": "linetype definitions (text: dash patterns with descriptions)",
+          "container": "text",
+          "spec": "closed (text format documented in AutoCAD help; not fetched here)",
+          "versions": [
+            {
+              "label": "LIN text",
+              "app_releases": "all",
+              "marker": "'*NAME,description' header lines",
+              "covered_by": [
+                "mozman/ezdxf"
+              ],
+              "source": "ezdxf README-level support for linetypes in DXF and standards tools (not verified line by line)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pat"
+          ],
+          "what": "hatch pattern definitions (text: angle, origin, dash pattern per line family)",
+          "container": "text",
+          "spec": "closed (text format in AutoCAD help; not fetched)",
+          "versions": [
+            {
+              "label": "PAT text",
+              "app_releases": "all",
+              "marker": "'*NAME,description' header lines; ISO and imperial variants",
+              "covered_by": [
+                "mozman/ezdxf"
+              ],
+              "source": "ezdxf src/ezdxf/tools/pattern.py (predefined ISO and imperial patterns, measurement parameter for scale); _iso_pattern.py"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".pc3"
+          ],
+          "what": "plotter configuration",
+          "container": "text (XML-like / key-value)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "PC3",
+              "app_releases": "AutoCAD 2000 on",
+              "marker": "unverified",
+              "covered_by": [],
+              "source": "Autodesk customization help says PC3 has not changed format since AutoCAD 2000 (web search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "RealDWG (Autodesk)",
+          "url": "https://www.autodesk.com/developer-network/platform-technologies/realdwg",
+          "notes": "closed, licensed read/write library for DWG, selective licensing; context only"
+        },
+        {
+          "name": "ODA Drawings SDK (Open Design Alliance, formerly Teigha / OpenDWG)",
+          "url": "https://www.opendesign.com/products/drawings.md",
+          "notes": "closed commercial SDK; reads R9 to 2018 and writes R12 to 2018 per ODA brochure (web search); its version table https://opendesign.com/node/3463 lists DWG versions"
+        },
+        {
+          "name": "ODA File Converter",
+          "url": "https://www.opendesign.com/guestfiles/oda_file_converter",
+          "notes": "free binary, closed; converts DWG and DXF between versions; used by ezdxf odafc, FreeCAD importDWG and libdxfrw FreeCAD notes"
+        },
+        {
+          "name": "Autodesk DWF Toolkit",
+          "url": "https://learn.microsoft.com/en-us/archive/blogs/adrianford/autodesk-dwf-toolkit",
+          "notes": "Autodesk freely distributed DWF toolkit with C++ source, historically; not on GitHub; context only (web search)"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg",
+            ".dxf",
+            ".dxfb",
+            ".json"
+          ],
+          "role": "read+write",
+          "versions": "DWG R1.2 (AC1.2) through AC1032. Reader decodes all versions; README says some advanced R2010+ objects with missing plugins are skipped. Writer writes all versions (dwgwrite, dwgrewrite -v options). Enum covers MC0.0, AC1.2 to AC1032 incl. AC1800a (2000i), AC1019 (2005).",
+          "evidence": "README: 'it can read all DWG versions... The writer can write all DWG versions, too'; include/dwg.h enum R_MC0_0 .. R_2018 with AC codes in comments; src/decode_r2007.c; src/out_dxf.c; src/out_dxfb.c; ~30 codepages for older files",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open project that writes DWG for every version, and the widest reader. Its enum and per-version branches (R13 to R2018, pre-R13 codepages, R2007 page layout) are the best free reference for Rodeo's DWG reader and a possible DWG writer. GPL-3.0 so code can be ported into AGPL-3.0 Rodeo.",
+          "notes": "GNU project, GPL-3.0, last synced to GitHub 2026-12-05. Rodeo's own reader covers R13 to 2018; LibreDWG adds pre-R13 reading and DWG writing. R2010+ object coverage is the known gap."
+        },
+        {
+          "url": "https://github.com/mlightcad/libredwg-web",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "read",
+          "versions": "Whatever the bundled LibreDWG decodes (R13 to AC1032 in practice); README does not list a table",
+          "evidence": "README: 'DWG/DXF JavaScript parser based on libredwg... used in browser and Node.js'; demo pages include 'Convert DWG to SVG' and 'Extract Thumbnail Image from Dwg file'",
+          "language": "C (compiled to WebAssembly), TypeScript API",
+          "approach": "wraps LibreDWG (WASM)",
+          "useful_for_rodeo": "A ready-made browser WASM build of LibreDWG, with a thumbnail extractor and DWG-to-JSON viewer. Rodeo could use it as a fallback for DWG versions its own reader misses, or copy its JS glue and thumbnail code.",
+          "notes": "GPL-3.0 (inherits LibreDWG). Active (pushed 2026-12-05). Not verified: which LibreDWG commit it pins."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "DWG read and write AC1014, AC1015, AC1018, AC1021, AC1024, AC1027, AC1032. DWG not supported for AC1009 and AC1012 (table marks them X). DXF read for AC1009 to AC1032, write for AC1012 to AC1032.",
+          "evidence": "README 'Compatible Dwg/Dxf versions' table (DxfReader, DxfWriter, DwgReader, DwgWriter columns)",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second independent DWG R14 to 2018 reader and writer in MIT code. Its class-by-class object model and the write path are useful to check Rodeo's reader against, and as a reference for DWG writing (Rodeo has none).",
+          "notes": "MIT, active (pushed 2026-12-03). Has 951 stars. Companion ACadSharp.Formats repo (not checked) covers SVG, PDF and images."
+        },
+        {
+          "url": "https://github.com/yun-petrel/DwgParser",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1015 to AC1032 read, cross-version conversion (--convert AC1024) and renderer; README says lowest supported version is AC1015",
+          "evidence": "README title line 'DWG（AutoCAD AC1015-AC1032）解析 / 跨版本转换'; CLI example 'dwginfo <file> --convert AC1024 --output out.dwg'; 'same version = byte-identical'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "A DWG reader that converts between versions and renders to SVG/PNG, with byte-level round-trip tests. Its round-trip and tolerance-gate test approach is worth copying for Rodeo's DWG tests.",
+          "notes": "Apache-2.0. Recent (2026-11-12). Only 1 star; Chinese-language docs. Versions below AC1015 not covered."
+        },
+        {
+          "url": "https://github.com/ebandal/jDwgParser",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "R13 (AC1012) to R2018 (AC1032) read, PNG/SVG/PDF out, same-or-other version DWG write (README: 'R13 to R2018')",
+          "evidence": "README: 'AutoCAD DWG drawings (R13 to R2018)... saves them as DWG files of the same or another version (R13 to R2018)'",
+          "language": "Java",
+          "approach": "own parser",
+          "useful_for_rodeo": "Another independent R13 to 2018 reader and writer to cross-check Rodeo's decoder on the same files.",
+          "notes": "Not open source in the usual sense: free for non-commercial use, paid commercial licence (repo says 'Free for noncommercial use; commercial use needs a license'). Facts only; do not copy code. Active (2026-12-05)."
+        },
+        {
+          "url": "https://github.com/mozman/ezdxf",
+          "formats": [
+            ".dxf",
+            ".dwg",
+            ".ctb",
+            ".stb",
+            ".pat",
+            ".dxfb",
+            ".plt",
+            ".hpgl"
+          ],
+          "role": "read+write",
+          "versions": "DXF read/write R12, R2000, R2004, R2007, R2010, R2013, R2018; read-only R13/R14 (upgraded to R2000); pre-R12 read (upgraded). DWG: header and classes reader for AC1012, AC1014, AC1015 only (addons/dwg/const.py SUPPORTED_VERSIONS); DWG read/write via the ODA File Converter wrapper (addons/odafc.py).",
+          "evidence": "README bullet 'read/write/new support for DXF versions: R12, R2000, R2004, R2007, R2010, R2013 and R2018'; addons/dwg/const.py constants ACAD_13..ACAD_2018; addons/odafc.py 'an interface to the ODA File Converter to read and write DWG files'",
+          "language": "Python (optional C extensions)",
+          "approach": "own parser (DXF, DWG header/classes); wraps ODA (DWG conversion)",
+          "useful_for_rodeo": "The most complete open DXF library. Its DXF writer is the clearest reference for Rodeo's DXF export per version (what each $ACADVER allows), and its addons give Rodeo three reference points: CTB reader and writer (acadctb.py), PAT pattern loader with ISO and imperial sets (tools/pattern.py), and HPGL/2 to DXF/SVG/PDF (addons/hpgl2). The hpgl2 add-on is the only open HPGL/2 reader found.",
+          "notes": "MIT, active (pushed 2026-12-05). Python, so logic is portable, not code. Its ODA wrapper is a fallback, not a reader."
+        },
+        {
+          "url": "https://github.com/LibreCAD/libdxfrw",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "DXF ASCII and binary read/write. DWG reader and writer with DRW::Version AC12, AC14, AC150, AC1002 to AC1009, AC1012, AC1014, AC1015, AC1018, AC1021, AC1024, AC1027, AC1032 (per src/drw_base.h). Ships dwg2dxf and dxfrw tools.",
+          "evidence": "README: 'DXF, with DWG reader/writer and raw-carrier preservation paths'; src/drw_base.h lines 128-144 (version enum with year comments); src/libdwgr.cpp DWG class table keyed by version",
+          "language": "C++17",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small C++ reader and writer that covers pre-R13 DWG versions as enum entries and has a DWG writer. Its per-version class table in libdwgr.cpp is a fast way to see which DWG object appeared in which release. GPL-2.0-or-later, so facts only for Rodeo.",
+          "notes": "2.0.0 is an ABI break. Used by LibreCAD. Also the converter behind FreeCAD's LibreDWG-compatible mode per its README."
+        },
+        {
+          "url": "https://github.com/LibreCAD/LibreCAD",
+          "formats": [
+            ".dxf",
+            ".dwg",
+            ".lff",
+            ".cxf",
+            ".shx"
+          ],
+          "role": "read+write",
+          "versions": "DXF output r12, r14, r2000, r2004, r2007 (default), r2010, r2013, r2018. DWG output r2000, r2004, r2007, r2010, r2013, r2018. Input via libdxfrw (DWG read as in libdxfrw).",
+          "evidence": "README CLI table (dxf2dwg, dwg2dxf, dxf2svg) and '-V <version>' lists; 'DWG input and output require a build with DWGSUPPORT enabled'",
+          "language": "C++ (Qt)",
+          "approach": "wraps libdxfrw",
+          "useful_for_rodeo": "A working open DXF and DWG converter with a version selector for every write version, plus text-font handling (LFF and CXF fonts). Its version matrix is a good check against Rodeo's DXF export versions (Rodeo offers r12, 2000, 2004, 2007, 2010, 2013, 2018).",
+          "notes": "GPL-2.0 (README). 6665 stars, active (pushed 2026-12-04). LibreCAD cannot be copied; its behaviour can be checked."
+        },
+        {
+          "url": "https://github.com/qcad/qcad",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "Not verified in this run: QCAD 3 source is GPLv3 (README); DWG support is in plugins, see notes",
+          "evidence": "README: 'QCAD 3 source code is released under the GPLv3'; 'Script add-ons and C++ plugins are released under their respective licenses'",
+          "language": "C++ (Qt)",
+          "approach": "unverified (plugin-based DWG support)",
+          "useful_for_rodeo": "Reference for how a commercial-friendly 2D app layers DWG import/export through plugins; its DXF reader and object model are worth comparing with Rodeo's DXF import.",
+          "notes": "Repo API licence shows NOASSERTION (dual licence). 1948 stars, active (2026-12-05). The DWG plugin code path was not read here; check before relying on it."
+        },
+        {
+          "url": "https://github.com/OSGeo/gdal",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "read",
+          "versions": "DWG read only, through libopencad (per GDAL's cad.rst docs). Its DWG driver is read-only; the Teigha/ODA path (ogrteigha.cpp) is optional.",
+          "evidence": "doc/source/drivers/vector/cad.rst: 'OGR DWG support is based on libopencad ... The driver is read-only'; ogr/ogrsf_frmts/dwg/ogrdwgdriver.cpp",
+          "language": "C++",
+          "approach": "wraps libopencad (lib_opencad)",
+          "useful_for_rodeo": "Shows how a GIS toolkit maps DWG layers, blocks, dimensions and hatches to features (ogrdwg_blockmap.cpp, ogrdwg_dimension.cpp, ogrdwg_hatch.cpp). Useful as a model for Rodeo's DWG-to-layers import.",
+          "notes": "MIT-style GDAL licence. 6194 stars, active (2026-12-05). Repo licence field NOASSERTION in API; check COPYING before copying."
+        },
+        {
+          "url": "https://github.com/nextgis-borsch/lib_opencad",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read",
+          "versions": "DWG R2000 (AC1015) only, per README",
+          "evidence": "README: 'Now supported only the DWG R2000 format'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small MIT-licensed R2000 reader, useful only as a cross-check for AC1015 object records.",
+          "notes": "Under development; last push 2023-03-29; 55 stars."
+        },
+        {
+          "url": "https://github.com/IxMilia/dxf-rs",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "DXF R12 through R2018; README links the Autodesk DXF reference for each version (R12, R13, R14, 2000, 2004, 2007, 2010, 2013, 2018)",
+          "evidence": "README spec links list (lines 31-63); crate reads and writes DXF",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "Clean MIT Rust reader and writer. Its README is the best list of the official DXF spec URLs per version.",
+          "notes": "Active (2026-11-26); 144 stars. Available on crates.io as 'dxf'."
+        },
+        {
+          "url": "https://github.com/haplokuon/netDxf",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "AutoCAD 2000, 2004, 2007, 2010, 2013, 2018 DXF; README says netDxf is only compatible with 2000 and newer",
+          "evidence": "README: 'It supports AutoCad2000, AutoCad2004, AutoCad2007, AutoCad2010, AutoCad2013, and AutoCad2018 DXF database versions'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT .NET DXF reader and writer with per-version checks (CheckDxfFileVersion).",
+          "notes": "Archived 2023-10-11; 1148 stars. Still useful as reference code."
+        },
+        {
+          "url": "https://github.com/gdsestimating/dxf-parser",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "read",
+          "versions": "Not checked against the README in this run (reads DXF text into an object)",
+          "evidence": "repo description: 'A javascript parser for DXF files... reads DXF file strings into one large javascript object'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A browser-side DXF parser to compare with Rodeo's DXF read path (entity coverage and bulge handling).",
+          "notes": "MIT, last push 2024-06-20 in this check; 564 stars."
+        },
+        {
+          "url": "https://github.com/dxfjs/parser",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "read",
+          "versions": "Not checked in this run",
+          "evidence": "repo description: 'A dxf parser it parse dxf content to a readable javascript object'",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "Second browser DXF parser, MIT, for entity coverage comparisons.",
+          "notes": "Last push 2023-09-29; 16 stars."
+        },
+        {
+          "url": "https://github.com/vagran/dxf-viewer",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "read",
+          "versions": "DXF only; README notes DWG is not read and DWG code pages come from $DWGCODEPAGE",
+          "evidence": "README: 'Non-UTF-8 file encoding support... $DWGCODEPAGE'; 'Autodesk internally relies on its proprietary DWG format... libredwg can serve as a useful...'",
+          "language": "JavaScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A WebGL DXF viewer with codepage handling for old DXF files, and a pointer to libredwg for DWG.",
+          "notes": "MPL-2.0; 595 stars; active (2026-11-11)."
+        },
+        {
+          "url": "https://github.com/kedazo/go-dxf-to-pdf",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read",
+          "versions": "DWG via libredwg dwg2dxf (versions as LibreDWG)",
+          "evidence": "README: 'convert DXF and DWG (through libredwg dwg2dxf tool) files into properly scaled PDF'",
+          "language": "Go",
+          "approach": "wraps LibreDWG (dwg2dxf)",
+          "useful_for_rodeo": "A scaled DXF/DWG-to-PDF pipeline, showing the shell-out pattern to dwg2dxf.",
+          "notes": "MIT; 3 stars; pushed 2026-10-28."
+        },
+        {
+          "url": "https://github.com/orca-zhang/cad2x-converter",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read",
+          "versions": "README: writes DXF v2007; DWG input version range not stated in README",
+          "evidence": "README: 'derived from LibreCAD (commit 0601535)'; converts DXF/DWG to DXF, PDF, PNG, SVG",
+          "language": "C++",
+          "approach": "wraps LibreCAD code (derived)",
+          "useful_for_rodeo": "A single-file CLI with a lazy TrueType and LFF/CXF font loader for DXF text rendering.",
+          "notes": "LGPL-2.1; 229 stars; active (2026-05-11). Inherits LibreCAD's DWG reading."
+        },
+        {
+          "url": "https://github.com/wanttobeno/dwg2dxf",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "README (Chinese): DWG R12 to v2010 converted to DXF (ASCII and binary)",
+          "evidence": "README: '支持DWG的版本:-R12到-v2010'",
+          "language": "C++",
+          "approach": "not checked (likely wraps a DWG library)",
+          "useful_for_rodeo": "A small DWG to DXF converter for R12 to 2010; check its DWG library before relying on it.",
+          "notes": "No licence in repo metadata (treat as all rights reserved). Last push 2018-03-03; 60 stars."
+        },
+        {
+          "url": "https://github.com/fuzziness/kabeja",
+          "formats": [
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "DXF only; version range not checked",
+          "evidence": "repo description: 'NO LONGER MANTAINED! Kabeja is a Java library for parsing, processing and converting Autodesk's DXF format'; legal/LICENSE.txt is Apache License 2.0",
+          "language": "Java",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Java DXF parser and converter (DXF to SVG/other) under Apache-2.0; older reference for DXF entity handling.",
+          "notes": "Unmaintained; 128 stars; last push 2021-09-10. Forks antea/kabeja (archived) and others exist."
+        },
+        {
+          "url": "https://github.com/FreeCAD/FreeCAD",
+          "formats": [
+            ".dwg",
+            ".dxf"
+          ],
+          "role": "read+write",
+          "versions": "DWG import and export through an external converter: ODA File Converter (TeighaFileConverter) or LibreDWG dwg2dxf/dxf2dwg; the versions are whatever those tools support",
+          "evidence": "src/Mod/Draft/importDWG.py: 'This module is only a thin layer that uses the ODA (formerly Teigha) File Converter application'; get_libredwg_converter() looks for dwg2dxf and dxf2dwg",
+          "language": "C++ and Python",
+          "approach": "wraps ODA File Converter or LibreDWG (external process)",
+          "useful_for_rodeo": "Shows a working DWG import/export pipeline that uses LibreDWG as an external converter and falls back to ODA, with the converter path set by the user.",
+          "notes": "LGPL-2.1. 36122 stars, active (2026-12-05)."
+        },
+        {
+          "url": "https://github.com/flyfish-dev/dwf-viewer",
+          "formats": [
+            ".dwf",
+            ".dwfx"
+          ],
+          "role": "read",
+          "versions": "DWF and DWFx packages (2D and 3D sheet/model data); version tags not verified in this run",
+          "evidence": "README: 'parses DWF/DWFx packages locally and renders common 2D and 3D CAD content in the browser'; current version 0.6.5",
+          "language": "TypeScript (WebGL/WASM)",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open DWF/DWFx reader found. Browser-side, which fits Rodeo's WASM architecture: useful for W2D and DWFx sheet geometry if Rodeo ever imports DWF.",
+          "notes": "AGPL-3.0; active (2026-11-26); 17 stars; single maintainer."
+        },
+        {
+          "url": "https://github.com/mlightcad/shx-parser",
+          "formats": [
+            ".shx"
+          ],
+          "role": "read",
+          "versions": "SHX font files (text and shape fonts); version notes not checked in README",
+          "evidence": "README: 'A TypeScript library for parsing AutoCAD SHX font files. It is ported from YFonts.SHX'; links Autodesk OARX SHX doc",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "Browser SHX parser under MIT to draw AutoCAD text fonts without shipping Autodesk files; check its glyph decoding against shxio.",
+          "notes": "MIT; 19 stars; pushed 2026-11-29."
+        },
+        {
+          "url": "https://github.com/cadsmith/shxio",
+          "formats": [
+            ".shx",
+            ".shp"
+          ],
+          "role": "read",
+          "versions": "SHX fonts and shape files; compiles SHP sources (README)",
+          "evidence": "README: 'reads AutoCAD SHX fonts and shape files, draws text in them as AutoCAD does, and compiles SHP sources'",
+          "language": "C++23",
+          "approach": "own parser",
+          "useful_for_rodeo": "Most complete open SHX reader in the list (it also compiles SHP), useful for big-font and text layout checks.",
+          "notes": "MIT; 0 stars; pushed 2026-11-04."
+        },
+        {
+          "url": "https://github.com/yzylovepmn/YFonts.SHX",
+          "formats": [
+            ".shx"
+          ],
+          "role": "read",
+          "versions": "SHX fonts (no version table checked)",
+          "evidence": "repo description 'autocad shx file parser'; shx-parser README says it is ported from this project",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Original C# SHX parser that shx-parser ports; cross-check glyph bytes.",
+          "notes": "No licence in repo metadata (treat as all rights reserved); 27 stars; pushed 2021-01-26."
+        },
+        {
+          "url": "https://github.com/Kharabadze/SHX_font_converter",
+          "formats": [
+            ".shx"
+          ],
+          "role": "read",
+          "versions": "SHX fonts to LFF for LibreCAD",
+          "evidence": "README: 'convert your SHX fonts to LFF fonts for using in Libre CAD'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Shows the SHX-to-stroke-font mapping LibreCAD needs.",
+          "notes": "Unlicense; 9 stars; pushed 2023-01-15."
+        }
+      ],
+      "gaps": "DWG versions after AC1032 (any 2027 code): no sample or code seen. DWG writing for R2004 to R2018 outside LibreDWG and ACadSharp is closed (ODA). DWG proxy objects and fonts are not covered by any open reader beyond LibreDWG's partial R2010+ objects. SHX text-font shaping (big-font, .shp) is covered by three small parsers, none tested against real AutoCAD output here. CTB/STB and PC3 have only ezdxf (CTB) and no open PC3 parser. LIN and PAT parsers exist only inside ezdxf.",
+      "searched": [
+        "libredwg",
+        "dwg parser",
+        "dwg reader",
+        "dwg wasm",
+        "dwg writer",
+        "dwg2dxf",
+        "dwg specification (no results)",
+        "dxf parser",
+        "dxf writer",
+        "ezdxf",
+        "libdxfrw",
+        "acadsharp",
+        "netdxf",
+        "dxf rust",
+        "libopencad",
+        "dxf-parser",
+        "shx font",
+        "ctb stb plot style",
+        "dwt template autocad",
+        "pat hatch pattern autocad",
+        "lin linetype autocad (rate limited)",
+        "pc3 plotter config (rate limited)",
+        "dwf viewer",
+        "dwf dwfx parser (rate limited)",
+        "w2d drawing (rate limited)",
+        "kabeja",
+        "intellicad",
+        "cgm metafile",
+        "hpgl plot",
+        "hp2xx hpgl",
+        "hpgl2 parser",
+        "web search: AutoCAD DWG version codes, Autodesk DWF Toolkit, CTB/STB spec, Autodesk AC1032 2018-2026"
+      ]
+    },
+    {
+      "app": "AutoCAD LT",
+      "vendor": "Autodesk",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "same drawing and interchange formats as AutoCAD (LT shares the DWG code list, with its own release names)",
+          "container": "custom binary DWG; text DXF",
+          "spec": "closed (DWG); see AutoCAD entry for DXF references",
+          "versions": [
+            {
+              "label": "AutoCAD LT 95 (R13 code)",
+              "app_releases": "1995",
+              "marker": "AC1012",
+              "covered_by": [
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "libdxfrw drw_base.h comment 'DWG Release 13 (LT95)'"
+            },
+            {
+              "label": "AutoCAD LT 97 and 98 (R14 code)",
+              "app_releases": "1997-1998",
+              "marker": "AC1014",
+              "covered_by": [
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "libdxfrw drw_base.h comment 'DWG Release 14/14.01 (LT97/LT98)'"
+            },
+            {
+              "label": "LT R1 and R2 (R11/12 code)",
+              "app_releases": "1990s",
+              "marker": "AC1009",
+              "covered_by": [
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "libdxfrw drw_base.h comment 'DWG Release 11/12 (LT R1/R2)'; LibreDWG dwg.h R_11 comment '(LT R1/R2)'"
+            },
+            {
+              "label": "LT 2000 to 2018 and later",
+              "app_releases": "1999-2026",
+              "marker": "AC1015 to AC1032 (same as AutoCAD)",
+              "covered_by": [
+                "DomCR/ACadSharp",
+                "LibreDWG/libredwg"
+              ],
+              "source": "Autodesk: all AutoCAD products except Mechanical share one DWG format (web search, Autodesk drawing-format article)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "RealDWG (Autodesk)",
+          "url": "https://www.autodesk.com/developer-network/platform-technologies/realdwg",
+          "notes": "as in AutoCAD entry"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "R1.2 to AC1032 as in the AutoCAD entry",
+          "evidence": "include/dwg.h enum with LT comments",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Reads LT-written DWG files; LT uses the same format codes as AutoCAD.",
+          "notes": "See AutoCAD entry."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032 read and write",
+          "evidence": "README version table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Same as AutoCAD entry.",
+          "notes": "MIT."
+        },
+        {
+          "url": "https://github.com/LibreCAD/libdxfrw",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read",
+          "versions": "AC1009, AC1012, AC1014 and later, per src/drw_base.h",
+          "evidence": "src/drw_base.h lines 136-144 with LT comments",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Only open source that names the LT releases next to the DWG codes.",
+          "notes": "GPL-2.0-or-later."
+        }
+      ],
+      "gaps": "LT-specific limits (no 3D, reduced features) are not file-format matters, so nothing open is needed for them. No LT-only DWG variant was found.",
+      "searched": [
+        "autocad lt dwg version",
+        "libdxfrw drw_base.h version comments"
+      ]
+    },
+    {
+      "app": "BricsCAD",
+      "vendor": "Bricsys",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG opened and saved directly, per Bricsys) and DXF",
+          "container": "DWG (custom binary); DXF text",
+          "spec": "closed (DWG); DXF references as AutoCAD entry",
+          "versions": [
+            {
+              "label": "DWG 2018 (AC1032) and earlier codes",
+              "app_releases": "BricsCAD V15 onward (from web search, unverified per release)",
+              "marker": "AC1032 etc.",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "Bricsys help 'Drawing file format compatibility in BricsCAD' (web search; page not fetched)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Unknown engine: Bricsys does not name its DWG library in the pages seen",
+          "url": "https://www.bricsys.com/cad-software/dwg-compatible",
+          "notes": "not verified whether BricsCAD uses ODA or its own code"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader for BricsCAD DWG output; same codes as AutoCAD.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for BricsCAD DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "BricsCAD-only changes to the DWG format (if any) are not documented in any open repo. Its engine licence was not confirmed.",
+      "searched": [
+        "BricsCAD DWG read write engine",
+        "Drawing file format compatibility in BricsCAD (web search)"
+      ]
+    },
+    {
+      "app": "ZWCAD",
+      "vendor": "ZWSOFT",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG), DXF exchange",
+          "container": "DWG custom binary; DXF text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "ZWCAD DWG (AutoCAD-compatible codes)",
+              "app_releases": "ZWCAD 2010 onward (not verified per release)",
+              "marker": "AC10xx codes",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "Open Design Alliance and Wikipedia DWG page list ZWCAD as a DWG-native app (web search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader for ZWCAD's DWG files.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for ZWCAD DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "ZWCAD-specific DWG extensions were not found in any open repo. Not checked against its own file writer.",
+      "searched": [
+        "ZWCAD DWG format",
+        "ZWCAD DWG open source reader (web search)"
+      ]
+    },
+    {
+      "app": "DraftSight",
+      "vendor": "Dassault Systemes (SOLIDWORKS)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG is its primary format per DraftSight help), DXF exchange",
+          "container": "DWG custom binary; DXF text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DraftSight DWG 2018 (AC1032)",
+              "app_releases": "DraftSight 2018 SP0 (Oct 2017) and later",
+              "marker": "AC1032",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "web search: CorelCAD and DraftSight 2018 DWG notes (softpedia changelog, Digital Engineering 24/7); DraftSight SP3 DWG fix noted; default save version not confirmed"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader and writer for DraftSight DWG files.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for DraftSight DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "DraftSight's default save version for 2018 was not confirmed. Its engine (web search suggested it shares CorelCAD's) is unverified.",
+      "searched": [
+        "DraftSight DWG 2018 format",
+        "CorelCAD DWG engine (web search)"
+      ]
+    },
+    {
+      "app": "progeCAD",
+      "vendor": "not verified in this run",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG) and DXF",
+          "container": "DWG custom binary; DXF text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "progeCAD DWG (AutoCAD-compatible codes)",
+              "app_releases": "not verified per release",
+              "marker": "AC10xx",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "listed among DWG-native apps by web search (Wikipedia DWG page); not fetched"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader and writer for progeCAD DWG output.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for progeCAD DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "progeCAD-specific DWG behaviour not documented in any open repo. Not checked in this run.",
+      "searched": [
+        "DWG-native apps list (web search)"
+      ]
+    },
+    {
+      "app": "IntelliCAD",
+      "vendor": "not verified in this run",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG) and DXF",
+          "container": "DWG custom binary; DXF text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "IntelliCAD DWG (ODA-based)",
+              "app_releases": "2010s onward (not verified per release)",
+              "marker": "AC10xx",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "docs.intellicad.org ODA licence pages (web search) show IntelliCAD bundles ODA libraries; ODA page lists IntelliCAD as DWG-native"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "ODA Drawings SDK (bundled in IntelliCAD)",
+          "url": "https://docs.intellicad.org/files/oda/2023_10/oda_prc_docs/prc_license_copyright.html",
+          "notes": "closed commercial SDK, licence pages show ODA modules"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader and writer for IntelliCAD DWG.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for IntelliCAD DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "The IntelliCAD open-source line is not verified; only ODA-bundled licence pages were seen.",
+      "searched": [
+        "IntelliCAD DWG ODA",
+        "IntelliCAD GitHub (repos found were unrelated)"
+      ]
+    },
+    {
+      "app": "GstarCAD",
+      "vendor": "Gstarsoft",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG) and DXF",
+          "container": "DWG custom binary; DXF text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "GstarCAD DWG (AutoCAD-compatible codes)",
+              "app_releases": "not verified per release",
+              "marker": "AC10xx",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "not verified in a page; listed as a DWG-compatible clone in general web results"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader and writer for GstarCAD DWG output.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for GstarCAD DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "GstarCAD's DWG engine and any own changes were not verified.",
+      "searched": [
+        "GstarCAD DWG format",
+        "GstarCAD DWG engine (web search gave no result)"
+      ]
+    },
+    {
+      "app": "CorelCAD",
+      "vendor": "Corel",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dwg",
+            ".dxf"
+          ],
+          "what": "native drawing (DWG) and DXF",
+          "container": "DWG custom binary; DXF text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "CorelCAD 2018 (DWG 2013 save, 2018 open)",
+              "app_releases": "CorelCAD 2018",
+              "marker": "AC1027 save, AC1032 open",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "web search: CorelCAD 2018 opened AutoCAD 2018 DWG but saved 2013 format"
+            },
+            {
+              "label": "CorelCAD 2019 DWG 2018 (AC1032)",
+              "app_releases": "CorelCAD 2019",
+              "marker": "AC1032",
+              "covered_by": [
+                "LibreDWG/libredwg",
+                "DomCR/ACadSharp"
+              ],
+              "source": "web search: CorelCAD 2019 opens and saves AutoCAD 2018 DWG; ODA product listing shows AC1032 (web search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "Graebert ARES kernel (per web search; not confirmed as the DWG library)",
+          "url": "https://www.opendesign.com/products/drawings.md",
+          "notes": "web sources disagree whether CorelCAD uses ODA or Graebert ARES"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/LibreDWG/libredwg",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1.2 to AC1032",
+          "evidence": "include/dwg.h enum",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open reader and writer for CorelCAD DWG files.",
+          "notes": "GPL-3.0."
+        },
+        {
+          "url": "https://github.com/DomCR/ACadSharp",
+          "formats": [
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1014 to AC1032",
+          "evidence": "README table",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT reader for CorelCAD DWG files.",
+          "notes": "MIT."
+        }
+      ],
+      "gaps": "Corel's DWG engine is not confirmed. 2018 and 2019 version behaviour is from press coverage, not a spec.",
+      "searched": [
+        "CorelCAD DWG import export engine ODA",
+        "CorelCAD 2019 DWG 2018 (web search)"
+      ]
+    },
+    {
+      "app": "TurboCAD",
+      "vendor": "IMSI/Design",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".tcw"
+          ],
+          "what": "native 2D/3D drawing and scene (2D layout, single 3D model, or full 3D scene)",
+          "container": "custom binary (proprietary)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "TurboCAD for Windows (TCW)",
+              "app_releases": "TurboCAD Windows versions (not verified per release)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "IMSI TurboCAD Formats help page and FileInfo (web search); IMSI says TCW is supported in the Windows product only, not OS X"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".tct"
+          ],
+          "what": "drawing template (TurboCAD Drawing Template), can be compressed",
+          "container": "custom binary (compressed option)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "TurboCAD template (TCT)",
+              "app_releases": "TurboCAD Windows versions",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "FileInfo and IMSI help (web search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for TCW or TCT was found. GitHub search for turbocad found only installers, user guides and a CTM importer (hartmutdavid/TurboCAD_CtmLoader, which reads CTM mesh files, not TCW).",
+      "searched": [
+        "turbocad",
+        "turbocad tcw tct format (web search)",
+        "TurboCAD CTM loader",
+        "TurboCAD Formats IMSI help (web search)"
+      ]
+    },
+    {
+      "app": "DesignCAD",
+      "vendor": "IMSI/Design",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dw2",
+            ".dcw"
+          ],
+          "what": "drawing (DesignCAD 2D; DW2 is listed by PRONOM as a text-encoded format)",
+          "container": "text or custom (PRONOM lists dw2 under text encoding)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DesignCAD DW2",
+              "app_releases": "DesignCAD versions (not verified per release)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "PRONOM fmt/312 (web search); LibreCAD forum thread on importing DW2 (web search)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".dc"
+          ],
+          "what": "ambiguous: DesignCAD design file per some sites; DeltaCAD 2D drawing per others",
+          "container": "unknown",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DC (ambiguous)",
+              "app_releases": "unknown",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "fileinfo.com and file-extension.org disagree (web search); check a sample's header before use"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for DW2 or DC was found. A LibreCAD forum thread on DW2 imports exists, but no parser was seen. 'DesignCAD' GitHub repos found were unrelated projects.",
+      "searched": [
+        "designcad",
+        "DesignCAD dc dw2 format (web search)",
+        "LibreCAD DW2 import (web search)"
+      ]
+    },
+    {
+      "app": "Generic CADD",
+      "vendor": "Generic Software (General CADD Pro is the successor per web search)",
+      "status": "discontinued (replaced by General CADD Pro; year not verified)",
+      "formats": [
+        {
+          "ext": [
+            ".gcd"
+          ],
+          "what": "drawing (Generic CADD)",
+          "container": "custom binary (not verified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Generic CADD GCD",
+              "app_releases": "Generic CADD versions (not verified)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "fileinfo.com, solvusoft (web search): GCD opened by Generic CADD and General CADD Pro; GCP saves .GXD"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".gxd"
+          ],
+          "what": "drawing saved by General CADD Pro",
+          "container": "custom binary (not verified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "General CADD Pro GXD",
+              "app_releases": "GCP versions (not verified)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "web search (solvusoft, fileinfo.com)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for GCD or GXD was found. Searched GitHub by name with no results (search budget was exhausted; one WebSearch only).",
+      "searched": [
+        "generic cadd gcd (github search rate-limited; not completed)",
+        "GCD file format open source reader (web search)"
+      ]
+    },
+    {
+      "app": "AutoSketch",
+      "vendor": "Autodesk",
+      "status": "discontinued (year not verified)",
+      "formats": [
+        {
+          "ext": [
+            ".cad",
+            ".skd",
+            ".skf"
+          ],
+          "what": "2D drawing database (.CAD in v1, .SKD in v2 and later, .SKF in the latest versions)",
+          "container": "custom binary (not verified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AutoSketch 1 (.CAD)",
+              "app_releases": "early versions (not verified)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "Autodesk forum and Wikipedia (web search)"
+            },
+            {
+              "label": "AutoSketch 2 to 2.1 (.SKD)",
+              "app_releases": "not verified",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "Autodesk forum (web search): old AutoSketch 2/2.1 .SKD files open in AutoSketch 8 to 10 and save as DWG"
+            },
+            {
+              "label": "AutoSketch 8 to 10 (.SKF)",
+              "app_releases": "not verified",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "web search"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No public spec or open parser for .skd or .skf was found. The .skd extension is shared with unrelated formats (SkyChart, VEX), so check the header first.",
+      "searched": [
+        "autosketch skd",
+        "AutoSketch .skd file format parser (web search)"
+      ]
+    },
+    {
+      "app": "Ashlar-Vellum / Graphite",
+      "vendor": "Ashlar Inc.",
+      "status": "active (Vellum), Graphite is the 2D product name",
+      "formats": [
+        {
+          "ext": [
+            ".vc6"
+          ],
+          "what": "Vellum drawing or part file",
+          "container": "custom binary (identification bytes 00 AB CD per one site; not verified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Vellum VC6",
+              "app_releases": "not verified",
+              "marker": "00 AB CD (fileinfo-style site, not verified)",
+              "covered_by": [],
+              "source": "filext.com and file.org (web search); PRONOM fmt/313 (web search)"
+            }
+          ]
+        },
+        {
+          "ext": [
+            ".c6"
+          ],
+          "what": "Vellum modelling data (related)",
+          "container": "custom binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Vellum C6",
+              "app_releases": "not verified",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "web search"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for VC6 or C6 found. Graphite's file formats were not searched beyond the extension names.",
+      "searched": [
+        "vellum vc6 (github search rate-limited)",
+        "ashlar vellum vc6 file format (web search)"
+      ]
+    },
+    {
+      "app": "PowerCADD",
+      "vendor": "not verified",
+      "status": "discontinued or unclear (not verified)",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing searched successfully for PowerCADD: the GitHub search budget was exhausted before its query, and no WebSearch was run for it. Formats unknown.",
+      "searched": [
+        "powercadd (github search rate-limited; no web search run)"
+      ]
+    },
+    {
+      "app": "QCAD",
+      "vendor": "RibbonSoft",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dxf",
+            ".dwg"
+          ],
+          "what": "QCAD's drawings are DXF and DWG; no separate native format was seen in the README",
+          "container": "text (DXF) and custom binary (DWG)",
+          "spec": "partial: DXF references as AutoCAD entry",
+          "versions": [
+            {
+              "label": "QCAD 3 native DXF/DWG",
+              "app_releases": "QCAD 3 (since July 2012)",
+              "marker": "not verified",
+              "covered_by": [
+                "qcad/qcad"
+              ],
+              "source": "qcad/qcad README: QCAD 3 source GPLv3; plugin licence is separate"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "ODA-based DWG import (QCAD Professional, per common description; not verified here)",
+          "url": "https://www.opendesign.com/products/drawings.md",
+          "notes": "check QCAD's own site before relying on this"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/qcad/qcad",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "not verified in this run",
+          "evidence": "README licence lines",
+          "language": "C++",
+          "approach": "unverified",
+          "useful_for_rodeo": "Reference for a GPL 2D CAD's DXF/DWG plugin structure.",
+          "notes": "See app-level notes."
+        }
+      ],
+      "gaps": "QCAD's DWG plugin code and version list were not read.",
+      "searched": [
+        "qcad",
+        "qcad/qcad README"
+      ]
+    },
+    {
+      "app": "LibreCAD",
+      "vendor": "LibreCAD project",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [
+            ".dxf",
+            ".dwg",
+            ".lff",
+            ".cxf"
+          ],
+          "what": "2D drawings; LFF and CXF are LibreCAD font formats",
+          "container": "text (DXF, LFF, CXF); custom binary (DWG)",
+          "spec": "published: DXF references (AutoCAD entry)",
+          "versions": [
+            {
+              "label": "DXF out: r12 to 2018",
+              "app_releases": "LibreCAD 2.x",
+              "marker": "$ACADVER",
+              "covered_by": [
+                "LibreCAD/LibreCAD",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreCAD README -V list (dxf r12, r14, r2000, r2004, r2007 default, r2010, r2013, r2018)"
+            },
+            {
+              "label": "DWG out: r2000 to r2018",
+              "app_releases": "LibreCAD 2.x",
+              "marker": "AC1015 to AC1032",
+              "covered_by": [
+                "LibreCAD/LibreCAD",
+                "LibreCAD/libdxfrw"
+              ],
+              "source": "LibreCAD README (DWG output -V r2000 default, r2004, r2007, r2010, r2013, r2018)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/LibreCAD/LibreCAD",
+          "formats": [
+            ".dxf",
+            ".dwg",
+            ".lff",
+            ".cxf"
+          ],
+          "role": "read+write",
+          "versions": "DXF r12 to r2018 write; DWG r2000 to r2018 write; read via libdxfrw",
+          "evidence": "README CLI table",
+          "language": "C++ (Qt)",
+          "approach": "wraps libdxfrw",
+          "useful_for_rodeo": "A working open converter with a DWG writer and version menu, to check Rodeo's DXF export against.",
+          "notes": "GPL-2.0."
+        },
+        {
+          "url": "https://github.com/LibreCAD/libdxfrw",
+          "formats": [
+            ".dxf",
+            ".dwg"
+          ],
+          "role": "read+write",
+          "versions": "AC1009 to AC1032 DWG enum; DXF ASCII and binary",
+          "evidence": "src/drw_base.h",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The DWG reader and writer LibreCAD uses.",
+          "notes": "GPL-2.0-or-later per README."
+        }
+      ],
+      "gaps": "DWG output writes the whole drawing from libdxfrw; proxy objects and SHX fonts are not covered (not verified).",
+      "searched": [
+        "LibreCAD",
+        "LibreCAD dxf dwg versions README"
+      ]
+    },
+    {
+      "app": "HPGL / HPGL-2 plot language",
+      "vendor": "Hewlett-Packard (plotter language, not an app)",
+      "status": "legacy plot language, still used by plotters and some CAD plot drivers",
+      "formats": [
+        {
+          "ext": [
+            ".plt",
+            ".hpgl",
+            ".hp2"
+          ],
+          "what": "plotter command stream (vector pen commands); HP-GL/2 adds PCL-mode raster and extra commands",
+          "container": "text (ASCII commands) or binary variant",
+          "spec": "partial: https://developers.hp.com/system/files/attachments/PCL%20Implementors%20Guide-17-vector%20graphics.pdf (HP-GL/2 mode in PCL, vector graphics section)",
+          "versions": [
+            {
+              "label": "HP-GL (1977 plotter language)",
+              "app_releases": "HP-9872 plotter, 1977 on",
+              "marker": "no header; starts with setup commands like IN; (initialise)",
+              "covered_by": [
+                "mozman/ezdxf"
+              ],
+              "source": "web search (Wikipedia HPGL, HP support page): HP-GL introduced with HP-9872 in 1977; ezdxf hpgl2 add-on docs"
+            },
+            {
+              "label": "HP-GL/2",
+              "app_releases": "HP-GL/2 and HP RTL (1980s to today)",
+              "marker": "PCL escape sequence switches to HP-GL/2 mode",
+              "covered_by": [
+                "mozman/ezdxf"
+              ],
+              "source": "ezdxf docs addons/hpgl2 ('converting HPGL/2 plot files to DXF, SVG and PDF'); HP PCL Implementors Guide (web search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        {
+          "name": "HP-GL/2 and HP RTL Reference Guide (HP, book)",
+          "url": "https://informit.com/store/hp-gl-2-and-hp-rtl-reference-guide-a-handbook-for-program-9780201310146",
+          "notes": "reference book; editions 1993 and 1997 seen on a mirror (web search, not verified)"
+        }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/mozman/ezdxf",
+          "formats": [
+            ".plt",
+            ".hpgl"
+          ],
+          "role": "read",
+          "versions": "HP-GL/2 plot files read and converted to DXF, SVG and PDF (the add-on's stated scope)",
+          "evidence": "docs addons/hpgl2 and README add-on list 'hpgl2 add-on for converting HPGL/2 plot files to DXF, SVG and PDF'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open HPGL/2 reader found. Use it to check the command set and the pen and line-type handling against Rodeo's plot-out behaviour.",
+          "notes": "MIT. Plot-driver repos found (VK2BEA, makerslocal, bitblit) are plotter drivers, not readers."
+        }
+      ],
+      "gaps": "No open HP-GL-only parser with a version table. Rodeo has no HPGL import or export (not in docs/VERSIONS.md). HP-GL/2 raster (PCL-mode images) probably not covered; not verified.",
+      "searched": [
+        "hpgl plot",
+        "hp2xx hpgl",
+        "hpgl2 parser",
+        "HP-GL/2 specification versions (web search)"
+      ]
+    },
+    {
+      "app": "CGM (Computer Graphics Metafile)",
+      "vendor": "ISO/IEC standard 8632 (not an app)",
+      "status": "standard; 1999 edition current (reviewed 2021 per ISO)",
+      "formats": [
+        {
+          "ext": [
+            ".cgm"
+          ],
+          "what": "vector and raster metafile (ISO graphics interchange)",
+          "container": "binary (Part 3) or clear text (Part 4)",
+          "spec": "closed (ISO/IEC 8632 Parts 1 to 4; ISO catalogue entries 32380 to 32381)",
+          "versions": [
+            {
+              "label": "CGM ISO 8632:1987",
+              "app_releases": "1987 edition (Parts 1 to 4 plus Part 2 character encoding)",
+              "marker": "binary: begin metafile element; clear text: BEGIN METAFILE",
+              "covered_by": [
+                "BhaaLseN/CgmInfo",
+                "LibreOffice/core"
+              ],
+              "source": "ISO catalogue and iteh.ai (web search); NIST IR notes (web search)"
+            },
+            {
+              "label": "CGM ISO 8632:1992 revision",
+              "app_releases": "1992",
+              "marker": "as 1987",
+              "covered_by": [
+                "BhaaLseN/CgmInfo"
+              ],
+              "source": "Wikipedia CGM summary (web search); NIST IR 5191 (web search)"
+            },
+            {
+              "label": "CGM ISO/IEC 8632:1999 (second edition, Parts 3 and 4)",
+              "app_releases": "1999 on",
+              "marker": "binary and clear text encodings per Parts 3 and 4",
+              "covered_by": [
+                "BhaaLseN/CgmInfo",
+                "LibreOffice/core"
+              ],
+              "source": "BhaaLseN/CgmInfo README: 'based on the ISO/IEC 8632:1999 standard... binary or text (Part 3 and 4)'; ISO Part 4 1999-12 (web search)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/BhaaLseN/CgmInfo",
+          "formats": [
+            ".cgm"
+          ],
+          "role": "read",
+          "versions": "ISO/IEC 8632:1999 binary and clear text (README); reads the file as either",
+          "evidence": "README: 'fully managed CGM Metafile library based on the ISO/IEC 8632:1999 standard'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "A complete managed CGM structure reader (metafile info, element list) that Rodeo could use to check a CGM importer.",
+          "notes": "GPL-3.0; 13 stars; pushed 2026-11-29."
+        },
+        {
+          "url": "https://github.com/LibreOffice/core",
+          "formats": [
+            ".cgm"
+          ],
+          "role": "read",
+          "versions": "CGM import filter, class 0 to 5, 7 and X element classes; ISO edition not stated",
+          "evidence": "filter/source/graphicfilter/icgm/cgm.cxx, class0.cxx to class7.cxx, classx.cxx (MPL-2.0 headers)",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "Open CGM import with per-class decoders to copy the element layout from.",
+          "notes": "Repo GPL-3.0; these files are MPL-2.0."
+        }
+      ],
+      "gaps": "No open CGM writer found. Rodeo has no CGM import or export. The 1987 edition's clear text and character encoding parts are only scanned copies on the web.",
+      "searched": [
+        "cgm metafile",
+        "cgm reader (rate-limited)",
+        "CGM ISO 8632 versions (web search)",
+        "LibreOffice icgm"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1754 @@
+{
+  "group": "stage-interiors",
+  "apps": [
+    {
+      "app": "MVR (My Virtual Rig)",
+      "vendor": "MVR development (DIN SPEC 15801)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".mvr"],
+          "what": "scene: fixtures, trusses, video screens, layers, groups, DMX addresses, linked GDTF files",
+          "container": "zip (PKWARE 6.3.3) holding GeneralSceneDescription.xml plus referenced GDTF and mesh files",
+          "spec": "published: https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md (DIN SPEC 15801:2023-12)",
+          "versions": [
+            {
+              "label": "MVR 1.6 (DIN SPEC 15801:2023-12)",
+              "app_releases": "2023 onward (spec tag 1.6-mvr, 2023-11-21)",
+              "marker": "GeneralSceneDescription root node with verMajor and verMinor attributes (spec Table 2) and provider / providerVersion strings; spec says 'the current version of MVR reflected by this document is 1.6'",
+              "covered_by": ["mvrdevelopment/spec", "open-stage/python-mvr", "mvrdevelopment/libMVRgdtf", "mvrdevelopment/tools"],
+              "source": "mvrdevelopment/spec mvr-spec.md lines 78-147 (zip rule, root node, Table 2); libMVRgdtf README ('DIN SPEC 15801:2023-12 (MVR 1.6)'); python-mvr README ('Reading and Writing of most aspects of MVR 1.6')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/mvrdevelopment/spec",
+          "formats": [".mvr", ".gdtf"],
+          "role": "spec/notes",
+          "versions": "MVR 1.6 and GDTF 1.2 (current DIN SPECs); proposal/ folder holds the change notes, incl. mvr-update-for-gdtf12",
+          "evidence": "README: 'The current version is: DIN SPEC 15800:2022-02' and 'DIN SPEC 15801:2023-12'; release tag 1.6-mvr; mvr-spec.md 'current version ... is 1.6'",
+          "language": "Markdown",
+          "approach": "spec",
+          "useful_for_rodeo": "The normative text for the MVR scene XML and the zip layout. Rodeo's web/src/features/theatre/patch/mvr.ts already writes and reads the GeneralSceneDescription subset (layers, positions, unit, GDTFSpec, address); this spec is what to check the missing parts against: GDTF file bundling, trusses and other scene objects, and the 1.6 attributes.",
+          "notes": "Not archived; pushed 2026-12-04. Also holds the GDTF spec (gdtf-spec.md, about 316 KB) and examples/ and meshes/ folders."
+        },
+        {
+          "url": "https://github.com/open-stage/python-mvr",
+          "formats": [".mvr"],
+          "role": "read+write",
+          "versions": "MVR 1.6",
+          "evidence": "README: 'Reading and Writing of most aspects of MVR 1.6 (DIN SPEC 15801:2023-12)'. MVR-xchange is explicitly not implemented here",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "MIT-licensed reader and writer for the whole MVR scene, so its element-by-element handling (layers, GroupObject, Matrix ordering, GDTFSpec file names, Address) can be checked against Rodeo's mvr.ts. Portable logic, not a dependency.",
+          "notes": "Pypi name pymvr. Not archived; pushed 2026-08-23. Used by BlenderDMX."
+        },
+        {
+          "url": "https://github.com/mvrdevelopment/libMVRgdtf",
+          "formats": [".mvr", ".gdtf"],
+          "role": "read",
+          "versions": "GDTF 1.2 (DIN SPEC 15800:2022-02) and MVR 1.6 (DIN SPEC 15801:2023-12), per the README; write support not stated",
+          "evidence": "README: 'The library currently supports all features of DIN SPEC 15800:2022-02 (GDTF 1.2), DIN SPEC 15801:2023-12 (MVR 1.6)'",
+          "language": "C++",
+          "approach": "own parser (Xerces-C based)",
+          "useful_for_rodeo": "Reference implementation of the official MVR/GDTF parsing. Its license is NOASSERTION on GitHub, so read its code for facts only until the license is checked.",
+          "notes": "Needs boost and xerces-c to build. Not archived; pushed 2026-11-26. No description set on the repo."
+        },
+        {
+          "url": "https://github.com/mvrdevelopment/tools",
+          "formats": [".gdtf", ".mvr"],
+          "role": "spec/notes",
+          "versions": "GDTF 1.2 XSD (gdtf.xsd), MVR 1.6 XSD (mvr.xsd), GDTF 1.1 Schematron additions (gdtf.sch)",
+          "evidence": "README lists: 'GDTF 1.2 XSD Schema', 'MVR 1.6 XSD Schema', 'GDTF 1.1 Schematron additions'",
+          "language": "Lua",
+          "approach": "spec",
+          "useful_for_rodeo": "The XSD files are the machine-checkable schema for GDTF 1.2 and MVR 1.6, usable to validate Rodeo's MVR export in tests. Schematron rules for GDTF 1.1 cover the older edition. Also a GDTF-Share API doc.",
+          "notes": "Also a Wireshark dissector for the MVR-xchange TCP mode. Not archived; pushed 2026-11-06."
+        },
+        {
+          "url": "https://github.com/open-stage/blender-dmx",
+          "formats": [".mvr", ".gdtf"],
+          "role": "add-on",
+          "versions": "GDTF via pygdtf (1.2); MVR scene import/export via pymvr (1.6); mvrxchange/ folder for MVR-xchange over TCP and WebSocket",
+          "evidence": "README: 'GDTF import is based on pygdtf ... MVR scene import and export is based on pymvr'. mvrxchange/ contains mvr_xchange_blender.py, mvrx_tcp_client.py, mvrx_tcp_server.py, mvrx_ws_client.py",
+          "language": "Python",
+          "approach": "wraps pygdtf and pymvr",
+          "useful_for_rodeo": "Shows how a 3D app turns MVR fixture positions and GDTF geometry into a scene, including the MVR-xchange message flow that Rodeo does not have. The mvrxchange code is the only open MVR-xchange client found.",
+          "notes": "GPL-3.0 add-on: read for facts, do not copy into Rodeo (AGPL is compatible with GPL-3 only as a whole program). Latest tested host is Blender 5.0."
+        },
+        {
+          "url": "https://github.com/PeramatoG/Perastage",
+          "formats": [".mvr", ".gdtf"],
+          "role": "read+write",
+          "versions": "MVR open, merge, edit and export; GDTF library management; not version-specific in the README",
+          "evidence": "README: 'MVR workflows: open, merge, edit and export stage scenes' and 'GDTF libraries: maintain local fixture definitions and download profiles from GDTF Share'; 'MVR / GDTF Inspector: read-only inspection'",
+          "language": "C++",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "A full desktop MVR and GDTF tool that round-trips MVR with 2D and 3D views. Its layout and export decisions show how a 3D app keeps the GDTF references when it saves an MVR.",
+          "notes": "GPL-3.0-or-later. Active; pushed 2026-12-04. Experimental CLI from 1.7.0."
+        },
+        {
+          "url": "https://github.com/vanous/PollToMVR",
+          "formats": [".mvr"],
+          "role": "write",
+          "versions": "not stated",
+          "evidence": "README: 'a tool to perform device discovery via Art-Net, RDM E1.20, or RDMnet LLRP (ANSI E1.33) and to save found devices in an MVR (My Virtual Rig) scene file'",
+          "language": "Python",
+          "approach": "own writer (not checked)",
+          "useful_for_rodeo": "Small example of writing an MVR scene from live device data, a pattern for Rodeo's MVR export of patched fixtures.",
+          "notes": "AGPL-3.0. Pushed 2026-04-17."
+        },
+        {
+          "url": "https://github.com/vanous/MVRtoKuma",
+          "formats": [".mvr", ".gdtf"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "Repo description: 'create monitors in Uptime Kuma ... from fixtures defined in a MVR (My Virtual Rig) scene file'",
+          "language": "Python",
+          "approach": "wraps pymvr (not checked)",
+          "useful_for_rodeo": "Minor. Shows a use of MVR as an inventory source.",
+          "notes": "AGPL-3.0. Pushed 2025-12-14."
+        },
+        {
+          "url": "https://github.com/MomentFactory/Omniverse-MVR-GDTF-converter",
+          "formats": [".mvr", ".gdtf"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: 'Brings support of MVR and GDTF files to Omniverse and USD'; extensions mf.ov.mvr and mf.ov.gdtf",
+          "language": "C++",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Maps MVR scene nodes and GDTF geometry to USD prims, a reference for how the two formats' transforms map to a scene graph.",
+          "notes": "License NOASSERTION on GitHub; check before reading code closely. Pushed 2024-10-18."
+        }
+      ],
+      "gaps": "MVR 1.4 and 1.5 are listed in docs/VERSIONS.md but no source here gives their markers; the spec repo has only the 1.6 text and one release tag. Trusses, video screens and other scene objects are in the 1.6 spec but not checked against the repos. MVR-xchange (live protocol) has only the BlenderDMX client code.",
+      "searched": [
+        "gh search repos mvr my virtual rig",
+        "gh search repos pygdtf",
+        "gh search repos gdtf",
+        "gh api repos mvrdevelopment/spec, libMVRgdtf, tools; open-stage/python-mvr, blender-dmx"
+      ]
+    },
+    {
+      "app": "GDTF (General Device Type Format)",
+      "vendor": "MVR development (DIN SPEC 15800)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".gdtf"],
+          "what": "fixture or device type: description.xml with modes, DMX channels, channel functions, geometry, physical data, plus media files (wheel images, meshes, gobos)",
+          "container": "zip archive with description.xml at its root (plus referenced files)",
+          "spec": "published: https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md (DIN SPEC 15800:2022-02)",
+          "versions": [
+            {
+              "label": "GDTF 1.2 (DIN SPEC 15800:2022-02)",
+              "app_releases": "2021 onward (DIN SPEC 15800:2021 announced with Vectorworks, MA Lighting and Robe; 2022-02 current)",
+              "marker": "first XML node: <GDTF DataVersion=\"1.2\"> (the DataVersion attribute is the minimal compatibility version, Major.Minor). description.xml is always the root file",
+              "covered_by": ["mvrdevelopment/spec", "open-stage/python-gdtf", "mvrdevelopment/libMVRgdtf", "mvrdevelopment/tools", "emileduprez-ops/fixture-formats"],
+              "source": "mvrdevelopment/spec gdtf-spec.md line 132 (zip with description.xml) and 210-215 (DataVersion example 1.2); python-gdtf CHANGELOG 1.4.0 ('Full support for GDTF 1.2', 'initial GDTF writer'); libMVRgdtf README"
+            },
+            {
+              "label": "GDTF 1.1",
+              "app_releases": "not checked (about 2019-2020 in the DIN SPEC history per the WebSearch summary, unverified)",
+              "marker": "DataVersion=\"1.1\" expected on the GDTF root node (not verified from a sample)",
+              "covered_by": ["mvrdevelopment/tools", "open-stage/python-gdtf"],
+              "source": "mvrdevelopment/tools README lists 'GDTF 1.1 Schematron additions' (gdtf.sch); python-gdtf CHANGELOG 1.3.0 says GDTF 1.0/1.1 features (for example visual macros) were removed from the spec but still parsed"
+            },
+            {
+              "label": "GDTF 1.0",
+              "app_releases": "not checked",
+              "marker": "not verified",
+              "covered_by": ["open-stage/python-gdtf"],
+              "source": "python-gdtf CHANGELOG 1.3.0: 'There should be no breaking changes for version 1.2 GDTF files. Some of the stuff existing in GDTF 1.0/1.1 ... has been removed'"
+            },
+            {
+              "label": "GDTF 0.87 and earlier (pre-DIN)",
+              "app_releases": "not checked",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "none read; the WebSearch for 0.87 history returned nothing usable"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/mvrdevelopment/spec",
+          "formats": [".gdtf"],
+          "role": "spec/notes",
+          "versions": "GDTF 1.2 (DIN SPEC 15800:2022-02); gdtf-spec.md is the normative text",
+          "evidence": "README: 'The current version is: DIN SPEC 15800:2022-02'; gdtf-spec.md line 213 'GDTF DataVersion=\"1.2\"'",
+          "language": "Markdown",
+          "approach": "spec",
+          "useful_for_rodeo": "Normative GDTF 1.2 text: the description.xml element and attribute tables that a Rodeo GDTF reader must follow.",
+          "notes": "Also described under the MVR entry."
+        },
+        {
+          "url": "https://github.com/mvrdevelopment/libMVRgdtf",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "GDTF 1.2 (README: all features of DIN SPEC 15800:2022-02)",
+          "evidence": "README: 'The library currently supports all features of DIN SPEC 15800:2022-02 (GDTF 1.2)'",
+          "language": "C++",
+          "approach": "own parser (Xerces-C based)",
+          "useful_for_rodeo": "Official reference reader for GDTF 1.2; check its code for facts only until the licence (NOASSERTION) is settled.",
+          "notes": "Also described under the MVR entry."
+        },
+        {
+          "url": "https://github.com/mvrdevelopment/tools",
+          "formats": [".gdtf"],
+          "role": "spec/notes",
+          "versions": "GDTF 1.2 XSD (gdtf.xsd); GDTF 1.1 Schematron additions (gdtf.sch)",
+          "evidence": "README lists 'GDTF 1.2 XSD Schema' and 'GDTF 1.1 Schematron additions'",
+          "language": "Lua",
+          "approach": "spec",
+          "useful_for_rodeo": "The XSD and Schematron files can be used to validate Rodeo's GDTF output in tests.",
+          "notes": "Also described under the MVR entry."
+        },
+        {
+          "url": "https://github.com/open-stage/python-gdtf",
+          "formats": [".gdtf"],
+          "role": "read+write",
+          "versions": "GDTF 1.2 (full read and an initial writer); tolerant of 1.0/1.1 files",
+          "evidence": "README: 'Reading and Writing of all aspects of GDTF 1.2 (DIN SPEC 15800:2022-02)'. CHANGELOG 1.4.0 'Full support for GDTF 1.2', 1.3.0 notes on 1.0/1.1 removals",
+          "language": "Python",
+          "approach": "own parser (xml.etree / zipfile)",
+          "useful_for_rodeo": "The most complete open GDTF reader and writer with a changelog that tracks spec edits. MIT licence, so its channel-function and DMX-mode logic can be ported. Rodeo currently writes only the GDTFSpec file name into MVR and does not read GDTF files at all.",
+          "notes": "Published on PyPI as pygdtf. Forked from jackdpage/python-gdtf. Not archived; pushed 2026-08-23."
+        },
+        {
+          "url": "https://github.com/jackdpage/python-gdtf",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "GDTF 1.x (older; not checked)",
+          "evidence": "Original of open-stage/python-gdtf (README credits)",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Historical base for the pygdtf code. Use it only to see the earlier API if the fork changed something.",
+          "notes": "MIT. Last push 2023-02-12, so no GDTF 1.2 support is expected here; prefer open-stage."
+        },
+        {
+          "url": "https://github.com/cpdt/gdtf-rs",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "not stated in the README (badges only); not checked",
+          "evidence": "README is badges and links to crates.io/gdtf only",
+          "language": "Rust",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "A Rust GDTF reader, MIT licence, which Rodeo's WASM side could in principle use as a source reference. Version coverage needs a source check.",
+          "notes": "Published crate 'gdtf'. Not archived; pushed 2026-08-11."
+        },
+        {
+          "url": "https://github.com/bwees/SwiftGDTF",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: 'Handles the decompression and parsing of GDTF Files, and their file resources (when using loadFixtureModePackage)'",
+          "language": "Swift",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Shows which GDTF resources (mode packages, geometry files) a viewer must load together. Read for facts only (Swift).",
+          "notes": "MIT. Pushed 2026-07-25."
+        },
+        {
+          "url": "https://github.com/ClayPakyOfficial/gdtf-importer",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: notes 'a lot of [GDTF files] are bad formatted', and the importer's rotation matrix parsing (FCPGDTFImporterUtils)",
+          "language": "C++",
+          "approach": "own parser (Unreal plugin)",
+          "useful_for_rodeo": "Real-world GDTF quirks from a manufacturer's own importer: bad rotation matrices, beam types and laser support. Useful as a checklist for Rodeo's GDTF reader.",
+          "notes": "MIT. Last push 2023-07-28."
+        },
+        {
+          "url": "https://github.com/matthewwachter/td-gdtf",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: 'TouchDesigner component for loading in gdtf fixture profiles'",
+          "language": "Python",
+          "approach": "wraps pygdtf (not checked)",
+          "useful_for_rodeo": "Minor; a second consumer of GDTF profiles that shows the channel-to-parameter mapping a media tool needs.",
+          "notes": "MIT. Last push 2023-01-05."
+        },
+        {
+          "url": "https://github.com/heliostate/OpenGDTFLibrary",
+          "formats": [".gdtf"],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "Only the repo metadata was read (no README text)",
+          "language": "Ruby",
+          "approach": "not checked",
+          "useful_for_rodeo": "Unknown until read.",
+          "notes": "MIT. Last push 2021-04-09, so probably stale."
+        },
+        {
+          "url": "https://github.com/emileduprez-ops/fixture-formats",
+          "formats": [".gdtf", ".qxf", ".json"],
+          "role": "read",
+          "versions": "GDTF (zip with description.xml; 1.2 names used in README), QLC+ .qxf, Open Fixture Library fixture.json",
+          "evidence": "README: 'reads lighting fixture definitions in three common formats ... GDTF (.gdtf, the zip archive with description.xml), QLC+ fixture definitions (.qxf), Open Fixture Library (fixture.json)'",
+          "language": "Python",
+          "approach": "own parser (standard library only)",
+          "useful_for_rodeo": "One neutral model across GDTF, QLC+ and OFL. The hardened XML parsing and the coarse/fine byte offsets are a direct reference for Rodeo's DMX patch data.",
+          "notes": "MIT. Pushed 2026-10-26. Python 3.9+."
+        },
+        {
+          "url": "https://github.com/OpenLightingProject/open-fixture-library",
+          "formats": [".json", ".gdtf", ".qxf"],
+          "role": "write",
+          "versions": "its exporters write GDTF (plugins/gdtf) and QLC+ 4.12.2 (plugins/qlcplus_4.12.2) among others",
+          "evidence": "plugins/ folder lists gdtf/ and qlcplus_4.12.2/ exporters, plus ecue, dmxcontrol3, colorsource, ofl and others",
+          "language": "JavaScript",
+          "approach": "own exporters",
+          "useful_for_rodeo": "The GDTF export logic (plugins/gdtf/export.js) is a second open GDTF writer to compare with pygdtf. Its fixture JSON is the cleanest open fixture model found.",
+          "notes": "MIT. Not archived; pushed 2026-12-04. Covered under open-fixture-library in its own app entry."
+        }
+      ],
+      "gaps": "GDTF 0.87, 1.0 and 1.1 markers are not verified from any sample; no open project was found that reads GDTF files that predate 1.2 beyond python-gdtf's tolerance. Pre-1.2 DataVersion handling is unchecked.",
+      "searched": [
+        "gh search repos gdtf",
+        "gh search repos pygdtf",
+        "gh search repos gdtf (page 2 of results)",
+        "gh api repos open-stage/python-gdtf CHANGELOG.md, tree",
+        "WebSearch GDTF 0.87 version 1.0 1.1 1.2 history"
+      ]
+    },
+    {
+      "app": "Lightwright",
+      "vendor": "John McKernon (Lightwright software)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".lw5", ".lw6"],
+          "what": "show file: lighting paperwork database (instruments, channels, positions, cues, lighting paperwork)",
+          "container": "custom binary (not confirmed)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Lightwright 6 (.lw6)",
+              "app_releases": "Lightwright 6.0.x (2020s; changelog builds 6.0.40 and 6.0.43 cited in search)",
+              "marker": "per PRONOM (search snippet only): a clear-text header in the first bytes followed by an 'LWFORMAT V6' marker",
+              "covered_by": [],
+              "source": "WebSearch result: The National Archives PRONOM fmt/1156 (LW6) and its XML summary; not opened in this run"
+            },
+            {
+              "label": "Lightwright 5 (.lw5)",
+              "app_releases": "not checked",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "extension named in the brief; PRONOM fmt numbers 1151-1155 appear in search but were not opened"
+            }
+          ]
+        },
+        {
+          "ext": [".txt", ".asc"],
+          "what": "Lightwright data exchange (text), the import route into ETC Eos",
+          "container": "text",
+          "spec": "partial: Eos documentation (ETC) says Eos imports Lightwright (.txt or .asc) files",
+          "versions": [],
+          "covered_by": [],
+          "source": "WebSearch result citing ETC Eos import documentation (not opened)"
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/danielbchapman/OpenSpotlightDataExchange",
+          "formats": [".txt", ".lw5", ".lw6"],
+          "role": "read",
+          "versions": "Lightwright Data Exchange format as used by Vectorworks Spotlight; no version named",
+          "evidence": "README: 'an open-source library to interface with Vectorworks Spotlight via the Lightwright Data Exchange format'; 'currently the project is a sketch of how the import works and is not really usable'",
+          "language": "Java",
+          "approach": "own parser (sketch)",
+          "useful_for_rodeo": "The only open attempt at the Lightwright data exchange found. Its import sketch and the notes on the LightInfo record show which fields a lighting-paperwork import needs; Rodeo has no Lightwright import yet.",
+          "notes": "LGPL-3.0. Last push 2016-05-05. Stale and unfinished."
+        }
+      ],
+      "gaps": "No open reader for the .lw5 or .lw6 binary was found. The repo named totoathos/lightwright is a Rust Chromium automation library and is NOT Lightwright lighting software: excluded. The PRONOM marker is only from a search snippet.",
+      "searched": [
+        "gh search repos lightwright",
+        "WebSearch Lightwright 6 .lw6 file format",
+        "WebSearch Lightwright show file lw5 format"
+      ]
+    },
+    {
+      "app": "WYSIWYG",
+      "vendor": "CAST Software (CAST Lighting)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".wyg"],
+          "what": "lighting design project: 3D stage, fixtures, plots, data, simulation settings",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "WYSIWYG current releases (2025 and later)",
+              "app_releases": "2025 onward (2025 Update 4 release notes exist; not read)",
+              "marker": "not documented; file-info sites say only the current version can open the latest .wyg format (unverified)",
+              "covered_by": [],
+              "source": "WebSearch results: cast-soft.com support page (free WYSIWYG Viewer exists) and filext.com pages (unverified)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "WYSIWYG Viewer", "url": "https://cast-soft.com/?p=4507", "notes": "free viewer named in CAST's support page for opening a colleague's .wyg; no SDK found" }
+      ],
+      "repos": [],
+      "gaps": "No open reader or writer found. CAST's own docs are not public in the search results. Version history unknown.",
+      "searched": [
+        "gh search repos wysiwyg lighting (empty)",
+        "gh search repos wysiwyg stage (rate-limited, not retried)",
+        "WebSearch WYSIWYG .wyg file format Cast Software"
+      ]
+    },
+    {
+      "app": "Capture",
+      "vendor": "Capture (Elation Professional)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".c2p"],
+          "what": "Capture project and show data (C2P: Capture 2 project file per a file-info site; R20 named in search)",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Capture 2 project (.c2p)",
+              "app_releases": "Capture 2.x (not checked)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result (filext.com; unreliable)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "The brief's .c20xx extension was not confirmed; the forum post states Capture's format is not open and suggests glTF export (CAPTURE_model extension). No repo found.",
+      "searched": [
+        "gh search repos capture lighting cad (empty)",
+        "WebSearch Capture lighting software .c20 file format"
+      ]
+    },
+    {
+      "app": "Depence",
+      "vendor": "Depence",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found. No file format or repo surfaced.",
+      "searched": [
+        "gh search repos depence lighting (empty)",
+        "WebSearch Depence show file format"
+      ]
+    },
+    {
+      "app": "grandMA2",
+      "vendor": "MA Lighting",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".xml"],
+          "what": "show, patch, macros and layout exports (grandMA2 XML); the MA root tag holds the software version",
+          "container": "text (XML)",
+          "spec": "partial: schema referenced as http://schemas.malighting.de/grandma2/xml/<v>/MA.xsd (returns HTTP 500, per converter docs)",
+          "versions": [
+            {
+              "label": "grandMA2 XML 2.5.3 to 3.9.63 (header triples)",
+              "app_releases": "2012 (2.5.3) to 3.9.63 (table rows; 3.9.61 first shipped 2025-07)",
+              "marker": "<MA major_vers minor_vers stream_vers> attributes and an xsi:schemaLocation path X.Y.Z; both carry the same triple in genuine exports. The *_vers attributes are what the console checks on import (verified on onPC 3.3.4.1 to 3.9.60.50)",
+              "covered_by": ["chienchuanw/gma2-version-convertor", "routmoute/ma2-patch-viewer"],
+              "source": "chienchuanw/gma2-version-convertor docs/grandma2-versions.md (table of 2.5.3 to 3.9.63 with R/I confidence) and 'Which field gates loading?' section"
+            },
+            {
+              "label": "grandMA2 XML 3.9.60 to 3.9.63 (refusal rule)",
+              "app_releases": "2020-09 to 2025",
+              "marker": "same as above; on stream_vers within one major.minor line the stream number alone decides (3.9.63 refused by 3.9.0 and 3.9.60)",
+              "covered_by": ["chienchuanw/gma2-version-convertor"],
+              "source": "docs/grandma2-versions.md 'Which field gates loading?'; the console log reads 'File is from a future software version. It cannot be imported.'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/chienchuanw/gma2-version-convertor",
+          "formats": [".xml"],
+          "role": "read+write",
+          "versions": "grandMA2 XML headers 2.5.3 to 3.9.63; rewrites the MA tag only (major_vers, minor_vers, stream_vers and schemaLocation)",
+          "evidence": "README: 'downgrades the version marker of grandMA2 XML files'; docs/grandma2-versions.md table keyed by (major, minor, stream), labels R (verified from a real export) or I (inferred)",
+          "language": "TypeScript",
+          "approach": "own string edit (not reserialize)",
+          "useful_for_rodeo": "The clearest public account of how the grandMA2 XML header gates import, with a version table and verification notes. Rodeo can take the header table to tag its grandMA2 exports correctly and to explain refusals. Its rule of editing only the MA tag keeps the rest of a file byte-for-byte.",
+          "notes": "MIT. Pushed 2026-11-27. Runs client-side."
+        },
+        {
+          "url": "https://github.com/routmoute/ma2-patch-viewer",
+          "formats": [".xml"],
+          "role": "read",
+          "versions": "grandMA2 XML patch file (version not stated)",
+          "evidence": "Repo description: 'Turn your grandMA2 XML patch file into a clean, printable patch sheet'",
+          "language": "HTML",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Reads a grandMA2 patch from XML into a sheet, a small reference for the patch elements (fixture ID, channel, universe, address) that Rodeo's DMX patch needs.",
+          "notes": "MIT. Pushed 2026-08-25."
+        },
+        {
+          "url": "https://github.com/stooEe/Ma2-Sandbox",
+          "formats": [".xml"],
+          "role": "spec/notes",
+          "versions": "not checked",
+          "evidence": "Repo description 'GrandMA2 XML tools'; README says 'Nothing here is finished! Repo made for brainstorming'",
+          "language": "not set",
+          "approach": "not checked",
+          "useful_for_rodeo": "Low; a brainstorming repo, so use it only for XML element names if at all.",
+          "notes": "MIT. Last push 2022-10-02."
+        }
+      ],
+      "gaps": "The .show binary format is not covered (grandMA2 shows are a binary container; no reader found). Only XML exports have open tools.",
+      "searched": [
+        "gh search repos grandma2 show",
+        "gh search repos grandma2 xml",
+        "gh api chienchuanw/gma2-version-convertor docs/grandma2-versions.md"
+      ]
+    },
+    {
+      "app": "grandMA3",
+      "vendor": "MA Lighting",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".show"],
+          "what": "show file: patch data, fixture profiles, cues, timings, 3D information, users",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "grandMA3 show file, v1.9 or later for shows from v1.8.8.2 or earlier",
+              "app_releases": "manual pages cover v1.3 to v2.5 (release-by-release dates not checked)",
+              "marker": "each show records the software version it was saved in (shown in the load history); a show can only move forward in version. Shows saved in v1.8.8.2 or earlier lack Local Settings, Output Configuration and DMX Protocols and must be re-saved in v1.9+",
+              "covered_by": [],
+              "source": "WebSearch result: grandMA3 User Manual 'Show File Handling' pages (help.malighting.com 2.5 and 1.x)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/bdstark/gma3-mcp",
+          "formats": [".show"],
+          "role": "add-on",
+          "versions": "grandMA3 onPC 2.5.1 (as in the README)",
+          "evidence": "README: 'MCP server for grandMA3 onPC: structured, verified tools for patching, programming, cues and playback'; examples 'programmed on the MA Show Start in onPC 2.5.1'",
+          "language": "TypeScript",
+          "approach": "drives the live console (no file parse)",
+          "useful_for_rodeo": "Not a file reader. Shows how a console's patch and fixture commands can be driven from outside, which is relevant to Rodeo's MCP work.",
+          "notes": "MIT. Pushed 2026-11-29."
+        }
+      ],
+      "gaps": "No open reader or writer for .show found. The internal container and version markers are not documented publicly.",
+      "searched": [
+        "gh search repos grandma3 onpc",
+        "gh search repos grandma3 xml (rate-limited, retried later? no)",
+        "WebSearch grandMA3 show file format .show extension version"
+      ]
+    },
+    {
+      "app": "ChamSys MagicQ",
+      "vendor": "ChamSys",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".shw", ".sbk", ".xhw"],
+          "what": ".shw show file; .sbk automatic backup written on QUIT and AutoS; .xhw extras file for media (images, audio) that must travel with the show",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MagicQ show .shw with .xhw extras",
+              "app_releases": "current MagicQ (not dated)",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "WebSearch result: ChamSys MagicQ help 'system management' (1-8, 1-9 sections)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .shw. ChamSys repos found are shortcuts, tricks and companion/OSC modules only.",
+      "searched": [
+        "gh search repos chamsys",
+        "gh search repos magicq shw (returned MagicQuill image tools)",
+        "WebSearch ChamSys MagicQ show file .shw format backup show export"
+      ]
+    },
+    {
+      "app": "ETC Eos",
+      "vendor": "ETC (Electronic Theatre Controls)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".esf", ".esf3d", ".asc", ".csv"],
+          "what": "show file: console show data; ESF3D adds the Augment3d model",
+          "container": "ESF3D described as a compressed archive by a file-info site (unverified); ESF and ESF2 not documented here",
+          "spec": "closed (ETC help: 'Show File Formats' page)",
+          "versions": [
+            {
+              "label": "ESF (legacy, before Eos 2.9.0)",
+              "app_releases": "up to Eos 2.8",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result: ETC support 'Eos Augment3d Show File Types' (ESF is legacy for Eos before 2.9.0)"
+            },
+            {
+              "label": "ESF2 (no Augment3d model)",
+              "app_releases": "Eos 2.9 era",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result: ETC support (ESF2 excludes Augment3d model)"
+            },
+            {
+              "label": "ESF3D (Eos 3.0.0 and later)",
+              "app_releases": "Eos 3.0.0 onward",
+              "marker": "not verified (file-info sites say ZIP inside)",
+              "covered_by": [],
+              "source": "WebSearch result: ETC support 'When saving a show file in Eos 3.0.0 and up'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/ikuoSAH/SAH-Eos-Archive",
+          "formats": [".esf"],
+          "role": "test-files",
+          "versions": "not checked (show files, per the repo description: 'ETC Eos show files for St. Anne Catholic High School')",
+          "evidence": "repo description only; no README read",
+          "language": "not set",
+          "approach": "not applicable",
+          "useful_for_rodeo": "Possible sample show files for Eos version testing. Do not download; read the file list first and check the extensions.",
+          "notes": "No license set. Pushed 2026-12-01."
+        }
+      ],
+      "gaps": "No open ESF reader. ETC's Augment3d 3D model import (DAE, glTF, FBX, SKP) is documented but no reader repo was checked.",
+      "searched": [
+        "gh search repos eos esf etc (empty)",
+        "gh search repos etc eos show (found deltronix/etc-eos, OSC only)",
+        "WebSearch ETC Augment3d file format and Eos show file types"
+      ]
+    },
+    {
+      "app": "Avolites Titan",
+      "vendor": "Avolites",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".d4"],
+          "what": ".d4 fixture personality files (Titan / Tiger Touch fixture library); show files not checked",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Titan fixture personality .d4",
+              "app_releases": "not checked",
+              "marker": "not verified",
+              "covered_by": ["OllieCross/avolites-fixtures-web"],
+              "source": "repo README: TitanFixtureLibraryV*.exe installer, *.d4 extracted"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Titan Web API", "url": "https://github.com/bitfocus/companion-module-avolites-titan", "notes": "live control API used by companion module; not a file format" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/OllieCross/avolites-fixtures-web",
+          "formats": [".d4"],
+          "role": "test-files",
+          "versions": "Titan fixture library release (version not stated)",
+          "evidence": "README: extracts *.d4 from the TitanFixtureLibraryV*.exe NSIS installer with 7-Zip and diffs them",
+          "language": "Python",
+          "approach": "unpacks installer, does not parse .d4",
+          "useful_for_rodeo": "Gives a way to collect .d4 fixture personalities for test data without parsing them.",
+          "notes": "License not set. Pushed 2026-10-19."
+        },
+        {
+          "url": "https://github.com/mvr2avo/mvr2avo.github.io",
+          "formats": [".mvr", ".gdtf", ".d4"],
+          "role": "read",
+          "versions": "MVR and GDTF inputs; Titan personalities (version not stated)",
+          "evidence": "README: 'reads fixture patch data from MVR files, matches GDTF fixtures to Avolites personalities, and prepares a reviewed patch for Avolites Titan'",
+          "language": "JavaScript",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Matches GDTF names to console personalities by rules; a model for Rodeo's MVR-to-console patch hand-off (Rodeo's theatre/patch/mvr.ts already maps GDTF names to catalogue types).",
+          "notes": "No license set. Windows desktop app; pushed 2026-10-16."
+        },
+        {
+          "url": "https://github.com/AvolitesLtd/TitanManual",
+          "formats": [".d4"],
+          "role": "spec/notes",
+          "versions": "Titan manual (version not stated)",
+          "evidence": "Repo of the vendor's own manual",
+          "language": "JavaScript",
+          "approach": "not applicable",
+          "useful_for_rodeo": "Context only.",
+          "notes": "Pushed 2026-12-01."
+        }
+      ],
+      "gaps": "Titan show file format and .avo container not found in any open source. Only fixture personalities (.d4) and the MVR hand-off are covered.",
+      "searched": [
+        "gh search repos avolites show file",
+        "gh search repos avolites titan",
+        "gh search repos chamsys (for comparison)"
+      ]
+    },
+    {
+      "app": "L8",
+      "vendor": "not confirmed (lighting console)",
+      "status": "unknown",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found. The brief named L8 without a vendor; the one WebSearch returned only ETC and USITT ASCII material.",
+      "searched": [
+        "WebSearch Light Converse file format or L8 lighting console show file or Martin ShowDesigner export format"
+      ]
+    },
+    {
+      "app": "Light Converse",
+      "vendor": "not confirmed (lighting software)",
+      "status": "unknown",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "One file-info page says Light Converse converts a file to other supported formats through Save As; no formats or extensions listed. No repo found.",
+      "searched": [
+        "WebSearch Light Converse file format or L8 lighting console show file or Martin ShowDesigner export format"
+      ]
+    },
+    {
+      "app": "Martin ShowDesigner",
+      "vendor": "Martin Professional (HARMAN)",
+      "status": "unknown",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found for ShowDesigner or its .sdf files in any search. The brief's .sdf name is unconfirmed.",
+      "searched": [
+        "WebSearch Martin ShowDesigner .sdf file or ETC Augment3d file format lighting design",
+        "WebSearch Light Converse file format or L8 lighting console show file or Martin ShowDesigner export format"
+      ]
+    },
+    {
+      "app": "ETC Augment3d",
+      "vendor": "ETC",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".esf3d", ".dae", ".gltf", ".glb", ".fbx", ".skp"],
+          "what": "Augment3d uses ESF3D show files (which include the 3D model) and imports 3D model files; object and material definitions are stored as JSON (per ETC's Augment3d materials JSON page)",
+          "container": "ESF3D (compressed/ZIP per file-info site, unverified); materials as JSON",
+          "spec": "closed (ETC help pages)",
+          "versions": [
+            {
+              "label": "Augment3d inside Eos 3.0.0 and later",
+              "app_releases": "Eos 3.0.0 onward",
+              "marker": "show file type ESF3D (Eos 3.0.0 and up)",
+              "covered_by": [],
+              "source": "WebSearch result: ETC support pages 'Eos_Augment3d_Show_File_Types' and '3D File Formats Compatible with Augment3d'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for ESF3D. The materials JSON schema is in ETC's public help but no repo was found. Vectorworks plugin for Augment3d exists (ETC support note), not checked.",
+      "searched": [
+        "WebSearch ETC Augment3d file format",
+        "gh search repos augment3d (not run)"
+      ]
+    },
+    {
+      "app": "Vectorworks Vision",
+      "vendor": "Nemetschek (Vectorworks, Inc.)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".vsn", ".v3s", ".mvr", ".esc"],
+          "what": "Vision scene (.vsn, default, with video); .v3s legacy scene for Vision before 2022; Vision also opens .mvr, glTF/glb, .3ds, .obj, .esc",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Vision .v3s (before Vision 2022)",
+              "app_releases": "Vision before 2022",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result: Vision 'Saving and exporting files' help (2024)"
+            },
+            {
+              "label": "Vision .vsn (default)",
+              "app_releases": "Vision 2022 onward",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "same help page: .vsn is the default; scenes with video"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .vsn or .v3s. Vision opens MVR, so the MVR reader covers the open exchange path. Note: .vwx is the Vectorworks design file, not Vision's.",
+      "searched": [
+        "WebSearch Vectorworks Vision file format extension .vsn or .vwx"
+      ]
+    },
+    {
+      "app": "Vectorworks Spotlight (Lightwright data exchange)",
+      "vendor": "Nemetschek (Vectorworks, Inc.)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".txt", ".asc"],
+          "what": "Lightwright data exchange for Vectorworks Spotlight LightInfo records",
+          "container": "text",
+          "spec": "partial: repo notes only",
+          "versions": [],
+          "covered_by": ["danielbchapman/OpenSpotlightDataExchange"],
+          "source": "danielbchapman/OpenSpotlightDataExchange README"
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/danielbchapman/OpenSpotlightDataExchange",
+          "formats": [".txt"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "README: 'interface with Vectorworks Spotlight via the Lightwright Data Exchange format'",
+          "language": "Java",
+          "approach": "own parser (sketch)",
+          "useful_for_rodeo": "See the Lightwright entry: the LightInfo record fields.",
+          "notes": "LGPL-3.0. Last push 2016-05-05."
+        }
+      ],
+      "gaps": "No native Vectorworks Spotlight .vwx lighting data reader here (the vwx reader is in the arch-bim-a group).",
+      "searched": [
+        "gh search repos lightwright (returned OpenSpotlightDataExchange)"
+      ]
+    },
+    {
+      "app": "QLC+",
+      "vendor": "Q Light Controller Plus (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".qxf"],
+          "what": "fixture definition (XML): creator, manufacturer, model, channels with presets, modes",
+          "container": "text (XML, namespace http://www.qlcplus.org/FixtureDefinition)",
+          "spec": "published: source code and schemas in the repo (resources/schemas)",
+          "versions": [
+            {
+              "label": "QLC+ fixture definition, Creator Version 4.x",
+              "app_releases": "QLC+ 4.x",
+              "marker": "<Creator><Version>4.10.2 GIT</Version></Creator> in the file header (sample Generic-Generic-RGB.qxf)",
+              "covered_by": ["mcallegari/qlcplus", "emileduprez-ops/fixture-formats"],
+              "source": "mcallegari/qlcplus resources/fixtures/Generic/Generic-Generic-RGB.qxf; resources/schemas folder listed"
+            }
+          ]
+        },
+        {
+          "ext": [".qxw"],
+          "what": "workspace: fixtures, universes, functions, GUI layout",
+          "container": "text (XML)",
+          "spec": "published: source in the repo (not read in this run)",
+          "versions": [],
+          "covered_by": ["mcallegari/qlcplus"],
+          "source": "mcallegari/qlcplus source tree (qxw not read)"
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/mcallegari/qlcplus",
+          "formats": [".qxf", ".qxw"],
+          "role": "read+write",
+          "versions": "QLC+ 4.x fixture definition (.qxf) with Creator Version field; resources/schemas holds the XML schemas",
+          "evidence": "resources/fixtures/Generic/Generic-Generic-RGB.qxf header: 'Creator Version 4.10.2 GIT'; resources/ contains schemas/",
+          "language": "C++",
+          "approach": "own parser (Qt XML)",
+          "useful_for_rodeo": "The full open reader and writer for QLC+ workspaces and fixtures, Apache-2.0. The schema files are a machine check for qxf. Rodeo's DMX patch could import qxf fixtures directly.",
+          "notes": "Apache-2.0. Not archived; pushed 2026-12-04."
+        },
+        {
+          "url": "https://github.com/emileduprez-ops/fixture-formats",
+          "formats": [".qxf"],
+          "role": "read",
+          "versions": "QLC+ .qxf fixture definitions (version not stated)",
+          "evidence": "README: 'QLC+ fixture definitions (.qxf)'",
+          "language": "Python",
+          "approach": "own parser (standard library)",
+          "useful_for_rodeo": "Small reader that maps qxf channels and wheel slots to one model; a quick reference for Rodeo's qxf import.",
+          "notes": "MIT. Pushed 2026-10-26."
+        }
+      ],
+      "gaps": "QLC+ .qxw workspace format is not read here; the schemas in the repo were not opened.",
+      "searched": [
+        "gh search repos qlcplus fixture",
+        "gh api repos mcallegari/qlcplus (contents resources, fixtures/Generic)"
+      ]
+    },
+    {
+      "app": "Open Fixture Library",
+      "vendor": "Open Lighting Project (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".json"],
+          "what": "fixture definition in its internal JSON model (channels, modes, capabilities, physical data); exported to other consoles",
+          "container": "text (JSON with a JSON Schema in schemas/)",
+          "spec": "published: docs/fixture-format.md in the repo",
+          "versions": [
+            {
+              "label": "OFL internal fixture JSON",
+              "app_releases": "current",
+              "marker": "schema in schemas/ (not read in this run)",
+              "covered_by": ["OpenLightingProject/open-fixture-library", "emileduprez-ops/fixture-formats"],
+              "source": "repo README ('internal JSON format')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/emileduprez-ops/fixture-formats",
+          "formats": [".json"],
+          "role": "read",
+          "versions": "Open Fixture Library fixture.json (version not stated)",
+          "evidence": "README: 'Open Fixture Library (fixture.json)' among three readers",
+          "language": "Python",
+          "approach": "own parser (standard library)",
+          "useful_for_rodeo": "Reads OFL JSON into the same neutral model as GDTF and QLC+: a cross-format reference.",
+          "notes": "MIT. Pushed 2026-10-26. Also listed under the GDTF and QLC+ entries."
+        },
+        {
+          "url": "https://github.com/OpenLightingProject/open-fixture-library",
+          "formats": [".json", ".gdtf", ".qxf"],
+          "role": "write",
+          "versions": "exporters: gdtf, qlcplus_4.12.2, ecue, dmxcontrol3, colorsource, dragonframe, d-light, aglight, color-chief, millumin, op-z, ofl",
+          "evidence": "plugins/ folder listing; plugins/gdtf/export.js; plugins/qlcplus_4.12.2/",
+          "language": "JavaScript",
+          "approach": "own exporters",
+          "useful_for_rodeo": "The best open fixture library: one JSON model with a plugin export per console, including GDTF and QLC+ 4.12.2. Rodeo could import its JSON directly for DMX fixture types.",
+          "notes": "MIT. Not archived; pushed 2026-12-04. Repo has fixtures/ and an export test folder per plugin."
+        },
+        {
+          "url": "https://github.com/Achorius/PhotonBoard",
+          "formats": [".json"],
+          "role": "read",
+          "versions": "Open Fixture Library import (version not stated)",
+          "evidence": "Repo description: 'Professional cross-platform DMX lighting control application - ArtNet, MIDI, Open Fixture Library'",
+          "language": "TypeScript",
+          "approach": "wraps OFL JSON (not checked)",
+          "useful_for_rodeo": "Another consumer of OFL JSON; minor.",
+          "notes": "License not set. Pushed 2026-12-02."
+        },
+        {
+          "url": "https://github.com/bbernstein/lacylights-node",
+          "formats": [".json"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "Repo description: 'Open Fixture Library support'",
+          "language": "TypeScript",
+          "approach": "not checked",
+          "useful_for_rodeo": "Minor.",
+          "notes": "MIT. Pushed 2026-01-01."
+        }
+      ],
+      "gaps": "Export plugins for each console were listed but not checked for versions beyond qlcplus_4.12.2. The OFL JSON schema is in schemas/ and was not read.",
+      "searched": [
+        "gh search repos open fixture library",
+        "gh api repos OpenLightingProject/open-fixture-library (README, plugins listing)"
+      ]
+    },
+    {
+      "app": "IES LM-63 (photometry)",
+      "vendor": "IES (Illuminating Engineering Society)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".ies"],
+          "what": "photometric data for a luminaire: candela distribution, lamp and luminaire data, optional tilt data",
+          "container": "text (ASCII)",
+          "spec": "published: IESNA LM-63 (purchase); version markers checked from open source",
+          "versions": [
+            {
+              "label": "LM-63-1986",
+              "app_releases": "1986 (no version tag in the file; default when header is unrecognised)",
+              "marker": "first line with no IES version tag, or a first line not matching any later tag (ies-tools treats it as the default)",
+              "covered_by": ["bhouston/ies-tools"],
+              "source": "bhouston/ies-tools packages/core/src/source.ts lines 58-73"
+            },
+            {
+              "label": "LM-63-1991 (IESNA91)",
+              "app_releases": "1991",
+              "marker": "first line 'IESNA91'",
+              "covered_by": ["bhouston/ies-tools"],
+              "source": "bhouston/ies-tools packages/core/src/source.ts line 69"
+            },
+            {
+              "label": "LM-63-1995",
+              "app_releases": "1995",
+              "marker": "first line 'IESNA:LM-63-1995'",
+              "covered_by": ["bhouston/ies-tools"],
+              "source": "bhouston/ies-tools source.ts line 70 regex IESNA:LM-63-(1995|2002)"
+            },
+            {
+              "label": "LM-63-2002",
+              "app_releases": "2002",
+              "marker": "first line 'IESNA:LM-63-2002'",
+              "covered_by": ["bhouston/ies-tools", "123VincentB/eulumdat-ies", "kmorin/IESparser"],
+              "source": "bhouston/ies-tools source.ts line 70; eulumdat-ies README ('IES LM-63-2002 (.ies)'); kmorin/IESparser README ('IES file parser for LM-63-2002 format files')"
+            },
+            {
+              "label": "LM-63-2019",
+              "app_releases": "2019",
+              "marker": "first line 'IES:LM-63-2019'; the second field after the TILT section is a generation code, not a multiplier (2019 note in source)",
+              "covered_by": ["bhouston/ies-tools"],
+              "source": "bhouston/ies-tools packages/core/src/source.ts lines 23-25 and 71"
+            },
+            {
+              "label": "TILT (lamp tilt data)",
+              "app_releases": "all editions (block inside the file)",
+              "marker": "a line containing TILT=; with tilt data in the file; external TILT files are rejected by ies-tools",
+              "covered_by": ["bhouston/ies-tools", "mrdoob/three.js"],
+              "source": "ies-tools source.ts line 58 ('External TILT files are rejected'); three.js examples/jsm/loaders/IESLoader.js lines 308-324"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/bhouston/ies-tools",
+          "formats": [".ies", ".ldt"],
+          "role": "read+write",
+          "versions": "LM-63-1986, IESNA91 (1991), LM-63-1995, LM-63-2002, LM-63-2019 (parse); convert IES, LDT and JSON",
+          "evidence": "packages/core/src/source.ts line 58 'Parse LM-63-1986, IESNA91, LM-63-1995, LM-63-2002 and LM-63-2019', header rules at lines 68-73; README 'IES LM-63 and EULUMDAT'",
+          "language": "TypeScript",
+          "approach": "own parser (packages/core)",
+          "useful_for_rodeo": "The clearest open IES reader that names every edition and its header marker, with validation codes and a 3D viewer component. Rodeo's photometry path (if it adds IES lights) could follow its edition rules. MIT.",
+          "notes": "Not archived; pushed 2026-11-29 (README reports 2026-11-29). Also a VS Code extension and CLI."
+        },
+        {
+          "url": "https://github.com/123VincentB/eulumdat-ies",
+          "formats": [".ies", ".ldt"],
+          "role": "read+write",
+          "versions": "IES LM-63-2002 (read and write); IES Type C only",
+          "evidence": "README: 'Bidirectional converter between EULUMDAT (.ldt) and IES LM-63-2002 (.ies)'; 'IES Type C only. Type A and Type B photometry are out of scope'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small MIT converter that shows the LM-63-2002 to LDT mapping in plain Python.",
+          "notes": "pypi eulumdat-ies. Pushed 2026-04-14."
+        },
+        {
+          "url": "https://github.com/kmorin/IESparser",
+          "formats": [".ies"],
+          "role": "read",
+          "versions": "LM-63-2002 (README)",
+          "evidence": "README: 'IES file parser for LM-63-2002 format files. Have tested on many different .ies files from many different manufacturers'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "An older reader for LM-63-2002 whose notes on manufacturer variations are worth a look.",
+          "notes": "No license set. Last push 2013-02-16."
+        },
+        {
+          "url": "https://github.com/Lectem/IESparser",
+          "formats": [".ies"],
+          "role": "read",
+          "versions": "not stated",
+          "evidence": "repo description 'A public Granado espada ies files parser'",
+          "language": "C++",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Low; a game-format IES parser.",
+          "notes": "Archived. Last push 2020-03-26."
+        },
+        {
+          "url": "https://github.com/kalamazpi/iesReader",
+          "formats": [".ies"],
+          "role": "read+write",
+          "versions": "not stated",
+          "evidence": "repo description 'IES file reader/manipulator/writer in javascript'",
+          "language": "JavaScript",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "A browser-side IES reader and writer; check its edition handling before use.",
+          "notes": "No license set. Last push 2018-02-26."
+        },
+        {
+          "url": "https://github.com/mrdoob/three.js",
+          "formats": [".ies"],
+          "role": "read",
+          "versions": "LM-63 with TILT block read (lamp-to-lumen, tilt angles and multiplier factors); edition markers not checked",
+          "evidence": "examples/jsm/loaders/IESLoader.js lines 258-271 (readTilt), 308-324 (TILT line handling); RedFormat DataTexture of 180 angles",
+          "language": "JavaScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "Browser IES loader that builds a 2D intensity texture for a light; this is the closest model to what Rodeo's 3D view needs if it shows photometric lights.",
+          "notes": "MIT. Part of three.js (pushed 2026-12-05). Only the loader file was read."
+        }
+      ],
+      "gaps": "LM-63-1986 and 1991 markers were confirmed only through ies-tools; no sample file of each edition was checked. The 2019 edition's TILT and generation code are from one source.",
+      "searched": [
+        "gh search repos ies photometric",
+        "gh search repos ies lm-63",
+        "gh search repos ies file parser",
+        "gh search repos ies reader",
+        "gh api bhouston/ies-tools packages/core/src/source.ts",
+        "gh api mrdoob/three.js examples/jsm/loaders/IESLoader.js"
+      ]
+    },
+    {
+      "app": "EULUMDAT (LDT)",
+      "vendor": "Axel Stockmar (Light Consult), proposed 1990",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".ldt"],
+          "what": "photometric data, European counterpart of IES LM-63 (text, numeric blocks: luminaire, lamp sets, intensity grid)",
+          "container": "text (may be UTF-8, Windows-1252 or Latin-1; eulumdat-core decodes both)",
+          "spec": "partial: public format documentation (cited by eulumdat-core)",
+          "versions": [
+            {
+              "label": "EULUMDAT (1990 proposal, single format)",
+              "app_releases": "1990 onward",
+              "marker": "no version field in the text checked; eulumdat-core cites 'public EULUMDAT format documentation'",
+              "covered_by": ["mariusgrote/eulumdat-core", "bhouston/ies-tools"],
+              "source": "WebSearch (Wikipedia EULUMDAT page; not opened); mariusgrote/eulumdat-core README 'Overview'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/mariusgrote/eulumdat-core",
+          "formats": [".ldt"],
+          "role": "read+write",
+          "versions": "EULUMDAT .ldt (single format); UGR per CIE 117:1995 and CIE 190:2010",
+          "evidence": "README: 'pure Rust library for EULUMDAT .ldt data ... implemented from public EULUMDAT format documentation'; 'computes the UGR table with the tabular method of CIE 117:1995 and CIE 190:2010'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The most complete open LDT reader and writer, with validation and CIE UGR glare. Rodeo could use it as a check on any LDT import. Licence NOASSERTION on GitHub, so read for facts first.",
+          "notes": "Pushed 2026-10-14. Milestone 1 is UI-free."
+        },
+        {
+          "url": "https://github.com/123VincentB/eulumdat-ies",
+          "formats": [".ldt", ".ies"],
+          "role": "read+write",
+          "versions": "EULUMDAT and IES LM-63-2002 (Type C)",
+          "evidence": "README: 'ies-to-ldt' and 'ldt-to-ies' commands; pyldt LdtReader",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "Clean LDT to IES mapping, MIT.",
+          "notes": "See the IES entry."
+        },
+        {
+          "url": "https://github.com/bhouston/ies-tools",
+          "formats": [".ldt", ".ies"],
+          "role": "read+write",
+          "versions": "EULUMDAT and IES LM-63 editions",
+          "evidence": "README: 'IES LM-63 and EULUMDAT', 'Convert IES, LDT, and JSON'; packages/core/src/ldt.ts",
+          "language": "TypeScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A TypeScript LDT reader in the same language as Rodeo, MIT, with validation codes. Strongest candidate to port logic from.",
+          "notes": "See the IES entry."
+        },
+        {
+          "url": "https://github.com/didv097/LDT-IES",
+          "formats": [".ldt", ".ies"],
+          "role": "read+write",
+          "versions": "not stated",
+          "evidence": "repo description 'Conversion to photometric files (*.ldt, *.ies)'",
+          "language": "Python",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Minor.",
+          "notes": "No license set. Last push 2019-11-04."
+        },
+        {
+          "url": "https://github.com/h44z/eulumies",
+          "formats": [".ldt", ".ies"],
+          "role": "read+write",
+          "versions": "not stated",
+          "evidence": "repo description 'Eulumdat and IES utilities written in golang'",
+          "language": "Go",
+          "approach": "own parser (not checked)",
+          "useful_for_rodeo": "Minor; Go, not portable to Rodeo's TypeScript without rewrite.",
+          "notes": "No license set. Last push 2021-09-01."
+        },
+        {
+          "url": "https://github.com/holg/eulumdat-rs",
+          "formats": [".ldt"],
+          "role": "read",
+          "versions": "not checked",
+          "evidence": "repo metadata only (no description)",
+          "language": "Rust",
+          "approach": "not checked",
+          "useful_for_rodeo": "Unknown until its README is read.",
+          "notes": "AGPL-3.0. Pushed 2026-11-24."
+        }
+      ],
+      "gaps": "No open source confirms an LDT version field. The 1990 proposal and the PTB/CIE conventions (axis orientation C0-C180 vs C90-270) were cited only by search results.",
+      "searched": [
+        "gh search repos eulumdat",
+        "gh search repos eulumdat ldt parser",
+        "gh api mariusgrote/eulumdat-core README",
+        "WebSearch CIE photometric data file format CIE 102 EULUMDAT IES conversion"
+      ]
+    },
+    {
+      "app": "CIE photometric files",
+      "vendor": "CIE (Commission Internationale de l'Eclairage)",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "CIE 102 and CIE S 025 are not confirmed as file-format documents. Goniometer conventions (CIE Type A, B, C) come from eulumdat-core's source (cited by a search result). Nothing from CIE's own publications was read.",
+      "searched": [
+        "WebSearch CIE photometric data file format CIE 102 EULUMDAT IES conversion CIE S 025 file",
+        "gh search repos CIE photometric (not run)"
+      ]
+    },
+    {
+      "app": "TM-33 (IES TM-33 XML)",
+      "vendor": "IES (Illuminating Engineering Society)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".xml", ".json"],
+          "what": "luminaire optical data with spectral power distribution for solid-state lighting (ATLA S001 is equivalent for TM-33-18 per a Rust library's docs)",
+          "container": "XML (W3C schema) and JSON (ATLA S001)",
+          "spec": "closed (IES standard, purchase); schema on W3C per search result",
+          "versions": [
+            {
+              "label": "IES TM-33-18",
+              "app_releases": "published 2018-09-04",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result: standards listings and LpR article 2019 (not opened)"
+            },
+            {
+              "label": "IES TM-33-23 (ANSI/IES TM-33:2023)",
+              "app_releases": "2023 onward; current edition per search",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result: standards listings"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open TM-33 XML reader found. The ATLA S001 link came only from an eulumdat crate doc page (docs.rs), not read. Search for 'tm-33 photometry' hit the rate limit and was not repeated.",
+      "searched": [
+        "WebSearch IES TM-33-18 photometric data XML format specification TM-33 luminaire",
+        "gh search repos tm-33 photometry (rate-limited, not rerun)"
+      ]
+    },
+    {
+      "app": "GLDF (Global Lighting Data Format)",
+      "vendor": "DIAL and RELUX (GLDF consortium)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".gldf"],
+          "what": "luminaire and sensor product container: product.xml plus EULUMDAT/IES photometry, images, documents and L3D 3D geometry",
+          "container": "zip (ZIP container with product.xml)",
+          "spec": "published: gldf.io (documentation site); GitHub repos hold the libraries",
+          "versions": [
+            {
+              "label": "GLDF (current)",
+              "app_releases": "2023 onward (repos since 2023-06)",
+              "marker": "product.xml inside the zip (version attribute not checked)",
+              "covered_by": ["holg/gldf-rs", "globallightingdata/gldf.net"],
+              "source": "holg/gldf-rs README ('GLDF files are ZIP containers containing product.xml'); globallightingdata/gldf repo description"
+            }
+          ]
+        },
+        {
+          "ext": [".l3d"],
+          "what": "luminaire 3D geometry (L3D), used inside GLDF",
+          "container": "not checked",
+          "spec": "published: L3D repo (globallightingdata/l3d.net)",
+          "versions": [],
+          "covered_by": ["globallightingdata/l3d.net", "holg/gldf-rs"],
+          "source": "gldf README 'GLDF 3D ... L3D repository'; l3d.net description 'Luminaire 3D format L3D'"
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/globallightingdata/gldf",
+          "formats": [".gldf"],
+          "role": "spec/notes",
+          "versions": "GLDF (version not stated in the repo description)",
+          "evidence": "repo description 'Global Lighting Data Format'; README not read",
+          "language": "not set",
+          "approach": "not applicable",
+          "useful_for_rodeo": "The consortium's own repo; read the README and schema files before relying on it.",
+          "notes": "MIT. Pushed 2023-06-22."
+        },
+        {
+          "url": "https://github.com/holg/gldf-rs",
+          "formats": [".gldf", ".ldt", ".ies", ".l3d"],
+          "role": "read+write",
+          "versions": "GLDF (zip with product.xml); includes Eulumdat/IES photometry and L3D models; version not stated",
+          "evidence": "README: 'GLDF files are ZIP containers containing product.xml definitions along with associated binaries like images, Eulumdat/IES photometry files, and L3D 3D models'",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Rust GLDF reader with WASM and Python bindings; its product.xml handling and L3D loading are the nearest open reference for a Rodeo GLDF import.",
+          "notes": "License not detected on GitHub (none). Pushed 2026-11-24. Its workspace includes wasm, Bevy and IFC viewer crates."
+        },
+        {
+          "url": "https://github.com/globallightingdata/gldf.net",
+          "formats": [".gldf"],
+          "role": "read+write",
+          "versions": "GLDF (version not stated)",
+          "evidence": "repo description '.NET library for the Global Lighting Data Format GLDF'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "The reference .NET library from the consortium; read for facts.",
+          "notes": "MIT. Pushed 2026-08-14 (updated 2026-11-13 per search). Published by the consortium."
+        },
+        {
+          "url": "https://github.com/globallightingdata/l3d.net",
+          "formats": [".l3d"],
+          "role": "read+write",
+          "versions": "L3D (version not stated)",
+          "evidence": "repo description '.NET library for the Luminaire 3D format L3D'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Reference for the L3D geometry format that GLDF uses; relevant to any luminaire 3D import.",
+          "notes": "MIT. Pushed 2026-11-12."
+        },
+        {
+          "url": "https://github.com/globallightingdata/templates",
+          "formats": [".gldf"],
+          "role": "test-files",
+          "versions": "not checked",
+          "evidence": "repo description 'GLDF Templates'",
+          "language": "not set",
+          "approach": "not applicable",
+          "useful_for_rodeo": "Template files for test data.",
+          "notes": "No license set. Pushed 2023-06-26."
+        },
+        {
+          "url": "https://github.com/globallightingdata/examples",
+          "formats": [".gldf"],
+          "role": "test-files",
+          "versions": "GLDF luminaire and sensor examples (version not stated)",
+          "evidence": "repo description 'GLDF luminaire & sensor examples'",
+          "language": "not set",
+          "approach": "not applicable",
+          "useful_for_rodeo": "Sample GLDF files for testing a reader.",
+          "notes": "Pushed 2026-04-07."
+        }
+      ],
+      "gaps": "GLDF version markers and the L3D version are not confirmed. DIAL and RELUX said the format would be supported in both their apps; no read of their support notes.",
+      "searched": [
+        "gh search repos gldf",
+        "gh search repos gldf global lighting data format (rate-limited, rerun gave results)",
+        "gh api repos holg/gldf-rs README"
+      ]
+    },
+    {
+      "app": "DIALux 4",
+      "vendor": "DIAL",
+      "status": "unknown (DIALux evo is the current product line; DIALux 4.13 STF still used by open tools; vendor status not checked)",
+      "formats": [
+        {
+          "ext": [".dlx", ".stf"],
+          "what": ".dlx project; .stf is the building-shell exchange format (rooms, windows, doors) from CAD",
+          "container": ".dlx not documented; .stf text",
+          "spec": "closed for .dlx; .stf: DIAL knowledge base (not read)",
+          "versions": [
+            {
+              "label": "DIALux 4.13 (STF)",
+              "app_releases": "4.13 (last 4.x)",
+              "marker": "not verified",
+              "covered_by": ["BHoM/DIALux_Toolkit"],
+              "source": "BHoM/DIALux_Toolkit README 'Known Versions of Software Supported: DIALux 4.13'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/BHoM/DIALux_Toolkit",
+          "formats": [".stf"],
+          "role": "read+write",
+          "versions": "DIALux 4.13 STF",
+          "evidence": "README: 'Enables creation, manipulation and reading of models via the stf file format for DIALux'; 'Known Versions of Software Supported: DIALux 4.13'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "A reader and writer for STF building shells, which Rodeo could use to hand a room to DIALux (or to read one from a CAD model).",
+          "notes": "LGPL-3.0. Pushed 2024-01-03."
+        },
+        {
+          "url": "https://github.com/kmorin/STF-Exporter",
+          "formats": [".stf"],
+          "role": "write",
+          "versions": "STF (version not stated; Revit 2015 era)",
+          "evidence": "README: 'Add-in for Revit that exports Spaces along with Light fixtures within those spaces out to the .STF file format used by DIALux'",
+          "language": "C#",
+          "approach": "own writer",
+          "useful_for_rodeo": "How spaces and fixtures map to STF records, from a working exporter.",
+          "notes": "MIT. Last push 2017-01-11."
+        }
+      ],
+      "gaps": ".dlx binary/XML not covered by any open repo found. STF version history not verified.",
+      "searched": [
+        "gh search repos dialux",
+        "gh api BHoM/DIALux_Toolkit README",
+        "gh api kmorin/STF-Exporter README",
+        "WebSearch DIALux evo .evo file format .stf Relux .rlx file format"
+      ]
+    },
+    {
+      "app": "DIALux evo",
+      "vendor": "DIAL",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".evo", ".stf"],
+          "what": ".evo project; .stf import only (no export, per DIAL knowledge base), IFC for round trip",
+          "container": ".evo not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DIALux evo 12 and later",
+              "app_releases": "evo 12 (current era)",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "WebSearch result: DIAL knowledge base (STF import only; use IFC instead)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .evo found. Other open-source repos that mention DIALux evo are MCP or agent tools only.",
+      "searched": [
+        "gh search repos dialux (dialux-mcp found, not a format reader)",
+        "WebSearch DIALux evo .evo file format .stf"
+      ]
+    },
+    {
+      "app": "Relux",
+      "vendor": "RELUX Informatik AG",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".rdf", ".rlx"],
+          "what": "project files; GLDF is the shared luminaire format between DIALux and Relux",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No public .rdf or .rlx spec or repo found. Relux's luminaire data is GLDF (see GLDF entry).",
+      "searched": [
+        "gh search repos relux lighting (Cyberpunk mod only)",
+        "WebSearch DIALux evo .evo file format .stf Relux .rlx file format"
+      ]
+    },
+    {
+      "app": "AGi32",
+      "vendor": "Lighting Analysts (Revalize)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".agi", ".rsf"],
+          "what": "AGi32 job file (.AGI) and radiosity solution file (.RSF)",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AGi32 version 19 and later",
+              "app_releases": "v19 onward",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "vendor FAQ (freshdesk) and docs.agi32.com via WebSearch: v19+ cannot open files from 2.0 and earlier; files from before 2.1 need conversion in v18.3"
+            },
+            {
+              "label": "AGi32 version 2.0 and earlier (legacy .A32)",
+              "app_releases": "2.0 and earlier",
+              "marker": "not verified",
+              "covered_by": [],
+              "source": "same vendor FAQ"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader found. The vendor FAQ on compatibility is the only version source.",
+      "searched": [
+        "gh search repos agi32 lighting (AGi32/.github only)",
+        "WebSearch AGi32 lighting calculation file format .agi32 .agi version"
+      ]
+    },
+    {
+      "app": "20-20 Design",
+      "vendor": "20-20 Technologies",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".kit"],
+          "what": "kitchen and bath design file (CAD information used to render rooms); exported to 2020 Design Live",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing open. Vendor-only; search results say the format is unreadable outside 20-20 Design (forum claim, unverified).",
+      "searched": [
+        "WebSearch 20-20 Design .kit file format kitchen 20-20 Technologies",
+        "gh search repos 20-20 design kit (not run)"
+      ]
+    },
+    {
+      "app": "pCon.planner / OFML",
+      "vendor": "EasternGraphics (pCon) / IBA (OFML)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".pec", ".obk"],
+          "what": ".pec = pCon Exchange Container (graphics, commercial data, material); .obk = pCon.basket native project",
+          "container": "not documented publicly (per pCon help)",
+          "spec": "closed for .pec and .obk; OFML catalog tables are published (see below)",
+          "versions": []
+        },
+        {
+          "ext": [".csv", ".ofml"],
+          "what": "OFML library: catalog tables as semicolon-separated text in CSV files (XCF catalog tables, ODB database tables)",
+          "container": "text (CSV-like tables in an OFML library folder)",
+          "spec": "published: https://docs.pcon-solutions.com/ofml-specs/XCF/xcf_2.10_en.pdf (XCF 2.10) and https://docs.pcon-solutions.com/ofml-specs/ODB/odb_2.4_en.pdf (ODB 2.4); glossary https://docs.pcon-solutions.com/ofml-specs/OFML/ofml_glossary_1.1_en.pdf",
+          "versions": [
+            {
+              "label": "OFML XCF 2.10 (catalog)",
+              "app_releases": "not checked",
+              "marker": "spec document version 2.10",
+              "covered_by": [],
+              "source": "WebSearch result: docs.pcon-solutions.com ofml-specs (not opened)"
+            },
+            {
+              "label": "OFML ODB 2.4 (database)",
+              "app_releases": "not checked",
+              "marker": "spec document version 2.4",
+              "covered_by": [],
+              "source": "WebSearch result: docs.pcon-solutions.com ofml-specs (not opened)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .pec or .obk. The OFML specs are published by pCon and are the best open-facing reference, but no open repo implements them (searches for ofml and 'pec eastern graphics' returned unrelated repos). The XCF/ODB PDFs were not downloaded (per brief).",
+      "searched": [
+        "gh search repos ofml (unrelated repos only)",
+        "gh search repos ofml furniture (empty)",
+        "gh search repos pcon planner (3D demo repos only)",
+        "WebSearch OFML furniture library format pCon .pec .obk EasternGraphics format specification"
+      ]
+    },
+    {
+      "app": "KitchenDraw",
+      "vendor": "KitchenDraw",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No format or repo found. One repo is an offline installer, not a reader.",
+      "searched": [
+        "gh search repos kitchendraw (installer and preview repos only)"
+      ]
+    },
+    {
+      "app": "Winner Flex",
+      "vendor": "not confirmed",
+      "status": "unknown",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found. The only repo for the name is unrelated.",
+      "searched": [
+        "gh search repos winner flex (unrelated repo only)"
+      ]
+    },
+    {
+      "app": "Planner 5D",
+      "vendor": "Planner 5D",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".json"],
+          "what": "floorplan project (JSON) downloaded from Planner 5D by project identifier",
+          "container": "text (JSON)",
+          "spec": "closed",
+          "versions": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/NuttawutMax/planner5d-parser",
+          "formats": [".json"],
+          "role": "read",
+          "versions": "Planner 5D JSON project (version not stated; repo dates to 2013)",
+          "evidence": "README: 'download floorplans from Planner5D, parse them and convert to other formats'; planner2pov converter to POV-Ray",
+          "language": "Perl",
+          "approach": "own parser",
+          "useful_for_rodeo": "The JSON layout of a Planner 5D project (walls, rooms, furniture) as an example of a home-planner export that Rodeo's interior kit could map.",
+          "notes": "BSD-3-Clause. Last push 2013-02-05, so the format may have changed since."
+        }
+      ],
+      "gaps": "Current Planner 5D JSON version unknown; the repo is from 2013 and only reads downloaded projects.",
+      "searched": [
+        "gh search repos planner 5d (planner5d-parser found)",
+        "gh api NuttawutMax/planner5d-parser README"
+      ]
+    },
+    {
+      "app": "Live Home 3D",
+      "vendor": "Live Home 3D (Belight)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".lh3d"],
+          "what": "home design project",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader for .lh3d. The repos named Live Home 3D are unofficial setup notes or unrelated 2D/3D tools.",
+      "searched": [
+        "gh search repos live home 3d",
+        "gh search repos lh3d (not run)"
+      ]
+    },
+    {
+      "app": "RoomSketcher",
+      "vendor": "RoomSketcher",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No format or reader found. Search repos are unrelated forks and prints.",
+      "searched": [
+        "gh search repos roomsketcher"
+      ]
+    },
+    {
+      "app": "Homestyler",
+      "vendor": "Autodesk (Homestyler)",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No format or reader found; search repos are scrapers and unrelated code.",
+      "searched": [
+        "gh search repos homestyler"
+      ]
+    },
+    {
+      "app": "Floorplanner (FML)",
+      "vendor": "Floorplanner",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".fml"],
+          "what": "floor plan project (per the brief; not confirmed)",
+          "container": "not documented",
+          "spec": "closed",
+          "versions": []
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No FML reader found. The Floorplanner API PHP client exists but is not a file reader (not verified).",
+      "searched": [
+        "gh search repos floorplanner fml",
+        "gh search repos floorplanner"
+      ]
+    },
+    {
+      "app": "magicplan",
+      "vendor": "magicplan",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found.",
+      "searched": [
+        "gh search repos floorplan json magicplan (empty)"
+      ]
+    },
+    {
+      "app": "Lands Design",
+      "vendor": "Asuni",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "The .ldf extension was not confirmed for Lands Design; it is an AutoCAD and Rhino plug-in. No repo found.",
+      "searched": [
+        "WebSearch Lands Design .ldf file format Realtime Landscaping PRO Landscape file format"
+      ]
+    },
+    {
+      "app": "Realtime Landscaping Pro",
+      "vendor": "Idea Spectrum",
+      "status": "active",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No project format found in search results; Windows-only per product pages.",
+      "searched": [
+        "WebSearch Lands Design .ldf file format Realtime Landscaping PRO Landscape file format"
+      ]
+    },
+    {
+      "app": "PRO Landscape",
+      "vendor": "not confirmed",
+      "status": "unknown",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found; the WebSearch returned only Realtime Landscaping and Lands Design pages.",
+      "searched": [
+        "WebSearch Lands Design .ldf file format Realtime Landscaping PRO Landscape file format"
+      ]
+    }
+  ]
+}

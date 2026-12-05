@@ -1,0 +1,1481 @@
+{
+  "group": "dcc-other",
+  "apps": [
+    {
+      "app": "Modo",
+      "vendor": "Foundry",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".lxo"],
+          "what": "scene",
+          "container": "IFF-style chunked (FORM; 4-byte chunk ids; subchunk sizes 2 bytes)",
+          "spec": "partial: https://learn.foundry.com/modo/developers/latest/SDK/pages/general/general/File%20Formats.html",
+          "versions": [
+            {
+              "label": "LXOB (modo scene)",
+              "app_releases": "not verified per release",
+              "marker": "FORM of type LXOB; VRSN chunk records the format version and saving application name",
+              "covered_by": ["rondreas/lxoxide"],
+              "source": "Foundry Modo SDK File Formats page (VRSN chunk, LXOB name); lxoxide README table (.lxo = LXOB)"
+            }
+          ]
+        },
+        {
+          "ext": [".lxl", ".lxp", ".lxe"],
+          "what": "preset (item, assembly, environment)",
+          "container": "IFF-style chunked, same family as .lxo",
+          "spec": "partial: https://learn.foundry.com/modo/developers/latest/SDK/pages/general/general/File%20Formats.html",
+          "versions": [
+            {
+              "label": "LXPM (.lxl item preset), LXPR (.lxp assembly), LXPE (.lxe environment)",
+              "app_releases": "not verified per release",
+              "marker": "FORM type LXPM / LXPR / LXPE",
+              "covered_by": ["rondreas/lxoxide"],
+              "source": "lxoxide README 'Supported Formats' table"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "modo SDK (Foundry)", "url": "https://learn.foundry.com/modo/developers/latest/SDK/", "notes": "Published SDK docs with a File Formats page. Read as published docs only" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/rondreas/lxoxide",
+          "formats": [".lxo", ".lxl", ".lxp", ".lxe"],
+          "role": "read",
+          "versions": "LXOB scene plus LXPM/LXPR/LXPE presets; README says the API is early and unstable; no per-VRSN version table read",
+          "evidence": "README 'Supported Formats' table (.lxo LXOB, .lxp LXPR, .lxe LXPE, .lxl LXPM) and 'Parsed Data' list (PNTS, POLS, BBOX, VMAP, VMPA, trisurfs, items, ENVL, ACTN, VRSN metadata)",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open reader for .lxo. Its chunk list is a checklist for a Modo importer. Its README says it was checked against real files, so it is a cross-check on the SDK wiki.",
+          "notes": "Apache-2.0. Early development. The README links to docs/lxo_format_spec.md, which was not opened in this pass."
+        }
+      ],
+      "gaps": "No open .lxo writer found. Differences in the VRSN version across modo releases are not documented in any open source found. LXOB shares its chunk family with LWO2, so the LightWave entry is relevant.",
+      "searched": ["lxo parser", "lxo modo format", "modo .lxo file format Foundry specification SDK open source parser", "lxoxide"]
+    },
+    {
+      "app": "LightWave 3D",
+      "vendor": "NewTek (LightWave Digital)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".lwo"],
+          "what": "model (object)",
+          "container": "IFF (FORM); LWOB uses 16-bit subchunk sizes; LWO2 and LWO3 use 32-bit chunks, LWO3 with nested forms",
+          "spec": "published: https://static.lightwave3d.com/sdk/2020/html/filefmts/lwo2.html (LWO2); https://static.lightwave3d.com/sdk/2019/html/filefmts/lwo3.html (LWO3); https://docs.lightwave3d.com/2025/lightwave-object-format.html",
+          "versions": [
+            {
+              "label": "LWOB (LightWave 5.5 and earlier)",
+              "app_releases": "LightWave to 5.5 (per Assimp log)",
+              "marker": "FORM type LWOB",
+              "covered_by": ["assimp/assimp", "nangtani/blender-import-lwo"],
+              "source": "assimp code/AssetLib/LWO/LWOLoader.cpp: log 'LWO file format: LWOB (<= LightWave 5.5)'; LWOBLoader.cpp"
+            },
+            {
+              "label": "LWO2 (LightWave 6 and later)",
+              "app_releases": "LightWave 6 onward (SDK spec dated 2001-11-09)",
+              "marker": "FORM type LWO2",
+              "covered_by": ["assimp/assimp", "nangtani/blender-import-lwo"],
+              "source": "assimp LWOLoader.cpp: log 'LWO file format: LWO2 (>= LightWave 6)'; SDK spec page"
+            },
+            {
+              "label": "LWO3 (LightWave 2018 and later)",
+              "app_releases": "LightWave 2018 onward per SDK; a third-party site says 2015 (SDK taken)",
+              "marker": "FORM type LWO3, fully 32-bit with nested forms",
+              "covered_by": ["assimp/assimp"],
+              "source": "assimp LWOLoader.cpp: log 'LWO file format: LWO3 (>= LightWave 2018)' and the mIsLWO3 flag; SDK LWO3 page"
+            }
+          ]
+        },
+        {
+          "ext": [".lws"],
+          "what": "scene",
+          "container": "text (keyword lines)",
+          "spec": "published: LightWave SDK file-format pages (not read in this pass)",
+          "versions": [
+            {
+              "label": "LWSC scene file",
+              "app_releases": "not verified per release",
+              "marker": "first token 'LWSC', then a numeric file format version",
+              "covered_by": ["assimp/assimp"],
+              "source": "assimp code/AssetLib/LWS/LWSLoader.cpp: magic check 'LWSC' and 'LWS: Missing file format version'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "LightWave SDK", "url": "https://static.lightwave3d.com/sdk/2019/html/filefmts/lwo3.html", "notes": "Published SDK with file-format pages (LWO2, LWO3, scene). Facts only" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [".lwo", ".lws"],
+          "role": "read",
+          "versions": "LWOB, LWO2 and LWO3 (LWO3 flagged separately); LWS with the LWSC magic and a version number",
+          "evidence": "code/AssetLib/LWO/LWOLoader.cpp fourcc constants AI_LWO_FOURCC_LWOB/LWO2/LWO3 and per-type log lines; code/AssetLib/LWS/LWSLoader.cpp 'LWSC' magic and version",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The widest open LightWave reader. Its LWOB/LWO2/LWO3 split and LWS subsampled-channel code are the best reference for version handling. Check Assimp's license before porting.",
+          "notes": "Large multi-format library. LWO and LWS loaders are under code/AssetLib/LWO and code/AssetLib/LWS. Read through gh api, not cloned"
+        },
+        {
+          "url": "https://github.com/nangtani/blender-import-lwo",
+          "formats": [".lwo"],
+          "role": "read",
+          "versions": "LWO and LWO2 per README; LWO3 not listed",
+          "evidence": "README bullet 'Support LWO and LWO2 format'; README says LWO parsing is 'wholly in it's own module' with no Blender elements",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A separable LWO parser with checked-in LWO example files and regression tests. Good for an LWO2 test plan.",
+          "notes": "MIT. Maintained as the io_scene_lwo addon. Last push 2025-04-20. Forked from blender-addons before it was removed there."
+        },
+        {
+          "url": "https://github.com/ipr/Lightwave-object-loader",
+          "formats": [".lwo"],
+          "role": "read",
+          "versions": "not confirmed (README and source not read)",
+          "evidence": "GitHub description only: 'C++ classes for loading and parsing Lightwave object files for use in e.g. games'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small C++ object loader, a second independent LWO parser to compare against when a file won't load.",
+          "notes": "MIT. Last push 2012-02-25, so it likely predates LWO2 use in modern files. Old reference only."
+        }
+      ],
+      "gaps": "No open LWO3 writer found. No open .lws writer. The .lws scene format is covered only by Assimp's reader, and its version history is not documented in any open source found.",
+      "searched": ["lightwave object loader", "lwo2 loader", "lightwave scene lws", "lwo lightwave", "blender lightwave lwo importer", "LightWave LWO2 LWO3 file format specification version history", "Assimp LWO LWS importer LightWave loader source"]
+    },
+    {
+      "app": "ZBrush",
+      "vendor": "Maxon",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".ztl"],
+          "what": "tool (one sculpt object with SubTools)",
+          "container": "custom binary; OxyBrush's research describes zlib-compressed streams; exact layout not decoded by any open project",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "ZTL (ZBrush tool)",
+              "app_releases": "not verified per release (OxyBrush names ZBrush 2026 in its docs)",
+              "marker": "not decoded",
+              "covered_by": ["crisprintsstuff/OxyBrush"],
+              "source": "OxyBrush docs/formats/zbrush/README.md: 'Nothing about the internal format has been decoded yet'"
+            }
+          ]
+        },
+        {
+          "ext": [".zpr"],
+          "what": "project (all tools and items)",
+          "container": "custom binary; not decoded",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "ZPR (ZBrush project)",
+              "app_releases": "not verified per release",
+              "marker": "not decoded; a third-party source says a ZPR saved in ZBrush 2026 may not open in ZBrush 2022 (unverified)",
+              "covered_by": ["crisprintsstuff/OxyBrush"],
+              "source": "OxyBrush docs (not decoded); WebSearch result on ZPR compatibility (unverified)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/crisprintsstuff/OxyBrush",
+          "formats": [".ztl", ".zpr"],
+          "role": "read (research in progress)",
+          "versions": "none decoded per docs/formats/zbrush/README.md. The top-level README claims .ztl/.zpr import, which the docs contradict",
+          "evidence": "docs/formats/zbrush/README.md: 'Status (2026-11). Milestone 0 tooling only... There is no import feature in the app'. Top-level README lines 44 and 208 claim import. Workspace lists 'oxy-ztl clean-room ZBrush (.ztl/.zpr) file reader'",
+          "language": "Rust",
+          "approach": "own parser (in progress)",
+          "useful_for_rodeo": "The only open ZBrush effort found. Its method (diff-pair experiments, records and streams layering, tail bytes kept verbatim, read-then-write byte identity) is a process Rodeo could reuse for any closed binary format. No decoded facts yet.",
+          "notes": "Apache-2.0, pushed 2026-12-04. Repo claims conflict: docs say nothing is decoded, the top-level README says import works. Treat the docs as the source of truth. Its LEGAL.md limits what it will decode."
+        }
+      ],
+      "gaps": "No open reader or writer for .ztl or .zpr that works in this pass. No published version table for either. OBJ, FBX and GoZ are the practical exports and are covered by other entries.",
+      "searched": ["zbrush ztl", "ztl zbrush tool", "ZBrush ZTL ZPR file format undocumented reverse engineering tool", "gh repos zbrush", "ztl zpr format"]
+    },
+    {
+      "app": "Mudbox",
+      "vendor": "Autodesk",
+      "status": "active or discontinued: not checked",
+      "formats": [
+        {
+          "ext": [".mud"],
+          "what": "project (subdivision levels, sculpt and paint layers, lights, materials, cameras)",
+          "container": "proprietary; not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "MUD (Mudbox project)",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "Autodesk Mudbox 'Model file formats' docs call .mud the proprietary project format"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for .mud. minoue/UDIMTextureImporter3 imports UDIM textures made in Mudbox and does not read .mud, so it does not count. qruse/mudbox is an ML research project, not a format reader.",
+      "searched": ["mudbox .mud file format undocumented open source reader", "mudbox", "Mudbox file format"]
+    },
+    {
+      "app": "Softimage",
+      "vendor": "Autodesk (originally Softimage Co.)",
+      "status": "discontinued (per search results; year not verified)",
+      "formats": [
+        {
+          "ext": [".xsi"],
+          "what": "scene and model (dotXSI, ASCII)",
+          "container": "text",
+          "spec": "published: Softimage dotXSI documentation (softimage.wiki xsidocs; not read in this pass)",
+          "versions": [
+            {
+              "label": "dotXSI 3.0",
+              "app_releases": "Softimage 3.x era",
+              "marker": "dotXSI header with its version number",
+              "covered_by": ["Tzeentchnet/Blender_XSI"],
+              "source": "Blender_XSI README: 'ASCII dotXSI (.xsi), versions 3.0 - 6.0'"
+            },
+            {
+              "label": "dotXSI 3.5 to 6.0",
+              "app_releases": "not verified per release",
+              "marker": "XSI_Material shader tree from 3.5; trim curves from 3.6",
+              "covered_by": ["Tzeentchnet/Blender_XSI"],
+              "source": "WebSearch summary of dotXSI version notes (Okino and xsisupport pages, unverified); Blender_XSI reads to 6.0"
+            }
+          ]
+        },
+        {
+          "ext": [".scn", ".emdl"],
+          "what": "scene and model (native binary)",
+          "container": "binary; a mailing-list post says .emdl is the same format as .scn and the version sits near a 'TNOC' string (community, unverified)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Native XSI 1.x BMSH models",
+              "app_releases": "XSI 1.x",
+              "marker": "BMSH mesh records",
+              "covered_by": ["Tzeentchnet/Blender_XSI"],
+              "source": "Blender_XSI README: 'including early XSI 1.x BMSH models'"
+            },
+            {
+              "label": "XSI 2.x to 4.x (Half-Life 2 source files)",
+              "app_releases": "XSI 2.x to 4.x",
+              "marker": "TNOC string with a version number (2011 SAP = 0x384, 2012 SAP = 0x3E8), per a mailing-list post (unverified)",
+              "covered_by": ["Tzeentchnet/Blender_XSI"],
+              "source": "Blender_XSI README 'XSI 2.x - 4.x Half-Life 2 source files'; xsi_list mailing-list post (WebSearch, unverified)"
+            }
+          ]
+        },
+        {
+          "ext": [".hrc", ".dsc"],
+          "what": "model (Softimage|3D legacy)",
+          "container": "binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "Softimage|3D legacy model",
+              "app_releases": "Softimage|3D (before XSI)",
+              "marker": "not read",
+              "covered_by": [],
+              "source": "Okino page: .hrc and .dsc are obsolete; Autodesk dropped the Softimage|3D importer in Softimage 2011"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Autodesk Softimage SDK (2012)", "url": "https://help.sap.com/docs/r/8e4c65bb3a6c4ef6b56dc27d1d95cde6", "notes": "Cited by Blender_XSI docs for the native formats. Closed. Facts only" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/Tzeentchnet/Blender_XSI",
+          "formats": [".xsi", ".scn", ".emdl"],
+          "role": "read",
+          "versions": "dotXSI ASCII 3.0-6.0; native .scn/.emdl for XSI 1.x (BMSH) and XSI 2.x-4.x",
+          "evidence": "README 'Supported data' and the import-options section (ASCII dotXSI 3.0-6.0; .scn and .emdl including early XSI 1.x BMSH and XSI 2.x-4.x HL2 files); docs/ folder linked from README, not read",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open reader for native Softimage binaries. Its docs/ folder holds how each piece is read (not opened here), and it is the place to look for the .scn/.emdl layout.",
+          "notes": "GPL-3.0, pushed 2026-11-21. Built as a Blender 5.2 extension. GPL-3.0 code can be ported under the brief's rule, with attribution."
+        }
+      ],
+      "gaps": "No open reader for native .scn/.emdl beyond what this repo claims. No open reader for .hrc/.dsc (Softimage|3D). The version markers for 2011/2012 are community reports and need a check.",
+      "searched": ["Softimage XSI file format .xsi .scn .emdl .hrc specification versions", "softimage", "xsi importer", "Softimage XSI .scn file format"]
+    },
+    {
+      "app": "trueSpace",
+      "vendor": "Caligari (later ANARK, then Caligari)",
+      "status": "discontinued (last release year not verified)",
+      "formats": [
+        {
+          "ext": [".cob"],
+          "what": "object",
+          "container": "chunk-based; text or binary flavours (Assimp supports both)",
+          "spec": "published (archived): http://web.archive.org/web/20060118005319/http://internet.caligari.com/pub/info/scncob4.zip (linked from PRONOM fmt/913; not opened)",
+          "versions": [
+            {
+              "label": "COB object",
+              "app_releases": "not verified per release",
+              "marker": "chunk header; not read",
+              "covered_by": ["assimp/assimp"],
+              "source": "assimp code/AssetLib/COB/COBLoader.cpp: 'cob scn' extensions; aiImporterFlags_SupportTextFlavour | aiImporterFlags_SupportBinaryFlavour"
+            }
+          ]
+        },
+        {
+          "ext": [".scn"],
+          "what": "scene",
+          "container": "chunk-based; text or binary",
+          "spec": "published (archived): same Caligari scncob4.zip spec as .cob",
+          "versions": [
+            {
+              "label": "SCN scene",
+              "app_releases": "not verified per release",
+              "marker": "chunk header; not read",
+              "covered_by": ["assimp/assimp"],
+              "source": "assimp COBLoader.cpp ('cob scn')"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Okino PolyTrans (trueSpace importer)", "url": "https://www.okino.com/conv/imp_cob.htm", "notes": "Commercial converter; reads binary .cob and .scn. Facts only" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [".cob", ".scn"],
+          "role": "read",
+          "versions": "text and binary flavours of COB/SCN; the loader does not split by trueSpace version",
+          "evidence": "code/AssetLib/COB/COBLoader.cpp: '@brief Implementation of the TrueSpace COB/SCN importer class', text and binary flags, extensions 'cob scn'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open trueSpace reader found. Its COBScene.h holds the chunk model; the text-versus-binary split is what the archived spec would confirm.",
+          "notes": "Assimp is a large library; check its license before porting anything. Read through gh api, not cloned"
+        }
+      ],
+      "gaps": "The archived Caligari spec was not opened, so its version coverage is unknown. No open writer for COB/SCN. No version table from any open source found.",
+      "searched": ["trueSpace cob", "trueSpace COB SCN file format specification open source importer", "Caligari trueSpace file format", "truespace cob scn"]
+    },
+    {
+      "app": "Wings 3D",
+      "vendor": "Björn Gustavsson (open source)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".wings"],
+          "what": "model (Wings native project file)",
+          "container": "not read in this pass (src/wings_file.erl handles save and load)",
+          "spec": "closed (no spec; the source is the reference)",
+          "versions": [
+            {
+              "label": "Wings native file",
+              "app_releases": "not verified",
+              "marker": "not read",
+              "covered_by": ["dgud/wings"],
+              "source": "dgud/wings src/wings_file.erl: -define(WINGS, \".wings\") and the save and load path (encoding not read in this pass)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/dgud/wings",
+          "formats": [".wings", ".obj", ".3ds", ".dae"],
+          "role": "read+write",
+          "versions": "not verified per version; the .wings save path lives in src/wings_file.erl",
+          "evidence": "src/wings_file.erl: -define(WINGS, \".wings\"); src/ also holds wings_export.erl and wings_import.erl",
+          "language": "Erlang",
+          "approach": "own parser",
+          "useful_for_rodeo": "A complete open reader and writer for a subdivision modeller's own file, in source form. Its subdivision storage is the most useful part for Rodeo's SubD work. The .wings encoding was not read in this pass.",
+          "notes": "License reported as NOASSERTION by the API; read the repo's license file before any port. Pushed 2026-12-03"
+        }
+      ],
+      "gaps": "No format description outside the source. No historic .wings version list found.",
+      "searched": ["wings3d", "Wings3D file format .wings", "dgud wings wings_file"]
+    },
+    {
+      "app": "Cheetah3D",
+      "vendor": "Martin Wengenmayer (Cheetah 3D, Mac)",
+      "status": "active (developer status not checked)",
+      "formats": [
+        {
+          "ext": [".jas"],
+          "what": "scene and model",
+          "container": "Apple binary property list (bplist), as read by Cheetah3DParser",
+          "spec": "partial: Cheetah3DParser README (the author's own study; says it may be flawed or incomplete)",
+          "versions": [
+            {
+              "label": "JAS (bplist scene)",
+              "app_releases": "not verified per release",
+              "marker": "binary plist root; no version key confirmed in this pass",
+              "covered_by": ["wholder/Cheetah3DParser"],
+              "source": "Cheetah3DParser README: '.jas files ... are encoded in Apple Binary pList format'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/wholder/Cheetah3DParser",
+          "formats": [".jas"],
+          "role": "read (dump only)",
+          "versions": "none stated; the parser dumps takes, materials, polygons and UV coordinates",
+          "evidence": "README 'Running Cheetah3DParser' sample output (Takes, Material0, Polygon, vertexcount, polygon faces, uvcoords)",
+          "language": "Java",
+          "approach": "wraps dd-plist (bplist reader)",
+          "useful_for_rodeo": "A study of how Cheetah3D stores objects as bplist keys. Useful for a clean-room note on the key layout, not for copying code.",
+          "notes": "MIT. Last push 2020-04-09. The README calls it experimental and possibly wrong."
+        },
+        {
+          "url": "https://github.com/Aclevo/LeopardCraft",
+          "formats": [".lcscene"],
+          "role": "spec/notes",
+          "versions": "none. Its own native format. Its docs say it is NOT Cheetah3D-compatible and does not read .jas",
+          "evidence": "docs/cheetah3d-parity.md line 96: '.jas scene format | .lcscene JSON document ... Clean-room format, not Cheetah3D-compatible'; line 6: no Cheetah3D resources or file formats were examined",
+          "language": "Rust",
+          "approach": "own parser (its own format)",
+          "useful_for_rodeo": "Not a .jas reader. Listed so it is not counted as one: its repo description says 'clean-room implementation of Cheetah3D', which its own docs contradict.",
+          "notes": "Apache-2.0, pushed 2026-12-04. Do not count it as Cheetah3D coverage."
+        },
+        {
+          "url": "https://github.com/Lisapple/Cheetah3D-Collada-Exporter",
+          "formats": [".dae"],
+          "role": "write",
+          "versions": "Collada export; Collada version not stated in what was read",
+          "evidence": "GitHub description 'An all animations Collada exporter for Cheetah 3D'",
+          "language": "Objective-C",
+          "approach": "own writer",
+          "useful_for_rodeo": "A Collada writer for animation from a Mac app, a second example of what Cheetah3D's Collada output looks like.",
+          "notes": "No license set. Last push 2018-06-08. Facts only."
+        }
+      ],
+      "gaps": "No open .jas writer. The bplist key set beyond what Cheetah3DParser dumps is not documented. No version markers read.",
+      "searched": ["cheetah3d", "cheetah3d jas parser", "Cheetah3D .jas file format"]
+    },
+    {
+      "app": "Silo",
+      "vendor": "Nevercenter",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".sia"],
+          "what": "model (ASCII)",
+          "container": "text",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SIA (Silo ASCII)",
+              "app_releases": "not verified",
+              "marker": "not read",
+              "covered_by": [],
+              "source": "Archive Team wiki: 'the ASCII text-based version of the format used by the Silo 3-D modeler'"
+            }
+          ]
+        },
+        {
+          "ext": [".sib"],
+          "what": "model (binary)",
+          "container": "binary; undocumented",
+          "spec": "closed (undocumented, per Assimp)",
+          "versions": [
+            {
+              "label": "SIB (Silo binary)",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": ["assimp/assimp"],
+              "source": "assimp code/AssetLib/SIB/SIBImporter.cpp: 'The Nevercenter Silo SIB format is undocumented' and the importer was built 'by studying the binary files output by Silo'"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [".sib"],
+          "role": "read",
+          "versions": "SIB as output by Silo; no version split in the importer read",
+          "evidence": "code/AssetLib/SIB/SIBImporter.cpp header comment (undocumented, reverse-engineered from Silo output); descriptor 'Silo SIB Importer', extension 'sib'",
+          "language": "C++",
+          "approach": "own parser (reverse-engineered)",
+          "useful_for_rodeo": "The only open SIB reader found. Its header comment says how it was built. For Rodeo it is a working reference for a binary model layout, not a spec.",
+          "notes": "Check Assimp's license before any port. No open SIA reader found."
+        }
+      ],
+      "gaps": "No open SIA reader or writer. No open SIB writer. No version table for SIB or SIA. Nevercenter's Silo Blender Bridge (in Silo 2026.1 per a search result) is closed and may be a better route than a reader.",
+      "searched": ["silo sia format", "silo modeler", "SIA file format open source importer Blender Silo modeler", "silo sib"]
+    },
+    {
+      "app": "MagicaVoxel",
+      "vendor": "ephtracy",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".vox"],
+          "what": "voxel model or scene",
+          "container": "RIFF-style chunks ('VOX ' id, then chunk id, content size and child size)",
+          "spec": "published: https://github.com/ephtracy/voxel-model/blob/master/MagicaVoxel-file-format-vox.txt (base) and MagicaVoxel-file-format-vox-extension.txt (extensions)",
+          "versions": [
+            {
+              "label": "VOX base format, version 150",
+              "app_releases": "spec dated 10/18/2016 (MagicaVoxel 0.98 era, per the spec's own date)",
+              "marker": "int version number 150 right after the 'VOX ' id",
+              "covered_by": ["dust-engine/dot_vox", "paulhankin/vox", "minimo/vox.js", "eisenwave/voxel-io", "SteveSmith16384/VoxFileParser", "aiekick/MagicaVoxel_File_Writer", "mik14a/VOX4U", "kaitai-io/kaitai_struct_formats"],
+              "source": "ephtracy base spec: '1x4 char id VOX ... 4 int version number : 150', dated 10/18/2016"
+            },
+            {
+              "label": "VOX extension chunks (nTRN, nGRP, nSHP, MATL, LAYR, rOBJ, rCAM, NOTE, IMAP)",
+              "app_releases": "later MagicaVoxel releases (not dated)",
+              "marker": "chunk ids in the extension spec; the base spec still says 150",
+              "covered_by": ["dust-engine/dot_vox", "eisenwave/voxel-io"],
+              "source": "ephtracy extension spec (chunk list read via WebFetch). A CodingKiwi post says the version changed without documentation (WebSearch, unverified)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/ephtracy/voxel-model",
+          "formats": [".vox"],
+          "role": "spec/notes",
+          "versions": "base spec version 150; extension spec for later chunks",
+          "evidence": "MagicaVoxel-file-format-vox.txt header: 'version number : 150'; the extension file lists LAYR, rOBJ, rCAM, nTRN, nGRP, nSHP, MATL, IMAP, NOTE (read via WebFetch)",
+          "language": "text",
+          "approach": "spec",
+          "useful_for_rodeo": "The canonical spec. The chunk layout is small enough to implement a reader directly in TS, without porting code.",
+          "notes": "MIT, pushed 2026-04-29"
+        },
+        {
+          "url": "https://github.com/dust-engine/dot_vox",
+          "formats": [".vox"],
+          "role": "read",
+          "versions": "base chunks plus the extension chunks (nTRN, nGRP, nSHP, LAYR, rOBJ and others); the exact version set not read in this pass",
+          "evidence": "GitHub description 'Rust parser for MagicaVoxel .vox files'; source not read",
+          "language": "Rust",
+          "approach": "own parser",
+          "useful_for_rodeo": "The most complete open reader found, so it is the one to check against when a Rodeo import fails.",
+          "notes": "MIT, last push 2026-01-28"
+        },
+        {
+          "url": "https://github.com/eisenwave/voxel-io",
+          "formats": [".vox", ".qb", ".qef"],
+          "role": "read+write",
+          "versions": "not confirmed per version (description: VOX, QB, QEF and more)",
+          "evidence": "GitHub description 'C++17 I/O library for various voxel formats, including VOX, QB, QEF and more'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A reader and writer in one C++ library, so its writer can be checked against the spec.",
+          "notes": "MIT, pushed 2026-05-07"
+        },
+        {
+          "url": "https://github.com/paulhankin/vox",
+          "formats": [".vox"],
+          "role": "read",
+          "versions": "not confirmed (README not read)",
+          "evidence": "GitHub description 'Magicavox .vox file parser'",
+          "language": "C",
+          "approach": "own parser",
+          "useful_for_rodeo": "A small reference parser with few dependencies.",
+          "notes": "MIT, last push 2020-01-01"
+        },
+        {
+          "url": "https://github.com/minimo/vox.js",
+          "formats": [".vox"],
+          "role": "read",
+          "versions": "not confirmed (README not read)",
+          "evidence": "GitHub description 'MagicaVoxel .vox file parser and Three.js mesh builder'",
+          "language": "JavaScript",
+          "approach": "own parser",
+          "useful_for_rodeo": "A JavaScript parser with a Three.js mesh builder, the closest fit for Rodeo's three.js stack.",
+          "notes": "MIT, last push 2016-07-15. Old."
+        },
+        {
+          "url": "https://github.com/SteveSmith16384/VoxFileParser",
+          "formats": [".vox"],
+          "role": "read",
+          "versions": "not confirmed (description only)",
+          "evidence": "GitHub description 'Reads and parses Magicavoxel .vox files into a nice data structure'",
+          "language": "C#",
+          "approach": "own parser",
+          "useful_for_rodeo": "Another independent parser, useful as a second opinion on chunk handling.",
+          "notes": "MIT, last push 2021-12-06"
+        },
+        {
+          "url": "https://github.com/aiekick/MagicaVoxel_File_Writer",
+          "formats": [".vox"],
+          "role": "write",
+          "versions": "not confirmed (description says it writes .vox)",
+          "evidence": "GitHub description 'MagicaVoxel File Writer dependency free cpp class'",
+          "language": "C++",
+          "approach": "own writer",
+          "useful_for_rodeo": "A small writer to check Rodeo's output against.",
+          "notes": "MIT, last push 2025-06-29"
+        },
+        {
+          "url": "https://github.com/mik14a/VOX4U",
+          "formats": [".vox"],
+          "role": "read",
+          "versions": "not confirmed",
+          "evidence": "GitHub description 'MagicaVoxel VOX Format import plugin for Unreal Engine 5'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A UE5 plugin, a third reader to compare.",
+          "notes": "MIT, last push 2023-11-11"
+        },
+        {
+          "url": "https://github.com/kaitai-io/kaitai_struct_formats",
+          "formats": [".vox"],
+          "role": "spec/notes",
+          "versions": "the Kaitai .ksy for magicavoxel_vox, citing the ephtracy spec",
+          "evidence": "formats.kaitai.io/magicavoxel_vox page cites the ephtracy spec (WebSearch); the .ksy itself not read",
+          "language": "Kaitai Struct (YAML)",
+          "approach": "spec (machine-readable)",
+          "useful_for_rodeo": "A machine-readable spec that can drive a parser generator in several languages.",
+          "notes": "The repo's license is reported as none by the API; the .ksy may be usable as a fact source only. Check before using"
+        }
+      ],
+      "gaps": "MagicaVoxel changed the file version past 150 without documenting it (CodingKiwi, WebSearch). No open reader has been checked against files from later MagicaVoxel releases, so coverage above 150 is unverified.",
+      "searched": ["magicavoxel vox", "vox file parser", "magicavoxel", "MagicaVoxel vox file format specification ephtracy voxel-model", "magicavoxel --language c++"]
+    },
+    {
+      "app": "Daz Studio",
+      "vendor": "Daz 3D",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".duf"],
+          "what": "scene, scene subset, object or preset (user-facing)",
+          "container": "DSON (JSON), plain or gzip-compressed; DS needs the .duf extension to read it (forum test)",
+          "spec": "partial: DSON spec referenced on docs.daz3d.com (public/dson_spec); not read in this pass",
+          "versions": [
+            {
+              "label": "DUF (DS 4.5 and later)",
+              "app_releases": "Daz Studio 4.5 onward (forum post, unverified)",
+              "marker": "JSON or gzip-wrapped JSON; a file_version field is expected but not confirmed in this pass",
+              "covered_by": ["Diffeomorphic/import_daz"],
+              "source": "Diffeomorphic load_json.py imports gzip and json; WebSearch forum summary of DS 4.5 introducing .duf"
+            }
+          ]
+        },
+        {
+          "ext": [".dsf"],
+          "what": "data file (figure, morph, shape)",
+          "container": "DSON (JSON); some gzip",
+          "spec": "partial: docs.daz3d.com DSON spec (not read)",
+          "versions": [
+            {
+              "label": "DSF data files",
+              "app_releases": "Daz Studio 4.0 era, still used for data (forum post, unverified)",
+              "marker": "JSON; version field not confirmed",
+              "covered_by": ["Diffeomorphic/import_daz"],
+              "source": "Diffeomorphic load_json.py lists Genesis .dsf base files"
+            }
+          ]
+        },
+        {
+          "ext": [".dbz"],
+          "what": "binary figure data (rig fit)",
+          "container": "binary (Diffeomorphic fileutils DbzFile)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "DBZ rig data",
+              "app_releases": "Daz Studio 4 era (not verified)",
+              "marker": "not read",
+              "covered_by": ["Diffeomorphic/import_daz"],
+              "source": "Diffeomorphic dbzfile.py ('DBZ fitting'); fileutils DbzFile (class name only read)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/Diffeomorphic/import_daz",
+          "formats": [".duf", ".dsf", ".dbz"],
+          "role": "read",
+          "versions": "reads DSON JSON (plain and gzip) for DUF and DSF, and DBZ rig data; version handling not read",
+          "evidence": "README 'Importer for native DAZ files (.duf, .dsf)'; load_json.py imports gzip and json; dbzfile.py 'DBZ fitting'",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "The only open DUF and DSF reader found. Its DSON loader and node and geometry handling are the reference for a DSON parser in TS, if Rodeo ever reads DAZ scenes.",
+          "notes": "README is one line; license reported as NOASSERTION by the API (check LICENSE before porting). Pushed 2026-12-05"
+        }
+      ],
+      "gaps": "No version table from Daz's own DSON spec was read. DUF file_version values not confirmed. No open DUF writer found. The DBZ format is not documented in any open source found.",
+      "searched": ["daz duf importer", "daz studio blender", "daz duf reader", "dsf daz", "daz studio importer", "Daz Studio DUF file format JSON DSF version history"]
+    },
+    {
+      "app": "Poser",
+      "vendor": "Smith Micro (Poser, from e-frontier)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".pz3"],
+          "what": "scene",
+          "container": "text (Poser ASCII scene, beginning '{ version { number 4 }')",
+          "spec": "partial: unofficial community specs; Poser Reference Manual 'Poser File Types'",
+          "versions": [
+            {
+              "label": "PZ3 scene (version 4 header)",
+              "app_releases": "not verified per release",
+              "marker": "'{ version { number 4 }' at the top",
+              "covered_by": ["discatte/poser_cr2_file_specification", "https://sourceforge.net/projects/pojamas/"],
+              "source": "Just Solve the File Format wiki: 'PZ3 files are plain ascii text files, but begin with: { version { number 4 }'"
+            }
+          ]
+        },
+        {
+          "ext": [".cr2"],
+          "what": "figure (character)",
+          "container": "text (same structure as PZ3)",
+          "spec": "partial: unofficial Kuroyume 'Unofficial CR2 File Spec' (2004) collected in the discatte repo",
+          "versions": [
+            {
+              "label": "CR2 figure",
+              "app_releases": "not verified per release",
+              "marker": "version block at the top, as PZ3",
+              "covered_by": ["discatte/poser_cr2_file_specification", "https://sourceforge.net/projects/pojamas/"],
+              "source": "discatte repo description; PoJamas SourceForge page ('loading, processing, and producing .cr2, pz3 (crz, pzz) files')"
+            }
+          ]
+        },
+        {
+          "ext": [".pp2"],
+          "what": "prop",
+          "container": "not confirmed (expected to be text, like CR2)",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "PP2 prop",
+              "app_releases": "not verified",
+              "marker": "not read",
+              "covered_by": [],
+              "source": "Poser Reference Manual 'Poser File Types' names PP2 as the prop file type; no spec read"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/discatte/poser_cr2_file_specification",
+          "formats": [".cr2", ".pz3", ".pp2"],
+          "role": "spec/notes",
+          "versions": "CR2 per the Kuroyume unofficial spec (2004); PZ3 header version 4; no PP2 spec in the repo description",
+          "evidence": "GitHub description 'Collection of unofficial poser cr2 file format specification documents saved from the old web'",
+          "language": "none (documents)",
+          "approach": "spec",
+          "useful_for_rodeo": "The only open spec set found for Poser files. Its CR2 document is a starting point for a text parser.",
+          "notes": "No license set. Last push 2022-04-22. The documents are unofficial and from the early 2000s, so expect gaps for later Poser versions"
+        },
+        {
+          "url": "https://sourceforge.net/projects/pojamas/",
+          "formats": [".cr2", ".pz3", ".crz", ".pzz", ".obj"],
+          "role": "read+write",
+          "versions": "Poser 7, Poser 9 and Poser 12 editors per its feature list (off GitHub; page loads)",
+          "evidence": "SourceForge project page: 'loading, processing, and producing .cr2, pz3 (crz, pzz) files'; 'Poser7, Poser9 editor, Poser12 editor'; last update 2026-05-03",
+          "language": "Python",
+          "approach": "own parser",
+          "useful_for_rodeo": "A Python reader and writer for CR2 and PZ3 across Poser 7, 9 and 12. Its code is the best reference for how later Poser text files differ from the 2004 spec.",
+          "notes": "Status Beta. License and source not read in this pass"
+        }
+      ],
+      "gaps": "No open PP2 spec or reader. No open reader for newer Poser files beyond PoJamas' stated versions. Any binary Poser files are not covered by any open source found.",
+      "searched": ["poser pz3 pp2", "poser figure", "Poser PZ3 CR2 PP2 file format specification open source parser"]
+    },
+    {
+      "app": "Marvelous Designer / CLO",
+      "vendor": "CLO Virtual Fashion",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".zprj"],
+          "what": "project (avatar, garments, animation)",
+          "container": "bundle holding AVT, ZPac and an optional animation file; byte layout not documented",
+          "spec": "closed (CLO support docs describe the bundle, not the bytes)",
+          "versions": [
+            {
+              "label": "ZPRJ project",
+              "app_releases": "not verified",
+              "marker": "not documented (a third-party file-type site claims a 'ZPRJ CLO' string; unverified)",
+              "covered_by": [],
+              "source": "CLO support article 'Marvelous Designer File Format' (bundle structure)"
+            }
+          ]
+        },
+        {
+          "ext": [".zpac"],
+          "what": "garment (3D garment, 2D patterns, sewing, fabric)",
+          "container": "closed binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "ZPac garment file",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "CLO support 'Marvelous Designer File Format' table"
+            }
+          ]
+        },
+        {
+          "ext": [".avt"],
+          "what": "avatar (model, sizing, poses, motions, accessories)",
+          "container": "closed binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "AVT avatar file",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "CLO support 'Marvelous Designer File Format' table"
+            }
+          ]
+        },
+        {
+          "ext": [".zfab"],
+          "what": "fabric (physical and visual)",
+          "container": "closed binary",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "ZFAB fabric",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "CLO user guide (fabric file type ZFAB)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader, writer or reverse-engineering project found for .zprj, .zpac, .avt or .zfab. The structure is known from CLO's own support text only. Third-party file-type sites are inconsistent and call the program unmaintained, which CLO's own docs do not support.",
+      "searched": ["marvelous designer zprj", "Marvelous Designer zprj file format reverse engineering CLO zpac avt", "zprj", "zpac", "avt file format"]
+    },
+    {
+      "app": "Adobe Substance",
+      "vendor": "Adobe",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".sbs"],
+          "what": "source package (Substance Designer graph)",
+          "container": "archive with XML inside, per Archive Team (unverified) and a 2018 note on the archive layout",
+          "spec": "closed (Adobe docs describe the package metadata only)",
+          "versions": [
+            {
+              "label": "SBS source (Designer)",
+              "app_releases": "not verified",
+              "marker": "not documented; Adobe says package metadata is JSON at assemblies/content/0000/metadata.json",
+              "covered_by": ["amb/sbsar-builder"],
+              "source": "Adobe 'Package Metadata' docs; Archive Team wiki (XML claim, unverified)"
+            }
+          ]
+        },
+        {
+          "ext": [".sbsar"],
+          "what": "compiled package (distributable Substance material)",
+          "container": "archive (a 2018 note calls it 7-zip with XML and assets); metadata moved to XMP in pysbs by 2020",
+          "spec": "closed (Substance Engine and Automation Toolkit docs)",
+          "versions": [
+            {
+              "label": "SBSAR compiled package",
+              "app_releases": "not verified",
+              "marker": "metadata.json (Adobe docs); XMP metadata in pysbs (changelog, 2020)",
+              "covered_by": ["Gentlymad-Studios/SubstanceToTexture", "amb/sbsar-builder"],
+              "source": "Adobe 'Package Metadata'; Substance Automation Toolkit CHANGELOG; jdboyd.net 2018 SBSAR notes"
+            }
+          ]
+        },
+        {
+          "ext": [".spp"],
+          "what": "Substance Painter project",
+          "container": "HDF5 (header '.HDF'), per Archive Team and the Universal SPP project",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "SPP, Painter 8.1, 9 and 10",
+              "app_releases": "Painter 8.1 to 10 (per Universal SPP, unverified)",
+              "marker": "HDF5 header '.HDF'; older inline tagged data (community)",
+              "covered_by": ["Yeusepe/Universal-Painter-Files", "Aalzard/subcraft"],
+              "source": "WebSearch summary of Universal SPP README (community, unverified)"
+            },
+            {
+              "label": "SPP, Painter 11 and 12",
+              "app_releases": "Painter 11 and 12 (per Universal SPP, unverified)",
+              "marker": "registry-style binary inside the HDF5 container",
+              "covered_by": ["Yeusepe/Universal-Painter-Files"],
+              "source": "WebSearch summary of Universal SPP README (community, unverified)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [
+        { "name": "Substance Engine (Adobe)", "url": "https://substance3d.adobe.com/documentation", "notes": "Closed SDK that loads .sbsar; licence-gated. Facts only" },
+        { "name": "Substance Automation Toolkit (pysbs)", "url": "https://adobedocs.github.io/substance-automation-toolkit/CHANGELOG.html", "notes": "Adobe's Python toolkit for sbs and sbsar. The repo is public but the runtime depends on Substance Engine. Check its licence before use" }
+      ],
+      "repos": [
+        {
+          "url": "https://github.com/amb/sbsar-builder",
+          "formats": [".sbs", ".sbsar"],
+          "role": "write",
+          "versions": "not confirmed; builds .sbsar and .sbs from a set of images",
+          "evidence": "GitHub description 'Builds a Substance .sbsar and .sbs from a set of images'",
+          "language": "Python",
+          "approach": "own writer (not read)",
+          "useful_for_rodeo": "A writer that produces the package layout from images without an Adobe SDK. Useful for checking the archive and XML layout.",
+          "notes": "GPL-3.0, last push 2021-02-20. Layout claims not verified in this pass"
+        },
+        {
+          "url": "https://github.com/Gentlymad-Studios/SubstanceToTexture",
+          "formats": [".sbsar"],
+          "role": "read (texture export)",
+          "versions": "not confirmed",
+          "evidence": "GitHub description 'A small tool for unity to convert Substance (.sbsar) files into plain texture files without any further dependencies'",
+          "language": "C#",
+          "approach": "not verified (may wrap Substance Engine)",
+          "useful_for_rodeo": "Shows how an sbsar becomes textures for a game engine. Low value for Rodeo unless it reads the package itself.",
+          "notes": "MIT, last push 2025-01-20. Its no-dependencies claim should be checked"
+        },
+        {
+          "url": "https://github.com/Yeusepe/Universal-Painter-Files",
+          "formats": [".spp"],
+          "role": "read",
+          "versions": "reported: Painter 8.1, 9, 10 (inline tagged) and 11, 12 (registry-style binary). From WebSearch of the README, not read in this pass",
+          "evidence": "WebSearch summary of the README ('version-independent Substance Painter projects'; HDF5 container)",
+          "language": "not read",
+          "approach": "own parser (claimed)",
+          "useful_for_rodeo": "The only open project found that claims to read .spp across Painter versions. Its version split is the most useful fact for an .spp reader, if it holds up.",
+          "notes": "License reported as NOASSERTION by the API. Last push 2026-10-28. The split is a community claim to check against the source"
+        },
+        {
+          "url": "https://github.com/Aalzard/subcraft",
+          "formats": [".spp"],
+          "role": "read (partial, mesh only)",
+          "versions": "not stated; a pull request adds experimental .spp opening with a Painter Assbin decode for the embedded mesh",
+          "evidence": "WebSearch result: 'Experimental Substance Painter .spp open' pull request #64",
+          "language": "Rust",
+          "approach": "own parser (partial)",
+          "useful_for_rodeo": "A partial reader for the mesh inside an .spp, a second source for the Assbin mesh.",
+          "notes": "Apache-2.0, pushed 2026-12-05. The .spp support is a pull request, not a settled feature"
+        },
+        {
+          "url": "https://github.com/DigiKrafting/blender_addon_substance_painter",
+          "formats": [".spp"],
+          "role": "add-on (pipeline bridge)",
+          "versions": "not applicable; does not read the .spp layout",
+          "evidence": "GitHub description 'Bridge/Pipeline/Workflow import/export for Substance Painter.'",
+          "language": "Python",
+          "approach": "uses Painter's own export",
+          "useful_for_rodeo": "Not a format reader. Listed so it is not mistaken for one.",
+          "notes": "GPL-3.0, last push 2020-06-29"
+        }
+      ],
+      "gaps": "No open reader for the full .sbsar XML and graph, or for Substance Engine's version history. Painter version markers come from community sources only. No open reader for SPP 11 and 12 beyond the one unverified claim.",
+      "searched": ["substance sbsar", "Adobe Substance .spp .sbs file format archive XML open source reader Substance Painter project", "Substance designer sbsar format XML package archive versions Substance Engine", "sbsar", "spp substance painter"]
+    },
+    {
+      "app": "Nomad Sculpt",
+      "vendor": "Nomad Sculpt",
+      "status": "active (mobile sculpting app)",
+      "formats": [
+        {
+          "ext": [".nomad"],
+          "what": "project (sculpt with layers)",
+          "container": "proprietary; not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "NOMAD project",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "Nomad manual 'Files' page: NOMAD is Nomad's own format and won't load in other software"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for .nomad. Export routes (OBJ, glTF, STL, PLY, FBX, USD) are standard formats covered by their own entries. A third-party converter claims to read .NOM; unverified.",
+      "searched": ["nomad sculpt", "Nomad Sculpt file format .nomad export OBJ open source", "nomad .nom converter"]
+    },
+    {
+      "app": "Bryce",
+      "vendor": "Daz 3D (Bryce 6 and 7; earlier versions Corel and MetaCreations)",
+      "status": "active (Bryce 7.x, per a search result)",
+      "formats": [
+        {
+          "ext": [".br7"],
+          "what": "scene",
+          "container": "proprietary binary; a 2023 blog post says the header differs in Bryce 6 and 7",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "BR7 (Bryce 6 and 7)",
+              "app_releases": "Bryce 6 and 7 (blog post, unverified)",
+              "marker": "a different file header from earlier Bryce (blog post, unverified)",
+              "covered_by": [],
+              "source": "WebSearch: 2023 blog post on the Composite File Management System (preservation.tylerthorsted.com)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for .br7 and no open spec. Search results say only Bryce and Daz Studio open it. The Axiom format discussion the blog cites was not opened.",
+      "searched": ["bryce br7", "bryce terragen", "Bryce BR7 file format Corel Bryce 7 scene file open source reader"]
+    },
+    {
+      "app": "Vue (E-on Vue)",
+      "vendor": "E-on Software",
+      "status": "active (not checked)",
+      "formats": [
+        {
+          "ext": [".vue"],
+          "what": "scene (landscape and environment)",
+          "container": "proprietary; not documented",
+          "spec": "closed",
+          "versions": [
+            {
+              "label": "VUE scene",
+              "app_releases": "not verified",
+              "marker": "not documented",
+              "covered_by": [],
+              "source": "Just Solve the File Format wiki entry for VUE; no version table found"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "No open reader or writer for E-on Vue .vue. The .vue extension is also used by Vue.js single-file components (plain text), which pollutes search results. A WebSearch mention of an open-source release (late 2025) was not verified.",
+      "searched": ["vue scene file", "vue file format", "Strata 3D Vue .vue scene file format open source reader Strata .smod"]
+    },
+    {
+      "app": "Strata 3D",
+      "vendor": "Strata",
+      "status": "not checked",
+      "formats": [],
+      "closed_sdks": [],
+      "repos": [],
+      "gaps": "Nothing found for Strata 3D formats. No extension was confirmed by a source (the .smod name came only from the search query). A search for 'Strata 3D file format' and 'Strata smod' should be run next.",
+      "searched": ["Strata 3D Vue .vue scene file format open source reader Strata .smod", "strata 3d file format", "strata smod"]
+    },
+    {
+      "app": "USD (Universal Scene Description)",
+      "vendor": "Pixar / Alliance for OpenUSD (AOUSD)",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".usda"],
+          "what": "scene (text)",
+          "container": "text",
+          "spec": "published: https://openusd.org (OpenUSD docs); text grammar in the OpenUSD repo",
+          "versions": [
+            {
+              "label": "usda 1.0 text",
+              "app_releases": "OpenUSD 2016 onward",
+              "marker": "first line '#usda 1.0'",
+              "covered_by": ["PixarAnimationStudios/OpenUSD", "lighttransport/LightUSD", "assimp/assimp"],
+              "source": "Rodeo docs/VERSIONS.md ('#usda 1.0'); LightUSD README (USDA read and write)"
+            }
+          ]
+        },
+        {
+          "ext": [".usdc", ".usd"],
+          "what": "scene (binary crate, or either form)",
+          "container": "crate (binary, 8-byte magic 'PXR-USDC' then version)",
+          "spec": "published: OpenUSD source (pxr/usd/usd crate code) and CHANGELOG.md in PixarAnimationStudios/OpenUSD",
+          "versions": [
+            {
+              "label": "Crate 0.7.0",
+              "app_releases": "OpenUSD era ~2018 (per changelog)",
+              "marker": "crate version bytes; new files default to 0.7.0, unreadable by releases before v0.8.4",
+              "covered_by": ["PixarAnimationStudios/OpenUSD"],
+              "source": "WebSearch of OpenUSD CHANGELOG.md (commit c42f6d8a): new .usdc default 0.7.0, 'cannot be read in USD releases prior to v0.8.4'"
+            },
+            {
+              "label": "Crate 0.8.0",
+              "app_releases": "OpenUSD 20.11 default",
+              "marker": "crate version 0.8.0 (list-editable payloads); readable from v19.03",
+              "covered_by": ["PixarAnimationStudios/OpenUSD"],
+              "source": "WebSearch of OpenUSD CHANGELOG.md (20.11 release commit 5c027855); AOUSD forum: 0.8.0 is the minimum supported version"
+            },
+            {
+              "label": "Crate 0.9.0",
+              "app_releases": "later OpenUSD default (changelog)",
+              "marker": "crate version 0.9.0",
+              "covered_by": ["PixarAnimationStudios/OpenUSD"],
+              "source": "WebSearch of OpenUSD CHANGELOG.md: default for newly created crate files raised to 0.9.0 (the forum says 0.10 was a default too, unconfirmed)"
+            },
+            {
+              "label": "Crate 0.10 to 0.15",
+              "app_releases": "OpenUSD 25.x to 26.x (not confirmed)",
+              "marker": "not confirmed; a wiki page says 26.08 bumped the crate to 0.15.0 (weakest source)",
+              "covered_by": [],
+              "source": "WebSearch only; no OpenUSD source read for these versions"
+            }
+          ]
+        },
+        {
+          "ext": [".usdz"],
+          "what": "package (uncompressed zip of USD and assets)",
+          "container": "zip (stored, no compression)",
+          "spec": "published: OpenUSD docs on USDZ packaging",
+          "versions": [
+            {
+              "label": "USDZ 2018 package",
+              "app_releases": "OpenUSD and Apple 2018 onward",
+              "marker": "zip local header; first file is the root USD layer",
+              "covered_by": ["lighttransport/LightUSD", "PixarAnimationStudios/OpenUSD"],
+              "source": "Rodeo docs/VERSIONS.md lists USDZ (default 'usdz'); LightUSD README loads .usdz"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/PixarAnimationStudios/OpenUSD",
+          "formats": [".usda", ".usdc", ".usd", ".usdz"],
+          "role": "read+write",
+          "versions": "crate 0.7.0, 0.8.0, 0.9.0 per changelog; crate 0.4.0 is the oldest readable per the 26.11 note",
+          "evidence": "CHANGELOG.md entries read through WebSearch at commits c42f6d8a and 5c027855; the crate source (pxr/usd/usd) was not located in this pass",
+          "language": "C++",
+          "approach": "reference implementation",
+          "useful_for_rodeo": "The reference for crate layout and the version rules. Any crate version question should be answered from crateFile.cpp (not read here).",
+          "notes": "License reported as NOASSERTION by the API (OpenUSD uses Apache-2.0 per its repo; check LICENSE). Pushed 2026-12-04"
+        },
+        {
+          "url": "https://github.com/lighttransport/LightUSD",
+          "formats": [".usda", ".usdc", ".usdz"],
+          "role": "read+write",
+          "versions": "reads and writes USDA, USDC and USDZ per README; crate versions not read",
+          "evidence": "README 'It reads and writes USDA, USDC, and USDZ, and includes MaterialX and USD Physics support. (Previously known as TinyUSDZ)'",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "An independent dependency-free USD reader and writer, the closest C++ comparison to Rodeo's own usd.ts and usdc.ts. Its crate code would show a second reading of the crate layout.",
+          "notes": "Formerly TinyUSDZ (repo redirected from lighttransport/tinyusdz). License reported as NOASSERTION by the API. Pushed 2026-12-05"
+        },
+        {
+          "url": "https://github.com/Kroxilon/usdc-parser",
+          "formats": [".usdc"],
+          "role": "read (incomplete)",
+          "versions": "not stated; README says the parser is incomplete",
+          "evidence": "README: '010Editor Template for USDC parsing... Incomplete, needs help! See the TODO comment'",
+          "language": "010 Editor template",
+          "approach": "own parser (template)",
+          "useful_for_rodeo": "A 010 Editor template of crate records, a hex-level cross-check for the crate layout.",
+          "notes": "MIT, last push 2023-12-15. Stale"
+        },
+        {
+          "url": "https://github.com/usd-wg/assets",
+          "formats": [".usda", ".usdc", ".usdz"],
+          "role": "test-files",
+          "versions": "the USD Working Group's test assets; per-version coverage not read",
+          "evidence": "GitHub description 'USD Working Group assets'",
+          "language": "none (assets)",
+          "approach": "test assets",
+          "useful_for_rodeo": "A public sample set for a USD reader test plan.",
+          "notes": "Apache-2.0, last push 2026-10-29"
+        },
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [".usd", ".usda", ".usdc"],
+          "role": "read",
+          "versions": "not verified (USD loader is present under code/AssetLib/USD; its version coverage was not read)",
+          "evidence": "directory listing of code/AssetLib/USD in assimp/assimp",
+          "language": "C++",
+          "approach": "own parser (via USD reader)",
+          "useful_for_rodeo": "Another open USD reader to compare against.",
+          "notes": "The loader's internals were not read in this pass"
+        }
+      ],
+      "gaps": "Crate versions 0.10 to 0.15 are not confirmed from any OpenUSD source. The version map here is partly web-sourced. Rodeo's docs/VERSIONS.md says it reads crate 0.7 to 0.10, which is consistent with this but the 26.11 read cut-off (below 0.4.0) and 0.15 are new. No open USDZ writer checked against Apple's validator.",
+      "searched": ["OpenUSD crate file format versions USDC 0.7 0.8 0.9 0.10 0.11 0.12 changelog", "usdc parser", "tinyusdz", "usd crate", "usd working group assets"]
+    },
+    {
+      "app": "Alembic",
+      "vendor": "Industrial Light & Magic and Sony Pictures Imageworks (open source)",
+      "status": "active (library maintained)",
+      "formats": [
+        {
+          "ext": [".abc"],
+          "what": "animated scene cache (geometry and transforms over time)",
+          "container": "Ogawa (default in current Alembic; compact stream format) or HDF5 (legacy)",
+          "spec": "published: Alembic source (lib/Alembic/Ogawa, lib/Alembic/AbcCoreHDF5) and the Alembic project docs",
+          "versions": [
+            {
+              "label": "HDF5 backend (legacy)",
+              "app_releases": "Alembic 1.0 onward",
+              "marker": "HDF5 file signature; the Alembic backend is AbcCoreHDF5",
+              "covered_by": ["alembic/alembic"],
+              "source": "alembic repo lib/Alembic/AbcCoreHDF5 directory listing; Houdini docs call HDF5 legacy"
+            },
+            {
+              "label": "Ogawa backend (default)",
+              "app_releases": "Alembic 1.5 onward (per Houdini docs)",
+              "marker": "Ogawa stream format with a version from the stream (IStreams getVersion); exact magic not read",
+              "covered_by": ["alembic/alembic"],
+              "source": "alembic lib/Alembic/Ogawa (IArchive.cpp getVersion; IStreams.cpp); Houdini docs (Ogawa 4x single-thread and 25x multi-thread read, 5-15% smaller, per Houdini docs)"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/alembic/alembic",
+          "formats": [".abc"],
+          "role": "read+write",
+          "versions": "both backends (Ogawa and HDF5) in the library; exact file version constants not read",
+          "evidence": "lib/Alembic/Ogawa and lib/Alembic/AbcCoreHDF5 directory listings; Ogawa/IArchive.cpp getVersion",
+          "language": "C++",
+          "approach": "reference implementation",
+          "useful_for_rodeo": "The reference for Ogawa and HDF5 Alembic files. Rodeo would need to read the Ogawa streams to import .abc, and this source is the place to check the layout.",
+          "notes": "License reported as NOASSERTION by the API (check LICENSE). Pushed 2026-11-20"
+        }
+      ],
+      "gaps": "No JS or WebAssembly Alembic reader found. Version constants of the Ogawa stream (the magic and version word) were not read. Houdini's abcconvert tool converts between the two backends.",
+      "searched": ["Alembic Ogawa vs HDF5 file format alembic versions Ogawa default", "alembic abc", "alembic ogawa", "alembic wasm (not searched on GitHub)"]
+    },
+    {
+      "app": "glTF",
+      "vendor": "Khronos Group",
+      "status": "active",
+      "formats": [
+        {
+          "ext": [".gltf"],
+          "what": "3D asset (JSON with external or embedded buffers)",
+          "container": "JSON text",
+          "spec": "published: https://github.com/KhronosGroup/glTF/tree/main/specification (dirs 1.0 and 2.0)",
+          "versions": [
+            {
+              "label": "glTF 1.0",
+              "app_releases": "2015 spec; retired",
+              "marker": "\"asset\": { \"version\": \"1.0\" }",
+              "covered_by": ["KhronosGroup/glTF"],
+              "source": "KhronosGroup/glTF specification/1.0 directory (read as a listing); Rodeo docs/VERSIONS.md marks 1.0 retired"
+            },
+            {
+              "label": "glTF 2.0",
+              "app_releases": "2017 spec; current",
+              "marker": "\"asset\": { \"version\": \"2.0\" }",
+              "covered_by": ["KhronosGroup/glTF", "KhronosGroup/glTF-Validator", "KhronosGroup/glTF-Blender-IO", "assimp/assimp"],
+              "source": "KhronosGroup/glTF specification/2.0 directory; Rodeo docs/VERSIONS.md glTF 2.0 row"
+            }
+          ]
+        },
+        {
+          "ext": [".glb"],
+          "what": "3D asset (binary container of the glTF JSON and buffers)",
+          "container": "binary chunks: 12-byte header then JSON and BIN chunks",
+          "spec": "published: glTF 2.0 spec (specification/2.0)",
+          "versions": [
+            {
+              "label": "GLB 2.0",
+              "app_releases": "glTF 2.0 onward",
+              "marker": "'glTF' magic then uint32 version (2)",
+              "covered_by": ["KhronosGroup/glTF", "KhronosGroup/glTF-Validator", "KhronosGroup/glTF-Blender-IO", "assimp/assimp"],
+              "source": "glTF 2.0 spec binary container section (specification/2.0 in KhronosGroup/glTF); spec wording, not reproduced here"
+            }
+          ]
+        },
+        {
+          "ext": [".glb", ".gltf"],
+          "what": "extensions (compression and features)",
+          "container": "JSON extension entries in the glTF document",
+          "spec": "published: extensions/2.0/Khronos and Vendor folders in KhronosGroup/glTF",
+          "versions": [
+            {
+              "label": "KHR_draco_mesh_compression",
+              "app_releases": "glTF 2.0 extension",
+              "marker": "extensionsUsed entry KHR_draco_mesh_compression",
+              "covered_by": ["google/draco", "KhronosGroup/glTF-Sample-Assets"],
+              "source": "KhronosGroup/glTF extensions/2.0/Khronos listing; OxyBrush README says its glTF import is 'not Draco'"
+            },
+            {
+              "label": "KHR_meshopt_compression and EXT_meshopt_compression",
+              "app_releases": "glTF 2.0 extension (vendor and Khronos)",
+              "marker": "extensionsUsed entry KHR_meshopt_compression or EXT_meshopt_compression",
+              "covered_by": ["zeux/meshoptimizer", "KhronosGroup/glTF-Sample-Assets"],
+              "source": "zeux/meshoptimizer README links both extension READMEs; KHR_meshopt_compression is in extensions/2.0/Khronos"
+            },
+            {
+              "label": "KHR_texture_basisu (KTX2 textures)",
+              "app_releases": "glTF 2.0 extension",
+              "marker": "extensionsUsed entry KHR_texture_basisu",
+              "covered_by": ["KhronosGroup/KTX-Software"],
+              "source": "KhronosGroup/glTF extensions/2.0/Khronos listing; KTX-Software repo for the KTX2 tools"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/KhronosGroup/glTF",
+          "formats": [".gltf", ".glb"],
+          "role": "spec/notes",
+          "versions": "glTF 1.0 and 2.0 specification directories; extension READMEs for 2.0",
+          "evidence": "repository directory listings of specification/1.0 and specification/2.0 and extensions/2.0/Khronos (read through gh api)",
+          "language": "Markdown (spec)",
+          "approach": "spec",
+          "useful_for_rodeo": "The canonical spec. Rodeo uses three.js for glTF today, so this is the source to check its importer against.",
+          "notes": "License reported as NOASSERTION by the API (the spec is CC-BY; check the repo's LICENSE). Pushed 2026-12-04"
+        },
+        {
+          "url": "https://github.com/KhronosGroup/glTF-Validator",
+          "formats": [".gltf", ".glb"],
+          "role": "validator",
+          "versions": "glTF 2.0",
+          "evidence": "GitHub description 'Tool to validate glTF assets'",
+          "language": "TypeScript",
+          "approach": "own validator",
+          "useful_for_rodeo": "An Apache-2.0 validator in TypeScript that Rodeo could run in tests or bundle to check glTF exports.",
+          "notes": "Pushed 2026-11-24"
+        },
+        {
+          "url": "https://github.com/KhronosGroup/glTF-Blender-IO",
+          "formats": [".gltf", ".glb"],
+          "role": "read+write",
+          "versions": "glTF 2.0 (per description 'Blender glTF 2.0 importer and exporter')",
+          "evidence": "GitHub description",
+          "language": "Python",
+          "approach": "own importer and exporter",
+          "useful_for_rodeo": "The reference Blender exporter for glTF 2.0, useful for comparing output and extension choices.",
+          "notes": "Apache-2.0, pushed 2026-11-26"
+        },
+        {
+          "url": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+          "formats": [".gltf", ".glb"],
+          "role": "test-files",
+          "versions": "glTF 2.0 samples, including the Draco and meshopt extension samples (listing read)",
+          "evidence": "GitHub description 'An assortment of assets that demonstrate features and capabilities'; extension names under the sample set",
+          "language": "none (assets)",
+          "approach": "test assets",
+          "useful_for_rodeo": "A public sample set for glTF tests.",
+          "notes": "License none set by the API; check the asset licenses per model before using any of them"
+        },
+        {
+          "url": "https://github.com/google/draco",
+          "formats": [".drc (inside glTF as KHR_draco_mesh_compression)"],
+          "role": "read+write",
+          "versions": "Draco mesh codec; the glTF extension tied to it",
+          "evidence": "README: 'Draco is a library for compressing and decompressing 3D geometric mesh'",
+          "language": "C++",
+          "approach": "own codec",
+          "useful_for_rodeo": "The reference Draco codec. Rodeo's glTF path would need a WebAssembly build to read Draco, which OxyBrush skips.",
+          "notes": "Apache-2.0, pushed 2026-12-02"
+        },
+        {
+          "url": "https://github.com/zeux/meshoptimizer",
+          "formats": [".glb", ".gltf (KHR_meshopt_compression, EXT_meshopt_compression)"],
+          "role": "read+write",
+          "versions": "meshopt encoder and decoder; the glTF extensions",
+          "evidence": "README links EXT_meshopt_compression and KHR_meshopt_compression in KhronosGroup/glTF",
+          "language": "C++",
+          "approach": "own codec",
+          "useful_for_rodeo": "The reference meshopt codec; a JS or WASM decoder build is common, so it is the cheapest compression for Rodeo to read.",
+          "notes": "MIT, pushed 2026-12-04"
+        },
+        {
+          "url": "https://github.com/KhronosGroup/KTX-Software",
+          "formats": [".ktx2"],
+          "role": "read+write (texture tools)",
+          "versions": "KTX 2.0 (for KHR_texture_basisu)",
+          "evidence": "GitHub description 'KTX (Khronos Texture) Library and Tools'",
+          "language": "C",
+          "approach": "own library",
+          "useful_for_rodeo": "The KTX2 and Basis Universal reference for glTF textures.",
+          "notes": "License reported as NOASSERTION by the API (Apache-2.0 for the library per its repo). Pushed 2026-12-05"
+        },
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [".gltf", ".glb"],
+          "role": "read",
+          "versions": "glTF 1.0 and 2.0 loaders (code/AssetLib/glTF and glTF2 directories)",
+          "evidence": "code/AssetLib/glTF and code/AssetLib/glTF2 directory listing in assimp/assimp",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second open glTF reader, with both 1.0 and 2.0 loaders. The 1.0 loader is the only open one found that reads it.",
+          "notes": "Loader internals not read in this pass"
+        }
+      ],
+      "gaps": "No open glTF 1.0 writer. Draco and meshopt readers in JS are not covered in this pass, and no KTX2 transcoding check was done. Rodeo uses three.js for glTF, so its extension support is the three.js loader's, not checked here.",
+      "searched": ["gltf draco meshopt", "glTF 1.0 2.0 spec", "KhronosGroup glTF repos (gh api)"]
+    },
+    {
+      "app": "Collada (COLLADA)",
+      "vendor": "Khronos Group",
+      "status": "active standard (DAE is no longer developed by Khronos)",
+      "formats": [
+        {
+          "ext": [".dae"],
+          "what": "3D asset and scene (XML)",
+          "container": "XML",
+          "spec": "published: Khronos COLLADA specification (1.4.1 and 1.5.0); URL not confirmed in this pass",
+          "versions": [
+            {
+              "label": "COLLADA 1.4.1",
+              "app_releases": "2006 spec",
+              "marker": "version=\"1.4.1\" on the root COLLADA element",
+              "covered_by": ["assimp/assimp"],
+              "source": "Rodeo docs/VERSIONS.md (Collada 1.4.1 row); assimp code/AssetLib/Collada (version handling not read)"
+            },
+            {
+              "label": "COLLADA 1.5.0",
+              "app_releases": "2008 spec",
+              "marker": "version=\"1.5.0\" on the root COLLADA element",
+              "covered_by": ["assimp/assimp"],
+              "source": "Rodeo docs/VERSIONS.md (Collada 1.5.0 row); assimp code/AssetLib/Collada"
+            }
+          ]
+        }
+      ],
+      "closed_sdks": [],
+      "repos": [
+        {
+          "url": "https://github.com/assimp/assimp",
+          "formats": [".dae"],
+          "role": "read",
+          "versions": "1.4.1 and 1.5.0 handled by its Collada loader (directory present; version branches not read)",
+          "evidence": "code/AssetLib/Collada directory listing in assimp/assimp",
+          "language": "C++",
+          "approach": "own parser",
+          "useful_for_rodeo": "A second open Collada reader to compare with Rodeo's own collada.ts when a file reads differently.",
+          "notes": "The Khronos collada-dom repo (KhronosGroup/collada-dom) was not found (404). Cheetah3D's Collada exporter is listed under Cheetah3D"
+        },
+        {
+          "url": "https://github.com/Lisapple/Cheetah3D-Collada-Exporter",
+          "formats": [".dae"],
+          "role": "write",
+          "versions": "not stated",
+          "evidence": "GitHub description 'An all animations Collada exporter for Cheetah 3D'",
+          "language": "Objective-C",
+          "approach": "own writer",
+          "useful_for_rodeo": "A writer from a Mac app, a second Collada writer sample.",
+          "notes": "No license set. Last push 2018-06-08"
+        }
+      ],
+      "gaps": "No open reader or writer's version handling was read. The Khronos collada-dom repo was not found. Rodeo already reads and writes Collada (docs/VERSIONS.md), so these repos add checks rather than coverage.",
+      "searched": ["collada dae parser", "collada dom", "KhronosGroup collada-dom (404)"]
+    }
+  ]
+}
