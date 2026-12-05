@@ -84,6 +84,7 @@ export const RELEASES: readonly Release[] = [
 - Railings on a stair climb with it: their rails, posts and panels follow the railing's line up each flight, where before they stayed level at the bottom of the stair. Railings on an upper floor come in on that floor rather than the ground floor, and profiled rails no longer stand a metre too tall.
 - A railing point fixed to the start of a wall, or set part way between two fixed points, now comes in there, so the rails, posts and panels either side of it come in, where they were left out.
 - Older U-shaped stairs, laid out by their walking line rather than a flight, come in with every tread, riser and stringer, their landing's steps turning the corners, where most of their parts drew nothing; and turning steps whose shape the stair doesn't store come in as the wedge between their step lines.
+- Leaning columns lean as they do in Archicad, and curved beams follow their curve, where before columns all stood upright and curved beams came in straight. Posts that keep a slant angle but stand upright in the project stay upright.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

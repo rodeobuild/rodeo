@@ -525,8 +525,11 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       from = [b.begin.x * M, b.begin.y * M, z];
       to = [b.end.x * M, b.end.y * M, z + Math.tan(b.slant) * len];
     }
-    if (b.arc) approx("curved beams are straight");
-    const bodies = memberBodies(from, to, seg, 0);
+    // a curved beam: its centre line along the arc (counter-clockwise from begin to end where the angle is
+    // positive, as a curved wall's; S-Office's chained ones meet tangent so), in pieces of at most 5°
+    const along = b.arc ? arcPoints(from, to, b.arc) : [from, to];
+    const pieces = along.slice(1).map((p, k) => memberBodies(along[k], p, seg, 0));
+    const bodies = pieces.every(Boolean) ? pieces.flatMap((x) => x!) : null;
     if (!bodies) {
       skip("beams with no section");
       continue;
@@ -552,8 +555,16 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const seg = col.segments[0];
     const section = seg?.section ?? null;
     const o = { x: col.origin.x * M, y: col.origin.y * M };
-    if (col.slant && Math.abs(col.slant - Math.PI / 2) > 1e-6) approx("slanted columns stand upright");
-    const bodies = height > 0 ? memberBodies([o.x, o.y, bottom], [o.x, o.y, bottom + height], seg, col.rotation) : null;
+    // A column that leans runs along its axis as Archicad last drew it (the 3D cache): its slant angle alone
+    // doesn't say (Recreation's upright posts keep 50°), and the lean's direction follows its rotation.
+    const ax = col.axis;
+    const leans = ax !== null && Math.hypot(ax.end.x - ax.begin.x, ax.end.y - ax.begin.y) > 1e-3;
+    if (!ax && col.slant && Math.abs(col.slant - Math.PI / 2) > 1e-6) approx("slanted columns with no 3D of their own stand upright");
+    const from: Vec = leans ? [ax.begin.x * M, ax.begin.y * M, elevation(storey) + ax.begin.z * M] : [o.x, o.y, bottom];
+    const to: Vec = leans ? [ax.end.x * M, ax.end.y * M, elevation(storey) + ax.end.z * M] : [o.x, o.y, bottom + height];
+    // a leaning member's section frame starts square to its lean (memberFrame), an upright one's at plan x
+    const turn = leans ? col.rotation - Math.atan2(ax.end.x - ax.begin.x, -(ax.end.y - ax.begin.y)) : col.rotation;
+    const bodies = height > 0 ? memberBodies(from, to, seg, turn) : null;
     if (!bodies) {
       skip("columns with no section");
       continue;
@@ -1432,6 +1443,25 @@ function wallOutline(w: ArchicadWall): Pt[][] | null {
   const ny = (e.x - b.x) / len;
   const at = (p: Pt, off: number): Pt => ({ x: p.x + nx * off, y: p.y + ny * off });
   return [[at(b, outside), at(e, outside), at(e, inEnd), at(b, inBegin)]];
+}
+
+/**
+ * Points along an arc in plan from `from` to `to` turning by `angle` (counter-clockwise when positive), at
+ * most 5° apart, their heights running evenly from one end's to the other's.
+ */
+export function arcPoints(from: Vec, to: Vec, angle: number): Vec[] {
+  const d = { x: to[0] - from[0], y: to[1] - from[1] };
+  const chord = Math.hypot(d.x, d.y);
+  if (!chord || Math.abs(angle) < 1e-9 || Math.abs(angle) >= 2 * Math.PI) return [from, to];
+  // the centre lies left of the chord for a counter-clockwise arc
+  const h = chord / 2 / Math.tan(angle / 2);
+  const c = { x: (from[0] + to[0]) / 2 - (d.y / chord) * h, y: (from[1] + to[1]) / 2 + (d.x / chord) * h };
+  const r = Math.hypot(from[0] - c.x, from[1] - c.y);
+  const a0 = Math.atan2(from[1] - c.y, from[0] - c.x);
+  const n = Math.max(1, Math.ceil(Math.abs(angle) / (Math.PI / 36)));
+  return Array.from({ length: n + 1 }, (_, k): Vec =>
+    k === 0 ? from : k === n ? to : [c.x + r * Math.cos(a0 + (angle * k) / n), c.y + r * Math.sin(a0 + (angle * k) / n), from[2] + ((to[2] - from[2]) * k) / n],
+  );
 }
 
 /** Local to world, mm, for a stair's or railing's plan points. */

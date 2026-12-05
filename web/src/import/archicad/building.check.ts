@@ -13,7 +13,7 @@ import { blankDrawing } from "../../core/blank.ts";
 import { openVwx } from "../../core/index.ts";
 import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
-import { archicadBuilding, panelBox, revolvedFaces } from "./building.ts";
+import { arcPoints, archicadBuilding, panelBox, revolvedFaces } from "./building.ts";
 import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
 import type { LibParts, PlacedObject, WallOpening } from "./libparts.ts";
@@ -202,6 +202,12 @@ const structure = {
       // profile 93, which the project's attributes don't have: drawn from the segment's own copy, 0.24 m square
       segments: [{ guid: "bseg", section: { kind: "profile", profileObject: "p", profile: 93, parts: [{ buildingMaterial: 1, fill: 1, fillPen: 1, fillBackgroundPen: -1, contours: [{ points: [{ x: -0.12, y: -0.12 }, { x: 0.12, y: -0.12 }, { x: 0.12, y: 0.12 }, { x: -0.12, y: 0.12 }, { x: -0.12, y: -0.12 }], arcs: [] }] }] }, bounds: null, material: null, surface: 1 }],
     } as unknown as Beam,
+    // a half-round beam, turning counter-clockwise from (0, 30) to (4, 30): round through (2, 28)
+    {
+      ...base("arcbeam", F0, 0, 1),
+      begin: { x: 0, y: 30 }, end: { x: 4, y: 30 }, level: 2, slant: 0, arc: Math.PI, anchor: 4, axis: null,
+      segments: [{ guid: "aseg", section: { kind: "rectangular", width: 0.2, height: 0.4 }, bounds: null, material: null, surface: 1 }],
+    } as unknown as Beam,
   ],
   columns: [
     {
@@ -218,6 +224,19 @@ const structure = {
       axis: null,
       anchor: 4,
       segments: [{ guid: "seg", section: { kind: "rectangular", width: 0.3, height: 0.4 }, bounds: null, material: null, surface: 1 }],
+    } as Column,
+    // a column leaning as its 3D cache has it (3 m across for 4 m up), and one that keeps a slant but stands upright
+    {
+      ...base("lean", F0, 0, 1),
+      origin: { x: 8, y: 8 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 0, height: 5, rotation: 0, slant: Math.atan2(4, 3), slantDirection: 0, anchor: 4,
+      axis: { begin: { x: 8, y: 8, z: 0 }, end: { x: 11, y: 8, z: 4 } },
+      segments: [{ guid: "lseg", section: { kind: "circular", diameter: 0.2 }, bounds: null, material: null, surface: 1 }],
+    } as Column,
+    {
+      ...base("post", F0, 0, 1),
+      origin: { x: 9, y: 9 }, bottomOffset: 0, topOffset: 0, topFloor: null, storedHeight: 2, height: 2, rotation: 0, slant: (50 * Math.PI) / 180, slantDirection: 0, anchor: 4,
+      axis: { begin: { x: 9, y: 9, z: 0 }, end: { x: 9, y: 9, z: 2 } },
+      segments: [{ guid: "pseg", section: { kind: "circular", diameter: 0.08 }, bounds: null, material: null, surface: 1 }],
     } as Column,
   ],
   curtainWalls: [],
@@ -362,6 +381,21 @@ check(near(Math.min(...zs), 3000) && near(Math.max(...zs), under + 200 / Math.co
 }
 const column = model.objects.find((o) => o.name === "COLUMN");
 const cz = column?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === 2)) ?? [];
+{
+  const xs = (name: string, axis: number) => model.objects.find((o) => o.name === name)?.bodies[0].faces.flatMap((f) => f.filter((_, i) => i % 3 === axis)) ?? [];
+  const [lx, lz] = [xs("LEAN", 0), xs("LEAN", 2)];
+  check(near(Math.max(...lz) - Math.min(...lz), 4000 + 200 * Math.cos(Math.atan2(4, 3)), 1) && near(Math.max(...lx), 11000 + 100 * Math.sin(Math.atan2(4, 3)), 1), `a leaning column runs along its cached axis (x to ${Math.max(...lx).toFixed(0)}, ${(Math.max(...lz) - Math.min(...lz)).toFixed(0)} tall)`);
+  const px = xs("POST", 0);
+  check(near(Math.max(...px) - Math.min(...px), 80, 1) && !model.notes.some((n) => n.includes("slanted columns")), "one that keeps a slant but stands upright in Archicad stands upright, with no note");
+}
+{
+  const faces = model.objects.find((o) => o.name === "ARCBEAM")?.bodies.flatMap((b) => b.faces) ?? [];
+  const ys = faces.flatMap((f) => f.filter((_, i) => i % 3 === 1));
+  const xs = faces.flatMap((f) => f.filter((_, i) => i % 3 === 0));
+  check(faces.length > 0 && near(Math.min(...ys), 28000 - 100, 2) && near(Math.max(...ys), 30000, 10) && near(Math.min(...xs), -100, 1) && !model.notes.some((n) => n.includes("curved beams")), `a curved beam runs round its arc (y from ${Math.min(...ys).toFixed(0)}, x from ${Math.min(...xs).toFixed(0)})`);
+  const pts = arcPoints([1000, 0, 0], [0, 1000, 500], Math.PI / 2);
+  check(pts.length === 19 && pts.every((p) => near(Math.hypot(p[0], p[1]), 1000, 1e-6)) && near(pts[9][2], 250, 1e-9), "arc points: a quarter turn about the origin in 5° steps, rising evenly");
+}
 check(near(Math.max(...cz), 3000) && model.drawing.some((d) => d.shape.kind === "polygon" && d.shape.points.length === 4 && near(d.shape.points[0].x, 1850)), "a column linked to the story above reaches it, its section drawn in plan");
 
 const chair = model.objects.find((o) => o.name === "C1");
