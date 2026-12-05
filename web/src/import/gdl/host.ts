@@ -4,7 +4,8 @@
 // window or door comes out in its own frame (x along the wall, y up, z into it, as window parts are
 // drawn) and is placed in its wall; an object or lamp is placed by its position and turn. Nothing
 // here draws: the commands do that (registered by their modules). The host answers REQUEST for the
-// few it knows, serves MacroPart lookups from the same library, and counts what didn't run.
+// few it knows, and from the project's attributes for profiles and building materials
+// (attributeRequests.ts); it serves MacroPart lookups from the same library, and counts what didn't run.
 //
 // Units: the Archicad reader gives metres and radians for placements, and GDL angles are degrees; the
 // host converts. Bodies and plan items come out in the part's own frame in metres; `place` and
@@ -20,7 +21,8 @@ import { readPard, type PardParam } from "../archicad/pard.ts";
 import { componentAngle, componentGlobals } from "../archicad/componentGlobals.ts";
 import { wallTop } from "../archicad/construction.ts";
 import { builtinComponent, railingGlobals } from "../archicad/railingGlobals.ts";
-import { copyValue } from "./functions.ts";
+import { attributeRequests } from "./attributeRequests.ts";
+import { copyValue, type RequestHost } from "./functions.ts";
 import { run, type MacroPart, type RunOptions } from "./interp.ts";
 import { parse } from "./parser.ts";
 import { setProjectSource } from "./prims2d.ts";
@@ -95,6 +97,8 @@ export interface Library {
   macro(name: string): MacroPart | null;
   /** an attribute's index by its name (the project's surfaces, building materials, fills, line types, profiles) */
   attribute: NonNullable<RunOptions["attributeIndex"]>;
+  /** the REQUESTs answered from the project's attributes (a profile's outline, a building material's surface) */
+  attributeRequest: RequestHost;
 }
 
 /** What runPart takes: a placed door or window, or a placed object or lamp. */
@@ -193,6 +197,7 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
     read,
     files: libFiles,
     attribute,
+    attributeRequest: attributeRequests(at),
     find(part) {
       const use: LibPartUse | null = part.libPart;
       if (!use) return null;
@@ -250,7 +255,7 @@ function placedValue(p: GdlParam): Value {
 }
 
 /** The request answers the host knows; anything else falls back to the interpreter's table. */
-function answerRequest(file: LibFile, partName: string, name: string, outs: (values: Value[]) => void): number | null {
+function answerRequest(file: LibFile, partName: string, name: string, outs: (values: readonly Value[]) => void): number | null {
   switch (name.toUpperCase()) {
     case "NAME_OF_MAIN":
       outs([partName]);
@@ -501,7 +506,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
         macro: (name: string) => lib.macro(name),
         attributeIndex: lib.attribute,
         materials,
-        request: (name: string, _arg: Value, outs: (values: Value[]) => void) => answerRequest(file, partName, name, outs),
+        request: ((name, arg, outs, input) => answerRequest(file, partName, name, outs) ?? lib.attributeRequest(name, arg, outs, input)) satisfies RequestHost,
         budget,
         warnings,
       };

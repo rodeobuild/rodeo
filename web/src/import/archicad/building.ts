@@ -675,8 +675,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
           let bodies = run ? partBodies(run, objectFrame(o, origin, run), look) : [];
           if (!bodies.length) {
             // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its
-            // script can't draw: drawn from its stair's or railing's data
-            const stairPart = stairPartBodies(r, o);
+            // script can't draw: drawn from its stair's or railing's data. A stair part whose own scripts
+            // ran and drew, but all at one point, is left so: a landing's beam, given no landing outline,
+            // draws its end plates at its origin, where the stair's data would make it a stringer the
+            // stair's whole length.
+            const drewAtAPoint = run !== null && run.via !== "builtin" && run.bodies.some((b) => b.faces.length) && ![...run.warnings.keys()].some((w) => w.startsWith("no macro "));
+            const stairPart = drewAtAPoint ? [] : stairPartBodies(r, o);
             const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
             const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
             if (drawn.length) {

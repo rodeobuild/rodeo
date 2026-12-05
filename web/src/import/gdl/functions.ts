@@ -5,10 +5,18 @@
 import type { Expr } from "./ast.ts";
 import { isArray, isDict, num, str, type GdlArray, type Runtime, type Value } from "./runtime.ts";
 
+/**
+ * The host's answer to REQUEST(name, arg, …), or null to fall back to the built-in table. `outs` fills
+ * the out-arguments in order (an undefined value leaves that one as it is); `input(i)` reads the i-th
+ * argument after `arg`, for a request that takes more than one input (Profile_component_info's
+ * component and field name).
+ */
+export type RequestHost = (name: string, arg: Value, outs: (values: readonly (Value | undefined)[]) => void, input: (i: number) => Value) => number | null;
+
 /** What a function needs beyond the Runtime: the part's globals and the host's REQUEST answers. */
 export interface FnEnv {
   readonly globals: ReadonlyMap<string, Value>;
-  readonly request?: (name: string, arg: Value, outs: (values: Value[]) => void) => number | null;
+  readonly request?: RequestHost;
   /** a library part's parameters with their defaults, for LIBRARYGLOBAL */
   readonly params?: (part: string) => readonly { readonly name: string; readonly value: Value }[] | null;
 }
@@ -85,12 +93,14 @@ function request(rt: Runtime, args: readonly Expr[], env: FnEnv): Value {
   const lone = args.length === 2 && args[1].k === "ref";
   const arg: Value = args.length >= 2 && !lone ? rt.value(args[1]) : 0;
   const outExprs = lone ? [args[1]] : args.slice(2);
-  const outs = (values: Value[]): void => {
+  const outs = (values: readonly (Value | undefined)[]): void => {
     outExprs.forEach((e, i) => {
-      if (i < values.length) store(rt, e, values[i]);
+      const v = i < values.length ? values[i] : undefined;
+      if (v !== undefined) store(rt, e, v);
     });
   };
-  const answer = env.request?.(name, arg, outs) ?? null;
+  const input = (i: number): Value => (i < outExprs.length ? rt.value(outExprs[i]) : 0);
+  const answer = env.request?.(name, arg, outs, input) ?? null;
   if (answer !== null) return answer;
   const builtin = BUILTIN_REQUESTS[name.toUpperCase()];
   if (builtin) {

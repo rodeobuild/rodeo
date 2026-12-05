@@ -5,7 +5,7 @@
 // no module knows is counted as a warning and skipped, so one unknown word never stops a part.
 
 import type { Access, BinOp, Expr, Ins, LValue, Program } from "./ast.ts";
-import { callFunction, copyValue, truthy, type FnEnv } from "./functions.ts";
+import { callFunction, copyValue, truthy, type FnEnv, type RequestHost } from "./functions.ts";
 import {
   IDENTITY,
   isArray,
@@ -55,7 +55,7 @@ export interface RunOptions {
   readonly buffer: Value[];
   readonly macro?: (name: string) => MacroPart | null;
   /** the host's REQUEST answers first: return the function's value and fill outs, or null to fall back to the built-in table */
-  readonly request?: (name: string, arg: Value, outs: (values: Value[]) => void) => number | null;
+  readonly request?: RequestHost;
   readonly attributeIndex?: Runtime["attributeIndex"];
   /** where DEFINE MATERIAL and DEFINE TEXTURE keep what they define; a run makes its own when none is given */
   readonly materials?: PartMaterials;

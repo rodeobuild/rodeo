@@ -44,7 +44,29 @@ function ownLook(m: DefinedMaterial): { color: Rgb; opacity?: number } {
   return opacity < 100 ? { color, opacity } : { color };
 }
 
-/** The part's bodies in the project, one per material it uses, faces as flat x y z lists. */
+/** Square millimetres under which a face has no area to draw. */
+const MIN_AREA = 1e-6;
+
+/** A face's area, its corners as a flat x y z list: the fan of triangles from its first corner, so far coordinates add no rounding. */
+function faceArea(flat: readonly number[]): number {
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 3; i + 5 < flat.length; i += 3) {
+    const ax = flat[i] - flat[0];
+    const ay = flat[i + 1] - flat[1];
+    const az = flat[i + 2] - flat[2];
+    const bx = flat[i + 3] - flat[0];
+    const by = flat[i + 4] - flat[1];
+    const bz = flat[i + 5] - flat[2];
+    nx += ay * bz - az * by;
+    ny += az * bx - ax * bz;
+    nz += ax * by - ay * bx;
+  }
+  return Math.hypot(nx, ny, nz) / 2;
+}
+
+/** The part's bodies in the project, one per material it uses, faces as flat x y z lists; faces of no area are left out. */
 export function partBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun["materials"] }, f: PartFrame, look: SurfaceLook): Body[] {
   const flip = mirrors(f);
   const byMaterial = new Map<number, number[][]>();
@@ -59,7 +81,8 @@ export function partBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun[
         if (!Number.isFinite(p[0]) || !Number.isFinite(p[1]) || !Number.isFinite(p[2])) ok = false;
         flat.push(p[0], p[1], p[2]);
       }
-      if (!ok) continue;
+      // a face of no area (a script that drew its body at one point, for want of a size) isn't drawn
+      if (!ok || !(faceArea(flat) > MIN_AREA)) continue;
       (byMaterial.get(face.material) ?? byMaterial.set(face.material, []).get(face.material)!).push(flat);
     }
   return [...byMaterial].map(([material, faces]) => {

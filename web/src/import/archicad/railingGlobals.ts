@@ -33,8 +33,13 @@
 //   RAILINGPOST_TOP_COORD[3]: the post's top as a vector from its base in its own frame. The post
 //     script ends when it is zero (Profiled Post_m). The top is taken as the railing's height above
 //     the post's base: the railing's placement origin z minus the Symb's z (see unknowns).
-//   RAILINGPOST_CUTS[2][4] and RAILINGPOST_SEGMENT_CUTS[2][4]: the cut planes at the post's ends and
-//     at its segments (zeros: no cut).
+//   RAILINGPOST_CUTS[2][4]: the post's ends, each a point in its own frame past that end: the scripts
+//     run a profiled post's tube from the first through its base and top to the second, and tilt a
+//     fixing post's base plate by the first (Profiled Post_m, Fixing Post_m). A post cut square,
+//     which is all that's known (the file's sloped ends aren't read), has them straight below its
+//     base and above its top, a post's height off: (0, 0, -h) and (0, 0, 2h). Zeros leave a profiled
+//     post no path, so it draws nothing.
+//   RAILINGPOST_SEGMENT_CUTS[2][4]: the cut planes at the post's segments (zeros: no cut).
 //   RAILINGPOST_TYPE: POST_POST 1, POST_INNERPOST 2, POST_BALUSTER 3 (constants in Railing Post 27).
 //   RAILING_REFLINE_DISTANCE[3]: zeros.
 //   Sample facts: almost every railing post Symb in the samples sits at the origin with the post's
@@ -190,7 +195,7 @@ export function railingGlobals(read: ArchicadRead, part: PlacedObject): Map<stri
   if (top === null) return null;
   const height = top - part.position.z;
   out.set("RAILINGPOST_TOP_COORD", table(3, 0, [0, 0, height]));
-  out.set("RAILINGPOST_CUTS", table(2, 4, zeros(8)));
+  out.set("RAILINGPOST_CUTS", table(2, 4, [0, 0, -height, 0, 0, 0, 2 * height, 0]));
   out.set("RAILINGPOST_SEGMENT_CUTS", table(2, 4, zeros(8)));
   out.set("RAILINGPOST_TYPE", POST_POST);
   out.set("RAILING_REFLINE_DISTANCE", table(3, 0, [0, 0, 0]));

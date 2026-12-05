@@ -97,6 +97,12 @@ if (g) {
 }
 const gp = railingGlobals(synthetic, synthPost);
 check(gp !== null && rowsOf(gp.get("RAILINGPOST_TOP_COORD"))[2]?.[0] === 1, "a post's top is the railing's height above its base");
+{
+  // its ends cut square: points straight below its base and above its top, a height off, which a
+  // profiled post runs its tube through (zeros left it no path) and a fixing post's plate lies flat by
+  const cuts = gp ? rowsOf(gp.get("RAILINGPOST_CUTS")) : [];
+  check(JSON.stringify(cuts) === JSON.stringify([[0, 0, -1, 0], [0, 0, 2, 0]]), `a post's ends are a height below its base and above its top (${JSON.stringify(cuts)})`);
+}
 const bodies = builtinComponent(synthetic, synthRail);
 check(bodies !== null && bodies.length === 1, "a built-in rail gets a body");
 if (bodies) {

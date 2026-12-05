@@ -273,13 +273,15 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Doors, windows, objects and lamps come in as their real shapes: Rodeo runs each library part's GDL script from the project's own library, so a window comes in with its frame, sashes and glass, a chair as the chair, and each draws its plan symbol on its story's plan. Parts alike in their library part and settings become one symbol. Each keeps its library part's parameters as records, and doors and windows cut their walls.
 - Labels, zone stamps, drawing titles and other 2D-only parts come in as their plan symbols.
 - Stairs come in with their treads, risers and stringers in 3D, and railings with their rails, posts, balusters, panels and connections, whatever language the project's library is in.
+- Profiled rails, posts, beams and stringers take their section from the project's own complex profiles, in their building materials' surfaces.
 - Hotlinked modules come in wherever they're placed.
 - Lines, text, fills and dimensions drawn in sections, elevations, details and worksheets come in on hidden design layers of their own, and layouts' on sheet layers.
 
 **Limits:**
 - A part whose library part isn't packed in the project, or whose script stops on something Rodeo's GDL doesn't do yet, comes in as a see-through box of its size.
 - Pictures that paint a part (a picture tree's leaves, a poster) aren't brought in: a picture tree is a see-through card, and other textured surfaces show their colour.
-- Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data, each tread in the shape the project gives it (landings and turning steps included). A stair with no step lines saved in the file comes in without its treads and risers.
+- Treads, risers and stringers whose scripts are in Archicad's own library rather than the project are drawn plainly from the stair's data, each tread in the shape the project gives it (landings and turning steps included). A stair with no step lines saved in the file comes in without its treads and risers. A beam under a landing is left out: Archicad gives its script the landing's structure outline, which isn't read from the file.
+- A railing post's ends are cut square: posts the project cuts on a slope come in cut square.
 - Railings take their heights from the file: each segment's top rail height, and each rail's and handrail's own, with posts and panels reaching the segment's height. A railing point fixed to a slab's edge stands on that corner of the slab. One fixed to a stair or a wall, or to an element that's gone, has no position in the file, so the rails and panels of the segments to and from it are left out, and so are its posts that have no position of their own; rail ends are left out too.
 - Shells and cameras aren't brought in, and a note says how many were left out. Nor are the section and elevation cuts Archicad makes from the model.
 

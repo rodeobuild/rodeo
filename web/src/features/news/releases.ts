@@ -29,7 +29,9 @@ export const RELEASES: readonly Release[] = [
 - A landing is its own shape (a U-shaped stair's two halves, an L-shaped stair's corner), where before it was left out or drawn as a plain step.
 - Steps on some stairs that came in turned the wrong way, or not at all, now sit as they should.
 - Railings come in at the heights the project gives them: each segment's top rail, and every rail and handrail at its own height, where before they all sat at 1 m.
-- A railing point fixed to a slab's edge now stands on that corner of the slab, so its rails and posts come in.`,
+- A railing point fixed to a slab's edge now stands on that corner of the slab, so its rails and posts come in.
+- Profiled posts, rails, beams and stringers now take their section from the project's own profiles, in their building materials' colours: a project's half-round screen posts come in as themselves, where before they were left out or drawn plain.
+- A beam under a landing no longer shows in the import summary as an element Rodeo couldn't make: it's left out, counted with the stair parts whose scripts drew nothing.`,
     "walls",
   ),
   release(
