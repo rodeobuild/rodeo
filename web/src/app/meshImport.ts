@@ -31,7 +31,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/i
 import { ifcReader, parseIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "../import/building.ts";
-import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
+import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -786,7 +786,9 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   let views = 0;
   if (alone && model.views?.named.length) {
     try {
-      views = (await (await import("./rhinoLayouts.ts")).placeLayouts({ ...model, pages: [] })).views;
+      // a 3DS file's cameras are read as if in metres and z up, as its parts are not: they take the unit, up axis and offset its parts were given
+      const named = format === "3ds" ? model.views.named.map((v) => placedView(v, mm / 1000, yUp, [dx, dy, dz])) : model.views.named;
+      views = (await (await import("./rhinoLayouts.ts")).placeLayouts({ ...model, views: { ...model.views, named }, pages: [] })).views;
     } catch (err) {
       reportFailure("import", err, { step: "named views" });
     }
@@ -1257,6 +1259,28 @@ function shapeAttrs(
   return a;
 }
 
+/**
+ * A view read in metres and z up, placed as the parts are: scaled by `k` (the chosen millimetres per unit over
+ * 1000), turned z up from y up when the file is y up, and moved by the offset the parts are moved by.
+ */
+function placedView(v: MeshView, k: number, yUp: boolean, offset: readonly [number, number, number]): MeshView {
+  const turn = (p: readonly [number, number, number]): [number, number, number] => (yUp ? [p[0], -p[2], p[1]] : [p[0], p[1], p[2]]);
+  const at = (p: readonly [number, number, number]): [number, number, number] => {
+    const t = turn(p);
+    return [t[0] * k + offset[0], t[1] * k + offset[1], t[2] * k + offset[2]];
+  };
+  const f = v.frustum;
+  return {
+    ...v,
+    location: at(v.location),
+    target: v.target ? at(v.target) : null,
+    direction: turn(v.direction),
+    up: turn(v.up),
+    right: turn(v.right),
+    frustum: v.projection === "parallel" ? { left: f.left * k, right: f.right * k, bottom: f.bottom * k, top: f.top * k, near: f.near * k } : f,
+  };
+}
+
 /** "; left out 3 lines, 1 point" for what a file left out, or "" when nothing was. */
 function leftOutOf(skipped: Record<string, number>): string {
   const left = Object.entries(skipped).filter(([, n]) => n > 0);
@@ -1297,8 +1321,10 @@ function askUnits(format: Asks): Promise<MeshUnits | null> {
             : format === "stl"
               ? `Each solid becomes a mesh on the active layer, at the model's own coordinates; several are grouped. As a symbol, the definition holds them and an instance at the origin shows them where they were. `
               : format === "ply"
-                ? `The model becomes a mesh on the active layer (one per vertex colour, coloured so), at its own coordinates; several are grouped. A point cloud, with no faces, is left out. `
-                : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Textures are left out (diffuse colours are kept).`,
+                ? `The model becomes a mesh on the active layer (one per vertex colour, coloured so), at its own coordinates; several are grouped. A point cloud, with no faces, comes in as points. `
+                : format === "3ds"
+                  ? `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Pick the pictures with the .3ds, or a zip of them, for its textures.`
+                  : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped.`,
       }),
     ],
     check: () => {

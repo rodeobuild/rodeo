@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3634 parts: 306 ✅, 2165 🟡, 298 🟠, 865 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3643 parts: 306 ✅, 2169 🟡, 298 🟠, 870 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -101,9 +101,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [glTF (.glb, .gltf)](glb.md) | 82 | 4 | 57 | 5 | 16 | 5% | 74% | 2026-12-06 | Apply the PNG texture alpha: give `MeshTexture` an alpha field (from `decodePng`'s `rgba[3]`) and let the ren… |
 | [Collada (.dae)](dae.md) | 56 | 0 | 43 | 2 | 11 | 0% | 77% | 2026-12-06 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-06 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |
+| [3D Studio (.3ds)](3ds.md) | 41 | 1 | 24 | 2 | 14 | 2% | 61% | 2026-12-06 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |
-| [3D Studio (.3ds)](3ds.md) | 32 | 1 | 20 | 2 | 9 | 3% | 66% | 2026-12-06 | Find a public 3DS with a master scale other than 1.0 (a 3ds Max or lib3ds test file), and settle the directio… |
 | [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
 | [STL (.stl)](stl.md) | 23 | 5 | 16 | 0 | 2 | 22% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
