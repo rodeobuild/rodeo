@@ -1636,6 +1636,53 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
     for (const [e0, e1] of edges) if (e0.y > p.y !== e1.y > p.y && p.x < e0.x + ((p.y - e0.y) * (e1.x - e0.x)) / (e1.y - e0.y)) odd = !odd;
     return odd;
   };
+  // the motif's box in millimetres, for the cell at the pattern's origin (a cell's is it moved by its step)
+  const motifCorners = [toWorld(mx0, my0), toWorld(mx1, my0), toWorld(mx0, my1), toWorld(mx1, my1)];
+  const box0 = {
+    x0: Math.min(...motifCorners.map((p) => p.x)) - ox,
+    x1: Math.max(...motifCorners.map((p) => p.x)) - ox,
+    y0: Math.min(...motifCorners.map((p) => p.y)) - oy,
+    y1: Math.max(...motifCorners.map((p) => p.y)) - oy,
+  };
+  // the outline's edges in a grid of squares about a cell's size, to find those near a cell quickly
+  const size = Math.max(box0.x1 - box0.x0, box0.y1 - box0.y0, 1e-6);
+  const grid = new Map<string, number[]>();
+  edges.forEach(([e0, e1], k) => {
+    for (let gx = Math.floor(Math.min(e0.x, e1.x) / size); gx <= Math.floor(Math.max(e0.x, e1.x) / size); gx++) {
+      for (let gy = Math.floor(Math.min(e0.y, e1.y) / size); gy <= Math.floor(Math.max(e0.y, e1.y) / size); gy++) {
+        const key = `${gx},${gy}`;
+        const list = grid.get(key);
+        if (list) list.push(k);
+        else grid.set(key, [k]);
+      }
+    }
+  });
+  const stamp = new Int32Array(edges.length).fill(-1);
+  let query = 0;
+  const nearBox = (bx0: number, by0: number, bx1: number, by1: number): [Pt, Pt][] => {
+    query++;
+    const found: [Pt, Pt][] = [];
+    for (let gx = Math.floor(bx0 / size); gx <= Math.floor(bx1 / size); gx++) {
+      for (let gy = Math.floor(by0 / size); gy <= Math.floor(by1 / size); gy++) {
+        for (const k of grid.get(`${gx},${gy}`) ?? []) {
+          if (stamp[k] === query) continue;
+          stamp[k] = query;
+          const [e0, e1] = edges[k];
+          if (Math.max(e0.x, e1.x) >= bx0 && Math.min(e0.x, e1.x) <= bx1 && Math.max(e0.y, e1.y) >= by0 && Math.min(e0.y, e1.y) <= by1) found.push(edges[k]);
+        }
+      }
+    }
+    return found;
+  };
+  /** whether the segment from p to q crosses the edge from e0 to e1 (end points count on one side) */
+  const crosses = (p: Pt, q: Pt, e0: Pt, e1: Pt): boolean => {
+    const s0 = (e1.x - e0.x) * (p.y - e0.y) - (e1.y - e0.y) * (p.x - e0.x);
+    const s1 = (e1.x - e0.x) * (q.y - e0.y) - (e1.y - e0.y) * (q.x - e0.x);
+    if (s0 > 0 === s1 > 0) return false;
+    const t0 = (q.x - p.x) * (e0.y - p.y) - (q.y - p.y) * (e0.x - p.x);
+    const t1 = (q.x - p.x) * (e1.y - p.y) - (q.y - p.y) * (e1.x - p.x);
+    return t0 > 0 !== t1 > 0;
+  };
   const out: [Pt, Pt][] = [];
   const filled: Pt[][][] = [];
   let outline: ClipPolygon | null = null;
@@ -1644,12 +1691,21 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
       const tx = i * sym.x.x + j * sym.y.x;
       const ty = i * sym.x.y + j * sym.y.y;
       // the cell's box in millimetres: skip it off the outline's box, keep it whole when no edge reaches it
-      const corners = [toWorld(mx0 + tx, my0 + ty), toWorld(mx1 + tx, my0 + ty), toWorld(mx0 + tx, my1 + ty), toWorld(mx1 + tx, my1 + ty)];
-      const bx0 = Math.min(...corners.map((p) => p.x)), bx1 = Math.max(...corners.map((p) => p.x));
-      const by0 = Math.min(...corners.map((p) => p.y)), by1 = Math.max(...corners.map((p) => p.y));
+      const sx = a * tx + b * ty + ox;
+      const sy = cc * tx + d * ty + oy;
+      const bx0 = box0.x0 + sx, bx1 = box0.x1 + sx, by0 = box0.y0 + sy, by1 = box0.y1 + sy;
       if (bx1 < wx0 || bx0 > wx1 || by1 < wy0 || by0 > wy1) continue;
-      const near = edges.filter(([e0, e1]) => Math.max(e0.x, e1.x) >= bx0 && Math.min(e0.x, e1.x) <= bx1 && Math.max(e0.y, e1.y) >= by0 && Math.min(e0.y, e1.y) <= by1);
-      if (!near.length && !inside(corners[0])) continue;
+      const near = nearBox(bx0, by0, bx1, by1);
+      // inside the outline: the parity of a point in the cell's box (off its corners and grid lines, where
+      // outlines run), then the near edges crossed on the way from it: the way stays in the box
+      const corner = { x: bx0 + (bx1 - bx0) * 0.3183099, y: by0 + (by1 - by0) * 0.2718281 };
+      const cornerIn = inside(corner);
+      if (!near.length && !cornerIn) continue;
+      const within = (p: Pt): boolean => {
+        let odd = cornerIn;
+        for (const [e0, e1] of near) if (crosses(corner, p, e0, e1)) odd = !odd;
+        return odd;
+      };
       for (const sh of shapes) {
         const placedShape = sh.map((r) => r.map((p) => toWorld(p.x + tx, p.y + ty)));
         if (!near.length) {
@@ -1661,7 +1717,7 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
         const sx0 = Math.min(...xs), sx1 = Math.max(...xs), sy0 = Math.min(...ys), sy1 = Math.max(...ys);
         if (sx1 < wx0 || sx0 > wx1 || sy1 < wy0 || sy0 > wy1) continue;
         if (!near.some(([e0, e1]) => Math.max(e0.x, e1.x) >= sx0 && Math.min(e0.x, e1.x) <= sx1 && Math.max(e0.y, e1.y) >= sy0 && Math.min(e0.y, e1.y) <= sy1)) {
-          if (inside(placedShape[0][0])) filled.push(placedShape);
+          if (within(placedShape[0][0])) filled.push(placedShape);
           continue;
         }
         outline ??= rings.map((r) => r.map((p): [number, number] => [p.x, p.y]));
@@ -1696,7 +1752,7 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
           const t0 = ts[k], t1 = ts[k + 1];
           if (!(t1 - t0 > 1e-9)) continue;
           const tm = (t0 + t1) / 2;
-          if (inside({ x: p.x + ux * tm, y: p.y + uy * tm })) out.push([{ x: p.x + ux * t0, y: p.y + uy * t0 }, { x: p.x + ux * t1, y: p.y + uy * t1 }]);
+          if (within({ x: p.x + ux * tm, y: p.y + uy * tm })) out.push([{ x: p.x + ux * t0, y: p.y + uy * t0 }, { x: p.x + ux * t1, y: p.y + uy * t1 }]);
         }
       }
     }
