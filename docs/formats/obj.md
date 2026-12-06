@@ -130,7 +130,7 @@ Code: `web/src/export/model3d.ts` (`exportObjParts`, `meshName`, `layerName`)
 
 ## Next
 
-1. Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants. Needs a planner decision on the type.
+1. Keep normals. Planner decision (2026-12-06): not yet. The drawing's meshes keep no normals and no smoothing (the 3D view draws every face flat, and the render recomputes normals), so normals a reader kept would be dropped when the model is placed. They wait on a smoothing setting on the drawing's 3D objects (Vectorworks keeps one per object; its bytes are not yet found), which would serve OBJ, FBX, USD, 3DS and Rhino at once. Until then readers count them, as now.
 2. Smoothing groups (`s`): decide whether they shade anything once normals are kept.
 3. Homogeneous vertices (`v x y z w` with `w` other than 1): divide the coordinates by `w`, with a check.
 4. Free-form curves and surfaces (`cstype`, `curv`, `surf`, `parm`, `trim`, `hole`, `scrv`, `sp`, `end`): read the basis and the knots, or keep counting them. No public file with a curve was found yet.

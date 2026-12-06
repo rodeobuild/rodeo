@@ -8,7 +8,7 @@ MicroStation's design file, from Bentley Systems. A `.dgn` holds the drawing as 
 | Extensions | `.dgn`, `.cel`, `.dgnlib`, `.i.dgn` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#microstation-dgn) has the import/export tick for every version |
 | Byte notes | the V7 element header and layouts are in the "V7 container and element stream" part below (from GDAL's DGN driver, MIT/X) |
-| Rodeo code | `web/src/import/dgn.ts` (`parseDgn`, `inspectDgn`), a reader returning a `DxfDrawing` so the DXF import path draws it. Not yet routed: `.dgn` is still refused by name in `web/src/convert/read.ts` `refuse` until the planner adds it to the DXF path |
+| Rodeo code | `web/src/import/dgn.ts` (`parseDgn`, `inspectDgn`), a reader returning a `DxfDrawing` so the DXF import path draws it: File › Open, a drop and File › Import › Import DGN… go through `web/src/app/dxfImport.ts`, and the converter through `web/src/convert/read.ts` (`cad`) |
 | Checks | `web/src/import/dgn.check.ts` (built V7 files: TCB units, colour table, line, shape, arc, ellipse, text, complex chain, cell, deleted, point string, 3D, attribute delta, units, truncation, V8 and no-TCB refusals). Walks real files with `DGN_SAMPLES=<folder>`, and compares with GDAL's counts when `DGN_GDAL_COUNTS=<json>` is set |
 | References | [OSGeo/gdal](https://github.com/OSGeo/gdal), `ogr/ogrsf_frmts/dgn` (MIT/X): `dgnread.cpp`, `dgnhelp.cpp` (V7 element layouts, VAX integers and doubles, default colour table, cell transform), `ogrdgnlayer.cpp`. [omni360/dgnlib-1.1](https://github.com/omni360/dgnlib-1.1) (MIT; the same V7 library, stale 2014; not re-read this session). [OpenAEC-Foundation/microstation-dll](https://github.com/OpenAEC-Foundation/microstation-dll): licence reported as NOASSERTION (no clear licence), so its code was not used; its V8 notes are the only other lead. [dgreen52/dgn-v7-toolchain](https://github.com/dgreen52/dgn-v7-toolchain) has no DGN files. Bentley's own MDL and .NET API need MicroStation installed |
 | Test files | GDAL's `seed_2d.dgn`, `seed_3d.dgn`, `smalltest.dgn`, `knot_oob.dgn` (V7) and `test_dgnv8.dgn` (V8, Teigha), in `version-samples/dgn/`; see SOURCES.tsv. No public V7 file with cells, arcs of 3D, or a colour table of its own has been found yet |
@@ -91,8 +91,7 @@ Code: none for the element data; `web/src/import/cfb.ts` lists the streams.
 ## Next
 
 1. Find a public V7 DGN with cells, text with each justification, and a 3D file with arcs (the seeds do not have them). Settle the cell extent rule, the justification codes and the 3D arc orientation.
-2. Route `.dgn` through the DXF import path (planner: add a `.dgn` case in the import dispatch that calls `parseDgn`, and remove the refusal in `web/src/convert/read.ts`).
-3. Read the TCB view level masks and type 10 level symbology, so hidden levels are honoured (`hiddenLayers`).
-4. Read the type 5 group data at other levels and the named level records, to get level names if a file carries them.
-5. Map the V8 `Dgn~` streams through `web/src/import/cfb.ts` (read `Dgn~H` for the revision) once a V8 file with a revision number is in hand; the licence of microstation-dll must be cleared before its V8 notes are used.
-6. Dimension (33), shared cell (34, 35), 3D surface and solid headers (18, 19) for V7: no open reader found yet; start from a sample with each.
+2. Read the TCB view level masks and type 10 level symbology, so hidden levels are honoured (`hiddenLayers`).
+3. Read the type 5 group data at other levels and the named level records, to get level names if a file carries them.
+4. Map the V8 `Dgn~` streams through `web/src/import/cfb.ts` (read `Dgn~H` for the revision) once a V8 file with a revision number is in hand; the licence of microstation-dll must be cleared before its V8 notes are used.
+5. Dimension (33), shared cell (34, 35), 3D surface and solid headers (18, 19) for V7: no open reader found yet; start from a sample with each.
