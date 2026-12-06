@@ -3,7 +3,8 @@
 // (mode TRIANGLES, versions 0 and 1), the index sequence codec (mode INDICES), and the exponential
 // filter (filter EXPONENTIAL). Ported from the scalar decoders of meshoptimizer (zeux/meshoptimizer,
 // MIT licence: src/vertexcodec.cpp, src/indexcodec.cpp, src/vertexfilter.cpp), following the
-// extension's README in KhronosGroup/glTF. The octahedral and quaternion filters are not decoded here.
+// extension's README in KhronosGroup/glTF (Appendix B for the filters). The octahedral, quaternion and exponential
+// filters are applied after the codecs, as the README's Appendix B gives them.
 
 /** the compression modes a view names */
 export type MeshoptMode = "ATTRIBUTES" | "TRIANGLES" | "INDICES";
@@ -44,6 +45,86 @@ export function decodeExponential(bytes: Uint8Array): Uint8Array {
     const e = v >> 24;
     const m = (v << 8) >> 8;
     od.setFloat32(at, Math.fround(m * 2 ** e), true);
+  }
+  return out;
+}
+
+/** C's round(): halves go away from zero, unlike Math.round, which sends -2.5 to -2. */
+function roundHalfAway(v: number): number {
+  return Math.sign(v) * Math.round(Math.abs(v));
+}
+
+/**
+ * The octahedral filter (EXT_meshopt_compression, Appendix B, filter 1): four signed components of 8 bits (stride 4) or 16 bits
+ * (stride 8). The first two are a unit vector's x and y in octahedral form, the third holds 1.0 in K bits, and the fourth is
+ * passed through as it is. Output: x, y, z as signed normalised integers (127 or 32767), then the fourth component.
+ */
+export function decodeOctahedral(bytes: Uint8Array, stride: number): Uint8Array {
+  if (stride !== 4 && stride !== 8) throw new Error("an octahedral-filtered view's byte stride is not 4 or 8");
+  if (bytes.length % stride) throw new Error("an octahedral-filtered view's length is not a whole number of elements");
+  const bits = stride === 4 ? 8 : 16;
+  const max = (1 << (bits - 1)) - 1;
+  const out = new Uint8Array(bytes.length);
+  const read = (at: number): number => (bits === 8 ? (bytes[at] << 24) >> 24 : ((bytes[at] | (bytes[at + 1] << 8)) << 16) >> 16);
+  const write = (at: number, v: number): void => {
+    out[at] = v & 0xff;
+    if (bits === 16) out[at + 1] = (v >> 8) & 0xff;
+  };
+  const size = bits / 8;
+  for (let at = 0; at < bytes.length; at += stride) {
+    // input[2] is the 1.0 of this vector, in the K bits its encoder chose
+    const one = read(at + 2 * size);
+    const x0 = read(at) / one;
+    const y0 = read(at + size) / one;
+    let x = x0;
+    let y = y0;
+    const z0 = 1 - Math.abs(x) - Math.abs(y);
+    // octahedral fixup for the negative hemisphere: pull x and y back in by the overshoot
+    const t = Math.min(z0, 0);
+    x -= x < 0 || Object.is(x, -0) ? -Math.abs(t) : Math.abs(t);
+    y -= y < 0 || Object.is(y, -0) ? -Math.abs(t) : Math.abs(t);
+    const len = Math.sqrt(x * x + y * y + z0 * z0);
+    // a zero vector has no direction; its output is left at zero rather than NaN
+    const s = len === 0 ? 0 : 1 / len;
+    write(at, roundHalfAway(Math.max(-1, Math.min(1, x * s)) * max));
+    write(at + size, roundHalfAway(Math.max(-1, Math.min(1, y * s)) * max));
+    write(at + 2 * size, roundHalfAway(Math.max(-1, Math.min(1, z0 * s)) * max));
+    // the fourth component is passed through unfiltered
+    for (let k = 0; k < size; k++) out[at + 3 * size + k] = bytes[at + 3 * size + k];
+  }
+  return out;
+}
+
+/**
+ * The quaternion filter (EXT_meshopt_compression, Appendix B, filter 2): four signed 16-bit components per element. The first three
+ * are the quaternion's components other than the largest, scaled by sqrt(2), and the fourth holds 1.0 in its top bits and, in its
+ * bottom two, the index of the largest component (which is taken as positive). Output: the four components as signed 16-bit
+ * normalised integers, in x, y, z, w order.
+ */
+export function decodeQuaternion(bytes: Uint8Array): Uint8Array {
+  if (bytes.length % 8) throw new Error("a quaternion-filtered view's length is not a whole number of 8-byte elements");
+  const out = new Uint8Array(bytes.length);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const od = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  const range = 1 / Math.sqrt(2);
+  for (let at = 0; at < bytes.length; at += 8) {
+    const in0 = dv.getInt16(at, true);
+    const in1 = dv.getInt16(at + 2, true);
+    const in2 = dv.getInt16(at + 4, true);
+    const in3 = dv.getInt16(at + 6, true);
+    // the top bits of in3 carry K-bit 1.0, the bottom two the index of the largest component
+    const one = in3 | 3;
+    const x = (in0 / one) * range;
+    const y = (in1 / one) * range;
+    const z = (in2 / one) * range;
+    const w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z));
+    const maxcomp = in3 & 3;
+    // maxcomp says where the largest component goes; the other three follow it in cyclic order
+    const put = (slot: number, v: number): void => od.setInt16(at + 2 * slot, roundHalfAway(Math.max(-1, Math.min(1, v)) * 32767), true);
+    put((maxcomp + 1) % 4, x);
+    put((maxcomp + 2) % 4, y);
+    put((maxcomp + 3) % 4, z);
+    put((maxcomp + 0) % 4, w);
   }
   return out;
 }

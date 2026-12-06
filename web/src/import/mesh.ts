@@ -10,7 +10,7 @@
 
 import type { NewShape } from "../core/types.ts";
 import { unzip } from "./zip.ts";
-import { decodeExponential, decodeMeshopt, type MeshoptMode } from "./glbMeshopt.ts";
+import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
 
 export interface MeshPart {
   name: string;
@@ -821,7 +821,7 @@ interface Gltf {
   scene?: number;
   scenes?: { nodes?: number[] }[];
   nodes?: GltfNode[];
-  meshes?: { name?: string; primitives: GltfPrimitive[] }[];
+  meshes?: { name?: string; weights?: number[]; primitives: GltfPrimitive[] }[];
   cameras?: GltfCamera[];
   accessors?: GltfAccessor[];
   bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number; extensions?: Record<string, unknown> }[];
@@ -835,6 +835,8 @@ interface Gltf {
 interface GltfNode {
   name?: string;
   mesh?: number;
+  /** the node's morph weights, which take the place of its mesh's when given */
+  weights?: number[];
   camera?: number;
   children?: number[];
   matrix?: number[];
@@ -847,6 +849,8 @@ interface GltfNode {
 
 interface GltfPrimitive {
   attributes: Record<string, number>;
+  /** morph targets: each names the accessors that move the primitive's attributes; POSITION is the only one read */
+  targets?: { POSITION?: number }[];
   indices?: number;
   mode?: number;
   material?: number;
@@ -1003,9 +1007,13 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       const from = ext.byteOffset ?? 0;
       if (from + ext.byteLength > source.byteLength) throw new Error(`a compressed view (${codec}) runs past its buffer`);
       const filter = ext.filter ?? "NONE";
-      if (filter !== "NONE" && filter !== "EXPONENTIAL") throw new Unreadable(`compressed primitive (${codec}, ${filter} filter)`);
+      if (!["NONE", "EXPONENTIAL", "OCTAHEDRAL", "QUATERNION"].includes(filter)) throw new Unreadable(`compressed primitive (${codec}, ${filter} filter)`);
       const decoded = decodeMeshopt(ext.mode ?? "ATTRIBUTES", ext.count, ext.byteStride, source.subarray(from, from + ext.byteLength));
-      bytes = filter === "EXPONENTIAL" ? decodeExponential(decoded) : decoded;
+      // the post-decompression filter, as Appendix B of the extension gives it; a filter whose stride is wrong is refused
+      if (filter === "EXPONENTIAL") bytes = decodeExponential(decoded);
+      else if (filter === "OCTAHEDRAL") bytes = decodeOctahedral(decoded, ext.byteStride);
+      else if (filter === "QUATERNION") bytes = ext.byteStride === 8 ? decodeQuaternion(decoded) : (() => { throw new Error("a quaternion-filtered view's byte stride is not 8"); })();
+      else bytes = decoded;
       base = offset;
       step = ext.byteStride;
     } else {
@@ -1158,7 +1166,11 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     const mesh = node.mesh !== undefined ? json.meshes?.[node.mesh] : undefined;
     const camera = node.camera !== undefined ? json.cameras?.[node.camera] : undefined;
     if (camera) {
-      const view = viewOf(camera, node.name || camera.name || "Camera", m);
+      // each view a name of its own, as saved views need: a second "Camera" is "Camera 2"
+      const base = node.name || camera.name || "Camera";
+      let name = base;
+      for (let n = 2; views.some((v) => v.name === name); n++) name = `${base} ${n}`;
+      const view = viewOf(camera, name, m);
       if (view) views.push(view);
     }
     if (mesh) {
@@ -1190,6 +1202,14 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
           const draco = prim.extensions?.KHR_draco_mesh_compression !== undefined;
           if (draco && (acc.bufferView === undefined || (prim.indices !== undefined && json.accessors?.[prim.indices]?.bufferView === undefined))) throw new Unreadable("compressed primitive (KHR_draco_mesh_compression)");
           const p = read(pos, 3);
+          // morph targets: each target's POSITION displacement, scaled by its weight (the node's weights, else the mesh's); a zero weight adds nothing
+          const weights = node.weights ?? mesh.weights ?? [];
+          (prim.targets ?? []).forEach((target, i) => {
+            const w = weights[i] ?? 0;
+            if (w === 0 || target.POSITION === undefined) return;
+            const d = read(target.POSITION, 3);
+            for (let k = 0; k < p.length && k < d.length; k++) p[k] += w * d[k];
+          });
           const idx = prim.indices !== undefined ? read(prim.indices, 1) : Array.from({ length: p.length / 3 }, (_, i) => i);
           const tris: number[] = [];
           if (mode === TRIANGLES) for (let i = 0; i + 2 < idx.length; i += 3) tris.push(idx[i], idx[i + 1], idx[i + 2]);

@@ -11,7 +11,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { decodeExponential, decodeMeshopt, type MeshoptMode } from "./glbMeshopt.ts";
+import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
 import { parseGltf, type MeshFile } from "./mesh.ts";
 
 let failures = 0;
@@ -380,6 +380,143 @@ function walk(count: number, stride: number, seed: number): Uint8Array {
   check(triangles(tri).join("|") === triangles(want).join("|"), "gltfpack's triangle view (60 triangles, version 1 index codec) has the fallback's triangles, each turned to its own first corner");
 }
 
+// ---- the octahedral and quaternion filters (Appendix B of the extension) -------------------------
+
+/** The spec's octahedral decode, written again here from its pseudocode in floats, for the public-file walk to compare with. */
+function specOctahedral(raw: Uint8Array, stride: number): number[] {
+  const bits = stride === 4 ? 8 : 16;
+  const max = bits === 8 ? 127 : 32767;
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const get = (at: number): number => (bits === 8 ? dv.getInt8(at) : dv.getInt16(at, true));
+  const out: number[] = [];
+  const size = bits / 8;
+  for (let at = 0; at < raw.length; at += stride) {
+    const one = get(at + 2 * size);
+    const x0 = get(at) / one;
+    const y0 = get(at + size) / one;
+    const z0 = 1 - Math.abs(x0) - Math.abs(y0);
+    const t = Math.min(z0, 0);
+    const x = x0 - Math.sign(x0 || 1) * Math.abs(t);
+    const y = y0 - Math.sign(y0 || 1) * Math.abs(t);
+    const len = Math.sqrt(x * x + y * y + z0 * z0);
+    out.push(Math.round((x / len) * max), Math.round((y / len) * max), Math.round((z0 / len) * max), get(at + 3 * size));
+  }
+  return out;
+}
+
+/** The spec's quaternion decode in floats, for the same comparison. */
+function specQuaternion(raw: Uint8Array): number[] {
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const out: number[] = [];
+  for (let at = 0; at < raw.length; at += 8) {
+    const one = dv.getInt16(at + 6, true) | 3;
+    const x = (dv.getInt16(at, true) / one) * (1 / Math.sqrt(2));
+    const y = (dv.getInt16(at + 2, true) / one) * (1 / Math.sqrt(2));
+    const z = (dv.getInt16(at + 4, true) / one) * (1 / Math.sqrt(2));
+    const w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z));
+    const m = dv.getInt16(at + 6, true) & 3;
+    const q = [0, 0, 0, 0];
+    q[(m + 1) % 4] = Math.round(x * 32767);
+    q[(m + 2) % 4] = Math.round(y * 32767);
+    q[(m + 3) % 4] = Math.round(z * 32767);
+    q[m] = Math.round(w * 32767);
+    out.push(...q);
+  }
+  return out;
+}
+
+/** The inverse of the octahedral decode, as an encoder writes it: a unit vector to its x and y in octahedral form, with 1.0 as max. */
+function encodeOctahedral(v: number[], max: number): number[] {
+  const l1 = Math.abs(v[0]) + Math.abs(v[1]) + Math.abs(v[2]);
+  let px = v[0] / l1;
+  let py = v[1] / l1;
+  if (v[2] < 0) {
+    const ox = px;
+    const oy = py;
+    px = (1 - Math.abs(oy)) * (ox >= 0 ? 1 : -1);
+    py = (1 - Math.abs(ox)) * (oy >= 0 ? 1 : -1);
+  }
+  return [Math.round(px * max), Math.round(py * max), max];
+}
+
+/** The inverse of the quaternion decode: the largest component (made positive) is left out and its index put in the bottom bits of the fourth. */
+function encodeQuaternion(q: number[], bits: number): number[] {
+  let m = 0;
+  for (let i = 1; i < 4; i++) if (Math.abs(q[i]) > Math.abs(q[m])) m = i;
+  const s = q[m] < 0 ? -1 : 1;
+  const one = (1 << (bits - 1)) - 1;
+  const comps = [1, 2, 3].map((k) => Math.round(q[(m + k) % 4] * s * Math.SQRT2 * one));
+  return [comps[0], comps[1], comps[2], (one & ~3) | m];
+}
+
+/** the bytes of int16 values, little endian */
+const int16Bytes = (values: number[]): Uint8Array => {
+  const out = new Uint8Array(values.length * 2);
+  const dv = new DataView(out.buffer);
+  values.forEach((v, i) => dv.setInt16(i * 2, v, true));
+  return out;
+};
+
+{
+  // known answers, worked by hand from the pseudocode
+  const oct8 = (x: number, y: number, z: number, w: number): number[] => {
+    const out = decodeOctahedral(Uint8Array.from([x, y, z, w].map((v) => v & 0xff)), 4);
+    return Array.from(out, (b) => (b << 24) >> 24);
+  };
+  check(oct8(0, 0, 127, 0).join(",") === "0,0,127,0", "octahedral: (0,0,1.0) decodes to the z axis (0,0,127)");
+  check(oct8(127, 0, 127, 0).join(",") === "127,0,0,0", "octahedral: (1.0,0,1.0) decodes to the x axis (127,0,0)");
+  check(oct8(-127, 0, 127, 0).join(",") === "-127,0,0,0", "octahedral: the negative x axis (-127,0,0)");
+  check(oct8(64, 64, 127, 0).join(",") === "90,90,-1,0", "octahedral: the negative-hemisphere fixup (64,64,127) gives (90,90,-1) as the formula does");
+  check(oct8(0, 0, 127, 55).join(",") === "0,0,127,55", "octahedral: the fourth component is passed through (55)");
+  const q0 = decodeQuaternion(int16Bytes([0, 0, 0, 32767]));
+  check(Array.from(new Int16Array(q0.buffer)).join(",") === "0,0,0,32767", "quaternion: the identity (w largest, index 3) decodes to (0,0,0,32767)");
+  check(throws(() => decodeOctahedral(new Uint8Array(4), 6)), "octahedral: a stride that is not 4 or 8 is refused");
+}
+
+{
+  // round trips with a spec encoder: a random unit vector or quaternion, encoded and decoded, comes back within the bit precision
+  const rnd = rng(7);
+  const gauss = (): number => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  for (const bits of [8, 16]) {
+    const max = bits === 8 ? 127 : 32767;
+    const raw: number[] = [];
+    const want: number[][] = [];
+    for (let i = 0; i < 400; i++) {
+      const v = [gauss(), gauss(), gauss()];
+      const l = Math.hypot(...v);
+      const u = v.map((c) => c / l);
+      want.push(u);
+      raw.push(...encodeOctahedral(u, max), max);
+    }
+    const bytes = bits === 8 ? Uint8Array.from(raw.map((v) => v & 0xff)) : int16Bytes(raw);
+    const got = decodeOctahedral(bytes, bits === 8 ? 4 : 8);
+    const read = bits === 8 ? (i: number) => (got[i] << 24) >> 24 : (i: number) => new Int16Array(got.buffer)[i];
+    let worst = 0;
+    want.forEach((u, i) => {
+      for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(read(i * 4 + k) / max - u[k]));
+    });
+    check(worst < (bits === 8 ? 0.02 : 0.0005), `octahedral ${bits}-bit: 400 random unit vectors decode to within ${(worst * max).toFixed(2)} units of their encoding`);
+  }
+  for (const bits of [16, 12]) {
+    const elements: number[] = [];
+    const want: number[][] = [];
+    for (let i = 0; i < 400; i++) {
+      const q = [gauss(), gauss(), gauss(), gauss()];
+      const l = Math.hypot(...q);
+      const u = q.map((c) => c / l);
+      want.push(u);
+      elements.push(...encodeQuaternion(u, bits));
+    }
+    const got = new Int16Array(decodeQuaternion(int16Bytes(elements)).buffer);
+    let worstDot = 1;
+    want.forEach((u, i) => {
+      const dot = [0, 1, 2, 3].reduce((d, k) => d + (got[i * 4 + k] / 32767) * u[k], 0);
+      worstDot = Math.min(worstDot, Math.abs(dot));
+    });
+    check(worstDot > 0.9999, `quaternion ${bits}-bit: 400 random unit quaternions decode to the same rotation (worst |dot| ${worstDot.toFixed(6)})`);
+  }
+}
+
 // ---- the public files walk (GLTF_MESHOPT_SAMPLES) ---------------------------------------------------
 
 const folder = process.env.GLTF_MESHOPT_SAMPLES;
@@ -418,7 +555,38 @@ if (folder) {
         const rows: string[] = [];
         for (const [i, bv] of json.bufferViews.entries()) {
           const ext = bv.extensions?.EXT_meshopt_compression as { buffer: number; byteOffset?: number; byteLength: number; byteStride: number; count: number; mode?: MeshoptMode; filter?: string } | undefined;
-          if (!ext || ext.filter === "OCTAHEDRAL" || ext.filter === "QUATERNION") continue;
+          if (!ext) continue;
+          if (ext.filter === "OCTAHEDRAL" || ext.filter === "QUATERNION") {
+            // the filtered views: the decoded values against the spec's formula, and against unit length, which a wrong formula misses
+            const uri = json.buffers?.[ext.buffer]?.uri;
+            if (!uri?.startsWith("data:")) continue;
+            const raw = decodeMeshopt(ext.mode ?? "ATTRIBUTES", ext.count, ext.byteStride, b64(uri.split(",")[1]).subarray(ext.byteOffset ?? 0, (ext.byteOffset ?? 0) + ext.byteLength));
+            const filtered = ext.filter === "OCTAHEDRAL" ? decodeOctahedral(raw, ext.byteStride) : decodeQuaternion(raw);
+            const dv = new DataView(filtered.buffer, filtered.byteOffset, filtered.byteLength);
+            const numbers = ext.filter === "OCTAHEDRAL" && ext.byteStride === 4 ? Array.from(filtered, (b) => (b << 24) >> 24) : Array.from({ length: filtered.length / 2 }, (_, k) => dv.getInt16(2 * k, true));
+            const want = ext.filter === "OCTAHEDRAL" ? specOctahedral(raw, ext.byteStride) : specQuaternion(raw);
+            const worst = numbers.reduce((m, v, k) => Math.max(m, Math.abs(v - want[k])), 0);
+            // unit length: an octahedral normal's x, y, z have length max (127 or 32767); a quaternion's four have length 32767
+            const max = ext.filter === "QUATERNION" || ext.byteStride === 8 ? 32767 : 127;
+            let unitWorst = 0;
+            for (let k = 0; k + 4 <= numbers.length; k += 4) {
+              const len = ext.filter === "QUATERNION" ? Math.hypot(numbers[k], numbers[k + 1], numbers[k + 2], numbers[k + 3]) : Math.hypot(numbers[k], numbers[k + 1], numbers[k + 2]);
+              unitWorst = Math.max(unitWorst, Math.abs(len - max));
+            }
+            check(worst <= 1, `${name} view ${i}: ${ext.filter} output is the spec's formula, within 1 unit (worst ${worst}, ${ext.count} elements)`);
+            check(unitWorst <= 3, `${name} view ${i}: ${ext.filter} output is unit length (worst ${unitWorst.toFixed(2)} units off)`);
+            // gltfpack's fallback copy of this view holds the codec's output before the filter, not the normals (see the notes)
+            const fbUri = json.buffers?.[bv.buffer];
+            const fbFile = (fbUri as { extensions?: Record<string, { fallback?: boolean }> } | undefined)?.extensions?.EXT_meshopt_compression?.fallback === true;
+            let fbRow = "no fallback copy";
+            if (fbFile && fbUri?.uri) {
+              const plain = b64(fbUri.uri.split(",")[1]).subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength);
+              const same = plain.length === raw.length && plain.every((b, k) => b === raw[k]);
+              fbRow = same ? "its fallback copy is the codec output before the filter" : "its fallback copy differs from the codec output";
+            }
+            rows.push(`view ${i} ${ext.filter}: ${worst <= 1 ? "matches the spec" : "differs"}, ${unitWorst <= 3 ? "unit length" : "not unit length"}; ${fbRow}`);
+            continue;
+          }
           const src = json.buffers?.[ext.buffer]?.uri;
           const fb = json.buffers?.[bv.buffer];
           // only a view whose buffer is a fallback carries its uncompressed copy

@@ -453,6 +453,40 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   check(!!v && near(v.frustum.top, 100) && near(v.frustum.right, 200) && near(v.frustum.near, 100), `its frustum is 100 mm half-height at the near plane, 200 across: ${v?.frustum.top}, ${v?.frustum.right}`);
 }
 
+// a camera under a turned parent: the view takes the composed world matrix (parent, then child), so a camera
+// tilted by its parent's +90 degrees about x looks up (+z in z up), with its up pointing toward -y
+{
+  const bin = new Bin();
+  const pos = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const s = Math.SQRT1_2;
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    cameras: [{ name: "Tilted", type: "perspective", perspective: { yfov: 0.5, aspectRatio: 1, znear: 0.2 } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0 }, { translation: [0, 0, 1], rotation: [s, 0, 0, s], children: [2] }, { camera: 0 }],
+    scenes: [{ nodes: [0, 1] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  const v = f.views?.named[0];
+  // the camera's place is its parent's (0, 0, 1) m: (0, -1000, 0) mm; its -z is glTF +y after the turn, which is z up
+  check(!!v && near(v.location[0], 0) && near(v.location[1], -1000) && near(v.location[2], 0), `a camera under a turned parent sits at the parent's place: (${v?.location.join(", ")})`);
+  check(!!v && near(v.direction[2], 1) && near(v.direction[0], 0) && near(v.direction[1], 0), `and looks up, along +z: (${v?.direction.join(", ")})`);
+  check(!!v && near(v.up[1], -1) && near(v.right[0], 1), `its up is -y and its right is +x after the turn: up (${v?.up.join(", ")}), right (${v?.right.join(", ")})`);
+  // the frustum: the near plane's half-height is znear * tan(yfov / 2) in mm, and the width follows the aspect ratio
+  const top = 200 * Math.tan(0.25);
+  check(!!v && near(v.frustum.top, top, 1e-6) && near(v.frustum.right, top) && near(v.frustum.near, 200), `its frustum is ${top.toFixed(3)} mm half-height at the 200 mm near plane (${v?.frustum.top.toFixed(3)}, ${v?.frustum.near})`);
+}
+
 // ---- refusals and what is left out ------------------------------------------------
 
 {
@@ -482,9 +516,12 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36 } } })), bytes)), "no count or byte stride"), "a meshopt view with no count is refused with a message");
   check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["KHR_draco_mesh_compression"] })), bytes)), "KHR_draco_mesh_compression"), "a required Draco file is refused, naming the extension");
 
-  // a meshopt view with a filter this reader does not decode (OCTAHEDRAL, for normals) is left out, not read as values
-  const octa = parseGltf(glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36, byteStride: 12, count: 3, filter: "OCTAHEDRAL" } } })), bytes));
-  check(octa.parts.length === 0 && octa.skipped["compressed primitive (EXT_meshopt_compression, OCTAHEDRAL filter)"] === 1, `a view with an undecoded filter is left out (skipped: ${JSON.stringify(octa.skipped)})`);
+  // an octahedral view is decoded now (glbMeshopt.ts); bytes that are not a meshopt stream are refused, never drawn as zeros
+  const octa = glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36, byteStride: 12, count: 3, filter: "OCTAHEDRAL" } } })), bytes);
+  check(throwsWith(() => parseGltf(octa), "not a meshopt vertex stream") || throwsWith(() => parseGltf(octa), "cut short"), "an octahedral-filtered view whose bytes are not a meshopt stream is refused, not drawn as zeros");
+  // a filter the extension does not name is still left out, counted under its name
+  const unknown = parseGltf(glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36, byteStride: 12, count: 3, filter: "BOGUS" } } })), bytes));
+  check(unknown.parts.length === 0 && unknown.skipped["compressed primitive (EXT_meshopt_compression, BOGUS filter)"] === 1, `a view with a filter the extension does not name is left out (skipped: ${JSON.stringify(unknown.skipped)})`);
 
   // a Draco primitive whose accessor has no bytes of its own (optional extension): counted as unreadable
   const noBytes = base({ extensionsUsed: ["KHR_draco_mesh_compression"] });
@@ -522,6 +559,104 @@ if (folder) {
       console.log(`${name} | refused: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+}
+
+// morph targets: each POSITION moves by its target's displacement times the weight (the node's weights when it has them, else
+// the mesh's); a zero weight adds nothing, and the base POSITION is what comes in with no weights
+{
+  const bin = new Bin();
+  const base = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const delta = bin.add(f32([0, 0, 1, 0, 0, 2, 0, 0, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const doc = (meshWeights: number[] | undefined, nodeWeights: number[] | undefined): Record<string, unknown> => ({
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: base, byteLength: 36 },
+      { buffer: 0, byteOffset: delta, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 2, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    meshes: [{ ...(meshWeights ? { weights: meshWeights } : {}), primitives: [{ attributes: { POSITION: 0 }, indices: 2, targets: [{ POSITION: 1 }] }] }],
+    nodes: [{ mesh: 0, ...(nodeWeights ? { weights: nodeWeights } : {}) }],
+    scenes: [{ nodes: [0] }],
+  });
+  const corner0 = (f: MeshFile): number[] => corners(f.parts[0].faces[0])[0];
+  const half = parseGltf(glb(withBuffer(doc([0.5], undefined)), bin.bytes()));
+  check(half.parts.length === 1 && near(corner0(half)[2], 0.5) && near(corners(half.parts[0].faces[0])[1][2], 1), `a mesh's default weight 0.5 moves corner 0 by half its displacement: (${corner0(half).join(", ")})`);
+  const node = parseGltf(glb(withBuffer(doc([0.5], [1])), bin.bytes()));
+  check(node.parts.length === 1 && near(corner0(node)[2], 1), `a node's weights take the place of its mesh's: corner 0 at z ${corner0(node)[2]}`);
+  const none = parseGltf(glb(withBuffer(doc(undefined, undefined)), bin.bytes()));
+  check(none.parts.length === 1 && near(corner0(none)[2], 0) && near(corners(none.parts[0].faces[0])[2][1], 1), "with no weights the base POSITION comes in");
+}
+
+// the Khronos Cameras sample: a perspective and an orthographic camera under the same translation, no turn. Both views must
+// come in at (500, -3000, 500) mm, looking along +y in z up, with their frustums from the file's yfov and xmag
+if (folder && existsSync(join(folder, "Cameras-glTF-Embedded.gltf"))) {
+  const cams = parseGltf(new Uint8Array(readFileSync(join(folder, "Cameras-glTF-Embedded.gltf"))));
+  const [p, o] = cams.views?.named ?? [];
+  check(cams.views?.named.length === 2 && p?.projection === "perspective" && o?.projection === "parallel", `Cameras: two named views, perspective and parallel (${cams.views?.named.length ?? 0})`);
+  check(!!p && near(p.location[0], 500) && near(p.location[1], -3000) && near(p.location[2], 500), `Cameras: the perspective view sits at (500, -3000, 500) mm: (${p?.location.join(", ")})`);
+  check(!!p && near(p.direction[1], 1) && near(p.direction[0], 0) && near(p.direction[2], 0), `Cameras: and looks along +y: (${p?.direction.join(", ")})`);
+  const top = 10 * Math.tan(0.35);
+  check(!!p && near(p.frustum.top, top, 1e-6) && near(p.frustum.near, 10, 1e-6), `Cameras: its frustum is ${top.toFixed(4)} mm half-height at the 10 mm near plane (${p?.frustum.top.toFixed(4)})`);
+  check(!!o && near(o.frustum.right, 1000, 1e-6) && near(o.frustum.top, 1000, 1e-6) && near(o.frustum.near, 10, 1e-6), `Cameras: the orthographic view's frustum is 1000 mm half-width and height (${o?.frustum.right}, ${o?.frustum.top})`);
+  check(!!o && near(o.location[0], 500) && near(o.location[1], -3000) && near(o.location[2], 500), "Cameras: the orthographic view sits at the same place");
+}
+
+// the Khronos MorphPrimitivesTest (a mesh weight of 0.5 on two primitives with POSITION targets): its drawn corners must be the base
+// POSITION plus half each target's displacement, computed here from the file's own accessors
+if (folder && existsSync(join(folder, "morph", "MorphPrimitivesTest.gltf"))) {
+  const mj = JSON.parse(readFileSync(join(folder, "morph", "MorphPrimitivesTest.gltf"), "utf8")) as { buffers: { uri: string }[]; bufferViews: { byteOffset?: number }[]; accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[]; meshes: { weights?: number[]; primitives: { attributes: { POSITION: number }; indices?: number; targets?: { POSITION?: number }[] }[] }[] };
+  mj.buffers[0].uri = `data:application/octet-stream;base64,${readFileSync(join(folder, "morph", mj.buffers[0].uri)).toString("base64")}`;
+  const mf = parseGltf(new TextEncoder().encode(JSON.stringify(mj)));
+  const bytes = Buffer.from(mj.buffers[0].uri.split(",")[1], "base64");
+  const readF32 = (acc: number, count: number): number[] => {
+    const a = mj.accessors[acc];
+    const at = (mj.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0);
+    return Array.from({ length: count * 3 }, (_, k) => bytes.readFloatLE(at + 4 * k));
+  };
+  const weight = mj.meshes[0].weights?.[0] ?? 0;
+  const prim = mj.meshes[0].primitives[0];
+  const base = readF32(prim.attributes.POSITION, mj.accessors[prim.attributes.POSITION].count);
+  const disp = readF32(prim.targets![0].POSITION!, mj.accessors[prim.targets![0].POSITION!].count);
+  const want = base.map((v, k) => v + weight * disp[k]);
+  // the first triangle's three corners, through the file's own index buffer: each must be the base plus the weighted displacement
+  const ia = mj.accessors[prim.indices!];
+  const iat = (mj.bufferViews[ia.bufferView].byteOffset ?? 0) + (ia.byteOffset ?? 0);
+  const tri = [0, 1, 2].map((k) => (ia.componentType === 5125 ? bytes.readUInt32LE(iat + 4 * k) : bytes.readUInt16LE(iat + 2 * k)));
+  const first = mf.parts.find((p) => p.faces.length > 0);
+  const got = first ? first.faces[0] : [];
+  const expect = tri.flatMap((v) => want.slice(3 * v, 3 * v + 3));
+  check(got.length === 9 && got.every((v, k) => near(v, expect[k], 1e-5)), `MorphPrimitivesTest: the first triangle is the base plus ${weight} of each displacement: (${got.map((v) => v.toFixed(3)).join(", ")})`);
+  // the displacement must really move some corner, or the check would pass on the base shape alone
+  check(disp.some((v) => Math.abs(v) > 1e-3) && tri.some((v) => Math.abs(disp[3 * v]) + Math.abs(disp[3 * v + 1]) + Math.abs(disp[3 * v + 2]) > 1e-3), "MorphPrimitivesTest: the displacement moves the triangle's corners");
+  const skippedMorph = Object.keys(mf.skipped).length === 0;
+  check(skippedMorph, "MorphPrimitivesTest: both primitives are read, none left out");
+}
+
+// the Khronos SimpleSkin: a skinned mesh whose node has no transform. The reader draws the POSITION values, which the spec defines as the
+// bind pose (the joints and weights are not read), so every drawn triangle must be the POSITION of its indices, unmoved
+if (folder && existsSync(join(folder, "SimpleSkin-glTF-Embedded.gltf"))) {
+  const sj = JSON.parse(readFileSync(join(folder, "SimpleSkin-glTF-Embedded.gltf"), "utf8")) as { bufferViews: { byteOffset?: number }[]; accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[]; meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[]; buffers: { uri: string }[] };
+  const sf = parseGltf(new Uint8Array(readFileSync(join(folder, "SimpleSkin-glTF-Embedded.gltf"))));
+  const sbytes = Buffer.from(sj.buffers[0].uri.split(",")[1], "base64");
+  const sprim = sj.meshes[0].primitives[0];
+  const pa = sj.accessors[sprim.attributes.POSITION];
+  const pat = (sj.bufferViews[pa.bufferView].byteOffset ?? 0) + (pa.byteOffset ?? 0);
+  const pos = Array.from({ length: pa.count * 3 }, (_, k) => sbytes.readFloatLE(pat + 4 * k));
+  const ia = sj.accessors[sprim.indices];
+  const iat = (sj.bufferViews[ia.bufferView].byteOffset ?? 0) + (ia.byteOffset ?? 0);
+  const tris = Array.from({ length: ia.count }, (_, k) => (ia.componentType === 5125 ? sbytes.readUInt32LE(iat + 4 * k) : sbytes.readUInt16LE(iat + 2 * k)));
+  const drawn = sf.parts.flatMap((p) => p.faces);
+  const expect: number[][] = [];
+  for (let t = 0; t + 2 < tris.length; t += 3) expect.push([0, 1, 2].flatMap((c) => pos.slice(3 * tris[t + c], 3 * tris[t + c] + 3)));
+  const same = drawn.length === expect.length && drawn.every((f, t) => f.every((v, k) => near(v, expect[t][k], 1e-5)));
+  check(same && drawn.length > 0, `SimpleSkin: all ${drawn.length} triangles are drawn at the bind pose (the POSITION values, unmoved by the joints)`);
 }
 
 // the quantised Duck: its one .gltf names an external Duck.bin, which the reader refuses, so the walk inlines that file here and
