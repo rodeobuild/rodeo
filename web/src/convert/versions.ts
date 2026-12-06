@@ -125,6 +125,13 @@ const acad = (read: (code: string) => Support, write: (id: string) => Support, n
 
 /** The DWG versions the reader takes: Release 13 on. Each read its sample files (LibreDWG's test data). */
 const DWG_READ = new Set(["AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]);
+/** The releases before R13 the reader takes (dwgOld.ts), each checked against LibreDWG's sample files and their DXF twins. */
+const DWG_OLD = new Set(["AC1004", "AC1006", "AC1009"]);
+const DWG_OLD_NOTE: Record<string, string> = {
+  r9: "a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read",
+  r10: "a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read",
+  r12: "matches its DXF twin object for object; dimensions' blocks and text styles not read",
+};
 /**
  * How the ASCII DXF versions read, by marker (dwg.check.ts, LibreDWG's sample files): from 2.6 on as
  * they should; 2.10's file in part; 1.4's file isn't in group codes; 2.0 and 2.5 have no file to try.
@@ -269,7 +276,7 @@ export const LEDGER: readonly FormatVersions[] = [
   // programs' own files
   { format: "rodeo", name: "Rodeo file (.rodeo)", extensions: ["rodeo"], group: "app", writes: "1", check: "unzip -t and Python's zipfile test the archive; rodeo.json is plain JSON (docs/RODEO-FORMAT.md)", versions: [row("1", "Rodeo file 1", 2026, '"version": 1', "yes", "yes", "the first version: the drawing and every file it came from, kept as they were")] },
   { format: "vwx", name: "Vectorworks", extensions: ["vwx", "mcd"], group: "app", check: "pair a file with Vectorworks' own save of it for another year (github.com/lkraider/vwx-rosetta) and compare records", versions: VWX },
-  { format: "dwg", name: "AutoCAD DWG", extensions: ["dwg"], group: "app", check: "LibreDWG's dwgread, ODA File Converter", versions: acad((code) => (DWG_READ.has(code) ? "yes" : "no"), () => "no") },
+  { format: "dwg", name: "AutoCAD DWG", extensions: ["dwg"], group: "app", check: "LibreDWG's dwgread, ODA File Converter", versions: acad((code) => (DWG_READ.has(code) ? "yes" : DWG_OLD.has(code) ? "part" : "no"), () => "no", (id) => DWG_OLD_NOTE[id]) },
   { format: "rvt", name: "Revit", extensions: ["rvt", "rfa"], group: "app", versions: REVIT },
   { format: "pln", name: "Archicad", extensions: ["pln", "pla", "tpl"], group: "app", versions: ARCHICAD },
   { format: "skp", name: "SketchUp", extensions: ["skp"], group: "app", writes: "2017", check: "skpwright's verify (github.com/hew3d/skpwright) reads a 2021-on file record by record and writes it back byte for byte; its mesh command lists the faces and edges", versions: SKETCHUP },
@@ -316,8 +323,8 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", versions: [row("1.0", "GDTF 1.0", undefined, undefined, "no", "no"), row("1.1", "GDTF 1.1", undefined, undefined, "no", "no"), row("1.2", "GDTF 1.2", undefined, undefined, "no", "no")] },
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: "shp", check: "GDAL's ogrinfo", versions: single("shp", "Shapefile", 1998, undefined, "yes", "part", "the format has one version") },
   { format: "geojson", name: "GeoJSON", extensions: ["geojson"], group: "exchange", versions: [row("2008", "GeoJSON 2008", 2008, '"crs" member', "part", "no", "named CRS84, EPSG:4326 and metre systems are used; a linked crs is not followed"), row("rfc7946", "GeoJSON (RFC 7946)", 2016, undefined, "part", "no", "every geometry type, properties and text sequences; the antimeridian is not cut")] },
-  { format: "landxml", name: "LandXML", extensions: ["xml"], group: "exchange", versions: [row("1.0", "LandXML 1.0", 2002, undefined, "no", "no"), row("1.1", "LandXML 1.1", 2006, undefined, "no", "no"), row("1.2", "LandXML 1.2", 2008, undefined, "no", "no"), row("2.0", "LandXML 2.0", undefined, undefined, "no", "no")] },
-  { format: "citygml", name: "CityGML", extensions: ["gml"], group: "exchange", versions: [row("1.0", "CityGML 1.0", 2008, undefined, "no", "no"), row("2.0", "CityGML 2.0", 2012, undefined, "no", "no"), row("3.0", "CityGML 3.0", 2021, undefined, "no", "no")] },
+  { format: "landxml", name: "LandXML", extensions: ["xml", "landxml"], group: "exchange", versions: [row("1.0", "LandXML 1.0", 2002, 'version="1.0"', "untested", "no", "read as 1.2 is; no 1.0 file found to try"), row("1.1", "LandXML 1.1", 2006, 'version="1.1"', "part", "no", "two public files: surfaces, alignments, parcels; spirals as chords, profiles counted"), row("1.2", "LandXML 1.2", 2008, 'version="1.2"', "part", "no", "37 public files: TIN surfaces, points, alignments, parcels, plan features; surveys and cross-sections counted"), row("2.0", "LandXML 2.0", undefined, 'version="2.0"', "part", "no", "two public files; surface textures not read")] },
+  { format: "citygml", name: "CityGML", extensions: ["gml"], group: "exchange", versions: [row("1.0", "CityGML 1.0", 2008, "citygml/1.0", "part", "no", "four public files: buildings LoD1 and LoD2, relief; textures counted"), row("2.0", "CityGML 2.0", 2012, "citygml/2.0", "part", "no", "six public files, LoD2 to LoD4 and an ADE; library implicit geometry counted"), row("3.0", "CityGML 3.0", 2021, "citygml/3.0", "part", "no", "five public files; classes past buildings unchecked")] },
   { format: "gbxml", name: "gbXML", extensions: ["gbxml"], group: "exchange", versions: single("any", "gbXML", undefined, undefined, "no", "no") },
   { format: "dwf", name: "DWF", extensions: ["dwf", "dwfx"], group: "exchange", versions: [row("dwf", "DWF 6", undefined, undefined, "no", "no"), row("dwfx", "DWFx", 2007, undefined, "no", "no")] },
   // models
@@ -330,8 +337,8 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "ply", name: "PLY", extensions: ["ply"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "PLY 1.0 text", 1994, "format ascii 1.0", "yes", "yes"), row("binary", "PLY 1.0 binary", 1994, "format binary_little_endian 1.0", "yes", "yes")] },
   { format: "3ds", name: "3D Studio", extensions: ["3ds"], group: "model", writes: "3", versions: single("3", "3DS (mesh version 3)", 1994, "M3D version 3", "yes", "part") },
   { format: "3mf", name: "3MF", extensions: ["3mf"], group: "model", versions: single("1", "3MF core 1.x", 2015, undefined, "yes", "no") },
-  { format: "wrl", name: "VRML and X3D", extensions: ["wrl", "x3d"], group: "model", versions: [row("vrml1", "VRML 1.0", 1994, "#VRML V1.0", "no", "no"), row("vrml97", "VRML 97 (2.0)", 1997, "#VRML V2.0", "no", "no"), row("x3d3", "X3D 3.x", 2004, undefined, "no", "no"), row("x3d4", "X3D 4.0", 2023, undefined, "no", "no")] },
-  { format: "amf", name: "AMF", extensions: ["amf"], group: "model", versions: single("1.1", "AMF 1.1", 2013, undefined, "no", "no") },
+  { format: "wrl", name: "VRML and X3D", extensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], group: "model", versions: [row("vrml1", "VRML 1.0", 1994, "#VRML V1.0", "part", "no", "9 of 13 public scenes give faces; text, lines and points left out"), row("vrml97", "VRML 97 (2.0)", 1997, "#VRML V2.0", "part", "no", "3 of 3 public scenes; textures, PROTO bodies and Inline files left out"), row("x3d3", "X3D 3.x", 2004, 'version="3.x"', "part", "no", "20 of 25 public files, XML and classic; X3D binary refused"), row("x3d4", "X3D 4.0", 2023, 'version="4.0"', "untested", "no", "read as 3.x is; no 4.0 file tried")] },
+  { format: "amf", name: "AMF", extensions: ["amf"], group: "model", versions: single("1.1", "AMF 1.1", 2013, "<amf", "part", "no", "11 assimp files and Slic3r's read, zipped or plain; textures and curved triangles left out") },
   { format: "u3d", name: "3D PDF", extensions: ["u3d", "prc"], group: "model", versions: [row("u3d", "U3D (ECMA-363)", 2005, undefined, "no", "no"), row("prc", "PRC (ISO 14739)", 2014, undefined, "no", "no")] },
   { format: "e57", name: "E57 point cloud", extensions: ["e57"], group: "model", versions: single("1.0", "E57 1.0", 2011, undefined, "no", "no") },
   { format: "las", name: "LAS point cloud", extensions: ["las", "laz"], group: "model", versions: [row("1.0", "LAS 1.0", 2003, undefined, "no", "no"), row("1.1", "LAS 1.1", 2005, undefined, "no", "no"), row("1.2", "LAS 1.2", 2008, undefined, "no", "no"), row("1.3", "LAS 1.3", 2010, undefined, "no", "no"), row("1.4", "LAS 1.4", 2011, undefined, "no", "no")] },

@@ -87,6 +87,11 @@ export interface MeshFile {
   pages?: MeshPage[];
   /** a Rhino file's named views and its model viewports, which the importer saves as views */
   views?: { readonly named: readonly MeshView[]; readonly model: readonly MeshView[] };
+  /**
+   * where the point the model was moved to the origin lies in the file, in metres, x and y: a map's or
+   * survey's model (LandXML, CityGML) whose numbers are kilometres from the origin (nearOrigin)
+   */
+  moved?: readonly [number, number];
 }
 
 /** A camera read from a file, in millimetres, z up. */
@@ -157,6 +162,99 @@ export interface MeshTree {
   /** each with the id of the file's definition it is, where it has one (a Rhino block's) */
   symbols: { name: string; content: MeshTreeNode; source?: string }[];
   top: MeshTreeNode;
+}
+
+/** A LandXML or CityGML file named .xml (or anything else), by the root element in its first bytes. */
+export function xmlModelFormat(head: string): "landxml" | "citygml" | null {
+  const root = /^\uFEFF?\s*(?:<\?[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:[\w.-]+:)?(LandXML|CityModel)[\s/>]/.exec(head)?.[1];
+  return root === "LandXML" ? "landxml" : root === "CityModel" ? "citygml" : null;
+}
+
+/** How far from the origin a model's x or y may lie before nearOrigin moves it (mm): 10 km, past which float precision in 3D shows. */
+const FAR_MM = 10_000_000;
+
+/**
+ * A map's or survey's model moved so that it lies about the origin: when its x or y reaches past 10 km,
+ * the middle of its plan extent, rounded to a whole metre, goes to 0, 0, and `moved` says where that was
+ * (heights stay). The faces, lines and points of its parts and its tree's top level and groups are moved;
+ * symbols are in their own coordinates and stay, the instances placing them move.
+ */
+export function nearOrigin(file: MeshFile): MeshFile {
+  const mm = file.frame?.mm ?? 1000;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const take = (xyz: readonly number[]): void => {
+    for (let i = 0; i + 1 < xyz.length; i += 3) {
+      if (xyz[i] < x0) x0 = xyz[i];
+      if (xyz[i] > x1) x1 = xyz[i];
+      if (xyz[i + 1] < y0) y0 = xyz[i + 1];
+      if (xyz[i + 1] > y1) y1 = xyz[i + 1];
+    }
+  };
+  const visit = (n: MeshTreeNode, f: (xyz: number[]) => void, at: (m: number[]) => void): void => {
+    for (const p of n.parts) for (const face of p.faces) f(face);
+    for (const l of n.lines ?? []) f(l.points);
+    for (const q of n.points ?? []) f(q.at);
+    for (const i of n.instances) at(i.matrix);
+    for (const g of n.groups) visit(g, f, at);
+  };
+  const top: MeshTreeNode = file.tree?.top ?? { parts: file.parts, groups: [], instances: [] };
+  // a symbol's placing counts by where it puts the symbol's origin
+  const origin = (m: number[]): void => take([m[9], m[10], m[11]]);
+  visit(top, take, origin);
+  if (file.tree) for (const p of file.parts) for (const face of p.faces) take(face);
+  if (!Number.isFinite(x0)) return file;
+  const far = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)) * mm > FAR_MM;
+  if (!far) return file;
+  // the middle, rounded to a whole metre in the file's units
+  const metre = 1000 / mm;
+  const dx = Math.round((x0 + x1) / 2 / metre) * metre;
+  const dy = Math.round((y0 + y1) / 2 / metre) * metre;
+  const shift = (xyz: number[]): void => {
+    for (let i = 0; i + 1 < xyz.length; i += 3) {
+      xyz[i] -= dx;
+      xyz[i + 1] -= dy;
+    }
+  };
+  const shiftAt = (m: number[]): void => {
+    m[9] -= dx;
+    m[10] -= dy;
+  };
+  visit(top, shift, shiftAt);
+  if (file.tree) for (const p of file.parts) for (const face of p.faces) shift(face);
+  // 2D objects are in millimetres, on the file and on the tree's nodes
+  const by = { x: -dx * mm, y: -dy * mm };
+  const movedShapes = (list: MeshFile["shapes"]): MeshFile["shapes"] => list?.map((s) => ({ ...s, shape: shapeMovedBy(s.shape, by) }));
+  const nodeShapes = (n: MeshTreeNode): void => {
+    if (n.shapes) n.shapes = movedShapes(n.shapes);
+    n.groups.forEach(nodeShapes);
+  };
+  nodeShapes(top);
+  return { ...file, ...(file.shapes ? { shapes: movedShapes(file.shapes) } : {}), moved: [(dx * mm) / 1000, (dy * mm) / 1000] };
+}
+
+/** A 2D object moved by `d` (millimetres). */
+function shapeMovedBy(s: NewShape, d: { x: number; y: number }): NewShape {
+  const p = (q: { x: number; y: number }) => ({ x: q.x + d.x, y: q.y + d.y });
+  switch (s.kind) {
+    case "line":
+      return { ...s, a: p(s.a), b: p(s.b) };
+    case "rect":
+    case "roundrect":
+    case "image":
+      return { ...s, x0: s.x0 + d.x, y0: s.y0 + d.y, x1: s.x1 + d.x, y1: s.y1 + d.y };
+    case "polygon":
+    case "polyline":
+      return { ...s, points: s.points.map(p) };
+    case "arc":
+      return { ...s, center: p(s.center) };
+    case "text":
+    case "locus":
+    case "light":
+      return { ...s, at: p(s.at) };
+  }
 }
 
 /** How many faces a tree holds, each symbol's once. */

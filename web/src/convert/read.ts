@@ -15,7 +15,7 @@ import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { readEmf } from "../import/emf.ts";
 import { parseIfc } from "../import/ifc.ts";
-import { type MeshFile, objText, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
+import { type MeshFile, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
@@ -128,7 +128,8 @@ function sniff(bytes: Uint8Array): string | null {
   if (head.startsWith("%PDF")) return "pdf";
   if (head.startsWith("AC10")) return "dwg";
   if (head.startsWith("glTF")) return "glb";
-  return null;
+  // a LandXML or CityGML model named .xml, by its root element
+  return xmlModelFormat(new TextDecoder().decode(bytes.subarray(0, 4096)));
 }
 
 /** Throws the refusal for a file whose format the converter doesn't read, naming the extensions it does. */
@@ -294,6 +295,15 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       const load = () => libraries().occtFresh();
       return id === "step" ? readStep(bytes, load) : readIges(bytes, load);
     }
+    case "wrl":
+      return (await import("../import/vrml.ts")).parseVrml(bytes);
+    case "amf":
+      return (await import("../import/amf.ts")).parseAmf(bytes);
+    // a survey's or a city's model, moved from its map's coordinates to lie about the origin
+    case "landxml":
+      return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
+    case "citygml":
+      return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cad": {
       progress("Loading the CAD reader");
       const { readNative } = await import("../import/native.ts");

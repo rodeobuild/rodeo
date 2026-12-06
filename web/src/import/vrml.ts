@@ -1,0 +1,1524 @@
+// VRML and X3D, the reading side (no DOM). parseVrml reads a VRML 1.0 file (#VRML V1.0 ascii), a VRML97 or
+// X3D classic text file (#VRML V2.0 utf8, #X3D V3.x utf8, .wrl and .x3dv), or an X3D XML file (.x3d), gzipped
+// or not, and walks its scene graph: each Shape's geometry is placed through the transforms above it, coloured
+// by its material (or by its vertex or face colours) and textured where its image is a data: URI. An image
+// named by a URL is a file beside the scene, which is not read: its faces are left plain and a warning says so.
+// Node kinds that give no geometry (lights, sensors, interpolators, viewpoints) are passed over silently; other
+// kinds the walk meets are counted as skipped. PROTO definitions are skipped and their instances counted;
+// ROUTE statements are dropped; Inline files are counted. X3D's UNIT length sets the millimetres per unit;
+// VRML and X3D are metres and y up otherwise. X3D binary (.x3db) is refused.
+
+import { inflate } from "../export/flate.ts";
+import { deflate } from "../export/flate.ts";
+import { crc32 } from "../core/bytes.ts";
+import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
+import { child, parseXml, type XmlNode } from "./xml.ts";
+
+/** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
+type M4 = number[];
+
+/** A field's value: numbers, strings, a boolean, or the nodes it holds (a single node is a list of one). */
+type Field = { t: "n"; v: number[] } | { t: "s"; v: string[] } | { t: "b"; v: boolean } | { t: "nodes"; v: VNode[] };
+
+/** One node of a scene: its kind (the node type's name), its DEF name, and its fields by name. */
+interface VNode {
+  kind: string;
+  def?: string;
+  fields: Map<string, Field>;
+}
+
+/** Node kinds that give no geometry: passed over without a count. */
+const SILENT = new Set([
+  "Viewpoint",
+  "OrthographicCamera",
+  "PerspectiveCamera",
+  "NavigationInfo",
+  "Background",
+  "TextureBackground",
+  "Fog",
+  "WorldInfo",
+  "Script",
+  "DirectionalLight",
+  "PointLight",
+  "SpotLight",
+  "Sound",
+  "AudioClip",
+  "MetadataString",
+  "MetadataFloat",
+  "MetadataInteger",
+  "MetadataDouble",
+  "MetadataSet",
+  "ShapeHints",
+  "NormalBinding",
+  "MaterialBinding",
+  "Normal",
+  "FontStyle",
+  "Info",
+  "Label",
+  "Camera",
+  "Environment",
+  "Viewport",
+  "Layer",
+]);
+const SILENT_SUFFIX = /(Sensor|Interpolator|Light)$/;
+
+/** Faces the walk keeps at most, so a file that instances a large model many times is cut short, not run out of memory. */
+const FACE_LIMIT = 3_000_000;
+/** How many nodes deep the walk goes before it stops. */
+const MAX_DEPTH = 200;
+/** Segments round a Sphere, Cylinder or Cone (the primitives are tessellated). */
+const SEGMENTS = 24;
+/** Rings from pole to pole on a Sphere. */
+const RINGS = 12;
+
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const HEX = /^[+-]?0x[0-9a-fA-F]+$/;
+const DATA_IMAGE = /^data:image\/(png|jpeg);base64,([\s\S]*)$/;
+
+// ---- matrices (column vectors, row-major storage) ----
+
+const I4 = (): M4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+function mul(a: M4, b: M4): M4 {
+  const out = new Array<number>(16).fill(0);
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += a[r * 4 + k] * b[k * 4 + c];
+      out[r * 4 + c] = s;
+    }
+  return out;
+}
+
+function transM(x: number, y: number, z: number): M4 {
+  return [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1];
+}
+
+function scaleM(x: number, y: number, z: number): M4 {
+  return [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
+}
+
+/** A rotation of `angle` radians about the axis (x, y, z), by Rodrigues' formula (identity for a zero axis). */
+function rotM(x: number, y: number, z: number, angle: number): M4 {
+  const len = Math.hypot(x, y, z);
+  if (len < 1e-12 || angle === 0) return I4();
+  const ax = x / len;
+  const ay = y / len;
+  const az = z / len;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const t = 1 - c;
+  return [t * ax * ax + c, t * ax * ay - s * az, t * ax * az + s * ay, 0, t * ax * ay + s * az, t * ay * ay + c, t * ay * az - s * ax, 0, t * ax * az - s * ay, t * ay * az + s * ax, t * az * az + c, 0, 0, 0, 0, 1];
+}
+
+/** A point through a matrix. */
+function at(m: M4, x: number, y: number, z: number): [number, number, number] {
+  return [m[0] * x + m[1] * y + m[2] * z + m[3], m[4] * x + m[5] * y + m[6] * z + m[7], m[8] * x + m[9] * y + m[10] * z + m[11]];
+}
+
+/** The determinant of a matrix's 3 × 3 part: negative when it mirrors, so its faces' winding is turned. */
+function det3(m: M4): number {
+  return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]);
+}
+
+/**
+ * A VRML transform: T · C · R · SR · S · SR⁻¹ · C⁻¹, from its translation, centre, rotation (axis and angle),
+ * scale orientation and scale, composed as the specification has them.
+ */
+function composeM(t: number[], c: number[], r: number[], so: number[], s: number[]): M4 {
+  const rot = rotM(r[0] ?? 0, r[1] ?? 0, r[2] ?? 0, r[3] ?? 0);
+  const sor = rotM(so[0] ?? 0, so[1] ?? 0, so[2] ?? 0, so[3] ?? 0);
+  const sorInv = rotM(so[0] ?? 0, so[1] ?? 0, so[2] ?? 0, -(so[3] ?? 0));
+  const cx = c[0] ?? 0;
+  const cy = c[1] ?? 0;
+  const cz = c[2] ?? 0;
+  let m = transM(t[0] ?? 0, t[1] ?? 0, t[2] ?? 0);
+  m = mul(m, transM(cx, cy, cz));
+  m = mul(m, rot);
+  m = mul(m, sor);
+  m = mul(m, scaleM(s[0] ?? 1, s[1] ?? 1, s[2] ?? 1));
+  m = mul(m, sorInv);
+  return mul(m, transM(-cx, -cy, -cz));
+}
+
+// ---- fields ----
+
+const nodesOf = (n: VNode, f: string): VNode[] => {
+  const x = n.fields.get(f);
+  return x?.t === "nodes" ? x.v : [];
+};
+const nodeOf = (n: VNode, f: string): VNode | undefined => nodesOf(n, f)[0];
+const nums = (n: VNode, f: string): number[] => {
+  const x = n.fields.get(f);
+  return x?.t === "n" ? x.v : [];
+};
+const num1 = (n: VNode, f: string, d: number): number => {
+  const v = nums(n, f);
+  return v.length ? v[0] : d;
+};
+const strs = (n: VNode, f: string): string[] => {
+  const x = n.fields.get(f);
+  return x?.t === "s" ? x.v : [];
+};
+const flag = (n: VNode, f: string, d: boolean): boolean => {
+  const x = n.fields.get(f);
+  if (!x) return d;
+  if (x.t === "b") return x.v;
+  if (x.t === "n" && x.v.length) return x.v[0] !== 0;
+  if (x.t === "s" && x.v.length) return x.v[0] === "TRUE" || x.v[0] === "true";
+  return d;
+};
+/** The children a grouping node holds (X3D's and VRML97's `children`). */
+const childrenOf = (n: VNode): VNode[] => nodesOf(n, "children");
+
+// ---- tokens ----
+
+interface Tok {
+  k: "p" | "s" | "n" | "i";
+  v: string | number;
+  line: number;
+}
+
+/** The tokens of classic VRML97, X3D and VRML 1.0 text: punctuation, quoted strings, numbers (decimal and hex) and words. */
+function tokenize(text: string): Tok[] {
+  const out: Tok[] = [];
+  let line = 1;
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    if (c === "\n") {
+      line++;
+      i++;
+    } else if (c === " " || c === "\t" || c === "\r" || c === ",") {
+      i++;
+    } else if (c === "#") {
+      while (i < n && text[i] !== "\n") i++;
+    } else if (c === "{" || c === "}" || c === "[" || c === "]" || c === ":") {
+      out.push({ k: "p", v: c, line });
+      i++;
+    } else if (c === '"') {
+      let s = "";
+      i++;
+      while (i < n && text[i] !== '"') {
+        if (text[i] === "\\" && i + 1 < n) {
+          i++;
+          s += text[i];
+        } else {
+          if (text[i] === "\n") line++;
+          s += text[i];
+        }
+        i++;
+      }
+      i++;
+      out.push({ k: "s", v: s, line });
+    } else {
+      let j = i;
+      while (j < n && !" \t\r\n,{}[]\"#:".includes(text[j])) j++;
+      const w = text.slice(i, j);
+      i = j;
+      if (NUMBER.test(w) || HEX.test(w)) out.push({ k: "n", v: Number(w), line });
+      else out.push({ k: "i", v: w, line });
+    }
+  }
+  return out;
+}
+
+/** Reads classic text into the scene's top-level nodes, with its DEF names, PROTO names and UNIT statement. */
+class ClassicReader {
+  private at = 0;
+  readonly defs = new Map<string, VNode>();
+  /** millimetres per unit, when the file gives an X3D UNIT length */
+  unitMm: number | null = null;
+  readonly warnings: string[] = [];
+
+  constructor(private readonly t: Tok[]) {}
+
+  private isP(c: string, o = 0): boolean {
+    const x = this.t[this.at + o];
+    return !!x && x.k === "p" && x.v === c;
+  }
+
+  private word(): string {
+    const x = this.t[this.at++];
+    return x ? String(x.v) : "";
+  }
+
+  /** whether the token `o` ahead starts a node: DEF, USE, or a type name followed by its brace */
+  private startsNode(o = 0): boolean {
+    const x = this.t[this.at + o];
+    if (!x || x.k !== "i") return false;
+    if (x.v === "DEF" || x.v === "USE") return true;
+    return this.isP("{", o + 1);
+  }
+
+  /** the tokens on the line the current token is on, consumed (a header statement, a ROUTE) */
+  private lineTokens(): Tok[] {
+    const line = this.t[this.at].line;
+    const out: Tok[] = [];
+    while (this.at < this.t.length && this.t[this.at].line === line && !this.isP("{") && !this.isP("}")) out.push(this.t[this.at++]);
+    return out;
+  }
+
+  private skipBalanced(open: string, close: string): void {
+    let depth = 0;
+    for (; this.at < this.t.length; this.at++) {
+      const x = this.t[this.at];
+      if (x.k !== "p") continue;
+      if (x.v === open) depth++;
+      else if (x.v === close) {
+        depth--;
+        if (depth === 0) {
+          this.at++;
+          return;
+        }
+      }
+    }
+  }
+
+  /** a PROTO or EXTERNPROTO definition, from its keyword to the end of its body or its URL list; nothing is read from it */
+  private skipProto(): void {
+    const external = this.t[this.at].v === "EXTERNPROTO";
+    this.at++;
+    this.word();
+    if (this.isP("[")) this.skipBalanced("[", "]");
+    if (external) {
+      if (this.t[this.at]?.k === "s") this.at++;
+      else if (this.isP("[")) this.skipBalanced("[", "]");
+    } else if (this.isP("{")) this.skipBalanced("{", "}");
+  }
+
+  /** the scene's top-level nodes; PROTO and EXTERNPROTO definitions are skipped */
+  scene(): VNode[] {
+    const top: VNode[] = [];
+    while (this.at < this.t.length) {
+      const x = this.t[this.at];
+      if (x.k === "i" && (x.v === "PROTO" || x.v === "EXTERNPROTO")) {
+        this.skipProto();
+      } else if (x.k === "i" && x.v === "UNIT") {
+        const toks = this.lineTokens();
+        const category = String(toks[1]?.v ?? "");
+        const factor = toks[3]?.k === "n" ? (toks[3].v as number) : null;
+        if (category === "length" && factor !== null) this.unitMm = factor * 1000;
+      } else if (x.k === "i" && ["PROFILE", "COMPONENT", "META", "EXPORT", "IMPORT", "ROUTE"].includes(String(x.v))) {
+        this.lineTokens();
+      } else if (this.startsNode()) {
+        const c = this.node();
+        if (c) top.push(c);
+      } else {
+        this.warnings.push(`unexpected ${String(x.v)} at the top of the file`);
+        this.at++;
+      }
+    }
+    return top;
+  }
+
+  /** a node: `DEF name Type { … }`, `USE name`, or `Type { … }` */
+  private node(): VNode | undefined {
+    const x = this.t[this.at++];
+    if (x.v === "USE") {
+      const name = this.word();
+      const found = this.defs.get(name);
+      if (!found) this.warnings.push(`USE ${name} has no DEF before it in the file`);
+      return found;
+    }
+    let def: string | undefined;
+    let kind = String(x.v);
+    if (x.v === "DEF") {
+      def = this.word();
+      kind = this.word();
+    }
+    if (!this.isP("{")) {
+      this.warnings.push(`${kind} has no body`);
+      return undefined;
+    }
+    this.at++;
+    const fields = new Map<string, Field>();
+    this.body(fields);
+    const n: VNode = def !== undefined ? { kind, def, fields } : { kind, fields };
+    if (def !== undefined) this.defs.set(def, n);
+    return n;
+  }
+
+  /** a node's fields and child nodes, up to its closing brace; a child node without a field name goes to `children` */
+  private body(fields: Map<string, Field>): void {
+    while (this.at < this.t.length && !this.isP("}")) {
+      const x = this.t[this.at];
+      if (x.k === "i" && (x.v === "ROUTE" || x.v === "IS")) {
+        this.lineTokens();
+      } else if (x.k === "i" && (x.v === "PROTO" || x.v === "EXTERNPROTO")) {
+        this.skipProto();
+      } else if (this.startsNode()) {
+        const c = this.node();
+        if (c) {
+          const prev = fields.get("children");
+          if (prev?.t === "nodes") prev.v.push(c);
+          else fields.set("children", { t: "nodes", v: [c] });
+        }
+      } else if (x.k === "i" && /^[a-z]/.test(String(x.v))) {
+        this.at++;
+        const v = this.value();
+        if (v) fields.set(String(x.v), v);
+      } else {
+        this.warnings.push(`unexpected ${String(x.v)} inside a node`);
+        this.at++;
+      }
+    }
+    this.at++;
+  }
+
+  /** a field's value: a list, a node, a run of numbers or strings, a boolean or an enumeration */
+  private value(): Field | undefined {
+    const x = this.t[this.at];
+    if (!x) return undefined;
+    if (x.k === "p" && x.v === "[") {
+      this.at++;
+      const nodes: VNode[] = [];
+      const ns: number[] = [];
+      const ss: string[] = [];
+      while (this.at < this.t.length && !this.isP("]") && !this.isP("}")) {
+        if (this.startsNode()) {
+          const c = this.node();
+          if (c) nodes.push(c);
+        } else {
+          const y = this.t[this.at++];
+          if (y.k === "n") ns.push(y.v as number);
+          else if (y.k === "s" || y.k === "i") ss.push(String(y.v));
+        }
+      }
+      this.at++;
+      if (nodes.length) return { t: "nodes", v: nodes };
+      if (ss.length && !ns.length) return { t: "s", v: ss };
+      return { t: "n", v: ns };
+    }
+    if (this.startsNode()) {
+      const c = this.node();
+      return { t: "nodes", v: c ? [c] : [] };
+    }
+    if (x.k === "n") {
+      const ns: number[] = [];
+      while (this.t[this.at]?.k === "n") ns.push(this.t[this.at++].v as number);
+      return { t: "n", v: ns };
+    }
+    if (x.k === "s") {
+      const ss: string[] = [];
+      while (this.t[this.at]?.k === "s") ss.push(String(this.t[this.at++].v));
+      return { t: "s", v: ss };
+    }
+    if (x.k === "i" && x.v === "NULL") {
+      this.at++;
+      return { t: "nodes", v: [] };
+    }
+    if (x.k === "i" && (x.v === "TRUE" || x.v === "FALSE")) {
+      this.at++;
+      return { t: "b", v: x.v === "TRUE" };
+    }
+    if (x.k === "i" && x.v === "IS") {
+      // a PROTO connection (IS), which only a PROTO body has: its target name follows
+      this.at += 2;
+      return undefined;
+    }
+    this.at++;
+    return { t: "s", v: [String(x.v)] };
+  }
+}
+
+// ---- XML (X3D's XML encoding) ----
+
+/** The fields whose attribute values are strings even when they look like numbers. */
+const STRING_ATTR = new Set(["url", "string", "description", "name", "type", "language", "filename", "key", "title"]);
+/** The element names that are not nodes: the header, the routes and the prototype bodies. */
+const NOT_NODE = new Set(["head", "meta", "component", "unit", "ROUTE", "IS", "connect", "ProtoDeclare", "ExternProtoDeclare", "ProtoInterface", "ProtoBody", "field", "fieldValue", "Scene", "X3D"]);
+const TEXTURE_KIND = /^(ImageTexture|PixelTexture|MovieTexture|MultiTexture)$/;
+/** The field a geometry's child element goes into, by the element's name. */
+const GEOMETRY_FIELD: Record<string, string> = { Coordinate: "coord", CoordinateDouble: "coord", Normal: "normal", TextureCoordinate: "texCoord", Color: "color", ColorRGBA: "color" };
+
+/** The field an XML child element goes into under its parent: the one the classic syntax names for it. */
+function containerFor(parent: string, kind: string): string {
+  if (parent === "Appearance") {
+    if (kind === "TextureTransform") return "textureTransform";
+    if (TEXTURE_KIND.test(kind)) return "texture";
+    return "material";
+  }
+  if (parent === "Shape") return kind === "Appearance" ? "appearance" : "geometry";
+  return GEOMETRY_FIELD[kind] ?? "children";
+}
+
+/** An XML attribute's value as a field: quoted strings, a boolean, numbers, or one string. */
+function attrField(name: string, value: string): Field {
+  if (/^\s*["']/.test(value) || STRING_ATTR.has(name)) {
+    const out: string[] = [];
+    const re = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g;
+    for (let m = re.exec(value); m; m = re.exec(value)) out.push(m[1] ?? m[2] ?? "");
+    return { t: "s", v: out.length ? out : [value] };
+  }
+  const t = value.trim();
+  if (t === "true" || t === "false") return { t: "b", v: t === "true" };
+  const parts = t.split(/[\s,]+/).filter((p) => p.length);
+  if (parts.length && parts.every((p) => NUMBER.test(p) || HEX.test(p))) return { t: "n", v: parts.map(Number) };
+  return { t: "s", v: [value] };
+}
+
+function pushNode(fields: Map<string, Field>, name: string, n: VNode): void {
+  const prev = fields.get(name);
+  if (prev?.t === "nodes") prev.v.push(n);
+  else fields.set(name, { t: "nodes", v: [n] });
+}
+
+/** An XML element as a node: its attributes as fields, its element children as nodes under their fields. */
+function nodeFromXml(el: XmlNode, defs: Map<string, VNode>, warnings: string[]): VNode | undefined {
+  if (el.attrs.USE !== undefined) {
+    const found = defs.get(el.attrs.USE);
+    if (!found) warnings.push(`USE ${el.attrs.USE} has no DEF before it in the file`);
+    return found;
+  }
+  const fields = new Map<string, Field>();
+  for (const [k, v] of Object.entries(el.attrs)) {
+    if (k === "DEF" || k === "containerField" || k.startsWith("xmlns") || k.startsWith("xsd") || k.startsWith("xsi")) continue;
+    fields.set(k, attrField(k, v));
+  }
+  for (const c of el.children) {
+    if (c.name === "ProtoInstance") {
+      // a PROTO instance is a node of the name it was declared with: counted as skipped when the walk meets it
+      pushNode(fields, c.attrs.containerField ?? "children", { kind: c.attrs.name ?? "ProtoInstance", fields: new Map() });
+      continue;
+    }
+    if (NOT_NODE.has(c.name)) continue;
+    const made = nodeFromXml(c, defs, warnings);
+    if (made) pushNode(fields, c.attrs.containerField ?? containerFor(el.name, c.name), made);
+  }
+  const n: VNode = { kind: el.name, fields };
+  if (el.attrs.DEF !== undefined) {
+    n.def = el.attrs.DEF;
+    defs.set(el.attrs.DEF, n);
+  }
+  return n;
+}
+
+// ---- geometry ----
+
+/** One polygon: its corners as indices into its geometry's points, its (u, v) per corner, and a colour of its own. */
+interface Poly {
+  v: number[];
+  uv?: number[];
+  rgb?: [number, number, number];
+}
+
+/** A geometry: its points (x, y, z flat, in the node's own units) and its polygons. */
+interface Geo {
+  pts: number[];
+  polys: Poly[];
+}
+
+/** What a Shape's appearance gives its faces. */
+interface Look {
+  rgb?: [number, number, number];
+  opacity?: number;
+  texture?: number;
+  /** the texture transform: centre, scale, rotation about the centre in radians, translation */
+  tt?: { c: [number, number]; s: [number, number]; r: number; t: [number, number] };
+}
+
+/** Splits a flat index list at its -1 separators into polygons, the indices as they are. */
+function splitAt(flat: number[]): number[][] {
+  const out: number[][] = [];
+  let cur: number[] = [];
+  for (const v of flat) {
+    if (v < 0) {
+      if (cur.length) out.push(cur);
+      cur = [];
+    } else cur.push(v);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+function chunk(flat: number[], n: number): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i + n <= flat.length; i += n) out.push(flat.slice(i, i + n));
+  return out;
+}
+
+/** A triangle strip's triangles, alternating so that they keep one winding. */
+function stripTris(s: number[]): number[][] {
+  const out: number[][] = [];
+  for (let k = 2; k < s.length; k++) out.push(k % 2 === 0 ? [s[k - 2], s[k - 1], s[k]] : [s[k - 1], s[k - 2], s[k]]);
+  return out;
+}
+
+/** A triangle fan's triangles, from its first corner. */
+function fanTris(s: number[]): number[][] {
+  const out: number[][] = [];
+  for (let k = 2; k < s.length; k++) out.push([s[0], s[k - 1], s[k]]);
+  return out;
+}
+
+/** The average of the colours at the given indices (stride 3 or 4 channels), or undefined when there is none. */
+function averageRgb(colours: number[], stride: number, idx: number[]): [number, number, number] | undefined {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (const i of idx) {
+    const a = i * stride;
+    if (i < 0 || a + 2 >= colours.length) continue;
+    r += colours[a];
+    g += colours[a + 1];
+    b += colours[a + 2];
+    n++;
+  }
+  return n ? [r / n, g / n, b / n] : undefined;
+}
+
+/** The (u, v) pairs of a polygon in reverse corner order. */
+function reversePairs(a: number[]): number[] {
+  const out: number[] = [];
+  for (let i = a.length - 2; i >= 0; i -= 2) out.push(a[i], a[i + 1]);
+  return out;
+}
+
+/** The mesh geometries of the indexed and triangle and quad node kinds. */
+function meshGeometry(b: Build, node: VNode): Geo {
+  const coord = nodeOf(node, "coord");
+  const pts = coord ? nums(coord, "point") : [];
+  const count = pts.length / 3;
+  const kind = node.kind;
+  // the polygons, each a list of point indices; an indexed face set's colour and texture indices run alongside them
+  let polys: number[][];
+  let colourIdx: number[][] | null = null;
+  let texIdx: number[][] | null = null;
+  if (kind === "IndexedFaceSet") {
+    polys = splitAt(nums(node, "coordIndex"));
+    const ci = nums(node, "colorIndex");
+    if (ci.length) colourIdx = splitAt(ci);
+    const ti = nums(node, "texCoordIndex");
+    if (ti.length) texIdx = splitAt(ti);
+  } else if (kind === "IndexedTriangleSet") polys = chunk(nums(node, "index"), 3);
+  else if (kind === "IndexedQuadSet") polys = chunk(nums(node, "index"), 4);
+  else if (kind === "IndexedTriangleStripSet") polys = splitAt(nums(node, "index")).flatMap(stripTris);
+  else if (kind === "IndexedTriangleFanSet") polys = splitAt(nums(node, "index")).flatMap(fanTris);
+  else if (kind === "TriangleSet") polys = chunk(Array.from({ length: count }, (_, i) => i), 3);
+  else if (kind === "QuadSet") polys = chunk(Array.from({ length: count }, (_, i) => i), 4);
+  else {
+    // the points run in order, cut into strips or fans by the count each one takes
+    const counts = nums(node, kind === "TriangleStripSet" ? "stripCount" : "fanCount");
+    let at = 0;
+    polys = [];
+    for (const c of counts) {
+      const run = Array.from({ length: c }, (_, i) => at + i);
+      at += c;
+      polys.push(...(kind === "TriangleStripSet" ? stripTris(run) : fanTris(run)));
+    }
+  }
+
+  // the colours: per vertex (the corner's point, or the colour index beside it) or per face
+  const colNode = nodeOf(node, "color");
+  const colours = colNode ? nums(colNode, "color") : [];
+  const stride = colNode?.kind === "ColorRGBA" ? 4 : 3;
+  const perVertex = flag(node, "colorPerVertex", true);
+  const texNode = nodeOf(node, "texCoord");
+  const uvs = texNode ? nums(texNode, "point") : [];
+  const ccw = flag(node, "ccw", true);
+  const faceIdx = kind === "IndexedFaceSet" ? nums(node, "colorIndex") : [];
+
+  let skipped = 0;
+  const out: Poly[] = [];
+  polys.forEach((corners, p) => {
+    if (corners.length < 3 || corners.some((v) => !(v >= 0 && v < count))) {
+      skipped++;
+      return;
+    }
+    const poly: Poly = { v: ccw ? corners : [...corners].reverse() };
+    if (colours.length) {
+      if (perVertex) {
+        const rgb = averageRgb(colours, stride, colourIdx ? colourIdx[p] ?? corners : corners);
+        if (rgb) poly.rgb = rgb;
+      } else {
+        const rgb = averageRgb(colours, stride, [faceIdx.length ? faceIdx[p] ?? 0 : p]);
+        if (rgb) poly.rgb = rgb;
+      }
+    }
+    if (uvs.length) {
+      const ti = texIdx ? texIdx[p] ?? corners : corners;
+      const pairs: number[] = [];
+      for (const i of ti) {
+        const a = i >= 0 && 2 * i + 1 < uvs.length ? 2 * i : -1;
+        pairs.push(a >= 0 ? uvs[a] : 0, a >= 0 ? uvs[a + 1] : 0);
+      }
+      poly.uv = ccw ? pairs : reversePairs(pairs);
+    }
+    out.push(poly);
+  });
+  if (skipped) b.skip("bad face", skipped);
+  return { pts, polys: out };
+}
+
+/** The points and triangles of a closed solid, built up by the caller. */
+class Solid {
+  readonly pts: number[] = [];
+  readonly polys: Poly[] = [];
+
+  point(x: number, y: number, z: number): number {
+    this.pts.push(x, y, z);
+    return this.pts.length / 3 - 1;
+  }
+
+  /** a quad, its corners in order, as triangles (a corner repeated, as at a pole, drops out) */
+  quad(a: number, b: number, c: number, d: number, uv?: number[]): void {
+    const corners: { i: number; uv: number[] }[] = [];
+    [a, b, c, d].forEach((i, k) => {
+      if (corners.length && corners[corners.length - 1].i === i) return;
+      corners.push({ i, uv: uv ? [uv[2 * k], uv[2 * k + 1]] : [] });
+    });
+    while (corners.length > 1 && corners[corners.length - 1].i === corners[0].i) corners.pop();
+    for (let k = 1; k + 1 < corners.length; k++) {
+      const tri = [corners[0], corners[k], corners[k + 1]];
+      this.polys.push({ v: tri.map((t) => t.i), ...(uv ? { uv: tri.flatMap((t) => t.uv) } : {}) });
+    }
+  }
+
+  tri(a: number, b: number, c: number): void {
+    if (a !== b && b !== c && a !== c) this.polys.push({ v: [a, b, c] });
+  }
+
+  /** The solid with each triangle turned outward, from its centre at the origin (every primitive is convex about it). */
+  outward(): Geo {
+    const p = this.pts;
+    for (const poly of this.polys) {
+      const [a, b, c] = poly.v;
+      const ux = p[3 * b] - p[3 * a];
+      const uy = p[3 * b + 1] - p[3 * a + 1];
+      const uz = p[3 * b + 2] - p[3 * a + 2];
+      const vx = p[3 * c] - p[3 * a];
+      const vy = p[3 * c + 1] - p[3 * a + 1];
+      const vz = p[3 * c + 2] - p[3 * a + 2];
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      const gx = p[3 * a] + p[3 * b] + p[3 * c];
+      const gy = p[3 * a + 1] + p[3 * b + 1] + p[3 * c + 1];
+      const gz = p[3 * a + 2] + p[3 * b + 2] + p[3 * c + 2];
+      if (nx * gx + ny * gy + nz * gz < 0) {
+        poly.v.reverse();
+        if (poly.uv) poly.uv = reversePairs(poly.uv);
+      }
+    }
+    return { pts: this.pts, polys: this.polys };
+  }
+}
+
+/** A box of sizes sx, sy, sz, centred at the origin, as twelve triangles; each face carries its own (u, v). */
+function boxGeo(sx: number, sy: number, sz: number): Geo {
+  const s = new Solid();
+  const hx = sx / 2;
+  const hy = sy / 2;
+  const hz = sz / 2;
+  const P = [
+    [-hx, -hy, -hz],
+    [hx, -hy, -hz],
+    [hx, hy, -hz],
+    [-hx, hy, -hz],
+    [-hx, -hy, hz],
+    [hx, -hy, hz],
+    [hx, hy, hz],
+    [-hx, hy, hz],
+  ].map(([x, y, z]) => s.point(x, y, z));
+  const uv = [0, 0, 1, 0, 1, 1, 0, 1];
+  s.quad(P[4], P[5], P[6], P[7], uv);
+  s.quad(P[1], P[0], P[3], P[2], uv);
+  s.quad(P[0], P[4], P[7], P[3], uv);
+  s.quad(P[5], P[1], P[2], P[6], uv);
+  s.quad(P[7], P[6], P[2], P[3], uv);
+  s.quad(P[0], P[1], P[5], P[4], uv);
+  return s.outward();
+}
+
+/** A sphere of radius r, centred at the origin, tessellated in rings of SEGMENTS. */
+function sphereGeo(r: number): Geo {
+  const s = new Solid();
+  const top = s.point(0, r, 0);
+  const bottom = s.point(0, -r, 0);
+  // the rings' points follow the two poles, which are points 0 and 1
+  for (let i = 1; i < RINGS; i++) {
+    const phi = (Math.PI * i) / RINGS;
+    for (let j = 0; j < SEGMENTS; j++) {
+      const th = (2 * Math.PI * j) / SEGMENTS;
+      s.point(r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th));
+    }
+  }
+  const idx = (i: number, j: number): number => (i === 0 ? top : i === RINGS ? bottom : 2 + (i - 1) * SEGMENTS + (j % SEGMENTS));
+  for (let i = 0; i < RINGS; i++) for (let j = 0; j < SEGMENTS; j++) s.quad(idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j));
+  return s.outward();
+}
+
+/** A cylinder of radius r and height h on the y axis, with its side, top and bottom as asked. */
+function cylinderGeo(r: number, h: number, side: boolean, top: boolean, bottom: boolean): Geo {
+  const s = new Solid();
+  const low: number[] = [];
+  const high: number[] = [];
+  for (let j = 0; j < SEGMENTS; j++) {
+    const a = (2 * Math.PI * j) / SEGMENTS;
+    low.push(s.point(r * Math.cos(a), -h / 2, r * Math.sin(a)));
+  }
+  for (let j = 0; j < SEGMENTS; j++) {
+    const a = (2 * Math.PI * j) / SEGMENTS;
+    high.push(s.point(r * Math.cos(a), h / 2, r * Math.sin(a)));
+  }
+  const topCentre = s.point(0, h / 2, 0);
+  const bottomCentre = s.point(0, -h / 2, 0);
+  for (let j = 0; j < SEGMENTS; j++) {
+    const k = (j + 1) % SEGMENTS;
+    if (side) s.quad(low[j], low[k], high[k], high[j]);
+    if (top) s.tri(topCentre, high[j], high[k]);
+    if (bottom) s.tri(bottomCentre, low[k], low[j]);
+  }
+  return s.outward();
+}
+
+/** A cone of bottom radius r and height h on the y axis, apex up, with its side and bottom as asked. */
+function coneGeo(r: number, h: number, side: boolean, bottom: boolean): Geo {
+  const s = new Solid();
+  const apex = s.point(0, h / 2, 0);
+  const base: number[] = [];
+  for (let j = 0; j < SEGMENTS; j++) {
+    const a = (2 * Math.PI * j) / SEGMENTS;
+    base.push(s.point(r * Math.cos(a), -h / 2, r * Math.sin(a)));
+  }
+  const centre = s.point(0, -h / 2, 0);
+  for (let j = 0; j < SEGMENTS; j++) {
+    const k = (j + 1) % SEGMENTS;
+    if (side) s.tri(apex, base[j], base[k]);
+    if (bottom) s.tri(centre, base[k], base[j]);
+  }
+  return s.outward();
+}
+
+/** The rotation that turns the y axis onto a unit direction, as a 4 × 4 matrix. */
+function turnY(d: number[]): M4 {
+  const [dx, dy, dz] = d;
+  const ax = dz;
+  const az = -dx;
+  const len = Math.hypot(ax, az);
+  if (len < 1e-9) return dy >= 0 ? I4() : rotM(1, 0, 0, Math.PI);
+  return rotM(ax, 0, az, Math.acos(Math.max(-1, Math.min(1, dy))));
+}
+
+/** A vector scaled to unit length (zero stays zero). */
+function unitVec(v: number[]): number[] {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return l > 1e-12 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0];
+}
+
+const same2 = (a: number[], b: number[]): boolean => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
+const same3 = (a: number[], b: number[]): boolean => same2(a, b) && Math.abs(a[2] - b[2]) < 1e-9;
+
+/**
+ * An Extrusion: the cross-section swept along the spine, each section scaled and oriented as the file gives,
+ * with caps at open ends. The winding is worked out from the sides (the file's `ccw` is not used), and each cap
+ * faces away from the spine. Convexity and creaseAngle are not used.
+ */
+function extrusionGeo(node: VNode): Geo {
+  let cross: number[][] = chunk(nums(node, "crossSection"), 2);
+  // the default section is a closed square, its first point repeated at the end
+  if (cross.length < 3) cross = [[1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]];
+  const closedCross = cross.length > 3 && same2(cross[0], cross[cross.length - 1]);
+  if (closedCross) cross.pop();
+  let spine: number[][] = chunk(nums(node, "spine"), 3);
+  if (spine.length < 2) spine = [[0, 0, 0], [0, 1, 0]];
+  const closedSpine = spine.length > 2 && same3(spine[0], spine[spine.length - 1]);
+  if (closedSpine) spine.pop();
+  const scales = chunk(nums(node, "scale"), 2);
+  const orients = chunk(nums(node, "orientation"), 4);
+  const beginCap = flag(node, "beginCap", true) && !closedSpine;
+  const endCap = flag(node, "endCap", true) && !closedSpine;
+  const n = spine.length;
+  const nc = cross.length;
+
+  // each spine point's direction: the average of the segments meeting it (an end takes its one segment)
+  const dirs: number[][] = spine.map((p, k) => {
+    const prev = closedSpine ? spine[(k - 1 + n) % n] : k > 0 ? spine[k - 1] : null;
+    const next = closedSpine ? spine[(k + 1) % n] : k < n - 1 ? spine[k + 1] : null;
+    const din = prev ? unitVec([p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]]) : null;
+    const dout = next ? unitVec([next[0] - p[0], next[1] - p[1], next[2] - p[2]]) : null;
+    if (din && dout) {
+      const sum = unitVec([din[0] + dout[0], din[1] + dout[1], din[2] + dout[2]]);
+      return sum[0] || sum[1] || sum[2] ? sum : dout;
+    }
+    return (dout ?? din) ?? [0, 1, 0];
+  });
+
+  // the grid: each section point scaled and oriented in its own plane, then turned onto the spine
+  const pts: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const turn = turnY(dirs[k]);
+    const sc = scales.length ? scales[Math.min(k, scales.length - 1)] : [1, 1];
+    const o = orients.length ? orients[Math.min(k, orients.length - 1)] : [0, 0, 1, 0];
+    const orient = rotM(o[0], o[1], o[2], o[3]);
+    for (let i = 0; i < nc; i++) {
+      const [cx, cy] = cross[i];
+      const local = at(orient, cx * (sc[0] ?? 1), 0, cy * (sc[1] ?? 1));
+      const p = at(turn, local[0], local[1], local[2]);
+      pts.push(p[0] + spine[k][0], p[1] + spine[k][1], p[2] + spine[k][2]);
+    }
+  }
+  const P = (k: number, i: number): number => k * nc + i;
+
+  const sideCount = closedSpine ? n : n - 1;
+  const cols = closedCross ? nc : nc - 1;
+  const sides: number[][] = [];
+  // the sides' normals against the radius from the spine: their sum says which way the surface faces
+  let outward = 0;
+  for (let k = 0; k < sideCount; k++) {
+    const k2 = (k + 1) % n;
+    for (let i = 0; i < cols; i++) {
+      const i2 = (i + 1) % nc;
+      const a = P(k, i);
+      const b = P(k, i2);
+      const c = P(k2, i2);
+      const d = P(k2, i);
+      for (const tri of [
+        [a, b, c],
+        [a, c, d],
+      ]) {
+        const q = tri.map((v) => [pts[3 * v], pts[3 * v + 1], pts[3 * v + 2]]);
+        const u = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]];
+        const w = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
+        const nrm = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        const rx = (q[0][0] + q[1][0] + q[2][0]) / 3 - spine[k][0];
+        const ry = (q[0][1] + q[1][1] + q[2][1]) / 3 - spine[k][1];
+        const rz = (q[0][2] + q[1][2] + q[2][2]) / 3 - spine[k][2];
+        outward += nrm[0] * rx + nrm[1] * ry + nrm[2] * rz;
+        sides.push(tri);
+      }
+    }
+  }
+  const polys: Poly[] = sides.map((v) => ({ v: outward < 0 ? [v[0], v[2], v[1]] : v }));
+
+  // a cap: a fan over one end's section, turned to face along `dir`, away from the spine
+  const cap = (k: number, dir: number[]): void => {
+    const fan = Array.from({ length: nc }, (_, i) => P(k, i));
+    const tris = Array.from({ length: Math.max(0, nc - 2) }, (_, j) => [fan[0], fan[j + 1], fan[j + 2]]);
+    if (!tris.length) return;
+    const [a, b, c] = tris[0].map((v) => [pts[3 * v], pts[3 * v + 1], pts[3 * v + 2]]);
+    const nrm = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+    const faces = nrm[0] * dir[0] + nrm[1] * dir[1] + nrm[2] * dir[2] > 0;
+    for (const t of tris) polys.push({ v: faces ? t : [t[0], t[2], t[1]] });
+  };
+  if (beginCap) cap(0, [-dirs[0][0], -dirs[0][1], -dirs[0][2]]);
+  if (endCap) cap(n - 1, dirs[n - 1]);
+  return { pts, polys };
+}
+
+/** An ElevationGrid: a height field of cells, each cell two triangles facing up (+y), coloured per vertex or per cell. */
+function elevationGeo(b: Build, node: VNode): Geo | undefined {
+  const xd = Math.floor(num1(node, "xDimension", 0));
+  const zd = Math.floor(num1(node, "zDimension", 0));
+  const xs = num1(node, "xSpacing", 1);
+  const zs = num1(node, "zSpacing", 1);
+  const height = nums(node, "height");
+  if (xd < 2 || zd < 2 || height.length < xd * zd) {
+    b.warn("an ElevationGrid with fewer than 2 by 2 heights is left out");
+    return undefined;
+  }
+  const pts: number[] = [];
+  for (let j = 0; j < zd; j++) for (let i = 0; i < xd; i++) pts.push(i * xs, height[j * xd + i], j * zs);
+  const colNode = nodeOf(node, "color");
+  const colours = colNode ? nums(colNode, "color") : [];
+  const stride = colNode?.kind === "ColorRGBA" ? 4 : 3;
+  const perVertex = flag(node, "colorPerVertex", true);
+  const ccw = flag(node, "ccw", true);
+  const polys: Poly[] = [];
+  for (let j = 0; j < zd - 1; j++)
+    for (let i = 0; i < xd - 1; i++) {
+      const a = j * xd + i;
+      const d = a + xd;
+      const cell = j * (xd - 1) + i;
+      for (const tri of [
+        [a, d, d + 1],
+        [a, d + 1, a + 1],
+      ]) {
+        const poly: Poly = { v: ccw ? tri : [tri[0], tri[2], tri[1]] };
+        if (colours.length) {
+          const rgb = perVertex ? averageRgb(colours, stride, tri) : averageRgb(colours, stride, [cell]);
+          if (rgb) poly.rgb = rgb;
+        }
+        polys.push(poly);
+      }
+    }
+  return { pts, polys };
+}
+
+// ---- the Build: faces into parts ----
+
+interface Part {
+  name: string;
+  faces: number[][];
+  uvs: number[][];
+  rgb?: [number, number, number];
+  opacity?: number;
+  texture?: number;
+}
+
+/** Collects one file's parts, textures, skipped counts and warnings. */
+class Build {
+  readonly parts = new Map<string, Part>();
+  readonly skipped: Record<string, number> = {};
+  readonly warnings: string[] = [];
+  readonly textures: MeshTexture[] = [];
+  private readonly textureMade = new Map<string, number | undefined>();
+  private faces = 0;
+  private cut = false;
+
+  constructor(readonly mm: number) {}
+
+  skip(kind: string, n = 1): void {
+    this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
+  }
+
+  warn(msg: string): void {
+    if (!this.warnings.includes(msg)) this.warnings.push(msg);
+  }
+
+  /** The texture index of an ImageTexture or PixelTexture node (made once per image), undefined when its image is not in the file. */
+  texture(node: VNode): number | undefined {
+    if (node.kind === "PixelTexture") {
+      const img = nums(node, "image");
+      const [w, h, comp] = img;
+      if (!(w > 0 && h > 0 && comp >= 1 && comp <= 4) || img.length < 3 + w * h) {
+        this.warn("a PixelTexture with no usable image is left plain");
+        return undefined;
+      }
+      const values = img.slice(3, 3 + w * h);
+      const key = `pixels:${w}x${h}x${comp}:${values.join(",")}`;
+      if (this.textureMade.has(key)) return this.textureMade.get(key);
+      this.textures.push({ name: node.def ?? `pixels ${this.textures.length + 1}`, image: encodePng(w, h, comp, values), mime: "image/png", size: 1000 / this.mm });
+      const index = this.textures.length - 1;
+      this.textureMade.set(key, index);
+      return index;
+    }
+    const urls = strs(node, "url");
+    const url = urls.find((u) => u.startsWith("data:")) ?? urls[0] ?? "";
+    if (!url) return undefined;
+    if (this.textureMade.has(url)) return this.textureMade.get(url);
+    const m = DATA_IMAGE.exec(url);
+    let index: number | undefined;
+    if (m) {
+      const image = Uint8Array.from(atob(m[2].replace(/\s+/g, "")), (ch) => ch.charCodeAt(0));
+      this.textures.push({ name: node.def ?? `texture ${this.textures.length + 1}`, image, mime: m[1] === "png" ? "image/png" : "image/jpeg", size: 1000 / this.mm });
+      index = this.textures.length - 1;
+    } else if (url.startsWith("data:")) {
+      this.warn("an embedded texture that is not PNG or JPEG is left plain");
+    } else {
+      this.warn(`texture ${url} is a file beside the scene, which is not read: its faces are plain`);
+    }
+    this.textureMade.set(url, index);
+    return index;
+  }
+
+  /** Adds a geometry's faces, placed by `m`, to the part for each name, colour, opacity and texture. */
+  emit(geo: Geo, m: M4, name: string, look: Look): void {
+    const flip = det3(m) < 0;
+    const p = geo.pts;
+    for (const poly of geo.polys) {
+      if (this.faces >= FACE_LIMIT) {
+        if (!this.cut) this.warn(`the file has more than ${FACE_LIMIT} faces; the rest are left out`);
+        this.cut = true;
+        this.skip("face past the limit");
+        continue;
+      }
+      this.faces++;
+      const order = flip ? [...poly.v].reverse() : poly.v;
+      const flat: number[] = [];
+      for (const v of order) {
+        const q = at(m, p[3 * v], p[3 * v + 1], p[3 * v + 2]);
+        flat.push(q[0], q[1], q[2]);
+      }
+      const textured = look.texture !== undefined && poly.uv !== undefined;
+      let uv: number[] = [];
+      if (textured && poly.uv) {
+        const src = flip ? reversePairs(poly.uv) : poly.uv;
+        for (let i = 0; i + 1 < src.length; i += 2) {
+          if (look.tt) {
+            const t = transformUv(look.tt, src[i], src[i + 1]);
+            uv.push(t[0], t[1]);
+          } else uv.push(src[i], src[i + 1]);
+        }
+      }
+      const rgb = poly.rgb ?? look.rgb;
+      // faces whose colours agree to 1/32 share a part (a per-vertex grid would otherwise make one part a face); the part keeps its first face's colour
+      const shade = rgb ? rgb.map((c) => Math.round(c * 32)).join(",") : "-";
+      const key = `${name}\u0001${shade}\u0001${look.opacity ?? 1}\u0001${textured ? look.texture : "-"}`;
+      let part = this.parts.get(key);
+      if (!part) {
+        part = {
+          name,
+          faces: [],
+          uvs: [],
+          ...(rgb ? { rgb } : {}),
+          ...(look.opacity !== undefined && look.opacity < 1 ? { opacity: look.opacity } : {}),
+          ...(textured ? { texture: look.texture } : {}),
+        };
+        this.parts.set(key, part);
+      }
+      part.faces.push(flat);
+      if (textured) part.uvs.push(uv);
+    }
+  }
+
+  finish(): MeshFile {
+    const parts: MeshPart[] = [];
+    for (const p of this.parts.values()) {
+      const out: MeshPart = { name: p.name, faces: p.faces };
+      if (p.rgb) out.color = { r: p.rgb[0], g: p.rgb[1], b: p.rgb[2] };
+      if (p.opacity !== undefined) out.opacity = p.opacity;
+      if (p.texture !== undefined) {
+        out.texture = p.texture;
+        out.uvs = p.uvs;
+      }
+      parts.push(out);
+    }
+    const file: MeshFile = { parts, skipped: this.skipped, frame: { mm: this.mm, yUp: true } };
+    if (this.textures.length) file.textures = this.textures;
+    if (this.warnings.length) file.warnings = this.warnings;
+    return file;
+  }
+}
+
+/** A texture coordinate through a TextureTransform: moved to its centre, scaled, turned, moved back, then translated. */
+function transformUv(tt: NonNullable<Look["tt"]>, u: number, v: number): [number, number] {
+  const x = (u - tt.c[0]) * tt.s[0];
+  const y = (v - tt.c[1]) * tt.s[1];
+  const cos = Math.cos(tt.r);
+  const sin = Math.sin(tt.r);
+  return [cos * x - sin * y + tt.c[0] + tt.t[0], sin * x + cos * y + tt.c[1] + tt.t[1]];
+}
+
+/** Packed pixel values as a PNG of 8 bits a channel: grey (1), grey and alpha (2), RGB (3) or RGBA (4). */
+function encodePng(w: number, h: number, comp: number, values: number[]): Uint8Array {
+  const rowBytes = w * comp;
+  const raw = new Uint8Array((rowBytes + 1) * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const v = values[y * w + x] >>> 0;
+      for (let c = 0; c < comp; c++) raw[y * (rowBytes + 1) + 1 + x * comp + c] = (v >>> (8 * (comp - 1 - c))) & 255;
+    }
+  const ihdr = new Uint8Array(13);
+  const dv = new DataView(ihdr.buffer);
+  dv.setUint32(0, w);
+  dv.setUint32(4, h);
+  ihdr[8] = 8;
+  ihdr[9] = comp === 1 ? 0 : comp === 2 ? 4 : comp === 3 ? 2 : 6;
+  const chunks = [pngChunk("IHDR", ihdr), pngChunk("IDAT", deflate(raw)), pngChunk("IEND", new Uint8Array(0))];
+  const out = new Uint8Array(8 + chunks.reduce((n, c) => n + c.length, 0));
+  out.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  let at = 8;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+/** The look a Shape's appearance gives its faces: the material's colour and transparency, and its texture. */
+function lookOf(b: Build, app: VNode | undefined): Look {
+  if (!app) return {};
+  const look: Look = {};
+  const mat = nodeOf(app, "material");
+  if (mat) {
+    const d = nums(mat, "diffuseColor");
+    look.rgb = d.length >= 3 ? [d[0], d[1], d[2]] : [0.8, 0.8, 0.8];
+    const t = num1(mat, "transparency", 0);
+    if (t > 0) look.opacity = 1 - t;
+  }
+  const tex = nodeOf(app, "texture");
+  if (tex) {
+    if (tex.kind === "ImageTexture" || tex.kind === "PixelTexture") look.texture = b.texture(tex);
+    else b.warn(`${tex.kind} is not read: its faces are plain`);
+  }
+  const tt = nodeOf(app, "textureTransform");
+  if (tt) {
+    const c = nums(tt, "center");
+    const s = nums(tt, "scale");
+    const tr = nums(tt, "translation");
+    look.tt = { c: [c[0] ?? 0, c[1] ?? 0], s: [s[0] ?? 1, s[1] ?? 1], r: num1(tt, "rotation", 0), t: [tr[0] ?? 0, tr[1] ?? 0] };
+  }
+  return look;
+}
+
+/** The geometry a Shape's geometry node gives, or undefined (and counted) when it is not read. */
+function geometryOf(b: Build, node: VNode): Geo | undefined {
+  switch (node.kind) {
+    case "IndexedFaceSet":
+    case "IndexedTriangleSet":
+    case "IndexedTriangleStripSet":
+    case "IndexedTriangleFanSet":
+    case "IndexedQuadSet":
+    case "TriangleSet":
+    case "TriangleStripSet":
+    case "TriangleFanSet":
+    case "QuadSet":
+      return meshGeometry(b, node);
+    case "Box": {
+      const s = nums(node, "size");
+      return boxGeo(s[0] ?? 2, s[1] ?? 2, s[2] ?? 2);
+    }
+    case "Sphere":
+      return sphereGeo(num1(node, "radius", 1));
+    case "Cylinder":
+      return cylinderGeo(num1(node, "radius", 1), num1(node, "height", 2), flag(node, "side", true), flag(node, "top", true), flag(node, "bottom", true));
+    case "Cone":
+      return coneGeo(num1(node, "bottomRadius", 1), num1(node, "height", 2), flag(node, "side", true), flag(node, "bottom", true));
+    case "ElevationGrid":
+      return elevationGeo(b, node);
+    case "Extrusion":
+      return extrusionGeo(node);
+    default:
+      b.skip(node.kind);
+      return undefined;
+  }
+}
+
+/** Walks an X3D or VRML97 scene from `node`, its geometry placed by `m` and named by its nearest DEF. */
+function walk(b: Build, node: VNode | undefined, m: M4, name: string, depth: number): void {
+  if (!node || depth > MAX_DEPTH) return;
+  const here = node.def ?? name;
+  switch (node.kind) {
+    case "Transform": {
+      const local = composeM(nums(node, "translation"), nums(node, "center"), nums(node, "rotation"), nums(node, "scaleOrientation"), nums(node, "scale"));
+      const inner = mul(m, local);
+      for (const c of childrenOf(node)) walk(b, c, inner, here, depth + 1);
+      return;
+    }
+    case "Group":
+    case "Anchor":
+    case "Billboard":
+    case "Collision":
+    case "StaticGroup":
+    case "CADAssembly":
+    case "CADLayer":
+      for (const c of childrenOf(node)) walk(b, c, m, here, depth + 1);
+      return;
+    case "CADFace":
+      for (const c of nodesOf(node, "shape")) walk(b, c, m, here, depth + 1);
+      return;
+    case "Switch": {
+      // the choices are the `choice` field in the classic syntax, the children in XML
+      const kids = nodesOf(node, "choice").length ? nodesOf(node, "choice") : childrenOf(node);
+      const choice = num1(node, "whichChoice", -1);
+      if (choice >= 0 && choice < kids.length) walk(b, kids[choice], m, here, depth + 1);
+      return;
+    }
+    case "LOD": {
+      const kids = nodesOf(node, "level").length ? nodesOf(node, "level") : childrenOf(node);
+      walk(b, kids[0], m, here, depth + 1);
+      return;
+    }
+    case "Shape": {
+      const g = nodeOf(node, "geometry");
+      if (!g) return;
+      const geo = geometryOf(b, g);
+      if (geo) b.emit(geo, m, node.def ?? name, lookOf(b, nodeOf(node, "appearance")));
+      return;
+    }
+    case "Inline": {
+      const url = strs(node, "url")[0] ?? "";
+      b.skip("Inline");
+      b.warn(`Inline ${url || "(no url)"} is another file, which is not read`);
+      return;
+    }
+    default:
+      if (!SILENT.has(node.kind) && !SILENT_SUFFIX.test(node.kind)) b.skip(node.kind);
+  }
+}
+
+// ---- VRML 1.0 ----
+
+/** VRML 1.0's state as the walk carries it: the matrix, the coordinates, the material and its binding, and the texture. */
+interface V1State {
+  m: M4;
+  coords: number[];
+  diffuse: number[];
+  binding: string;
+  texcoords: number[];
+  texture?: string;
+  tt?: VNode;
+}
+
+/** Walks a VRML 1.0 scene: a Separator keeps its state for its children and drops it after. */
+function walk1(b: Build, node: VNode, s: V1State, depth: number): void {
+  if (depth > MAX_DEPTH) return;
+  switch (node.kind) {
+    case "Separator": {
+      const inner: V1State = { ...s };
+      for (const c of nodesOf(node, "children")) walk1(b, c, inner, depth + 1);
+      return;
+    }
+    case "Group":
+    case "WWWAnchor":
+      for (const c of nodesOf(node, "children")) walk1(b, c, s, depth + 1);
+      return;
+    case "Switch": {
+      const kids = nodesOf(node, "children");
+      const choice = num1(node, "whichChild", -1);
+      if (choice >= 0 && choice < kids.length) walk1(b, kids[choice], s, depth + 1);
+      return;
+    }
+    case "LOD": {
+      const kids = nodesOf(node, "children");
+      if (kids[0]) walk1(b, kids[0], s, depth + 1);
+      return;
+    }
+    case "Transform":
+      s.m = mul(s.m, composeM(nums(node, "translation"), nums(node, "center"), nums(node, "rotation"), nums(node, "scaleOrientation"), nums(node, "scaleFactor")));
+      return;
+    case "Translation": {
+      const t = nums(node, "translation");
+      s.m = mul(s.m, transM(t[0] ?? 0, t[1] ?? 0, t[2] ?? 0));
+      return;
+    }
+    case "Rotation": {
+      const r = nums(node, "rotation");
+      s.m = mul(s.m, rotM(r[0] ?? 0, r[1] ?? 0, r[2] ?? 0, r[3] ?? 0));
+      return;
+    }
+    case "Scale": {
+      const k = nums(node, "scaleFactor");
+      s.m = mul(s.m, scaleM(k[0] ?? 1, k[1] ?? 1, k[2] ?? 1));
+      return;
+    }
+    case "MatrixTransform": {
+      // the sixteen numbers hold the translation in their last row (a row-vector matrix), so they are transposed
+      const f = nums(node, "matrix");
+      if (f.length === 16) s.m = mul(s.m, [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => f[c * 4 + r])));
+      return;
+    }
+    case "Coordinate3":
+    case "Coordinate":
+      s.coords = nums(node, "point");
+      return;
+    case "Material":
+      s.diffuse = nums(node, "diffuseColor");
+      return;
+    case "MaterialBinding":
+      s.binding = strs(node, "value")[0] ?? "DEFAULT";
+      return;
+    case "Texture2":
+      s.texture = strs(node, "filename")[0];
+      return;
+    case "Texture2Transform":
+      s.tt = node;
+      return;
+    case "TextureCoordinate2":
+      s.texcoords = nums(node, "point");
+      return;
+    case "IndexedFaceSet": {
+      const geo = faceSet1(b, node, s);
+      b.emit(geo, s.m, node.def ?? "Shape", look1(b, s, geo));
+      return;
+    }
+    case "FaceSet": {
+      const counts = nums(node, "numVertices");
+      let at = 0;
+      const polys: Poly[] = [];
+      for (const c of counts.length ? counts : [s.coords.length / 3]) {
+        if (c >= 3) polys.push({ v: Array.from({ length: c }, (_, i) => at + i) });
+        at += c;
+      }
+      const geo: Geo = { pts: s.coords, polys };
+      b.emit(geo, s.m, node.def ?? "Shape", look1(b, s, geo));
+      return;
+    }
+    case "Cube":
+      b.emit(boxGeo(num1(node, "width", 2), num1(node, "height", 2), num1(node, "depth", 2)), s.m, node.def ?? "Shape", look1(b, s, undefined));
+      return;
+    case "Sphere":
+      b.emit(sphereGeo(num1(node, "radius", 1)), s.m, node.def ?? "Shape", look1(b, s, undefined));
+      return;
+    case "Cylinder": {
+      const parts = strs(node, "parts")[0] ?? "ALL";
+      const all = parts === "ALL";
+      b.emit(cylinderGeo(num1(node, "radius", 1), num1(node, "height", 2), all || parts === "SIDES", all || parts === "TOP", all || parts === "BOTTOM"), s.m, node.def ?? "Shape", look1(b, s, undefined));
+      return;
+    }
+    case "Cone": {
+      const parts = strs(node, "parts")[0] ?? "ALL";
+      const all = parts === "ALL";
+      b.emit(coneGeo(num1(node, "bottomRadius", 1), num1(node, "height", 2), all || parts === "SIDES", all || parts === "BOTTOM"), s.m, node.def ?? "Shape", look1(b, s, undefined));
+      return;
+    }
+    case "WWWInline":
+      b.skip("Inline");
+      b.warn(`Inline ${strs(node, "name")[0] ?? "(no name)"} is another file, which is not read`);
+      return;
+    case "Info":
+    case "Camera":
+    case "OrthographicCamera":
+    case "PerspectiveCamera":
+    case "DirectionalLight":
+    case "PointLight":
+    case "SpotLight":
+    case "ShapeHints":
+    case "NormalBinding":
+    case "Normal":
+    case "FontStyle":
+    case "Label":
+      return;
+    default:
+      b.skip(node.kind);
+  }
+}
+
+/** A VRML 1.0 IndexedFaceSet's faces, with a colour per face or per vertex as its material binding says. */
+function faceSet1(b: Build, node: VNode, s: V1State): Geo {
+  const count = s.coords.length / 3;
+  const matIdx = nums(node, "materialIndex").length ? splitAt(nums(node, "materialIndex")) : null;
+  const texSplit = nums(node, "textureCoordIndex").length ? splitAt(nums(node, "textureCoordIndex")) : null;
+  const polys: Poly[] = [];
+  splitAt(nums(node, "coordIndex")).forEach((corners, p) => {
+    if (corners.length < 3 || corners.some((v) => !(v >= 0 && v < count))) {
+      b.skip("bad face");
+      return;
+    }
+    const poly: Poly = { v: corners };
+    if (s.diffuse.length >= 3) {
+      if (s.binding.startsWith("PER_VERTEX")) {
+        const rgb = averageRgb(s.diffuse, 3, matIdx ? matIdx[p] ?? corners : corners);
+        if (rgb) poly.rgb = rgb;
+      } else if (s.binding.startsWith("PER_PART") || s.binding.startsWith("PER_FACE")) {
+        const rgb = averageRgb(s.diffuse, 3, [matIdx ? matIdx[p]?.[0] ?? p : p]);
+        if (rgb) poly.rgb = rgb;
+      }
+    }
+    if (s.texcoords.length) {
+      const ti = texSplit ? texSplit[p] ?? corners : corners;
+      const pairs: number[] = [];
+      for (const i of ti) {
+        const a = i >= 0 && 2 * i + 1 < s.texcoords.length ? 2 * i : -1;
+        pairs.push(a >= 0 ? s.texcoords[a] : 0, a >= 0 ? s.texcoords[a + 1] : 0);
+      }
+      poly.uv = pairs;
+    }
+    polys.push(poly);
+  });
+  return { pts: s.coords, polys };
+}
+
+/** The look a VRML 1.0 shape takes: the material's first colour when it is overall (or there is no face list), and its texture. */
+function look1(b: Build, s: V1State, geo: Geo | undefined): Look {
+  const look: Look = {};
+  if (s.diffuse.length >= 3 && (s.binding === "OVERALL" || s.binding === "DEFAULT" || !geo)) look.rgb = [s.diffuse[0], s.diffuse[1], s.diffuse[2]];
+  if (s.texture) {
+    const url: VNode = { kind: "ImageTexture", fields: new Map([["url", { t: "s", v: [s.texture] }]]) };
+    look.texture = b.texture(url);
+  }
+  if (s.tt) {
+    const c = nums(s.tt, "center");
+    const sc = nums(s.tt, "scaleFactor");
+    const tr = nums(s.tt, "translation");
+    look.tt = { c: [c[0] ?? 0, c[1] ?? 0], s: [sc[0] ?? 1, sc[1] ?? 1], r: num1(s.tt, "rotation", 0), t: [tr[0] ?? 0, tr[1] ?? 0] };
+  }
+  return look;
+}
+
+// ---- the entry ----
+
+/** A gzip file's inflated bytes: the header is skipped and the deflate body read behind the zlib wrapper the inflater takes. */
+function gunzip(bytes: Uint8Array): Uint8Array {
+  const flags = bytes[3];
+  let at = 10;
+  if (flags & 4) at += 2 + (bytes[at] | (bytes[at + 1] << 8));
+  if (flags & 8) {
+    while (at < bytes.length && bytes[at] !== 0) at++;
+    at++;
+  }
+  if (flags & 16) {
+    while (at < bytes.length && bytes[at] !== 0) at++;
+    at++;
+  }
+  if (flags & 2) at += 2;
+  if (at + 8 > bytes.length) throw new Error("the gzip file is damaged");
+  const z = new Uint8Array(bytes.length - at - 8 + 2);
+  z.set([0x78, 0x9c]);
+  z.set(bytes.subarray(at, bytes.length - 8), 2);
+  try {
+    return inflate(z);
+  } catch {
+    throw new Error("the gzip file is damaged");
+  }
+}
+
+/** The millimetres per unit an X3D XML file's `unit` element gives for length (a factor to metres), or null. */
+function unitOfXml(root: XmlNode): number | null {
+  for (const u of child(root, "head")?.children ?? []) {
+    if (u.name !== "unit" || u.attrs.category !== "length") continue;
+    const f = Number(u.attrs.conversionFactor);
+    if (Number.isFinite(f) && f > 0) return f * 1000;
+  }
+  return null;
+}
+
+/**
+ * A VRML or X3D file's meshes as parts: its scene walked through the transforms above each Shape. Throws an
+ * Error saying why a file is refused: X3D binary, not VRML or X3D, damaged XML, or no meshes in it.
+ */
+export function parseVrml(bytes: Uint8Array): MeshFile {
+  const data = bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes;
+  const head = new TextDecoder("latin1").decode(data.subarray(0, 64));
+  if (head.includes("X3DB") || (data.subarray(0, 64).includes(0) && !/^\s*[#<]/.test(head))) throw new Error("X3D binary (.x3db) isn't read yet");
+  const text = new TextDecoder("utf-8").decode(data);
+  const trimmed = text.replace(/^\s+/, "");
+
+  let top: VNode[];
+  let mm = 1000;
+  const early: string[] = [];
+  let version: "v1" | "classic" | "xml";
+  if (/^#VRML V1\.0/.test(trimmed)) version = "v1";
+  else if (/^#(VRML V2\.0|X3D)/.test(trimmed)) version = "classic";
+  else if (trimmed.startsWith("<")) version = "xml";
+  else throw new Error("it isn't a VRML or X3D file");
+
+  if (version === "xml") {
+    let root: XmlNode;
+    try {
+      root = parseXml(text);
+    } catch {
+      throw new Error("it isn't an X3D XML file");
+    }
+    if (root.name !== "X3D") throw new Error("it isn't an X3D XML file");
+    mm = unitOfXml(root) ?? mm;
+    const defs = new Map<string, VNode>();
+    top = [];
+    for (const c of child(root, "Scene")?.children ?? []) {
+      if (NOT_NODE.has(c.name) || c.name === "ProtoDeclare" || c.name === "ExternProtoDeclare") continue;
+      const n = nodeFromXml(c, defs, early);
+      if (n) top.push(n);
+    }
+  } else {
+    const reader = new ClassicReader(tokenize(text));
+    top = reader.scene();
+    early.push(...reader.warnings);
+    if (version === "classic" && reader.unitMm !== null) mm = reader.unitMm;
+  }
+
+  const build = new Build(mm);
+  for (const w of early) build.warn(w);
+  if (version === "v1") {
+    const state: V1State = { m: I4(), coords: [], diffuse: [], binding: "DEFAULT", texcoords: [] };
+    for (const n of top) walk1(build, n, state, 0);
+  } else {
+    for (const n of top) walk(build, n, I4(), "Shape", 0);
+  }
+  const file = build.finish();
+  if (file.parts.length === 0) throw new Error("no meshes in this VRML or X3D file");
+  return file;
+}

@@ -61,7 +61,7 @@ import { importImageFiles, importImages, isImageName } from "./imageImport.ts";
 import { headOf, looksLikeVectorworks, notOpenable, pictureKindOf, isPsdHead, tooSmallRefusal, undecodablePicture } from "./fileKinds.ts";
 import { pasteAsBitmap } from "./images.ts";
 import { PALETTE_ICON } from "./icons.ts";
-import { exportAdvice, importMesh, importMeshFile, meshFormat } from "./meshImport.ts";
+import { exportAdvice, importMesh, importMeshFile, meshFormat, xmlModelFormat } from "./meshImport.ts";
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "../import/rvt.ts";
@@ -375,7 +375,12 @@ function holdsObjects(doc: VwxDocument): boolean {
 }
 
 function importsIntoDrawing(name: string): boolean {
-  return /\.(dxf|pdf|shp)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
+  return /\.(dxf|pdf|shp|xml)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
+}
+
+/** A file's first 4 KB as text, to tell an XML file's kind by its root element. */
+async function textHead(file: Blob): Promise<string> {
+  return new TextDecoder().decode(new Uint8Array(await file.slice(0, 4096).arrayBuffer()));
 }
 
 /** What a dropped .zip holds that Rodeo imports: an OBJ model with its libraries, or a shapefile. */
@@ -1969,10 +1974,12 @@ export class App {
       await importShapefiles(/\.shp$/i.test(file.name) ? all.length ? all : [file] : [file], this.scene, this.view);
       return;
     }
-    if (meshFormat(file.name) || zipped === "obj") {
+    // a LandXML or CityGML model is most often a plain .xml, known by its root element
+    const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : null;
+    if (meshFormat(file.name) || zipped === "obj" || xml) {
       // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
       if (!store.session) await this.newDrawing(false, namedAs(file.name));
-      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" ? "obj" : undefined });
+      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" ? "obj" : (xml ?? undefined) });
       return;
     }
     if (isRevitName(file.name)) {

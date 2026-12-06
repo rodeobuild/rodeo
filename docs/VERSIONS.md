@@ -19,7 +19,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 |---|:-:|---|---|
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
-| [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ | ⬜ |
+| [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 3 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 22 | 4 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
@@ -51,8 +51,8 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [GDTF](#gdtf-gdtf) | 3 | ⬜ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
 | [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
-| [LandXML](#landxml-xml) | 4 | ⬜ | ⬜ |
-| [CityGML](#citygml-gml) | 3 | ⬜ | ⬜ |
+| [LandXML](#landxml-xml-landxml) | 4 | 4 🟡❔ | ⬜ |
+| [CityGML](#citygml-gml) | 3 | 3 🟡❔ | ⬜ |
 | [gbXML](#gbxml-gbxml) | 1 | ⬜ | ⬜ |
 | [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
 | [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 7 ✅ | 5 ✅ |
@@ -64,8 +64,8 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [PLY](#ply-ply) | 2 | 2 ✅ | 2 ✅ |
 | [3D Studio](#3d-studio-3ds) | 1 | 1 ✅ | 1 🟡❔ |
 | [3MF](#3mf-3mf) | 1 | 1 ✅ | ⬜ |
-| [VRML and X3D](#vrml-and-x3d-wrl-x3d) | 4 | ⬜ | ⬜ |
-| [AMF](#amf-amf) | 1 | ⬜ | ⬜ |
+| [VRML and X3D](#vrml-and-x3d-wrl-wrz-x3d-x3dv-x3dz) | 4 | 4 🟡❔ | ⬜ |
+| [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | ⬜ | ⬜ |
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | ⬜ | ⬜ |
 | [LAS point cloud](#las-point-cloud-las-laz) | 5 | ⬜ | ⬜ |
@@ -134,9 +134,9 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | AutoCAD 2.10 | AC2.10 | 1985 | ⬜ | ⬜ |  |  |
 | AutoCAD 2.5 | AC1002 | 1986 | ⬜ | ⬜ |  |  |
 | AutoCAD 2.6 | AC1003 | 1987 | ⬜ | ⬜ |  |  |
-| AutoCAD Release 9 | AC1004 | 1987 | ⬜ | ⬜ |  |  |
-| AutoCAD Release 10 | AC1006 | 1988 | ⬜ | ⬜ |  |  |
-| AutoCAD Release 11 and 12 | AC1009 | 1990 | ⬜ | ⬜ |  |  |
+| AutoCAD Release 9 | AC1004 | 1987 | 🟡 | ⬜ |  | a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read |
+| AutoCAD Release 10 | AC1006 | 1988 | 🟡 | ⬜ |  | a polyline held in a JUMP record and dimensions' blocks are not read; text styles not read |
+| AutoCAD Release 11 and 12 | AC1009 | 1990 | 🟡 | ⬜ |  | matches its DXF twin object for object; dimensions' blocks and text styles not read |
 | AutoCAD Release 13 | AC1012 | 1994 | ✅ | ⬜ |  |  |
 | AutoCAD Release 14 | AC1014 | 1997 | ✅ | ⬜ |  |  |
 | AutoCAD 2000 to 2002 | AC1015 | 1999 | ✅ | ⬜ |  |  |
@@ -472,22 +472,22 @@ Checked without the program by: GDAL's ogrinfo.
 | GeoJSON 2008 | "crs" member | 2008 | 🟡 | ⬜ |  | named CRS84, EPSG:4326 and metre systems are used; a linked crs is not followed |
 | GeoJSON (RFC 7946) |  | 2016 | 🟡 | ⬜ |  | every geometry type, properties and text sequences; the antimeridian is not cut |
 
-### LandXML (.xml)
+### LandXML (.xml, .landxml)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| LandXML 1.0 |  | 2002 | ⬜ | ⬜ |  |  |
-| LandXML 1.1 |  | 2006 | ⬜ | ⬜ |  |  |
-| LandXML 1.2 |  | 2008 | ⬜ | ⬜ |  |  |
-| LandXML 2.0 |  |  | ⬜ | ⬜ |  |  |
+| LandXML 1.0 | version="1.0" | 2002 | ❔ | ⬜ |  | read as 1.2 is; no 1.0 file found to try |
+| LandXML 1.1 | version="1.1" | 2006 | 🟡 | ⬜ |  | two public files: surfaces, alignments, parcels; spirals as chords, profiles counted |
+| LandXML 1.2 | version="1.2" | 2008 | 🟡 | ⬜ |  | 37 public files: TIN surfaces, points, alignments, parcels, plan features; surveys and cross-sections counted |
+| LandXML 2.0 | version="2.0" |  | 🟡 | ⬜ |  | two public files; surface textures not read |
 
 ### CityGML (.gml)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| CityGML 1.0 |  | 2008 | ⬜ | ⬜ |  |  |
-| CityGML 2.0 |  | 2012 | ⬜ | ⬜ |  |  |
-| CityGML 3.0 |  | 2021 | ⬜ | ⬜ |  |  |
+| CityGML 1.0 | citygml/1.0 | 2008 | 🟡 | ⬜ |  | four public files: buildings LoD1 and LoD2, relief; textures counted |
+| CityGML 2.0 | citygml/2.0 | 2012 | 🟡 | ⬜ |  | six public files, LoD2 to LoD4 and an ADE; library implicit geometry counted |
+| CityGML 3.0 | citygml/3.0 | 2021 | 🟡 | ⬜ |  | five public files; classes past buildings unchecked |
 
 ### gbXML (.gbxml)
 
@@ -593,20 +593,20 @@ Checked without the program by: Blender imports it from the command line.
 |---|---|---|:-:|:-:|---|---|
 | 3MF core 1.x |  | 2015 | ✅ | ⬜ |  |  |
 
-### VRML and X3D (.wrl, .x3d)
+### VRML and X3D (.wrl, .wrz, .x3d, .x3dv, .x3dz)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| VRML 1.0 | #VRML V1.0 | 1994 | ⬜ | ⬜ |  |  |
-| VRML 97 (2.0) | #VRML V2.0 | 1997 | ⬜ | ⬜ |  |  |
-| X3D 3.x |  | 2004 | ⬜ | ⬜ |  |  |
-| X3D 4.0 |  | 2023 | ⬜ | ⬜ |  |  |
+| VRML 1.0 | #VRML V1.0 | 1994 | 🟡 | ⬜ |  | 9 of 13 public scenes give faces; text, lines and points left out |
+| VRML 97 (2.0) | #VRML V2.0 | 1997 | 🟡 | ⬜ |  | 3 of 3 public scenes; textures, PROTO bodies and Inline files left out |
+| X3D 3.x | version="3.x" | 2004 | 🟡 | ⬜ |  | 20 of 25 public files, XML and classic; X3D binary refused |
+| X3D 4.0 | version="4.0" | 2023 | ❔ | ⬜ |  | read as 3.x is; no 4.0 file tried |
 
 ### AMF (.amf)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| AMF 1.1 |  | 2013 | ⬜ | ⬜ |  |  |
+| AMF 1.1 | <amf | 2013 | 🟡 | ⬜ |  | 11 assimp files and Slic3r's read, zipped or plain; textures and curved triangles left out |
 
 ### 3D PDF (.u3d, .prc)
 

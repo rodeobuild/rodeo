@@ -1,5 +1,5 @@
 // DWG import, the reading side. parseDwg (no DOM) reads an AutoCAD drawing file, from R13 (AC1012)
-// to 2018 and later (AC1032), into the same drawable objects as parseDxf: each object it knows is
+// to 2018 and later (AC1032), and hands R9 to R12 (AC1004 to AC1009) to dwgOld.ts, into the same drawable objects as parseDxf: each object it knows is
 // decoded into the group codes it would have in a DXF file, and import/dxf.ts walks those, so
 // layers, blocks, text and the rest come in exactly as they do from DXF. Objects it does not decode
 // (hatches, multileaders, 3D solids, images, ...) are counted as skipped. The file layout follows
@@ -8,6 +8,7 @@
 
 import type { Pt } from "../core/types.ts";
 import { clipOf } from "./xclip.ts";
+import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
 import {
   ACIS_TYPES,
   aciColor,
@@ -37,7 +38,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   AC1032: "2018",
 };
 
-/** Version codes of the DWG files before R13, which have a layout of their own. */
+/** Version codes of the DWG files before R13 that Rodeo does not read yet (see dwgOld.ts for those it does). */
 const OLDER: Readonly<Record<string, string>> = {
   "MC0.0": "1.1",
   "AC1.2": "1.2",
@@ -105,6 +106,8 @@ export function isDwg(bytes: Uint8Array): boolean {
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
 export function parseDwg(bytes: Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map()): DwgDrawing {
+  const old = oldCodeOf(bytes);
+  if (old) return parseDwgOld(bytes, old);
   const { db, header, release } = readDwg(bytes);
   return assemble(db, header, release, xrefs);
 }
@@ -114,9 +117,20 @@ export function parseDwg(bytes: Uint8Array, xrefs: ReadonlyMap<string, XrefSourc
  * space, blocks, tables, units and the xrefs it defines. Throws as parseDwg does.
  */
 export function dwgSource(bytes: Uint8Array): XrefSource {
+  const old = oldCodeOf(bytes);
+  if (old) {
+    const parts = readOldDwg(bytes, old);
+    return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: 0, xrefs: [] };
+  }
   const { db, header } = readDwg(bytes);
   const parts = partsOf(db, header);
   return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
+}
+
+/** The version code of a pre-R13 file that dwgOld.ts reads (AC1004, AC1006, AC1009), else null. */
+function oldCodeOf(bytes: Uint8Array): string | null {
+  const code = String.fromCharCode(...bytes.subarray(0, 6));
+  return OLD_RELEASES[code] ? code : null;
 }
 
 /** The file's header and objects read into the database that assemble and partsOf draw from. */
@@ -158,9 +172,10 @@ function fileOf(bytes: Uint8Array, code: string): DwgFile {
   }
   const m = /^AC(\d{4})$/.exec(code);
   if (!m || Number(m[1]) < 1012) throw new Error("it is not an AutoCAD DWG drawing");
-  // releases after 2018 have kept its layout so far
-  const v = Math.min(Number(m[1]), 1032);
-  if (v !== 1012 && v !== 1014 && !RELEASES[`AC${v}`] && v < 1032) throw new Error(`its version (${code}) is not one AutoCAD released`);
+  // no release after 2018 has been seen, so a later code is refused rather than read with the 2018 layout by guess
+  if (Number(m[1]) > 1032) throw new Error(`it is a DWG file (${code}) from a release after AutoCAD 2018, whose layout Rodeo has not seen; save it as DXF or as an AutoCAD 2018 DWG`);
+  if (!RELEASES[code]) throw new Error(`its version (${code}) is not one AutoCAD released`);
+  const v = Number(m[1]);
   const page = bytes[0x13] | (bytes[0x14] << 8);
   let decoder: TextDecoder;
   try {
@@ -2729,6 +2744,8 @@ function blobOf(b: Uint8Array, at: number, segment: (i: number) => number): Uint
  * ACIS data. Every one counts, in any space or block. dwg.check.ts matches them with the DXF twin.
  */
 export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
+  // the releases before R13 keep no ACIS data
+  if (oldCodeOf(bytes)) return [];
   const f = fileOf(bytes, String.fromCharCode(...bytes.subarray(0, 6)));
   const sections = sectionsOf(f);
   const classes = sections.classes ? classesOf(f, sections.classes) : new Map<number, DwgClass>();

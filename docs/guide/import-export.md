@@ -74,7 +74,7 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 ### DWG files
 
-**File › Open** (or dropping a `.dwg` on the start screen) opens an AutoCAD DWG file as a new drawing, and **File › Import › Import DWG…** (or dropping one on the window) brings one into the drawing you have open. It reads every release from R13 to the 2018 format AutoCAD still saves, with no need to save it as DXF first.
+**File › Open** (or dropping a `.dwg` on the start screen) opens an AutoCAD DWG file as a new drawing, and **File › Import › Import DWG…** (or dropping one on the window) brings one into the drawing you have open. It reads every release from R13 to the 2018 format AutoCAD still saves, and the older Release 9, 10, 11 and 12 drawings, with no need to save it as DXF first. A drawing from before Release 9 is refused with what to do.
 
 - Lines, arcs, circles, ellipses, polylines, splines, points, text, blocks (dynamic blocks too), dimensions, leaders, multileaders, tables and hatches come in at the drawing's own size, each DWG layer becoming a class.
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
@@ -87,7 +87,7 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 - A block or xref clipped with XCLIP shows only what is inside its boundary, as in AutoCAD: lines, arcs and outlines are cut where they cross it, fills are cut to it, and a text or point stays when its insertion point is inside. An inverted clip (one that hides what is inside) is drawn whole.
 - External references (xrefs) are drawn from their own files, their layers coming in as classes named like AutoCAD's, `SITEPLAN|WALLS`. Drop the files with the drawing to use them straight away; otherwise the import lists the ones it needs and asks for them, and **Import Without Them** leaves them out. An overlay isn't drawn inside another xref, as in AutoCAD.
 
-**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
+**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. In a Release 9 to 12 drawing, dimensions come in without their blocks and text in the default font. Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
 
 ### MicroStation DGN files
 
@@ -238,6 +238,20 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 ### Collada (SketchUp)
 
 **Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports, and `.zae` packages: components instanced from the library, nested transforms and materials' diffuse colours and textures, grouped by the model's top-level nodes. Collada 1.4.0, 1.4.1 and 1.5 files read, in UTF-8 or UTF-16. A `.kmz` holding only placemarks, with no model, comes in as GIS data (see [GeoJSON and KML](#geojson-and-kml)).
+
+### VRML, X3D and AMF
+
+**Import VRML or X3D…** reads VRML 1.0 and VRML 97 (`.wrl`, gzipped or not) and X3D in XML or classic text (`.x3d`, `.x3dv`, `.x3dz`): each shape is a mesh in its material's colour, placed by its transforms, with boxes, spheres, cones, cylinders, extrusions and elevation grids made into faces. VRML and X3D are metres with y up. **Import AMF…** reads the 3D printing format AMF, zipped or plain, in its own unit: each object's volumes are meshes in their colour, and constellations place them.
+
+**Limits:** textures, lines and points, text, prototype bodies and other files a scene links (`Inline`) are left out and counted, and X3D binary files are refused. An AMF's textures and curved triangles are left out.
+
+### LandXML and CityGML
+
+**Import LandXML…** reads a survey's or civil design's LandXML (1.0 to 2.0): terrain surfaces as meshes, breaklines, alignments, parcels and plan features as 3D polygons, and survey points as loci, in the file's units. **Import CityGML…** reads CityGML 1.0, 2.0 and 3.0 city models: each building's walls, roofs, ground and other surfaces as meshes in a class for its kind, terrain as a mesh, coloured by the model's appearance. Both open from a `.xml` too (or a `.gml`), dropped or with **File › Open**, told apart by what the file holds.
+
+A model in a map's coordinates, kilometres from 0, is moved so its middle is at the origin (the import says from where), as 3D drawings lose precision far from it.
+
+**Limits:** LandXML spirals are drawn as straight lines, profiles, cross-sections and surveys are counted and left out. CityGML textures and attributes are left out, windows and doors don't cut their walls, and CityJSON is refused.
 
 ### Blender
 

@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3490 parts: 175 ✅, 1816 🟡, 219 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3525 parts: 219 ✅, 1965 🟡, 259 🟠, 1082 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -53,14 +53,14 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 250 | 2 | 212 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 153 | 29 | 96 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 132 | 8 | 81 | 24 | 19 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 144 | 8 | 89 | 26 | 21 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Read BasicFileInfo's stream version from Autodesk's `rst_basic` sample of each year (2015 to 2027, all public… |
 | [Rhino (.3dm)](3dm.md) | 96 | 1 | 56 | 10 | 29 | 1% | 59% | 2026-12-06 | Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as… |
 | [Blender (.blend)](blend.md) | 76 | 3 | 42 | 5 | 26 | 4% | 59% | 2026-12-06 | Find why the two public 5.x files come in empty (the scene walk in 5.x), with a Blender 5 to compare; moves t… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Warn when `unreadRootEntities` is above zero on a classic import, so a model that lost geometry says so (move… |
 | [Allplan (.ndw)](ndw.md) | 50 | 0 | 29 | 12 | 9 | 0% | 58% | 2026-12-06 | Find the class numbers of arcs, texts and hatchings in the 2027 public template files (starting from the 2D l… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 25 | 6 | 0 | 2 | 76% | 94% | 2026-12-06 | Check the CRC-32 of each entry when reading, and refuse a damaged one with its name (the CRC-32 line). |
-| [MicroStation (.dgn)](dgn.md) | 31 | 0 | 0 | 0 | 31 | 0% | 0% | 2026-12-06 | Read dgnlib-1.1 (MIT) and GDAL's `ogr/ogrsf_frmts/dgn` (MIT/X) for the V7 element header and the line, shape,… |
+| [MicroStation (.dgn)](dgn.md) | 30 | 0 | 14 | 3 | 13 | 0% | 47% | 2026-12-06 | Find a public V7 DGN with cells, text with each justification, and a 3D file with arcs (the seeds do not have… |
 | [3ds Max (.max)](max.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read BlenderMax's `file-structure.md` (in BlenderMax's docs) (GPL-3.0, so facts and a port of any logic, not… |
 | [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
@@ -79,9 +79,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 64 | 1 | 36 | 3% | 64% | 2026-12-06 | Write entity colours and lineweights, and the layers' colour and weight (ENTITIES colour, lineweight and LAYE… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 69 | 1 | 31 | 3% | 69% | 2026-12-06 | Wire `dxfCodePage` into the two callers: `app/fileio.ts` `readDxfText` (fall back to `dxfCodePage(head) ?? "w… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
-| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 72 | 0 | 45 | 2 | 25 | 0% | 63% | 2026-12-06 | Read a foreign IFC2X3 file and an IFC4 file from buildingSMART's samples through the importer, and fill the i… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 74 | 0 | 49 | 3 | 22 | 0% | 66% | 2026-12-06 | Carry each part's property sets (`extras.ifc.psets`) onto its object's record on import, the mirror of the ex… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
@@ -98,14 +98,14 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 83 | 12 | 51 | 5 | 15 | 14% | 76% | 2026-12-06 | Read `normals` and `primvars:st` on import (with their interpolation), so shading and texture coordinates com… |
 | [Autodesk FBX (.fbx)](fbx.md) | 80 | 23 | 34 | 4 | 19 | 29% | 71% | 2026-12-06 | Read a public FBX of each of 7.1, 7.2, 7.3, 7.5 and 7.7 that another program wrote (ufbx's and assimp's test… |
-| [glTF (.glb, .gltf)](glb.md) | 67 | 0 | 30 | 1 | 36 | 0% | 45% | 2026-12-06 | Read `baseColorTexture` with `TEXCOORD_0` and its image (`MeshTexture`), so textured models come in textured.… |
-| [Collada (.dae)](dae.md) | 52 | 0 | 28 | 2 | 22 | 0% | 54% | 2026-12-06 | Read the profile_COMMON `transparent` and `transparency` values into a part's `opacity`, so the writer's see-… |
-| [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 40 | 0 | 0 | 0 | 40 | 0% | 0% | 2026-12-06 | Read VRML97 `Shape` with `IndexedFaceSet`, `Coordinate`, `Transform` and `DEF`/`USE`, with the text parser's… |
-| [Wavefront OBJ (.obj, .mtl)](obj.md) | 40 | 0 | 18 | 0 | 22 | 0% | 45% | 2026-12-06 | Read the `.mtl` next to the `.obj` (found by `mtllib`, else by name) for `Kd`, `d` and `Tr`, and split parts… |
+| [glTF (.glb, .gltf)](glb.md) | 77 | 0 | 51 | 1 | 25 | 0% | 66% | 2026-12-06 | Read the base colour texture's alpha for MASK and BLEND (needs an image decode outside Node, or a PNG decoder… |
+| [Collada (.dae)](dae.md) | 55 | 0 | 39 | 2 | 14 | 0% | 71% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
+| [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
+| [Wavefront OBJ (.obj, .mtl)](obj.md) | 41 | 13 | 16 | 0 | 12 | 32% | 71% | 2026-12-06 | Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants.… |
 | [3MF (.3mf)](3mf.md) | 33 | 0 | 18 | 0 | 15 | 0% | 55% | 2026-12-06 | Read `texture2d` and `texture2dgroup` with `tex2coord` and the image in the package, into a part's `texture`… |
 | [3D Studio (.3ds)](3ds.md) | 32 | 1 | 14 | 3 | 14 | 3% | 47% | 2026-12-06 | Read the master scale chunk `0x0100` and apply it to the units the dialog gets, so a 3ds Max file in its own… |
 | [PLY (.ply)](ply.md) | 30 | 7 | 13 | 3 | 7 | 23% | 67% | 2026-12-06 | Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Move… |
-| [AMF (.amf)](amf.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names and `unit` values abov… |
+| [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
 | [STL (.stl)](stl.md) | 23 | 4 | 15 | 0 | 4 | 17% | 83% | 2026-12-06 | Add a check for `parseStl`: round trip through `exportStlBinary` and `exportStlAscii`, a binary file whose he… |
 
 ### Pages and pictures
@@ -127,11 +127,11 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [LAS and LAZ (.las, .laz)](las.md) | 49 | 0 | 0 | 0 | 49 | 0% | 0% | 2026-12-06 | Read the public header (lines `File signature`, `Point data record format`, `Scale factors`, `Offsets`, `Max… |
 | [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 42 | 0 | 30 | 0 | 12 | 0% | 71% | 2026-12-06 | Add a `shapefile.check.ts` that round-trips a set from `shapefileSet` through `parseShp` and `parseDbf`, and… |
-| [CityGML (.gml)](citygml.md) | 38 | 0 | 0 | 0 | 38 | 0% | 0% | 2026-12-06 | Read a CityGML 2.0 file's `CityModel` and its `cityObjectMember`s, with the city object's class and its `boun… |
+| [CityGML (.gml)](citygml.md) | 38 | 1 | 24 | 6 | 7 | 3% | 66% | 2026-12-06 | Cut each opening out of its wall polygon (a hole in the wall) so a window and its wall share no area (lines `… |
 | [E57 (.e57)](e57.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read the 48-byte header and the page layout with CRC-32C checking (lines `File header`, `Pages of 1024 bytes`… |
-| [LandXML (.xml)](landxml.md) | 28 | 0 | 0 | 0 | 28 | 0% | 0% | 2026-12-06 | Read a `TIN` surface (`Pnts` and `Faces`) into a mesh with its units applied, and the north-east axis rule (l… |
-| [KML (.kml, .kmz)](kml.md) | 25 | 0 | 13 | 0 | 12 | 0% | 52% | 2026-12-06 | Read plain KML placemarks, `Polygon`, `LineString` and `Point` geometry back into drawing objects, so Rodeo c… |
-| [GeoJSON (.geojson)](geojson.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read a FeatureCollection of Point, LineString and Polygon features into plain shapes with their properties ke… |
+| [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
+| [LandXML (.xml)](landxml.md) | 29 | 3 | 17 | 5 | 4 | 10% | 69% | 2026-12-06 | Read the tangent-form curves and lines (`PI`, `radius`, `dirStart`, `length`) by chaining from the previous e… |
+| [GeoJSON (.geojson, .json)](geojson.md) | 24 | 18 | 6 | 0 | 0 | 75% | 100% | 2026-12-06 | Cut lines and polygons that cross the antimeridian (RFC 7946 section 3.1.9) in the reader, so a world file im… |
 
 ### Parts, plug-ins and scripts
 

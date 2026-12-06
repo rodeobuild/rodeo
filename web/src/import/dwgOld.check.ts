@@ -1,0 +1,395 @@
+// Checks the DWG reader for the releases before R13 (dwgOld.ts). Run from web/:
+//   npx tsx src/import/dwgOld.check.ts
+// Small R9, R10 and R11 drawings are built here byte by byte (layers, a line type, a block, and one
+// of each drawn kind) and read back, so the three layouts are checked with no file on disk. With
+// DWG_SAMPLES set to the version-samples/dwg folder, every pre-R13 sample is read, and each one with a
+// DXF twin (beside it, or in the sibling dxf folder under the same version code) must give the same
+// drawn objects by type, coordinates, layers and block names, within 1e-6.
+
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { oldBlockKey, parseDwgOld, readOldDwg, type OldParts } from "./dwgOld.ts";
+import { parseDwg } from "./dwg.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+/** A little-endian byte writer for the test drawings. */
+class W {
+  readonly out: number[] = [];
+  u8(v: number): this {
+    this.out.push(v & 0xff);
+    return this;
+  }
+  u16(v: number): this {
+    return this.u8(v).u8(v >> 8);
+  }
+  u32(v: number): this {
+    return this.u16(v & 0xffff).u16(Math.floor(v / 0x10000) & 0xffff);
+  }
+  s16(v: number): this {
+    return this.u16(v < 0 ? v + 0x10000 : v);
+  }
+  f64(v: number): this {
+    const b = new DataView(new ArrayBuffer(8));
+    b.setFloat64(0, v, true);
+    for (let i = 0; i < 8; i++) this.out.push(b.getUint8(i));
+    return this;
+  }
+  /** a fixed-length name, NUL padded */
+  name(s: string, n: number): this {
+    for (let i = 0; i < n; i++) this.out.push(i < s.length ? s.charCodeAt(i) : 0);
+    return this;
+  }
+  /** a text value: a 16-bit length, then the characters */
+  tv(s: string): this {
+    this.u16(s.length);
+    for (const c of s) this.out.push(c.charCodeAt(0));
+    return this;
+  }
+  pad(n: number): this {
+    for (let i = 0; i < n; i++) this.out.push(0);
+    return this;
+  }
+}
+
+/**
+ * One object record: type, flag, size (counted from the type byte), layer and options, then the
+ * optional common fields the flag names (paper byte, colour, line type, elevation), then the body.
+ * R11 objects carry two more trailing bytes.
+ */
+function record(gen: number, type: number, flag: number, layer: number, opts: number, body: W, elev = 0): number[] {
+  const w = new W().u8(type).u8(flag).u16(0).u16(layer).u16(opts);
+  if (flag & 0x40) w.u8(0);
+  if (flag & 1) w.u8(0);
+  if (flag & 2) (gen === 11 ? w.u16(0) : w.u8(0));
+  const noElev = type === 1 || type === 2 || type === 21 || type === 22;
+  if (gen === 9 ? flag & 4 : flag & 4 && !noElev) w.f64(elev);
+  const out = [...w.out, ...body.out];
+  if (gen === 11) out.push(0, 0);
+  out[2] = out.length & 0xff;
+  out[3] = out.length >> 8;
+  return out;
+}
+
+/** A drawing of one generation: three layers, one line type, one block holding a line, and the entities. */
+function buildOld(gen: number, entities: number[][], paper: number[][] = []): { code: string; bytes: Uint8Array } {
+  const code = gen === 9 ? "AC1004" : gen === 10 ? "AC1006" : "AC1009";
+  const r11 = gen === 11 ? 2 : 0;
+  const sizes = { block: gen === 11 ? 45 : 37, layer: gen === 11 ? 41 : 37, ltype: gen === 11 ? 191 : 187 };
+  const blockRec = (name: string, offset: number): number[] => {
+    const w = new W().u8(0).name(name, 32);
+    if (gen === 11) w.u16(0xffff);
+    w.u32(offset);
+    return w.pad(sizes.block - w.out.length).out;
+  };
+  const layerRec = (name: string, color: number, ltype: number, flag: number): number[] => {
+    const w = new W().u8(flag).name(name, 32);
+    if (gen === 11) w.u16(0xffff);
+    w.s16(color).u16(ltype);
+    return w.pad(sizes.layer - w.out.length).out;
+  };
+  const ltypeRec = (name: string): number[] => {
+    const w = new W().u8(0).name(name, 32);
+    if (gen === 11) w.u16(0xffff);
+    w.name("Solid line", 48).u8(0).u8(0).f64(0);
+    for (let i = 0; i < 12; i++) w.f64(0);
+    return w.pad(sizes.ltype - w.out.length).out;
+  };
+  void r11;
+  // the block: its BLOCK entity (base point 0,0), a line from (2,3) to (5,6), and its ENDBLK
+  const blockLine = gen === 9 ? [2, 3, 4, 5] : [2, 3, 4, 5, 6, 7];
+  const lineBody = new W();
+  for (const v of blockLine) lineBody.f64(v);
+  const blocks = [
+    ...record(gen, 12, 0, 0, 0, new W().f64(0).f64(0)),
+    ...record(gen, 1, 0, 0, 0, lineBody),
+    ...record(gen, 13, 0, 0, 0, new W()),
+  ];
+  const entityBytes = [...entities.flat(), ...paper.flat()];
+  const entitiesAt = 0x400;
+  const blocksAt = 0x800;
+  const file = new Uint8Array(0x1000);
+  const put = (at: number, data: number[]): void => {
+    file.set(data, at);
+  };
+  put(0, new W().name(code, 6).out);
+  put(0x14, new W().u32(entitiesAt).u32(entitiesAt + entityBytes.length).u32(blocksAt).u32(blocks.length).out);
+  const loc = (size: number, number: number, address: number): number[] => new W().u16(size).u16(number).u16(0).u32(address).out;
+  put(0x2c, [...loc(sizes.block, 1, 0x200), ...loc(sizes.layer, 3, 0x300), ...loc(0, 0, 0), ...loc(sizes.ltype, 1, 0x380), ...loc(0, 0, 0)]);
+  // the BLOCK record's offset is 0x40000000 (its BLOCK entity is first in the blocks section)
+  put(0x200, blockRec("BLOCK1", 0x40000000));
+  put(0x300, [...layerRec("0", 7, 0, 0), ...layerRec("WALLS", 3, 0, 0), ...layerRec("OFF", -2, 0, 0)]);
+  put(0x380, ltypeRec("CONTINUOUS"));
+  put(entitiesAt, entityBytes);
+  put(blocksAt, blocks);
+  return { code, bytes: file };
+}
+
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6;
+type Pairs = { code: number; value: string }[];
+const val = (pairs: Pairs, code: number): string | undefined => pairs.find((p) => p.code === code)?.value;
+const num = (pairs: Pairs, code: number): number => Number(val(pairs, code));
+
+console.log("-- built drawings");
+
+// R11: one of each drawn kind, the deleted line, a paper space line, and the layer and line type tables
+{
+  const line = record(11, 1, 0, 1, 0, new W().f64(1).f64(2).f64(3).f64(4).f64(5).f64(6));
+  const flatLine = record(11, 1, 4, 1, 0, new W().f64(7).f64(8).f64(9).f64(10));
+  const text = record(11, 7, 4, 0, 0x60, new W().f64(1).f64(4).f64(0.75).tv("FOO").u8(3).f64(2).f64(3), 2);
+  const arc = record(11, 8, 0, 0, 0, new W().f64(5).f64(5).f64(1).f64(Math.PI / 2).f64(Math.PI));
+  const circle = record(11, 3, 0, 0, 0, new W().f64(3).f64(1).f64(1));
+  const insert = record(11, 14, 0, 0, 0x0f, new W().u16(0).f64(6).f64(1).f64(3).f64(0.5).f64(Math.PI / 6).f64(0.25));
+  const poly = record(11, 19, 0, 0, 1, new W().u8(1));
+  const vert1 = record(11, 20, 0, 0, 0, new W().f64(5).f64(7));
+  const vert2 = record(11, 20, 0, 0, 0, new W().f64(6).f64(8));
+  const seqend = record(11, 17, 0, 0, 0, new W());
+  const deleted = record(11, 1, 0, 0, 0, new W().f64(50).f64(50).f64(60).f64(60).f64(0).f64(0));
+  deleted[0] = 0x81;
+  const paperLine = record(11, 1, 0x40, 0, 0, new W().f64(70).f64(70).f64(71).f64(71).f64(0).f64(0));
+  const built = buildOld(11, [line, flatLine, text, arc, circle, insert, poly, vert1, vert2, seqend, deleted], [paperLine]);
+  const p: OldParts = readOldDwg(built.bytes, built.code);
+  const m = p.model;
+  const of = (t: string) => m.filter((e) => e.type === t);
+  const lines = of("LINE");
+  check(lines.length === 2, `R11: two model lines are read, the deleted one is not (${lines.length})`);
+  check(lines[0] !== undefined && val(lines[0].pairs, 8) === "WALLS" && near(num(lines[0].pairs, 10), 1) && near(num(lines[0].pairs, 21), 5) && near(num(lines[0].pairs, 31), 6), "R11: a 3D line reads its layer, start and end with z");
+  check(lines[1] !== undefined && near(num(lines[1].pairs, 10), 7) && near(num(lines[1].pairs, 20), 8) && near(num(lines[1].pairs, 11), 9) && near(num(lines[1].pairs, 21), 10) && num(lines[1].pairs, 31) === 0, "R11: a line with the elevation flag reads 2D points, z zero");
+  const t = of("TEXT")[0];
+  check(t !== undefined && val(t.pairs, 1) === "FOO" && near(num(t.pairs, 40), 0.75) && near(num(t.pairs, 30), 2) && near(num(t.pairs, 72), 3) && near(num(t.pairs, 11), 2) && near(num(t.pairs, 21), 3), "R11: text value, height, elevation, justification and alignment point read, 16-bit text length");
+  const a = of("ARC")[0];
+  check(a !== undefined && near(num(a.pairs, 40), 1) && near(num(a.pairs, 50), 90) && near(num(a.pairs, 51), 180), "R11: arc radius and start and end angles (degrees) read");
+  check(of("CIRCLE").length === 1 && near(num(of("CIRCLE")[0].pairs, 40), 1), "R11: circle read with its radius");
+  const ins = of("INSERT")[0];
+  check(ins !== undefined && val(ins.pairs, 2) === oldBlockKey(0) && near(num(ins.pairs, 10), 6) && near(num(ins.pairs, 41), 3) && near(num(ins.pairs, 42), 0.5) && near(num(ins.pairs, 43), 0.25), "R11: insert block, point and scales read in option order (x, y, z)");
+  check(ins !== undefined && near(num(ins.pairs, 50), 30), "R11: insert rotation (radians in the file) read in degrees");
+  const pl = of("POLYLINE")[0];
+  check(pl !== undefined && val(pl.pairs, 66) === "1" && val(pl.pairs, 70) === "1", "R11: polyline with vertices-follow and closed flags");
+  const vs = of("VERTEX");
+  check(vs.length === 2 && near(num(vs[1].pairs, 10), 6) && near(num(vs[1].pairs, 20), 8), "R11: polyline vertices read in order");
+  const si = m.findIndex((e) => e.type === "POLYLINE");
+  check(m[si + 1]?.type === "VERTEX" && m[si + 2]?.type === "VERTEX" && m[si + 3]?.type === "SEQEND", "R11: the polyline's end follows its vertices");
+  check(p.paper.length === 1 && near(num(p.paper[0].pairs, 10), 70) && m.every((e) => e.type !== "LINE" || near(num(e.pairs, 10), 70) === false), "R11: a paper space line goes to paper space, not model space");
+  const blk = p.blocks.get(oldBlockKey(0));
+  check(p.blockNames[0] === "BLOCK1" && blk !== undefined && blk.entries.length === 1 && blk.entries[0].type === "LINE" && near(num(blk.entries[0].pairs, 11), 5), "R11: block BLOCK1 holds its own line, read from the blocks section");
+  const walls = p.tables.layers.get("WALLS");
+  const off = p.tables.layers.get("OFF");
+  check(walls?.index === 3 && walls.shown === true && off?.shown === false && off.index === 2, "R11: layers read with colours; a negative colour is off");
+  check(p.tables.layers.get("0")?.index === 7 && p.tables.lineTypes.get("CONTINUOUS")?.dashes.length === 0, "R11: layer 0 colour 7 and the line type table read");
+  const d = parseDwgOld(built.bytes, built.code);
+  check(d.release === "R11/R12" && d.entities.length > 0, "R11: parseDwgOld returns a DwgDrawing with its release");
+}
+
+// R9 and R10: the point layout, the line layout, and the layer and block tables
+for (const gen of [9, 10] as const) {
+  const line = gen === 9 ? record(9, 1, 0, 0, 0, new W().f64(1).f64(2).f64(4).f64(5)) : record(10, 1, 0, 0, 0, new W().f64(1).f64(2).f64(3).f64(4).f64(5).f64(6));
+  const point = record(gen, 2, 0, 0, 0, new W().f64(9).f64(8).f64(7));
+  const built = buildOld(gen, [line, point]);
+  const p = readOldDwg(built.bytes, built.code);
+  const l = p.model.find((e) => e.type === "LINE");
+  check(l !== undefined && near(num(l.pairs, 10), 1) && near(num(l.pairs, 20), 2) && near(num(l.pairs, 11), 4) && near(num(l.pairs, 21), 5), `R${gen}: a line's two points are read (${built.code})`);
+  if (gen === 10) {
+    check(l !== undefined && near(num(l.pairs, 30), 3) && near(num(l.pairs, 31), 6), "R10: a line with no flag 4 holds 3D points, z read");
+    const pt = p.model.find((e) => e.type === "POINT");
+    check(pt !== undefined && near(num(pt.pairs, 20), 8) && near(num(pt.pairs, 30), 7), "R10: a point has its z");
+  } else {
+    check(l !== undefined && num(l.pairs, 31) === 0, "R9: a line is 2D");
+    const pt = p.model.find((e) => e.type === "POINT");
+    check(pt !== undefined && near(num(pt.pairs, 20), 8) && num(pt.pairs, 30) === 0, "R9: a point is 2D");
+  }
+  check(p.tables.layers.get("WALLS")?.index === 3 && p.tables.layers.get("OFF")?.shown === false, `R${gen}: the layer table reads`);
+  check(p.blockNames[0] === "BLOCK1" && p.blocks.get(oldBlockKey(0))?.entries.length === 1, `R${gen}: the block table names BLOCK1 and its block reads`);
+}
+
+// refusals: codes not read here, and codes after 2018, get a clear message
+const refusal = (bytes: Uint8Array): string => {
+  try {
+    parseDwg(bytes);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+const headed = (code: string): Uint8Array => new TextEncoder().encode(`${code}${"\0".repeat(200)}`);
+check(refusal(headed("AC1002")).includes("save it as DXF"), "AC1002 (2.5) is still refused, with a message to save as DXF");
+check(refusal(headed("AC1019")).includes("not one AutoCAD released"), "AC1019 is refused as not released");
+check(refusal(headed("AC1033")).includes("after AutoCAD 2018"), "AC1033 (after 2018) is refused, not read with the 2018 layout");
+
+/** The DXF twin's objects and layers, read from its group codes. */
+interface Ent {
+  type: string;
+  pairs: Pairs;
+}
+function dxfParts(text: string): { entities: Ent[]; blocks: Map<string, Ent[]>; layers: Map<string, { color: number; off: boolean }> } {
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  const pairs: Pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push({ code: Number(lines[i]), value: lines[i + 1] });
+  const entities: Ent[] = [];
+  const blocks = new Map<string, Ent[]>();
+  const layers = new Map<string, { color: number; off: boolean }>();
+  let section = "";
+  let block: Ent[] | null = null;
+  let blockName = "";
+  let layer: { name: string; color: number; flags: number } | null = null;
+  const closeLayer = (): void => {
+    if (layer && layer.name) layers.set(layer.name, { color: Math.abs(layer.color), off: layer.color < 0 || (layer.flags & 1) !== 0 });
+    layer = null;
+  };
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i];
+    if (p.code === 0 && p.value === "SECTION") section = pairs[i + 1]?.value ?? "";
+    if (p.code === 0 && p.value === "ENDSEC") {
+      closeLayer();
+      section = "";
+    }
+    if (section === "ENTITIES") {
+      if (p.code === 0) entities.push({ type: p.value, pairs: [] });
+      else entities[entities.length - 1]?.pairs.push(p);
+    } else if (section === "BLOCKS") {
+      if (p.code === 0 && p.value === "BLOCK") {
+        block = [];
+        blockName = "";
+      } else if (p.code === 0 && p.value === "ENDBLK") {
+        block = null;
+      } else if (block !== null && p.code === 2 && blockName === "") {
+        blockName = p.value.toUpperCase();
+        blocks.set(blockName, block);
+      } else if (block !== null && p.code === 0) {
+        if (blockName) block.push({ type: p.value, pairs: [] });
+      } else if (block !== null && blockName) {
+        block[block.length - 1]?.pairs.push(p);
+      }
+    } else if (section === "TABLES") {
+      if (p.code === 0 && p.value === "LAYER") {
+        closeLayer();
+        layer = { name: "", color: 7, flags: 0 };
+      } else if (p.code === 0) closeLayer();
+      else if (layer && p.code === 2) layer.name = p.value.toUpperCase();
+      else if (layer && p.code === 62) layer.color = Number(p.value);
+      else if (layer && p.code === 70) layer.flags = Number(p.value);
+    }
+  }
+  return { entities, blocks, layers };
+}
+
+/** The object types Rodeo draws, and the numeric codes compared. A twin's absent code counts as 0 where the reader writes 0. */
+const DRAWN = new Set(["LINE", "POINT", "CIRCLE", "ARC", "TEXT", "TRACE", "SOLID", "3DFACE", "3DLINE", "INSERT", "POLYLINE", "VERTEX"]);
+const NUMERIC = [10, 11, 12, 13, 20, 21, 22, 23, 30, 31, 32, 33, 38, 40, 41, 42, 43, 44, 45, 50, 51];
+
+/**
+ * The differences between the reader's objects and the twin's. Blocks are matched by their place in
+ * the BLOCK table, since the DXF numbers its names (the DWG's "*D" is the twin's "*D2"). With
+ * `jumpGap` set, the twin's second polyline (with its vertices) is the one the DWG holds as a JUMP
+ * record, which the reader does not read: it is counted and left out of both sides.
+ */
+function compareToTwin(parts: OldParts, dxfText: string, jumpGap: boolean): string[] {
+  const dxf = dxfParts(dxfText);
+  const diffs: string[] = [];
+  const drawn = (list: readonly Ent[]): Ent[] => list.filter((e) => DRAWN.has(e.type));
+  const sameList = (ours0: readonly Ent[], theirs0: readonly Ent[], where: string, gap: boolean): void => {
+    let ours = drawn(ours0);
+    let theirs = drawn(theirs0);
+    if (gap) {
+      const polylines = (list: readonly Ent[]): number => list.filter((e) => e.type === "POLYLINE").length;
+      const verts = (list: readonly Ent[]): number => list.filter((e) => e.type === "VERTEX").length;
+      if (polylines(theirs) !== polylines(ours) + 1 || verts(theirs) !== verts(ours) + 3) {
+        diffs.push(`${where}: the twin does not have exactly one more polyline (and its three vertices) than the reader`);
+      }
+      ours = ours.filter((e) => e.type !== "POLYLINE" && e.type !== "VERTEX");
+      theirs = theirs.filter((e) => e.type !== "POLYLINE" && e.type !== "VERTEX");
+    }
+    if (ours.length !== theirs.length) {
+      diffs.push(`${where}: ${ours.length} drawn objects, the twin has ${theirs.length}`);
+      return;
+    }
+    ours.forEach((x, i) => {
+      const y = theirs[i];
+      if (x.type !== y.type) {
+        diffs.push(`${where} ${i}: ${x.type} against ${y.type}`);
+        return;
+      }
+      // a TRACE or SOLID corner carries the elevation in group 30 to 33 (the twin) as well as group 38 (the reader)
+      const cornerZ = (x.type === "TRACE" || x.type === "SOLID") && val(y.pairs, 30) !== undefined;
+      for (const c of NUMERIC) {
+        if (cornerZ && c === 38) continue;
+        const xv = val(x.pairs, c);
+        const yv = val(y.pairs, c);
+        if (xv === undefined && yv === undefined) continue;
+        const xn = xv === undefined ? 0 : Number(xv);
+        const yn = yv === undefined ? 0 : Number(yv);
+        if (!near(xn, yn)) diffs.push(`${where} ${i} ${x.type} code ${c}: ${xv} against ${yv}`);
+      }
+      const xl = (val(x.pairs, 8) ?? "0").toUpperCase();
+      const yl = (val(y.pairs, 8) ?? "0").toUpperCase();
+      if (xl !== yl) diffs.push(`${where} ${i} ${x.type} layer ${xl} against ${yl}`);
+      if (x.type === "TEXT" && val(x.pairs, 1) !== val(y.pairs, 1)) diffs.push(`${where} ${i} TEXT ${val(x.pairs, 1)} against ${val(y.pairs, 1)}`);
+    });
+  };
+  sameList(parts.model, dxf.entities, "ENTITIES", jumpGap);
+  const twinBlocks = [...dxf.blocks.values()];
+  parts.blockNames.forEach((name, i) => {
+    const ours = parts.blocks.get(oldBlockKey(i))?.entries ?? [];
+    sameList(ours, twinBlocks[i] ?? [], `block ${name}`, false);
+  });
+  for (const [name, l] of parts.tables.layers) {
+    const t = dxf.layers.get(name);
+    if (!t) diffs.push(`layer ${name} is not in the twin`);
+    else if (t.color !== l.index || t.off === l.shown) diffs.push(`layer ${name}: colour ${l.index} shown ${l.shown} against ${t.color} off ${t.off}`);
+  }
+  return diffs;
+}
+
+console.log("-- samples");
+const samples = process.env.DWG_SAMPLES;
+if (!samples) {
+  console.log("skip  DWG_SAMPLES not set: the public pre-R13 samples are not read");
+} else {
+  const dxfRoot = join(dirname(samples), "dxf");
+  const walk = (dir: string, out: string[]): void => {
+    for (const n of readdirSync(dir)) {
+      const p = join(dir, n);
+      if (statSync(p).isDirectory()) walk(p, out);
+      else if (/\.dwg$/i.test(n)) out.push(p);
+    }
+  };
+  const files: string[] = [];
+  walk(samples, files);
+  let read = 0;
+  let compared = 0;
+  for (const path of files.filter((f) => /\/AC(1004|1006|1009)\//.test(f)).sort()) {
+    const folder = basename(dirname(path));
+    const rel = path.slice(samples.length + 1);
+    const bytes = new Uint8Array(readFileSync(path));
+    let d;
+    try {
+      d = parseDwg(bytes);
+    } catch (e) {
+      check(false, `${rel} reads (${(e as Error).message})`);
+      continue;
+    }
+    read++;
+    const unread = Object.keys(d.unreadable);
+    check(unread.length === 0, `${rel}: every object reads (${unread.length ? JSON.stringify(d.unreadable) : "none unread"})`);
+    const twin = [path.replace(/\.dwg$/i, ".dxf"), join(dxfRoot, folder, `${basename(path, ".dwg")}.dxf`)].find((t) => existsSync(t));
+    if (!twin) {
+      console.log(`info  ${rel}: release ${d.release}, no DXF twin (read only)`);
+      continue;
+    }
+    compared++;
+    // AC1004 and AC1006 entities.dwg hold the second polyline of the twin as a JUMP record: a known gap
+    const jumpGap = /AC100[46]\/entities\.dwg$/.test(rel);
+    const diffs = compareToTwin(readOldDwg(bytes, folder), readFileSync(twin, "latin1"), jumpGap);
+    check(diffs.length === 0, `${rel} matches ${basename(twin)}${jumpGap ? " (known gap: the JUMP-held polyline is not read)" : ""} (${diffs.length === 0 ? "same objects, coordinates, layers" : diffs.slice(0, 3).join("; ")})`);
+  }
+  check(read > 0 && compared > 0, `${read} pre-R13 samples read, ${compared} compared with a DXF twin`);
+}
+
+if (failures > 0) {
+  console.log(`\n${failures} failed`);
+  process.exit(1);
+}
+console.log("\nall passed");

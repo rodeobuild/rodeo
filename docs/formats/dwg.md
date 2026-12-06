@@ -1,6 +1,6 @@
 # AutoCAD DWG (.dwg)
 
-AutoCAD's native drawing format, from Release 1 (1982) to the 2018 layout that AutoCAD 2018 to 2026 still save. It is a custom binary format, not published by Autodesk as a spec. The file is a set of named sections (header, classes, object map, objects; from R2004 each section is cut into compressed, sometimes encrypted pages) and every object is a bit-packed record whose fields depend on the release. The reference is the Open Design Alliance's "Open Design Specification for .dwg files" (v5.4.1 is the version Rodeo's reader follows); LibreDWG and ACadSharp were used as cross-checks. Rodeo reads R13 (AC1012) to the 2018 layout (AC1032) and decodes only the objects it draws; it does not write DWG (it writes DXF, see [dxf.md](dxf.md)).
+AutoCAD's native drawing format, from Release 1 (1982) to the 2018 layout that AutoCAD 2018 to 2026 still save. It is a custom binary format, not published by Autodesk as a spec. The file is a set of named sections (header, classes, object map, objects; from R2004 each section is cut into compressed, sometimes encrypted pages) and every object is a bit-packed record whose fields depend on the release. The reference is the Open Design Alliance's "Open Design Specification for .dwg files" (v5.4.1 is the version Rodeo's reader follows); LibreDWG and ACadSharp were used as cross-checks. Rodeo reads R9 (AC1004), R10 (AC1006) and R11/R12 (AC1009) through `web/src/import/dwgOld.ts`, and R13 (AC1012) to the 2018 layout (AC1032); it decodes only the objects it draws; it does not write DWG (it writes DXF, see [dxf.md](dxf.md)).
 
 | | |
 |---|---|
@@ -8,15 +8,15 @@ AutoCAD's native drawing format, from Release 1 (1982) to the 2018 layout that A
 | Extensions | `.dwg` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#autocad-dwg-dwg) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md. The reference is the ODA Open Design Specification for .dwg files, v5.4.1 (the reader's stated basis; LibreDWG's diff against 5.4.2 is in the survey). Section names come from ACadSharp, not checked against a file here |
-| Rodeo code | read: `web/src/import/dwg.ts` (whole reader), `web/src/import/xclip.ts` (clipped inserts), `web/src/convert/versions.ts` (which releases open); write: none |
-| Checks | `web/src/import/dwg.check.ts` (built R2000 and R2004 files; with `DWG_SAMPLES` set, every public sample against its DXF twin), `web/src/import/xclip.check.ts` |
+| Rodeo code | read: `web/src/import/dwg.ts` (R13 to 2018), `web/src/import/dwgOld.ts` (R9, R10, R11 and R12), `web/src/import/xclip.ts` (clipped inserts), `web/src/convert/versions.ts` (which releases open); write: none |
+| Checks | `web/src/import/dwg.check.ts` (built R2000 and R2004 files; with `DWG_SAMPLES` set, every public sample against its DXF twin), `web/src/import/dwgOld.check.ts` (built R9, R10 and R11 files; with `DWG_SAMPLES`, each pre-R13 sample against its DXF twin, object by object), `web/src/import/xclip.check.ts` |
 | References | LibreDWG (GPL-3.0, C, reads all releases from R1.2 and writes DWG; the widest reader, with its own R2007 page code); ACadSharp (MIT, C#, reads and writes R14 to 2018; its object model is the cross-check for the object decoders); yun-petrel DwgParser (Apache-2.0, C#, AC1015 to AC1032 with cross-version conversion); ODA Open Design Specification for .dwg files (free, Open Design Alliance); ODA File Converter (closed binary; one of the checks named in VERSIONS.md) |
-| Test files | public sample files only: LibreDWG's test data (one folder per release) and ACadSharp's samples, read through `DWG_SAMPLES`. Not run in this sweep |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | public sample files only: LibreDWG's test data (one folder per release) and ACadSharp's samples, read through `DWG_SAMPLES`. This sweep ran `dwg.check` (180 checks pass) and `dwgOld.check` (10 pre-R13 samples read; the three with DXF twins match them object by object; ACEB10 reads with no object unread, no twin) |
+| Last swept | 2026-12-06 against `87928725` |
 
 ## Versions
 
-Marker: the six bytes at 0x00. Rodeo's reader takes R13 on; older files are refused with a message that says to save them as DXF or as a newer DWG. The version rows are in [docs/VERSIONS.md](../VERSIONS.md#autocad-dwg-dwg).
+Marker: the six bytes at 0x00. Rodeo's reader takes R9 (AC1004), R10 (AC1006) and R11/R12 (AC1009) through `dwgOld.ts`, and R13 on through `dwg.ts`; releases before R9 are refused with a message that says to save them as DXF or as a newer DWG. The version rows are in [docs/VERSIONS.md](../VERSIONS.md#autocad-dwg-dwg).
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
@@ -27,9 +27,9 @@ Marker: the six bytes at 0x00. Rodeo's reader takes R13 on; older files are refu
 | AutoCAD 2.10 | `AC2.10` | pre-R13 layout; refused | ⬜ refused |
 | AutoCAD 2.5 | `AC1002` | pre-R13 layout; refused | ⬜ refused |
 | AutoCAD 2.6 | `AC1003` | pre-R13 layout; refused | ⬜ refused |
-| AutoCAD Release 9 | `AC1004` | pre-R13 layout; refused | ⬜ refused |
-| AutoCAD Release 10 | `AC1006` | pre-R13 layout; refused | ⬜ refused |
-| AutoCAD Release 11 and 12 | `AC1009` | R11 and R12 share one layout; refused, with the message to save as DXF | ⬜ refused |
+| AutoCAD Release 9 | `AC1004` | the R9 layout: size-chained records, 2D lines and points, 37-byte table records, EED skipped; read by `dwgOld.ts`. The file's JUMP record hides one polyline (see Open questions) | 🟡 read |
+| AutoCAD Release 10 | `AC1006` | R10 adds z to lines and points (no flag 4) and a 187-byte line type record; read by `dwgOld.ts`, with the same JUMP gap as R9 | 🟡 read |
+| AutoCAD Release 11 and 12 | `AC1009` | R11 and R12 share one layout: two trailing bytes per record, a 16-bit line type index, 45/41/191-byte table records; read by `dwgOld.ts` | 🟡 read |
 | AutoCAD Release 13 | `AC1012` | first layout read. Section locator table at 0x15 (records 0 header, 1 classes, 2 object map). Text is code-page TV strings in the data stream. Object headers carry the entity's EED before its handle, and entities have previous and next links. Thickness and extrusion are full-width BD / 3BD | 🟡 read |
 | AutoCAD Release 14 | `AC1014` | same object forms as R13 for every type Rodeo reads (the reader takes R13 and R14 as one branch). The header reads the current viewport handle | 🟡 read |
 | AutoCAD 2000 to 2002 | `AC1015` | single-bit forms BT and BE (zero thickness, default extrusion). Handle stream offset (RL) given before the handle. Layer and line type handles move into the entity head after the colour. DD (default-relative) doubles in LINE and LWPOLYLINE. Previous and next entity links still there unless their bit is set. Header read from here (for $INSUNITS and $LTSCALE) | 🟡 read |
@@ -39,7 +39,7 @@ Marker: the six bytes at 0x00. Rodeo's reader takes R13 on; older files are refu
 | AutoCAD 2013 to 2017 | `AC1027` | REQUIREDVERSIONS in the header (BLL); binary-data bit in the entity head; new spline scenarios; ACIS data of solids, regions and bodies leaves the entity for the AcDsPrototype_1b section | 🟡 read |
 | AutoCAD 2018 and newer | `AC1032` | an ATTRIB can hold multi-line MTEXT (a kind byte, 2 and 4); one more RL in the header and in the classes section; otherwise the 2013 layout | 🟡 read |
 | not in VERSIONS.md: AutoCAD 2005 code | `AC1019` | code defined but not used by any release (LibreDWG notes it). Rodeo refuses it: not in its release list | ⬜ refused |
-| not in VERSIONS.md: 2027 or later | `AC10xx` above 1032 (none seen) | no sample and no code seen. Rodeo reads any code above 1032 with the 2018 layout, which is a guess until one is seen | 🟡 guessed |
+| not in VERSIONS.md: 2027 or later | `AC10xx` above 1032 (none seen) | no sample and no code seen. `fileOf` refuses any code above 1032 with a message to save as DXF or as an AutoCAD 2018 DWG (dwgOld.check.ts checks AC1033) | ⬜ refused |
 
 ## Ledger
 
@@ -228,6 +228,23 @@ Code: `web/src/import/dwg.ts` (`blockHeader`, `partsOf`, `clipOfInsert`, `modele
 - [ ] 🟡 **Solids, regions and bodies: ACIS data from R2013 (AcDsPrototype_1b section)** — R2013 on — Rodeo: reads — the section's file header gives its segment, schema and data indexes; schemas list their properties; a record whose schema has an ASM_Data property holds the solid's data, which may be spread over blob pages. A section that fails to read leaves the solids without data (counted)
 - [ ] 🟠 **Wireframe data of solids (point, isolines, silhouettes)** — R13 on — Rodeo: — — stepped over; not drawn
 
+### Releases before R13 (dwgOld.ts)
+
+Code: `web/src/import/dwgOld.ts` (`readOldDwg`, `readEntities`, `readBlocks`, `decode`, `commonOf`); the layout follows LibreDWG's decode_r11.c and dwg.spec for these releases, checked against the public samples and their DXF twins (`dwgOld.check.ts`)
+
+- [ ] 🟡 **Header: entity and block addresses, and five table locators** — AC1004, AC1006, AC1009 — Rodeo: reads — entities start and end at 0x14 and 0x18, blocks at 0x1C with their size at 0x20; locators at 0x2C, 10 bytes each (BLOCK, LAYER, STYLE, LTYPE, VIEW): size RS, number RS, flags RS, address RL. Other header variables are not read
+- [ ] 🟡 **Object records (size chain)** — AC1004, AC1006, AC1009 — Rodeo: reads — type RC, flag RC, size RS (counted from the type byte, so the next record is at start plus size), layer RS, options RS, then the extras the flag names (paper byte, colour, line type, elevation, handle). R11 records carry two trailing bytes. Types above 127 are deleted objects and are skipped
+- [ ] 🟡 **Extended entity data (EED)** — AC1004, AC1006, AC1009 — Rodeo: — — one block: an RS size, then that many bytes, stepped over and not kept, so application data is lost. ACEB10.dwg has EED on its entities and reads with no object unread
+- [ ] 🟡 **BLOCK, LAYER and LTYPE table records** — AC1004, AC1006, AC1009 — Rodeo: reads — 37, 37 and 187 bytes in R9 and R10, 45, 41 and 191 in R11 (two more bytes after the name); layer colour (a negative colour is off) and line type index; line type dash lists. A block record's offset finds its BLOCK entity in the blocks section
+- [ ] ⬜ **STYLE table records (194 and 198) and VIEW** — AC1004, AC1006, AC1009 — Rodeo: — — text styles are not read, so pre-R13 text is drawn in the default font
+- [ ] 🟡 **LINE, POINT, CIRCLE, ARC, TRACE, SOLID, 3DFACE and 3DLINE** — AC1004, AC1006, AC1009 — Rodeo: reads — R9 lines and faces are 2D (per-corner z flags on 3DFACE); R10 and R11 lines hold z unless flag 4 says 2D; points hold z from R10; arc angles are radians in the file and degrees here; TRACE and SOLID corners carry the elevation in groups 30 to 33
+- [ ] 🟡 **TEXT** — AC1004, AC1006, AC1009 — Rodeo: reads — insertion point, height, value (a 16-bit length), and rotation, width factor, oblique, justification and alignment by option bits; the style index and generation flags are skipped (font not read)
+- [ ] 🟡 **INSERT** — AC1004, AC1006, AC1009 — Rodeo: reads — block index (the block is `*OLD` plus its table index), point, scales in x, y and z and rotation by option bits 1, 2, 4 and 8, column and row counts and spacings; an insert with attributes is marked (its attributes are not read)
+- [ ] 🟡 **POLYLINE and VERTEX (2D)** — AC1004, AC1006, AC1009 — Rodeo: reads — flags, elevation, closed flag; vertices with point, widths and bulge; the SEQEND of an open polyline. Polyface and polygon meshes (option bits 16 and 32) are not drawn and their vertices are skipped
+- [ ] 🟠 **JUMP (type 18) standing for a polyline header** — AC1004, AC1006 — Rodeo: — — in AC1004/entities.dwg and AC1006/entities.dwg a JUMP record sits where the DXF twin has its second polyline; that polyline's vertices and SEQEND follow the JUMP and are dropped (see Open questions)
+- [ ] 🟠 **DIMENSION (23), SHAPE (4), ATTDEF (15), ATTRIB (16) and VIEWPORT (24)** — AC1004, AC1006, AC1009 — Rodeo: — — located and counted as skipped. The DXF twins draw a dimension's anonymous block (`*D2`), which the reader does not
+- [ ] ⬜ **R2.x layouts (AC1.0, AC1.2, AC1.40, AC1003, AC2.10, AC1.50) and AC1002** — — — Rodeo: — — refused with a message to save as DXF. AC1003 and AC2.10 DXF twins are in the public dxf folder for a later check
+
 ### Fonts and shapes (SHX)
 
 Code: `web/src/import/dwg.ts` (no reader; text is drawn in the default font)
@@ -237,7 +254,7 @@ Code: `web/src/import/dwg.ts` (no reader; text is drawn in the default font)
 
 ## Open questions
 
-- **Codes above 1032.** `fileOf` clamps any AC10xx above 1032 to the 2018 layout and labels it "newer than 2018". No sample of a 2027 or later code has been seen, so this is a guess. The survey lists none. Refusing unknown codes would be safer until one is seen.
+- **Codes above 1032.** `fileOf` refuses any AC10xx above 1032 with a message to save as DXF or as an AutoCAD 2018 DWG (checked by dwgOld.check.ts with AC1033). No sample of a 2027 or later code has been seen, so whether a later release exists, and its layout, is not known.
 - **AC1019 (2005).** The survey notes this code is defined but not used by any release. Rodeo refuses it. Whether any file carries it is not known.
 - **Proxy entity number 498.** Rodeo's table lists 498 as ACAD_PROXY_ENTITY. The ODA spec numbers proxies by class (500 and up), and this number was not checked against it or a file.
 - **Section names.** The names beyond the five wanted (AcDb:Preview, AcDb:SummaryInfo and so on) come from ACadSharp's list from memory of its source. They were not checked against a file in this sweep.
@@ -248,7 +265,11 @@ Code: `web/src/import/dwg.ts` (no reader; text is drawn in the default font)
 - **ATTRIB tag.** The attribute's tag is read and dropped, so only values come in. Whether anything in the DXF walker needs the tag is not checked.
 - **Header variables.** Only $INSUNITS and $LTSCALE are kept. The read-past count depends on the ODA variable order for each release. An error there sets units wrongly with no message (it falls back to unitless).
 - **Maintenance byte.** The R2010 and R2013 extra fields are gated on the maintenance byte being above 3. Files with a lower value in those releases were not checked.
-- **Checks run.** The built R2000 and R2004 files are small (two layers, a line, a text, a block with a circle and an insert). Other releases are covered only by `DWG_SAMPLES`, which this sweep did not run. Statuses for R13 to R2018 are therefore 🟡 unless a line says otherwise.
+- **Pre-R13 JUMP record.** In AC1004/entities.dwg and AC1006/entities.dwg, a JUMP record (type 18, size 8; option 0x8000 in AC1004) sits where a polyline's header should be, and the polyline's vertices and SEQEND follow it. The DXF twin has the polyline with its three vertices; the reader drops them, and dwgOld.check.ts asserts exactly this gap. LibreDWG also leaves the JUMP undecoded.
+- **Pre-R13 DIMENSION and its anonymous block.** The DXF twins of AC1004, AC1006 and AC1009 draw the block `*D2`, which a DIMENSION names; the reader skips DIMENSION, so that block's lines, solids and points are read but not drawn. dwgOld.check.ts compares the blocks; dwg.check.ts skips these pre-R13 twins for that reason.
+- **Pre-R13 block names.** The DWG names the block `*D` and the DXF names it `*D2`, numbered where names repeat. Blocks are matched by their place in the table.
+- **WIPEOUT.** dwg.check.ts prints a known gap (a note, not a failure) for seven R13 to 2018 samples (example_r13, example_2000, example_2004, example_2007, example_2010, example_2013, example_2018): their DXF twins have two WIPEOUT objects and the reader does not draw WIPEOUT. AC1014/example_r14 and AC1014/Leader keep their MULTILEADER as proxies in the twin and are excluded (`PROXY_MULTILEADER_TWINS`).
+- **Checks run.** The built R2000 and R2004 files are small (two layers, a line, a text, a block with a circle and an insert). This sweep also ran `DWG_SAMPLES` for dwg.check.ts and dwgOld.check.ts (see Test files above). Statuses for R13 to R2018 are 🟡 unless a line says otherwise.
 - **Object map CRC.** The CRC after each object map run is stepped over, not checked. A damaged map is read as far as it parses.
 - **Reed-Solomon.** R2007 system pages are read without correction. A damaged file is not repaired and may read wrong without an error.
 - **Encryption.** Encrypted sections fail with "password protected". Whether AutoCAD's own password protection uses this flag was not checked on a file.
@@ -266,4 +287,7 @@ The most useful work left on this format, best first. Each names the ledger line
 7. Read the dimension's own defining points (13, 14, 15, the angle) and its override text, so dimension text and placement can be checked against the block. Moves the seven DIMENSION lines from 🟡 toward ✅.
 8. Confirm the R2013 ACIS prototype reader and the version-2 solid data on samples from each of R2013 to R2018 (`DWG_SAMPLES`), and record the result on the solid lines. Moves the solid lines from 🟡 to ✅ where they match.
 9. Read the summary info, preview and app info sections (names in the Open questions) for the file's title and thumbnail, and keep the preview for the file check. Moves the Preview, summary info and app info lines from ⬜ to 🟡.
-10. Make codes above 1032 refuse with a message instead of reading as 2018, until a sample shows their layout. Moves the 2027+ row in Versions from guessed to refused, and the version marker line to ✅.
+10. Decode the JUMP record (type 18) in AC1004/entities.dwg and AC1006/entities.dwg as the header of the polyline whose vertices follow it. Moves the JUMP line from 🟠 to 🟡 and the R9 and R10 polyline lines toward ✅ when the twins match in full.
+11. Read the pre-R13 DIMENSION (23) and draw it through its anonymous block, as the DXF twins do, and read the pre-R13 STYLE table (194 and 198) for the TEXT fonts. Moves the pre-R13 DIMENSION and STYLE lines from 🟠 and ⬜ to 🟡.
+12. Draw WIPEOUT (class) as its fill, so the seven WIPEOUT notes in dwg.check.ts go away. Moves the WIPEOUT line from 🟠 to 🟡.
+13. Read the R2.x layouts (AC1.40, AC1003, AC2.10) from their public samples, checked against the DXF twins in the dxf folder. Moves the R2.x row from ⬜ refused to 🟡 where a sample matches.

@@ -30,7 +30,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/i
 import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { PropertySets } from "../import/building.ts";
-import { countOf, objText, parse3ds, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
+import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -51,7 +51,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -86,7 +86,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -106,6 +106,10 @@ const FORMAT_NAME: Record<Format, string> = {
   step: "STEP",
   iges: "IGES",
   native: "CAD",
+  wrl: "VRML or X3D",
+  amf: "AMF",
+  landxml: "LandXML",
+  citygml: "CityGML",
 };
 /** "a glTF", "an OBJ": the article each name takes as it is said */
 const A_FORMAT: Record<Format, string> = {
@@ -126,6 +130,10 @@ const A_FORMAT: Record<Format, string> = {
   step: "a STEP",
   iges: "an IGES",
   native: "a CAD",
+  wrl: "a VRML or X3D",
+  amf: "an AMF",
+  landxml: "a LandXML",
+  citygml: "a CityGML",
 };
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
@@ -145,6 +153,11 @@ const ACCEPT: Record<Format, string> = {
   step: ".stp,.step,model/step",
   iges: ".igs,.iges,model/iges",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
+  wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,model/vrml,model/x3d+xml",
+  amf: ".amf",
+  // LandXML and CityGML files are most often plain .xml, told apart by their root element
+  landxml: ".xml,.landxml",
+  citygml: ".gml,.xml,.citygml",
 };
 /** each format's file names */
 const EXTENSIONS: readonly [Format, RegExp][] = [
@@ -168,7 +181,20 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["iges", /\.(igs|iges)$/i],
   // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file
   ["native", /\.(sldprt|ipt|fcstd|f3d|prt)$/i],
+  // an X3D binary file is refused by the reader, saying so
+  ["wrl", /\.(wrl|wrz|x3d|x3dv|x3dz|x3db)$/i],
+  ["amf", /\.amf$/i],
+  ["landxml", /\.landxml$/i],
+  ["citygml", /\.(gml|citygml)$/i],
 ];
+
+/** "; moved to the origin from 366,970 m, 5,807,975 m" for a map's model moved near the origin (nearOrigin), else "". */
+function movedFrom(model: MeshFile): string {
+  if (!model.moved) return "";
+  const m = (v: number): string => `${Math.round(v).toLocaleString("en")} m`;
+  return `; its middle moved to the origin from x ${m(model.moved[0])}, y ${m(model.moved[1])}`;
+}
+
 
 /** OBJ units the dialog offers, in millimetres each. */
 const UNITS: readonly { label: string; mm: number }[] = [
@@ -188,6 +214,8 @@ const last: Record<Asks, { unit: number; yUp: boolean; symbol: boolean }> = {
   stl: { unit: MILLIMETRES, yUp: false, symbol: false },
   ply: { unit: METRES, yUp: false, symbol: false },
 };
+
+export { xmlModelFormat };
 
 /** The format a file's name says it is in, or null. */
 export function meshFormat(name: string): Format | null {
@@ -369,6 +397,15 @@ function placed(from: number, faces: number, objects: number): void {
 async function readModel(format: Format, name: string, bytes: Uint8Array, c?: ImportCard, siblings: readonly File[] = []): Promise<MeshFile> {
   const base = name.replace(/\.[^.]+$/, "");
   switch (format) {
+    case "wrl":
+      return (await import("../import/vrml.ts")).parseVrml(bytes);
+    case "amf":
+      return (await import("../import/amf.ts")).parseAmf(bytes);
+    // a survey's or a city's model, in its map's coordinates, moved near the origin (the toast says from where)
+    case "landxml":
+      return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
+    case "citygml":
+      return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
     case "obj": {
       // a zip of the .obj with its .mtl and pictures, or the .obj with those picked or dropped beside it
       if (/\.zip$/i.test(name)) return parseObjZip(bytes);
@@ -707,7 +744,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   if (flat > 0) said.push(`${flat} 2D ${flat === 1 ? "object" : "objects"}`);
   if (views) said.push(countOf("named view", views));
   const as = symbol ? ` as the symbol ${symbol}` : "";
-  toast(`Imported ${file.name}${as}: ${said.join(", ")}${leftOutOf(skipped)}.`, "info");
+  toast(`Imported ${file.name}${as}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model)}.`, "info");
   fileIn(file, file.name);
 }
 
@@ -830,7 +867,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (layouts?.skipped) skipped["layout detail"] = layouts.skipped;
   // one the drawing has no template for
   if (loose.shapes > flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + loose.shapes - flat;
-  toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}.`, "info");
+  toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}${movedFrom(model)}.`, "info");
   fileIn(file, file.name);
 }
 

@@ -1,0 +1,543 @@
+// DWG import for the releases before R13: AutoCAD Release 9 (AC1004), Release 10 (AC1006) and
+// Release 11 and 12 (AC1009). parseDwgOld reads the drawing into the same DXF-style entries that
+// parseDwg builds for the later releases, so drawingOf walks them the same way. The layout follows
+// LibreDWG's decode_r11.c and dwg.spec for these releases, and was checked against the public
+// samples of each one and their DXF twins (dwgOld.check.ts). The header holds the entity addresses
+// and five table locators at 0x2C; the tables, entities and blocks are runs of fixed-size records.
+// Every object starts with its type, flag and size (the size counts from the type byte), so the
+// next object is always at its start plus its size, even where a field is not read.
+
+import type { Pt } from "../core/types.ts";
+import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type Entry, type Pair } from "./dxf.ts";
+import type { DwgDrawing } from "./dwg.ts";
+
+/** The releases this reader takes, by version code, with their names. */
+export const OLD_RELEASES: Readonly<Record<string, string>> = { AC1004: "R9", AC1006: "R10", AC1009: "R11/R12" };
+
+/** The layout generation of each version code: 9, 10 or 11 (R11 and R12). Later generations differ in the table records and LINE, POINT and 3DFACE. */
+const GENERATION: Readonly<Record<string, number>> = { AC1004: 9, AC1006: 10, AC1009: 11 };
+
+/** The object type names before R13, by number (LibreDWG's Dwg_Object_Type_r11). */
+const TYPE_NAMES: Readonly<Record<number, string>> = {
+  1: "LINE", 2: "POINT", 3: "CIRCLE", 4: "SHAPE", 5: "REPEAT", 6: "ENDREP", 7: "TEXT", 8: "ARC", 9: "TRACE",
+  10: "LOAD", 11: "SOLID", 12: "BLOCK", 13: "ENDBLK", 14: "INSERT", 15: "ATTDEF", 16: "ATTRIB", 17: "SEQEND",
+  18: "JUMP", 19: "POLYLINE", 20: "VERTEX", 21: "3DLINE", 22: "3DFACE", 23: "DIMENSION", 24: "VIEWPORT",
+};
+
+const T_LINE = 1;
+const T_POINT = 2;
+const T_CIRCLE = 3;
+const T_TEXT = 7;
+const T_ARC = 8;
+const T_TRACE = 9;
+const T_SOLID = 11;
+const T_BLOCK = 12;
+const T_ENDBLK = 13;
+const T_INSERT = 14;
+const T_SEQEND = 17;
+const T_POLYLINE = 19;
+const T_VERTEX = 20;
+const T_3DLINE = 21;
+const T_3DFACE = 22;
+
+/** Objects whose elevation is not stored in their common data (LibreDWG: LINE, POINT, 3DLINE and 3DFACE). */
+const NO_ELEVATION = new Set([T_LINE, T_POINT, T_3DLINE, T_3DFACE]);
+
+/** The DXF name of a block in the blocks map: the index of its record in the BLOCK table, which INSERT refers to. */
+export function oldBlockKey(index: number): string {
+  return `*OLD${index}`;
+}
+
+/** A little-endian reader over the file's bytes, from a position it moves along. */
+class Rd {
+  readonly view: DataView;
+
+  constructor(
+    readonly b: Uint8Array,
+    public p: number,
+  ) {
+    this.view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  }
+
+  u8(): number {
+    if (this.p >= this.b.length) throw new RangeError("the record runs past the end of the file");
+    return this.b[this.p++];
+  }
+
+  s8(): number {
+    const x = this.u8();
+    return x > 127 ? x - 256 : x;
+  }
+
+  u16(): number {
+    this.need(2);
+    const x = this.view.getUint16(this.p, true);
+    this.p += 2;
+    return x;
+  }
+
+  s16(): number {
+    this.need(2);
+    const x = this.view.getInt16(this.p, true);
+    this.p += 2;
+    return x;
+  }
+
+  u32(): number {
+    this.need(4);
+    const x = this.view.getUint32(this.p, true);
+    this.p += 4;
+    return x;
+  }
+
+  f64(): number {
+    this.need(8);
+    const x = this.view.getFloat64(this.p, true);
+    this.p += 8;
+    return x;
+  }
+
+  /** Two doubles, an x and a y. */
+  pt2(): Pt {
+    const x = this.f64();
+    return { x, y: this.f64() };
+  }
+
+  /** Moves past n bytes that are not read. */
+  skip(n: number): void {
+    this.need(n);
+    this.p += n;
+  }
+
+  /** A fixed-length name, cut at its first NUL. */
+  name(n: number): string {
+    this.need(n);
+    const bytes = this.b.subarray(this.p, this.p + n);
+    this.p += n;
+    const end = bytes.indexOf(0);
+    return decodeText(end < 0 ? bytes : bytes.subarray(0, end));
+  }
+
+  /** A text value: a 16-bit length, then that many characters. */
+  tv(): string {
+    const n = this.u16();
+    this.need(n);
+    const bytes = this.b.subarray(this.p, this.p + n);
+    this.p += n;
+    return decodeText(bytes);
+  }
+
+  private need(n: number): void {
+    if (this.p + n > this.b.length) throw new RangeError("the record runs past the end of the file");
+  }
+}
+
+const decoder = new TextDecoder("windows-1252");
+function decodeText(bytes: Uint8Array): string {
+  return decoder.decode(bytes).replace(/\0+$/, "");
+}
+
+/** The parts of a pre-R13 drawing that drawingOf walks, with the counts of what was not drawn. */
+export interface OldParts {
+  /** the block names by their keys in `blocks` order (the BLOCK table's names) */
+  readonly blockNames: readonly string[];
+  readonly model: Entry[];
+  readonly paper: Entry[];
+  readonly blocks: Map<string, Block>;
+  readonly tables: DxfTables;
+  /** objects of types that are not drawn, counted by type name */
+  readonly skipped: Record<string, number>;
+  /** objects that could not be read, counted by type name */
+  readonly unreadable: Record<string, number>;
+}
+
+/** The common data of an object, read after its type, flag, size and layer: the fields the geometry needs. */
+interface Common {
+  readonly flag: number;
+  readonly layer: number;
+  readonly opts: number;
+  readonly elev: number;
+  readonly color: number | null;
+  readonly ltype: number | null;
+}
+
+interface Ctx {
+  readonly bytes: Uint8Array;
+  readonly gen: number;
+  readonly layerNames: readonly string[];
+  readonly ltypeNames: readonly string[];
+  readonly skipped: Record<string, number>;
+  readonly unreadable: Record<string, number>;
+}
+
+/** Reads a pre-R13 drawing (AC1004, AC1006 or AC1009) into its parts. Throws when the header or the tables cannot be read. */
+export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
+  const gen = GENERATION[code];
+  if (!gen) throw new Error(`it is an AutoCAD ${code} drawing, which Rodeo does not read`);
+  const head = new Rd(bytes, 0x14);
+  const entitiesStart = head.u32();
+  const entitiesEnd = head.u32();
+  const blocksStart = head.u32();
+  const blocksEnd = blocksStart + ((head.u32() & 0xffffff) >>> 0);
+  if (entitiesStart > bytes.length || entitiesEnd > bytes.length || blocksStart > bytes.length) {
+    throw new Error("the drawing's entity addresses are past the end of the file");
+  }
+
+  // the five table locators from 0x2C: a size, a number, flags and an address, ten bytes each (BLOCK, LAYER, STYLE, LTYPE, VIEW)
+  const locator = (i: number): { size: number; number: number; address: number } => {
+    const r = new Rd(bytes, 0x2c + i * 10);
+    const size = r.u16();
+    const number = r.u16();
+    r.u16();
+    return { size, number, address: r.u32() };
+  };
+  const blockTable = locator(0);
+  const layerTable = locator(1);
+  const ltypeTable = locator(3);
+
+  // in R11 each table record has two more fields after its name, so the offsets below move by two
+  const r11 = gen === 11 ? 2 : 0;
+
+  // BLOCK records: the name, and the offset of the block's BLOCK entity from the blocks section (with 0x40000000)
+  const blockNames: string[] = [];
+  const blockOffsets: number[] = [];
+  for (let i = 0; i < blockTable.number; i++) {
+    const base = blockTable.address + i * blockTable.size;
+    blockNames.push(new Rd(bytes, base + 1).name(32));
+    blockOffsets.push(new Rd(bytes, base + 33 + r11).u32());
+  }
+
+  // LTYPE records: the name and the dash list, read by the count and pattern of the record
+  const ltypeNames: string[] = [];
+  const lineTypes = new Map<string, DxfLineType>();
+  for (let i = 0; i < ltypeTable.number; i++) {
+    const base = ltypeTable.address + i * ltypeTable.size;
+    const name = new Rd(bytes, base + 1).name(32);
+    const after = base + 33 + r11 + 48; // after the description: alignment, dash count, pattern length, dashes
+    const count = bytes[after + 1];
+    const dashes: number[] = [];
+    for (let k = 0; k < count && k < 12; k++) {
+      const d = new Rd(bytes, after + 10 + 8 * k).f64();
+      if (Number.isFinite(d)) dashes.push(d);
+    }
+    ltypeNames.push(name);
+    lineTypes.set(name.toUpperCase(), { name, dashes });
+  }
+
+  // LAYER records: the name, the colour (negative when off) and the line type index
+  const layerNames: string[] = [];
+  const layers = new Map<string, DxfLayer>();
+  for (let i = 0; i < layerTable.number; i++) {
+    const base = layerTable.address + i * layerTable.size;
+    const flag = bytes[base];
+    const name = new Rd(bytes, base + 1).name(32);
+    const colorAt = new Rd(bytes, base + 33 + r11);
+    const color = colorAt.s16();
+    const ltype = colorAt.u16();
+    const index = Math.abs(color) || 7;
+    const lineType = ltypeNames[ltype] ?? "";
+    layerNames.push(name);
+    layers.set(name.toUpperCase(), {
+      color: aciColor(index),
+      index,
+      lineType: lineType.toUpperCase() === "CONTINUOUS" ? "" : lineType,
+      weight: -3,
+      shown: color >= 0 && (flag & 1) === 0,
+    });
+  }
+  const tables: DxfTables = { layers, lineTypes, ltscale: 1 };
+
+  const ctx: Ctx = { bytes, gen, layerNames, ltypeNames, skipped: {}, unreadable: {} };
+  const model: Entry[] = [];
+  const paper: Entry[] = [];
+  readEntities(ctx, entitiesStart, entitiesEnd, model, paper);
+
+  // the blocks section: each BLOCK entity starts the block whose record has its offset
+  const blockEntries = new Map<number, Entry[]>();
+  const bases = new Map<number, Pt>();
+  readBlocks(ctx, blocksStart, blocksEnd, (at) => {
+    const key = (((at - blocksStart) | 0x40000000) >>> 0) as number;
+    return blockOffsets.findIndex((o) => o >>> 0 === key);
+  }, blockEntries, bases);
+
+  const blocks = new Map<string, Block>();
+  blockNames.forEach((_name, i) => {
+    blocks.set(oldBlockKey(i), { base: bases.get(i) ?? { x: 0, y: 0 }, baseZ: 0, entries: blockEntries.get(i) ?? [] });
+  });
+  return { blockNames, model, paper, blocks, tables, skipped: ctx.skipped, unreadable: ctx.unreadable };
+}
+
+/** Reads the objects of the entities section into model space or paper space, by their paper bit. */
+function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], paper: Entry[]): void {
+  let polyOpen = false;
+  let polyMesh = false;
+  forEachObject(ctx, start, end, (at, type) => {
+    if (type === T_SEQEND) {
+      // a polyline's end; an insert's attribute list is not read, so its end is dropped
+      if (polyOpen && !polyMesh) (ctx.bytes[at + 1] & 0x40 ? paper : model).push({ type: "SEQEND", pairs: [] });
+      polyOpen = false;
+      return;
+    }
+    if (type === T_VERTEX && (!polyOpen || polyMesh)) return count(ctx, type);
+    const out = decode(ctx, at, type);
+    if (out === null) return count(ctx, type);
+    if (type === T_POLYLINE) {
+      polyOpen = true;
+      polyMesh = out.mesh === true;
+    }
+    const list = ctx.bytes[at + 1] & 0x40 ? paper : model;
+    for (const e of out.entries) list.push(e);
+  });
+}
+
+/** Reads the blocks section: each BLOCK entity picks its block by offset, and its entities go into it until ENDBLK. */
+function readBlocks(
+  ctx: Ctx,
+  start: number,
+  end: number,
+  indexOf: (at: number) => number,
+  lists: Map<number, Entry[]>,
+  bases: Map<number, Pt>,
+): void {
+  let target: Entry[] | null = null;
+  forEachObject(ctx, start, end, (at, type) => {
+    if (type === T_BLOCK) {
+      const index = indexOf(at);
+      target = null;
+      if (index < 0) return;
+      const list: Entry[] = [];
+      lists.set(index, list);
+      target = list;
+      try {
+        bases.set(index, readBase(ctx, at));
+      } catch {
+        bases.set(index, { x: 0, y: 0 });
+      }
+      return;
+    }
+    if (type === T_ENDBLK) {
+      target = null;
+      return;
+    }
+    if (!target) return;
+    const out = decode(ctx, at, type);
+    if (out === null) return count(ctx, type);
+    for (const e of out.entries) target.push(e);
+  });
+}
+
+/** The base point of a BLOCK entity: its two doubles after the common data. */
+function readBase(ctx: Ctx, at: number): Pt {
+  return commonOf(ctx, at).r.pt2();
+}
+
+/**
+ * Steps through the records from `start` to `end`, calling `visit` with each one's position and type,
+ * except deleted objects (a type above 127, moved into a block) and the padding at a run's end.
+ */
+function forEachObject(ctx: Ctx, start: number, end: number, visit: (at: number, type: number) => void): void {
+  const limit = Math.min(end, ctx.bytes.length);
+  let at = start;
+  while (at < limit) {
+    if (at + 4 > ctx.bytes.length) break;
+    const type = ctx.bytes[at];
+    const size = new Rd(ctx.bytes, at + 2).u16();
+    if (type === 0 && size === 0) break;
+    if (size < 4 || at + size > ctx.bytes.length) break;
+    if (type <= 127) {
+      try {
+        visit(at, type);
+      } catch {
+        const name = TYPE_NAMES[type] ?? `TYPE${type}`;
+        ctx.unreadable[name] = (ctx.unreadable[name] ?? 0) + 1;
+      }
+    }
+    at += size;
+  }
+}
+
+function count(ctx: Ctx, type: number): void {
+  const name = TYPE_NAMES[type] ?? `TYPE${type}`;
+  ctx.skipped[name] = (ctx.skipped[name] ?? 0) + 1;
+}
+
+/** The common data of the object at `at`, as a reader positioned after it. */
+function commonOf(ctx: Ctx, at: number, type = ctx.bytes[at]): { r: Rd; c: Common; extra: number } {
+  const r = new Rd(ctx.bytes, at + 1);
+  const flag = r.u8();
+  r.u16(); // the size, already used to step
+  const layer = r.u16();
+  const opts = r.u16();
+  let extra = 0;
+  if (flag & 0x40) extra = r.u8(); // the paper space byte: extended data, a viewport
+  // extended entity data before R13: one block, a 16-bit size and that many bytes, which are not kept
+  if (extra & 2) r.skip(r.u16());
+  const color = flag & 1 ? r.s8() : null;
+  const ltype = flag & 2 ? (ctx.gen === 11 ? r.u16() : r.u8()) : null;
+  let elev = 0;
+  if (ctx.gen === 9 ? flag & 4 : flag & 4 && !NO_ELEVATION.has(type)) elev = r.f64();
+  if (flag & 8) r.f64(); // thickness, not kept
+  if (flag & 0x20) {
+    const h = r.u8(); // a handle: its length is in the low nibble of this byte
+    r.skip(h & 0x0f);
+  }
+  if (extra & 4) r.skip(2); // the viewport handle
+  return { r, c: { flag, layer, opts, elev, color, ltype }, extra };
+}
+
+/** Decodes an object of a drawn type into its entries (a polyline's vertices come separately). Returns null when it is not drawn. */
+function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: boolean } | null {
+  const { r, c } = commonOf(ctx, at, type);
+  const layer = ctx.layerNames[c.layer] ?? "0";
+  const pairsOf = (...rest: Pair[]): Pair[] => {
+    const out: Pair[] = [{ code: 8, value: layer }];
+    if (c.color !== null && c.color !== 0) out.push({ code: 62, value: String(c.color) });
+    if (c.ltype !== null) out.push({ code: 6, value: ctx.ltypeNames[c.ltype] ?? "" });
+    return [...out, ...rest];
+  };
+  const one = (name: string, pairs: Pair[]): { entries: Entry[] } => ({ entries: [{ type: name, pairs: pairsOf(...pairs) }] });
+  const xyz = (p: Pt, z: number, code: number): Pair[] => [
+    { code, value: String(p.x) },
+    { code: code + 10, value: String(p.y) },
+    { code: code + 20, value: String(z) },
+  ];
+  const num = (code: number, v: number): Pair => ({ code, value: String(v) });
+  const deg = 180 / Math.PI;
+
+  switch (type) {
+    case T_LINE: {
+      // R9 is 2D, R10 and later are 2D with flag 4 and 3D without it
+      if (ctx.gen === 9 || c.flag & 4) {
+        const a = r.pt2();
+        const b = r.pt2();
+        return one("LINE", [...xyz(a, 0, 10), ...xyz(b, 0, 11)]);
+      }
+      const a = { x: r.f64(), y: r.f64() };
+      const az = r.f64();
+      const b = { x: r.f64(), y: r.f64() };
+      const bz = r.f64();
+      return one("LINE", [...xyz(a, az, 10), ...xyz(b, bz, 11)]);
+    }
+    case T_POINT: {
+      const p = r.pt2();
+      const z = ctx.gen >= 10 && !(c.flag & 4) ? r.f64() : 0;
+      return one("POINT", xyz(p, z, 10));
+    }
+    case T_CIRCLE: {
+      const p = r.pt2();
+      return one("CIRCLE", [...xyz(p, c.elev, 10), num(40, r.f64())]);
+    }
+    case T_ARC: {
+      const p = r.pt2();
+      const radius = r.f64();
+      const start = r.f64();
+      const end = r.f64();
+      return one("ARC", [...xyz(p, c.elev, 10), num(40, radius), num(50, start * deg), num(51, end * deg)]);
+    }
+    case T_TRACE:
+    case T_SOLID: {
+      const corners = [r.pt2(), r.pt2(), r.pt2(), r.pt2()];
+      const pairs: Pair[] = corners.flatMap((p, k) => [num(10 + k, p.x), num(20 + k, p.y), num(30 + k, c.elev)]);
+      if (c.elev !== 0) pairs.push(num(38, c.elev));
+      return one(type === T_TRACE ? "TRACE" : "SOLID", pairs);
+    }
+    case T_3DFACE: {
+      // R9 says per corner whether it has a z (options 1, 2, 4 and 8); R10 and later store 2D corners with flag 4 and 3D corners without it
+      const corners: Pair[] = [];
+      for (let k = 0; k < 4; k++) {
+        const hasZ = ctx.gen === 9 ? (c.opts & (1 << k)) !== 0 : !(c.flag & 4);
+        if (hasZ) {
+          const p = { x: r.f64(), y: r.f64() };
+          corners.push(...xyz(p, r.f64(), 10 + k));
+        } else {
+          corners.push(...xyz(r.pt2(), 0, 10 + k));
+        }
+      }
+      return one("3DFACE", corners);
+    }
+    case T_3DLINE: {
+      const z = (bit: number): boolean => (ctx.gen === 9 ? (c.opts & bit) !== 0 : !(c.flag & 4));
+      const a = z(1) ? { x: r.f64(), y: r.f64() } : r.pt2();
+      const az = z(1) ? r.f64() : 0;
+      const b = z(2) ? { x: r.f64(), y: r.f64() } : r.pt2();
+      const bz = z(2) ? r.f64() : 0;
+      return one("3DLINE", [...xyz(a, az, 10), ...xyz(b, bz, 11)]);
+    }
+    case T_TEXT: {
+      const ins = r.pt2();
+      const height = r.f64();
+      const text = r.tv();
+      const pairs: Pair[] = [...xyz(ins, c.elev, 10), num(40, height), { code: 1, value: text }];
+      if (c.opts & 1) pairs.push(num(50, r.f64()));
+      if (c.opts & 2) pairs.push(num(41, r.f64()));
+      if (c.opts & 4) pairs.push(num(51, r.f64()));
+      if (c.opts & 8) r.u8(); // the style, by index: the font is not read
+      if (c.opts & 16) r.u8(); // the generation flags
+      if (c.opts & 32) pairs.push(num(72, r.u8()));
+      const align = c.opts & 64 ? r.pt2() : null;
+      if (c.opts & 128) r.skip(24); // the extrusion, not kept
+      if (c.opts & 256) pairs.push(num(73, r.u8()));
+      if (align) pairs.push({ code: 11, value: String(align.x) }, { code: 21, value: String(align.y) }, num(31, c.elev));
+      return one("TEXT", pairs);
+    }
+    case T_INSERT: {
+      const block = r.u16();
+      const ins = r.pt2();
+      // the scale in x, the scale in y, the rotation and the scale in z, each present by its option bit (1, 2, 4, 8)
+      const sx = c.opts & 1 ? r.f64() : 1;
+      const sy = c.opts & 2 ? r.f64() : 1;
+      const rotation = c.opts & 4 ? r.f64() : 0;
+      const sz = c.opts & 8 ? r.f64() : 1;
+      const scale = { x: sx, y: sy, z: sz };
+      const pairs: Pair[] = [{ code: 2, value: oldBlockKey(block) }, ...xyz(ins, c.elev, 10), num(41, scale.x), num(42, scale.y), num(43, scale.z), num(50, rotation * deg)];
+      if (c.opts & 16) pairs.push(num(70, r.u16()));
+      if (c.opts & 32) pairs.push(num(71, r.u16()));
+      if (c.opts & 64) pairs.push(num(44, r.f64()));
+      if (c.opts & 128) pairs.push(num(45, r.f64()));
+      if (c.flag & 0x80) pairs.push(num(66, 1)); // the attributes follow, and are not read
+      return one("INSERT", pairs);
+    }
+    case T_POLYLINE: {
+      const flags = c.opts & 1 ? r.u8() : 0;
+      const mesh = (c.opts & 0x30) !== 0; // the M and N vertex counts make a polygon mesh, not drawn
+      const elevation = c.elev !== 0 ? [num(30, c.elev)] : [];
+      return { entries: [{ type: "POLYLINE", pairs: pairsOf({ code: 66, value: "1" }, { code: 70, value: String(flags) }, ...elevation) }], mesh };
+    }
+    case T_VERTEX: {
+      const p = r.pt2();
+      const pairs: Pair[] = xyz(p, c.elev, 10);
+      if (c.opts & 1) pairs.push(num(40, r.f64()));
+      if (c.opts & 2) pairs.push(num(41, r.f64()));
+      if (c.opts & 4) pairs.push(num(42, r.f64()));
+      if (c.opts & 8) r.u8(); // the vertex's status flag, not kept
+      if (c.opts & 16) r.skip(8); // the tangent direction, not kept
+      return one("VERTEX", pairs);
+    }
+    case T_BLOCK: {
+      return { entries: [] };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Reads a pre-R13 drawing as a DwgDrawing: its model space, or its paper space when model space
+ * draws nothing, as parseDwg does for the later releases.
+ */
+export function parseDwgOld(bytes: Uint8Array, code: string): DwgDrawing {
+  const parts = readOldDwg(bytes, code);
+  let drawing = drawingOf(parts.model, parts.blocks, 0, parts.tables);
+  let space: "model" | "paper" = "model";
+  const sheet = parts.paper.filter((e) => e.type !== "VIEWPORT" && e.type !== "VERTEX" && e.type !== "ATTRIB").length;
+  if (drawing.entities.length === 0 && sheet > 0) {
+    drawing = drawingOf(parts.paper, parts.blocks, 0, parts.tables);
+    space = "paper";
+  } else if (sheet > 0) {
+    drawing = { ...drawing, skipped: { ...drawing.skipped, "PAPER SPACE": sheet } };
+  }
+  const skipped: Record<string, number> = { ...drawing.skipped };
+  for (const [k, n] of Object.entries(parts.skipped)) skipped[k] = (skipped[k] ?? 0) + n;
+  for (const [k, n] of Object.entries(parts.unreadable)) skipped[k] = (skipped[k] ?? 0) + n;
+  return { ...drawing, skipped, release: OLD_RELEASES[code] ?? code, space, unreadable: parts.unreadable };
+}
