@@ -1,13 +1,17 @@
 // MVR, the scene exchange file lighting software trades: GeneralSceneDescription.xml, whose instruments sit in
 // layers by position, each with its hanging point (x, y in mm; z the lens height), unit and absolute DMX address.
 // mvrXml writes it, parseMvr reads it back, and instrumentTypeOf picks a catalogue type from a fixture's GDTF
-// name. Pure: the zip is made and read by the caller, so this runs without the browser. Left out: the GDTF
-// fixture files, trusses and other scene objects, and any colour finer than the gel's approximate one.
+// name. Pure: the zip is made and read by the caller, so this runs without the browser. The GDTF files an archive
+// holds are read (gdtf.ts) for each instrument's mode and footprint, not for their 3D models. Left out: trusses and
+// other scene objects, the meshes, and any colour finer than the gel's approximate one.
 
 import { DEFAULT_TYPE, type Fixture } from "../fixture.ts";
 import { colorOf } from "../gels.ts";
 import type { StageFrame } from "../stage.ts";
+import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "../../../import/gdtf.ts";
 import { absoluteOf, inOrder, isPatched } from "./patch.ts";
+
+export { unescapeXml };
 
 /** An instrument as an MVR file gives it back: its name, hanging point, unit, GDTF name, absolute address (0 unpatched) and layer. */
 export interface MvrFixture {
@@ -19,6 +23,12 @@ export interface MvrFixture {
   readonly spec: string;
   readonly address: number;
   readonly layer: string;
+  /** the rotation of the Matrix's first three groups, nine numbers as the file writes them (identity when none) */
+  readonly rotation: readonly number[];
+  /** the GDTFMode the file names ("" when it names none) */
+  readonly mode: string;
+  /** the Addresses of breaks 1 and up as the file gives them, absolute, with the break number */
+  readonly breaks: readonly { readonly break: number; readonly address: number }[];
 }
 
 /** The catalogue type a GDTF name points at, by the first keyword it holds (else the default profile). */
@@ -55,17 +65,6 @@ function hash32(text: string, seed: number): number {
     h = Math.imul(h, 0x01000193);
   }
   return h >>> 0;
-}
-
-const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-/** XML text with its entities read: &amp; and the rest, and character references. */
-export function unescapeXml(text: string): string {
-  return text.replace(/&(#x[\da-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (all: string, body: string) => {
-    if (body[0] !== "#") return ENTITIES[body] ?? all;
-    const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : Number(body.slice(1));
-    return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
-  });
 }
 
 /** Text for an XML attribute or element, with its characters escaped. */
@@ -139,49 +138,13 @@ export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName:
   ].join("\n");
 }
 
-/** An element of a parsed XML document: its name, attributes, child elements and the text directly in it. */
-interface XmlElement {
-  readonly name: string;
-  readonly attrs: Readonly<Record<string, string>>;
-  readonly children: XmlElement[];
-  text: string;
-}
-
-const TAG = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![^>]*>|<(\/?)([A-Za-z_][\w.:-]*)([^>]*?)(\/?)>|([^<]+)/g;
-const ATTR = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-
-/** A small XML reader: the element tree, with comments, declarations and doctypes left out. */
-function parseTree(xml: string): XmlElement {
-  const root: XmlElement = { name: "", attrs: {}, children: [], text: "" };
-  const stack: XmlElement[] = [root];
-  for (const m of xml.matchAll(TAG)) {
-    const [, close, name, rest, selfClosing, text] = m;
-    if (text !== undefined) {
-      stack[stack.length - 1].text += unescapeXml(text);
-      continue;
-    }
-    if (name === undefined) continue;
-    if (close) {
-      let at = stack.length - 1;
-      while (at > 0 && stack[at].name !== name) at--;
-      if (at > 0) stack.length = at;
-      continue;
-    }
-    const attrs: Record<string, string> = {};
-    for (const a of rest.matchAll(ATTR)) attrs[a[1]] = unescapeXml(a[2] ?? a[3] ?? "");
-    const el: XmlElement = { name, attrs, children: [], text: "" };
-    stack[stack.length - 1].children.push(el);
-    if (!selfClosing) stack.push(el);
-  }
-  return root;
-}
-
 /** One Fixture element as an MVR fixture: the origin is the last group of its matrix; its unit is FixtureID, else UnitNumber. */
 function fixtureOf(el: XmlElement, layer: string): MvrFixture {
   const child = (name: string): XmlElement | undefined => el.children.find((c) => c.name === name);
   const text = (name: string): string => (child(name)?.text ?? "").trim();
-  const groups = [...(child("Matrix")?.text ?? "").matchAll(/\{([^}]*)\}/g)];
-  const origin = (groups.at(-1)?.[1] ?? "").split(",").map((v) => Number(v) || 0);
+  const groups = [...(child("Matrix")?.text ?? "").matchAll(/\{([^}]*)\}/g)].map((g) => g[1].split(",").map((v) => Number(v) || 0));
+  const origin = groups[3] ?? [];
+  const rotation = groups.length >= 3 && groups.slice(0, 3).every((g) => g.length === 3) ? groups.slice(0, 3).flat() : [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const addresses = (child("Addresses")?.children ?? []).filter((c) => c.name === "Address");
   const first = addresses.find((c) => (c.attrs.break ?? "0") === "0") ?? addresses[0];
   const number = Number(text("UnitNumber")) || 0;
@@ -194,6 +157,11 @@ function fixtureOf(el: XmlElement, layer: string): MvrFixture {
     spec: text("GDTFSpec"),
     address: Number(first?.text.trim()) || 0,
     layer,
+    rotation,
+    mode: text("GDTFMode"),
+    breaks: addresses
+      .filter((c) => Number(c.attrs.break ?? "0") > 0)
+      .map((c) => ({ break: Number(c.attrs.break), address: Number(c.text.trim()) || 0 })),
   };
 }
 
@@ -209,6 +177,59 @@ export function parseMvr(xml: string): MvrFixture[] {
       }
     }
   };
-  walk(parseTree(xml), "");
+  walk(parseXml(xml), "");
+  return out;
+}
+
+/** The GDTF files an MVR archive holds, by their file name in lower case; a file that won't read is said, not kept. */
+export function gdtfsOf(files: ReadonlyMap<string, () => Uint8Array>): { gdtfs: Map<string, GdtfFixture>; warnings: string[] } {
+  const gdtfs = new Map<string, GdtfFixture>();
+  const warnings: string[] = [];
+  for (const [path, read] of files) {
+    if (path.endsWith("/") || !/\.gdtf$/i.test(path)) continue;
+    const name = (path.split(/[\\/]/).pop() ?? path).toLowerCase();
+    try {
+      gdtfs.set(name, parseGdtf(read()));
+    } catch (err) {
+      warnings.push(`${path} is not a readable GDTF file (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+  return { gdtfs, warnings };
+}
+
+/**
+ * The GDTF an instrument names, read from the archive's files by its GDTFSpec's file name (in any case). Some files write
+ * the GDTFSpec without its ".gdtf" extension (the open-stage scene-objects sample), so that name is tried too.
+ */
+export function gdtfOf(spec: string, gdtfs: ReadonlyMap<string, GdtfFixture>): GdtfFixture | undefined {
+  const name = (spec.split(/[\\/]/).pop() ?? spec).trim().toLowerCase();
+  return gdtfs.get(name) ?? (name.endsWith(".gdtf") ? undefined : gdtfs.get(`${name}.gdtf`));
+}
+
+/**
+ * What an instrument's GDTF says about its mode: the mode the file names (or the first one when it names none), with its
+ * footprint and breaks. Undefined when the GDTF has no such mode.
+ */
+export function modeOf(fixture: MvrFixture, gdtf: GdtfFixture): GdtfMode | undefined {
+  if (fixture.mode === "") return gdtf.modes[0];
+  return gdtf.modes.find((m) => m.name === fixture.mode);
+}
+
+/**
+ * Warnings for an instrument against its GDTF: a mode the GDTF doesn't have, and DMX breaks the mode uses that the file
+ * gives no Address for. An MVR Address with break n is taken as DMX break n + 1 of the GDTF mode (break 0 is the first):
+ * the public files write an Address for breaks 0 to 3 whether or not they are used, so a mode on DMX breaks 1 to 4 is
+ * never flagged by them, and the mapping is not yet shown against a file that uses a mode on a later break.
+ */
+export function mvrWarnings(fixture: MvrFixture, gdtf: GdtfFixture): string[] {
+  const out: string[] = [];
+  const mode = modeOf(fixture, gdtf);
+  if (!mode) {
+    out.push(`${fixture.name}: its GDTF has no mode named ${fixture.mode}`);
+    return out;
+  }
+  const given = new Set([0, ...fixture.breaks.map((b) => b.break)]);
+  const missing = mode.breaks.filter((b) => !given.has(b - 1));
+  if (missing.length > 0) out.push(`${fixture.name}: mode ${mode.name} uses DMX break ${missing.join(", ")}, which the file gives no Address for`);
   return out;
 }

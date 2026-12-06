@@ -296,6 +296,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/ply.ts")).parsePly(bytes, base);
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
+    case "gdtf":
+      return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw":
       return (await import("../import/allplan.ts")).parseAllplan(bytes);
     case "skp":

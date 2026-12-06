@@ -16,7 +16,8 @@ import { fixtures, placeInstrument } from "../instrument.ts";
 import { stageFrame } from "../stageTool.ts";
 import { downloadText, csvText } from "../ui.ts";
 import { addressOf, counted, universeOf } from "./patch.ts";
-import { instrumentTypeOf, mvrXml, parseMvr, type MvrFixture } from "./mvr.ts";
+import type { GdtfBeam, GdtfFixture, GdtfGeometry } from "../../../import/gdtf.ts";
+import { gdtfOf, gdtfsOf, instrumentTypeOf, modeOf, mvrWarnings, mvrXml, parseMvr, type MvrFixture } from "./mvr.ts";
 import { asciiPatch, PATCH_HEADINGS, patchRows, usittPatch, type Skipped } from "./usitt.ts";
 
 /** The drawing's name without its extension, for the names of the files saved. */
@@ -133,19 +134,45 @@ function pickMvr(): Promise<{ readonly name: string; readonly bytes: Uint8Array 
   });
 }
 
-/** The scene's XML: from an MVR file (a zip holding GeneralSceneDescription.xml), or from the XML itself. */
-function xmlOf(bytes: Uint8Array): string {
-  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return new TextDecoder().decode(bytes);
+/** The scene's XML and the GDTF files beside it: from an MVR file (a zip holding GeneralSceneDescription.xml), or from the XML itself. */
+function sceneOf(bytes: Uint8Array): { xml: string; gdtfs: ReadonlyMap<string, GdtfFixture>; warnings: string[] } {
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return { xml: new TextDecoder().decode(bytes), gdtfs: new Map(), warnings: [] };
   const files = unzip(bytes);
   const name = [...files.keys()].find((n) => /(^|\/)GeneralSceneDescription\.xml$/i.test(n));
   const read = name === undefined ? undefined : files.get(name);
   if (!read) throw new Error("the archive has no GeneralSceneDescription.xml in it");
-  return new TextDecoder().decode(read());
+  const { gdtfs, warnings } = gdtfsOf(files);
+  return { xml: new TextDecoder().decode(read()), gdtfs, warnings };
+}
+
+/** The first beam in a GDTF's geometry tree, depth first: the one an instrument's beam and field angles are taken from. */
+function firstBeam(list: readonly GdtfGeometry[]): GdtfBeam | undefined {
+  for (const g of list) {
+    const found = g.beam ?? firstBeam(g.children);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** What an instrument's GDTF adds to it: its mode's footprint, its power and weight, and its first beam's angles and flux. */
+function gdtfEdit(f: MvrFixture, g: GdtfFixture | undefined): FixtureEdit {
+  if (!g) return {};
+  const mode = modeOf(f, g);
+  const beam = firstBeam(g.geometries);
+  return {
+    ...(mode && mode.footprint > 0 ? { footprint: mode.footprint } : {}),
+    ...(g.powerW ? { watts: g.powerW } : {}),
+    ...(g.weightKg ? { weightKg: g.weightKg } : {}),
+    ...(beam && beam.beamAngle > 0 ? { beamDeg: beam.beamAngle } : {}),
+    ...(beam && beam.fieldAngle > 0 ? { fieldDeg: beam.fieldAngle } : {}),
+    ...(beam && beam.luminousFlux > 0 ? { lumens: beam.luminousFlux } : {}),
+  };
 }
 
 /** The instrument an MVR fixture becomes: its layer is its position, its address split into universe and address. */
-function editOf(f: MvrFixture): FixtureEdit {
+function editOf(f: MvrFixture, g: GdtfFixture | undefined): FixtureEdit {
   return {
+    ...gdtfEdit(f, g),
     position: f.layer,
     unit: f.unit,
     universe: f.address > 0 ? universeOf(f.address) : 0,
@@ -163,8 +190,10 @@ function placeMvr(name: string, bytes: Uint8Array): void {
     return;
   }
   let found: MvrFixture[];
+  let scene: ReturnType<typeof sceneOf>;
   try {
-    found = parseMvr(xmlOf(bytes));
+    scene = sceneOf(bytes);
+    found = parseMvr(scene.xml);
   } catch (err) {
     toast(`${name} couldn't be read: ${errorMessage(err)}`);
     return;
@@ -174,13 +203,20 @@ function placeMvr(name: string, bytes: Uint8Array): void {
     return;
   }
   const layerId = layer.id;
+  const warnings = [...scene.warnings];
   const placed = attempt("Import MVR", (session) =>
     session.batch(() => {
-      for (const f of found) placeInstrument(session, layerId, { x: f.x, y: f.y }, instrumentTypeOf(f.spec), editOf(f));
+      for (const f of found) {
+        const g = gdtfOf(f.spec, scene.gdtfs);
+        if (g) warnings.push(...mvrWarnings(f, g));
+        placeInstrument(session, layerId, { x: f.x, y: f.y }, instrumentTypeOf(f.spec), editOf(f, g));
+      }
       return found.length;
     }),
   );
-  if (placed) toast(`Placed ${counted(placed.value, "instrument")} from ${name} on ${layer.name}.`, "info");
+  if (!placed) return;
+  const note = warnings.length === 0 ? "" : ` ${warnings.slice(0, 2).join("; ")}${warnings.length > 2 ? `, and ${warnings.length - 2} more` : ""}.`;
+  toast(`Placed ${counted(placed.value, "instrument")} from ${name} on ${layer.name}.${note}`, "info");
 }
 
 /** Stage > Lighting Paperwork > Import MVR: picks an MVR file and places its instruments on the active design layer. */

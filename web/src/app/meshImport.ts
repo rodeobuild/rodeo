@@ -51,7 +51,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml" | "las" | "e57";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -86,7 +86,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml", "gbxml", "las", "e57"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -113,6 +113,7 @@ const FORMAT_NAME: Record<Format, string> = {
   gbxml: "gbXML",
   las: "LAS",
   e57: "E57",
+  gdtf: "GDTF",
 };
 /** "a glTF", "an OBJ": the article each name takes as it is said */
 const A_FORMAT: Record<Format, string> = {
@@ -140,6 +141,7 @@ const A_FORMAT: Record<Format, string> = {
   gbxml: "a gbXML",
   las: "a LAS",
   e57: "an E57",
+  gdtf: "a GDTF",
 };
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
@@ -168,6 +170,7 @@ const ACCEPT: Record<Format, string> = {
   // a .laz is refused by the reader with how to unpack it
   las: ".las,.laz",
   e57: ".e57",
+  gdtf: ".gdtf",
 };
 /** each format's file names */
 const EXTENSIONS: readonly [Format, RegExp][] = [
@@ -185,6 +188,8 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["blend", /\.blend\d*$/i],
   ["ply", /\.ply$/i],
   ["3mf", /\.3mf$/i],
+  // a lighting fixture's description: its 3D look is read, in the place each part hangs
+  ["gdtf", /\.gdtf$/i],
   ["skp", /\.skp$/i],
   ["ndw", /\.ndw$/i],
   ["step", /\.(stp|step)$/i],
@@ -505,6 +510,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
+    case "gdtf":
+      return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw":
       return (await import("../import/allplan.ts")).parseAllplan(bytes);
     case "skp":

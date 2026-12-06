@@ -629,6 +629,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import Blender…", enabled: hasLayer, run: () => actions.importMesh("blend") },
             { label: "Import PLY…", enabled: hasLayer, run: () => actions.importMesh("ply") },
             { label: "Import 3MF…", enabled: hasLayer, run: () => actions.importMesh("3mf") },
+            { label: "Import GDTF…", enabled: hasLayer, run: () => actions.importMesh("gdtf") },
             { label: "Import SketchUp…", enabled: hasLayer, run: () => actions.importMesh("skp") },
             { label: "Import Allplan…", enabled: hasLayer, run: () => actions.importMesh("ndw") },
             { label: "Import VRML or X3D…", enabled: hasLayer, run: () => actions.importMesh("wrl") },

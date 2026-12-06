@@ -41,6 +41,7 @@ export const RELEASES: readonly Release[] = [
 - PLY files bring their face colours, see-through parts, textures (picked with the file) and edges, and a PLY scan of points alone comes in as points.
 - PDF import puts each PDF layer on its own class, keeps dashed lines dashed, cuts line work to rectangular clips, draws stamps and gradients, and spaces text in the standard fonts by their real widths.
 - OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them; 3DS files bring their see-through materials and pictures the same way, and 3MF files their colours and textures.
+- GDTF lighting fixtures open as their 3D models (File › Import › Import GDTF…), and an MVR import gives each instrument its DMX footprint, power and beam from the GDTF files inside it.
 - glTF models keep their textures, see-through materials and cameras, meshopt-compressed models open, and a .gltf opens with its .bin and pictures picked or dropped with it; IFC models keep their property sets as records; Collada reads .zae packages, vertex colours and every node transform; DXF export keeps colours and line weights, and DXF import reads drawings in Japanese, Chinese, Korean and other code pages.`,
     "filecheck",
   ),

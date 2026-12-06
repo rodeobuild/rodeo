@@ -320,6 +320,14 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) and its 
 
 **Limits:** supports and other non-printing objects are left out and counted. Beam ends are drawn flat, and an object built from slices comes in as its own mesh.
 
+### GDTF lighting fixtures
+
+**Import GDTF…** (or opening or dropping a `.gdtf`) brings a lighting fixture in as its 3D look: each part of the fixture (base, yoke, head, lens) where the file hangs it, scaled to the size the file gives, in metres. Fixtures from GDTF 1.0 to 1.2 open, as the GDTF Share library and manufacturers publish them.
+
+**Stage › Lighting Paperwork › Import MVR** reads the GDTF files inside an MVR scene too: each instrument it places takes its DMX mode's footprint, its power and weight, and its beam and field angles from the fixture's GDTF.
+
+**Limits:** the DMX channels and their functions, wheels and gobo pictures are not read yet, and a GDTF stored with bzip2 compression is refused.
+
 ### SketchUp
 
 **File › Import › Import SketchUp…** (or dropping a `.skp`) brings a SketchUp model in as 3D meshes, with no need to export it from SketchUp first. It reads models saved by SketchUp 6 to SketchUp 2027, with [OpenSKP](https://github.com/iamahsanmehmood/openskp) (MIT), which also writes Rodeo's SketchUp exports.

@@ -48,7 +48,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
 | [JT](#jt-jt) | 3 | ⬜ | ⬜ |
 | [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | 1 🟡❔ |
-| [GDTF](#gdtf-gdtf) | 3 | ⬜ | ⬜ |
+| [GDTF](#gdtf-gdtf) | 3 | 3 🟡❔ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
 | [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
 | [LandXML](#landxml-xml-landxml) | 4 | 4 🟡❔ | ⬜ |
@@ -445,17 +445,17 @@ Checked without the program by: OpenCascade reads it back.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| MVR 1.4 | verMajor="1" verMinor="4" |  | ❔ | ⬜ |  | the reader doesn't look at the version; no 1.4 file tried |
-| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer; its aim, the GDTF files, trusses and other scene objects are left out; checked only with Rodeo's own reader |
+| MVR 1.4 | verMajor="1" verMinor="4" |  | 🟡 | ⬜ |  | two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam |
+| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; its aim, trusses and other scene objects are left out; two public files read |
 | MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried |
 
 ### GDTF (.gdtf)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| GDTF 1.0 |  |  | ⬜ | ⬜ |  |  |
-| GDTF 1.1 |  |  | ⬜ | ⬜ |  |  |
-| GDTF 1.2 |  |  | ⬜ | ⬜ |  |  |
+| GDTF 1.0 | DataVersion="1.0" |  | 🟡 | ⬜ |  | the fixture's 3D look from its 3DS and glTF models, scaled to the sizes the description gives; 3 public files read, one stored with bzip2 is refused |
+| GDTF 1.1 | DataVersion="1.1" |  | 🟡 | ⬜ |  | the 3D look, modes, footprints, beams, power and weight; 8 public files read |
+| GDTF 1.2 | DataVersion="1.2" | 2022 | 🟡 | ⬜ |  | as 1.1; 2 public files read |
 
 ### ESRI Shapefile (.shp)
 
