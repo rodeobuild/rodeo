@@ -5,7 +5,7 @@
 // makes a Rodeo drawing of it: a story and design layer per storey, a class per category, a record
 // format per property set, and the elements as Rodeo's own objects where Rodeo has them.
 
-import type { Attributes, FillMapping, GradientStop, NewShape, Pt } from "../core/types.ts";
+import type { Attributes, FillMapping, GradientStop, ImageTextureSpec, NewShape, Pt } from "../core/types.ts";
 
 export interface BuildingModel {
   /** the project's name, which the new drawing takes */
@@ -16,6 +16,8 @@ export interface BuildingModel {
   storeys: Storey[];
   categories: Category[];
   materials: Material[];
+  /** the pictures materials show as textures (Material.texture.image) */
+  textures?: TextureImage[];
   walls: Wall[];
   slabs: Slab[];
   /** doors and windows, in a wall or standing alone */
@@ -65,7 +67,17 @@ export interface Material {
   color?: Rgb;
   /** 0 opaque .. 1 clear */
   transparency?: number;
+  /** the picture it shows: an index into BuildingModel.textures, one copy of it `width` × `height` mm, turned `rotation` degrees */
+  texture?: { image: number; width: number; height: number; rotation: number };
 }
+
+/** The material a wall's or slab's faces show: its own, else its outside (top) layer's. */
+export function faceMaterial(e: Pick<Wall | Slab, "material" | "components">): number | undefined {
+  return e.material ?? e.components?.[0]?.material;
+}
+
+/** A picture to make a texture of: addImageTexture's image less its size, which each material gives. */
+export type TextureImage = Omit<ImageTextureSpec, "size">;
 
 /** A property: what a record field holds. Lengths are mm, areas mm², volumes mm³, angles degrees. */
 export interface Property {
@@ -131,6 +143,8 @@ export interface Body {
   opacity?: number;
   /** only the box round the element: its own shape wasn't read, so it is drawn see-through */
   box?: boolean;
+  /** the material it is drawn in, when it has one (its picture, where the material has a texture) */
+  material?: number;
 }
 
 /** Where an element's own frame lies: its origin (mm, absolute z) and its turn about z (radians, anticlockwise). */

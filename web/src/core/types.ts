@@ -1206,6 +1206,9 @@ export interface MeshSymbolSpec {
   attrs?: readonly (Partial<Attributes> | undefined)[];
   /** its meshes' class, else None */
   classIndex?: number;
+  /** each part's texture where it shows one by `uvs`, as MeshNode's */
+  textures?: MeshNode["textures"];
+  uvs?: MeshNode["uvs"];
 }
 
 /** An element of a model import (EditSession.addMeshElements): its own meshes, or a symbol placed. */
@@ -1215,6 +1218,9 @@ export type MeshElement =
       parts: readonly (readonly (readonly number[])[])[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classIndex?: number;
+      /** each part's texture where it shows one by `uvs`, as MeshNode's */
+      textures?: MeshNode["textures"];
+      uvs?: MeshNode["uvs"];
     }
   | {
       /** the symbol's index (addMeshSymbols) */
@@ -1724,6 +1730,8 @@ export interface EditSession {
    * mostly are.
    */
   setObjectTexture(id: string, part: number, change: TexturePartChange): void;
+  /** setObjectTexture on each of `ids` in one change (a model import's walls and floors). */
+  setObjectsTexture(ids: readonly string[], part: number, change: TexturePartChange): void;
   /**
    * Gives an object an override texture part (one of texturePartChoices): a copy of its whole-object
    * part's values, after the parts it has. One undo step.

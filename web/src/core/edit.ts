@@ -183,6 +183,7 @@ import {
   readTextureParts,
   removeTexturePartFrom,
   TAKES_TEXTURE,
+  newPartsOf,
   TEXTURE_BY_CLASS,
   TEXTURE_NONE,
   tailValues,
@@ -2089,7 +2090,11 @@ export class Session implements EditSession {
   }
 
   setObjectTexture(id: string, part: number, change: TexturePartChange): void {
-    const r = this.object(id);
+    this.setObjectsTexture([id], part, change);
+  }
+
+  setObjectsTexture(ids: readonly string[], part: number, change: TexturePartChange): void {
+    if (!ids.length) return;
     const t = change.texture;
     if (t !== undefined && (!Number.isInteger(t) || t < TEXTURE_BY_CLASS || (t > TEXTURE_NONE && !this.textureLookup().textures.has(t)))) throw new Error(`no texture #${t}`);
     for (const v of [change.offsetU, change.offsetV, change.scale, change.rotation, change.radius, ...(change.axes ?? []), ...(change.origin ?? [])]) {
@@ -2103,38 +2108,49 @@ export class Session implements EditSession {
     for (const k of ["flip", "repeatH", "repeatV", "longestEdge", "worldZ", "worldOrigin"] as const) {
       if (change[k] !== undefined && typeof change[k] !== "boolean") throw new Error(`${k} is on or off`);
     }
-    const dict = textureDict(r);
-    const current = dict && holdsParts(dict.data) ? readTextureParts(dict.data, r.type).find((x) => x.part === part) : undefined;
-    change = defaultRadialMapping(this.doc, r, current, change);
-    const p = this.plan();
-    if (dict && holdsParts(dict.data)) {
-      if (!writeTexturePart(p.mut(dict.index), part, change)) throw new Error(`this object has no texture part ${part}`);
-    } else {
-      if (part !== OVERALL) throw new Error("an object without texture parts takes a texture on the whole object");
-      if (!dict && !TAKES_TEXTURE.has(r.type)) throw new Error(`${typeLabel(r.type)} objects don't take a texture here`);
-      // a new part starts mapped as the drawing's objects of its type mostly are
-      const counts = new Map<string, number>();
-      for (const o of this.doc.recs) {
-        if (o.type !== r.type) continue;
-        const like = textureDict(o);
-        const l = like && partLike(like.data);
-        if (l) counts.set(`${l.flag} ${l.mapping}`, (counts.get(`${l.flag} ${l.mapping}`) ?? 0) + 1);
+    // how the drawing's objects of a type are mostly mapped, found once a type (it walks the drawing)
+    const usual = new Map<number, [number, number]>();
+    const usualOf = (type: number): [number, number] => {
+      if (!usual.has(type)) {
+        const counts = new Map<string, number>();
+        for (const o of this.doc.recs) {
+          if (o.type !== type) continue;
+          const like = textureDict(o);
+          const l = like && partLike(like.data);
+          if (l) counts.set(`${l.flag} ${l.mapping}`, (counts.get(`${l.flag} ${l.mapping}`) ?? 0) + 1);
+        }
+        usual.set(type, ([...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "77 0").split(" ").map(Number) as [number, number]);
       }
-      const [flag, mapping] = ([...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "77 0").split(" ").map(Number);
-      const body = newTextureDict([{ part: OVERALL, texture: t ?? TEXTURE_NONE, flag, mapping }], dict ? tailValues(dict.data) : [0]);
-      if (dict) {
-        const d = new Uint8Array(0x50 + body.length);
-        d.set(p.cur(dict.index).subarray(0, 0x50));
-        d.set(body, 0x50);
-        writeTexturePart(d, OVERALL, change);
-        p.set(dict.index, d);
+      return usual.get(type)!;
+    };
+    const p = this.plan();
+    for (const id of new Set(ids)) {
+      const r = this.object(id);
+      const dict = textureDict(r);
+      const current = dict && holdsParts(dict.data) ? readTextureParts(dict.data, r.type).find((x) => x.part === part) : undefined;
+      const own = defaultRadialMapping(this.doc, r, current, change);
+      if (dict && holdsParts(dict.data)) {
+        if (!writeTexturePart(p.mut(dict.index), part, own)) throw new Error(`this object has no texture part ${part}`);
       } else {
-        const d = this.newAux(76, body);
-        writeTexturePart(d, OVERALL, change);
-        this.addAux(p, r, d, DROP_SHADOW);
+        if (part !== OVERALL) throw new Error("an object without texture parts takes a texture on the whole object");
+        if (!dict && !TAKES_TEXTURE.has(r.type)) throw new Error(`${typeLabel(r.type)} objects don't take a texture here`);
+        // a new part starts mapped as the drawing's objects of its type mostly are
+        const [flag, mapping] = usualOf(r.type);
+        const body = newTextureDict(newPartsOf(r.type, t ?? TEXTURE_NONE, { flag, mapping }), dict ? tailValues(dict.data) : [0]);
+        if (dict) {
+          const d = new Uint8Array(0x50 + body.length);
+          d.set(p.cur(dict.index).subarray(0, 0x50));
+          d.set(body, 0x50);
+          writeTexturePart(d, OVERALL, own);
+          p.set(dict.index, d);
+        } else {
+          const d = this.newAux(76, body);
+          writeTexturePart(d, OVERALL, own);
+          this.addAux(p, r, d, DROP_SHADOW);
+        }
       }
     }
-    this.commit(p, "objects", [id]);
+    this.commit(p, "objects", [...new Set(ids)]);
   }
 
   /** Gives an object an override texture part (4, 5 or 6 of an extrude, sweep or multiple extrude): a copy of its whole-object part's values. */
@@ -8307,7 +8323,7 @@ export class Session implements EditSession {
       }
       const g = e.parts.length > 1 && groupTpl ? this.instantiate(groupTpl, owner) : null;
       const term = g?.[g.length - 1];
-      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, e.parts, e.attrs, elevation);
+      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, e.parts, e.attrs, elevation, e);
       if (!made.roots.length) return "";
       let top: Uint8Array;
       if (!g || !term || made.roots.length === 1) {
@@ -8366,7 +8382,7 @@ export class Session implements EditSession {
       let name = base;
       for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
       const around = this.instantiate(defShell, sibling.owner);
-      const made = this.meshBlock(shell, cls, u64(around[around.length - 1], 0x26), def.parts, def.attrs, 0);
+      const made = this.meshBlock(shell, cls, u64(around[around.length - 1], 0x26), def.parts, def.attrs, 0, def);
       if (!made.roots.length) throw new Error(`symbol ${name} has no face`);
       taken.add(name);
       const index = this.freshName();

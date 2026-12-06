@@ -49,8 +49,20 @@ export const TEXTURE_NONE = 0;
 /** A part's texture when it shows its class's. */
 export const TEXTURE_BY_CLASS = -1;
 
-/** 3D objects that take a texture when they have no settings record yet: extrudes, 3D polygons, sweeps, multiple extrudes, meshes, slabs and solids. */
-export const TAKES_TEXTURE: ReadonlySet<number> = new Set([24, 25, 34, 38, 40, 71, 84, 113]);
+/** 3D objects that take a texture when they have no settings record yet: extrudes, 3D polygons, sweeps, multiple extrudes, meshes, walls, slabs and solids. */
+export const TAKES_TEXTURE: ReadonlySet<number> = new Set([24, 25, 34, 38, 40, 68, 71, 84, 113]);
+
+/**
+ * The parts a new settings record of an object of `type` holds, each with its texture (`texture` on
+ * every one) and what key 4 and the mapping start as (`usual`, how the drawing's objects of the type
+ * mostly are). A wall's holds its whole, left and right sides, auto-aligned planes repeating from
+ * the world origin, as all 205 walls of the 2023 Dover Dam demo do (a component's part, 14 on, only
+ * where it has components: Rodeo's new walls have none).
+ */
+export function newPartsOf(type: number, texture: number, usual: { flag: number; mapping: number }): NewPart[] {
+  if (type === WALL) return [OVERALL, 7, 8].map((part) => ({ part, texture, flag: 0xcd, mapping: 0 }));
+  return [{ part: OVERALL, texture, ...usual }];
+}
 /** The objects that take override parts (4, 5, 6): extrudes, sweeps and multiple extrudes. */
 export const OVERRIDE_TYPES: ReadonlySet<number> = new Set([24, 34, 38]);
 /** The override parts: top, bottom and sides. */

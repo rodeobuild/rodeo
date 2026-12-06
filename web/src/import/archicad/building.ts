@@ -28,7 +28,7 @@
 // are counted as left out.
 
 import type { Attributes, NewShape, Pt } from "../../core/types.ts";
-import type { Body, BuildingModel, BuildingObject, Category, Component, DrawnGradient, Material, Opening, Property, PropertySets, Slab, Storey, Wall } from "../building.ts";
+import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "../building.ts";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { patternStrokes, type PatternLine } from "../dxf.ts";
 import { imageFileKey } from "./imageColors.ts";
@@ -121,8 +121,10 @@ function ranClean(run: PartRun): boolean {
 /**
  * The building model of an Archicad file. `imageColors` holds the average colour of the images its
  * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
+ * in it is its colour alone.
  */
-export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>): ArchicadModel {
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
   const a = r.attributes;
   const skipped: Record<string, number> = {};
   const skip = (kind: string, n = 1): void => {
@@ -175,9 +177,10 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const composites = new Map(a.composites.map((c) => [c.index, c]));
   const materialOfSurface = (index: number | null | undefined): number | undefined => (index === null || index === undefined ? undefined : bySurface.get(index));
   const materialOfBuilding = (index: number | null | undefined): number | undefined => materialOfSurface(index === null || index === undefined ? undefined : buildingMaterials.get(index)?.surface);
-  const colorOfSurface = (index: number | null | undefined): Body["color"] => {
+  /** a body's colour and material for a surface, nothing for none */
+  const paintOf = (index: number | null | undefined): Pick<Body, "color" | "material"> => {
     const m = materialOfSurface(index);
-    return m === undefined ? undefined : materials[m].color;
+    return m === undefined ? {} : { color: materials[m].color, material: m };
   };
   const componentsOf = (structure: string | null, composite: number): Component[] | undefined => {
     const c = structure === "composite" ? composites.get(composite) : undefined;
@@ -278,7 +281,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: w.id,
       type: typeOf(w.structure, w.buildingMaterial, w.composite),
       properties: { "Archicad Wall": [text("Element ID", w.id), length("Thickness", w.thickness), length("Height", height / M), length("Bottom Offset", w.bottomOffset), text("Structure", w.structure ?? "")] },
-      material: w.structure === "basic" ? materialOfBuilding(w.buildingMaterial) : undefined,
+      // the outside face's own surface where it overrides, else its building material's
+      material: w.surfaces[0].overridden ? materialOfSurface(w.surfaces[0].index) : w.structure === "basic" ? materialOfBuilding(w.buildingMaterial) : undefined,
     };
     const centre = ((w.faces.outside + (w.faces.insideBegin + w.faces.insideEnd) / 2) / 2) * M;
     const thickness = Math.abs(w.faces.insideBegin - w.faces.outside) * M || w.thickness * M;
@@ -326,14 +330,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     approx(w.polygon ? "polygonal walls are bodies, not walls" : w.arcAngle && !leaning ? "curved walls are bodies, not walls" : slanted && !leaning ? "slanted walls stand upright" : slanted ? "slanted walls are bodies, not walls" : w.structure === "profile" ? "profiled walls are their outline's height" : "walls of two thicknesses are bodies, not walls");
     // a side's own surface where it overrides; else its building material's (a composite's first skin's)
     const sideMaterial = w.structure === "composite" ? composites.get(w.composite)?.skins[0]?.buildingMaterial : w.buildingMaterial;
-    const color = w.surfaces[0].overridden ? colorOfSurface(w.surfaces[0].index) : colorOfSurface(buildingMaterials.get(sideMaterial ?? -1)?.surface) ?? colorOfSurface(w.surfaces[0].index);
+    const sideSurface = w.surfaces[0].overridden ? w.surfaces[0].index : materialOfSurface(buildingMaterials.get(sideMaterial ?? -1)?.surface) !== undefined ? buildingMaterials.get(sideMaterial ?? -1)?.surface : w.surfaces[0].index;
     const line: Vec[] = [
       [w.begin.x * M, w.begin.y * M, bottom],
       [w.end.x * M, w.end.y * M, bottom],
     ];
     const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
     const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
-    objects.push({ ...element, bodies: [{ faces, color }] });
+    objects.push({ ...element, bodies: [{ faces, ...paintOf(sideSurface) }] });
     hosts.set(w.guid, { ...host, body: bodyOf(w) });
   }
 
@@ -379,7 +383,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       );
       if (!rings[0] || rings[0].length < 3) continue;
       const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));
-      if (faces.length) bodies.push({ faces, color: colorOfSurface(buildingMaterials.get(part.buildingMaterial)?.surface) ?? colorOfSurface(w.surfaces[0].index) });
+      const surface = buildingMaterials.get(part.buildingMaterial)?.surface;
+      if (faces.length) bodies.push({ faces, ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
     }
     return bodies.length ? bodies : null;
   }
@@ -402,7 +407,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: s.id,
       type: typeOf(s.structure, s.buildingMaterial, s.composite),
       properties: { "Archicad Slab": [text("Element ID", s.id), length("Thickness", s.thickness), length("Top", s.top), area("Area", outline)] },
-      material: s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined,
+      material: s.surfaces.top.overridden ? materialOfSurface(s.surfaces.top.index) : s.structure === "basic" ? materialOfBuilding(s.buildingMaterial) : undefined,
       outline: outline[0],
       holes: outline.length > 1 ? outline.slice(1) : undefined,
       bottom: round(top - s.thickness * M),
@@ -522,7 +527,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       type: typeOf(roof.structure, roof.buildingMaterial, roof.composite),
       properties: { "Archicad Roof": [text("Element ID", roof.id), length("Thickness", roof.thickness), angle("Slope", roof.slope), length("Pivot Height", roof.level)] },
       material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
-      bodies: [{ faces: prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth), color: colorOfSurface(roof.surfaces[0].index) }],
+      bodies: [{ faces: prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth), ...paintOf(roof.surfaces[0].index) }],
     });
     draw(storey, category, { kind: "polygon", points: outline[0], closed: true }, outlineAttrs);
   }
@@ -547,7 +552,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: m.id,
       type: "Mesh",
       properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)] },
-      bodies: [{ faces, color: colorOfSurface(m.surfaces[0]) }],
+      bodies: [{ faces, ...paintOf(m.surfaces[0]) }],
     });
   }
 
@@ -584,7 +589,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       name: m.id,
       type: "Morph",
       properties: { "Archicad Morph": [text("Element ID", m.id)] },
-      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, color: colorOfSurface(s >= 0 ? s : undefined) })),
+      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, ...paintOf(s >= 0 ? s : undefined) })),
     });
   }
   for (const sh of c.shells) {
@@ -602,7 +607,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
       properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)] },
       material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
-      bodies: [{ faces, color: colorOfSurface(sh.surfaces[0].index) }],
+      bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
     });
   }
 
@@ -612,7 +617,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   /** a member's bodies: its section along `from` → `to`, a complex profile part by part in their materials; a profile not in the file is the see-through box of its bounds */
   const memberBodies = (from: Vec, to: Vec, seg: (typeof st.beams)[number]["segments"][number] | undefined, turnBy: number): Body[] | null => {
     const section = seg?.section ?? null;
-    const color = colorOfSurface(seg?.surface) ?? colorOfSurface(buildingMaterials.get(seg?.material ?? -1)?.surface);
+    const paint = materialOfSurface(seg?.surface) !== undefined ? paintOf(seg?.surface) : paintOf(buildingMaterials.get(seg?.material ?? -1)?.surface);
     if (section?.kind === "profile") {
       // the segment's own copy of its profile, as the element has it (stretched where the profile stretches,
       // there when the project no longer has the profile), else the project's
@@ -626,14 +631,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         const bodies = parts
           .map((rings, k): Body => {
             const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x - cx, y: p.y - cy }))));
-            return { faces: memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy), color: colorOfSurface(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
+            return { faces: memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
           })
           .filter((b) => b.faces.length);
         if (bodies.length) return bodies;
       }
     }
     const body = memberBody(from, to, section, seg?.bounds ?? null, turnBy);
-    return body ? [{ ...body, color: body.box ? undefined : color }] : null;
+    return body ? [body.box ? { ...body, color: undefined } : { ...body, ...paint }] : null;
   };
   for (const b of st.beams) {
     const storey = storeyOf(b.floor, b.story);
@@ -756,7 +761,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const i = materialOfSurface(material);
     if (i === undefined) return {};
     const m = materials[i];
-    return { color: m.color, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
+    return { color: m.color, material: i, ...(m.transparency ? { opacity: Math.round(100 * (1 - m.transparency)) } : {}) };
   };
   const fillKinds = new Map(a.fills.map((f) => [f.index, f.kind]));
   const planLook: PlanLook = {
@@ -1405,12 +1410,30 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const problems = Object.values({ ...a.problems, ...c.problems, ...st.problems, ...d.problems, ...lp.problems }).reduce((s, n) => s + n, 0);
   if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);
 
+  // the textures of the materials drawn (surfaces are materials one for one), each picture once
+  const textures: TextureImage[] = [];
+  if (textureImages?.size) {
+    const drawn = new Set<number | undefined>([...walls, ...slabs].map(faceMaterial));
+    for (const o of [...openings, ...objects]) for (const b of o.bodies) drawn.add(b.material);
+    const imageAt = new Map<string, number>();
+    for (const m of drawn) {
+      const t = m === undefined ? null : a.surfaces[m]?.texture;
+      const key = t ? imageFileKey(t.name) : "";
+      const image = textureImages.get(key);
+      if (!t || !image || !(t.width > 0) || !(t.height > 0)) continue;
+      if (!imageAt.has(key)) imageAt.set(key, textures.push(image) - 1);
+      materials[m!].texture = { image: imageAt.get(key)!, width: round(t.width * M), height: round(t.height * M), rotation: t.rotation };
+    }
+    if (textures.length) notes.push("surface textures are laid on each face from its plan or elevation, not as Archicad's texture placement sets them");
+  }
+
   return {
     name: fileName.replace(/\.[^.]+$/, ""),
     units: "mm",
     storeys,
     categories,
     materials,
+    ...(textures.length ? { textures } : {}),
     walls,
     slabs,
     openings,

@@ -19,8 +19,8 @@ export interface PartFrame {
   readonly y: readonly [number, number];
 }
 
-/** How a surface (Archicad's material attribute) looks: its colour and, for glass, its opacity (0..100). */
-export type SurfaceLook = (material: number) => { color?: Rgb; opacity?: number };
+/** How a surface (Archicad's material attribute) looks: its colour, for glass its opacity (0..100), and the model's material it is. */
+export type SurfaceLook = (material: number) => { color?: Rgb; opacity?: number; material?: number };
 
 /** Whether a frame mirrors: its x and y axes turn clockwise. */
 const mirrors = (f: PartFrame): boolean => f.x[0] * f.y[1] - f.x[1] * f.y[0] < 0;
@@ -88,7 +88,8 @@ export function partBodies(run: Pick<PartRun, "bodies"> & { materials?: PartRun[
   return [...byMaterial].map(([material, faces]) => {
     const own = run.materials?.get(material);
     const l = own ? ownLook(own) : look(material);
-    return { faces, ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}) };
+    const m = "material" in l ? l.material : undefined;
+    return { faces, ...(l.color ? { color: l.color } : {}), ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity } : {}), ...(m !== undefined ? { material: m } : {}) };
   });
 }
 

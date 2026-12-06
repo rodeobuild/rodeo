@@ -9,7 +9,7 @@
 // run it.
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
-import type { Body, BuildingModel, DrawnGradient, Placement, Property, PropertySets, Rgb, Slab } from "../import/building.ts";
+import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "../import/building.ts";
 import { addSpace } from "./space/make.ts";
 import { F } from "./space/model.ts";
 
@@ -78,6 +78,38 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       return index;
     });
     const classOf = (category: number): number | undefined => classes[category];
+
+    // a texture for each material that shows a picture, made when something first shows it
+    const textureIndexes = new Map<number, number | null>();
+    const textureOf = (material: number | undefined): number | undefined => {
+      const m = material === undefined ? undefined : model.materials[material];
+      const image = m?.texture ? model.textures?.[m.texture.image] : undefined;
+      if (!m?.texture || !image) return undefined;
+      if (!textureIndexes.has(material!)) {
+        try {
+          textureIndexes.set(material!, named(m.name, (n) => s.addImageTexture(n, { ...image, size: m.texture!.width })));
+        } catch {
+          textureIndexes.set(material!, null);
+          fail("textures");
+        }
+      }
+      return textureIndexes.get(material!) ?? undefined;
+    };
+    // walls and floors that show a picture, by texture, each texture laid on them in one change
+    const textured = new Map<number, string[]>();
+    const showTexture = (id: string, material: number | undefined): void => {
+      const t = textureOf(material);
+      if (t !== undefined && id) (textured.get(t) ?? textured.set(t, []).get(t)!).push(id);
+    };
+    const layTextures = (): void => {
+      for (const [texture, ids] of textured)
+        try {
+          s.setObjectsTexture(ids, OVERALL, { texture });
+        } catch {
+          fail("textures");
+        }
+      textured.clear();
+    };
 
     // a record format per property set, its fields every property any element gives it
     const formats = new Map<string, { index: number; kinds: Map<string, Property["kind"]>; names: Map<string, string> }>();
@@ -169,9 +201,11 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       ids.forEach((id, j) => {
         if (!id) return fail("walls");
         carry(id, model.walls[list[j]].properties);
+        showTexture(id, faceMaterial(model.walls[list[j]]));
         walls++;
       });
     }
+    layTextures();
 
     progress?.("Making the floors");
     let slabs = 0;
@@ -181,6 +215,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
         const [id] = s.extrudeObjects([outline], f.thickness);
         s.moveObjects3D([id], 0, 0, f.bottom - elevation(f.storey));
         carry(id, f.properties);
+        showTexture(id, faceMaterial(f));
         slabs++;
       } catch {
         fail("floors");
@@ -224,7 +259,10 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
           (byFoot.get(dz) ?? byFoot.set(dz, []).get(dz)!).push(solids[k]);
         });
         for (const [dz, ids] of byFoot) if (dz) s.moveObjects3D(ids, 0, 0, dz);
-        group.forEach((f, k) => carry(solids[k], f.properties));
+        group.forEach((f, k) => {
+          carry(solids[k], f.properties);
+          showTexture(solids[k], faceMaterial(f));
+        });
         slabs += group.length;
       } catch {
         // the extrudes first (an extruded outline went inside its extrude), then any outline left
@@ -238,14 +276,21 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       }
     }
 
+    layTextures();
+
     progress?.("Making the other elements");
     type Item = (BuildingModel["openings"][number] | BuildingModel["objects"][number]) & { opening: boolean };
     // an opening with no body (an empty one) is only its hole in the wall
     const items: Item[] = [...model.openings.filter((o) => o.bodies.some((b) => b.faces.length)).map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
-    const partsOf = (bodies: readonly Body[]) => ({
-      parts: bodies.map((b) => b.faces),
-      attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
-    });
+    const partsOf = (bodies: readonly Body[]) => {
+      // a body in a material with a picture shows it, laid on each face from the plane it faces most
+      const textures = bodies.map((b) => (b.box ? undefined : textureOf(b.material)));
+      return {
+        parts: bodies.map((b) => b.faces),
+        attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
+        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : b.faces.map((f) => boxUvs(f, model.materials[b.material!].texture!)))) } : {}),
+      };
+    };
     // elements of one type whose bodies are alike in their own frames: a symbol for two or more. A
     // reader doesn't always know how an instance is turned, that it is flipped, or quite where its
     // origin is, and cuts each one's faces into triangles its own way: so elements are compared by
@@ -320,8 +365,8 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
           return { symbol: instance.symbol, matrix: [m * c, m * n, 0, -n, c, 0, 0, 0, 1, at.x, at.y, at.z - dz], classIndex };
         }
         const bodies = item.bodies.filter((b) => b.faces.length);
-        const { parts, attrs } = partsOf(bodies);
-        return { parts: parts.map((faces) => faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v - dz : v)))), attrs, classIndex };
+        const { parts, ...rest } = partsOf(bodies);
+        return { parts: parts.map((faces) => faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v - dz : v)))), ...rest, classIndex };
       });
       let ids: string[];
       try {
@@ -456,9 +501,38 @@ function ownBodies(bodies: readonly Body[], { at, turn, mirror }: Frame): Body[]
   }));
 }
 
-/** Bodies' faces counted, and their colours: those alike share it. */
+/** Bodies' faces counted, and their colours and materials: those alike share it. */
 function shapeOf(bodies: readonly Body[]): string {
-  return bodies.map((b) => `${b.faces.length}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}${b.opacity !== undefined ? `@${b.opacity}` : ""}`).join("|");
+  return bodies.map((b) => `${b.faces.length}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}${b.opacity !== undefined ? `@${b.opacity}` : ""}${b.material !== undefined ? `~${b.material}` : ""}`).join("|");
+}
+
+/** whole-object texture part (setObjectTexture) */
+const OVERALL = 3;
+
+/**
+ * A face's place on its material's picture, (u, v) at each corner as fractions of one copy of it:
+ * the face's corners on the plane it faces most (plan for a level face, else the upright plane
+ * across x or y), turned by the texture's rotation and divided by its size.
+ */
+export function boxUvs(face: readonly number[], texture: NonNullable<Material["texture"]>): number[] {
+  let [nx, ny, nz] = [0, 0, 0];
+  for (let k = 0; k + 2 < face.length; k += 3) {
+    const j = (k + 3) % face.length;
+    nx += (face[k + 1] - face[j + 1]) * (face[k + 2] + face[j + 2]);
+    ny += (face[k + 2] - face[j + 2]) * (face[k] + face[j]);
+    nz += (face[k] - face[j]) * (face[k + 1] + face[j + 1]);
+  }
+  const [ax, ay, az] = [Math.abs(nx), Math.abs(ny), Math.abs(nz)];
+  const turn = (texture.rotation * Math.PI) / 180;
+  const [c, n] = [Math.cos(turn), Math.sin(turn)];
+  const out: number[] = [];
+  for (let k = 0; k + 2 < face.length; k += 3) {
+    const [x, y, z] = [face[k], face[k + 1], face[k + 2]];
+    // along and up the plane, read the right way round from the side the face looks out of
+    const [a, b] = az >= ax && az >= ay ? [x, y] : ax >= ay ? [nx >= 0 ? y : -y, z] : [ny >= 0 ? -x : x, z];
+    out.push((a * c + b * n) / texture.width, (b * c - a * n) / texture.height);
+  }
+  return out;
 }
 
 /** A body's area (mm²): its faces' summed, each by its corners (Newell's). */

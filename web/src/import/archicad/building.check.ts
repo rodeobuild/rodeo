@@ -403,6 +403,24 @@ check(model.storeys.length === 2 && model.storeys[1].elevation === 3000 && model
 check(model.categories[1]?.hidden === true && model.categories.some((c) => c.name === "Archicad Layer 99"), "a hidden layer's category starts hidden; an unlisted layer gets a category of its own");
 
 {
+  // a surface with a texture (its picture "Brick 01" in the library, 0.4 × 0.2 m, turned 15°) that the
+  // walls' outside faces override to: the plain wall shows it, the curved wall's body is drawn in it,
+  // and the picture goes into the model once; a picture not found leaves the surface its colour
+  const brick = { ...attributes.surfaces[0], texture: { name: "Brick 01", width: 0.4, height: 0.2, rotation: 15, flags: 0 } };
+  const faced = { ...construction, walls: construction.walls.map((w) => ({ ...w, surfaces: [{ index: 1, overridden: true }, w.surfaces[1], w.surfaces[2]] as typeof w.surfaces })) };
+  const picture = { image: Uint8Array.of(1), mime: "image/png" as const, width: 8, height: 4, color: [150, 60, 40] as [number, number, number], previews: { large: Uint8Array.of(1), small: Uint8Array.of(1) } };
+  const t = archicadBuilding({ ...read, attributes: { ...attributes, surfaces: [brick] }, construction: faced }, "Brick.pla", palette, undefined, new Map([["brick 01", picture]]));
+  const plain = t.walls.find((w) => w.name === "WALL");
+  const curved = t.objects.find((o) => o.name === "CURVE");
+  check(t.textures?.length === 1 && t.textures[0] === picture, `the picture goes into the model once (${t.textures?.length})`);
+  check(JSON.stringify(t.materials[0].texture) === JSON.stringify({ image: 0, width: 400, height: 200, rotation: 15 }), `its surface's material shows it at its size in mm, turned as the surface turns it (${JSON.stringify(t.materials[0].texture)})`);
+  check(plain?.material === 0 && curved?.bodies.every((b) => b.material === 0) === true, `the plain wall and the curved wall's body are in it (${plain?.material}, ${curved?.bodies.map((b) => b.material)})`);
+  check(t.notes.some((n) => /surface textures are laid/.test(n)), "a note says how the pictures are laid");
+  const missing = archicadBuilding({ ...read, attributes: { ...attributes, surfaces: [brick] }, construction: faced }, "Brick.pla", palette, undefined, new Map());
+  check(!missing.textures && !missing.materials[0].texture && missing.materials[0].color !== undefined, "a picture not found leaves its surface its colour");
+}
+
+{
   // every layer that holds elements hidden: those start shown, with a note, so the model doesn't open empty
   const allHidden = archicadBuilding({ ...read, attributes: { ...attributes, layers: [...attributes.layers, { ...attributes.layers[0], index: 99 }, { ...attributes.layers[0], index: 0 }].map((l) => ({ ...l, hidden: true })) } }, "Hidden.pla", palette);
   const used = new Set([...allHidden.walls, ...allHidden.objects].map((e) => e.category));

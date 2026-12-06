@@ -13,6 +13,7 @@
 
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
+import type { ModelTreeNode, ModelTreePiece } from "../core/types.ts";
 import type { BuildingModel } from "../import/building.ts";
 import { writeBuilding } from "./buildingWrite.ts";
 import { allSpaces, F, measured } from "./space/model.ts";
@@ -338,6 +339,65 @@ check(doc.classes().find((c) => c.name === "Walls")?.visibility === "visible", "
   check(kitchen?.text(F.department) === "Estates" && kitchen?.text(F.floorFinish) === "Oak" && [F.northFinish, F.eastFinish, F.southFinish, F.westFinish].every((f) => kitchen?.text(f) === "Paint"), "its department and finishes from Revit's parameters");
   const recs = kitchen ? rdoc.records(kitchen.id).flatMap((r) => r.fields) : [];
   check(recs.some((f) => f.name === "Department" && f.value === "Estates") && recs.some((f) => f.name === "Area (m²)" && near(f.value as number, 12)), "its room data kept as records, the area in m²");
+}
+
+{
+  // a material showing a picture (a surface's texture): the wall and floor in it take it on the whole
+  // object, the object's body in it carries its (u, v) at each corner, from the plane each face faces
+  // most, divided by the picture's size; the picture is made a texture once, named for the material
+  const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  const brick = { r: 0.7, g: 0.3, b: 0.2 };
+  const textured: BuildingModel = {
+    name: "Textures",
+    units: "mm",
+    storeys: [{ name: "Ground", elevation: 0 }],
+    categories: [{ name: "Model" }],
+    materials: [{ name: "Brick", color: brick, texture: { image: 0, width: 400, height: 200, rotation: 0 } }, { name: "Paint", color: oak }],
+    textures: [{ image: png, mime: "image/png", width: 4, height: 2, color: [180, 80, 50], previews: { large: png, small: png } }],
+    walls: [{ ...base, storey: 0, category: 0, start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, thickness: 200, bottom: 0, height: 2500, material: 0 }],
+    slabs: [{ ...base, storey: 0, category: 0, outline: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }], bottom: -200, thickness: 200, components: [{ material: 0, thickness: 200 }] }],
+    openings: [],
+    objects: [
+      {
+        ...base,
+        storey: 0,
+        category: 0,
+        bodies: [
+          { faces: box(1000, 1000, 0, 1800, 1400, 600), color: brick, material: 0 },
+          { faces: box(2000, 1000, 0, 2400, 1400, 600), color: oak, material: 1 },
+        ],
+      },
+    ],
+    drawing: [],
+    skipped: {},
+    notes: [],
+  };
+  const ts = openVwx(blankDrawing("mm"));
+  const tw = writeBuilding(ts, textured);
+  check(tw.walls === 1 && tw.slabs === 1 && tw.objects === 1 && Object.keys(tw.failed).length === 0, `the textured wall, floor and object are made (${JSON.stringify(tw)})`);
+  const tdoc = openVwx(ts.doc.toBytes()).doc;
+  const brickTexture = tdoc.resources().filter((r) => r.kind === "texture").filter((t) => t.name === "Brick");
+  check(brickTexture.length === 1 && tdoc.resources().filter((r) => r.kind === "texture").length === 1, `one texture, named for its material (${tdoc.resources().filter((r) => r.kind === "texture").map((t) => t.name).join(", ")})`);
+  const index = brickTexture[0]?.index;
+  const all = tdoc.layers().flatMap((l) => tdoc.objects(l.id)).filter((o) => !o.parentId);
+  const overall = (id: string) => tdoc.objectTextures(id)?.find((p) => p.part === 3)?.texture;
+  const wall = all.find((o) => o.type === 68);
+  const solids = all.filter((o) => o.type !== 68 && tdoc.objectTextures(o.id));
+  check(!!wall && overall(wall.id) === index, `the wall shows it on the whole wall (${wall ? overall(wall.id) : "no wall"} of ${index})`);
+  check(solids.some((o) => overall(o.id) === index), `the floor shows it (${solids.map((o) => `${o.type}:${overall(o.id)}`).join(", ")})`);
+  const tree = tdoc.model3dTree();
+  const pieces = tree.objects.flatMap(function flat(n: ModelTreeNode): ModelTreePiece[] {
+    return [...n.pieces, ...n.groups.flatMap(flat)];
+  });
+  const wallPieces = tree.objects.filter((o) => o.id === wall?.id).flatMap((o) => o.pieces);
+  check(wallPieces.length > 0 && wallPieces.every((p) => p.texture === index), `the wall's 3D faces show it (${wallPieces.map((p) => p.texture).join(", ")})`);
+  const shown = pieces.filter((p) => p.texture === index && p.faces?.some((f) => f.uvs));
+  const corners = shown.flatMap((p) => p.faces!.flatMap((f) => (f.uvs ? f.corners.map((_, k, c) => (k % 3 === 0 ? [c[k], c[k + 1], c[k + 2], f.uvs![(2 * k) / 3], f.uvs![(2 * k) / 3 + 1]] : null)).filter((x) => x !== null) : [])));
+  // a corner on a level face reads (x, y) / size; one on an upright face across y reads (±x, z) / size
+  const onTop = corners.filter((c) => near(c![2], 600, 1));
+  check(shown.length >= 1 && onTop.some((c) => near(c![3], 1800 / 400, 1e-6) && near(c![4], 1400 / 200, 1e-6)), `the brick body's top corners at (x, y) over the picture's size (${JSON.stringify(onTop.slice(0, 2))})`);
+  check(corners.every((c) => Number.isFinite(c![3]) && Number.isFinite(c![4])) && corners.some((c) => near(c![2], 0, 1) && near(c![4], 0, 1e-6)), "its upright faces start at its foot");
+  check(!pieces.some((p) => p.texture === index && p.faces?.some((f) => f.corners.some((_, k, c) => k % 3 === 0 && c[k] > 1999))), "the painted body shows no picture");
 }
 
 console.log(failures ? `\n${failures} failed` : "\nall ok");
