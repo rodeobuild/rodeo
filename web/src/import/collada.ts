@@ -1,7 +1,7 @@
 // Collada (.dae, the XML 3D format SketchUp exports and imports) and its packages: KMZ (a zipped Collada
 // model with a KML wrapper) and ZAE (a zipped Collada model with a META-INF manifest naming its root), the
 // reading side, no DOM. parseCollada places the visual scene the file names (else its first) through its
-// node transforms: matrix, translate, rotate and scale in document order, with instance_node (a component
+// node transforms: matrix, translate, rotate, scale, lookat and skew in document order, with instance_node (a component
 // instanced anywhere, nested or many times, as SketchUp writes every component), instance_geometry and
 // instance_controller (at its skin's bind shape; a morph controller places nothing and is counted). A scene
 // that uses instance_node, or a file with lines, comes back as a tree instead, z up: each node it instances
@@ -9,8 +9,8 @@
 // read as triangles, polylists, polygons (a polygon with holes is cut into triangles around them), and
 // tristrips and trifans as triangles; lines and linestrips come back as the tree's lines. Each part is one
 // node instance's geometry for one material, coloured by the material's diffuse colour, or textured when
-// the diffuse is a picture (its image read from the package, or embedded as a data: URI). Transparency
-// gives a part's opacity. Cameras (instance_camera) come back as views; lights and skeletons are not read.
+// the diffuse is a picture (its image read from the package, or embedded as a data: URI). Faces with vertex
+// colours (a COLOR input) are split by colour into parts of their own. Transparency gives a part's opacity. Cameras (instance_camera) come back as views; lights and skeletons are not read.
 // The file's unit and up axis come back as `frame`; an X-up file is turned to y up here.
 
 import { placementOf, treeTop, type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
@@ -30,6 +30,10 @@ interface Rgb {
 interface Face {
   pos: number[];
   uv: Map<number, number[]>;
+  /** the mean of its corners' COLOR (r, g, b, a, 0 to 1), when its primitive has a COLOR input */
+  rgba?: number[];
+  /** which of its Local's colour groups it falls in, when it has a colour */
+  group?: number;
 }
 
 /** A material symbol's faces and lines before placement (a line is its corners' flat x, y, z). */
@@ -37,6 +41,8 @@ interface Local {
   symbol: string;
   faces: Face[];
   lines: number[][];
+  /** the mean colour (r, g, b, a) of each colour group its faces fall in, when they have colours */
+  colours?: number[][];
 }
 
 const IDENTITY: number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -50,6 +56,12 @@ const SHADING = new Set(["phong", "lambert", "blinn", "constant"]);
 const MAX_DEPTH = 64;
 /** the most corners a polygon with holes is triangulated over (the cutting is quadratic in corners) */
 const MAX_HOLED = 1500;
+/** a vertex colour channel is cut into this many steps when faces are grouped by colour */
+const COLOUR_STEPS = 4;
+/** the most colour groups one material's faces are split into (the rest join the nearest) */
+const MAX_COLOUR_PARTS = 16;
+/** how far from a right angle (as a cosine) skew axes may be and still be read */
+const SKEW_RIGHT_ANGLE = 1e-6;
 /** the image types a texture can be (the reader's MeshTexture mimes, by file extension) */
 const MIME_OF_EXT: Record<string, MeshTexture["mime"]> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp" };
 
@@ -147,12 +159,62 @@ function rotation(x: number, y: number, z: number, degrees: number): number[] {
   ];
 }
 
-/** A node's own transform: its transform elements multiplied in the order they are written. */
-function transformOf(node: XmlNode): number[] {
+/** A 3-vector's unit vector; null when it has no length. */
+function unit(v: number[]): number[] | null {
+  const n = Math.hypot(v[0], v[1], v[2]);
+  return n > 0 && Number.isFinite(n) ? [v[0] / n, v[1] / n, v[2] / n] : null;
+}
+
+function cross(a: number[], b: number[]): number[] {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/**
+ * A `lookat` (eye, interest point, up) as the frame of something standing at the eye and looking at the
+ * point: its -z towards the point, its +y the up direction made square to that, its +x their cross product
+ * (gluLookAt's camera turned into a placement, as assimp and three.js read it). Null when the eye is the
+ * point or the up direction runs along the line of sight.
+ */
+function lookAt(v: number[]): number[] | null {
+  const eye = v.slice(0, 3);
+  const back = unit([eye[0] - v[3], eye[1] - v[4], eye[2] - v[5]]);
+  const up = unit(v.slice(6, 9));
+  if (!back || !up) return null;
+  const x = unit(cross(up, back));
+  if (!x) return null;
+  const y = cross(back, x);
+  return [x[0], y[0], back[0], eye[0], x[1], y[1], back[1], eye[1], x[2], y[2], back[2], eye[2], 0, 0, 0, 1];
+}
+
+/**
+ * A `skew` (angle in degrees, rotation axis, translation axis) as RenderMan's RiSkew, which Collada takes it
+ * from: each point moves along the translation axis by tan(angle) times its distance along the rotation axis
+ * (RiSkew(45, 0, 1, 0, 1, 0, 0) moves x by y). Read only when the two axes are at right angles; null
+ * otherwise, or for an angle of 90 degrees or more.
+ */
+function skewOf(v: number[]): number[] | null {
+  const along = unit(v.slice(1, 4));
+  const move = unit(v.slice(4, 7));
+  if (!along || !move || Math.abs(along[0] * move[0] + along[1] * move[1] + along[2] * move[2]) > SKEW_RIGHT_ANGLE) return null;
+  if (!(Math.abs(v[0]) < 90)) return null;
+  const t = Math.tan((v[0] * Math.PI) / 180);
+  const m = [...IDENTITY];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m[4 * r + c] += t * move[r] * along[c];
+  return m;
+}
+
+/** A node's own transform: its transform elements multiplied in the order they are written. A lookat or skew that can't be read is counted and left out. */
+function transformOf(node: XmlNode, skipped?: Record<string, number>): number[] {
   let m = IDENTITY;
   for (const t of node.children) {
     const v = numbers(t.text);
     if (t.name === "matrix") m = mul(m, matrixOf(t));
+    else if (t.name === "lookat" || t.name === "skew") {
+      const n = t.name === "lookat" ? 9 : 7;
+      const made = v.length >= n && v.slice(0, n).every(Number.isFinite) ? (t.name === "lookat" ? lookAt(v) : skewOf(v)) : null;
+      if (made) m = mul(m, made);
+      else if (skipped) note(skipped, t.name === "lookat" ? "unreadable lookat" : "unreadable skew");
+    }
     else if (t.name === "translate" && v.length >= 3 && v.slice(0, 3).every(Number.isFinite)) {
       m = mul(m, [1, 0, 0, v[0], 0, 1, 0, v[1], 0, 0, 1, v[2], 0, 0, 0, 1]);
     } else if (t.name === "scale" && v.length >= 3 && v.slice(0, 3).every(Number.isFinite)) {
@@ -256,7 +318,54 @@ function subFace(f: Face, ks: number[]): Face {
     for (const k of ks) next.push(pairs[2 * k], pairs[2 * k + 1]);
     uv.set(set, next);
   }
-  return { pos: ks.flatMap((k) => [f.pos[3 * k], f.pos[3 * k + 1], f.pos[3 * k + 2]]), uv };
+  return { pos: ks.flatMap((k) => [f.pos[3 * k], f.pos[3 * k + 1], f.pos[3 * k + 2]]), uv, ...(f.rgba ? { rgba: f.rgba } : {}) };
+}
+
+/**
+ * A Local's faces grouped by colour, as the PLY reader does: each channel cut into COLOUR_STEPS, the
+ * MAX_COLOUR_PARTS groups with most faces kept and the rest joined to the nearest. Sets each coloured face's
+ * group and the Local's mean colour per group.
+ */
+function groupColours(local: Local): void {
+  const cellOf = (c: number[]): number => c.slice(0, 3).reduce((key, v) => key * COLOUR_STEPS + Math.min(COLOUR_STEPS - 1, Math.floor(v * COLOUR_STEPS)), 0);
+  const cells = new Map<number, { n: number; sum: number[] }>();
+  for (const f of local.faces) {
+    if (!f.rgba) continue;
+    const key = cellOf(f.rgba);
+    const cell = cells.get(key) ?? { n: 0, sum: [0, 0, 0, 0] };
+    cells.set(key, cell);
+    cell.n++;
+    for (let k = 0; k < 4; k++) cell.sum[k] += f.rgba[k];
+  }
+  if (!cells.size) return;
+  const ranked = [...cells].sort((a, b) => b[1].n - a[1].n || a[0] - b[0]);
+  const kept = ranked.slice(0, MAX_COLOUR_PARTS);
+  const groupOf = new Map<number, number>();
+  kept.forEach(([key], i) => groupOf.set(key, i));
+  const means = kept.map(([, c]) => c.sum.map((s) => s / c.n));
+  for (const [key, c] of ranked.slice(MAX_COLOUR_PARTS)) {
+    const m = c.sum.map((s) => s / c.n);
+    let best = 0;
+    let bestD = Infinity;
+    means.forEach((k, i) => {
+      const d = (k[0] - m[0]) ** 2 + (k[1] - m[1]) ** 2 + (k[2] - m[2]) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    groupOf.set(key, best);
+  }
+  // each group's colour is the mean of the faces that end up in it
+  const sums = means.map(() => ({ n: 0, sum: [0, 0, 0, 0] }));
+  for (const f of local.faces) {
+    if (!f.rgba) continue;
+    f.group = groupOf.get(cellOf(f.rgba))!;
+    const s = sums[f.group];
+    s.n++;
+    for (let k = 0; k < 4; k++) s.sum[k] += f.rgba[k];
+  }
+  local.colours = sums.map((s) => s.sum.map((v) => v / Math.max(1, s.n)));
 }
 
 /**
@@ -379,9 +488,13 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
   for (const s of childrenNamed(mesh, "source")) if (s.attrs.id) sources.set(s.attrs.id, s);
   // each <vertices> id, to the source its POSITION input names
   const vertexSource = new Map<string, string>();
+  // each <vertices> id, to the source its COLOR input names (a colour per vertex, indexed as the positions are)
+  const vertexColour = new Map<string, string>();
   for (const v of childrenNamed(mesh, "vertices")) {
     const position = childrenNamed(v, "input").find((i) => i.attrs.semantic === "POSITION");
     vertexSource.set(v.attrs.id ?? "", ref(position?.attrs.source) ?? "");
+    const colour = childrenNamed(v, "input").find((i) => i.attrs.semantic === "COLOR");
+    if (colour) vertexColour.set(v.attrs.id ?? "", ref(colour.attrs.source) ?? "");
   }
   const floatCache = new Map<string, Float64Array | null>();
   const floatsOf = (id: string, axes: string[][]): Float64Array | null => {
@@ -392,6 +505,15 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
   // a VERTEX input names a <vertices>; one that names a source directly is read as that source
   const positionsOf = (id: string): Float64Array | null => floatsOf(vertexSource.get(id) ?? id, [["X"], ["Y"], ["Z"]]);
   const uvsOf = (id: string): Float64Array | null => floatsOf(id, [["S", "U"], ["T", "V"]]);
+  // a COLOR source's r, g, b and, when it has a fourth value, a
+  const coloursOf = (id: string): { values: Float64Array; dims: number } | null => {
+    const acc = child(child(sources.get(id), "technique_common"), "accessor");
+    const names = childrenNamed(acc, "param").map((p) => p.attrs.name ?? "");
+    const four = names.includes("A") || Math.max(names.length, Number(acc?.attrs.stride) || 0) >= 4;
+    const axes = four ? [["R"], ["G"], ["B"], ["A"]] : [["R"], ["G"], ["B"]];
+    const values = floatsOf(id, axes);
+    return values ? { values, dims: axes.length } : null;
+  };
 
   const out = new Map<string, Local>();
   const localOf = (symbol: string): Local => {
@@ -422,6 +544,12 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
       const values = uvsOf(ref(i.attrs.source) ?? "");
       if (values) uvs.set(set, { slot: Number(i.attrs.offset) || 0, values });
     }
+    // the primitive's first COLOR input (by set), else the one its <vertices> carries, indexed by vertex
+    const colourIn = inputs.filter((i) => i.attrs.semantic === "COLOR").sort((a, b) => (Number(a.attrs.set) || 0) - (Number(b.attrs.set) || 0))[0];
+    const vertexColours = vertex ? vertexColour.get(ref(vertex.attrs.source) ?? "") : undefined;
+    const colourSource = colourIn ? ref(colourIn.attrs.source) : vertexColours;
+    const colours = colourSource ? coloursOf(colourSource) : null;
+    const colourSlot = colourIn ? Number(colourIn.attrs.offset) || 0 : -1;
     const target = localOf(prim.attrs.material ?? "");
 
     // the corners `cs` of a list `p` (stride numbers each) as a face; null when an index is out of range
@@ -449,7 +577,23 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
         }
         if (whole) uv.set(set, pairs);
       }
-      return { face: { pos: corners, uv }, vertices };
+      // the face's colour is the mean of its corners'; a corner whose index is out of range leaves the face uncoloured
+      let rgba: number[] | undefined;
+      if (colours) {
+        const sum = [0, 0, 0, 0];
+        let whole = true;
+        for (let k = 0; k < cs.length; k++) {
+          const j = colourSlot < 0 ? vertices[k] : p[cs[k] * stride + colourSlot];
+          if (!Number.isInteger(j) || j < 0 || (j + 1) * colours.dims > colours.values.length) {
+            whole = false;
+            break;
+          }
+          for (let d = 0; d < 3; d++) sum[d] += colours.values[j * colours.dims + d];
+          sum[3] += colours.dims === 4 ? colours.values[j * colours.dims + 3] : 1;
+        }
+        if (whole) rgba = sum.map((v) => clamp01(v / cs.length));
+      }
+      return { face: { pos: corners, uv, ...(rgba ? { rgba } : {}) }, vertices };
     };
     const add = (p: number[], cs: number[], triangle: boolean): void => {
       if (cs.length < 3) return void note(skipped, "bad face");
@@ -561,7 +705,9 @@ function readMesh(mesh: XmlNode, skipped: Record<string, number>): Local[] {
         break;
     }
   }
-  return [...out.values()].filter((l) => l.faces.length > 0 || l.lines.length > 0);
+  const kept = [...out.values()].filter((l) => l.faces.length > 0 || l.lines.length > 0);
+  for (const l of kept) groupColours(l);
+  return kept;
 }
 
 /** A geometry's local faces: its mesh (or convex mesh); null when it is a curve or surface, which is left out. */
@@ -906,15 +1052,20 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
       for (const face of local.faces) {
         const uv = tex ? face.uv.get(set) : undefined;
         const texIndex = tex && uv !== undefined ? tex.index : -1;
-        const key = `${local.symbol}\u0000${texIndex}`;
+        // an untextured face with vertex colours takes its colour group's, times the material's diffuse (as three.js shows them)
+        const g = texIndex < 0 && face.group !== undefined && local.colours ? face.group : -1;
+        const key = `${local.symbol}\u0000${texIndex}\u0000${g}`;
         let part = byKey.get(key);
         if (!part) {
+          const vc = g >= 0 ? local.colours![g] : undefined;
+          const tint = vc ? { r: vc[0] * (color?.r ?? 1), g: vc[1] * (color?.g ?? 1), b: vc[2] * (color?.b ?? 1) } : color;
+          const see = vc ? (opacity ?? 1) * vc[3] : opacity;
           part = {
             name,
             faces: [],
             ...(group !== undefined ? { group } : {}),
-            ...(texIndex >= 0 ? { texture: texIndex, uvs: [] } : color ? { color } : {}),
-            ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
+            ...(texIndex >= 0 ? { texture: texIndex, uvs: [] } : tint ? { color: tint } : {}),
+            ...(see !== undefined && see < 1 ? { opacity: see } : {}),
           };
           byKey.set(key, part);
           parts.push(part);
@@ -936,7 +1087,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
   // `label` is the name of the node that instances this one, which names its parts over the component's own name
   const visit = (node: XmlNode, parent: number[], depth: number, group: string | undefined, label: string | undefined): void => {
     if (depth > MAX_DEPTH) return;
-    const m = mul(parent, transformOf(node));
+    const m = mul(parent, transformOf(node, skipped));
     const own = label ?? nameOf(node);
     for (const c of node.children) {
       const url = ref(c.attrs.url) ?? "";

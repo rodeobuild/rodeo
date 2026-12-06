@@ -262,7 +262,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### Collada (SketchUp)
 
-**Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports, and `.zae` packages: components instanced from the library, nested transforms and materials' diffuse colours and textures, grouped by the model's top-level nodes. Collada 1.4.0, 1.4.1 and 1.5 files read, in UTF-8 or UTF-16. A `.kmz` holding only placemarks, with no model, comes in as GIS data (see [GeoJSON and KML](#geojson-and-kml)).
+**Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports, and `.zae` packages: components instanced from the library, nested transforms (lookat and skew too), materials' diffuse colours and textures, and vertex colours (each face takes the mean of its corners' colours, in up to 16 colours per material), grouped by the model's top-level nodes. Collada 1.4.0, 1.4.1 and 1.5 files read, in UTF-8 or UTF-16. A `.kmz` holding only placemarks, with no model, comes in as GIS data (see [GeoJSON and KML](#geojson-and-kml)).
 
 ### VRML, X3D and AMF
 

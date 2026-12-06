@@ -497,6 +497,73 @@ const morphFile = parseCollada(
 check(morphFile.parts.length === 0 && morphFile.skipped["morph controller"] === 1, "morphs: a morph controller places nothing and is counted once");
 check(morphFile.skipped["missing geometry"] === 1, "morphs: an instance of a missing geometry is counted once");
 
+// lookat and skew: a lookat stands its node at the eye facing the point, z up; a skew moves x by y at 45 degrees;
+// one that can't be read (the eye on the point, axes not at right angles) is counted and left out
+const lookFile = parseCollada(
+  daeDoc({
+    body: `<library_geometries>${quadGeometry("gl", "M")}</library_geometries>`,
+    scene: `<node name="Look"><lookat>5 0 0 0 0 0 0 0 1</lookat><instance_geometry url="#gl"/></node>
+<node name="Skew"><skew>45 0 1 0 1 0 0</skew><instance_geometry url="#gl"/></node>
+<node name="BadSkew"><skew>45 1 1 0 1 0 0</skew><instance_geometry url="#gl"/></node>
+<node name="BadLook"><lookat>1 1 1 1 1 1 0 0 1</lookat><instance_geometry url="#gl"/></node>`,
+  }),
+);
+const partBounds = (name: string): { min: number[]; max: number[] } => bounds(lookFile.parts.filter((p) => p.name === name).flatMap((p) => p.faces));
+const lookB = partBounds("Look");
+check(boxNear(lookB, [5, 0, 0], [5, 1, 1], 1e-9), `lookat: the quad stands at the eye, facing back along x (${lookB.min} .. ${lookB.max})`);
+const skewFaces = lookFile.parts.filter((p) => p.name === "Skew").flatMap((p) => p.faces);
+check(skewFaces.length === 1 && near(skewFaces[0][6], 2) && near(skewFaces[0][7], 1) && near(skewFaces[0][9], 1) && near(skewFaces[0][10], 1), "skew: 45 degrees along y towards x moves (1, 1) to (2, 1) and (0, 1) to (1, 1)");
+check(boxNear(partBounds("BadSkew"), [0, 0, 0], [1, 1, 0], 1e-9) && lookFile.skipped["unreadable skew"] === 1, "skew: axes not at right angles are counted and left out");
+check(boxNear(partBounds("BadLook"), [0, 0, 0], [1, 1, 0], 1e-9) && lookFile.skipped["unreadable lookat"] === 1, "lookat: an eye on its own point is counted and left out");
+
+// vertex colours: a COLOR input splits faces by colour, its alpha an opacity; a COLOR in <vertices> is read per
+// vertex and averaged over a face; a material colour tints them; more than 16 colour groups join the nearest
+/** A quad as two triangles with a colour source; `colour` is "prim" (its own offset) or "vertices" (a colour per vertex). */
+function colouredQuad(id: string, colours: string, params: string, where: "prim" | "vertices", symbol = ""): string {
+  const n = colours.trim().split(/\s+/).length / params.length;
+  const colourInput = `<input semantic="COLOR" source="#${id}-col"${where === "prim" ? ' offset="1"' : ""}/>`;
+  return `<geometry id="${id}"><mesh>
+<source id="${id}-pos"><float_array id="${id}-pos-a" count="12">${QUAD_POS}</float_array><technique_common><accessor source="#${id}-pos-a" count="4" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<source id="${id}-col"><float_array id="${id}-col-a">${colours}</float_array><technique_common><accessor source="#${id}-col-a" count="${n}" stride="${params.length}">${[...params].map((c) => `<param name="${c}" type="float"/>`).join("")}</accessor></technique_common></source>
+<vertices id="${id}-v"><input semantic="POSITION" source="#${id}-pos"/>${where === "vertices" ? colourInput : ""}</vertices>
+<triangles${symbol ? ` material="${symbol}"` : ""} count="2"><input semantic="VERTEX" source="#${id}-v" offset="0"/>${where === "prim" ? colourInput : ""}<p>${where === "prim" ? "0 0 1 0 2 0 0 1 2 1 3 1" : "0 1 2 0 2 3"}</p></triangles>
+</mesh></geometry>`;
+}
+const vcFile = parseCollada(
+  daeDoc({
+    body: `<library_effects>${lambertFx("fg", "<color>0.5 0.5 0.5 1</color>")}</library_effects><library_materials>${materialXml("mg", "fg")}</library_materials>
+<library_geometries>${colouredQuad("ca", "1 0 0 0 0 1", "RGB", "prim")}${colouredQuad("cb", "1 0 0 0.5 0 0 1 1", "RGBA", "prim")}${colouredQuad("cc", "1 0 0 1 0 0 1 0 0 0 0 1", "RGB", "vertices", "M")}</library_geometries>`,
+    scene: `<node name="Prim"><instance_geometry url="#ca"/></node><node name="Alpha"><instance_geometry url="#cb"/></node>${instanceOf("Tinted", "cc", "M", "mg")}`,
+  }),
+);
+const vcParts = (name: string): MeshPart[] => vcFile.parts.filter((p) => p.name === name);
+check(vcParts("Prim").length === 2 && isColour(vcParts("Prim")[0].color, "#ff0000", 0.01) && isColour(vcParts("Prim")[1].color, "#0000ff", 0.01), "vertex colours: a COLOR input splits the quad into a red and a blue part");
+check(near(vcParts("Alpha")[0]?.opacity ?? -1, 0.5) && vcParts("Alpha")[1]?.opacity === undefined, "vertex colours: a colour's alpha 0.5 is the part's opacity, alpha 1 none");
+const tinted = vcParts("Tinted");
+check(
+  tinted.length === 2 && isColour(tinted[0].color, "#800000", 0.01) && near(tinted[1].color?.r ?? -1, 1 / 3) && near(tinted[1].color?.b ?? -1, 1 / 6),
+  `vertex colours: per-vertex colours averaged over each face and tinted by the grey material (${tinted.map((p) => JSON.stringify(p.color))})`,
+);
+// twenty triangles in twenty colour cells: the sixteen biggest kept, the rest joined to the nearest
+const manyPos: number[] = [];
+const manyCol: number[] = [];
+for (let i = 0; i < 20; i++) {
+  manyPos.push(i, 0, 0, i + 1, 0, 0, i, 1, 0);
+  manyCol.push((i % 4) / 4 + 0.1, (Math.floor(i / 4) % 4) / 4 + 0.1, Math.floor(i / 16) / 4 + 0.1);
+}
+const manyFile = parseCollada(
+  daeDoc({
+    body: `<library_geometries><geometry id="gm"><mesh>
+<source id="gm-pos"><float_array id="gm-pos-a">${manyPos.join(" ")}</float_array><technique_common><accessor source="#gm-pos-a" count="60" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<source id="gm-col"><float_array id="gm-col-a">${manyCol.join(" ")}</float_array><technique_common><accessor source="#gm-col-a" count="20" stride="3"><param name="R" type="float"/><param name="G" type="float"/><param name="B" type="float"/></accessor></technique_common></source>
+<vertices id="gm-v"><input semantic="POSITION" source="#gm-pos"/></vertices>
+<triangles count="20"><input semantic="VERTEX" source="#gm-v" offset="0"/><input semantic="COLOR" source="#gm-col" offset="1"/><p>${Array.from({ length: 20 }, (_, i) => `${3 * i} ${i} ${3 * i + 1} ${i} ${3 * i + 2} ${i}`).join(" ")}</p></triangles>
+</mesh></geometry></library_geometries>`,
+    scene: `<node name="Many"><instance_geometry url="#gm"/></node>`,
+  }),
+);
+check(manyFile.parts.length === 16 && manyFile.parts.reduce((n, p) => n + p.faces.length, 0) === 20, `vertex colours: twenty colours make sixteen parts, every face kept (${manyFile.parts.length})`);
+
 // packages: a ZAE whose manifest names its model, and whose model's picture is in the package
 const zaeBytes = zipFiles([
   ["META-INF/manifest.xml", enc('<?xml version="1.0"?><manifest><dae_root>./models/box%20one.dae</dae_root></manifest>')],
