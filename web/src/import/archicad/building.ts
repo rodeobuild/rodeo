@@ -1189,7 +1189,6 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
   const fills = new Map(a.fills.map((f) => [f.index, f]));
   let hatched = 0;
-  const symbolShapes = new Set<string>();
   for (const f of d.fills) {
     const out = sinkOf(f);
     if (!out) continue;
@@ -1202,8 +1201,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     // gradient as a gradient; an image fill as its background
     const fillColor = kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" || ((kind === "linear-gradient" || kind === "radial-gradient") && f.backgroundPen < 0) ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
     const unit = M * (def?.scaled ? 1 : out.scale);
-    const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, unit) : kind === "symbol" && def?.symbol ? symbolStrokes(contours, def, f, unit, 0.25 * out.scale) : null;
-    if (kind === "symbol" && def?.symbol?.shapes) symbolShapes.add(def.name);
+    const symbol = kind === "symbol" && def?.symbol ? symbolStrokes(contours, def, f, unit, 0.25 * out.scale) : null;
+    const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, unit) : symbol?.strokes ?? null;
     const gradient = kind === "linear-gradient" || kind === "radial-gradient" ? gradientOf(def!, f, contours) : undefined;
     if (kind !== "solid" && kind !== "empty" && kind !== "symbol" && !strokes && !gradient) hatched++;
     const contour = f.contourShown ? penOf(f.contourPen) : null;
@@ -1212,11 +1211,15 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) }, gradient);
       if (contour && contours.length > 1) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
     } else if (contour) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
+    // a symbol fill's filled shapes, in its pen
+    for (const sh of symbol?.filled ?? []) {
+      const color = colorOfPen(f.pen);
+      out.put(category, { kind: "polygon", points: sh.length > 1 ? keyhole(sh[0], sh.slice(1)) : sh[0], closed: true }, { fillPattern: 1, fillFore: color, fillBack: color, lineStyle: 0 });
+    }
     // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
     if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
   }
   if (hatched) approx("image fills are their background colour");
-  if (symbolShapes.size) approx(`symbol fills draw their lines, arcs and dots; their filled shapes aren't drawn (${[...symbolShapes].join(", ")})`);
   for (const t of d.texts) {
     const out = sinkOf(t);
     if (!out || !t.content.trim()) continue;
@@ -1542,9 +1545,10 @@ function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { reado
  * A symbol fill's motif repeated over contours (millimetres, even-odd): the motif and its two cell axes
  * are placed like a hatch's pattern (spacing times `unit`, turned by the fill's angle, mapped by the
  * drawn fill's matrix from its origin), its arcs made points and its dots short dashes `dot` long, each
- * segment cut to the outline. Null when the motif has nothing to draw.
+ * segment cut to the outline; and its filled shapes, cut to the outline, each an outline and its holes.
+ * Null when the motif has nothing to draw.
  */
-function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): [Pt, Pt][] | null {
+function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): { strokes: [Pt, Pt][]; filled: Pt[][][] } | null {
   const sym = def.symbol;
   if (!sym) return null;
   const [m00, m10, m01, m11] = placed.matrix;
@@ -1581,7 +1585,9 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
   }
   const det = a * d - b * cc;
   const lat = sym.x.x * sym.y.y - sym.y.x * sym.x.y;
-  if (!(Math.abs(det) > 1e-12) || !(Math.abs(lat) > 1e-12) || (!motif.length && !sym.dots.length)) return null;
+  // the filled shapes' contours, in pattern space
+  const shapes = sym.shapes.map((sh) => draftRings(sh, false).filter((r) => r.length >= 3).map((r) => r.map((p) => ({ x: p.x / M, y: p.y / M }))) ).filter((sh) => sh.length);
+  if (!(Math.abs(det) > 1e-12) || !(Math.abs(lat) > 1e-12) || (!motif.length && !sym.dots.length && !shapes.length)) return null;
   const ox = placed.origin.x * M;
   const oy = placed.origin.y * M;
   const toWorld = (x: number, y: number): Pt => ({ x: a * x + b * y + ox, y: cc * x + d * y + oy });
@@ -1593,6 +1599,10 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
   for (const [x0, y0, x1, y1] of motif) {
     mx0 = Math.min(mx0, x0, x1); my0 = Math.min(my0, y0, y1);
     mx1 = Math.max(mx1, x0, x1); my1 = Math.max(my1, y0, y1);
+  }
+  for (const sh of shapes) for (const r of sh) for (const p of r) {
+    mx0 = Math.min(mx0, p.x); my0 = Math.min(my0, p.y);
+    mx1 = Math.max(mx1, p.x); my1 = Math.max(my1, p.y);
   }
   // the outline's box, in pattern space, then in cell steps (widened by the motif's own reach)
   const edges: [Pt, Pt][] = [];
@@ -1618,6 +1628,8 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
     return odd;
   };
   const out: [Pt, Pt][] = [];
+  const filled: Pt[][][] = [];
+  let outline: ClipPolygon | null = null;
   for (let i = Math.floor(i0); i <= Math.ceil(i1); i++) {
     for (let j = Math.floor(j0); j <= Math.ceil(j1); j++) {
       const tx = i * sym.x.x + j * sym.y.x;
@@ -1629,6 +1641,29 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
       if (bx1 < wx0 || bx0 > wx1 || by1 < wy0 || by0 > wy1) continue;
       const near = edges.filter(([e0, e1]) => Math.max(e0.x, e1.x) >= bx0 && Math.min(e0.x, e1.x) <= bx1 && Math.max(e0.y, e1.y) >= by0 && Math.min(e0.y, e1.y) <= by1);
       if (!near.length && !inside(corners[0])) continue;
+      for (const sh of shapes) {
+        const placedShape = sh.map((r) => r.map((p) => toWorld(p.x + tx, p.y + ty)));
+        if (!near.length) {
+          filled.push(placedShape);
+          continue;
+        }
+        // a shape off every edge is whole or gone; one across an edge is cut to the outline
+        const xs = placedShape[0].map((p) => p.x), ys = placedShape[0].map((p) => p.y);
+        const sx0 = Math.min(...xs), sx1 = Math.max(...xs), sy0 = Math.min(...ys), sy1 = Math.max(...ys);
+        if (sx1 < wx0 || sx0 > wx1 || sy1 < wy0 || sy0 > wy1) continue;
+        if (!near.some(([e0, e1]) => Math.max(e0.x, e1.x) >= sx0 && Math.min(e0.x, e1.x) <= sx1 && Math.max(e0.y, e1.y) >= sy0 && Math.min(e0.y, e1.y) <= sy1)) {
+          if (inside(placedShape[0][0])) filled.push(placedShape);
+          continue;
+        }
+        outline ??= rings.map((r) => r.map((p): [number, number] => [p.x, p.y]));
+        try {
+          for (const piece of polygonClipping.intersection([placedShape.map((r) => r.map((p): [number, number] => [p.x, p.y]))], outline)) {
+            filled.push(piece.map((r) => r.slice(0, -1).map(([x, y]) => ({ x, y }))).filter((r) => r.length >= 3));
+          }
+        } catch {
+          if (inside(placedShape[0][0])) filled.push(placedShape);
+        }
+      }
       for (const [x0, y0, x1, y1] of motif) {
         const p = toWorld(x0 + tx, y0 + ty);
         const q = toWorld(x1 + tx, y1 + ty);
@@ -1657,7 +1692,7 @@ function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { read
       }
     }
   }
-  return out.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-3);
+  return { strokes: out.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-3), filled: filled.filter((sh) => sh.length) };
 }
 
 function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {

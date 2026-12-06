@@ -65,7 +65,10 @@
 //    cover. Archicad 29 stores "Air Space" as a 0% solid fill, 25 as a vectorial fill with no lines.
 //    A symbol fill continues u16, u32 dot, line, arc and filled shape counts, then the dots (f64 x, y),
 //    the lines (two points) and the arcs (a point it starts at, its centre, f64 angle), as Archicad's
-//    API_SymbolHatchDef keeps them; the filled shapes after those aren't read.
+//    API_SymbolHatchDef keeps them, then u32 byte length and the filled shapes: each u32 point count,
+//    contour count, arc count, u32 0, an unused point 0 (16 bytes), the points (f64 x, y; each contour
+//    closed, first point repeated), the contour ends with a leading 0, the arcs (u32 from point, to
+//    point, 1-based, f64 angle). 89 bytes follow, the same in every sample (not read).
 //  - LineType: f64 definition scale, period, height, u16 kind (1 solid, 2 dashed, 3 symbol), u16
 //    (1 fixed size, 2 scaled with the model), 100 bytes, u16 group count, u32 byte length, groups
 //    (u32, u16 item kind, u16 count, f64 values): a dashed line's groups are dots (kind 2, each a
@@ -354,8 +357,8 @@ export interface ArchicadFill extends ArchicadAttribute {
 
 /**
  * A symbol fill's motif (metres, times the fill's spacing), repeated along its two cell axes: its dots,
- * lines and arcs (each from a point round a centre by an angle, radians). Its filled shapes come after
- * the arcs and aren't read; `shapes` counts them.
+ * lines, arcs (each from a point round a centre by an angle, radians) and filled shapes (drawn in the
+ * fill's pen).
  */
 export interface ArchicadSymbolFill {
   readonly x: Point;
@@ -363,7 +366,8 @@ export interface ArchicadSymbolFill {
   readonly dots: readonly Point[];
   readonly lines: readonly (readonly [Point, Point])[];
   readonly arcs: readonly { readonly from: Point; readonly centre: Point; readonly angle: number }[];
-  readonly shapes: number;
+  /** as drafting polygons keep them: x, y pairs, contour ends, (from, to, angle) arcs on 0-based points */
+  readonly shapes: readonly { readonly points: Float64Array; readonly ends: Uint32Array; readonly arcs: Float64Array }[];
 }
 
 export interface ArchicadLineSegment {
@@ -769,7 +773,32 @@ function fill(o: ArchicadObject): ArchicadFill {
     const dots = Array.from({ length: dotCount }, pt);
     const segments = Array.from({ length: lineCount }, (): [Point, Point] => [pt(), pt()]);
     const arcs = Array.from({ length: arcCount }, () => ({ from: pt(), centre: pt(), angle: r.f64() }));
-    symbol = { x: cell.x, y: cell.y, dots, lines: segments, arcs, shapes: shapeCount };
+    const shapes: ArchicadSymbolFill["shapes"][number][] = [];
+    if (shapeCount) {
+      const length = r.u32();
+      const end = r.p + length;
+      for (let i = 0; i < shapeCount; i++) {
+        const pointCount = r.u32();
+        const contourCount = r.u32();
+        const arcCount = r.u32();
+        r.skip(20);
+        const points = new Float64Array(2 * pointCount);
+        for (let k = 0; k < points.length; k++) points[k] = r.f64();
+        r.skip(4);
+        const ends = new Uint32Array(contourCount);
+        for (let k = 0; k < contourCount; k++) ends[k] = r.u32();
+        const curves = new Float64Array(3 * arcCount);
+        for (let k = 0; k < arcCount; k++) {
+          curves[3 * k] = r.u32() - 1;
+          curves[3 * k + 1] = r.u32() - 1;
+          curves[3 * k + 2] = r.f64();
+        }
+        if (ends.at(-1) !== pointCount) throw new Error("symbol fill shape contours don't end at its last point");
+        shapes.push({ points, ends, arcs: curves });
+      }
+      if (r.p !== end) throw new Error("symbol fill shapes don't fill their length");
+    }
+    symbol = { x: cell.x, y: cell.y, dots, lines: segments, arcs, shapes };
   } else if (kind === "solid") {
     percent = r.f64();
     if (percent === 0) kind = "empty";

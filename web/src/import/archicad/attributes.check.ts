@@ -247,6 +247,16 @@ function stories(database: string, list: readonly (readonly [string, number, num
   const solid = attribute("VBAttr::Fill", 10, "Half", 4, (o) => fillRow(o).u16(2, 0).zeros(4).f64(0.5));
   const empty = attribute("VBAttr::Fill", 11, "Nothing", 8, (o) => fillRow(o).u16(0, 0).zeros(4).u16(1).u32(0).zeros(4));
   const image = attribute("VBAttr::Fill", 12, "Picture", 0, (o) => fillRow(o).u16(6, 0).zeros(4).text("Made Image"));
+  // a symbol fill: a skewed cell, a dot, a line, an arc and a filled square with a triangular hole and a curved edge
+  const symbolFill = attribute("VBAttr::Fill", 13, "Bond", 1, (o) => {
+    const square = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.2, 0.2], [0.4, 0.2], [0.3, 0.4], [0.2, 0.2]];
+    const shape = new Out().u32(square.length).u32(2).u32(1).u32(0).zeros(16);
+    for (const [x, y] of square) shape.f64(x, y);
+    shape.u32(0).u32(5).u32(9).u32(2).u32(3).f64(0.5);
+    o.u8(0, 0, 0, 0, 0, 0, 0, 0).f64(1, 1, 0).f64(0.5, 0, 0.25, 0.5).u16(1, 0).zeros(4).u16(0);
+    o.u32(1).u32(1).u32(1).u32(1).f64(0.2, 0.2).f64(0, 0.1, 0.4, 0.1).f64(0.1, 0.3, 0, 0.3, Math.PI);
+    o.u32(shape.length).add(shape).zeros(89);
+  });
   const dashed = attribute("VBAttr::LineType", 1, "Dashes", 0, (o) => {
     const body = new Out().u32(0).u16(3).u16(4).f64(0, 2, 3, 1).u32(0).u16(2).u16(1).f64(5.5);
     o.f64(1, 6, 0).u16(2).u16(1).zeros(100).u16(2).u32(body.length).add(body);
@@ -265,7 +275,7 @@ function stories(database: string, list: readonly (readonly [string, number, num
     ["BMAT", [bmat], null],
     ["CWA2", [composite], null],
     ["PROF", [profile], null],
-    ["FIL3", [vectorial, solid, empty, image], null],
+    ["FIL3", [vectorial, solid, empty, image, symbolFill], null],
     ["LIN2", [dashed, solidLine], null],
     ["RMC2", [zone], null],
   ];
@@ -291,6 +301,7 @@ function stories(database: string, list: readonly (readonly [string, number, num
     ["VBAttr::Fill", solid],
     ["VBAttr::Fill", empty],
     ["VBAttr::Fill", image],
+    ["VBAttr::Fill", symbolFill],
     ["VBAttr::LineType", dashed],
     ["VBAttr::LineType", solidLine],
     ["VBAttr::RoomCat", zone],
@@ -339,7 +350,17 @@ function stories(database: string, list: readonly (readonly [string, number, num
   check(part?.buildingMaterial === 7 && part.fill === 9 && part.fillPen === 7 && part.fillBackgroundPen === -1, "profile part material, fill and pens");
   check(part?.contours.length === 2 && part.contours[0].points.length === 5 && near(part.contours[0].points[2].x, 0.4) && part.contours[1].points.length === 4, "profile contours (outline and hole, closed)");
   check(part?.contours[0].arcs.length === 1 && part.contours[0].arcs[0].from === 1 && near(part.contours[0].arcs[0].angle, 0.5) && part.contours[1].arcs.length === 0, "profile arcs on their contour's points");
-  const [vf, sf, ef, imf] = a.fills;
+  const [vf, sf, ef, imf, syf] = a.fills;
+  const sy = syf?.symbol;
+  check(
+    syf?.kind === "symbol" && !!sy && near(sy.y.x, 0.25) && near(sy.y.y, 0.5) && sy.dots.length === 1 && near(sy.lines[0][1].x, 0.4) && near(sy.arcs[0].angle, Math.PI) && near(sy.arcs[0].centre.y, 0.3),
+    "symbol fill: its cell axes, dots, lines and arcs",
+  );
+  const shape = sy?.shapes[0];
+  check(
+    sy?.shapes.length === 1 && shape?.points.length === 18 && [...shape.ends].join() === "5,9" && [...shape.arcs].join() === "1,2,0.5" && near(shape.points[14], 0.3),
+    "symbol fill: its filled shapes' points, contour ends and arcs (0-based)",
+  );
   check(vf.kind === "vectorial" && vf.scaled && vf.forCut && !vf.forDrafting && vf.lines.length === 2 && near(vf.spacing.y, 0.5) && vf.pattern[7] === 128, "vectorial fill header and flags");
   check(near(vf.lines[1].angle, Math.PI / 2) && near(vf.lines[1].origin.y, 0.2) && vf.lines[1].dashes.join() === "0.3,0.1" && vf.lines[0].dashes.length === 0, "hatch lines");
   check(sf.kind === "solid" && near(sf.percent, 0.5) && sf.forDrafting, "solid fill percent");

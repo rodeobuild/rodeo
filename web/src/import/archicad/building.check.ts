@@ -46,8 +46,8 @@ const db = {
     // lines 0.1 m apart with the model; and, turned upright, lines and dashes 1 mm apart on paper
     { guid: "lines", index: 3, name: "Lines", kind: "vectorial", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.1, y: 0.1 }, angle: 0, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [] }], image: null },
     { guid: "fade", index: 5, name: "Linear gradient", kind: "linear-gradient", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 0, lines: [], image: null },
-    // a running bond: a 0.4 m line, a half circle and a dot per 0.5 m cell, rows offset by a quarter, and one filled shape
-    { guid: "bond", index: 6, name: "Bond", kind: "symbol", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 1, y: 1 }, angle: 0, percent: 0, lines: [], image: null, symbol: { x: { x: 0.5, y: 0 }, y: { x: 0.25, y: 0.5 }, dots: [{ x: 0.2, y: 0.2 }], lines: [[{ x: 0, y: 0.1 }, { x: 0.4, y: 0.1 }]], arcs: [{ from: { x: 0.1, y: 0.3 }, centre: { x: 0, y: 0.3 }, angle: Math.PI }], shapes: 1 } },
+    // a running bond: a 0.4 m line, a half circle, a dot and a filled 0.1 m square per 0.5 m cell, rows offset by a quarter
+    { guid: "bond", index: 6, name: "Bond", kind: "symbol", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 1, y: 1 }, angle: 0, percent: 0, lines: [], image: null, symbol: { x: { x: 0.5, y: 0 }, y: { x: 0.25, y: 0.5 }, dots: [{ x: 0.2, y: 0.2 }], lines: [[{ x: 0, y: 0.1 }, { x: 0.4, y: 0.1 }]], arcs: [{ from: { x: 0.1, y: 0.3 }, centre: { x: 0, y: 0.3 }, angle: Math.PI }], shapes: [{ points: new Float64Array([0.45, 0.35, 0.55, 0.35, 0.55, 0.45, 0.45, 0.45, 0.45, 0.35]), ends: new Uint32Array([5]), arcs: new Float64Array() }] } },
     { guid: "dashes", index: 4, name: "Dashes", kind: "vectorial", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.001, y: 0.001 }, angle: Math.PI / 2, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [0.5, 0.5] }], image: null },
   ],
   lineTypes: [],
@@ -568,7 +568,15 @@ check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.
       bond.segs.some(([a]) => near(Math.hypot(a.x - 40000, a.y - 300), 100) && a.y > 300.5),
     "a symbol fill repeats its lines, arcs and dots along its cell axes, cut to the fill",
   );
-  check(model.notes.some((n) => /filled shapes aren't drawn \(Bond\)/.test(n)), "a symbol fill's unread filled shapes are noted");
+  const squares = model.drawing
+    .filter((o) => o.shape.kind === "polygon" && o.attrs?.fillPattern === 1 && o.attrs.fillFore === 128 && o.shape.points.every((p) => p.x > 39999))
+    .map((o) => (o.shape.kind === "polygon" ? o.shape.points : []))
+    .map((pts) => [Math.min(...pts.map((p) => p.x)), Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.y))]);
+  const square = (x0: number, y0: number, x1: number, y1: number) => squares.some((b) => near(b[0], x0) && near(b[1], y0) && near(b[2], x1) && near(b[3], y1));
+  check(
+    square(40450, 350, 40550, 450) && square(40950, 350, 41000, 450) && square(40700, 850, 40800, 950) && squares.every((b) => b[0] >= 40000 - 1e-6 && b[2] <= 41000 + 1e-6 && b[1] >= -1e-6 && b[3] <= 1000 + 1e-6),
+    "a symbol fill's filled shapes are filled in its pen along its cell axes, cut where they cross the fill's outline",
+  );
   check(!model.notes.some((n) => /background colour/.test(n)), "vectorial, symbol and gradient fills aren't counted as drawn by their background");
   const faded = model.drawing.find((d) => d.gradient);
   check(
