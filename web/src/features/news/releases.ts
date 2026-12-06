@@ -51,6 +51,7 @@ export const RELEASES: readonly Release[] = [
 - Vectorworks sweeps with a start angle or a pitch show in 3D, the pitched ones as helixes, and a part sweep turns the way Vectorworks turns it.
 - PDF import reads text in OpenType and named CFF fonts, converts CMYK colours through the file's ICC profile, fills shapes a gradient is clipped to, and opens files whose page list is broken.
 - 3DS files bring Targa pictures, their textures' tiling and offset, and their cameras as saved views.
+- Blender files bring packed textures on their UV maps, see-through materials, shape keys at their current values, and Bézier and poly curves.
 - MicroStation cells come in whole, scaled and turned as placed, and a 3D DGN's arcs, ellipses and turned texts come in too.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines; Rhino curves and points off the ground keep their height, and point clouds come in.
 - SketchUp models bring their texts with their leaders, flat arcs as arcs, scenes as saved views, faces on their own tags and the model's face colour; SketchUp export writes circles and arcs as true arcs and guide points on their tags.

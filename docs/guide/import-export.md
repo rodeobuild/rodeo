@@ -296,9 +296,9 @@ A model in a map's coordinates, kilometres from 0, is moved so its middle is at 
 
 ### Blender
 
-**Import Blender…** reads `.blend` files as Blender saves them, compressed or not, from Blender 2.48 to 5.0: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection.
+**Import Blender…** reads `.blend` files as Blender saves them, compressed or not, from Blender 2.48 to 5.0: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection. A material's alpha comes in as its opacity, and a picture packed in the file as a texture mapped by the mesh's UV map. Shape keys are applied at their current values, and Bézier and poly curves come in as 3D polygons.
 
-**Limits:** modifiers are not applied (a Subdivision or Array shows its base mesh, counted), and curves, text and collection instances are left out and counted.
+**Limits:** modifiers are not applied (a Subdivision or Array shows its base mesh, counted). NURBS curves, curves with a bevel or extrusion, text, collection instances and pictures kept outside the `.blend` are left out and counted.
 
 ### Live link to Blender
 

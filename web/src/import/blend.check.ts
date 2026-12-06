@@ -8,18 +8,21 @@
 // parented, rotated and scaled cube, a child whose parent moved, every Euler order, quaternion and
 // axis-angle rotations, delta transforms, a Suzanne with two material slots (one linked to the object),
 // an n-gon, a modifier, a curve, a collection instance, a second collection and a linked object, saved
-// uncompressed, zstd-compressed and gzip-compressed. Blender's own older files are read too: the ones a
+// uncompressed, zstd-compressed and gzip-compressed. A features file adds a keyed cube (relative shape keys), a
+// textured cube (a packed PNG, a see-through material, a picture not packed) and Bezier, poly, solid and NURBS curves.
+// Every public file's mesh UV sums and curve points are compared as well. Blender's own older files are read too: the ones a
 // Blender install ships (SHIPPED: app templates saved by 2.80, brush assets saved by 4.3 and 4.4), each
 // against what that Blender reads in it. Blender is only ever run headless on its own files.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { decompress } from "fzstd";
-import { parseBlend } from "./blend.ts";
-import { type MeshFile } from "./mesh.ts";
+import { blendUvSums, parseBlend } from "./blend.ts";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeNode } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -316,11 +319,23 @@ check(scaled.frame?.mm === 1, `a Blender 5.0 scene with a unit scale of 0.001 is
 
 // ---- Blender's own files -----------------------------------------------------------------------
 
-/** Blender's ground truth for one file: its mesh objects by name, and what it leaves out. */
+/** One part of an object as Blender has it: a colour, or a picture (its image's bytes' SHA-1 and its UV stats), and a see-through share. */
+interface TruthPart {
+  colour: number[] | null;
+  texture: string | null;
+  opacity: number | null;
+  /** count, sum of u, sum of v, min and max of u, min and max of v over the textured corners; null when not textured */
+  uv: number[] | null;
+}
+
+/** Blender's ground truth for one file: its mesh objects by name, what it leaves out, and its curves' evaluated points. */
 interface Truth {
-  objects: Record<string, { faces: number; bbox: number[][]; colours: (number[] | null)[]; group: string | null; unapplied: boolean }>;
+  objects: Record<string, { faces: number; bbox: number[][]; parts: TruthPart[]; group: string | null; unapplied: boolean }>;
   skipped: Record<string, number>;
   mm: number;
+  lines: { splines: number; points: number; bbox: number[][] | null };
+  /** each mesh's UVMap: its corner count and the sums of u and v */
+  uvsums: Record<string, number[]>;
 }
 
 /** What Blender's script prints: the truth for each fixture, and for each file it was given to open. */
@@ -329,6 +344,7 @@ interface Fixtures {
   scene: Truth;
   big: Truth;
   big_faces: number;
+  features: Truth;
   files: Record<string, Truth | { error: string }>;
 }
 
@@ -336,7 +352,7 @@ interface Fixtures {
 /** the side of a square grid of just over a million faces, where imports used to refuse a file */
 const BIG_SIDE = 1010;
 
-const GEN_PY = String.raw`import bpy, bmesh, gzip, json, math, os, sys
+const GEN_PY = String.raw`import bpy, bmesh, gzip, hashlib, json, math, os, sys
 
 OUT = sys.argv[sys.argv.index("--") + 1]
 os.makedirs(OUT, exist_ok=True)
@@ -346,8 +362,60 @@ TRUTH = {}
 def bbox(ob):
     # the vertices the faces use: a loose vertex is not drawn, so it does not count
     used = sorted({v for p in ob.data.polygons for v in p.vertices})
-    pts = [ob.matrix_world @ ob.data.vertices[v].co for v in used]
+    if ob.data.shape_keys is not None and len(ob.modifiers) == 0:
+        # shape keys at their current values, as Blender evaluates them (no modifier is run here)
+        ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        me = ev.to_mesh()
+        pts = [ob.matrix_world @ me.vertices[v].co for v in used]
+        ev.to_mesh_clear()
+    else:
+        pts = [ob.matrix_world @ ob.data.vertices[v].co for v in used]
     return [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]
+
+
+def curve_solid(cu):
+    # a curve with a bevel, an extrusion or a bevel object is a solid, which is counted and not drawn
+    return cu.bevel_depth > 0 or cu.extrude > 0 or cu.bevel_object is not None
+
+
+def curve_points(ob):
+    # the points Blender evaluates for a curve: a converted copy's vertices, in world space; the copy is removed
+    dup = ob.copy()
+    dup.data = ob.data.copy()
+    bpy.context.scene.collection.objects.link(dup)
+    bpy.ops.object.select_all(action='DESELECT')
+    dup.select_set(True)
+    bpy.context.view_layer.objects.active = dup
+    bpy.ops.object.convert(target='MESH')
+    pts = [dup.matrix_world @ v.co for v in dup.data.vertices]
+    me = dup.data
+    bpy.data.objects.remove(dup, do_unlink=True)
+    bpy.data.meshes.remove(me)
+    return [[p[0], p[1], p[2]] for p in pts]
+
+
+def surface_of(m):
+    # a material's surface as the reader is to find it: its picture (the Image Texture node its Base Color is linked to),
+    # its colour (the Principled base colour, else the viewport colour) and its alpha when the Alpha input is not linked
+    out = {"image": None, "colour": None, "alpha": None}
+    if m is None:
+        return out
+    if m.node_tree is not None:
+        for n in m.node_tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED':
+                bc = n.inputs['Base Color']
+                c = bc.default_value
+                out["colour"] = [srgb(c[0]), srgb(c[1]), srgb(c[2])]
+                if bc.is_linked and bc.links[0].from_node.type == 'TEX_IMAGE' and bc.links[0].from_node.image is not None:
+                    out["image"] = bc.links[0].from_node.image
+                al = n.inputs['Alpha']
+                if not al.is_linked and al.default_value < 1:
+                    out["alpha"] = round(float(al.default_value), 6)
+                break
+    if out["colour"] is None:
+        d = m.diffuse_color
+        out["colour"] = [srgb(d[0]), srgb(d[1]), srgb(d[2])]
+    return out
 
 
 def modifiers_of(ob):
@@ -383,19 +451,6 @@ def srgb(c):
     return min(1.0, max(0.0, v))
 
 
-def colour_of(mat):
-    # the Principled base colour when the material has one, else its viewport colour; both as sRGB
-    if mat is None:
-        return None
-    if mat.node_tree is not None:
-        for n in mat.node_tree.nodes:
-            if n.type == 'BSDF_PRINCIPLED':
-                c = n.inputs['Base Color'].default_value
-                return [srgb(c[0]), srgb(c[1]), srgb(c[2])]
-    d = mat.diffuse_color
-    return [srgb(d[0]), srgb(d[1]), srgb(d[2])]
-
-
 def slot_material(ob, idx):
     if not ob.material_slots:
         return None
@@ -404,9 +459,12 @@ def slot_material(ob, idx):
 
 def truth(scene):
     objs, skipped = {}, {}
-    def bump(k):
-        skipped[k] = skipped.get(k, 0) + 1
+    lines = []
+    spline_count = [0]
+    def bump(k, n=1):
+        skipped[k] = skipped.get(k, 0) + n
     mesh_obs = []
+    seen_images = {"unpacked": set(), "notpng": set()}
     for ob in scene.objects:
         if ob.library is not None:
             bump("linked object")
@@ -417,7 +475,14 @@ def truth(scene):
             if modifiers_of(ob) > 0:
                 bump("unapplied modifier")
             mesh_obs.append(ob)
-        elif ob.type in ('CURVE', 'SURFACE', 'FONT', 'META'):
+        elif ob.type == 'CURVE':
+            # a Bezier or poly spline set is drawn as its evaluated points; a NURBS spline, or a solid, is counted once
+            if curve_solid(ob.data) or any(s.type not in ('BEZIER', 'POLY') for s in ob.data.splines):
+                bump("curve or surface")
+            else:
+                lines.append(curve_points(ob))
+                spline_count[0] += len(ob.data.splines)
+        elif ob.type in ('SURFACE', 'FONT', 'META'):
             bump("curve or surface")
         elif ob.type in ('GPENCIL', 'GREASEPENCIL'):
             bump("grease pencil")
@@ -428,19 +493,63 @@ def truth(scene):
     holders = holders_of(scene)
     distinct = set(holders.get(ob.name, "") for ob in drawn)
     for ob in drawn:
+        # one part per material, as the reader makes them; a textured material's part has its picture and UVs instead of a colour
         used = {}
+        uv_layer = ob.data.uv_layers[0] if len(ob.data.uv_layers) else None
+        uv_per_mat = {}
         for p in ob.data.polygons:
             m = slot_material(ob, p.material_index)
-            used[m.name if m else ""] = colour_of(m)
+            key = m.name if m else ""
+            surf = surface_of(m)
+            img = surf["image"]
+            tex = None
+            if img is not None:
+                if img.packed_file is None:
+                    seen_images["unpacked"].add(img.name)
+                else:
+                    data = bytes(img.packed_file.data)
+                    if data[:4] != b"\x89PNG" and data[:3] != b"\xff\xd8\xff":
+                        seen_images["notpng"].add(img.name)
+                    else:
+                        tex = hashlib.sha1(data).hexdigest()
+            if key not in used:
+                used[key] = {"colour": None if tex else surf["colour"], "texture": tex, "opacity": surf["alpha"], "uv": []}
+            if tex and uv_layer is not None:
+                for li in p.loop_indices:
+                    uv = uv_layer.data[li].uv
+                    used[key]["uv"].append([float(uv[0]), float(uv[1])])
+        parts = []
+        for entry in used.values():
+            uvs = entry["uv"]
+            stats = None
+            if entry["texture"] is not None and uvs:
+                us = [u[0] for u in uvs]
+                vs = [u[1] for u in uvs]
+                stats = [len(uvs), sum(us), sum(vs), min(us), max(us), min(vs), max(vs)]
+            parts.append({"colour": entry["colour"], "texture": entry["texture"], "opacity": entry["opacity"], "uv": stats})
         group = holders.get(ob.name, "")
         objs[ob.name] = {
             "faces": len(ob.data.polygons),
             "bbox": bbox(ob),
-            "colours": list(used.values()),
+            "parts": parts,
             "group": group if len(distinct) >= 2 and group and bpy.data.version >= (2, 80, 0) else None,
             "unapplied": modifiers_of(ob) > 0,
         }
-    return {"objects": objs, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9)}
+    for name in seen_images["unpacked"]:
+        bump("texture image not saved in the file")
+    for name in seen_images["notpng"]:
+        bump("texture image not in PNG or JPEG")
+    pts = [p for line in lines for p in line]
+    bb = None if not pts else [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]
+    # each mesh's UVMap, summed: its corner count and the sums of u and v (the reader's first UV map, by name)
+    uvsums = {}
+    for ob in mesh_obs:
+        uvl = ob.data.uv_layers.get("UVMap")
+        if uvl is None:
+            continue
+        uvsums[ob.name] = [float(len(ob.data.loops)), float(sum(d.uv[0] for d in uvl.data)), float(sum(d.uv[1] for d in uvl.data))]
+    return {"objects": objs, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
+            "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb}}
 
 
 def put(ob, coll):
@@ -625,6 +734,111 @@ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "big.blend"), compress=Fa
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "big_z.blend"), compress=True)
 TRUTH["big"] = truth(bpy.context.scene)
 
+# 6. shape keys, pictures and curves, in one scene: a keyed cube, a textured cube with a see-through material and a
+# picture that is not saved in the file, and curves of each kind
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+main = scene.collection
+
+keyed = put(bpy.data.objects.new("Keyed", cube_mesh("KeyedMesh")), main)
+keyed.location = (-6, 0, 0)
+keyed.shape_key_add(name="Basis")
+up = keyed.shape_key_add(name="Up")
+up.value = 0.5
+for v in up.data:
+    v.co.z += 1.0
+side = keyed.shape_key_add(name="Side")
+side.value = 1.0
+for v in side.data:
+    v.co.x += 2.0
+
+def picture(name, rgba):
+    img = bpy.data.images.new(name, 4, 4)
+    img.pixels = list(rgba) * 16
+    img.file_format = 'PNG'
+    img.pack()
+    return img
+
+def textured_mat(name, img, alpha=1.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    t = m.node_tree.nodes.new('ShaderNodeTexImage')
+    t.image = img
+    m.node_tree.links.new(t.outputs['Color'], p.inputs['Base Color'])
+    p.inputs['Alpha'].default_value = alpha
+    return m
+
+def uv_cube(name, mats):
+    me = cube_mesh(name)
+    uvl = me.uv_layers.new(name="UVMap")
+    for loop in me.loops:
+        co = me.vertices[loop.vertex_index].co
+        uvl.data[loop.index].uv = (co.x * 0.5 + 0.5, co.y * 0.5 + 0.5)
+    for m in mats:
+        me.materials.append(m)
+    for i, poly in enumerate(me.polygons):
+        poly.material_index = i % len(mats)
+    return me
+
+pic = picture("Pic", (0.2, 0.6, 0.9, 1.0))
+pale = make_mat("Pale", (0.9, 0.9, 0.5))
+pale.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.4
+pictured = put(bpy.data.objects.new("Picture", uv_cube("PictureMesh", [textured_mat("PicMat", pic), pale])), main)
+pictured.location = (0, 0, 0)
+
+# a picture saved beside the file and not packed: it is not in the file, so it is left out
+side_png = os.path.join(OUT, "loose_picture.png")
+loose = picture("LoosePic", (0.5, 0.5, 0.5, 1.0))
+loose.unpack(method='REMOVE')
+loose.filepath_raw = side_png
+loose.file_format = 'PNG'
+loose.save()
+loose_img = bpy.data.images.load(side_png, check_existing=False)
+os.remove(side_png)
+loosed = put(bpy.data.objects.new("Loose", uv_cube("LooseMesh", [textured_mat("LooseMat", loose_img)])), main)
+loosed.location = (6, 0, 0)
+
+def bezier(name, pts, cyclic=False, res=6, solid=False):
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = '3D'
+    cu.resolution_u = res
+    sp = cu.splines.new('BEZIER')
+    sp.bezier_points.add(len(pts) - 1)
+    for bp, co in zip(sp.bezier_points, pts):
+        bp.co = co
+        bp.handle_left_type = 'AUTO'
+        bp.handle_right_type = 'AUTO'
+    sp.use_cyclic_u = cyclic
+    if solid:
+        cu.bevel_depth = 0.05
+    ob = put(bpy.data.objects.new(name, cu), main)
+    ob.location = (-4, 6, 0)
+    ob.rotation_euler = (0, 0, 0.3)
+    return ob
+
+bezier("OpenBezier", [(0, 0, 0), (2, 0, 0), (2, 2, 0.5)])
+bezier("LoopBezier", [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 1)], cyclic=True, res=5)
+bezier("SolidBezier", [(0, 0, 0), (2, 1, 0)], solid=True)
+
+pl = bpy.data.curves.new("PolyCurve", 'CURVE')
+ps = pl.splines.new('POLY')
+ps.points.add(3)
+for pt, co in zip(ps.points, [(0, 0, 0, 1), (1, 0, 0, 1), (1, 1, 0, 1), (0, 1, 0, 1)]):
+    pt.co = co
+ps.use_cyclic_u = True
+put(bpy.data.objects.new("PolyCurve", pl), main).location = (-8, -6, 0)
+
+nl = bpy.data.curves.new("NurbsCurve", 'CURVE')
+ns = nl.splines.new('NURBS')
+ns.points.add(3)
+for pt, co in zip(ns.points, [(0, 0, 0, 1), (1, 0, 1, 1), (2, 0, 0, 1), (3, 1, 0, 1)]):
+    pt.co = co
+put(bpy.data.objects.new("NurbsCurve", nl), main).location = (8, -6, 0)
+bpy.context.view_layer.update()
+TRUTH["features"] = truth(scene)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "features.blend"), compress=False)
+
 # 5. files to compare: Blender's shipped files and any sample files named after the "--" (what this Blender reads in each);
 # a file this Blender can't open is recorded as an error, not as a truth
 TRUTH["files"] = {}
@@ -691,22 +905,85 @@ function blendFiles(dir: string): string[] {
   return out;
 }
 
-/** Matches one file's mesh against Blender's ground truth for it, one line for each object. */
+/** Every part a mesh has, its tree's included (a file with curves keeps its parts in its tree). */
+function partsOf(mesh: MeshFile): MeshPart[] {
+  const fromNode = (n: MeshTreeNode): MeshPart[] => [...n.parts, ...n.groups.flatMap(fromNode)];
+  return [...mesh.parts, ...(mesh.tree ? fromNode(mesh.tree.top) : [])];
+}
+
+/** Every curve line a mesh has, its tree's included. */
+function linesOf(mesh: MeshFile): MeshLine[] {
+  const fromNode = (n: MeshTreeNode): MeshLine[] => [...(n.lines ?? []), ...n.groups.flatMap(fromNode)];
+  return mesh.tree ? fromNode(mesh.tree.top) : [];
+}
+
+/** The stats of a part's UVs, as Blender's truth gives them: count, sums and extremes of u and v. */
+function uvStats(uvs: number[][] | undefined): number[] | null {
+  if (!uvs) return null;
+  const us: number[] = [];
+  const vs: number[] = [];
+  for (const face of uvs) for (let i = 0; i < face.length; i += 2) {
+    us.push(face[i]);
+    vs.push(face[i + 1]);
+  }
+  if (!us.length) return null;
+  const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0);
+  return [us.length, sum(us), sum(vs), Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+}
+
+/** Two stat lists are the same to a tolerance (absolute, or relative for large sums). */
+function sameStats(a: number[] | null, b: number[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-4 * (1 + Math.abs(b[i])));
+}
+
+/** Whether a reader part is the part Blender's truth describes: its picture, colour, see-through share and UVs. */
+function samePart(t: TruthPart, g: MeshPart, mesh: MeshFile): boolean {
+  const near = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
+  const seeThrough = t.opacity === null ? g.opacity === undefined : g.opacity !== undefined && Math.abs(g.opacity - t.opacity) < 1e-4;
+  if (!seeThrough) return false;
+  if (t.texture !== null) {
+    const image = g.texture !== undefined ? mesh.textures?.[g.texture]?.image : undefined;
+    const sha = image ? createHash("sha1").update(image).digest("hex") : null;
+    return sha === t.texture && sameStats(uvStats(g.uvs), t.uv);
+  }
+  if (g.texture !== undefined) return false;
+  if (t.colour === null) return g.color === undefined;
+  return g.color !== undefined && near([g.color.r, g.color.g, g.color.b], t.colour);
+}
+
+/**
+ * Files whose Blender 4.4 truth is not the file's own links: Blender adds a node to the material on load (its
+ * versioning), so Base Color comes from a Mix node the file does not hold, and the picture the file links is not
+ * the one Blender draws. The reader reads the file, so the left-out count for that picture is not compared here.
+ */
+const VERSIONED_NODES = new Set(["carrot_cake_1k.blend"]);
+
+/** Matches one file's mesh against Blender's ground truth for it, one line for each object, and its curves. */
 function checkFile(dir: string, file: string, t: Truth, label = file.replace(".blend", "")): void {
-  const mesh: MeshFile = parseBlend(new Uint8Array(readFileSync(join(dir, file))));
-  check(JSON.stringify(sorted(mesh.skipped)) === JSON.stringify(sorted(t.skipped)), `${label}: left out ${JSON.stringify(t.skipped)}`);
+  const bytes = new Uint8Array(readFileSync(join(dir, file)));
+  const mesh: MeshFile = parseBlend(bytes);
+  const parts = partsOf(mesh);
+  const uvs = blendUvSums(bytes);
+  const uvOk = Object.keys(uvs).sort().join("|") === Object.keys(t.uvsums).sort().join("|") && Object.entries(t.uvsums).every(([n, w]) => {
+    const g = uvs[n];
+    return g !== undefined && g[0] === w[0] && g.slice(1).every((v, i) => Math.abs(v - w[i + 1]) < 1e-3 * (1 + Math.abs(w[i + 1])));
+  });
+  check(uvOk, `${label}: the UVMap of ${Object.keys(t.uvsums).length} mesh objects sums as Blender has it`);
+  if (VERSIONED_NODES.has(file)) console.log(`skip  ${label}: left out is not compared, Blender adds a node on load (see VERSIONED_NODES)`);
+  else check(JSON.stringify(sorted(mesh.skipped)) === JSON.stringify(sorted(t.skipped)), `${label}: left out ${JSON.stringify(t.skipped)}`);
   check(Math.abs((mesh.frame?.mm ?? NaN) - t.mm) < 1e-6 && mesh.frame?.yUp === false, `${label}: ${mesh.frame?.mm} mm to a unit, z up`);
-  const names = new Set(mesh.parts.map((p) => p.name));
+  const names = new Set(parts.map((p) => p.name));
   const want = Object.keys(t.objects);
   check(names.size === want.length && want.every((n) => names.has(n)), `${label}: parts are the ${want.length} mesh objects`);
   for (const [name, o] of Object.entries(t.objects)) {
-    const parts = mesh.parts.filter((p) => p.name === name);
+    const mine = parts.filter((p) => p.name === name);
     const problems: string[] = [];
-    const faces = parts.reduce((n, p) => n + p.faces.length, 0);
+    const faces = mine.reduce((n, p) => n + p.faces.length, 0);
     if (faces !== o.faces) problems.push(`${faces} faces, not ${o.faces}`);
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
-    for (const p of parts) {
+    for (const p of mine) {
       for (const f of p.faces) {
         for (let i = 0; i < f.length; i += 3) {
           for (let k = 0; k < 3; k++) {
@@ -719,13 +996,27 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     // a file's stored world matrices can differ from the ones Blender works out on load by about a thousandth of a unit (the 2.82 demo)
     const near = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
     if (!(near(lo, o.bbox[0]) && near(hi, o.bbox[1]))) problems.push(`bounds ${lo.map((v) => v.toFixed(3))} to ${hi.map((v) => v.toFixed(3))}`);
-    const got = parts.map((p) => (p.color ? [p.color.r, p.color.g, p.color.b] : null));
-    const same = (a: number[] | null, b: number[] | null): boolean => (a === null || b === null ? a === b : near(a, b));
-    if (!(got.length === o.colours.length && o.colours.every((w) => got.some((g) => same(g, w))))) problems.push(`colours ${JSON.stringify(got)}`);
-    if (!parts.every((p) => (p.group ?? null) === o.group)) problems.push(`groups ${parts.map((p) => p.group ?? "none").join(", ")}`);
+    const free = [...mine];
+    const missing = o.parts.filter((tp) => {
+      const at = free.findIndex((g) => samePart(tp, g, mesh));
+      if (at < 0) return true;
+      free.splice(at, 1);
+      return false;
+    });
+    if (missing.length || free.length) problems.push(`parts ${mine.length}, Blender has ${o.parts.length}; not matched: ${missing.length}`);
+    if (!parts.filter((p) => p.name === name).every((p) => (p.group ?? null) === o.group)) problems.push(`groups ${mine.map((p) => p.group ?? "none").join(", ")}`);
     const detail = problems.length ? ` (${problems.join("; ")})` : "";
-    check(problems.length === 0, `${label}: ${name}, ${o.faces} faces, bounds, colours and group as Blender has them${detail}`);
+    check(problems.length === 0, `${label}: ${name}, ${o.faces} faces, bounds, colours, pictures and groups as Blender has them${detail}`);
   }
+  // the curves: how many splines are drawn, how many points, and where they lie
+  const lines = linesOf(mesh);
+  const pts = lines.flatMap((l) => l.points);
+  const axis = (k: number): number[] => pts.filter((_, i) => i % 3 === k);
+  const lineBox = pts.length === 0 ? null : [[0, 1, 2].map((k) => Math.min(...axis(k))), [0, 1, 2].map((k) => Math.max(...axis(k)))];
+  const near = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]) < 2e-3);
+  const boxOk = t.lines.bbox === null ? lineBox === null : lineBox !== null && near(lineBox[0], t.lines.bbox[0]) && near(lineBox[1], t.lines.bbox[1]);
+  const linesOk = lines.length === t.lines.splines && pts.length / 3 === t.lines.points && boxOk;
+  check(linesOk, `${label}: ${t.lines.splines} curve splines drawn, ${t.lines.points} points, as Blender evaluates them (${lines.length} splines, ${pts.length / 3} points)`);
 }
 
 function sorted(o: Record<string, number>): Record<string, number> {
@@ -782,6 +1073,7 @@ if (!blender) {
     checkFile(out, "scene.blend", truth.scene as Truth);
     checkFile(out, "scene_z.blend", truth.scene as Truth);
     checkFile(out, "scene_gzip.blend", truth.scene as Truth);
+    checkFile(out, "features.blend", truth.features as Truth);
 
     const whole = new Uint8Array(readFileSync(join(out, "scene.blend")));
     const half = thrown(() => parseBlend(whole.subarray(0, whole.length >> 1)));
@@ -806,7 +1098,9 @@ if (!blender) {
       else console.log(`skip  ${rel}: ${headerOf(path)}, ${t && "error" in t ? "this Blender can't open it, so its read is not compared" : "no Blender truth"}`);
     }
   }
-  rmSync(dir, { recursive: true, force: true });
+  // BLEND_KEEP names a folder to keep the fixtures in, for reading one by hand
+  if (process.env.BLEND_KEEP) console.log(`keep  fixtures in ${dir}`);
+  else rmSync(dir, { recursive: true, force: true });
 }
 
 if (failures > 0) {

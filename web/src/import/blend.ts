@@ -8,18 +8,22 @@
 // collections are walked, and each mesh object comes in as its base mesh, placed by its world transform:
 // the matrix the file keeps (2.8 to 3.x), else one worked out from its location, rotation, scale, deltas
 // and object parent. A part is made for each material its faces use, named after the object and coloured
-// by that material's Principled BSDF base colour (its viewport colour without such a node). Modifiers and
-// constraints are not applied: an object with either comes in as its base mesh and is counted as an
-// unapplied modifier or constraint. Left out and counted: curves, surfaces, text and metaballs, grease
-// pencil, point clouds, volumes, collection instances and linked objects. Lights, cameras, empties and
-// armatures hold no geometry and are not counted. Textures, shape keys, geometry nodes, and bone or
-// vertex parents (ignored, so the object is placed by its own transform) are not read. Colours are
-// converted from Blender's linear values to sRGB, the palette a drawing's colours are picked from. The
-// scene's unit scale sets the millimetres per unit.
+// by that material's Principled BSDF base colour (its viewport colour without such a node). A material whose
+// Base Color comes through an Image Texture node with a packed PNG or JPEG is a textured part: its UVMap is its
+// `uvs`, its image is its `texture`. Its Alpha input (when not linked) is the part's see-through share.
+// Shape keys come in at their current values (a relative key set). Bezier and poly curves come in as lines through
+// their evaluated points, in the tree's top level. Modifiers and constraints are not applied: an object with
+// either comes in as its base mesh and is counted as an unapplied modifier or constraint. Left out and counted:
+// NURBS and solid curves, surfaces, text and metaballs, grease pencil, point clouds, volumes, collection instances,
+// linked objects, pictures not packed in the file, absolute shape key sets and shape keys with a vertex group.
+// Lights, cameras, empties and armatures hold no geometry and are not counted. Geometry nodes, roughness and
+// metallic, and bone or vertex parents (ignored, so the object is placed by its own transform) are not read.
+// Colours are converted from Blender's linear values to sRGB, the palette a drawing's colours are picked from.
+// The scene's unit scale sets the millimetres per unit.
 
 import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import { treeTop, type MeshFile, type MeshLine, type MeshPart, type MeshTexture } from "./mesh.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -58,6 +62,26 @@ const EULER_ORDER: ReadonlyArray<readonly [number, number, number]> = [
   [2, 1, 0],
 ];
 const PRINCIPLED = "ShaderNodeBsdfPrincipled";
+const TEX_IMAGE = "ShaderNodeTexImage";
+/** object type of a legacy curve (a Bezier, poly or NURBS spline set) */
+const OB_CURVE = 2;
+/** Nurb.type: a polyline, a Bezier spline (NURBS splines are not evaluated) */
+const CU_POLY = 0;
+const CU_BEZIER = 1;
+/** a Nurb's flagu bit that closes it */
+const CU_NURB_CYCLIC = 1;
+/** a BezTriple's handle type for a vector handle: a segment whose two ends are both vector is a straight line, one point */
+const HD_VECT = 2;
+/** Key.type: 1 for relative shape keys, each offset from the key it is relative to; 0 for absolute keys, which are not evaluated */
+const KEY_RELATIVE = 1;
+/** the texture of a material's picture: the image its Base Color is linked to, with the parts it textures */
+interface Surface {
+  color?: RGB;
+  /** the address of the Image its Base Color comes through an Image Texture node from */
+  image?: bigint;
+  /** 0..1, the Alpha input when it is not linked */
+  opacity?: number;
+}
 /** deepest object parent chain followed */
 const MAX_DEPTH = 64;
 
@@ -137,6 +161,14 @@ export function parseBlend(bytes: Uint8Array): MeshFile {
     if (e instanceof RangeError) throw new Error("it ends early");
     throw e;
   }
+}
+
+/**
+ * Each mesh object's first UV map summed: its corner count and the sums of u and v, as the reader reads them. For the
+ * check to compare with Blender's own UV data; an object with no UV map is not in the result.
+ */
+export function blendUvSums(bytes: Uint8Array): Record<string, number[]> {
+  return new Reader(unpack(bytes)).uvSums();
 }
 
 /** The file's bytes, decompressed when zstd (Blender 3.0 on) or gzip (older) packed. */
@@ -227,8 +259,13 @@ class Reader {
   /** blocks with data, by their exact old address; several blocks can share one address in 5.0 files, longest first */
   private readonly exact = new Map<bigint, Block[]>();
   private readonly skipped: Record<string, number> = {};
-  private readonly colours = new Map<bigint, RGB | undefined>();
+  private readonly surfaces = new Map<bigint, Surface>();
   private readonly worlds = new Map<number, Mat>();
+  /** the textures read so far, and the index of each image's texture (-1 when it is not read) */
+  private readonly textures: MeshTexture[] = [];
+  private readonly textureAt = new Map<bigint, number>();
+  /** the lines of the curves read, each through its points in the file's units */
+  private readonly lines: MeshLine[] = [];
 
   constructor(private readonly bytes: Uint8Array) {
     this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -261,7 +298,11 @@ class Reader {
         parts.push(p);
       }
     }
-    return { parts, skipped: this.skipped, frame: { mm: this.mmPerUnit(), yUp: false } };
+    const frame = { mm: this.mmPerUnit(), yUp: false };
+    const textures = this.textures.length ? { textures: this.textures } : {};
+    // curves come in as lines, which a file's parts can't hold: they go in the tree's top level, as an OBJ's do
+    if (this.lines.length) return { parts: [], skipped: this.skipped, frame, tree: { symbols: [], top: { ...treeTop(parts, []), lines: this.lines } }, ...textures };
+    return { parts, skipped: this.skipped, frame, ...textures };
   }
 
   // ---- blocks and structs ----------------------------------------------------------------------
@@ -522,6 +563,28 @@ class Reader {
     return { at: b.start + off, len: b.len - off };
   }
 
+  /** Each mesh object's first UV map summed (see blendUvSums). */
+  uvSums(): Record<string, number[]> {
+    const out: Record<string, number[]> = {};
+    for (const { ob } of this.objects()) {
+      if (this.num(ob, ["type"]) !== OB_MESH) continue;
+      const me = this.refOf(this.ptr(ob, ["data"]), "Mesh");
+      if (!me) continue;
+      const m = this.meshData(me);
+      const nl = m.corners.length;
+      const uv = this.uvs(me, nl);
+      if (!uv) continue;
+      let su = 0;
+      let sv = 0;
+      for (let c = 0; c < nl; c++) {
+        su += uv[2 * c];
+        sv += uv[2 * c + 1];
+      }
+      out[this.nameOf(ob)] = [nl, su, sv];
+    }
+    return out;
+  }
+
   /** A ListBase's items, each of the named struct type, in order. */
   private list(r: Ref, names: string[], item: string): Ref[] {
     const out: Ref[] = [];
@@ -634,6 +697,7 @@ class Reader {
       if (this.num(ob, ["transflag"]) & OB_DUPLICOLLECTION && this.optPtr(ob, ["dup_group", "instance_collection"])) this.leave("collection instance");
       return;
     }
+    if (type === OB_CURVE) return this.curve(ob);
     const kind = LEFT_OUT.get(type);
     if (kind) return this.leave(kind);
     if (type !== OB_MESH) return;
@@ -652,6 +716,12 @@ class Reader {
     const slots = this.slots(ob, me);
     const name = this.nameOf(ob);
     const byKey = new Map<bigint, MeshPart>();
+    // the mesh's UV map is read once, and only when a slot's picture needs it
+    let uv: Float64Array | null | undefined;
+    const uvMap = (): Float64Array | null => {
+      if (uv === undefined) uv = this.uvs(me, m.corners.length);
+      return uv;
+    };
     for (let f = 0; f < m.faces; f++) {
       const a = m.offsets[f];
       const z = m.offsets[f + 1];
@@ -672,11 +742,17 @@ class Reader {
       if (!ok) continue;
       let part = byKey.get(key);
       if (!part) {
-        const color = this.colour(key);
-        part = { name, faces: [], ...(color ? { color } : {}) };
+        part = this.partOf(name, key, uvMap);
         byKey.set(key, part);
       }
       part.faces.push(corners);
+      // a textured part's (u, v) at each corner, in the face's corner order
+      if (part.uvs) {
+        const map = uvMap();
+        const pairs: number[] = [];
+        if (map) for (let c = a; c < z; c++) pairs.push(map[2 * c], map[2 * c + 1]);
+        part.uvs.push(pairs);
+      }
     }
     if (byKey.size) out.push({ holder, parts: [...byKey.values()] });
   }
@@ -700,32 +776,203 @@ class Reader {
     return out;
   }
 
-  /** A material's colour in sRGB: its Principled BSDF base colour, else its viewport colour. */
-  private colour(addr: bigint): RGB | undefined {
-    if (!addr) return undefined;
-    if (this.colours.has(addr)) return this.colours.get(addr);
+  /**
+   * A material's surface: the Principled BSDF's Base Color (a colour, or the Image Texture node's image it comes
+   * through), its Alpha as the see-through share when it is not linked, else the viewport colour as the colour.
+   */
+  private surfaceOf(addr: bigint): Surface {
+    if (!addr) return {};
+    const known = this.surfaces.get(addr);
+    if (known) return known;
     const mat = this.refOf(addr, "Material");
-    const c = mat ? this.materialColour(mat) : undefined;
-    this.colours.set(addr, c);
-    return c;
+    const out = mat ? this.surface(mat) : {};
+    this.surfaces.set(addr, out);
+    return out;
   }
 
-  private materialColour(mat: Ref): RGB | undefined {
+  private surface(mat: Ref): Surface {
     const tree = this.refOf(this.ptr(mat, ["nodetree"]), "bNodeTree");
     if (tree) {
+      const links = this.list(tree, ["links"], "bNodeLink");
       for (const node of this.list(tree, ["nodes"], "bNode")) {
         if (this.str(node, ["idname"]) !== PRINCIPLED) continue;
-        for (const sock of this.list(node, ["inputs"], "bNodeSocket")) {
-          if (this.str(sock, ["identifier"]) !== "Base Color") continue;
-          const v = this.refOf(this.ptr(sock, ["default_value"]), "bNodeSocketValueRGBA");
-          if (v) {
-            const [r, g, b] = this.floats(v, ["value"], 3);
-            return { r: toSrgb(r), g: toSrgb(g), b: toSrgb(b) };
-          }
+        const socks = this.list(node, ["inputs"], "bNodeSocket");
+        const sock = (id: string): Ref | undefined => socks.find((x) => this.str(x, ["identifier"]) === id);
+        const out: Surface = {};
+        const base = sock("Base Color");
+        const from = base ? this.linkedFrom(links, base) : null;
+        if (from && this.str(from, ["idname"]) === TEX_IMAGE) {
+          const image = this.optPtr(from, ["id"]);
+          if (image) out.image = image;
+        }
+        const v = base ? this.refOf(this.ptr(base, ["default_value"]), "bNodeSocketValueRGBA") : null;
+        if (v) {
+          const [r, g, b] = this.floats(v, ["value"], 3);
+          out.color = { r: toSrgb(r), g: toSrgb(g), b: toSrgb(b) };
+        }
+        const alpha = sock("Alpha");
+        const av = alpha && !this.linkedFrom(links, alpha) ? this.refOf(this.ptr(alpha, ["default_value"]), "bNodeSocketValueFloat") : null;
+        if (av) out.opacity = clamp01(this.num(av, ["value"]));
+        return out;
+      }
+    }
+    return { color: { r: toSrgb(this.num(mat, ["r"])), g: toSrgb(this.num(mat, ["g"])), b: toSrgb(this.num(mat, ["b"])) } };
+  }
+
+  /** The node a socket's link comes from, when a link in the tree ends at this socket. */
+  private linkedFrom(links: Ref[], sock: Ref): Ref | null {
+    for (const l of links) {
+      const to = this.refOf(this.ptr(l, ["tosock"]), "bNodeSocket");
+      if (to?.at !== sock.at) continue;
+      return this.refOf(this.ptr(l, ["fromnode"]), "bNode");
+    }
+    return null;
+  }
+
+  /**
+   * The part a material's faces make: textured when its picture is read and the mesh has a UV map, else
+   * coloured by the material's base colour, with its see-through share when the file gives one.
+   */
+  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null): MeshPart {
+    const surf = this.surfaceOf(key);
+    const texture = surf.image !== undefined ? this.textureOf(surf.image) : -1;
+    const textured = texture >= 0 && uvMap() !== null;
+    if (texture >= 0 && !textured) this.leave("texture with no UV map");
+    const opacity = surf.opacity !== undefined && surf.opacity < 1 ? { opacity: surf.opacity } : {};
+    if (textured) return { name, faces: [], texture, uvs: [], ...opacity };
+    return { name, faces: [], ...(surf.color ? { color: surf.color } : {}), ...opacity };
+  }
+
+  /** The index of an image's texture, read once: its packed bytes, as PNG or JPEG, else -1 (counted as left out). */
+  private textureOf(image: bigint): number {
+    const known = this.textureAt.get(image);
+    if (known !== undefined) return known;
+    let index = -1;
+    const img = this.refOf(image, "Image");
+    const pf = img && this.optPtr(img, ["packedfile"]) ? this.refOf(this.ptr(img, ["packedfile"]), "PackedFile") : null;
+    const data = pf ? this.raw(this.ptr(pf, ["data"])) : null;
+    if (img && pf && data) {
+      const size = this.num(pf, ["size"]);
+      const bytes = this.bytes.subarray(data.at, data.at + Math.min(size, data.len));
+      const mime = mimeOf(bytes);
+      if (!mime) this.leave("texture image not in PNG or JPEG");
+      else {
+        // a Blender UV map runs 0 to 1 across the face, so the picture's width in the model is the Collada convention: one metre
+        this.textures.push({ name: this.nameOf(img), image: Uint8Array.from(bytes), mime, size: 1000 / this.mmPerUnit() });
+        index = this.textures.length - 1;
+      }
+    } else if (img) {
+      this.leave("texture image not saved in the file");
+    }
+    this.textureAt.set(image, index);
+    return index;
+  }
+
+  /**
+   * A mesh's first UV map: a float2 per corner (8 bytes), or an MLoopUV (12 bytes: its uv, then a flag), in Blender
+   * 3.5 and before; Blender 5.0 keeps it in its attribute storage. Null when the mesh has no UVMap layer.
+   */
+  private uvs(me: Ref, nl: number): Float64Array | null {
+    // a mesh with no corners has no UV data block to find, and nothing to read
+    if (nl === 0) return new Float64Array(0);
+    const raw = this.attribute(me, "UVMap", nl) ?? this.layer(me, ["corner_data", "ldata"], "UVMap");
+    if (!raw) return null;
+    const stride = raw.len === 8 * nl ? 8 : raw.len === 12 * nl ? 12 : 0;
+    // a layer of another size is not a UV map this reader knows: its textures are left out, not the file
+    if (!stride) {
+      this.leave("UV map of an unknown size");
+      return null;
+    }
+    const out = new Float64Array(2 * nl);
+    for (let c = 0; c < nl; c++) {
+      out[2 * c] = this.dv.getFloat32(raw.at + stride * c, this.le);
+      out[2 * c + 1] = this.dv.getFloat32(raw.at + stride * c + 4, this.le);
+    }
+    return out;
+  }
+
+  /**
+   * A legacy curve's Bezier and poly splines, through their evaluated points (each Bezier segment sampled at its
+   * resolution, as Blender draws it), in the object's world space, as lines. A NURBS spline is counted, not drawn.
+   */
+  private curve(ob: Ref): void {
+    const cu = this.refOf(this.ptr(ob, ["data"]), "Curve");
+    if (!cu) return;
+    // a curve with a bevel, an extrusion or a bevel object is a solid: counted, not drawn as its centre line
+    if (this.num(cu, ["ext1"]) > 0 || this.num(cu, ["ext2"]) > 0 || this.optPtr(cu, ["bevobj"])) return this.leave("curve or surface");
+    const world = this.world(ob, 0);
+    let unread = false;
+    for (const nu of this.list(cu, ["nurb"], "Nurb")) {
+      const type = this.num(nu, ["type"]);
+      const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
+      const pts = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : null;
+      if (!pts || pts.length === 0) {
+        unread = true;
+        continue;
+      }
+      const placed: number[] = [];
+      for (let i = 0; i < pts.length; i += 3) {
+        const [x, y, z] = [pts[i], pts[i + 1], pts[i + 2]];
+        for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+      }
+      this.lines.push({ points: placed, closed });
+    }
+    if (unread) this.leave("curve or surface");
+  }
+
+  /**
+   * A Bezier spline's points: each curved segment at its resolution (t = 0 up to 1 in steps), a straight one (both its
+   * ends vector handles) as its start only, then the last key when open. Blender's evaluated curve gives the same points.
+   */
+  private bezierPoints(nu: Ref, closed: boolean): number[] | null {
+    const n = this.num(nu, ["pntsu"]);
+    const res = Math.max(1, this.num(nu, ["resolu"]));
+    const bz = this.ptr(nu, ["bezt"]);
+    if (n < 2 || !bz) return null;
+    const at = (i: number): Ref | null => this.arrayAt(bz, "BezTriple", i);
+    const out: number[] = [];
+    const segs = closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) {
+      const a = at(i);
+      const b = at((i + 1) % n);
+      if (!a || !b) return null;
+      // a BezTriple's vec[3][3]: the left handle, the key, the right handle
+      const av = this.floats(a, ["vec"], 9);
+      const bv = this.floats(b, ["vec"], 9);
+      const p0 = av.slice(3, 6);
+      const p1 = av.slice(6, 9);
+      const p2 = bv.slice(0, 3);
+      const p3 = bv.slice(3, 6);
+      const straight = this.num(a, ["h2"]) === HD_VECT && this.num(b, ["h1"]) === HD_VECT;
+      const steps = straight ? 1 : res;
+      for (let j = 0; j < steps; j++) {
+        const t = j / steps;
+        const u = 1 - t;
+        for (let k = 0; k < 3; k++) {
+          out.push(u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k]);
         }
       }
     }
-    return { r: toSrgb(this.num(mat, ["r"])), g: toSrgb(this.num(mat, ["g"])), b: toSrgb(this.num(mat, ["b"])) };
+    if (!closed) {
+      const last = at(n - 1);
+      if (!last) return null;
+      out.push(...this.floats(last, ["vec"], 9).slice(3, 6));
+    }
+    return out;
+  }
+
+  /** A poly spline's points: each BPoint's x, y and z (its w is not a position). */
+  private polyPoints(nu: Ref): number[] | null {
+    const n = this.num(nu, ["pntsu"]);
+    const bp = this.ptr(nu, ["bp"]);
+    if (n < 2 || !bp) return null;
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = this.arrayAt(bp, "BPoint", i);
+      if (!r) return null;
+      out.push(...this.floats(r, ["vec"], 3));
+    }
+    return out;
   }
 
   // ---- transforms ------------------------------------------------------------------------------
@@ -781,6 +1028,7 @@ class Reader {
   private meshData(me: Ref): MeshData {
     const nv = this.num(me, ["totvert", "verts_num"]);
     const verts = this.positions(me, nv);
+    this.shapes(me, nv, verts);
     // before 2.8 a mesh keeps its faces as MFace records, not polygons and loops; a 2.62 file has its
     // polygon count at zero and its faces only as MFace records
     const polyCount = this.has(me, ["totpoly", "faces_num"]) ? this.num(me, ["totpoly", "faces_num"]) : 0;
@@ -836,6 +1084,48 @@ class Reader {
       for (let v = 0; v < nv; v++) verts.set(this.floats(this.elem(mv, "MVert", v), ["co"], 3), 3 * v);
     }
     return verts;
+  }
+
+  /**
+   * Shape keys at their current values, as Blender evaluates a relative key set: the reference key's positions,
+   * plus each key's value times its offset from the key it is relative to. The positions are changed in place.
+   * A key with a vertex group is weighted per vertex, which is not read, so it is left out and counted.
+   */
+  private shapes(me: Ref, nv: number, verts: Float64Array): void {
+    const addr = this.optPtr(me, ["key"]);
+    const key = addr ? this.refOf(addr, "Key") : null;
+    if (!key) return;
+    if (this.num(key, ["type"]) !== KEY_RELATIVE) return this.leave("absolute shape key set");
+    const blocks = this.list(key, ["block", "key_blocks"], "KeyBlock");
+    const ref = this.optPtr(key, ["refkey"]);
+    const refAt = ref ? this.refOf(ref, "KeyBlock")?.at : undefined;
+    const refIndex = blocks.findIndex((b) => b.at === refAt);
+    const base = refIndex >= 0 ? blocks[refIndex] : blocks[0];
+    if (!base) return;
+    const data = (b: Ref): Float64Array | null => {
+      const raw = this.raw(this.ptr(b, ["data"]));
+      if (!raw || this.num(b, ["totelem"]) !== nv || raw.len < 12 * nv) return null;
+      const out = new Float64Array(3 * nv);
+      for (let i = 0; i < 3 * nv; i++) out[i] = this.dv.getFloat32(raw.at + 4 * i, this.le);
+      return out;
+    };
+    const basis = data(base);
+    if (basis) verts.set(basis);
+    for (const b of blocks) {
+      if (b === base || b.at === base.at) continue;
+      const value = this.num(b, ["curval"]);
+      if (value === 0) continue;
+      if (this.str(b, ["vgroup"]) !== "") {
+        this.leave("shape key with a vertex group");
+        continue;
+      }
+      const own = data(b);
+      const relIndex = this.num(b, ["relative"]);
+      const rel = blocks[relIndex] && relIndex !== blocks.indexOf(b) ? blocks[relIndex] : base;
+      const relData = rel === base ? basis : data(rel);
+      if (!own || !relData) continue;
+      for (let i = 0; i < 3 * nv; i++) verts[i] += value * (own[i] - relData[i]);
+    }
   }
 
   /** A pre-2.8 mesh's faces: each MFace holds three vertices, or four when its v4 is set, and a material number (mat_nr). */
@@ -908,6 +1198,13 @@ class Reader {
     for (let i = 0; i < count; i++) out[i] = this.dv.getInt32(r.at + 4 * i, this.le);
     return out;
   }
+}
+
+/** The image type a picture's first bytes name: PNG or JPEG, the two a texture can be drawn from; null for others. */
+function mimeOf(b: Uint8Array): MeshTexture["mime"] | null {
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  return null;
 }
 
 function clamp01(v: number): number {
