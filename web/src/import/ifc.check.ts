@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { IfcAPI } from "web-ifc";
 import type { MeshFile } from "./mesh.ts";
 import { ifcUnit, parseIfc, type IfcExtras, type IfcReader } from "./ifc.ts";
+import type { MeshPart } from "./mesh.ts";
 import { zipFiles } from "../export/zip.ts";
 
 let failures = 0;
@@ -495,6 +496,91 @@ END-ISO-10303-21;
     check(slab.skipped["line whose attributes web-ifc can't read"] === 1, "its attributes count as unread, not a crash");
   }
 
+  // ---- materials, classifications, presentation layers and the georeference: a scene built here ----
+  {
+    const scene = (extra: string, siteLine?: string): string => {
+      let text = sceneText(extra);
+      if (siteLine) text = text.replace("#10=IFCSITE('GS',$,'Yard',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);", siteLine);
+      return text;
+    };
+    const wallBox = boxShape(200, 3000, 300, 2000);
+    const typedBox = boxShape(220, 3000, 300, 2000);
+    const body = `${wallBox.lines}#103=IFCLOCALPLACEMENT(#9,#6);
+#104=IFCWALL('GWM',$,'Layered wall',$,$,#103,#${wallBox.shape},$,$);
+#106=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC3',$,$,$,(#104),#12);
+#130=IFCMATERIAL('Brick',$,$);
+#131=IFCMATERIAL('Insulation',$,$);
+#132=IFCMATERIALLAYER(#130,200.,$,$,$,$,$);
+#133=IFCMATERIALLAYER(#131,50.,$,$,$,$,$);
+#134=IFCMATERIALLAYERSET((#132,#133),'Cavity wall',$);
+#135=IFCMATERIALLAYERSETUSAGE(#134,.AXIS2.,.POSITIVE.,0.,$);
+#136=IFCRELASSOCIATESMATERIAL('GM1',$,$,$,(#104),#135);
+#150=IFCCLASSIFICATION($,'2015',$,'Uniclass',$,$,$);
+#151=IFCCLASSIFICATIONREFERENCE($,'Ss_25_10_30','Masonry walls',#150,$,$);
+#152=IFCRELASSOCIATESCLASSIFICATION('GCL',$,$,$,(#104),#151);
+#160=IFCPRESENTATIONLAYERASSIGNMENT('A-WALL',$,(#${wallBox.shape - 1}),$);
+#140=IFCWALLTYPE('GWT2',$,'Type B',$,$,$,$,$,$,.STANDARD.);
+${typedBox.lines}#141=IFCWALL('GWM2',$,'Typed layered wall',$,$,#103,#${typedBox.shape},$,$);
+#142=IFCRELDEFINESBYTYPE('GRT2',$,$,$,(#141),#140);
+#143=IFCRELASSOCIATESMATERIAL('GM2',$,$,$,(#140),#135);
+#144=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC4',$,$,$,(#141),#12);
+`;
+    const georefSite = "#10=IFCSITE('GS',$,'Yard',$,$,#9,$,$,.ELEMENT.,(48,30,0,0),(-11,-15,-36,0),519000.,$,$);";
+    const georefBody = `#120=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#121=IFCPROJECTEDCRS('EPSG:25832',$,'ETRS89',$,'UTM','32N',#120);
+#122=IFCMAPCONVERSION(#7,#121,15000.,2000.,10.,0.6,0.8,1.);
+`;
+    const m = parseIfc(enc(scene(body)), reader);
+    const w = m.parts.find((p) => p.name === "Layered wall");
+    const wx = (w?.extras as { ifc: IfcExtras } | undefined)?.ifc;
+    check(wx?.materials?.join(",") === "Brick,Insulation", `a layer set's materials come in by name (${wx?.materials?.join(", ")})`);
+    check(wx?.materialSet === "Cavity wall", `its layer set's name comes in (${wx?.materialSet})`);
+    check(wx?.layers?.length === 2 && wx.layers[0].material === "Brick" && near(wx.layers[0].thickness, 200) && near(wx.layers[1].thickness, 50), `its layers come in order with thicknesses in mm (${JSON.stringify(wx?.layers)})`);
+    const tw = m.parts.find((p) => p.name === "Typed layered wall");
+    const tx = (tw?.extras as { ifc: IfcExtras } | undefined)?.ifc;
+    check(tx?.materials?.join(",") === "Brick,Insulation", `an element takes its type's materials when it has none of its own (${tx?.materials?.join(", ")})`);
+    check(wx?.classifications?.length === 1 && wx.classifications[0].system === "Uniclass" && wx.classifications[0].code === "Ss_25_10_30" && wx.classifications[0].name === "Masonry walls", `a classification reference comes in with its system, code and name (${JSON.stringify(wx?.classifications)})`);
+    check(w?.tag === "IfcWall", `tagBy defaults to the class (${w?.tag})`);
+    const ml = parseIfc(enc(scene(body)), reader, { tagBy: "layer" });
+    const wl = ml.parts.find((p) => p.name === "Layered wall");
+    const tl = ml.parts.find((p) => p.name === "Typed layered wall");
+    check(wl?.tag === "A-WALL", `tagBy "layer" tags a part with its presentation layer (${wl?.tag})`);
+    check(tl?.tag === "IfcWall", `tagBy "layer" keeps the class where no layer is assigned (${tl?.tag})`);
+    check(wl?.faces.length === w?.faces.length && ml.parts.length === m.parts.length, "the layer option changes tags, not geometry");
+    check((wl?.extras as { ifc: IfcExtras } | undefined)?.ifc.type === "IfcWall", "extras.ifc keeps the class under the layer option");
+
+    const g = parseIfc(enc(scene(georefBody, georefSite)), reader).georeference;
+    check(g !== undefined && near(g.latitude ?? NaN, 48.5, 1e-9), `IfcSite's RefLatitude (48, 30, 0) is 48.5 degrees (${g?.latitude})`);
+    check(g !== undefined && near(g.longitude ?? NaN, -11.26, 1e-9), `a negative RefLongitude (-11, -15, -36) is -11.26 degrees (${g?.longitude})`);
+    check(g !== undefined && near(g.elevation ?? NaN, 519, 1e-9), `RefElevation 519000 mm is 519 m (${g?.elevation})`);
+    const mc = g?.mapConversion;
+    check(mc !== undefined && near(mc.eastings, 15000) && near(mc.northings, 2000) && near(mc.height, 10), `IFC4's IfcMapConversion gives eastings, northings and height in metres (${mc?.eastings}, ${mc?.northings}, ${mc?.height})`);
+    check(mc !== undefined && near(mc.xAxis[0], 0.6) && near(mc.xAxis[1], 0.8) && mc.scale === 1, "its x axis and scale come in as given");
+    check(g?.crs?.name === "EPSG:25832" && g?.crs?.geodeticDatum === "ETRS89" && g?.crs?.mapProjection === "UTM" && g?.crs?.mapZone === "32N", `its projected CRS comes in by name, datum, projection and zone (${JSON.stringify(g?.crs)})`);
+    check(parseIfc(enc(scene(body)), reader).georeference === undefined, "a file with no georeference gives none");
+  }
+
+  // ---- a file that names IFC 2x2: web-ifc has no such schema, so it is refused by name ----
+  {
+    let refused = "";
+    try {
+      parseIfc(enc(`ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('IFC 2x2'),'2;1');
+FILE_NAME('old.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC2X2_FINAL'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'Old',$,$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;
+`), reader);
+    } catch (err) {
+      refused = String(err);
+    }
+    check(/IFC2X2_FINAL/.test(refused) && /web-ifc doesn't read/.test(refused), `an IFC 2x2 file is refused by its schema name (${refused.replace("Error: ", "")})`);
+  }
+
   // ---- public files, when a folder is named -------------------------------
   const folder = process.env.IFC_SAMPLES;
   if (folder) {
@@ -525,9 +611,9 @@ END-ISO-10303-21;
         for (let i = 0; i < api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).size(); i++) {
           groupNames.add(String(api.GetLine(m, api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).get(i)).Name?.value ?? ""));
         }
-        for (const cls of [lib.IFCSITE, lib.IFCBUILDING]) {
+        for (const [cls, fallback] of [[lib.IFCSITE, "Site"], [lib.IFCBUILDING, "Building"]] as const) {
           for (let i = 0; i < api.GetLineIDsWithType(m, cls).size(); i++) {
-            groupNames.add(String(api.GetLine(m, api.GetLineIDsWithType(m, cls).get(i)).Name?.value ?? ""));
+            groupNames.add(String(api.GetLine(m, api.GetLineIDsWithType(m, cls).get(i)).Name?.value ?? "") || fallback);
           }
         }
         openings = api.GetLineIDsWithType(m, lib.IFCOPENINGELEMENT).size();
@@ -542,6 +628,32 @@ END-ISO-10303-21;
         const withSets = sm.parts.filter((p) => Object.keys((p.extras as { ifc?: IfcExtras } | undefined)?.ifc?.psets ?? {}).length).length;
         const bad = sm.parts.filter((p) => p.tag === "IfcOpeningElement" || p.faces.length === 0).length;
         check(bad === 0, `${name}: no opening or empty part among ${sm.parts.length}`);
+        // the presentation-layer option changes tags only: the same parts and triangles come out
+        const layered = parseIfc(bytes, reader, { tagBy: "layer" });
+        const triangles = (f: MeshFile): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+        check(layered.parts.length === sm.parts.length && triangles(layered) === tris, `${name}: tagBy "layer" reads the same ${sm.parts.length} parts and ${tris} triangles`);
+        // what the file's own lines say, checked against ifcopenshell's reading of the same file (its values are in the notes)
+        const ifcOf = (p: MeshPart | undefined): IfcExtras | undefined => (p?.extras as { ifc?: IfcExtras } | undefined)?.ifc;
+        const near2 = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < 1e-6;
+        if (name === "IFC4/RE19-Sandwich-wall-with-windows.ifc") {
+          const layered1 = sm.parts.filter((p) => (ifcOf(p)?.layers?.length ?? 0) > 0);
+          check(layered1.length === 7 && layered1.some((p) => ifcOf(p)?.layers?.some((l) => l.thickness === 300)), `${name}: 7 parts have a layer set, one of them 300 mm thick (ifcopenshell: 7 products are given a layer set directly, the two wall types more)`);
+          check(near2(sm.georeference?.latitude, 52 + 30 / 60 + (59 + 0.765625) / 3600) && near2(sm.georeference?.longitude, 13 + 23 / 60 + (59 + 0.998626) / 3600), `${name}: IfcSite's (52, 30, 59.765625) and (13, 23, 59.998626) are read as decimal degrees`);
+        }
+        if (name === "IFC4/AC-20-Smiley-West-10-Bldg.ifc") {
+          check(near2(sm.georeference?.latitude, 49.0332445) && near2(sm.georeference?.longitude, 8.39098) && near2(sm.georeference?.elevation, 110), `${name}: the site is at 49.03324°, 8.39098°, 110 m (${sm.georeference?.latitude}, ${sm.georeference?.longitude}, ${sm.georeference?.elevation})`);
+        }
+        if (name === "IFC4/AC22-Simple-Test-with-Weather.ifc") {
+          check(sm.parts.some((p) => ifcOf(p)?.classifications?.some((c) => c.system === "ARCHICAD Klassifizierung" && c.code === "Raum")) === true, `${name}: an element carries its ArchiCAD classification "Raum"`);
+          check(layered.parts.some((p) => p.tag === "Wand Aussen") && !sm.parts.some((p) => p.tag === "Wand Aussen"), `${name}: with tagBy "layer" a wall takes its layer "Wand Aussen", and by class it does not`);
+        }
+        if (name === "IFC2X3/AP14-Two-Building.ifc") {
+          check(sm.parts.some((p) => ifcOf(p)?.layers?.some((l) => l.material === "Default Floor" && l.thickness === 250)), `${name}: its floor's layer set is 250 mm of Default Floor (ifcopenshell: IfcMaterialLayerSet of 250)`);
+        }
+        if (name === "IFC4/ifcviewer-georef-a.ifc") {
+          const mc = sm.georeference?.mapConversion;
+          check(mc !== undefined && near2(mc.eastings, 1000) && near2(mc.northings, 2000) && sm.georeference?.crs?.name === "EPSG:3857", `${name}: its map conversion (1000, 2000) is in EPSG:3857`);
+        }
         const spaces = sm.parts.filter((p) => p.tag === "IfcSpace").length;
         const shapes = (sm.shapes ?? []).length;
         // every part is its IFC class, and each one that is grouped is grouped under a storey, site or building of the file

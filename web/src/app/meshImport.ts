@@ -27,9 +27,9 @@
 // does, or from the built-in one in a drawing that has none.
 
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
-import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
+import { ifcReader, parseIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
-import type { PropertySets } from "../import/building.ts";
+import type { Property, PropertySets } from "../import/building.ts";
 import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
@@ -923,8 +923,31 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
 
 /** A part's property sets, where its reader gave them (an IFC element's, as `extras.ifc.psets`). */
 function propertiesOf(p: MeshPart): PropertySets | undefined {
-  const sets = (p.extras as { ifc?: { psets?: PropertySets } } | undefined)?.ifc?.psets;
-  return sets && Object.keys(sets).length ? sets : undefined;
+  const ifc = (p.extras as { ifc?: Partial<IfcExtras> } | undefined)?.ifc;
+  if (!ifc) return undefined;
+  const sets: PropertySets = { ...(ifc.psets ?? {}) };
+  // an IFC element's materials and classifications are relations, not property sets; they show the same way
+  const named = (base: string): string => (base in sets ? `IFC ${base}` : base);
+  // a few fixed fields, so every element's record has the same short form however many layers it has
+  const material: Property[] = [];
+  if (ifc.materialSet) material.push({ name: "Material set", kind: "text", value: ifc.materialSet });
+  if (ifc.materials?.length) material.push({ name: "Materials", kind: "text", value: ifc.materials.join(", ") });
+  if (ifc.layers?.length) {
+    const mm = (v: number): string => `${+v.toFixed(1)} mm`;
+    material.push({ name: "Layers", kind: "text", value: ifc.layers.map((l) => `${l.material} ${mm(l.thickness)}`).join("; ") });
+    material.push({ name: "Thickness", kind: "length", value: ifc.layers.reduce((t, l) => t + l.thickness, 0) });
+  }
+  if (material.length) sets[named("Material")] = material;
+  if (ifc.classifications?.length) {
+    const seen = new Map<string, number>();
+    sets[named("Classification")] = ifc.classifications.map((c) => {
+      const base = c.system || "Classification";
+      const n = (seen.get(base) ?? 0) + 1;
+      seen.set(base, n);
+      return { name: n > 1 ? `${base} ${n}` : base, kind: "text", value: c.name ? `${c.code} ${c.name}` : c.code };
+    });
+  }
+  return Object.keys(sets).length ? sets : undefined;
 }
 
 /**

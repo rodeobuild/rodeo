@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3618 parts: 304 ✅, 2152 🟡, 290 🟠, 872 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3624 parts: 304 ✅, 2159 🟡, 292 🟠, 869 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -80,8 +80,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [AutoCAD DXF (.dxf)](dxf.md) | 104 | 4 | 73 | 1 | 26 | 4% | 74% | 2026-12-06 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 86 | 0 | 64 | 4 | 18 | 0% | 74% | 2026-12-06 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 82 | 0 | 62 | 4 | 16 | 0% | 76% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
-| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 80 | 0 | 57 | 2 | 21 | 0% | 71% | 2026-12-06 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 51 | 0 | 22 | 5 | 24 | 0% | 43% | 2026-12-06 | Find an IGES file with a 402 group (forms 1, 7, 14, 15) and a 406 name on it, and read the groups through `ig… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |

@@ -40,7 +40,39 @@ export interface IfcExtras {
   psets: PropertySets;
   /** the names of the groups and zones it is assigned to (an IfcZone of spaces, an IfcGroup or IfcSystem) */
   groups?: string[];
+  /** the names of the materials it is made of (a layer set's layers, a constituent set's, a profile set's), without repeats */
+  materials?: string[];
+  /** the name of its material set (a layer set's LayerSetName, a constituent or profile set's name), when it has one */
+  materialSet?: string;
+  /** a layer set's layers in order, each with its material's name and its thickness in mm */
+  layers?: { material: string; thickness: number }[];
+  /** the classification codes it is given (IfcRelAssociatesClassification): the system (its classification's name) and the code */
+  classifications?: { system: string; code: string; name?: string }[];
 }
+
+/** Options for reading a file. `tagBy` is what a part's tag holds: its IFC class (the default), or its presentation layer when it has one. */
+export interface IfcReadOptions {
+  tagBy?: "class" | "layer";
+}
+
+/**
+ * Where the site is, from IfcSite (RefLatitude, RefLongitude, RefElevation) and IFC4's IfcMapConversion with its
+ * IfcProjectedCRS: a plain object the importer can use later. Angles are decimal degrees (north and east positive),
+ * lengths metres. Each part is present only when the file gives it.
+ */
+export interface IfcGeoreference {
+  latitude?: number;
+  longitude?: number;
+  /** IfcSite's RefElevation, in metres */
+  elevation?: number;
+  /** the map conversion: the project's origin in the map's coordinates (metres), the direction of its x axis and its scale */
+  mapConversion?: { eastings: number; northings: number; height: number; xAxis: [number, number]; scale: number };
+  /** the target coordinate system (IfcProjectedCRS): its name (e.g. EPSG:3857), and its datums and projection when given */
+  crs?: { name: string; geodeticDatum?: string; verticalDatum?: string; mapProjection?: string; mapZone?: string };
+}
+
+/** What a file reads to: the mesh file, and the georeference when the file has one. */
+export type IfcMeshFile = MeshFile & { georeference?: IfcGeoreference };
 
 let loading: Promise<IfcReader> | null = null;
 
@@ -294,14 +326,14 @@ function stepTokens(src: string, id: number): string[] | null {
  * The IFC file's elements as parts, in metres and y up as web-ifc places them (the file's length
  * unit already applied, so `frame` is 1000 mm to the unit).
  */
-export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
+export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadOptions = {}): IfcMeshFile {
   const { lib, api } = reader;
   // an IFC-ZIP holds one .ifc (STEP) file: unzip it and read that
   if (/^PK/.test(String.fromCharCode(...bytes.subarray(0, 2)))) {
     const zip = unzip(bytes);
     const members = [...zip.keys()].filter((name) => /\.ifc$/i.test(name));
     if (members.length !== 1) throw new Error("the zip holds no single .ifc file");
-    return parseIfc(zip.get(members[0])!(), reader);
+    return parseIfc(zip.get(members[0])!(), reader, options);
   }
   // IFC-XML (.ifcxml) is the same schema in XML; web-ifc doesn't read it, so it is refused here
   if (/^(﻿)?\s*(<\?xml|<ifcXML)/i.test(new TextDecoder().decode(bytes.subarray(0, 256)))) {
@@ -311,15 +343,20 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
   if (!/^(﻿)?\s*ISO-10303-21;/.test(new TextDecoder().decode(bytes.subarray(0, 64)))) {
     throw new Error("it isn't an IFC file");
   }
+  // the schema the header names: web-ifc has no IFC 2x2 schema, and opens such a file with none, so it is named here
+  const declared = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i.exec(new TextDecoder().decode(bytes.subarray(0, 65536)))?.[1] ?? "";
   const model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
   // the file's text, for the lines web-ifc can't construct (see stepTokens): decoded only when a terrain needs it,
   // since a big model's text would double what the reader holds
   let sourceText: string | undefined;
   const source = (): string => (sourceText ??= new TextDecoder().decode(bytes));
   try {
-    if (!/^IFC/i.test(api.GetModelSchema(model) ?? "") || api.GetLineIDsWithType(model, lib.IFCPROJECT).size() === 0) {
-      throw new Error("it isn't an IFC file");
+    if (!/^IFC/i.test(api.GetModelSchema(model) ?? "") && /^IFC2X2/i.test(declared)) {
+      throw new Error(`it is ${declared}, a schema web-ifc doesn't read, so Rodeo can't read it`);
     }
+    if (!/^IFC/i.test(api.GetModelSchema(model) ?? "")) throw new Error("it isn't an IFC file");
+    // an IFC file with no project (a test fragment: a type library, a classification list) holds no model to place
+    if (api.GetLineIDsWithType(model, lib.IFCPROJECT).size() === 0) throw new Error("it has no IfcProject, so it holds no model to read");
     // a line web-ifc has no constructor for (IFC4X2's IfcSlabStandardCase, in slab-openings.ifc) makes web-ifc
     // throw on GetLine; its attributes are read as none (its class still comes from its type), and it is counted
     const unreadLines = new Set<number>();
@@ -440,10 +477,12 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       for (const k of refs(rel.RelatedObjects)) addSet(k, set.name, Object.values(set.props));
     }
     // a type's property sets come with each element of that type, under the type's name, beside the element's own
+    const typeOf = new Map<number, number>();
     for (const id of ids(lib.IFCRELDEFINESBYTYPE)) {
       const rel = line(id);
       const tid = ref(rel.RelatingType);
       if (tid === null) continue;
+      for (const k of refs(rel.RelatedObjects)) typeOf.set(k, tid);
       const tl = line(tid);
       const key = text(tl.Name) || api.GetNameFromTypeCode(api.GetLineType(model, tid));
       for (const def of refs(tl.HasPropertySets)) {
@@ -463,6 +502,119 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
     }
     const colourMaps = colourMapsOf(api, lib, model);
 
+    // what each element is made of (IfcRelAssociatesMaterial), read once per material definition: a material, a
+    // layer set (through its usage), a constituent or profile set, or an IFC2X3 material list. A layer set keeps its
+    // layers in order, each with its material's name and its thickness in mm.
+    interface MaterialUse {
+      set?: string;
+      names: string[];
+      layers?: { material: string; thickness: number }[];
+    }
+    const materialDefs = new Map<number, MaterialUse | null>();
+    const materialOf = (defId: number, depth = 0): MaterialUse | null => {
+      const known = materialDefs.get(defId);
+      if (known !== undefined) return known;
+      const type = api.GetNameFromTypeCode(api.GetLineType(model, defId)).toUpperCase();
+      const l = line(defId);
+      const named = (id: number | null): string => (id === null ? "" : text(line(id).Name));
+      const unique = (names: string[]): string[] => [...new Set(names.filter((n) => n !== ""))];
+      let out: MaterialUse | null = null;
+      if (depth < 4) {
+        if (type === "IFCMATERIAL") out = { names: unique([text(l.Name)]) };
+        else if (type === "IFCMATERIALLAYERSETUSAGE" || type === "IFCMATERIALPROFILESETUSAGE") {
+          const set = ref(type === "IFCMATERIALLAYERSETUSAGE" ? l.ForLayerSet : l.ForProfileSet);
+          out = set === null ? null : materialOf(set, depth + 1);
+        } else if (type === "IFCMATERIALLAYERSET") {
+          const layers = refs(l.MaterialLayers).map((id) => {
+            const ll = line(id);
+            return { material: named(ref(ll.Material)), thickness: (numberOf(ll.LayerThickness) ?? 0) * scales.length };
+          });
+          const set = text(l.LayerSetName);
+          out = { ...(set ? { set } : {}), names: unique(layers.map((x) => x.material)), layers };
+        } else if (type === "IFCMATERIALCONSTITUENTSET" || type === "IFCMATERIALPROFILESET") {
+          const members = refs(type === "IFCMATERIALCONSTITUENTSET" ? l.MaterialConstituents : l.MaterialProfiles);
+          const set = text(l.Name);
+          out = { ...(set ? { set } : {}), names: unique(members.map((id) => named(ref(line(id).Material)))) };
+        } else if (type === "IFCMATERIALLIST") {
+          out = { names: unique(refs(l.Materials).map((id) => named(id))) };
+        }
+      }
+      materialDefs.set(defId, out);
+      return out;
+    };
+    const materialsBy = new Map<number, MaterialUse>();
+    for (const id of ids(lib.IFCRELASSOCIATESMATERIAL)) {
+      const rel = line(id);
+      const def = ref(rel.RelatingMaterial);
+      if (def === null) continue;
+      const use = materialOf(def);
+      if (!use) continue;
+      for (const k of refs(rel.RelatedObjects)) materialsBy.set(k, use);
+    }
+    // the classification codes each element is given (IfcRelAssociatesClassification through an IfcClassificationReference):
+    // the code is the reference's Identification (IFC4) or ItemReference (IFC2X3), its system the classification it refers to
+    const classesBy = new Map<number, { system: string; code: string; name?: string }[]>();
+    for (const id of ids(lib.IFCRELASSOCIATESCLASSIFICATION)) {
+      const rel = line(id);
+      const cid = ref(rel.RelatingClassification);
+      if (cid === null || api.GetNameFromTypeCode(api.GetLineType(model, cid)).toUpperCase() !== "IFCCLASSIFICATIONREFERENCE") continue;
+      const cl = line(cid);
+      const code = text(cl.Identification) || text(cl.ItemReference);
+      const src = ref(cl.ReferencedSource);
+      const system = src === null ? "" : text(line(src).Name) || text(line(src).Source);
+      const name = text(cl.Name);
+      // a reference with neither a code nor a name says nothing (Revit's 2013 uniformat references are like that)
+      if (!code && !name) continue;
+      const entry = { system, code, ...(name ? { name } : {}) };
+      for (const k of refs(rel.RelatedObjects)) classesBy.set(k, [...(classesBy.get(k) ?? []), entry]);
+    }
+    // what an element has of a relation's own, or else its type has (materials and classifications often sit on the type)
+    const ofElement = <T>(map: Map<number, T>, id: number): T | undefined => {
+      const own = map.get(id);
+      if (own !== undefined) return own;
+      const t = typeOf.get(id);
+      return t === undefined ? undefined : map.get(t);
+    };
+    // the presentation layer each representation (or its item) is assigned to (IfcPresentationLayerAssignment)
+    const layerOfItem = new Map<number, string>();
+    // (IFC4's IfcPresentationLayerWithStyle is a kind of assignment, and Allplan's IFC2X3 files use it too)
+    for (const id of [...ids(lib.IFCPRESENTATIONLAYERASSIGNMENT), ...ids(lib.IFCPRESENTATIONLAYERWITHSTYLE)]) {
+      const la = line(id);
+      const name = text(la.Name);
+      if (!name) continue;
+      for (const k of refs(la.AssignedItems)) if (!layerOfItem.has(k)) layerOfItem.set(k, name);
+    }
+    // an element's layer: the first of its representations (or their items) that has one
+    const layerOf = (element: Line): string | undefined => {
+      if (!layerOfItem.size) return undefined;
+      const pds = ref(element.Representation);
+      if (pds === null) return undefined;
+      for (const sr of refs(line(pds).Representations)) {
+        const direct = layerOfItem.get(sr);
+        if (direct !== undefined) return direct;
+        for (const item of refs(line(sr).Items)) {
+          const named = layerOfItem.get(item);
+          if (named !== undefined) return named;
+        }
+      }
+      return undefined;
+    };
+    // a part's tag: its IFC class, or with tagBy "layer" its layer; a space keeps its class, which is the one hidden
+    const tagFor = (cls: string, element: Line): string => (options.tagBy === "layer" && cls !== "IfcSpace" ? (layerOf(element) ?? cls) : cls);
+    // what an element carries beside its geometry, for its part's extras: its material, its classifications
+    const moreOf = (id: number): Partial<IfcExtras> => {
+      const more: Partial<IfcExtras> = {};
+      const mu = ofElement(materialsBy, id);
+      if (mu) {
+        if (mu.names.length) more.materials = mu.names;
+        if (mu.layers) more.layers = mu.layers;
+        if (mu.set) more.materialSet = mu.set;
+      }
+      const cs = ofElement(classesBy, id);
+      if (cs) more.classifications = cs;
+      return more;
+    };
+
     const parts: MeshPart[] = [];
     // an element's parts: its pieces split by colour (an IfcIndexedColourMap's colour for each triangle,
     // else the colour web-ifc gives the piece), one part a colour
@@ -471,7 +623,8 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       const group = groupOf(id);
       const psets = setsOf.get(id) ?? {};
       const groups = groupsOf.get(id);
-      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}) };
+      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id) };
+      const tag = tagFor(type, element);
       const byColour = new Map<string, MeshPart>();
       let added = 0;
       for (let i = 0; i < placed.size(); i++) {
@@ -506,7 +659,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
                 name,
                 faces: [],
                 color: { r: rgba[0], g: rgba[1], b: rgba[2] },
-                tag: type,
+                tag,
                 extras: { ifc: extras },
                 ...(rgba[3] < 1 ? { opacity: rgba[3] } : {}),
                 ...(group !== undefined ? { group } : {}),
@@ -620,7 +773,9 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
         name: unread ? quoted(raw(product)?.[2]) : text(line(product).Name),
         psets: setsOf.get(product) ?? {},
         ...(groupList ? { groups: groupList } : {}),
+        ...moreOf(product),
       };
+      const tag = tagFor(productClass, line(product));
       const byColour = new Map<string, MeshPart>();
       const tris = Array.isArray(tl.CoordIndex) ? (tl.CoordIndex as unknown[]) : [];
       tris.forEach((row, k) => {
@@ -647,7 +802,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
             name: extras.name || productClass,
             faces: [],
             color: { r: rgba[0], g: rgba[1], b: rgba[2] },
-            tag: productClass,
+            tag,
             extras: { ifc: extras },
             ...(rgba[3] < 1 ? { opacity: rgba[3] } : {}),
             ...(groupName !== undefined ? { group: groupName } : {}),
@@ -826,6 +981,62 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
     // web-ifc's geometry is metres and y up; its own length unit (the file's) is already applied
     // spaces are the rooms' volumes: they come in on a hidden class, so they don't hide the building
     const hasSpaces = kept.some((p) => p.tag === "IfcSpace");
+    // the georeference: the site's latitude, longitude and elevation (IfcSite's RefLatitude and the rest, in degrees
+    // and metres), and IFC4's map conversion with its target projected CRS (the map unit, else the project's length unit)
+    const georef: IfcGeoreference = {};
+    const degrees = (v: unknown): number | undefined => {
+      // web-ifc wraps a list attribute as { value: [...] }
+      const list = Array.isArray(v) ? v : (v as { value?: unknown } | null)?.value;
+      const p = (Array.isArray(list) ? list : []).map(numberOf);
+      if (p.length < 3 || p.slice(0, 3).some((n) => n === null)) return undefined;
+      const [d, m, s] = [p[0] as number, p[1] as number, p[2] as number];
+      const us = p[3] ?? 0;
+      const value = Math.abs(d) + Math.abs(m) / 60 + (Math.abs(s) + Math.abs(us) / 1e6) / 3600;
+      // IFC's compound angle is negative when any of its parts is
+      return d < 0 || m < 0 || s < 0 || us < 0 ? -value : value;
+    };
+    for (const s of ids(lib.IFCSITE)) {
+      const sl = line(s);
+      const lat = degrees(sl.RefLatitude);
+      const lon = degrees(sl.RefLongitude);
+      const elev = numberOf(sl.RefElevation);
+      if (georef.latitude === undefined && lat !== undefined) georef.latitude = lat;
+      if (georef.longitude === undefined && lon !== undefined) georef.longitude = lon;
+      if (georef.elevation === undefined && elev !== null) georef.elevation = elev * (scales.length / 1000);
+    }
+    const mapId = ids(lib.IFCMAPCONVERSION)[0];
+    if (mapId !== undefined) {
+      const mc = line(mapId);
+      const crsId = ref(mc.TargetCRS);
+      const crs = crsId === null ? undefined : line(crsId);
+      const mapUnit = crs && ref(crs.MapUnit) !== null ? baseUnit(api, model, ref(crs.MapUnit) as number, 1, 0)?.factor : undefined;
+      const toMetres = mapUnit ?? scales.length / 1000;
+      const east = numberOf(mc.Eastings);
+      const north = numberOf(mc.Northings);
+      if (east !== null && north !== null) {
+        georef.mapConversion = {
+          eastings: east * toMetres,
+          northings: north * toMetres,
+          height: (numberOf(mc.OrthogonalHeight) ?? 0) * toMetres,
+          xAxis: [numberOf(mc.XAxisAbscissa) ?? 1, numberOf(mc.XAxisOrdinate) ?? 0],
+          scale: numberOf(mc.Scale) ?? 1,
+        };
+      }
+      const name = crs ? text(crs.Name) : "";
+      if (crs && name) {
+        const datum = text(crs.GeodeticDatum);
+        const vertical = text(crs.VerticalDatum);
+        const projection = text(crs.MapProjection);
+        const zone = text(crs.MapZone);
+        georef.crs = {
+          name,
+          ...(datum ? { geodeticDatum: datum } : {}),
+          ...(vertical ? { verticalDatum: vertical } : {}),
+          ...(projection ? { mapProjection: projection } : {}),
+          ...(zone ? { mapZone: zone } : {}),
+        };
+      }
+    }
     return {
       parts: kept,
       skipped,
@@ -833,6 +1044,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       ...(shapes.length ? { shapes } : {}),
       ...(hasSpaces ? { hiddenTags: ["IfcSpace"] } : {}),
       ...(warnings.length ? { warnings } : {}),
+      ...(Object.keys(georef).length ? { georeference: georef } : {}),
     };
   } finally {
     api.CloseModel(model);
