@@ -275,9 +275,9 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     kind: "3d",
     reads: "Rodeo reads SketchUp models: components as symbols, groups, tags, colours and lines.",
     writes: "A SketchUp model that every SketchUp since 2013 opens, symbols as components, classes as tags and 2D linework as edges.",
-    versions: "Models saved by SketchUp 6 to SketchUp 2025.",
+    versions: "Models saved by SketchUp 6 to SketchUp 2027.",
     readLimits:
-      "Hidden geometry, text, dimensions, section planes and scenes are left out.",
+      "Hidden geometry, dimensions and section planes are left out.",
     keeps: "each class becomes a tag",
     writeLimits: "Lights, text, dimensions and 2D objects are left out.",
   },
