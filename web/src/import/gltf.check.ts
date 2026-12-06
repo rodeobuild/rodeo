@@ -1,0 +1,519 @@
+// Checks the glTF reader under Node. Run from web/:
+//   npx tsx src/import/gltf.check.ts
+//   GLTF_SAMPLES=/path/to/folder npx tsx src/import/gltf.check.ts   (also walks the public sample files)
+// Every file here is built in code, as a GLB or as JSON with a data: URI: a textured quad (its image
+// in a buffer view and as a data: URI, its v flipped), a BLEND, OPAQUE and MASK material's alpha, a
+// sparse accessor, quantised and normalised accessors with a node scale, an instanced mesh (with and
+// without a rotation), a mirrored placement, KHR_texture_transform, a perspective camera, and the
+// files that must be refused or left out (required meshopt, optional meshopt on a view, a Draco
+// primitive with no bytes of its own, glTF 1.0). With GLTF_SAMPLES set, every .glb and .gltf in that
+// folder is read and one row printed for it.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseGltf, type MeshFile, type MeshPart } from "./mesh.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+const near = (a: number, b: number, tol = 1e-4): boolean => Math.abs(a - b) <= tol;
+
+/** Whether `f` throws an Error whose message has `text`. */
+function throwsWith(f: () => unknown, text: string): boolean {
+  try {
+    f();
+    return false;
+  } catch (e) {
+    return e instanceof Error && e.message.includes(text);
+  }
+}
+
+const enc = new TextEncoder();
+
+/** A binary buffer made of parts, each aligned to 4 bytes; `add` gives where the part starts. */
+class Bin {
+  private parts: Uint8Array[] = [];
+  private size = 0;
+  add(data: Uint8Array): number {
+    const pad = (4 - (this.size % 4)) % 4;
+    if (pad) {
+      this.parts.push(new Uint8Array(pad));
+      this.size += pad;
+    }
+    const at = this.size;
+    this.parts.push(data);
+    this.size += data.length;
+    return at;
+  }
+  bytes(): Uint8Array {
+    const out = new Uint8Array(this.size);
+    let at = 0;
+    for (const p of this.parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+}
+
+const f32 = (v: number[]): Uint8Array => new Uint8Array(new Float32Array(v).buffer);
+const u16 = (v: number[]): Uint8Array => new Uint8Array(new Uint16Array(v).buffer);
+const u8 = (v: number[]): Uint8Array => new Uint8Array(v);
+
+/** A GLB: the 12-byte header, a JSON chunk padded with spaces and a BIN chunk padded with zeros. */
+function glb(doc: object, bin: Uint8Array): Uint8Array {
+  const text = enc.encode(JSON.stringify(doc));
+  const j = concat([text, new Uint8Array((4 - (text.length % 4)) % 4).fill(0x20)]);
+  const b = concat([bin, new Uint8Array((4 - (bin.length % 4)) % 4)]);
+  const out = new Uint8Array(12 + 8 + j.length + 8 + b.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546c67, true);
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, out.length, true);
+  dv.setUint32(12, j.length, true);
+  dv.setUint32(16, 0x4e4f534a, true);
+  out.set(j, 20);
+  const at = 20 + j.length;
+  dv.setUint32(at, b.length, true);
+  dv.setUint32(at + 4, 0x004e4942, true);
+  out.set(b, at + 8);
+  return out;
+}
+
+function concat(list: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(list.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of list) {
+    out.set(x, at);
+    at += x.length;
+  }
+  return out;
+}
+
+/** Eight bytes of PNG signature and four more: the reader carries an image's bytes, it does not decode them. */
+const PNG = u8([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+
+/** A square in the plane z = 0, 1 m across, its corners counter-clockwise from the origin. */
+const SQUARE = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+
+/** The corners of a part's first face as x, y, z triples. */
+const corners = (face: number[]): number[][] => [0, 1, 2].map((i) => face.slice(3 * i, 3 * i + 3));
+
+/** The parts of a file in order. */
+const partsOf = (f: MeshFile): MeshPart[] => f.parts;
+
+// ---- a textured quad: image in a buffer view, uv flipped -----------------------
+
+function texturedQuad(dataUriImage: boolean): Uint8Array {
+  const bin = new Bin();
+  const pos = bin.add(f32(SQUARE));
+  const idx = bin.add(u16([0, 1, 2, 0, 2, 3]));
+  // glTF's v runs down from the top of the image, so the top-left corner is (0, 0)
+  const uv = bin.add(f32([0, 0, 1, 0, 1, 1, 0, 1]));
+  const img = bin.add(PNG);
+  const b64 = Buffer.from(PNG).toString("base64");
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 48 },
+      { buffer: 0, byteOffset: idx, byteLength: 12 },
+      { buffer: 0, byteOffset: uv, byteLength: 32 },
+      { buffer: 0, byteOffset: img, byteLength: PNG.length },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 6, type: "SCALAR" },
+      { bufferView: 2, componentType: 5126, count: 4, type: "VEC2" },
+    ],
+    images: [dataUriImage ? { uri: `data:image/png;base64,${b64}` } : { mimeType: "image/png", bufferView: 3 }],
+    textures: [{ source: 0 }],
+    materials: [{ name: "Paper", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0 } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 1, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  };
+  // a .gltf with its one buffer as a data: URI carries the same geometry as the .glb form
+  return dataUriImage ? glbFromBin(doc, bin.bytes(), true) : glb(withBuffer(doc), bin.bytes());
+}
+
+/** a document with buffer 0 taken from the BIN chunk (no uri) */
+function withBuffer(doc: Record<string, unknown>): Record<string, unknown> {
+  const buffers = doc.buffers as { byteLength: number }[];
+  buffers[0].byteLength = 0;
+  return doc;
+}
+
+/** JSON-only form: the BIN bytes as one base64 data: URI buffer. */
+function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true): Uint8Array {
+  const b64 = Buffer.from(bin).toString("base64");
+  (doc.buffers as { uri?: string; byteLength: number }[])[0] = { uri: `data:application/octet-stream;base64,${b64}`, byteLength: bin.length };
+  return enc.encode(JSON.stringify(doc));
+}
+
+// ---- checks ----------------------------------------------------------------------
+
+{
+  const f = parseGltf(texturedQuad(false));
+  const p = partsOf(f)[0];
+  check(partsOf(f).length === 1 && p.faces.length === 2, `textured quad: one part of two faces (${partsOf(f).length} parts, ${p?.faces.length} faces)`);
+  check(p?.texture === 0, "the part's texture is index 0");
+  check(!!f.textures && f.textures.length === 1 && f.textures[0].mime === "image/png", "the image comes in as a PNG texture");
+  check(!!f.textures && f.textures[0].image.length === PNG.length && f.textures[0].image.every((b, i) => b === PNG[i]), "the image's bytes are the buffer view's bytes exactly");
+  check(near(f.textures?.[0].size ?? 0, 1), "a texture is one metre across (glTF gives no physical size)");
+  // corner 0 is (0,0) in glTF, so (0, 1) from the lower left; corner 2 is (1,1), so (1, 0)
+  check(!!p?.uvs && p.uvs[0].length === 6 && near(p.uvs[0][0], 0) && near(p.uvs[0][1], 1) && near(p.uvs[0][2], 1) && near(p.uvs[0][3], 1) && near(p.uvs[0][4], 1) && near(p.uvs[0][5], 0), `first face's uvs flip v: [${p?.uvs?.[0].map((x) => x.toFixed(2)).join(", ")}]`);
+  // the second face runs corners 0, 2, 3: (0,0), (1,1), (0,1) in glTF, so (0,1), (1,0), (0,0) from the lower left
+  check(!!p?.uvs && near(p.uvs[1][1], 1) && near(p.uvs[1][2], 1) && near(p.uvs[1][3], 0) && near(p.uvs[1][4], 0) && near(p.uvs[1][5], 0), "second face's uvs flip v as well");
+  check(p?.opacity === undefined, "an OPAQUE-by-default material has no opacity");
+}
+
+{
+  const f = parseGltf(texturedQuad(true));
+  check(!!f.textures && f.textures.length === 1 && f.textures[0].image.every((b, i) => b === PNG[i]), "the same image as a data: URI comes in with the same bytes");
+  check(f.parts[0]?.texture === 0 && f.parts[0].uvs?.length === 2, "the data: URI form is textured on both faces");
+}
+
+// ---- alpha: BLEND and MASK take the factor's alpha, OPAQUE does not --------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    materials: [
+      { alphaMode: "BLEND", pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 0.5] } },
+      { alphaMode: "OPAQUE", pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 0.5] } },
+      { alphaMode: "MASK", pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 0.25] } },
+    ],
+    meshes: [{ primitives: [0, 1, 2].map((m) => ({ attributes: { POSITION: 0 }, indices: 1, material: m })) }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  const byName = f.parts;
+  check(byName.length === 3, `three materials make three parts (${byName.length})`);
+  check(byName[0].opacity !== undefined && near(byName[0].opacity!, 0.5), "a BLEND material's alpha becomes the part's opacity (0.5)");
+  check(byName[1].opacity === undefined, "an OPAQUE material ignores its alpha (no opacity)");
+  check(byName[2].opacity !== undefined && near(byName[2].opacity!, 0.25), "a MASK material's alpha becomes the part's opacity (0.25)");
+}
+
+// ---- sparse accessor, zero-filled with sparse --------------------------------------
+
+{
+  const bin = new Bin();
+  const base = bin.add(f32([0, 0, 0, 0, 0, 0, 0, 0, 0]));
+  const sIdx = bin.add(u8([1, 2]));
+  const sVal = bin.add(f32([5, 0, 0, 0, 6, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: base, byteLength: 36 },
+      { buffer: 0, byteOffset: sIdx, byteLength: 2 },
+      { buffer: 0, byteOffset: sVal, byteLength: 24 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        sparse: { count: 2, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } },
+      },
+      { bufferView: 3, componentType: 5123, count: 3, type: "SCALAR" },
+      // no bufferView at all: zeros, with one element set by the sparse part
+      {
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        sparse: { count: 1, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } },
+      },
+    ],
+    meshes: [
+      { primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] },
+      { primitives: [{ attributes: { POSITION: 2 }, indices: 1 }] },
+    ],
+    nodes: [{ mesh: 0 }, { mesh: 1, translation: [0, 0, 10] }],
+    scenes: [{ nodes: [0, 1] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  const first = f.parts.find((p) => p.faces.length === 1 && p.name === "" && p.faces[0][3] === 5);
+  check(!!first, "a sparse accessor's replaced elements come in (vertex 1 moved to x = 5)");
+  check(!!first && near(first.faces[0][3], 5) && near(first.faces[0][4], 0) && near(first.faces[0][7], 6) && near(first.faces[0][8], 0), `sparse corners are (0,0,0) (5,0,0) (0,6,0): ${first?.faces[0].join(",")}`);
+  // the zero-filled accessor, with one element (index 1) set to the first sparse value (5, 0, 0), moved up 10 m
+  const zero = f.parts.find((p) => p.faces[0][2] === 10 + 0 && p.faces.length === 1 && p.faces[0][3] === 5);
+  check(!!zero, "a zero-filled accessor with sparse values comes in, placed by its node");
+}
+
+// ---- quantised and normalised accessors, with the node's scale -----------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(u16([0, 0, 0, 1000, 0, 0, 0, 1000, 0]));
+  const uv = bin.add(u8([0, 0, 255, 0, 255, 255]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const img = bin.add(PNG);
+  const doc = {
+    asset: { version: "2.0" },
+    extensionsUsed: ["KHR_mesh_quantization"],
+    extensionsRequired: ["KHR_mesh_quantization"],
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 18 },
+      { buffer: 0, byteOffset: uv, byteLength: 6 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+      { buffer: 0, byteOffset: img, byteLength: PNG.length },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5123, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5121, normalized: true, count: 3, type: "VEC2" },
+      { bufferView: 2, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    images: [{ mimeType: "image/png", bufferView: 3 }],
+    textures: [{ source: 0 }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0 } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, indices: 2, material: 0 }] }],
+    nodes: [{ mesh: 0, scale: [0.001, 0.001, 0.001] }],
+    scenes: [{ nodes: [0] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  const p = f.parts[0];
+  check(!!p, "a KHR_mesh_quantization file is read (the extension is accepted when required)");
+  // 1000 in the integers is 1 m after the node's scale of 0.001
+  check(!!p && near(corners(p.faces[0])[1][0], 1) && near(corners(p.faces[0])[2][1], 1), "an integer position is read raw, and the node's scale brings it to metres");
+  // a normalised byte 255 is 1.0, so the uv (255, 255) is (1, 1) and flips to (1, 0)
+  check(!!p?.uvs && near(p.uvs[0][2], 1) && near(p.uvs[0][3], 1) && near(p.uvs[0][4], 1) && near(p.uvs[0][5], 0), `normalised uvs: [${p?.uvs?.[0].map((x) => x.toFixed(3)).join(", ")}]`);
+}
+
+// ---- instances: EXT_mesh_gpu_instancing as placed copies -------------------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const tr = bin.add(f32([0, 0, 0, 10, 0, 0, 0, 0, 5]));
+  const rot = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2]));
+  const doc = {
+    asset: { version: "2.0" },
+    extensionsUsed: ["EXT_mesh_gpu_instancing"],
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+      { buffer: 0, byteOffset: tr, byteLength: 36 },
+      { buffer: 0, byteOffset: rot, byteLength: 48 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+      { bufferView: 2, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 3, componentType: 5126, count: 3, type: "VEC4" },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 2, ROTATION: 3 } } } }],
+    scenes: [{ nodes: [0] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  check(f.parts.length === 1 && f.parts[0].faces.length === 3, `three instances make three faces in one part (${f.parts[0]?.faces.length})`);
+  const fs = f.parts[0]?.faces ?? [];
+  check(fs.length === 3 && near(fs[0][0], 0) && near(fs[0][3], 1), "instance 0 sits at the origin");
+  check(fs.length === 3 && near(fs[1][0], 10) && near(fs[1][3], 11), "instance 1 is moved 10 m along x");
+  // instance 2: a 90 degree turn about z (the quaternion), then moved 5 m up z; corner 1 (1,0,0) goes to (0,1,0)
+  check(fs.length === 3 && near(fs[2][0], 0) && near(fs[2][1], 0) && near(fs[2][2], 5) && near(fs[2][3], 0) && near(fs[2][4], 1) && near(fs[2][5], 5), `instance 2 is turned and moved: corner 1 at (${fs[2]?.slice(3, 6).map((x) => x.toFixed(3))})`);
+}
+
+// ---- mirrored placement: the corners go the other way round -----------------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0, scale: [-1, 1, 1] }],
+    scenes: [{ nodes: [0] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  const c = corners(f.parts[0].faces[0]);
+  // mirrored in x: (0,0,0), (-1,0,0), (0,1,0); the face's corners now run 0, 2, 1
+  check(near(c[1][0], 0) && near(c[1][1], 1) && near(c[2][0], -1), `a mirrored placement reverses the corners: ${c.map((v) => v.join(" ")).join(" | ")}`);
+}
+
+// ---- KHR_texture_transform: scale, turn, then move, on the uvs ---------------------
+
+{
+  const f = parseGltf(
+    (() => {
+      const bin = new Bin();
+      const pos = bin.add(f32(SQUARE));
+      const idx = bin.add(u16([0, 1, 2]));
+      const uv = bin.add(f32([0, 0, 1, 0, 1, 1]));
+      const img = bin.add(PNG);
+      return glb(
+        withBuffer({
+          asset: { version: "2.0" },
+          extensionsUsed: ["KHR_texture_transform"],
+          buffers: [{ byteLength: 0 }],
+          bufferViews: [
+            { buffer: 0, byteOffset: pos, byteLength: 48 },
+            { buffer: 0, byteOffset: idx, byteLength: 6 },
+            { buffer: 0, byteOffset: uv, byteLength: 24 },
+            { buffer: 0, byteOffset: img, byteLength: PNG.length },
+          ],
+          accessors: [
+            { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" },
+            { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+            { bufferView: 2, componentType: 5126, count: 3, type: "VEC2" },
+          ],
+          images: [{ mimeType: "image/png", bufferView: 3 }],
+          textures: [{ source: 0 }],
+          materials: [
+            {
+              pbrMetallicRoughness: {
+                baseColorFactor: [1, 1, 1, 1],
+                baseColorTexture: { index: 0, extensions: { KHR_texture_transform: { offset: [0.5, 0], scale: [2, 1] } } },
+              },
+            },
+          ],
+          meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 1, material: 0 }] }],
+          nodes: [{ mesh: 0 }],
+          scenes: [{ nodes: [0] }],
+        }), bin.bytes(),
+      );
+    })(),
+  );
+  // raw uv (1, 0) becomes (2.5, 0) and flips to (2.5, 1); raw (0, 0) becomes (0.5, 0), flipped (0.5, 1)
+  const uv = f.parts[0]?.uvs?.[0] ?? [];
+  check(near(uv[0], 0.5) && near(uv[1], 1) && near(uv[2], 2.5) && near(uv[3], 1), `texture transform scales and moves the uvs: [${uv.map((x) => x.toFixed(2)).join(", ")}]`);
+}
+
+// ---- a perspective camera as a view, in millimetres and z up -----------------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36 },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    cameras: [{ name: "Main", type: "perspective", perspective: { yfov: Math.PI / 2, aspectRatio: 2, znear: 0.1 } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0 }, { camera: 0, translation: [1, 2, 3] }],
+    scenes: [{ nodes: [0, 1] }],
+  };
+  const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  const v = f.views?.named[0];
+  check(!!v && v.name === "Main" && v.projection === "perspective", "a perspective camera comes in as a named view");
+  // at (1, 2, 3) m in y up is (1000, -3000, 2000) mm in z up; it looks down -z, so along +y in z up
+  check(!!v && near(v.location[0], 1000) && near(v.location[1], -3000) && near(v.location[2], 2000), `its location is in mm, z up: (${v?.location.join(", ")})`);
+  check(!!v && near(v.direction[1], 1) && near(v.direction[0], 0) && near(v.direction[2], 0), `it looks along +y in z up: (${v?.direction.join(", ")})`);
+  check(!!v && near(v.up[2], 1) && near(v.right[0], 1), "its up is z and its right is x");
+  check(!!v && near(v.frustum.top, 100) && near(v.frustum.right, 200) && near(v.frustum.near, 100), `its frustum is 100 mm half-height at the near plane, 200 across: ${v?.frustum.top}, ${v?.frustum.right}`);
+}
+
+// ---- refusals and what is left out ------------------------------------------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(f32([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const idx = bin.add(u16([0, 1, 2]));
+  const base = (extra: Record<string, unknown>, view: Record<string, unknown> = {}): Record<string, unknown> => ({
+    asset: { version: "2.0" },
+    ...extra,
+    buffers: [{ byteLength: 0 }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 36, ...view },
+      { buffer: 0, byteOffset: idx, byteLength: 6 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+  });
+  const bytes = bin.bytes();
+
+  check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["EXT_meshopt_compression"] })), bytes)), "EXT_meshopt_compression"), "a required meshopt file is refused, naming the extension");
+  check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["KHR_draco_mesh_compression"] })), bytes)), "KHR_draco_mesh_compression"), "a required Draco file is refused, naming the extension");
+
+  // optional meshopt on the view the positions come from: the bytes are compressed, so the primitive is left out
+  const optional = parseGltf(glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0 } } })), bytes));
+  check(optional.parts.length === 0 && optional.skipped["compressed primitive (EXT_meshopt_compression)"] === 1, `an optional meshopt view is left out, not read as values (skipped: ${JSON.stringify(optional.skipped)})`);
+
+  // a Draco primitive whose accessor has no bytes of its own (optional extension): counted as unreadable
+  const noBytes = base({ extensionsUsed: ["KHR_draco_mesh_compression"] });
+  (noBytes.accessors as Record<string, unknown>[])[0] = { componentType: 5126, count: 3, type: "VEC3" };
+  (noBytes.meshes as { primitives: Record<string, unknown>[] }[])[0].primitives[0].extensions = { KHR_draco_mesh_compression: { bufferView: 0, attributes: { POSITION: 0 } } };
+  const draco = parseGltf(glb(withBuffer(noBytes), bytes));
+  check(draco.parts.length === 0 && draco.skipped["compressed primitive (KHR_draco_mesh_compression)"] === 1, "an optional Draco primitive with no bytes of its own is left out, not drawn as zeros");
+
+  check(throwsWith(() => parseGltf(glb(withBuffer(base({ asset: { version: "1.0" } })), bytes)), "glTF 1.0"), "a glTF 1.0 file is refused");
+  const v1 = new Uint8Array(glb(withBuffer(base({})), bytes));
+  new DataView(v1.buffer).setUint32(4, 1, true);
+  check(throwsWith(() => parseGltf(v1), "glTF 1"), "a GLB with header version 1 is refused");
+
+  // a JSON file whose buffer is a data: URI reads like a .glb
+  const json = parseGltf(glbFromBin(withBuffer(base({})), bytes, true));
+  check(json.parts.length === 1, "a .gltf with its buffer as a data: URI is read");
+}
+
+// ---- the public sample files (GLTF_SAMPLES) ----------------------------------------
+
+const folder = process.env.GLTF_SAMPLES;
+if (folder) {
+  console.log("");
+  console.log("file | parts | faces | textured | opacity | skipped | warnings | note");
+  for (const name of readdirSync(folder).filter((n) => /\.(glb|gltf)$/i.test(n)).sort()) {
+    try {
+      const f = parseGltf(new Uint8Array(readFileSync(join(folder, name))));
+      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+      const textured = f.parts.filter((p) => p.texture !== undefined).length;
+      const opacity = f.parts.filter((p) => p.opacity !== undefined).length;
+      const skipped = Object.entries(f.skipped).map(([k, n]) => `${k} ${n}`).join(", ") || "-";
+      const note = f.views?.named.length ? `${f.views.named.length} camera view(s)` : "-";
+      console.log(`${name} | ${f.parts.length} | ${faces} | ${textured} | ${opacity} | ${skipped} | ${f.warnings?.length ?? 0} | ${note}`);
+    } catch (e) {
+      console.log(`${name} | refused: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
+console.log(failures ? `${failures} failed` : "all passed");
+if (failures) process.exit(1);

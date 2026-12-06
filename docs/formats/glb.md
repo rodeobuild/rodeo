@@ -9,10 +9,10 @@ glTF is the Khronos Group's runtime 3D format. A `.gltf` is one JSON document (t
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#gltf-glb-gltf) has the import/export tick for every version |
 | Byte notes | none; the spec's binary container and accessor rules are the byte map |
 | Rodeo code | read: `web/src/import/mesh.ts` (`parseGltf` and its helpers), dispatched from `web/src/app/meshImport.ts`; write: `web/src/export/model3d.ts` (`exportGlb`, which hands a scene to three.js's `GLTFExporter`, loaded only when a model is exported) |
-| Checks | `web/src/export/glbColour.check.ts` (a colour written with `exportGlb` is read back by `parseGltf` and comes back the same). No check of the reader on a file from outside |
+| Checks | `web/src/import/gltf.check.ts` (builds GLBs in code for each reader item and asserts exact results; with `GLTF_SAMPLES` it also reads the Khronos sample files and prints one row each); `web/src/export/glbColour.check.ts` (a colour written with `exportGlb` is read back by `parseGltf`); `web/src/import/rvt.check.ts` and `rvtBuilding.check.ts` (the Revit reader feeds rvt-rs's glTF through `parseGltf`, with its node `extras`) |
 | References | Khronos glTF 2.0 specification (`KhronosGroup/glTF`, `specification/2.0`); the Khronos extension repository (`extensions/2.0/Khronos` and vendor folders); [KhronosGroup/glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) (Apache-2.0, per the survey: a validator that could run in tests); the Kaitai Struct `gltf_binary` grammar (container layout); [three.js](https://github.com/mrdoob/three.js) `GLTFExporter` (MIT, used for writing) |
-| Test files | the Khronos sample models (`KhronosGroup/glTF-Sample-Assets`, public, listed in [VERSIONS.md](../VERSIONS.md#where-to-find-test-files)); files written by `exportGlb` |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | the Khronos sample models (`KhronosGroup/glTF-Sample-Assets`, public, 27 files in `openvwx-scratch/version-samples/gltf/2.0/`, listed in its `SOURCES.tsv`; also in [VERSIONS.md](../VERSIONS.md#where-to-find-test-files)); files written by `exportGlb`; the synthetic GLBs in `gltf.check.ts` |
+| Last swept | 2026-12-06 against `49029a65` |
 
 ## Versions
 
@@ -21,11 +21,11 @@ How each version is told apart and what changed in its layout. Import/export tic
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
 | glTF 1.0 (2015) | `"version": "1.0"` in `asset`; a GLB with a header version of 1 | a different layout (techniques, shaders and a binary-glTF extension rather than GLB chunks); the survey lists one open 1.0 loader. Retired by Khronos | ⬜ not read; `parseGltf` refuses it ("it is a glTF 1 file; only glTF 2 is read"); not written |
-| glTF 2.0 (2017) | `"version": "2.0"` in `asset`; a GLB with header version 2 | the base here: GLB container, accessors and buffer views, materials as pbrMetallicRoughness, extensions by name | 🟡 read: the lines below; written by three.js's exporter (export 🟡 in VERSIONS.md, colours checked only) |
+| glTF 2.0 (2017) | `"version": "2.0"` in `asset`; a GLB with header version 2 | the base here: GLB container, accessors and buffer views, materials as pbrMetallicRoughness, extensions by name | 🟡 read: the lines below, 24 of the 27 Khronos samples read; the other three are refused (Draco and meshopt by name, the quantised Duck for its external .bin); written by three.js's exporter (export 🟡 in VERSIONS.md, colours checked only) |
 
 ## Ledger
 
-Every part of the file, from the outside in. One line per part. Where a line says "refused", the reader throws and the import stops with that message; nothing is drawn from the file.
+Every part of the file, from the outside in. One line per part. Where a line says "refused", the reader throws and the import stops with that message; nothing is drawn from the file. Where it says "left out", the part is counted in `skipped` and not drawn.
 
 ### Container: GLB header and chunks
 
@@ -41,90 +41,100 @@ Code: `web/src/import/mesh.ts` (`parseGltf`)
 
 ### JSON document, buffers and the .gltf form
 
-Code: `web/src/import/mesh.ts` (`parseGltf`, `readJson`)
+Code: `web/src/import/mesh.ts` (`parseGltf`, `readJson`, `dataUri`)
 
 - [ ] 🟡 **asset (version; the other fields are not read)** — 2.0 — Rodeo: reads — `asset` must exist and `asset.version`, when given, must start with "2"; `generator`, `copyright`, `minVersion` are not read
-- [ ] 🟡 **extensionsRequired** — 2.0 — Rodeo: reads — any name other than `KHR_materials_unlit` and `KHR_texture_transform` is refused ("it needs X (compressed or extended geometry), which isn't read yet"); the two listed are accepted and have no effect (see the extension lines)
-- [ ] 🟠 **extensionsUsed** — 2.0 — Rodeo: — — not read; an optional extension is ignored by name, so its data is read as if it were not there (see Open questions)
+- [ ] 🟡 **extensionsRequired** — 2.0 — Rodeo: reads — any name other than `KHR_materials_unlit`, `KHR_texture_transform`, `KHR_mesh_quantization` and `EXT_mesh_gpu_instancing` is refused ("it needs X (compressed or extended geometry), which isn't read yet"); the four listed are accepted (see the extension lines)
+- [ ] 🟠 **extensionsUsed** — 2.0 — Rodeo: — — not read; an optional extension is ignored by name, so its data is read as if it were not there, except where a buffer view or primitive carries a compression extension (see the bufferViews and extension lines)
 - [ ] 🟡 **buffers (uri, byteLength)** — 2.0 — Rodeo: reads — a buffer with no `uri` is the GLB's BIN chunk (buffer 0 only, else "a buffer is missing"); a `data:…;base64,` URI is decoded; any other URI is refused ("its geometry is in a separate file; export it as a single .glb"). `byteLength` is not checked against the data
-- [ ] ⬜ **buffers: external .bin files** — 2.0 — Rodeo: — — refused as above, not read; a `.gltf` with separate files cannot be imported (the guide says so)
+- [ ] ⬜ **buffers: external .bin files** — 2.0 — Rodeo: — — refused as above, not read; a `.gltf` with separate files cannot be imported (the guide says so). Three of the 27 Khronos samples are of this kind (Box-Draco, MeshoptCubeTest, the quantised Duck)
 - [ ] 🟡 **bufferViews (buffer, byteOffset, byteLength, byteStride)** — 2.0 — Rodeo: reads — buffer, offset and stride are used; `byteLength` and `target` are not read; an accessor running past its buffer is refused ("an accessor runs past its buffer")
-- [ ] ⬜ **bufferViews: target (34962 vertex, 34963 index), and the bufferView's own extensions** — 2.0 — Rodeo: — — not read; see the compression extensions for the extension case
+- [ ] 🟡 **bufferViews: extensions (EXT_meshopt_compression, KHR_meshopt_compression)** — 2.0 — Rodeo: reads — a view with one is not read as values: a primitive that uses its accessors is left out, counted "compressed primitive (EXT_meshopt_compression)" (checked with a synthetic file; the Khronos MeshoptCubeTest file lists it as required and is refused)
+- [ ] ⬜ **bufferViews: target (34962 vertex, 34963 index)** — 2.0 — Rodeo: — — not read
 
 ### Accessors
 
-Code: `web/src/import/mesh.ts` (`parseGltf`, the `read` helper, `COMPONENT_BYTES`)
+Code: `web/src/import/mesh.ts` (`parseGltf`, the `readValues` and `read` helpers, `component`, `COMPONENT_BYTES`)
 
-- [ ] 🟡 **accessors: bufferView, byteOffset, count, type** — 2.0 — Rodeo: reads — values read with the view's stride (or the element size when none is given) and the accessor's offset; a `type` other than the one a use needs gives an unreadable primitive
-- [ ] 🟡 **accessors: componentType FLOAT (5126)** — 2.0 — Rodeo: reads — 32-bit float; the only type POSITION may have here
-- [ ] 🟡 **accessors: componentType 5121, 5123, 5125 (unsigned byte, short, int)** — 2.0 — Rodeo: reads — as raw integers; used for indices
-- [ ] 🟡 **accessors: componentType 5120, 5122 (signed byte, short)** — 2.0 — Rodeo: reads — as raw integers; no use reads them yet (positions must be float)
-- [ ] ⬜ **accessors: `normalized` flag** — 2.0 — Rodeo: — — not read; integer values are not scaled to 0..1 or -1..1
-- [ ] ⬜ **accessors: sparse (count, indices, values)** — 2.0 — Rodeo: — — any accessor with `sparse` is unreadable; a primitive using one is counted "unreadable primitive" and drawn as nothing
-- [ ] ⬜ **accessors: no bufferView (zero-filled)** — 2.0 — Rodeo: — — unreadable (zero-filled data is not made); counted "unreadable primitive"
+- [ ] 🟡 **accessors: bufferView, byteOffset, count, type** — 2.0 — Rodeo: reads — values read with the view's stride (or the element size when none is given) and the accessor's offset; a POSITION that is not VEC3, or a TEXCOORD that is not VEC2, leaves the primitive out ("unreadable primitive")
+- [ ] 🟡 **accessors: componentType FLOAT (5126)** — 2.0 — Rodeo: reads — 32-bit float
+- [ ] 🟡 **accessors: componentType 5121, 5123, 5125 (unsigned byte, short, int)** — 2.0 — Rodeo: reads — as integers, or as 0..1 when `normalized` (checked: synthetic 5121 normalised uvs, 5123 quantised positions); used for indices
+- [ ] 🟡 **accessors: componentType 5120, 5122 (signed byte, short)** — 2.0 — Rodeo: reads — as integers, or as -1..1 when `normalized` (the signed scaling is written but no check file uses it)
+- [ ] 🟡 **accessors: `normalized` flag** — 2.0 — Rodeo: reads — an unsigned integer is divided by its maximum, a signed one by its maximum and floored at -1 (KHR_mesh_quantization's rule); checked on the synthetic file. The Khronos quantised Duck is one .gltf with an external .bin, so it is refused, not read
+- [ ] 🟡 **accessors: sparse (count, indices, values)** — 2.0 — Rodeo: reads — the base elements (or zeros, with no bufferView) are replaced by the sparse values at their indices; an index past `count` is refused. Checked on a synthetic file (both forms) and on SimpleSparseAccessor
+- [ ] 🟡 **accessors: no bufferView (zero-filled)** — 2.0 — Rodeo: reads — zero-filled, as the spec gives; except on a Draco primitive, whose accessors without bytes are left out (see the extension lines)
 - [ ] ⬜ **accessors: min, max** — 2.0 — Rodeo: — — not read (the reader does not need them)
 
 ### Scene graph: scenes, nodes and transforms
 
-Code: `web/src/import/mesh.ts` (`parseGltf`, `place`, `localMatrix`, `multiply`)
+Code: `web/src/import/mesh.ts` (`parseGltf`, `place`, `localMatrix`, `multiply`, `viewOf`)
 
 - [ ] 🟡 **scene and scenes[].nodes (the default scene is 0)** — 2.0 — Rodeo: reads — the scene's root nodes; with no scene, every node no other node holds is a root
 - [ ] 🟡 **nodes: children** — 2.0 — Rodeo: reads — walked depth first; nesting deeper than 64 is cut off silently
 - [ ] 🟡 **nodes: matrix (16, column-major)** — 2.0 — Rodeo: reads — used when it has 16 finite numbers
 - [ ] 🟡 **nodes: translation, rotation (unit quaternion x, y, z, w), scale** — 2.0 — Rodeo: reads — composed as T · R · S into a matrix, when no `matrix` is given; the quaternion is taken as unit
-- [ ] 🟡 **nodes: mesh (index)** — 2.0 — Rodeo: reads — each primitive placed through the node's world matrix; a mirroring placement (negative determinant) turns each face's corners round
+- [ ] 🟡 **nodes: mesh (index)** — 2.0 — Rodeo: reads — each primitive placed through the node's world matrix; a mirroring placement (negative determinant) turns each face's corners round (checked)
 - [ ] 🟡 **nodes: name** — 2.0 — Rodeo: reads — a part's name is the node's name, else the mesh's name
 - [ ] 🟡 **nodes: extras** — 2.0 — Rodeo: reads — kept on each part as `extras` (the Revit reader's element index is held there); other extras are not read
-- [ ] ⬜ **nodes: camera** — 2.0 — Rodeo: — — not read; no views come in
+- [ ] 🟡 **nodes: camera** — 2.0 — Rodeo: reads — each camera node becomes a view (`views.named`, in millimetres, z up: looks down its -z, up is +y); checked on a synthetic perspective camera and on Cameras and Duck. The importer does not save glTF views yet (only Rhino's are saved; see Next)
 - [ ] ⬜ **nodes: skin, weights (morph default)** — 2.0 — Rodeo: — — ignored; a skinned mesh is drawn at its POSITION values (the bind pose)
-- [ ] ⬜ **nodes: extensions (EXT_mesh_gpu_instancing and others)** — 2.0 — Rodeo: — — not read; instance transforms are not applied (see Open questions)
+- [ ] 🟡 **nodes: extensions, EXT_mesh_gpu_instancing** — 2.0 — Rodeo: reads — the node's mesh is placed once per instance (TRANSLATION, ROTATION, SCALE, each optional), as copies in the same parts; symbols are not made (see Next). Checked on a synthetic file (with and without a turn) and on SimpleInstancing
+- [ ] ⬜ **nodes: extensions, other** — 2.0 — Rodeo: — — not read (KHR_lights_punctual, see the extension lines)
 
 ### Meshes and primitives
 
 Code: `web/src/import/mesh.ts` (`parseGltf`, `place`)
 
 - [ ] 🟡 **meshes[].primitives: mode 4 (TRIANGLES, the default), 5 (TRIANGLE_STRIP), 6 (TRIANGLE_FAN)** — 2.0 — Rodeo: reads — triangles from the index list (or the vertices in order when there is none); strips alternate winding as the spec gives; a triangle with a repeated corner or an index past the vertices is dropped
-- [ ] ⬜ **primitives: mode 0 (POINTS), 1 (LINES), 2 (LINE_LOOP), 3 (LINE_STRIP)** — 2.0 — Rodeo: — — counted in `skipped` as "point primitive" or "line primitive"; not drawn
-- [ ] 🟡 **attributes.POSITION (VEC3, float)** — 2.0 — Rodeo: reads — the only attribute read; any other type (normalized or quantised integers) counts "unreadable primitive"
+- [ ] ⬜ **primitives: mode 0 (POINTS), 1 (LINES), 2 (LINE_LOOP), 3 (LINE_STRIP)** — 2.0 — Rodeo: — — counted in `skipped` as "point primitive" or "line primitive"; not drawn (MeshPrimitiveModes sample: 1 point and 3 line primitives left out)
+- [ ] 🟡 **attributes.POSITION (VEC3, any component type)** — 2.0 — Rodeo: reads — read raw (an integer position is the node's scale's business, as KHR_mesh_quantization says); a POSITION that is not VEC3 counts "unreadable primitive"
 - [ ] 🟡 **indices (accessor, any unsigned type)** — 2.0 — Rodeo: reads — three to a triangle; the accessor's type is not checked (a SCALAR is expected)
-- [ ] 🟡 **primitive material → pbrMetallicRoughness.baseColorFactor (RGB)** — 2.0 — Rodeo: reads — converted from linear light to sRGB; primitives with the same colour in one mesh are one part; the factor's alpha is not read
-- [ ] ⬜ **attributes.NORMAL** — 2.0 — Rodeo: — — not read; shading normals are dropped
+- [ ] 🟡 **primitive material → pbrMetallicRoughness.baseColorFactor (RGB)** — 2.0 — Rodeo: reads — converted from linear light to sRGB; primitives with the same colour, texture and opacity in one mesh are one part
+- [ ] 🟡 **primitive material → baseColorFactor alpha, with alphaMode** — 2.0 — Rodeo: reads — BLEND and MASK take the alpha as the part's `opacity` when it is under 1; OPAQUE ignores it (see Materials)
+- [ ] ⬜ **attributes.NORMAL** — 2.0 — Rodeo: — — not read; shading normals are dropped. `MeshPart` has no field for them, and the import makes its own normals (see Open questions)
 - [ ] ⬜ **attributes.TANGENT** — 2.0 — Rodeo: — — not read
-- [ ] ⬜ **attributes.TEXCOORD_n** — 2.0 — Rodeo: — — not read; no texture coordinates come in
-- [ ] ⬜ **attributes.COLOR_n (vertex colours)** — 2.0 — Rodeo: — — not read; a vertex-coloured mesh comes in with its material colour or none
+- [ ] 🟡 **attributes.TEXCOORD_n** — 2.0 — Rodeo: reads — the set the base colour texture names (its `texCoord`, or the transform's) is read as the part's `uvs`, with v counted up from the lower left (checked, flipped). Other sets are not read
+- [ ] ⬜ **attributes.COLOR_n (vertex colours)** — 2.0 — Rodeo: — — not read; a vertex-coloured mesh comes in with its material colour or none (BoxVertexColors and VertexColorTest: no colour)
 - [ ] ⬜ **attributes.JOINTS_n, WEIGHTS_n (skinning)** — 2.0 — Rodeo: — — not read
 - [ ] ⬜ **primitives.targets (morph targets) and mesh.weights** — 2.0 — Rodeo: — — not read; only the base POSITION comes in
-- [ ] ⬜ **primitives: extras and extensions (KHR_draco_mesh_compression and others)** — 2.0 — Rodeo: — — not read; see the extension lines
+- [ ] 🟡 **primitives: extras and extensions (KHR_draco_mesh_compression)** — 2.0 — Rodeo: reads — a Draco primitive is refused when the file requires the extension; when optional, a primitive whose accessors have no bytes of their own is left out, counted "compressed primitive (KHR_draco_mesh_compression)" (checked on Box-glTF-Draco with the extension optional, synthetic). Decoding is not done
 - [ ] ⬜ **meshes: name, extras** — 2.0 — Rodeo: — — name read as the fallback part name; extras not read
 
 ### Materials, textures, images and samplers
 
-Code: `web/src/import/mesh.ts` (`parseGltf`); none of these is read beyond the base colour
+Code: `web/src/import/mesh.ts` (`parseGltf`, `textureOf`, `place`)
 
-- [ ] 🟡 **materials[].pbrMetallicRoughness.baseColorFactor** — 2.0 — Rodeo: reads — see the primitive line above (the only material value read)
-- [ ] ⬜ **materials: baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture (with texCoord)** — 2.0 — Rodeo: — — not read
-- [ ] ⬜ **materials: metallicFactor, roughnessFactor, emissiveFactor, alphaMode (OPAQUE, MASK, BLEND), alphaCutoff, doubleSided, name** — 2.0 — Rodeo: — — not read; a BLEND material comes in opaque
-- [ ] ⬜ **textures (sampler, source), images (uri, mimeType, bufferView), samplers (filters, wrap)** — 2.0 — Rodeo: — — not read
+- [ ] 🟡 **materials[].pbrMetallicRoughness.baseColorFactor** — 2.0 — Rodeo: reads — see the primitive lines above
+- [ ] 🟡 **materials: baseColorTexture (index, texCoord) with its image** — 2.0 — Rodeo: reads — its image (a buffer view or a data: URI; PNG, JPEG, WebP, GIF or BMP) becomes a `MeshTexture` of 1 m across, and each part showing it gets `texture` and per-face `uvs`. An image in a separate file is not read, and a warning says so (checked: buffer view, data: URI, and on the Khronos textured samples)
+- [ ] 🟡 **materials: KHR_texture_transform (offset, rotation, scale, texCoord)** — 2.0 — Rodeo: reads — on the base colour texture only: scale, then turn, then move, on the uvs (checked, synthetic)
+- [ ] 🟡 **materials: alphaMode (OPAQUE, MASK, BLEND)** — 2.0 — Rodeo: reads — the factor's alpha is the opacity for MASK and BLEND (checked, synthetic and on AlphaBlendModeTest); OPAQUE ignores it
+- [ ] ⬜ **materials: alphaCutoff** — 2.0 — Rodeo: — — not read; a MASK material is see-through at its factor's alpha, not cut out
+- [ ] ⬜ **materials: metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture (with texCoord)** — 2.0 — Rodeo: — — not read
+- [ ] ⬜ **materials: metallicFactor, roughnessFactor, emissiveFactor, doubleSided, name** — 2.0 — Rodeo: — — not read (the name is used as a texture's name)
+- [ ] 🟡 **textures (source, EXT_texture_webp source)** — 2.0 — Rodeo: reads — the source image; a WebP source named by EXT_texture_webp is taken first
+- [ ] 🟡 **images (mimeType or the data: URI's type, bufferView, uri)** — 2.0 — Rodeo: reads — bytes carried as they are (not decoded); a type other than PNG, JPEG, WebP, GIF or BMP is not read, with a warning (KTX2 or basisu is not read)
+- [ ] ⬜ **samplers (filters, wrap)** — 2.0 — Rodeo: — — not read; a texture is taken as repeating or clamped as the renderer does
 
 ### Cameras, lights, skins and animation
 
-Code: none; not read
+Code: `web/src/import/mesh.ts` (`viewOf`)
 
-- [ ] ⬜ **cameras (perspective, orthographic)** — 2.0 — Rodeo: — — not read; the nodes that hold them are placed with no mesh
+- [ ] 🟡 **cameras (perspective, orthographic)** — 2.0 — Rodeo: reads — into `views.named`: a perspective camera's frustum is yfov and znear (aspectRatio defaults to 1), an orthographic one's xmag, ymag and znear; zfar is not read. Checked on a synthetic perspective camera and on Cameras, Duck
 - [ ] ⬜ **skins (joints, skeleton, inverseBindMatrices)** — 2.0 — Rodeo: — — not read
 - [ ] ⬜ **animations (channels, samplers: LINEAR, STEP, CUBICSPLINE)** — 2.0 — Rodeo: — — not read; the scene is taken at its rest pose
 
 ### Extensions Rodeo meets
 
-Code: `web/src/import/mesh.ts` (the `extensionsRequired` check)
+Code: `web/src/import/mesh.ts` (the `ACCEPTED_REQUIRED` and `COMPRESSION` lists, and the extension tests in `parseGltf`)
 
 - [ ] 🟡 **KHR_materials_unlit** — 2.0 — Rodeo: — — accepted in `extensionsRequired` and not used; the material's base colour comes in as lit (its unlit flag is not read)
-- [ ] ⬜ **KHR_texture_transform** — 2.0 — Rodeo: — — accepted in `extensionsRequired`; no texture is read, so it has no effect yet
-- [ ] ⬜ **KHR_draco_mesh_compression** — 2.0 — Rodeo: — — refused when required ("it needs KHR_draco_mesh_compression…"); when optional the primitive's extension is ignored and the fallback accessors are read, if the file has them (not checked)
-- [ ] ⬜ **EXT_meshopt_compression, KHR_meshopt_compression** — 2.0 — Rodeo: — — refused when required; when optional the buffer views are read as raw bytes, which are compressed data (see Open questions)
-- [ ] ⬜ **KHR_mesh_quantization** — 2.0 — Rodeo: — — positions in integer types are "unreadable primitive"; the file is refused if it lists the extension as required
-- [ ] ⬜ **KHR_texture_basisu, EXT_texture_webp** — 2.0 — Rodeo: — — textures not read
-- [ ] ⬜ **EXT_mesh_gpu_instancing** — 2.0 — Rodeo: — — ignored; each node is placed once, its instances are not
+- [ ] 🟡 **KHR_texture_transform** — 2.0 — Rodeo: reads — on the base colour texture (see Materials)
+- [ ] 🟡 **KHR_draco_mesh_compression** — 2.0 — Rodeo: — — refused when required ("it needs KHR_draco_mesh_compression…", checked on Box-glTF-Draco); when optional, a Draco primitive with no bytes of its own is left out. Decoding is not done
+- [ ] 🟡 **EXT_meshopt_compression, KHR_meshopt_compression** — 2.0 — Rodeo: — — refused when required (checked on MeshoptCubeTest); when optional, a view with one is left out wherever a primitive reads it. Decoding is not done
+- [ ] 🟡 **KHR_mesh_quantization** — 2.0 — Rodeo: reads — accepted when required; integer POSITION, TEXCOORD and normalised accessors are read as above (checked, synthetic)
+- [ ] 🟡 **EXT_texture_webp** — 2.0 — Rodeo: reads — its source image is taken as the texture's, with the WebP bytes as they are (see Images)
+- [ ] ⬜ **KHR_texture_basisu** — 2.0 — Rodeo: — — textures not read
+- [ ] 🟡 **EXT_mesh_gpu_instancing** — 2.0 — Rodeo: reads — instances placed as copies (see Scene graph)
 - [ ] ⬜ **KHR_lights_punctual** — 2.0 — Rodeo: — — not read
 - [ ] ⬜ **KHR_materials_emissive_strength, clearcoat, transmission, volume, sheen, specular, ior, anisotropy, iridescence, dispersion, variants** — 2.0 — Rodeo: — — not read (the survey lists the material set; the specs are in the Khronos extension repository)
 - [ ] ⬜ **KHR_materials_pbrSpecularGlossiness** — 2.0 — Rodeo: — — not read (deprecated by Khronos)
@@ -135,28 +145,31 @@ Code: `web/src/export/model3d.ts` (`exportGlb`)
 
 - [ ] 🟡 **GLB container and JSON, written by three.js's GLTFExporter (binary)** — 2.0 — Rodeo: writes — one binary file; metres, y up; one node per layer and a mesh per object; checked only as a colour round trip
 - [ ] 🟡 **Positions and computed normals (float, non-indexed)** — 2.0 — Rodeo: writes — one POSITION and one NORMAL per corner, from the drawing's triangles, without an index buffer
-- [ ] 🟡 **Materials: pbrMetallicRoughness base colour (linear light), one per colour and opacity** — 2.0 — Rodeo: writes — roughness 0.8, double sided; a see-through material with opacity below 1 is transparent
+- [ ] 🟡 **Materials: pbrMetallicRoughness base colour (linear light), one per colour and opacity** — 2.0 — Rodeo: writes — roughness 0.8, double sided; a see-through material with opacity below 1 is transparent. The reader now takes that opacity back (BLEND), which is not yet checked on a written file
 - [ ] ⬜ **Textures, UVs, indices, skins, morph targets, cameras, lights, animations, extensions** — 2.0 — Rodeo: — — none written
 - [ ] ⬜ **.gltf (JSON with separate .bin) form** — 2.0 — Rodeo: — — only `.glb` is written
 
 ## Open questions
 
-- **Optional compression read as raw.** The reader checks `extensionsRequired` but not `extensionsUsed` or a buffer view's own `extensions`. A meshopt or Draco file that lists the extension as optional, with its compressed data in a buffer view, would have those bytes read as if they were plain values. Not tested on a file; the code shows it.
-- **Sparse and zero-filled accessors.** Both come in as "unreadable primitive" with no data, so a file whose geometry is built that way draws nothing and says only that a primitive was unreadable.
-- **Alpha.** The base colour's alpha and `alphaMode` are not read, so a glass material comes in opaque. The exporter writes see-through materials with opacity and BLEND, so a Rodeo file round-trips its glass as opaque (not tested).
+- **Compression.** Draco and meshopt are refused when required and left out when optional (checked on the Khronos Box-glTF-Draco and MeshoptCubeTest files, which list the extension as required, and on synthetic files). Neither is decoded, so a compressed file's geometry is missing from the import; the skipped count says so. Whether to decode them is open: the meshopt decoder is about 200 lines but no self-contained meshopt sample was found in the Khronos set.
+- **Quantised Khronos sample.** Duck glTF-Quantized is one .gltf with an external Duck.bin, so it is refused. The quantisation path is proven only on synthetic files.
+- **Normals.** NORMAL is not read because `MeshPart` has no field for it; the import computes its own. Whether a file's smoothing should come in was not decided.
+- **Alpha.** The base colour's alpha is read, but a texture's alpha is not (a cut-out leaf or a glass texture comes in opaque or at its factor's alpha only), and `alphaCutoff` is not applied to MASK. The exporter writes see-through materials with opacity and BLEND, and the reader now takes that back; a written file's round trip was not checked.
+- **Texture size.** glTF has no physical size, so each texture is 1 m across (`MeshTexture.size` 1, in metres). A texture's real scale in the model depends on that choice, and was not checked in the 3D view.
+- **glTF views in the importer.** `parseGltf` returns the cameras as `views.named`, but `meshImport.ts` saves views only for Rhino files. The import of a glTF therefore keeps its cameras out of the drawing (not tested either way).
+- **Instances.** Expanded into copies, one part per colour and texture across the instances. Making them symbols (the COLLADA `instance_node` way) would be lighter for a big instanced file; not done.
 - **Colour space.** The reader converts `baseColorFactor` from linear light to sRGB (added with commit e4ec3785, 2026-11-30), and `glbColour.check.ts` tests that the writer's colour comes back. Whether a file from another exporter holds colour already in sRGB was not checked.
-- **Instances.** EXT_mesh_gpu_instancing is ignored, so an instanced file draws only the nodes' own meshes (if any). Not checked against a file that uses it.
 - **Skins.** A skinned character comes in at its POSITION values, which the spec defines as the bind pose; whether that is what a user wants was not decided.
 - **Depth.** Nesting deeper than 64 nodes is cut off with no count.
-- **Units and axes.** glTF is metres and y up by definition, so the import does not ask (meshImport.ts says so); a file that uses its own scale in a root node gets it applied through the node matrix.
+- **Units and axes.** glTF is metres and y up by definition, so the import does not ask (meshImport.ts says so); a file that uses its own scale in a root node gets it applied through the node matrix. The camera views are converted to millimetres and z up on that basis.
+- **Warnings.** Textures the reader cannot take (an image in a separate file, KTX2) and textured primitives with no TEXCOORD are reported as `warnings`; the importer does not show them yet.
 
 ## Next
 
-1. Read `baseColorTexture` with `TEXCOORD_0` and its image (`MeshTexture`), so textured models come in textured. Moves the texture lines and TEXCOORD_n to 🟡.
-2. Read `alphaMode` and the base colour alpha into a part's `opacity`, and make the exporter's round trip keep glass. Moves the alpha line to 🟡.
-3. Read `NORMAL` into the part (or keep it for shading), so the imported smoothing is the file's. Moves NORMAL to 🟡.
-4. Decode `EXT_meshopt_compression` and `KHR_draco_mesh_compression` (or refuse them when optional too), moving the compression lines to 🟡 or to a clear refusal.
-5. Read `sparse` accessors and `KHR_mesh_quantization` (dequantise by the `normalized` flag), moving the sparse, normalized and quantised lines to 🟡.
-6. Read `EXT_mesh_gpu_instancing` as symbols and instances, the way the COLLADA reader treats `instance_node`.
-7. Read `cameras` (perspective and orthographic) into views, with the Rhino reader's view shape.
-8. Check the reader against the Khronos sample models (`glTF-Sample-Assets`, public) and write the results into Open questions.
+1. Read the base colour texture's alpha for MASK and BLEND (needs an image decode outside Node, or a PNG decoder), so cut-out and glass textures come in right; apply `alphaCutoff`.
+2. Decode `EXT_meshopt_compression` (about 200 lines) once a self-contained meshopt sample is found (MeshoptCubeTest is external-.bin only), with a check on it; decode `KHR_draco_mesh_compression` only if a decoder can ship with Rodeo (not done).
+3. Import the glTF cameras as views: a change to `meshImport.ts` (its views step is Rhino-only today), with the diff in the report to the planner.
+4. Make instances symbols (the COLLADA `instance_node` way), as the tree path already does for SketchUp components.
+5. Check the exporter's glass round trip: write a see-through drawing with `exportGlb`, read it back, and expect `opacity` on its part.
+6. Read `NORMAL` if `MeshPart` gets a field for it; and the sampler (wrap, filter) once the renderer takes one.
+7. Find a self-contained quantised file (an embedded-buffer Duck or another Khronos sample) so the quantisation path is proven on a real file.

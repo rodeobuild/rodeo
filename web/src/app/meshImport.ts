@@ -28,7 +28,7 @@
 
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
-import { countOf, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "../import/mesh.ts";
+import { countOf, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -534,6 +534,27 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     }),
   );
   const shapes = model.shapes ?? [];
+  // textured parts (a glTF's, an OBJ's, a 3MF's) come in through the tree, the path that makes the drawing's
+  // textures: the parts as they now stand, in millimetres and z up, in groups as the file holds them. A model
+  // brought in as a symbol stays on this path, its textures left out.
+  if (!settings.symbol && model.textures?.length && model.parts.some((p) => p.texture !== undefined)) {
+    const top: MeshTreeNode = { parts: [], groups: [], instances: [], shapes: shapes.length ? shapes : undefined };
+    const held = new Map<string, MeshTreeGroup>();
+    model.parts.forEach((p, i) => {
+      const part = { ...p, faces: parts[i] };
+      if (!p.group) {
+        top.parts.push(part);
+        return;
+      }
+      let g = held.get(p.group);
+      if (!g) held.set(p.group, (g = { name: p.group, parts: [], groups: [], instances: [] }));
+      g.parts.push(part);
+    });
+    top.groups.push(...held.values());
+    const inMm: MeshFile = { ...model, parts: [], shapes: undefined, frame: { mm: 1, yUp: false }, textures: model.textures.map((t) => ({ ...t, size: t.size * mm })) };
+    await importTree(file, format, inMm, { symbols: [], top }, layerId, scene, view, c);
+    return;
+  }
   const skipped = { ...model.skipped };
   const faces = parts.reduce((n, p) => n + p.length, 0);
   if (faces === 0 && shapes.length === 0) {
@@ -559,6 +580,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   const base = file.name.replace(/\.[^.]+$/, "") || FORMAT_NAME[format];
   const symbol = settings.symbol ? symbolName(base, `${FORMAT_NAME[format]} model`) : null;
   let flat = 0;
+  // a model opened as a drawing of its own keeps the file's cameras (a glTF's) as saved views
+  const alone = !!store.session && drawingIsEmpty(store.session);
   // a big model takes a while to place, with the page still: the card says so rather than a frozen page
   const placing = await placingCard(c, file, faces, model.parts.length + shapes.length);
   const r = attempt(`Import ${FORMAT_NAME[format]}`, (s) =>
@@ -649,10 +672,19 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
   }
   setEditGroup(null, [r.value.top]);
   zoomToSelection(scene, view);
+  let views = 0;
+  if (alone && model.views?.named.length) {
+    try {
+      views = (await (await import("./rhinoLayouts.ts")).placeLayouts({ ...model, pages: [] })).views;
+    } catch (err) {
+      reportFailure("import", err, { step: "named views" });
+    }
+  }
   const meshCount = r.value.count - flat;
   const said: string[] = [];
   if (meshCount > 0) said.push(`${meshCount} ${meshCount === 1 ? "mesh" : "meshes"}, ${faces.toLocaleString("en")} ${faces === 1 ? "face" : "faces"}`);
   if (flat > 0) said.push(`${flat} 2D ${flat === 1 ? "object" : "objects"}`);
+  if (views) said.push(countOf("named view", views));
   const as = symbol ? ` as the symbol ${symbol}` : "";
   toast(`Imported ${file.name}${as}: ${said.join(", ")}${leftOutOf(skipped)}.`, "info");
   fileIn(file, file.name);
@@ -751,7 +783,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   // a Rhino file's layouts as sheet layers with their details, its named views as saved views (rhinoLayouts.ts);
   // the page objects aren't in the model, so the round trip leaves them as Rhino saved them
   let layouts: { sheets: number; details: number; views: number; skipped: number } | null = null;
-  if (format === "3dm" && alone && (model.pages?.length || model.views?.named.length)) {
+  if (alone && (model.pages?.length || model.views?.named.length)) {
     try {
       layouts = await (await import("./rhinoLayouts.ts")).placeLayouts(model);
     } catch (err) {

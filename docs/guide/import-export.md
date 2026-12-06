@@ -138,16 +138,16 @@ A big model (100,000 faces and objects or more) shows a card while it comes in: 
 **File › Import › Import OBJ…**, **Import glTF…** and **Import 3DS…** (or dropping a `.obj`, `.glb`, `.gltf` or `.3ds`) bring a 3D model in as meshes on the active layer, grouped and at the model's own coordinates, so a model exported from here comes back where it was. Each part is a mesh:
 
 - an OBJ object or group
-- a glTF mesh, as its node places it
+- a glTF mesh, as its node places it (each instance of a mesh placed with `EXT_mesh_gpu_instancing` too)
 - a 3DS object's faces of one material.
 
 OBJ and 3DS files' units and up axis are asked for (metres, y up for OBJ and z up for 3DS at first); glTF is metres, y up.
 
-A part's colour (an OBJ vertex colour, a glTF material's base colour, a 3DS material's diffuse colour) becomes its fill, in the drawing's nearest colour.
+A part's colour (an OBJ vertex colour, a glTF material's base colour, a 3DS material's diffuse colour) becomes its fill, in the drawing's nearest colour. A glTF material's base colour texture comes in as a texture on its meshes, mapped by the file's texture coordinates, and a see-through material (`BLEND` or `MASK` with an alpha below 1) keeps its opacity. A glTF opened on its own keeps its cameras as saved views.
 
 New meshes copy their settings from a mesh in the drawing, or, in a drawing that has none (a new one), a built-in mesh.
 
-**Limits:** lines, points, textures, Draco-compressed glTF and a `.gltf` whose buffers are in separate files are left out.
+**Limits:** lines, points, OBJ and 3DS textures, Draco- and meshopt-compressed glTF (refused, naming the extension) and a `.gltf` whose buffers or images are in separate files are left out. A model brought in as a symbol leaves its textures out.
 
 ### STL
 

@@ -358,22 +358,27 @@ interface Gltf {
   scenes?: { nodes?: number[] }[];
   nodes?: GltfNode[];
   meshes?: { name?: string; primitives: GltfPrimitive[] }[];
+  cameras?: GltfCamera[];
   accessors?: GltfAccessor[];
-  bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number }[];
+  bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number; extensions?: Record<string, unknown> }[];
   buffers?: { uri?: string; byteLength: number }[];
-  materials?: { pbrMetallicRoughness?: { baseColorFactor?: number[] } }[];
+  materials?: GltfMaterial[];
+  textures?: { name?: string; source?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
+  images?: { name?: string; uri?: string; mimeType?: string; bufferView?: number }[];
   extensionsRequired?: string[];
 }
 
 interface GltfNode {
   name?: string;
   mesh?: number;
+  camera?: number;
   children?: number[];
   matrix?: number[];
   translation?: number[];
   rotation?: number[];
   scale?: number[];
   extras?: unknown;
+  extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } };
 }
 
 interface GltfPrimitive {
@@ -381,6 +386,7 @@ interface GltfPrimitive {
   indices?: number;
   mode?: number;
   material?: number;
+  extensions?: Record<string, unknown>;
 }
 
 interface GltfAccessor {
@@ -390,7 +396,39 @@ interface GltfAccessor {
   normalized?: boolean;
   count: number;
   type: string;
-  sparse?: unknown;
+  sparse?: {
+    count: number;
+    indices: { bufferView: number; byteOffset?: number; componentType: number };
+    values: { bufferView: number; byteOffset?: number };
+  };
+}
+
+interface GltfTextureInfo {
+  index: number;
+  texCoord?: number;
+  extensions?: { KHR_texture_transform?: { offset?: number[]; rotation?: number; scale?: number[]; texCoord?: number } };
+}
+
+interface GltfMaterial {
+  name?: string;
+  alphaMode?: string;
+  pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: GltfTextureInfo };
+}
+
+interface GltfCamera {
+  name?: string;
+  type: string;
+  perspective?: { yfov: number; aspectRatio?: number; znear: number };
+  orthographic?: { xmag: number; ymag: number; znear: number };
+}
+
+/** a primitive or accessor this reader leaves out (counted under `kind` in `skipped`), not one it refuses */
+class Unreadable extends Error {
+  kind: string;
+  constructor(kind: string) {
+    super(kind);
+    this.kind = kind;
+  }
 }
 
 const GLB_MAGIC = 0x46546c67;
@@ -398,11 +436,19 @@ const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
 const FLOAT = 5126;
 const COMPONENT_BYTES: Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const UNSIGNED_MAX: Readonly<Record<number, number>> = { 5121: 255, 5123: 65535, 5125: 4294967295 };
+const SIGNED_MAX: Readonly<Record<number, number>> = { 5120: 127, 5122: 32767 };
 const TRIANGLES = 4;
 const TRIANGLE_STRIP = 5;
 const TRIANGLE_FAN = 6;
 /** deepest node nesting followed */
 const MAX_DEPTH = 64;
+/** the extensions a file may require and this reader applies or ignores; any other required one is refused */
+const ACCEPTED_REQUIRED = new Set(["KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing"]);
+/** compression that changes a buffer view's bytes; a view with one is left out, its bytes not read as values */
+const COMPRESSION = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
+/** the image types a texture comes in with */
+const IMAGE_MIMES: readonly MeshTexture["mime"][] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"];
 
 /** A .glb, or a .gltf whose buffers are data: URIs. */
 export function parseGltf(bytes: Uint8Array): MeshFile {
@@ -428,7 +474,7 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
   }
   if (!json || typeof json !== "object" || !json.asset) throw new Error("it isn't a glTF file");
   if (json.asset.version && !json.asset.version.startsWith("2")) throw new Error(`it is a glTF ${json.asset.version} file; only glTF 2 is read`);
-  const needs = (json.extensionsRequired ?? []).filter((e) => e !== "KHR_materials_unlit" && e !== "KHR_texture_transform");
+  const needs = (json.extensionsRequired ?? []).filter((e) => !ACCEPTED_REQUIRED.has(e));
   if (needs.length) throw new Error(`it needs ${needs.join(", ")} (compressed or extended geometry), which isn't read yet`);
 
   const buffers = (json.buffers ?? []).map((b, i): Uint8Array => {
@@ -436,43 +482,48 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
       if (i === 0 && bin) return bin;
       throw new Error("a buffer is missing");
     }
-    const m = /^data:[^,]*;base64,(.*)$/s.exec(b.uri);
-    if (!m) throw new Error("its geometry is in a separate file; export it as a single .glb");
-    const s = atob(m[1]);
-    const out = new Uint8Array(s.length);
-    for (let k = 0; k < s.length; k++) out[k] = s.charCodeAt(k);
-    return out;
+    const data = dataUri(b.uri);
+    if (!data) throw new Error("its geometry is in a separate file; export it as a single .glb");
+    return data;
   });
 
-  /** an accessor's values as numbers, `size` per element */
-  const read = (index: number, size: number): number[] | null => {
+  /** `count` elements of `size` components from a buffer view, at `offset` into it, `stride` apart (0: packed) */
+  const readValues = (viewIndex: number, offset: number, componentType: number, count: number, size: number, stride: number, normalized: boolean): number[] => {
+    const width = COMPONENT_BYTES[componentType];
+    if (!width) throw new Unreadable("unreadable primitive");
+    const view = json.bufferViews?.[viewIndex];
+    if (!view) throw new Error("an accessor's buffer view is missing");
+    const codec = COMPRESSION.find((e) => view.extensions?.[e] !== undefined);
+    if (codec) throw new Unreadable(`compressed primitive (${codec})`);
+    const buf = buffers[view.buffer];
+    if (!buf) throw new Error("a buffer is missing");
+    const element = width * size;
+    const step = stride || element;
+    const base = (view.byteOffset ?? 0) + offset;
+    if (count > 0 && base + step * (count - 1) + element > buf.byteLength) throw new Error("an accessor runs past its buffer");
+    const d = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const out = new Array<number>(count * size);
+    for (let i = 0; i < count; i++) for (let k = 0; k < size; k++) out[i * size + k] = component(d, base + i * step + k * width, componentType, normalized);
+    return out;
+  };
+
+  /** an accessor's values as numbers, `size` to an element; a sparse accessor's replaced elements are put in place */
+  const read = (index: number, size: number): number[] => {
     const a = json.accessors?.[index];
-    if (!a || a.sparse || a.bufferView === undefined) return null;
-    const view = json.bufferViews?.[a.bufferView];
-    const buf = view && buffers[view.buffer];
-    const width = COMPONENT_BYTES[a.componentType];
-    if (!view || !buf || !width) return null;
-    const stride = view.byteStride || width * size;
-    const base = buf.byteOffset + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const end = base - buf.byteOffset + stride * Math.max(0, a.count - 1) + width * size;
-    if (end > buf.length) throw new Error("an accessor runs past its buffer");
-    const d = new DataView(buf.buffer);
-    const out = new Array<number>(a.count * size);
-    for (let i = 0; i < a.count; i++) {
-      for (let k = 0; k < size; k++) {
-        const at = base + i * stride + k * width;
-        out[i * size + k] =
-          a.componentType === FLOAT
-            ? d.getFloat32(at, true)
-            : a.componentType === 5125
-              ? d.getUint32(at, true)
-              : a.componentType === 5123
-                ? d.getUint16(at, true)
-                : a.componentType === 5121
-                  ? d.getUint8(at)
-                  : a.componentType === 5122
-                    ? d.getInt16(at, true)
-                    : d.getInt8(at);
+    if (!a) throw new Unreadable("unreadable primitive");
+    const normalized = a.normalized === true;
+    const out =
+      a.bufferView !== undefined
+        ? readValues(a.bufferView, a.byteOffset ?? 0, a.componentType, a.count, size, json.bufferViews?.[a.bufferView]?.byteStride ?? 0, normalized)
+        : new Array<number>(a.count * size).fill(0);
+    const sp = a.sparse;
+    if (sp) {
+      const at = readValues(sp.indices.bufferView, sp.indices.byteOffset ?? 0, sp.indices.componentType, sp.count, 1, 0, false);
+      const values = readValues(sp.values.bufferView, sp.values.byteOffset ?? 0, a.componentType, sp.count, size, 0, normalized);
+      for (let i = 0; i < sp.count; i++) {
+        const e = at[i];
+        if (!(e >= 0 && e < a.count)) throw new Error("a sparse accessor's index is past its count");
+        for (let k = 0; k < size; k++) out[e * size + k] = values[i * size + k];
       }
     }
     return out;
@@ -483,61 +534,212 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
+  const warnings: string[] = [];
+  const views: MeshView[] = [];
+
+  // the textures the parts show, made the first time a part uses one (glTF texture index to MeshTexture index)
+  const textures: MeshTexture[] = [];
+  const textureMade = new Map<number, number | undefined>();
+  const textureOf = (index: number, material: string): number | undefined => {
+    if (textureMade.has(index)) return textureMade.get(index);
+    const t = json.textures?.[index];
+    const source = t?.extensions?.EXT_texture_webp?.source ?? t?.source;
+    const image = source !== undefined ? json.images?.[source] : undefined;
+    // a data: URI says its type too, for an image that gives no mimeType
+    const mime = image?.mimeType ?? (image?.uri ? /^data:([^;,]+)/.exec(image.uri)?.[1] : undefined);
+    let made: number | undefined;
+    if (!image) warnings.push("a texture has no image");
+    else if (!IMAGE_MIMES.includes(mime as MeshTexture["mime"])) warnings.push(`a texture's image is ${mime ?? "of no known type"}, not read`);
+    else {
+      let data: Uint8Array | null = null;
+      if (image.bufferView !== undefined) {
+        const view = json.bufferViews?.[image.bufferView];
+        const buf = view && buffers[view.buffer];
+        if (view && buf) data = buf.slice(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+      } else if (image.uri !== undefined) data = dataUri(image.uri);
+      if (!data) warnings.push("a texture's image is in a separate file, not read");
+      else {
+        textures.push({ name: material || t?.name || image.name || "Texture", image: data, mime: mime as MeshTexture["mime"], size: 1 });
+        made = textures.length - 1;
+      }
+    }
+    textureMade.set(index, made);
+    return made;
+  };
+
+  /** the world matrices a node's mesh is drawn at: its own, or one per instance (EXT_mesh_gpu_instancing) */
+  const placementsOf = (node: GltfNode, m: number[]): number[][] => {
+    const attrs = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
+    if (!attrs) return [m];
+    const first = [attrs.TRANSLATION, attrs.ROTATION, attrs.SCALE].find((x) => x !== undefined);
+    if (first === undefined) return [m];
+    try {
+      const count = json.accessors?.[first]?.count ?? 0;
+      const t = attrs.TRANSLATION === undefined ? null : read(attrs.TRANSLATION, 3);
+      const r = attrs.ROTATION === undefined ? null : read(attrs.ROTATION, 4);
+      const s = attrs.SCALE === undefined ? null : read(attrs.SCALE, 3);
+      const out: number[][] = [];
+      for (let i = 0; i < count; i++) {
+        out.push(
+          multiply(
+            m,
+            localMatrix({
+              translation: t?.slice(3 * i, 3 * i + 3),
+              rotation: r?.slice(4 * i, 4 * i + 4),
+              scale: s?.slice(3 * i, 3 * i + 3),
+            } as GltfNode),
+          ),
+        );
+      }
+      return out;
+    } catch (e) {
+      if (e instanceof Unreadable) {
+        skip("unreadable instancing");
+        return [];
+      }
+      throw e;
+    }
+  };
+
+  /** a camera node as a view: it looks down its own -z, with +y up and +x right; glTF is metres and y up, a view millimetres and z up */
+  const viewOf = (cam: GltfCamera, name: string, m: number[]): MeshView | null => {
+    const toZ = (x: number, y: number, z: number, scale: number): [number, number, number] => [x * scale, -z * scale, y * scale];
+    const column = (c: number): number[] => [m[4 * c], m[4 * c + 1], m[4 * c + 2]];
+    const unit = (v: number[]): number[] => {
+      const len = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / len, v[1] / len, v[2] / len];
+    };
+    const right = unit(column(0));
+    const up = unit(column(1));
+    const back = unit(column(2));
+    const location = column(3);
+    const perspective = cam.type === "perspective" ? cam.perspective : undefined;
+    const ortho = cam.type === "orthographic" ? cam.orthographic : undefined;
+    let frustum: MeshView["frustum"];
+    if (perspective && Number.isFinite(perspective.yfov) && perspective.yfov > 0) {
+      const top = perspective.znear * Math.tan(perspective.yfov / 2) * 1000;
+      const across = top * (perspective.aspectRatio ?? 1);
+      frustum = { left: -across, right: across, bottom: -top, top, near: perspective.znear * 1000 };
+    } else if (ortho) {
+      frustum = { left: -ortho.xmag * 1000, right: ortho.xmag * 1000, bottom: -ortho.ymag * 1000, top: ortho.ymag * 1000, near: ortho.znear * 1000 };
+    } else return null;
+    return {
+      name,
+      projection: perspective ? "perspective" : "parallel",
+      location: toZ(location[0], location[1], location[2], 1000),
+      direction: toZ(-back[0], -back[1], -back[2], 1),
+      up: toZ(up[0], up[1], up[2], 1),
+      right: toZ(right[0], right[1], right[2], 1),
+      frustum,
+      target: null,
+    };
+  };
 
   const place = (node: GltfNode, parent: number[], depth: number): void => {
     if (depth > MAX_DEPTH) return;
     const m = multiply(parent, localMatrix(node));
     const mesh = node.mesh !== undefined ? json.meshes?.[node.mesh] : undefined;
+    const camera = node.camera !== undefined ? json.cameras?.[node.camera] : undefined;
+    if (camera) {
+      const view = viewOf(camera, node.name || camera.name || "Camera", m);
+      if (view) views.push(view);
+    }
     if (mesh) {
-      // a mirroring transform turns the faces over, so their corners go the other way round
-      const flip = determinant(m) < 0;
-      const byColour = new Map<string, MeshPart>();
+      const byKey = new Map<string, MeshPart>();
       for (const prim of mesh.primitives ?? []) {
         const mode = prim.mode ?? TRIANGLES;
         if (mode !== TRIANGLES && mode !== TRIANGLE_STRIP && mode !== TRIANGLE_FAN) {
           skip(mode <= 0 ? "point primitive" : "line primitive");
           continue;
         }
-        const pos = prim.attributes.POSITION;
-        const acc = pos === undefined ? undefined : json.accessors?.[pos];
-        if (!acc || acc.type !== "VEC3" || acc.componentType !== FLOAT) {
-          skip("unreadable primitive");
-          continue;
+        const material = prim.material !== undefined ? json.materials?.[prim.material] : undefined;
+        const pbr = material?.pbrMetallicRoughness;
+        const info = pbr?.baseColorTexture;
+        // the texture's coordinates: the transform's own set when it names one, else the texture's
+        const uvSet = info ? (info.extensions?.KHR_texture_transform?.texCoord ?? info.texCoord ?? 0) : undefined;
+        let got: { p: number[]; tris: number[]; uv: number[] | null };
+        try {
+          const pos = prim.attributes.POSITION;
+          const acc = pos === undefined ? undefined : json.accessors?.[pos];
+          if (pos === undefined || !acc || acc.type !== "VEC3") throw new Unreadable("unreadable primitive");
+          // a Draco primitive's accessors have no bytes of their own: those bytes are compressed, so none is made up as zeros
+          const draco = prim.extensions?.KHR_draco_mesh_compression !== undefined;
+          if (draco && (acc.bufferView === undefined || (prim.indices !== undefined && json.accessors?.[prim.indices]?.bufferView === undefined))) throw new Unreadable("compressed primitive (KHR_draco_mesh_compression)");
+          const p = read(pos, 3);
+          const idx = prim.indices !== undefined ? read(prim.indices, 1) : Array.from({ length: p.length / 3 }, (_, i) => i);
+          const tris: number[] = [];
+          if (mode === TRIANGLES) for (let i = 0; i + 2 < idx.length; i += 3) tris.push(idx[i], idx[i + 1], idx[i + 2]);
+          else if (mode === TRIANGLE_STRIP) for (let i = 0; i + 2 < idx.length; i++) tris.push(...(i % 2 ? [idx[i + 1], idx[i], idx[i + 2]] : [idx[i], idx[i + 1], idx[i + 2]]));
+          else for (let i = 1; i + 1 < idx.length; i++) tris.push(idx[0], idx[i], idx[i + 1]);
+          const uvAttr = uvSet !== undefined ? prim.attributes[`TEXCOORD_${uvSet}`] : undefined;
+          const uvAcc = uvAttr === undefined ? undefined : json.accessors?.[uvAttr];
+          const uv = uvAttr !== undefined && uvAcc?.type === "VEC2" ? read(uvAttr, 2) : null;
+          got = { p, tris, uv };
+        } catch (e) {
+          if (e instanceof Unreadable) {
+            skip(e.kind);
+            continue;
+          }
+          throw e;
         }
-        const p = read(pos, 3);
-        if (!p) {
-          skip("unreadable primitive");
-          continue;
-        }
-        const idx = prim.indices !== undefined ? read(prim.indices, 1) : Array.from({ length: p.length / 3 }, (_, i) => i);
-        if (!idx) {
-          skip("unreadable primitive");
-          continue;
-        }
-        const tris: number[] = [];
-        if (mode === TRIANGLES) for (let i = 0; i + 2 < idx.length; i += 3) tris.push(idx[i], idx[i + 1], idx[i + 2]);
-        else if (mode === TRIANGLE_STRIP) for (let i = 0; i + 2 < idx.length; i++) tris.push(...(i % 2 ? [idx[i + 1], idx[i], idx[i + 2]] : [idx[i], idx[i + 1], idx[i + 2]]));
-        else for (let i = 1; i + 1 < idx.length; i++) tris.push(idx[0], idx[i], idx[i + 1]);
-        const factor = prim.material !== undefined ? json.materials?.[prim.material]?.pbrMetallicRoughness?.baseColorFactor : undefined;
+        const { p, tris, uv } = got;
+        // a texture needs its coordinates; without them the primitive is drawn plain, and that is said
+        if (info && !uv) warnings.push("a textured primitive has no texture coordinates, so it is drawn plain");
+        const texture = info && uv ? textureOf(info.index, material?.name ?? "") : undefined;
+        const transform = info?.extensions?.KHR_texture_transform;
         // a material's base colour is linear light (glTF); the drawing's colours are sRGB, as the other formats' are
+        const factor = pbr?.baseColorFactor;
         const color = factor && factor.length >= 3 ? { r: srgb(factor[0]), g: srgb(factor[1]), b: srgb(factor[2]) } : undefined;
-        const key = color ? `${color.r},${color.g},${color.b}` : "";
-        let part = byColour.get(key);
+        // only a see-through (BLEND) or cut-out (MASK) material takes its alpha; OPAQUE ignores it
+        const see = material?.alphaMode === "BLEND" || material?.alphaMode === "MASK";
+        const alpha = factor && factor.length >= 4 ? clamp01(factor[3]) : 1;
+        const opacity = see && alpha < 1 ? alpha : undefined;
+        const key = `${color ? `${color.r},${color.g},${color.b}` : ""}|${texture ?? ""}|${opacity ?? ""}`;
+        let part = byKey.get(key);
         if (!part) {
-          part = { name: node.name || mesh.name || "", faces: [], ...(color ? { color } : {}), ...(node.extras !== undefined ? { extras: node.extras } : {}) };
-          byColour.set(key, part);
+          part = {
+            name: node.name || mesh.name || "",
+            faces: [],
+            ...(color ? { color } : {}),
+            ...(opacity !== undefined ? { opacity } : {}),
+            ...(texture !== undefined ? { texture, uvs: [] } : {}),
+            ...(node.extras !== undefined ? { extras: node.extras } : {}),
+          };
+          byKey.set(key, part);
         }
-        const corner = (i: number): number[] => {
-          const [x, y, z] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
-          return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+        // the coordinates after KHR_texture_transform (scale, then turn, then move), with v counted up from the lower left
+        const uvAt = (i: number): number[] => {
+          if (!uv) return [0, 0];
+          let u = uv[2 * i];
+          let v = uv[2 * i + 1];
+          if (transform) {
+            const [sx, sy] = transform.scale ?? [1, 1];
+            const r = transform.rotation ?? 0;
+            const x = u * sx;
+            const y = v * sy;
+            const [ox, oy] = transform.offset ?? [0, 0];
+            u = Math.cos(r) * x - Math.sin(r) * y + ox;
+            v = Math.sin(r) * x + Math.cos(r) * y + oy;
+          }
+          return [u, 1 - v];
         };
-        for (let t = 0; t + 2 < tris.length; t += 3) {
-          const [a, b, c] = flip ? [tris[t], tris[t + 2], tris[t + 1]] : [tris[t], tris[t + 1], tris[t + 2]];
-          if (a === b || b === c || a === c || Math.max(a, b, c) >= p.length / 3) continue;
-          part.faces.push([...corner(a), ...corner(b), ...corner(c)]);
+        // each placement (an instance, or the node itself) gets the same faces at its own transform
+        for (const w of placementsOf(node, m)) {
+          // a mirroring transform turns the faces over, so their corners go the other way round
+          const flip = determinant(w) < 0;
+          const corner = (i: number): number[] => {
+            const [x, y, z] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
+            return [w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14]];
+          };
+          for (let t = 0; t + 2 < tris.length; t += 3) {
+            const [a, b, c] = flip ? [tris[t], tris[t + 2], tris[t + 1]] : [tris[t], tris[t + 1], tris[t + 2]];
+            if (a === b || b === c || a === c || Math.max(a, b, c) >= p.length / 3) continue;
+            part.faces.push([...corner(a), ...corner(b), ...corner(c)]);
+            if (part.uvs) part.uvs.push([...uvAt(a), ...uvAt(b), ...uvAt(c)]);
+          }
         }
       }
-      for (const part of byColour.values()) if (part.faces.length) parts.push(part);
+      for (const part of byKey.values()) if (part.faces.length) parts.push(part);
     }
     for (const c of node.children ?? []) {
       const child = json.nodes?.[c];
@@ -553,7 +755,13 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
     const node = json.nodes?.[i];
     if (node) place(node, IDENTITY, 0);
   }
-  return { parts, skipped };
+  return {
+    parts,
+    skipped,
+    ...(textures.length ? { textures } : {}),
+    ...(views.length ? { views: { named: views, model: [] } } : {}),
+    ...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
+  };
 }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -564,6 +772,34 @@ function readJson(text: string): Gltf {
   } catch {
     throw new Error("it isn't a glTF file");
   }
+}
+
+/** the bytes of a base64 data: URI, or null when the URI is anything else */
+function dataUri(uri: string): Uint8Array | null {
+  const m = /^data:[^,]*;base64,(.*)$/s.exec(uri);
+  if (!m) return null;
+  const s = atob(m[1]);
+  const out = new Uint8Array(s.length);
+  for (let k = 0; k < s.length; k++) out[k] = s.charCodeAt(k);
+  return out;
+}
+
+/** one component at `at`, as a number: a normalised integer is scaled to 0..1 (unsigned) or -1..1 (signed) */
+function component(d: DataView, at: number, componentType: number, normalized: boolean): number {
+  if (componentType === FLOAT) return d.getFloat32(at, true);
+  const v =
+    componentType === 5125
+      ? d.getUint32(at, true)
+      : componentType === 5123
+        ? d.getUint16(at, true)
+        : componentType === 5121
+          ? d.getUint8(at)
+          : componentType === 5122
+            ? d.getInt16(at, true)
+            : d.getInt8(at);
+  if (!normalized) return v;
+  const unsigned = UNSIGNED_MAX[componentType];
+  return unsigned !== undefined ? v / unsigned : Math.max(v / SIGNED_MAX[componentType], -1);
 }
 
 /** A linear light value as sRGB, 0 to 1. */
