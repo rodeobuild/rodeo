@@ -24,7 +24,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Archicad](#archicad-pln-pla-tpl) | 22 | 4 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
-| [Blender](#blender-blend) | 10 | 4 ✅ 4 🟡❔ | ⬜ |
+| [Blender](#blender-blend) | 10 | 9 ✅ 1 🟡❔ | ⬜ |
 | [SolidWorks part](#solidworks-part-sldprt) | 1 | 1 🟡❔ | ⬜ |
 | [Inventor part](#inventor-part-ipt) | 1 | 1 🟡❔ | ⬜ |
 | [Fusion](#fusion-f3d) | 1 | 1 🟡❔ | ⬜ |
@@ -245,16 +245,16 @@ Checked without the program by: Blender itself, from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Blender 2.4x | BLENDER_v24x | 2005 | ⬜ | ⬜ |  | scenes kept their objects another way before 2.80; a public 2.48 file is refused |
-| Blender 2.5 to 2.7x | BLENDER-v25x to v27x | 2011 | ⬜ | ⬜ |  | as 2.4x; public files from 2.52 to 2.79 are refused |
-| Blender 2.8 to 2.9x | BLENDER-v28x, v29x | 2019 | ✅ | ⬜ |  | files saved by 2.80, 2.82, 2.83 and 2.91 read with the objects and faces Blender 4.4 finds in them |
-| Blender 3.0 to 3.4 | BLENDER-v300 to v304 | 2021 | ✅ | ⬜ |  | zstd-packed from 3.0; a public 3.2 file reads with the objects and faces Blender 4.4 finds in it |
-| Blender 3.5 and 3.6 | BLENDER-v305, v306 | 2023 | ❔ | ⬜ |  | meshes keep their positions and corners as attributes from here, as 4.x's do; no file of these tried |
-| Blender 4.0 to 4.2 | BLENDER-v400 to v402 | 2023 | ❔ | ⬜ |  | no file of these tried; 4.3 and 4.4 files read |
+| Blender 2.4x | BLENDER_v24x | 2005 | ✅ | ⬜ |  | a scene's objects are read from its list of bases and their faces from MFace records; a public 2.48 file (4-byte addresses) reads with the objects and faces Blender 4.4 finds in it |
+| Blender 2.5 to 2.7x | BLENDER-v25x to v27x | 2011 | ✅ | ⬜ |  | public files from 2.52, 2.56 (big-endian), 2.62, 2.69, 2.71, 2.76, 2.77, 2.78 and 2.79 read with the objects and faces Blender 4.4 finds in them |
+| Blender 2.8 to 2.9x | BLENDER-v28x, v29x | 2019 | ✅ | ⬜ |  | files saved by 2.80, 2.82, 2.83, 2.91 and 2.93 read with the objects and faces Blender 4.4 finds in them |
+| Blender 3.0 to 3.4 | BLENDER-v300 to v304 | 2021 | ✅ | ⬜ |  | zstd-packed from 3.0; public 3.0, 3.2 and 3.3 files read with the objects and faces Blender 4.4 finds in them |
+| Blender 3.5 and 3.6 | BLENDER-v305, v306 | 2023 | ✅ | ⬜ |  | meshes keep their positions and corners as attributes from here; public 3.5 and 3.6 files read with Blender 4.4's counts |
+| Blender 4.0 to 4.2 | BLENDER-v400 to v402 | 2023 | ✅ | ⬜ |  | public 4.0, 4.1 and 4.2 files read with Blender 4.4's counts and extents |
 | Blender 4.3 | BLENDER-v403 | 2024 | ✅ | ⬜ |  | two public files and the brushes Blender 4.4 ships read with the objects and faces Blender finds in them |
 | Blender 4.4 | BLENDER-v404 | 2025 | ✅ | ⬜ |  | Blender 4.4 saves the check's own files, and they read with its counts |
-| Blender 4.5 | BLENDER-v405 | 2025 | ❔ | ⬜ |  |  |
-| Blender 5.x | BLENDER17-01v05xx | 2025 | ❔ | ⬜ |  | the longer header and its blocks are read; two public 5.x files with a mesh in each came in empty, and with no Blender 5 here, what they should give is unknown |
+| Blender 4.5 | BLENDER-v405 | 2025 | ✅ | ⬜ |  | a public 4.5 file reads with Blender 4.4's counts |
+| Blender 5.x | BLENDER17-01v05xx | 2025 | 🟡 | ⬜ |  | the longer header, 64-bit addresses and attribute storage are read; public 5.0 to 5.3 files come in with their meshes, not yet compared with Blender 5 |
 
 ### SolidWorks part (.sldprt)
 

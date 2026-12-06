@@ -292,7 +292,7 @@ A model in a map's coordinates, kilometres from 0, is moved so its middle is at 
 
 ### Blender
 
-**Import Blender…** reads `.blend` files as Blender saves them, compressed or not: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection.
+**Import Blender…** reads `.blend` files as Blender saves them, compressed or not, from Blender 2.48 to 5.0: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection.
 
 **Limits:** modifiers are not applied (a Subdivision or Array shows its base mesh, counted), and curves, text and collection instances are left out and counted.
 

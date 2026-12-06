@@ -2,8 +2,9 @@
 // zstd-compressed (Blender 3.0 on) or gzip-compressed (older). Every field is looked up by name in the
 // file's own struct table (its DNA), so no offset is written here. Files saved by Blender 2.80, 2.82,
 // 2.83, 2.91, 3.2, 4.3 and 4.4 have been read against what Blender finds in them, so the paths for 2.8
-// to 3.x (the MVert, MPoly and MLoop arrays, and the matrix each object keeps) are tried; 5.0's longer
-// header and block headers are written from the layouts as known, and two 5.x files came in empty. The scene's
+// to 3.x (the MVert, MPoly and MLoop arrays, and the matrix each object keeps) are tried. Files from 2.4x to 2.7x
+// are read through their MFace records and base lists. 5.0's longer header and block headers are read by their
+// 64-bit old addresses, and where several blocks share one address the one of the right size is taken. The scene's
 // collections are walked, and each mesh object comes in as its base mesh, placed by its world transform:
 // the matrix the file keeps (2.8 to 3.x), else one worked out from its location, rotation, scale, deltas
 // and object parent. A part is made for each material its faces use, named after the object and coloured
@@ -90,7 +91,7 @@ interface Ref {
 interface Block {
   code: string;
   nr: number;
-  addr: number;
+  addr: bigint;
   start: number;
   len: number;
 }
@@ -223,8 +224,10 @@ class Reader {
   private readonly blocks: Block[] = [];
   /** blocks with data, by old address */
   private readonly byAddr: Block[];
+  /** blocks with data, by their exact old address; several blocks can share one address in 5.0 files, longest first */
+  private readonly exact = new Map<bigint, Block[]>();
   private readonly skipped: Record<string, number> = {};
-  private readonly colours = new Map<number, RGB | undefined>();
+  private readonly colours = new Map<bigint, RGB | undefined>();
   private readonly worlds = new Map<number, Mat>();
 
   constructor(private readonly bytes: Uint8Array) {
@@ -236,7 +239,13 @@ class Reader {
     const dna = this.blocks.find((b) => b.code === "DNA1");
     if (!dna) throw new Error("it has no struct table");
     this.readSdna(dna.start, dna.len);
-    this.byAddr = this.blocks.filter((b) => b.len > 0 && b.addr !== 0).sort((a, b) => a.addr - b.addr);
+    this.byAddr = this.blocks.filter((b) => b.len > 0 && b.addr !== 0n).sort((a, b) => (a.addr < b.addr ? -1 : a.addr > b.addr ? 1 : 0));
+    for (const b of this.byAddr) {
+      const same = this.exact.get(b.addr);
+      if (same) same.push(b);
+      else this.exact.set(b.addr, [b]);
+    }
+    for (const list of this.exact.values()) list.sort((a, b) => b.len - a.len);
   }
 
   /** The parts of the scene's mesh objects, and what was left out of it. */
@@ -265,12 +274,12 @@ class Reader {
       if (p + 4 > this.bytes.length) throw new Error("it ends early");
       if (ascii(this.bytes, p, 4) === "ENDB") break;
       let len: number;
-      let addr: number;
+      let addr: bigint;
       let nr: number;
       let start: number;
       if (h.long) {
         len = Number(dv.getBigInt64(p + 16, le));
-        addr = Number(dv.getBigUint64(p + 8, le));
+        addr = dv.getBigUint64(p + 8, le);
         nr = Number(dv.getBigInt64(p + 24, le));
         start = p + 32;
       } else {
@@ -380,6 +389,7 @@ class Reader {
       case "double":
         return dv.getFloat64(at, le);
       case "char":
+      case "int8_t":
         return dv.getInt8(at);
       case "uchar":
         return dv.getUint8(at);
@@ -401,17 +411,18 @@ class Reader {
   }
 
   /** A field that holds a pointer: the address it points to. */
-  private ptr(r: Ref, names: string[]): number {
+  private ptr(r: Ref, names: string[]): bigint {
     return this.readPtr(r.at + this.field(r, names).offset);
   }
 
   /** A pointer field, or zero when this version of the file has no such field. */
-  private optPtr(r: Ref, names: string[]): number {
-    return this.has(r, names) ? this.ptr(r, names) : 0;
+  private optPtr(r: Ref, names: string[]): bigint {
+    return this.has(r, names) ? this.ptr(r, names) : 0n;
   }
 
-  private readPtr(at: number): number {
-    return this.ptrSize === 8 ? Number(this.dv.getBigUint64(at, this.le)) : this.dv.getUint32(at, this.le);
+  /** A pointer's address. Blender 5.0 writes full 64-bit addresses, past what a JS number holds exactly, so they stay BigInt. */
+  private readPtr(at: number): bigint {
+    return this.ptrSize === 8 ? this.dv.getBigUint64(at, this.le) : BigInt(this.dv.getUint32(at, this.le));
   }
 
   /** A field's text, up to its first zero byte. */
@@ -440,8 +451,11 @@ class Reader {
   }
 
   /** The block that holds an old address, if any. */
-  private blockAt(addr: number): Block | null {
-    if (!addr) return null;
+  private blockAt(addr: bigint): Block | null {
+    if (addr === 0n) return null;
+    // a block at exactly this address first: Blender 5.0's old addresses can overlap, so a range search can pick the wrong block
+    const own = this.exact.get(addr);
+    if (own) return own[0];
     const arr = this.byAddr;
     let lo = 0;
     let hi = arr.length - 1;
@@ -455,32 +469,56 @@ class Reader {
     }
     if (best < 0) return null;
     const b = arr[best];
-    return addr < b.addr + b.len ? b : null;
+    return addr < b.addr + BigInt(b.len) ? b : null;
   }
 
   /** The struct at an old address, of the named type, if the file has it. */
-  private refOf(addr: number, name: string): Ref | null {
+  private refOf(addr: bigint, name: string): Ref | null {
     const b = this.blockAt(addr);
     if (!b) return null;
     const s = this.struct(name);
-    const off = addr - b.addr;
+    const off = Number(addr - b.addr);
     if (off + s.size > b.len) return null;
     return { s, at: b.start + off };
   }
 
-  /** The n-th struct of an array at an old address. */
-  private elem(addr: number, name: string, i: number): Ref {
+  /**
+   * The struct of the named type at an old address. Blender 5.0 can give several blocks one address; then the one
+   * whose size field is the wanted count is taken (a mesh's position array has as many entries as the mesh has vertices).
+   */
+  private structAt(addr: bigint, name: string, count?: number): Ref | null {
+    if (addr === 0n) return null;
+    const list = this.exact.get(addr);
+    if (!list) return this.refOf(addr, name);
     const s = this.struct(name);
-    const r = this.refOf(addr + i * s.size, name);
+    const fits = list.filter((b) => s.size <= b.len);
+    const want = count === undefined ? undefined : fits.find((b) => this.num({ s, at: b.start }, ["size"]) === count);
+    const b = want ?? fits[0];
+    return b ? { s, at: b.start } : null;
+  }
+
+  /** The n-th struct of an array at an old address, or null when the array's block is too short for it. */
+  private arrayAt(addr: bigint, name: string, i: number): Ref | null {
+    const s = this.struct(name);
+    // the first block at this address that holds the whole array; a shorter block at the same address is another array
+    const list = addr === 0n ? undefined : this.exact.get(addr);
+    const b = list?.find((x) => (i + 1) * s.size <= x.len);
+    if (!b) return null;
+    return { s, at: b.start + i * s.size };
+  }
+
+  /** The n-th struct of an array at an old address: the array's own block is found by its address, then the struct is counted into it. */
+  private elem(addr: bigint, name: string, i: number): Ref {
+    const r = this.arrayAt(addr, name, i);
     if (!r) throw damaged(`${name} array`);
     return r;
   }
 
   /** The data at an old address: where it starts in the file, and its length. */
-  private raw(addr: number): Raw | null {
+  private raw(addr: bigint): Raw | null {
     const b = this.blockAt(addr);
     if (!b) return null;
-    const off = addr - b.addr;
+    const off = Number(addr - b.addr);
     return { at: b.start + off, len: b.len - off };
   }
 
@@ -502,7 +540,8 @@ class Reader {
   /** Millimetres in one Blender unit: the scene's unit scale, which is 1 metre by default. */
   private mmPerUnit(): number {
     const scene = this.sceneRef();
-    const scale = scene ? this.num(this.sub(scene, ["unit"]), ["scale_length"]) : 1;
+    // a file before 2.5 has no unit settings, so its unit is the metre
+    const scale = scene && this.has(scene, ["unit"]) ? this.num(this.sub(scene, ["unit"]), ["scale_length"]) : 1;
     // toPrecision drops the float32 noise (0.001 is not exact in float32)
     return Number((1000 * (scale > 0 ? scale : 1)).toPrecision(7));
   }
@@ -525,10 +564,10 @@ class Reader {
   private objects(): { ob: Ref; holder: string }[] {
     const out: { ob: Ref; holder: string }[] = [];
     const scene = this.sceneRef();
-    const master = scene ? this.refOf(this.ptr(scene, ["master_collection"]), "Collection") : null;
+    const master = scene && this.has(scene, ["master_collection"]) ? this.refOf(this.ptr(scene, ["master_collection"]), "Collection") : null;
     if (master) {
       const seenObj = new Set<number>();
-      const seenLinked = new Set<number>();
+      const seenLinked = new Set<bigint>();
       const seenColl = new Set<number>();
       const visit = (coll: Ref, holder: string, depth: number): void => {
         if (seenColl.has(coll.at) || depth > MAX_DEPTH) return;
@@ -553,6 +592,18 @@ class Reader {
         }
       };
       visit(master, "", 0);
+      return out;
+    }
+    // before 2.80 a scene keeps its objects in a list of bases, one per object, with no collections
+    if (scene && this.has(scene, ["base"])) {
+      const seenBase = new Set<number>();
+      for (const base of this.list(scene, ["base"], "Base")) {
+        const ob = this.refOf(this.ptr(base, ["object"]), "Object");
+        if (ob && !seenBase.has(ob.at)) {
+          seenBase.add(ob.at);
+          out.push({ ob, holder: "" });
+        }
+      }
       return out;
     }
     // no scene to walk: every mesh object that is in use
@@ -600,14 +651,14 @@ class Reader {
     }
     const slots = this.slots(ob, me);
     const name = this.nameOf(ob);
-    const byKey = new Map<number, MeshPart>();
+    const byKey = new Map<bigint, MeshPart>();
     for (let f = 0; f < m.faces; f++) {
       const a = m.offsets[f];
       const z = m.offsets[f + 1];
       if (z - a < 3) continue;
       // a face's slot is clamped to the object's slots, as Blender clamps it on load
       const slot = m.mats && slots.length ? Math.min(slots.length - 1, Math.max(0, m.mats[f])) : 0;
-      const key = slots.length ? slots[slot] : 0;
+      const key = slots.length ? slots[slot] : 0n;
       const corners: number[] = [];
       let ok = true;
       for (let c = a; c < z; c++) {
@@ -631,26 +682,26 @@ class Reader {
   }
 
   /** An object's material slots, each the address of its material (zero for none), in slot order. */
-  private slots(ob: Ref, me: Ref): number[] {
+  private slots(ob: Ref, me: Ref): bigint[] {
     const n = this.num(ob, ["totcol"]);
     const obMats = this.optPtr(ob, ["mat"]);
     const meMats = this.optPtr(me, ["mat"]);
     const meCount = this.num(me, ["totcol"]);
     const bits = this.raw(this.optPtr(ob, ["matbits"]));
-    const out: number[] = [];
+    const out: bigint[] = [];
     for (let i = 0; i < n; i++) {
       // a slot linked to the object keeps its material in the object, not the mesh
       const linked = bits !== null && i < bits.len && this.bytes[bits.at + i] !== 0;
       const list = linked ? obMats : meMats;
       const count = linked ? n : meCount;
       const arr = this.raw(list);
-      out.push(list && i < count && arr && arr.len >= (i + 1) * this.ptrSize ? this.readPtr(arr.at + i * this.ptrSize) : 0);
+      out.push(list && i < count && arr && arr.len >= (i + 1) * this.ptrSize ? this.readPtr(arr.at + i * this.ptrSize) : 0n);
     }
     return out;
   }
 
   /** A material's colour in sRGB: its Principled BSDF base colour, else its viewport colour. */
-  private colour(addr: number): RGB | undefined {
+  private colour(addr: bigint): RGB | undefined {
     if (!addr) return undefined;
     if (this.colours.has(addr)) return this.colours.get(addr);
     const mat = this.refOf(addr, "Material");
@@ -729,26 +780,20 @@ class Reader {
   /** A mesh's positions, faces and corners, and its face material indices, in the layout of each version. */
   private meshData(me: Ref): MeshData {
     const nv = this.num(me, ["totvert", "verts_num"]);
-    const faces = this.num(me, ["totpoly", "faces_num"]);
+    const verts = this.positions(me, nv);
+    // before 2.8 a mesh keeps its faces as MFace records, not polygons and loops; a 2.62 file has its
+    // polygon count at zero and its faces only as MFace records
+    const polyCount = this.has(me, ["totpoly", "faces_num"]) ? this.num(me, ["totpoly", "faces_num"]) : 0;
+    if (polyCount === 0 && this.has(me, ["totface"]) && this.num(me, ["totface"]) > 0) return this.mfaceData(me, nv, verts);
+    const faces = polyCount;
     const nl = this.num(me, ["totloop", "corners_num"]);
-
-    // positions: a float3 layer from 3.5 on, else each MVert's co
-    const verts = new Float64Array(3 * nv);
-    const pos = this.layer(me, ["vert_data", "vdata"], "position");
-    if (pos) {
-      if (pos.len < 12 * nv) throw damaged("vertex list");
-      for (let i = 0; i < 3 * nv; i++) verts[i] = this.dv.getFloat32(pos.at + 4 * i, this.le);
-    } else {
-      const mv = this.optPtr(me, ["mvert"]);
-      for (let v = 0; v < nv; v++) verts.set(this.floats(this.elem(mv, "MVert", v), ["co"], 3), 3 * v);
-    }
 
     // faces: where each one's corners start, from 3.6 on (a file without them is a legacy one, MPoly and MLoop)
     const offsets = new Int32Array(faces + 1);
     const polyName = ["poly_offset_indices", "face_offset_indices"].find((n) => me.s.fields.has(n));
-    const polys = polyName ? this.ptr(me, [polyName]) : 0;
-    const legacy = polys === 0;
-    const mpoly = legacy ? this.optPtr(me, ["mpoly"]) : 0;
+    const polys = polyName ? this.ptr(me, [polyName]) : 0n;
+    const legacy = polys === 0n;
+    const mpoly = legacy ? this.optPtr(me, ["mpoly"]) : 0n;
     if (!legacy) {
       offsets.set(this.ints(this.raw(polys), faces + 1));
     } else {
@@ -757,18 +802,18 @@ class Reader {
     }
 
     // corners: the vertex each one is at, from the ".corner_vert" layer, else MLoop.v
-    const cv = this.layer(me, ["corner_data", "ldata"], ".corner_vert");
+    const cv = this.attribute(me, ".corner_vert", nl) ?? this.layer(me, ["corner_data", "ldata"], ".corner_vert");
     let corners: Int32Array;
     if (cv) {
       corners = this.ints(cv, nl);
     } else {
       corners = new Int32Array(nl);
-      const ml = legacy ? this.optPtr(me, ["mloop"]) : 0;
+      const ml = legacy ? this.optPtr(me, ["mloop"]) : 0n;
       for (let c = 0; c < nl; c++) corners[c] = this.num(this.elem(ml, "MLoop", c), ["v"]);
     }
 
     // material slots per face: the "material_index" layer, else MPoly.mat_nr
-    const mi = this.layer(me, ["face_data", "pdata"], "material_index");
+    const mi = this.attribute(me, "material_index", faces) ?? this.layer(me, ["face_data", "pdata"], "material_index");
     let mats: Int32Array | null = null;
     if (mi) {
       mats = this.ints(mi, faces);
@@ -779,15 +824,76 @@ class Reader {
     return { nv, faces, verts, offsets, corners, mats };
   }
 
+  /** A mesh's positions: a float3 layer from 3.5 on, else each MVert's co. */
+  private positions(me: Ref, nv: number): Float64Array {
+    const verts = new Float64Array(3 * nv);
+    const pos = this.attribute(me, "position", nv) ?? this.layer(me, ["vert_data", "vdata"], "position");
+    if (pos) {
+      if (pos.len < 12 * nv) throw damaged("vertex list");
+      for (let i = 0; i < 3 * nv; i++) verts[i] = this.dv.getFloat32(pos.at + 4 * i, this.le);
+    } else {
+      const mv = this.optPtr(me, ["mvert"]);
+      for (let v = 0; v < nv; v++) verts.set(this.floats(this.elem(mv, "MVert", v), ["co"], 3), 3 * v);
+    }
+    return verts;
+  }
+
+  /** A pre-2.8 mesh's faces: each MFace holds three vertices, or four when its v4 is set, and a material number (mat_nr). */
+  private mfaceData(me: Ref, nv: number, verts: Float64Array): MeshData {
+    const count = this.num(me, ["totface"]);
+    const mface = this.optPtr(me, ["mface"]);
+    const offsets = new Int32Array(count + 1);
+    const corners: number[] = [];
+    const mats = new Int32Array(count);
+    for (let f = 0; f < count; f++) {
+      const r = this.elem(mface, "MFace", f);
+      const names = this.num(r, ["v4"]) !== 0 ? ["v1", "v2", "v3", "v4"] : ["v1", "v2", "v3"];
+      for (const n of names) corners.push(this.num(r, [n]));
+      offsets[f + 1] = corners.length;
+      mats[f] = this.num(r, ["mat_nr"]);
+    }
+    return { nv, faces: count, verts, offsets, corners: Int32Array.from(corners), mats };
+  }
+
+  /**
+   * The data of a named attribute in Blender 5.0's attribute storage: each attribute's array of values, with
+   * its data pointer. A single value shared by every element (storage type 1) is not an array, so it is not read.
+   * Files before 5.0 have no attribute storage, so this returns null for them and the CustomData layer is used.
+   */
+  private attribute(me: Ref, name: string, count?: number): Raw | null {
+    if (!this.has(me, ["attribute_storage"])) return null;
+    const store = this.sub(me, ["attribute_storage"]);
+    const n = this.num(store, ["dna_attributes_num"]);
+    const first = this.ptr(store, ["dna_attributes"]);
+    for (let i = 0; i < n; i++) {
+      const a = this.arrayAt(first, "Attribute", i);
+      if (!a) break;
+      if (this.text(this.ptr(a, ["name"])) !== name) continue;
+      if (this.num(a, ["storage_type"]) !== 0) return null;
+      const arr = this.structAt(this.ptr(a, ["data"]), "AttributeArray", count);
+      return arr ? this.raw(this.ptr(arr, ["data"])) : null;
+    }
+    return null;
+  }
+
+  /** The text a char pointer points to, up to its first zero byte. */
+  private text(addr: bigint): string {
+    const r = this.raw(addr);
+    if (!r) return "";
+    const lim = r.at + r.len;
+    let end = r.at;
+    while (end < lim && this.bytes[end] !== 0) end++;
+    return UTF8.decode(this.bytes.subarray(r.at, end));
+  }
+
   /** The data of a named layer in a CustomData field (vdata, ldata, pdata and their later names). */
   private layer(me: Ref, cd: string[], name: string): Raw | null {
     if (!this.has(me, cd)) return null;
     const data = this.sub(me, cd);
     const list = this.ptr(data, ["layers"]);
     const n = this.num(data, ["totlayer"]);
-    const ls = this.struct("CustomDataLayer");
     for (let i = 0; i < n; i++) {
-      const lr = this.refOf(list + i * ls.size, "CustomDataLayer");
+      const lr = this.arrayAt(list, "CustomDataLayer", i);
       if (!lr) break;
       if (this.str(lr, ["name"]) === name) return this.raw(this.ptr(lr, ["data"]));
     }
