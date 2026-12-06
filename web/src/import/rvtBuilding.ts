@@ -113,10 +113,11 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
   for (const e of ents) if (e.kind === "ElementPropertySet" && e.element !== undefined && e.set) (extraSets.get(e.element) ?? extraSets.set(e.element, []).get(e.element)!).push(e.set);
   const propertiesOf = (e: RvtEntity, i: number): PropertySets => {
     const sets: PropertySets = {};
-    const [family, type, id] = splitName(e.name ?? "");
+    const [family, type] = splitName(e.name ?? "");
     const revit: Property[] = [];
     if (family) revit.push({ name: "Family", kind: "text", value: family });
     if (type) revit.push({ name: "Type", kind: "text", value: type });
+    const id = elementId(e);
     if (id) revit.push({ name: "Element ID", kind: "integer", value: Number(id) });
     for (const p of e.property_set?.properties ?? []) {
       if (READING_NOTE.test(p.name) || p.name === "FamilyName" || p.name === "TypeName") continue;
@@ -361,6 +362,10 @@ export function revitBuilding(read: RvtRead, fileName: string): BuildingModel {
   if (vehicles) notes.push(`${vehicles.toLocaleString()} RPC vehicle${vehicles === 1 ? " is" : "s are"} drawn as a plain car body, ${vehicles === 1 ? "its" : "their"} size: Revit keeps no model of ${vehicles === 1 ? "it" : "them"}`);
   if (panels) notes.push(`${panels.toLocaleString()} ${panels === 1 ? "door or window is" : "doors and windows are"} drawn as a plain panel in ${panels === 1 ? "its" : "their"} wall: Revit's geometry for ${panels === 1 ? "it" : "them"} isn't decoded yet`);
   for (const w of read.diagnostics.warnings ?? []) if (/not read whole|resource limit/i.test(w)) notes.push(w);
+  // a project with several phases draws its last one, as rvt-rs's default does, and leaves out what
+  // only the others hold (Revit's Existing elements, when the last is New Construction)
+  const phases = (read.phases ?? []).map((p) => p.name || `phase ${p.id}`);
+  if (phases.length > 1) notes.push(`the project has ${phases.length} phases (${phases.join(", ")}); the drawing shows the last, ${phases[phases.length - 1]}, and leaves out what exists only in the others`);
 
   return {
     name: model.project_name?.trim() || fileName.replace(/\.[^.]+$/, ""),
@@ -407,6 +412,16 @@ function splitName(name: string): [string, string, string] {
   const id = parts.length >= 2 && /^\d+$/.test(parts[parts.length - 1]) ? parts.pop()! : "";
   if (parts.length >= 2) return [parts[0], parts.slice(1).join(":"), id];
   return ["", parts[0] ?? "", id];
+}
+
+/**
+ * An element's Element ID: the ElementId rvt-rs reads from its record (type_guid, which is the id in
+ * decimal; it matches the number at the end of the name on every element of the 2014 to 2027
+ * samples), else the number at the end of its name, "" when neither is a number.
+ */
+function elementId(e: RvtEntity): string {
+  if (e.type_guid && /^\d+$/.test(String(e.type_guid))) return String(e.type_guid);
+  return splitName(e.name ?? "")[2];
 }
 
 /** True when the project's types are sized in feet and inches ("36\" x 84\"", "13 5/8\" Rainscreen") rather than millimetres: rvt-rs doesn't say which units the project shows. */

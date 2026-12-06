@@ -2,12 +2,13 @@
 // itself, not its model. A Revit file is a compound file (cfb.ts); the streams read here are the
 // ones Revit writes for other programs to look at, so they hold no element geometry:
 //
-//   BasicFileInfo        u32 stream version (9 in Revit 2015, 14 from 2021), 10 bytes, then u32
-//                        counted UTF-16 strings from +14: the release and build ("Autodesk Revit
-//                        2015 (Build: 20140120_2215(x64))" to 2018; "2019" then "20180123_1515(x64)"
-//                        from 2019), the last save path, ids and the locale. After them, UTF-16
-//                        "Key: value" lines (Worksharing, Format, Build, Locale when saved, …),
-//                        from 2019 one byte off the even boundary.
+//   BasicFileInfo        u32 stream version (6 in Revit 2014, 9 in 2015, 10 in 2016 to 2018, 13 in
+//                        2019 and 2020, 14 from 2021 to 2027: rvt.check.ts), then 10 bytes that are
+//                        zero in every sample, then u32 counted UTF-16 strings from +14: the release
+//                        and build ("Autodesk Revit 2015 (Build: 20140120_2215(x64))" to 2018;
+//                        "2019" then "20180123_1515(x64)" from 2019), the last save path, ids and the
+//                        locale. After them, UTF-16 "Key: value" lines (Worksharing, Format, Build,
+//                        Locale when saved, …), from 2019 one byte off the even boundary.
 //   ProjectInformation   projects: a zip of one Atom entry (urn:schemas-autodesk-com:partatom), its
 //                        title, save time, release and the Project Information parameters by group.
 //   PartAtom             families: the same Atom, plain, with the family's category, parameters
@@ -52,8 +53,10 @@ export interface RevitLink {
 
 export interface RevitFile {
   readonly kind: RevitKind;
-  /** the Revit release that saved it (2024); null when the file doesn't say */
+  /** the release that saved it (2024); null when the file doesn't say */
   readonly release: number | null;
+  /** the u32 at the start of BasicFileInfo: the stream layout's version (14 from 2021); null when there's no such stream */
+  readonly streamVersion: number | null;
   /** that release's build ("20230308_1635(x64)"); null when not said */
   readonly build: string | null;
   /** the name Revit gave it when it was saved; null when not said */
@@ -113,6 +116,7 @@ export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
   return {
     kind,
     release: info.release ?? releaseOf(entry ? textAt(entry, "link", "A:design-file", "A:product-version") : ""),
+    streamVersion: info.streamVersion,
     build: info.build,
     title: entry ? textAt(entry, "title") || null : null,
     saved: entry ? textAt(entry, "updated") || null : null,
@@ -130,6 +134,7 @@ export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
 
 interface BasicInfo {
   release: number | null;
+  streamVersion: number | null;
   build: string | null;
   /** the "Key: value" lines */
   lines: Map<string, string>;
@@ -161,7 +166,8 @@ function basicFileInfo(b: Uint8Array): BasicInfo {
   }
   release ??= releaseOf(lines.get("Format") ?? lines.get("Revit Build") ?? "");
   build ??= lines.get("Build") ?? /\(Build: ([^)]*\)?)\)/.exec(lines.get("Revit Build") ?? "")?.[1] ?? null;
-  return { release, build, lines };
+  const streamVersion = b.length >= 4 ? new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(0, true) : null;
+  return { release, build, lines, streamVersion };
 }
 
 /** The u32-counted UTF-16 string at `at`, and where it ends; null when what's there isn't one. */

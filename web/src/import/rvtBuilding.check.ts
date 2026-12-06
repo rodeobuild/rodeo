@@ -226,13 +226,25 @@ check(room?.name === "Office" && room.number === "101", `its name and number, fr
 check(!!room && near(room.height, 9 * FT, 0.01), `its height from its extrusion, 9 ft (${room?.height})`);
 check(!!room && room.properties.Revit?.some((p) => p.name === "RoomName") && room.properties.Pset_SpaceCommon?.[0]?.name === "Reference", "its properties kept, its IFC set's too");
 check(m.drawing.length === 0, "and no 2D drawing stands in for it");
+const phased = revitBuilding({ model, diagnostics: {}, glb, phases: [{ id: 1, name: "Existing" }, { id: 2, name: "New Construction" }] }, "Test House.rvt");
+check(phased.notes.some((n) => n.startsWith("the project has 2 phases (Existing, New Construction); the drawing shows the last, New Construction")), "a project with phases says which one is drawn");
+check(!m.notes.some((n) => n.includes("phases")), "and a project with one (or no) phase says nothing about them");
 // without the room's own parameters, the whole room tag text is its name
 const bare = revitBuilding({ model: { ...model, entities: model.entities.map((e) => (e.name === "Room-1005" ? { ...e, property_set: null } : e)) } as RvtModel, diagnostics: {}, glb }, "Test House.rvt");
 check(bare.rooms?.[0]?.name === "Office 101" && bare.rooms[0].number === "", `without them the room's name is its whole text (${bare.rooms?.[0]?.name}, "${bare.rooms?.[0]?.number}")`);
 
 const props = north?.properties ?? {};
 const revit = Object.fromEntries((props.Revit ?? []).map((p) => [p.name, p]));
-check(revit.Family?.value === "Basic Wall" && revit.Type?.value === "Generic - 200mm" && revit["Element ID"]?.value === 1001, "Family, Type and Element ID come from the element's name");
+check(revit.Family?.value === "Basic Wall" && revit.Type?.value === "Generic - 200mm" && revit["Element ID"]?.value === 1001, "Family and Type come from the element's name, and its Element ID");
+// the Element ID is the record's ElementId (type_guid) when it has one, else the name's number, else none
+const idOf = (e: RvtEntity): unknown => {
+  const one = revitBuilding({ model: { ...model, entities: [e] } as RvtModel, diagnostics: {}, glb }, "Test House.rvt");
+  return one.walls[0]?.properties.Revit?.find((p) => p.name === "Element ID")?.value;
+};
+check(idOf({ ...ents[1], type_guid: "4242" }) === 4242, "an element's Element ID is its record's ElementId, not its name's number");
+check(idOf({ ...ents[1], name: 'Basic Wall:Generic - 6"', type_guid: "1002" }) === 1002, "a name with no number still gets its record's ElementId");
+check(idOf({ ...ents[1], name: 'Basic Wall:Generic - 6"', type_guid: null }) === undefined, "with neither a record's ElementId nor a number in the name, there is no Element ID");
+check(idOf({ ...ents[0], type_guid: null }) === 1001, "without a record's ElementId the name's number is used");
 check(revit.Comments?.value === "North wall" && !("BodySource" in revit), "parameters are kept and rvt-rs's reading notes left out");
 check(revit.Thickness?.kind === "length" && near(revit.Thickness.value as number, 200), "a length is mm");
 check(revit.Area?.kind === "area" && near(revit.Area.value as number, 200 * FT * FT, 1), "an area is mm²");
@@ -441,6 +453,11 @@ if (samples) {
     try {
       const read = readWith(rvt, new Uint8Array(readFileSync(join(samples, name))));
       const t1 = performance.now();
+      // every Element ID the import gives is the ElementId of a record in the file (type_guid)
+      const recordIds = new Set(read.model.entities.filter((e) => e.kind === "BuildingElement" && e.type_guid).map((e) => String(e.type_guid)));
+      const built = revitBuilding(read, name);
+      const ids = [...built.walls, ...built.slabs, ...built.openings, ...built.objects, ...(built.rooms ?? [])].map((o) => o.properties.Revit?.find((p) => p.name === "Element ID")?.value);
+      check(ids.every((v) => recordIds.has(String(v))) && ids.filter((v) => v !== undefined).length > 0 === (recordIds.size > 0), `${name}: ${ids.filter((v) => v !== undefined).length} Element IDs, each a record's ElementId`);
       const d = revitDrawing(read, name);
       const t2 = performance.now();
       const back = openVwx(d.bytes).doc;

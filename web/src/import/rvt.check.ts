@@ -361,6 +361,9 @@ check(isRevitName("A.RVT") && isRevitName("b.rfa") && isRevitName("c.rte") && is
 
 // ---- Autodesk's samples --------------------------------------------------------------------------
 
+/** BasicFileInfo's stream version in each release's sample (2014 to 2027), read from the files in the 2026-12-06 sweep. */
+const STREAM_VERSION: Record<number, number> = { 2014: 6, 2015: 9, 2016: 10, 2017: 10, 2018: 10, 2019: 13, 2020: 13, 2021: 14, 2022: 14, 2023: 14, 2024: 14, 2025: 14, 2026: 14, 2027: 14 };
+
 const samples = process.env.RVT_SAMPLES;
 if (samples) {
   const names = readdirSync(samples).filter(isRevitName).sort();
@@ -378,6 +381,8 @@ if (samples) {
     const year = /^(\d{4})-/.exec(name)?.[1];
     check(f.release !== null && f.release >= 2008 && (!year || f.release === Number(year)), `${name}: Revit ${f.release}${year ? ", as its name says" : ""}`);
     check(!!f.build && !!f.title && /^\d{4}-\d\d-\d\dT/.test(f.saved ?? "") && !!f.worksharing && !!f.locale, `${name}: build ${f.build}, "${f.title}", saved ${f.saved}, ${f.worksharing}, ${f.locale}`);
+    // the BasicFileInfo stream version per release, as Autodesk's rst_basic samples write it (rvt.ts's notes)
+    if (year && STREAM_VERSION[Number(year)] !== undefined) check(f.streamVersion === STREAM_VERSION[Number(year)], `${name}: BasicFileInfo stream version ${f.streamVersion}`);
     if (f.preview) check(f.preview.png[0] === 0x89 && f.preview.width > 0 && f.preview.height > 0, `${name}: a ${f.preview.width} x ${f.preview.height} thumbnail`);
     else console.log(`     ${name}: no thumbnail saved`);
     if (f.kind === "family") check(!!f.category && f.types.length > 0 && f.types.every((t) => t.name && t.params.length), `${name}: a ${f.category} family, ${f.types.length} types`);

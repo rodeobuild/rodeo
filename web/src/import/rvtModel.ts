@@ -80,6 +80,8 @@ export interface RvtRead {
   glb: Uint8Array;
   /** read by readPlainWith: the elements only the meshes Revit saved would draw are boxes */
   plain?: boolean;
+  /** the project's phases in the file's order; the last is the one read (rvt-rs's default) */
+  phases?: { id: number; name?: string }[];
 }
 
 type Rvt = typeof import("../../vendor/rvt-rs/rvt.js");
@@ -108,10 +110,11 @@ function open(rvt: Rvt, bytes: Uint8Array, savedMeshes: "all" | true, progress?:
   const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes, largeModel: bytes.length > 256 * 1024 * 1024 }) as {
     model: RvtModel;
     diagnostics: RvtDiagnostics;
+    phases?: { id: number; name?: string }[];
   };
   progress?.("Building the elements' geometry");
   const glb = rvt.modelToGlb(result.model);
-  return { model: result.model, diagnostics: result.diagnostics, glb };
+  return { model: result.model, diagnostics: result.diagnostics, glb, phases: result.phases ?? [] };
 }
 
 /**
