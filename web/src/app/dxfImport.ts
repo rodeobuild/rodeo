@@ -35,6 +35,7 @@ import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { pickDgn, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
+import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { lineStyles } from "./lineStyles.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
@@ -505,7 +506,7 @@ function placeDrawing(
       const leftOut = (p: DxfPlacement): void => {
         skipped[p.type] = (skipped[p.type] ?? 0) + 1;
       };
-      type Item = { p: DxfPlacement; shape: NewShape; cls: number; attrs: Partial<Attributes>; id?: string };
+      type Item = { p: DxfPlacement; entity: number; shape: NewShape; cls: number; attrs: Partial<Attributes>; id?: string };
       // each add rebuilds the document, so the objects go in as one add, each with its class and
       // attributes, in the file's order; when the document refuses an add, its two halves go in
       // apart, down to the one object it cannot hold, which is left out
@@ -529,7 +530,7 @@ function placeDrawing(
         }
       };
       const items: Item[] = [];
-      for (const p of placements) {
+      for (const [entity, p] of placements.entries()) {
         let cls: number;
         let attrs: Partial<Attributes>;
         try {
@@ -545,7 +546,7 @@ function placeDrawing(
           const pic = pictures.get(p.picture.source);
           const fit = pictureFit(p.picture.corners, p.picture.clip);
           if (pic && typeof fit === "object" && s.canAdd("image")) {
-            items.push({ p, shape: { kind: "image", ...fit.show, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
+            items.push({ p, entity, shape: { kind: "image", ...fit.show, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
             if (fit.wholeForClip) skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] = (skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] ?? 0) + 1;
             continue;
           }
@@ -558,14 +559,21 @@ function placeDrawing(
         }
         // a text is made turned and justified about its anchor
         if (p.shape.kind === "text" && p.text) {
-          items.push({ p, shape: { ...p.shape, hAlign: p.text.hAlign, vAlign: p.text.vAlign, angle: p.text.angle }, cls, attrs });
+          items.push({ p, entity, shape: { ...p.shape, hAlign: p.text.hAlign, vAlign: p.text.vAlign, angle: p.text.angle }, cls, attrs });
           continue;
         }
         // a fill with holes is one polygon a ring, each joined to the holes inside it
         const shapes: NewShape[] = p.rings ? fillShapes(p.rings).map((f) => ({ kind: "polygon", points: f.points, closed: true })) : [p.shape];
-        for (const shape of shapes) items.push({ p, shape, cls, attrs });
+        for (const shape of shapes) items.push({ p, entity, shape, cls, attrs });
       }
       place(items);
+      // the objects made from each entity, for its GROUPs and its extended data
+      const byEntity = new Map<number, string[]>();
+      for (const it of items) if (it.id) byEntity.set(it.entity, [...(byEntity.get(it.entity) ?? []), it.id]);
+      const idsOf = (entity: number): readonly string[] => byEntity.get(entity) ?? [];
+      keepXdata(s, drawing, idsOf);
+      placeGroups(s, drawing, idsOf, ids);
+      for (const id of placeLights(s, layerId, drawing, scale, classOf, skipped)) ids.push(id);
       // texts take their style's font, one call a font
       const byFont = new Map<string, string[]>();
       for (const it of items) if (it.id && it.p.text?.font) byFont.set(it.p.text.font, [...(byFont.get(it.p.text.font) ?? []), it.id]);

@@ -1823,6 +1823,11 @@ function extrusion(n: { x: number; y: number; z: number }): Pair[] {
   return [pair(210, n.x), pair(220, n.y), pair(230, n.z)];
 }
 
+/** A thickness (BT) as its group 39, which the DXF reader extrudes the entity by along its extrusion; none when it is 0. */
+function thicknessPairs(t: number): Pair[] {
+  return t !== 0 ? [pair(39, t)] : [];
+}
+
 /**
  * The entity-specific part of an entity, as the DXF group codes import/dxf.ts reads. Types it has
  * no drawing for come back with no codes, so the walk counts them as skipped; definitions and
@@ -1870,17 +1875,17 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
     case 17: {
       const center = m.bd3();
       const radius = m.bd();
-      m.bt();
+      const thick = m.bt();
       const n = m.be();
       const start = m.bd();
       const end = m.bd();
-      return { type: "ARC", pairs: [...at(10, center), pair(40, radius), pair(50, start / DEG), pair(51, end / DEG), ...extrusion(n)] };
+      return { type: "ARC", pairs: [...at(10, center), pair(40, radius), pair(50, start / DEG), pair(51, end / DEG), ...thicknessPairs(thick), ...extrusion(n)] };
     }
     case 18: {
       const center = m.bd3();
       const radius = m.bd();
-      m.bt();
-      return { type: "CIRCLE", pairs: [...at(10, center), pair(40, radius), ...extrusion(m.be())] };
+      const thick = m.bt();
+      return { type: "CIRCLE", pairs: [...at(10, center), pair(40, radius), ...thicknessPairs(thick), ...extrusion(m.be())] };
     }
     case 19:
       return lineEntity(c);
@@ -1900,10 +1905,10 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
     case 31:
     case 32: {
       // SOLID and TRACE: four corners in the OCS
-      m.bt();
+      const thick = m.bt();
       m.bd(); // elevation
       const corners = [m.rd2(), m.rd2(), m.rd2(), m.rd2()];
-      return { type: name, pairs: [...corners.flatMap((p, i) => at(10 + i, p)), ...extrusion(m.be())] };
+      return { type: name, pairs: [...corners.flatMap((p, i) => at(10 + i, p)), ...thicknessPairs(thick), ...extrusion(m.be())] };
     }
     case 35: {
       const center = m.bd3();
@@ -2185,7 +2190,9 @@ function lineEntity(c: Ctx): Body {
     b = { x: bx, y: by, z: bz };
   }
   // the heights go out as groups 30 and 31, as AutoCAD writes them, so a 3D line keeps its height in both readers
-  return { type: "LINE", pairs: [...at3(10, a), ...at3(11, b)] };
+  const thick = m.bt();
+  const n = m.be();
+  return { type: "LINE", pairs: [...at3(10, a), ...at3(11, b), ...thicknessPairs(thick), ...extrusion(n)] };
 }
 
 /** TEXT and ATTRIB: the anchor, alignment point, height, turn and justification, in the OCS. */
@@ -2501,7 +2508,7 @@ function lwPolyline(c: Ctx): Body {
   const flags = m.bs();
   const width = (flags & 4) !== 0 ? m.bd() : null; // constant width, kept as the pen weight
   if ((flags & 8) !== 0) m.bd(); // elevation
-  if ((flags & 2) !== 0) m.bd(); // thickness
+  const thick = (flags & 2) !== 0 ? m.bd() : 0; // thickness, which extrudes the outline (group 39)
   const n = (flags & 1) !== 0 ? m.bd3() : { x: 0, y: 0, z: 1 };
   const count = m.bl();
   const bulges = (flags & 0x10) !== 0 ? m.bl() : 0;
@@ -2533,7 +2540,7 @@ function lwPolyline(c: Ctx): Body {
     const t = taper[k];
     if (t) pairs.push(pair(40, t[0]), pair(41, t[1]));
   });
-  return { type: "LWPOLYLINE", pairs: [...pairs, ...extrusion(n)] };
+  return { type: "LWPOLYLINE", pairs: [...pairs, ...thicknessPairs(thick), ...extrusion(n)] };
 }
 
 /**

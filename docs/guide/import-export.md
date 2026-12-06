@@ -88,6 +88,8 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - A drawing with nothing in model space comes in from its paper space.
 - Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
 - A DXF's or DWG's named views become saved views, each opening in 3D through its camera.
+- Lines, circles, arcs, polylines, solids and traces with a thickness stand up in 3D as AutoCAD shows them: walls, with a top and bottom on a circle, solid or trace.
+- A DXF's groups become Rodeo groups (named ones keep their name), its point lights, spot lights and distant lights become lights, and the extended data programs attach to objects (XDATA) is kept on each object as a data record named after the program.
 - An arc so shallow it looks straight (it bulges less than a ten-thousandth of its length) comes in as a line, so its circle, which can be kilometres across, doesn't pull the view away from the drawing.
 - A big drawing shows a bar while it is read, and one of 300,000 objects comes in within a few seconds.
 - 3D faces, polyface and polygon meshes, MESH objects, and 3D solids, regions and bodies come in as meshes in their colour, and Top/Plan shows them from above. One in colour 7 (white on AutoCAD's screen, black on paper) is filled light grey so its shape shows in 3D, its edges black. They go in a group of their own beside the 2D objects'. The solids are meshed through [OpenCascade](#step-and-iges), which loads the first time a drawing has one.

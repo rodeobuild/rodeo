@@ -11,6 +11,7 @@ import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT, TEXT_LINE_HEIGHT } from "../core/geometry.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
 import { paperDashes } from "./dashes.ts";
+import { thickenedFaces } from "./dxfThick.ts";
 
 export { paperDashes };
 import type { MeshView } from "./mesh.ts";
@@ -192,6 +193,51 @@ export interface DxfEntity {
   readonly layer: string;
   readonly shape: DxfShape;
   readonly style: DxfStyle;
+  /** the entity's handle (group 5, upper case hex), which GROUP objects name their members by; absent when the file gives none */
+  readonly handle?: string;
+  /** the extended data (XDATA) the entity carries: each application's name (1001) to its groups (1000 to 1071) as code and value; absent when none */
+  readonly xdata?: Readonly<Record<string, readonly XDataPair[]>>;
+}
+
+/** One group of extended data (XDATA): its group code (1000 to 1071) and its value as the file writes it. */
+export interface XDataPair {
+  readonly code: number;
+  readonly value: string;
+}
+
+/** A GROUP object: its name in the ACAD_GROUP dictionary and the entities it holds, as indices into DxfDrawing.entities. */
+export interface DxfGroup {
+  readonly name: string;
+  /** the indices of its members in DxfDrawing.entities (a block's member is its copy in every insert of it) */
+  readonly entities: readonly number[];
+}
+
+/**
+ * A LIGHT (or the SUN object, which has no place in the drawing). A point light is kind "point", a spot "spot" and
+ * a distant light "distant"; the SUN gives its date and time instead of a position.
+ */
+export interface DxfLight {
+  readonly kind: "point" | "spot" | "distant" | "sun";
+  /** the light's name (group 1); empty for a SUN */
+  readonly name: string;
+  /** false when the light is off (status 290 is 0) */
+  readonly on: boolean;
+  /** the intensity (group 40), in the file's own units; 1 when not given */
+  readonly intensity: number;
+  /** the layer the LIGHT is on (absent for a SUN) */
+  readonly layer?: string;
+  /** where it is, in drawing file units after the inserts' transform (a distant light shines from here to its target); absent for a SUN */
+  readonly at?: { readonly x: number; readonly y: number; readonly z: number };
+  /** what a spot or distant light points at (group 11), in drawing file units; absent for a point light and a SUN */
+  readonly target?: { readonly x: number; readonly y: number; readonly z: number };
+  /** the colour as 0xRRGGBB, from the true colour (421) or the index colour (63); absent when neither is given */
+  readonly color?: number;
+  /** the index colour (ACI) the colour came from, when the file gave one */
+  readonly index?: number;
+  /** a SUN's Julian day (group 91) */
+  readonly julianDay?: number;
+  /** a SUN's time of day in milliseconds from midnight (group 92), as the file writes it */
+  readonly millisOfDay?: number;
 }
 
 /** A surface of 3D faces (a 3DFACE, a polyface or polygon mesh, a MESH), in world coordinates. */
@@ -237,6 +283,16 @@ export interface DxfDrawing {
   readonly views?: readonly MeshView[];
   /** the file names of IMAGEs whose picture was not given beside the drawing (their outlines are drawn instead) */
   readonly missingImages?: readonly string[];
+  /** the GROUP objects of the drawing, each with the indices of its members in `entities` (empty when there are none) */
+  readonly groups?: readonly DxfGroup[];
+  /** the LIGHT entities and the SUN object of the drawing (empty when there are none) */
+  readonly lights?: readonly DxfLight[];
+}
+
+/** A GROUP object as the OBJECTS section gives it, before its members are found among the entities: its name and member handles. */
+export interface DxfGroupDef {
+  readonly name: string;
+  readonly handles: readonly string[];
 }
 
 /** An external reference (xref) a drawing attaches: the name its inserts give, the file it came from and whether it overlays. */
@@ -270,6 +326,10 @@ export interface XrefSource {
   /** its $INSUNITS code, which scales it into the drawing it is inserted in */
   readonly insunits: number;
   readonly xrefs: readonly XrefDef[];
+  /** the GROUP objects the file defines (its own drawing's; an xref's are not used) */
+  readonly groups?: readonly DxfGroupDef[];
+  /** the SUN object the file defines, which is not in the drawing's entities */
+  readonly sun?: readonly DxfLight[];
 }
 
 /** A layer's own colour, line type and weight, and whether it is shown. */
@@ -399,7 +459,10 @@ export interface Walk {
   readonly solids: DxfSolid[];
   /** rays and construction lines (RAY, XLINE), which have no end: drawn to the drawing's extents once the walk is done */
   readonly rays: { readonly type: string; readonly layer: string; readonly style: DxfStyle; readonly a: Pt; readonly d: Pt }[];
-  /** faces held by the meshes so far */
+  /** the entry being read, so the entities it makes can keep its handle and extended data */
+  current: Entry | null;
+  /** the LIGHT entities read so far */
+  readonly lights: DxfLight[];
   /** the last mesh when it is a run of 3DFACEs, which the next 3DFACE on its layer in its colour joins */
   faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
 }
@@ -419,7 +482,7 @@ export function parseDxf(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
 ): DxfDrawing {
   const file = dxfSource(text);
-  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images);
+  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images, { groups: file.groups, sun: file.sun });
 }
 
 /**
@@ -440,6 +503,8 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
     xrefs,
+    groups: groupDefsOf(objects),
+    sun: [...objects.values()].filter((o) => o.type === "SUN").map(sunOf),
   };
 }
 
@@ -490,10 +555,12 @@ export function drawingOf(
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
   images: ReadonlyMap<string, Uint8Array> = new Map(),
+  objects: { readonly groups?: readonly DxfGroupDef[]; readonly sun?: readonly DxfLight[] } = {},
 ): DxfDrawing {
-  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null };
+  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null, current: null, lights: [] };
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
   drawRays(w);
+  const groups = groupsIn(w.entities, objects.groups ?? []);
   const hiddenLayers = new Set([...tables.layers].filter(([, l]) => !l.shown).map(([name]) => name));
   for (const name of w.hidden) hiddenLayers.add(name);
   const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
@@ -507,7 +574,19 @@ export function drawingOf(
     hiddenLayers,
     xrefs: xrefs.map((x) => ({ name: x.name, path: x.path, overlay: x.overlay, found: sources.has(x.name.toUpperCase()) })),
     missingImages: [...w.missing],
+    groups,
+    lights: [...w.lights, ...(objects.sun ?? [])],
   };
+}
+
+/** Each GROUP's members found among the drawing's entities, by their handles (an entity's handle is in its own entry). */
+function groupsIn(entities: readonly DxfEntity[], defs: readonly DxfGroupDef[]): DxfGroup[] {
+  if (defs.length === 0) return [];
+  const byHandle = new Map<string, number[]>();
+  entities.forEach((en, i) => {
+    if (en.handle) byHandle.set(en.handle, [...(byHandle.get(en.handle) ?? []), i]);
+  });
+  return defs.map((g) => ({ name: g.name, entities: g.handles.flatMap((h) => byHandle.get(h) ?? []) }));
 }
 
 /** The xref definitions by upper-case name, which is how the walk finds the inserts of them. */
@@ -914,6 +993,71 @@ function objectsByHandle(list: readonly Entry[]): Map<string, Entry> {
   return out;
 }
 
+/**
+ * The GROUP objects, by the ACAD_GROUP dictionary the root dictionary names: each entry's name (3) and the group's
+ * handle (350), and the group's members (its 340 handles). A name whose handle is not a GROUP is left out.
+ */
+function groupDefsOf(objects: ReadonlyMap<string, Entry>): DxfGroupDef[] {
+  let dictHandle = "";
+  for (const d of objects.values()) {
+    dictHandle = entryHandle(d, "ACAD_GROUP");
+    if (dictHandle) break;
+  }
+  const dict = objects.get(dictHandle);
+  if (!dict) return [];
+  const out: DxfGroupDef[] = [];
+  for (let i = 0; i + 1 < dict.pairs.length; i++) {
+    if (dict.pairs[i].code !== 3) continue;
+    const ref = dict.pairs[i + 1];
+    if (ref.code !== 350 && ref.code !== 360) continue;
+    const group = objects.get(ref.value.trim().toUpperCase());
+    if (!group || group.type !== "GROUP") continue;
+    const handles = group.pairs.filter((p) => p.code === 340).map((p) => p.value.trim().toUpperCase());
+    out.push({ name: dict.pairs[i].value.trim(), handles });
+  }
+  return out;
+}
+
+/** A SUN object as a light: its status, intensity, colour, and the date (91) and time of day (92) it is for. */
+function sunOf(e: Entry): DxfLight {
+  const aci = Math.round(numOf(e, 63, 0));
+  const color = hasCode(e, 421) ? numOf(e, 421) & 0xffffff : aci >= 1 && aci <= 255 ? aciColor(aci) : undefined;
+  return {
+    kind: "sun",
+    name: "",
+    on: numOf(e, 290, 1) !== 0,
+    intensity: numOf(e, 40, 1),
+    ...(color !== undefined ? { color } : {}),
+    ...(aci >= 1 && aci <= 255 ? { index: aci } : {}),
+    julianDay: numOf(e, 91),
+    millisOfDay: numOf(e, 92),
+  };
+}
+
+/** The extended data of an entry: each application (1001) with its groups of 1000 to 1071, or undefined when it has none. */
+function xdataOf(e: Entry): Record<string, XDataPair[]> | undefined {
+  let out: Record<string, XDataPair[]> | undefined;
+  let app: string | null = null;
+  for (const p of e.pairs) {
+    if (p.code === 1001) {
+      app = p.value.trim();
+      out = out ?? {};
+      out[app] = out[app] ?? [];
+    } else if (app !== null && out && p.code >= 1000 && p.code <= 1071) {
+      out[app].push({ code: p.code, value: p.value.trim() });
+    }
+  }
+  return out;
+}
+
+/** The handle and extended data an entity made from this entry keeps (see DxfEntity), as far as the entry gives them. */
+function idsOf(e: Entry | null): { handle?: string; xdata?: Record<string, XDataPair[]> } {
+  if (!e) return {};
+  const handle = (rawOf(e, 5) ?? "").trim().toUpperCase();
+  const xdata = xdataOf(e);
+  return { ...(handle ? { handle } : {}), ...(xdata ? { xdata } : {}) };
+}
+
 /** The handle an entry's extension dictionary is at (its 360 inside "{ACAD_XDICTIONARY"), or "". */
 function xdicOf(e: Entry): string {
   const i = e.pairs.findIndex((p) => p.code === 102 && p.value.trim().toUpperCase() === "{ACAD_XDICTIONARY");
@@ -1234,7 +1378,10 @@ function readEntries(list: readonly Entry[], w: Walk, place: Place): void {
     }
     // invisible entities (a dynamic block's other visibility states, for one) are not drawn
     if (numOf(e, 60) === 1) continue;
+    const outer = w.current;
+    w.current = e;
     readOne(e, kids, w, place);
+    w.current = outer;
   }
 }
 
@@ -1269,6 +1416,36 @@ function takeKids(list: readonly Entry[], from: number, kind: string): { kids: E
 /** Entities whose coordinates are in their object coordinate system (OCS), set by the extrusion 210/220/230. */
 const IN_OCS = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT", "ATTRIB", "INSERT", "SOLID", "TRACE", "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "ACAD_TABLE", "HATCH"]);
 
+/**
+ * A LIGHT entity: its type (70: 1 distant, 2 point, 3 spot), layer, status (290), intensity (40), position (10) and target (11),
+ * moved into the drawing by the inserts it is in, and its colour (421 true colour, else 63 index colour). Not drawn; it
+ * is counted as read, not skipped.
+ */
+function light(w: Walk, place: Place, e: Entry, layer: string): void {
+  const kind = ({ 1: "distant", 2: "point", 3: "spot" } as Record<number, DxfLight["kind"]>)[numOf(e, 70, 1)];
+  if (!kind) {
+    skip(w, e.type);
+    return;
+  }
+  const pos = (code: number): { x: number; y: number; z: number } => {
+    const p = placeFlat(place.m3, [numOf(e, code), numOf(e, code + 10), numOf(e, code + 20)]);
+    return { x: p[0], y: p[1], z: p[2] };
+  };
+  const aci = Math.round(numOf(e, 63, 0));
+  const color = hasCode(e, 421) ? numOf(e, 421) & 0xffffff : aci >= 1 && aci <= 255 ? aciColor(aci) : undefined;
+  w.lights.push({
+    kind,
+    name: (rawOf(e, 1) ?? "").trim(),
+    layer,
+    on: numOf(e, 290, 1) !== 0,
+    intensity: numOf(e, 40, 1),
+    at: pos(10),
+    ...(kind === "spot" || kind === "distant" ? { target: pos(11) } : {}),
+    ...(color !== undefined ? { color } : {}),
+    ...(aci >= 1 && aci <= 255 ? { index: aci } : {}),
+  });
+}
+
 function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void {
   // a 3D polyline (flag 8) is in world coordinates, like LINE and the rest
   const ocs = IN_OCS.has(e.type) && !(e.type === "POLYLINE" && (numOf(e, 70) & 8) !== 0) ? ocsOf(e) : null;
@@ -1287,6 +1464,8 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       const a = pointOf(e, 10);
       const b = pointOf(e, 11);
       push(w, e.type, layer, withZ(a && b ? lineShape(m, a, b) : null, [zIn(place.m3, point3Of(e, 10)), zIn(place.m3, point3Of(e, 11))]), style);
+      // a line's ends are in world coordinates; its thickness runs along its extrusion
+      if (e.type === "LINE" && a && b) thicken(w, place, e, layer, style, [point3Of(e, 10), point3Of(e, 11)], false, null, ocs3Of(e));
       return;
     }
     case "LWPOLYLINE": {
@@ -1299,6 +1478,12 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       // a file whose vertices give their own widths keeps the constant width (43) as the pen weight of its plain segments
       const kept = numOf(e, 370, -1) < 0 && width > 0 && !constant ? { ...style, weight: width * unitMm(w) } : style;
       pushPolyline(w, e, layer, polylineParts(m, widened, closed, unitMm(w), numOf(e, 370, -1) < 0), kept);
+      if (numOf(e, 39) !== 0) {
+        const plan = tracePoints(verts, closed);
+        const o = ocs3Of(e);
+        // AutoCAD's hidden-line rule caps circles, solids, traces and wide segments, not a plain polyline: a closed one is an open tube
+        thicken(w, place, e, layer, style, plan.map((p) => ocsPt3(o, p, ocsElevation(e))), closed, null, o);
+      }
       return;
     }
     case "POLYLINE": {
@@ -1334,6 +1519,12 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
         return;
       }
       pushPolyline(w, e, layer, polylineParts(m, verts, closed, unitMm(w), numOf(e, 370, -1) < 0), style);
+      if (numOf(e, 39) !== 0) {
+        const plan = tracePoints(verts, closed);
+        const o = ocs3Of(e);
+        // AutoCAD's hidden-line rule caps circles, solids, traces and wide segments, not a plain polyline: a closed one is an open tube
+        thicken(w, place, e, layer, style, plan.map((p) => ocsPt3(o, p, ocsElevation(e))), closed, null, o);
+      }
       return;
     }
     case "SOLID":
@@ -1343,6 +1534,11 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       const outline = pts.filter((p, i) => i === 0 || !same(p, pts[i - 1]));
       if (outline.length > 1 && same(outline[0], outline[outline.length - 1])) outline.pop();
       push(w, e.type, layer, outline.length >= 3 ? { kind: "fill", rings: [outline.map((p) => applyPt(m, p))] } : null, style);
+      // a thickened solid or trace is a closed outline pushed along its extrusion, filled at both ends
+      if (outline.length >= 3 && numOf(e, 39) !== 0) {
+        const o = ocs3Of(e);
+        thicken(w, place, e, layer, style, outline.map((p) => ocsPt3(o, p, ocsElevation(e))), true, outline, o);
+      }
       return;
     }
     case "3DFACE": {
@@ -1410,6 +1606,12 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       const c = pointOf(e, 10);
       const r = numOf(e, 40);
       push(w, e.type, layer, c && r > 0 ? curveOn(m, c, { x: r, y: 0 }, { x: 0, y: r }, 0, TWO_PI) : null, style);
+      if (c && r > 0 && numOf(e, 39) !== 0) {
+        // a thickened circle is a closed outline in its plane, filled at both ends
+        const plan = arcSamples(c, r, 0, TWO_PI);
+        const o = ocs3Of(e);
+        thicken(w, place, e, layer, style, plan.map((p) => ocsPt3(o, p, ocsElevation(e))), true, plan, o);
+      }
       return;
     }
     case "ARC": {
@@ -1418,6 +1620,12 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       const start = numOf(e, 50);
       const span = sweepRad(start, numOf(e, 51));
       push(w, e.type, layer, c && r > 0 ? curveOn(m, c, { x: r, y: 0 }, { x: 0, y: r }, start * DEG, span) : null, style);
+      if (c && r > 0 && span > 0 && numOf(e, 39) !== 0) {
+        // a thickened arc is its curve pushed along the extrusion: its walls, with no caps
+        const plan = arcSamples(c, r, start * DEG, span);
+        const o = ocs3Of(e);
+        thicken(w, place, e, layer, style, plan.map((p) => ocsPt3(o, p, ocsElevation(e))), false, null, o);
+      }
       return;
     }
     case "ELLIPSE": {
@@ -1453,6 +1661,9 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "ACAD_TABLE":
       // a table draws as an insert of its anonymous block, which holds its lines and cell text
       insert(w, place, m, e, layer, [], style);
+      return;
+    case "LIGHT":
+      light(w, place, e, layer);
       return;
     // definitions and sequence markers, not objects of their own
     case "ATTDEF":
@@ -1512,7 +1723,7 @@ function push(w: Walk, type: string, layer: string, shape: DxfShape | null, styl
     skip(w, type);
     return;
   }
-  w.entities.push({ type, layer, shape, style });
+  w.entities.push({ type, layer, shape, style, ...idsOf(w.current) });
 }
 
 /**
@@ -2469,6 +2680,45 @@ export function pushMesh(w: Walk, place: Place, type: string, layer: string, fac
   const mesh: DxfMesh = { type, layer, style, faces: placed, fill: surfaceFill(style) };
   w.meshes.push(mesh);
   w.faceRun = type === "3DFACE" ? { layer, color: style.color, index: style.index, faces: placed, mesh } : null;
+}
+
+/**
+ * The 3D point of an object-coordinate point p at elevation z, in the entity's frame: o is the entity's
+ * object system (ocs3Of), null for the usual +z, where the point is only lifted to z.
+ */
+function ocsPt3(o: Affine3 | null, p: Pt, z: number): Pt3 {
+  if (!o) return { x: p.x, y: p.y, z };
+  return { x: o[0] * p.x + o[1] * p.y + o[2] * z, y: o[4] * p.x + o[5] * p.y + o[6] * z, z: o[8] * p.x + o[9] * p.y + o[10] * z };
+}
+
+/**
+ * Points along the circle c + r(cos t, sin t) from t0 over span radians, in object coordinates, every
+ * STEP_DEG. A full turn gives its points once each (no repeated end point).
+ */
+function arcSamples(c: Pt, r: number, t0: number, span: number): Pt[] {
+  const full = span >= TWO_PI - 1e-9;
+  const steps = Math.max(1, Math.ceil(span / (STEP_DEG * DEG)));
+  const out: Pt[] = [];
+  for (let k = 0; k <= steps; k++) {
+    if (full && k === steps) break;
+    const t = t0 + (span * k) / steps;
+    out.push({ x: c.x + r * Math.cos(t), y: c.y + r * Math.sin(t) });
+  }
+  return out;
+}
+
+/**
+ * Adds the walls and caps of an entity with a thickness (group 39): base is its outline in the entity's
+ * frame (ocsPt3 of its object-coordinate points, or world points for a LINE), up is the thickness along
+ * the extrusion (o's z column, +z for none). The faces go into the drawing's meshes like a 3DFACE's, in
+ * the entity's layer and colour, and the flat shape in plan is drawn as before.
+ */
+function thicken(w: Walk, place: Place, e: Entry, layer: string, style: DxfStyle, base: readonly Pt3[], closed: boolean, plan: readonly Pt[] | null, o: Affine3 | null): void {
+  const t = numOf(e, 39);
+  if (!(t !== 0) || base.length < 2 || !base.every(finite3)) return;
+  const up = o ? { x: t * o[2], y: t * o[6], z: t * o[10] } : { x: 0, y: 0, z: t };
+  const faces = thickenedFaces(base, closed, up, plan);
+  if (faces.length > 0) pushMesh(w, place, e.type, layer, faces, style);
 }
 
 function finite3(p: Pt3): boolean {

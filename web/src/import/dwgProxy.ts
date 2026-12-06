@@ -47,6 +47,10 @@ const LWPOLYLINE = 33;
 const PUSH_MATRIX = 29;
 const PUSH_MATRIX2 = 30;
 const POP_MATRIX = 31;
+// the attribute records that set a marker, a fill flag and a material (ODA: SUBENT_MARKER 19, SUBENT_FILLON 20, sub-entity material 34)
+const MARKER = 19;
+const FILL_ON = 20;
+const MATERIAL = 34;
 
 /** The largest lineweight in hundredths of a millimetre; a larger unsigned value is a negative code. */
 const MAX_LINEWEIGHT = 2111;
@@ -280,6 +284,13 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
         case LAYER:
         case LINETYPE:
           // a layer or line type is an index into the file's tables, which this reader does not keep in order; left out
+          break;
+        case MARKER:
+        case FILL_ON:
+        case MATERIAL:
+          // a point marker, a fill flag and a material change how a shape is marked or filled, not its outline, which
+          // is all this reader draws; they are read past (their size counts them) and not counted as unsupported
+          if (d.byteLength < 4) throw new RangeError("a marker, fill or material record holds at least one number");
           break;
         case CIRCLE: {
           const centre = ocsOf(vec(d, 32));

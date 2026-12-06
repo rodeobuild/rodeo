@@ -10,6 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Pt } from "../core/types.ts";
 import { dxfCodePage, dxfFontFamily, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfShape } from "./dxf.ts";
+import { earClip } from "./dxfThick.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -779,6 +780,16 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
   check(drawn.entities.some((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline" && e.shape.points.length === 3), "a proxy entity's polyline record comes in with its three vertices");
   check(drawn.skipped.ACAD_PROXY_ENTITY === undefined, "a proxy entity whose shapes are read is not counted as skipped");
 
+  // a marker (19), a fill flag (20) and a material (34) set the state of what follows, not an outline: read past, the circle still comes in
+  const attrs = parseDxf(drawingOf(proxyOf("7", graphic(
+    record(19, Uint8Array.from([0x99, 0x3a, 0, 0])),
+    record(20, Uint8Array.from([1, 0, 0, 0])),
+    record(34, Uint8Array.from([0x96, 0, 0, 0, 0, 0, 0, 0])),
+    record(2, doubles(1, 2, 0, 3, 0, 0, 1)),
+  ))));
+  check(attrs.entities.length === 1 && attrs.entities[0].type === "CIRCLE" && attrs.skipped.ACAD_PROXY_ENTITY === undefined,
+    "a proxy's marker, fill and material records are read past and its circle still comes in");
+
   // the object data after 161 is not drawing: a circle record in it is not drawn
   const objectOnly = parseDxf(drawingOf(proxyOf("0", graphic(), hexOf(record(2, doubles(1, 2, 0, 3, 0, 0, 1))))));
   check(objectOnly.entities.length === 0, "a proxy entity's object data (after 161) is not read as its drawing");
@@ -819,6 +830,154 @@ check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily(
   // a 36 mm film with a 50 mm lens: a 36 unit view height is seen from 50 units off, as (36 / 2) / tan(atan(18 / 50))
   check(persp !== undefined && persp.projection === "perspective" && vecNear(persp.location, [0, 0, 50]) && near(persp.frustum.near, 5),
     `a perspective view is seen from its lens distance (${JSON.stringify(persp?.location)})`);
+}
+
+// ---- thickness (39): walls and caps of thickened entities, as meshes; the flat shape in plan is kept ----------
+
+{
+  // the box of every corner of a drawing's meshes: [minX, minY, minZ, maxX, maxY, maxZ]
+  const boxOf = (faces: readonly (readonly number[])[]): number[] => {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (const f of faces) for (let i = 0; i + 2 < f.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        b[k] = Math.min(b[k], f[i + k]);
+        b[k + 3] = Math.max(b[k + 3], f[i + k]);
+      }
+    }
+    return b;
+  };
+  const boxNear = (b: readonly number[], want: readonly number[], tol: number): boolean => want.every((x, i) => near(b[i], x, tol));
+
+  // a circle of radius 0.4 at (2.4, 0, 0) in the x-z plane (extrusion -y), thickness -1.8: a tube from y 0 to 1.8
+  const tube = parseDxf(drawingOf([
+    [0, "CIRCLE"], [8, "W"], [10, "2.4"], [20, "0"], [30, "0"], [40, "0.4"], [39, "-1.8"], [210, "0"], [220, "-1"], [230, "0"],
+  ]));
+  const tubeMesh = tube.meshes[0];
+  check(tube.meshes.length === 1 && tubeMesh.type === "CIRCLE" && tubeMesh.layer === "W",
+    `a thickened circle is one mesh, of its type and layer (${tube.meshes.length} meshes)`);
+  check(tubeMesh !== undefined && boxNear(boxOf(tubeMesh.faces), [2.0, 0, -0.4, 2.8, 1.8, 0.4], 0.01),
+    `a thickened circle's walls fill its box along the extrusion: x 2.0 to 2.8, y 0 to 1.8, z ±0.4 (${tubeMesh ? boxOf(tubeMesh.faces).map((x) => x.toFixed(3)).join(" ") : "none"})`);
+  // a circle lying flat (+z) keeps its plan shape, and its thickness goes up z from its own height
+  const plan = parseDxf(drawingOf([[0, "CIRCLE"], [8, "W"], [10, "2.4"], [20, "0"], [30, "1"], [40, "0.4"], [39, "2"]]));
+  check(plan.entities.length === 1 && plan.entities[0].shape.kind === "arc" && plan.meshes.length === 1 && boxNear(boxOf(plan.meshes[0].faces), [2.0, -0.4, 1, 2.8, 0.4, 3], 0.01),
+    "a flat thickened circle keeps its plan arc and its walls and caps rise from its height 1 to 3");
+
+  // a square of 10 by 10 at elevation 2, thickness 5 up the z axis: four walls and no top or bottom, as AutoCAD's
+  // hidden-line view caps only circles, solids, traces and wide segments (a closed plain polyline is an open tube)
+  const slab = parseDxf(drawingOf([
+    [0, "LWPOLYLINE"], [8, "S"], [90, "4"], [70, "1"], [38, "2"], [39, "5"],
+    [10, "0"], [20, "0"], [10, "10"], [20, "0"], [10, "10"], [20, "10"], [10, "0"], [20, "10"],
+  ]));
+  const slabMesh = slab.meshes[0];
+  check(slab.meshes.length === 1 && slabMesh.faces.length === 4,
+    `a closed square thickened 5 is four walls and no caps (${slab.meshes.length} meshes, ${slabMesh?.faces.length} faces)`);
+  check(slabMesh !== undefined && boxNear(boxOf(slabMesh.faces), [0, 0, 2, 10, 10, 7], 1e-9),
+    "a thickened square sits from its elevation 2 up to 7, over its own footprint");
+
+  // a line along x, 4 long, thickness 3 up z: one wall of four corners
+  const wall = parseDxf(drawingOf([[0, "LINE"], [8, "L"], [10, "0"], [20, "0"], [30, "0"], [11, "4"], [21, "0"], [31, "0"], [39, "3"]]));
+  check(wall.meshes.length === 1 && wall.meshes[0].faces.length === 1 && wall.meshes[0].faces[0].length === 12
+    && boxNear(boxOf(wall.meshes[0].faces), [0, 0, 0, 4, 0, 3], 1e-9),
+    "a thickened line is one wall from its ends up its thickness");
+
+  // no thickness, no mesh: the same circle without 39 makes none
+  const flat = parseDxf(drawingOf([[0, "CIRCLE"], [8, "W"], [10, "0"], [20, "0"], [40, "1"]]));
+  check(flat.meshes.length === 0, "an entity with no thickness makes no mesh");
+
+  // ear clipping: an L-shaped outline of six corners gives four triangles covering its area of 3
+  const L: Pt[] = [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 2 }, { x: 0, y: 2 }];
+  const tris = earClip(L);
+  const area = tris.reduce((s, [i, j, k]) => s + Math.abs((L[j].x - L[i].x) * (L[k].y - L[i].y) - (L[k].x - L[i].x) * (L[j].y - L[i].y)) / 2, 0);
+  check(tris.length === 4 && near(area, 3, 1e-9), `an L-shaped outline is ear-clipped into four triangles of its area 3 (${tris.length}, ${area})`);
+}
+
+// ---- GROUP objects, LIGHT entities and the SUN object, and XDATA on each entity ---------------------------------
+
+{
+  // a drawing with two lines (handles 20 and 21) and a third (handle 22) that no group holds; the OBJECTS section has
+  // the root dictionary naming ACAD_GROUP, which names two GROUP objects: "*A1" holds 20 and 22, "*A2" holds 21 and a
+  // handle no entity has
+  const text = dxf([
+    ...header(),
+    [0, "SECTION"], [2, "TABLES"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [5, "20"], [8, "0"], [10, "0"], [20, "0"], [11, "5"], [21, "0"],
+    [0, "LINE"], [5, "21"], [8, "0"], [10, "0"], [20, "1"], [11, "5"], [21, "1"],
+    [0, "LINE"], [5, "22"], [8, "0"], [10, "0"], [20, "2"], [11, "5"], [21, "2"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "DICTIONARY"], [5, "C"], [100, "AcDbDictionary"], [3, "ACAD_GROUP"], [350, "D"],
+    [0, "DICTIONARY"], [5, "D"], [100, "AcDbDictionary"], [3, "*A1"], [350, "E"], [3, "*A2"], [350, "F"],
+    [0, "GROUP"], [5, "E"], [100, "AcDbGroup"], [300, "first"], [70, "0"], [71, "1"], [340, "20"], [340, "22"],
+    [0, "GROUP"], [5, "F"], [100, "AcDbGroup"], [300, "second"], [70, "0"], [71, "1"], [340, "21"], [340, "99"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const g = parseDxf(text);
+  const groups = g.groups ?? [];
+  check(groups.map((x) => x.name).join(",") === "*A1,*A2", `the ACAD_GROUP dictionary's groups come in by name (${groups.map((x) => x.name).join(", ")})`);
+  const handleAt = (i: number): string | undefined => g.entities[i]?.handle;
+  check(groups[0]?.entities.length === 2 && groups[0].entities.map(handleAt).join(",") === "20,22",
+    `a group's members are the entities whose handles it names, in its order (${groups[0]?.entities.map(handleAt).join(",")})`);
+  check(groups[1]?.entities.length === 1 && handleAt(groups[1].entities[0]) === "21", "a member handle no entity has is left out, and the rest of the group is kept");
+  check(g.entities.length === 3 && g.entities.every((e) => e.handle !== undefined), "every entity keeps its handle (group 5)");
+}
+
+{
+  // a LIGHT: a spot (70 = 3) at (1,2,3) pointing at (4,5,6), 63 colour 5, intensity 2; a point light in a block inserted at
+  // (10,0,0); and a SUN object in OBJECTS with its date and time
+  const text = dxf([
+    ...header(),
+    [0, "SECTION"], [2, "TABLES"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"],
+    [0, "BLOCK"], [8, "0"], [2, "B"], [10, "0"], [20, "0"], [30, "0"], [70, "0"],
+    [0, "LIGHT"], [8, "0"], [1, "Lamp"], [70, "2"], [290, "1"], [63, "5"], [40, "3"], [10, "1"], [20, "0"], [30, "0"],
+    [0, "ENDBLK"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LIGHT"], [8, "0"], [1, "Spot"], [70, "3"], [290, "0"], [63, "5"], [40, "2"], [10, "1"], [20, "2"], [30, "3"], [11, "4"], [21, "5"], [31, "6"],
+    [0, "INSERT"], [8, "0"], [2, "B"], [10, "10"], [20, "0"], [30, "0"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"],
+    [0, "SUN"], [5, "761"], [100, "AcDbSun"], [90, "1"], [290, "1"], [63, "7"], [421, "16777215"], [40, "1.5"], [91, "2458383"], [92, "54000000"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const l = parseDxf(text).lights ?? [];
+  const spot = l.find((x) => x.name === "Spot");
+  check(spot !== undefined && spot.kind === "spot" && spot.on === false && spot.intensity === 2 && spot.index === 5 && spot.color === 0x0000ff
+    && spot.at?.x === 1 && spot.at?.y === 2 && spot.at?.z === 3 && spot.target?.x === 4 && spot.target?.y === 5 && spot.target?.z === 6,
+    "a spot light comes in with its type, status, intensity, index colour, position and target");
+  const lamp = l.find((x) => x.name === "Lamp");
+  check(lamp !== undefined && lamp.kind === "point" && lamp.target === undefined && lamp.at?.x === 11 && lamp.at?.y === 0,
+    "a point light in an insert is moved by the insert (x 1 plus 10) and has no target");
+  const sun = l.find((x) => x.kind === "sun");
+  check(sun !== undefined && sun.julianDay === 2458383 && sun.millisOfDay === 54000000 && sun.color === 0xffffff && sun.intensity === 1.5,
+    "the SUN object comes in with its date, time of day, true colour and intensity");
+  check(parseDxf(text).skipped.LIGHT === undefined, "LIGHT entities are read, not counted as skipped");
+}
+
+{
+  // XDATA: two applications on one line, the second with a string, a point and a real; the first's name repeats
+  const text = dxf([
+    ...header(),
+    [0, "SECTION"], [2, "TABLES"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [1001, "APP_A"], [1000, "hello"], [1070, "7"],
+    [1001, "APP_B"], [1000, "x"], [1010, "1.5"], [1020, "2"], [1030, "3"], [1040, "0.25"],
+    [1001, "APP_A"], [1040, "9"],
+    [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const x = parseDxf(text).entities[0]?.xdata;
+  check(x !== undefined && Object.keys(x).join(",") === "APP_A,APP_B", "an entity's XDATA is keyed by its application names");
+  check(x?.APP_A.map((p) => `${p.code}=${p.value}`).join(" ") === "1000=hello 1070=7 1040=9", `an application's groups are kept in order, repeated names joined (${x?.APP_A.map((p) => `${p.code}=${p.value}`).join(" ")})`);
+  check(x?.APP_B.length === 5 && x.APP_B[1].code === 1010 && x.APP_B[1].value === "1.5", "a point (1010) and a real (1040) are kept as their code and value");
+  check(parseDxf(drawingOf([[0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"]])).entities[0].xdata === undefined,
+    "an entity with no XDATA has no xdata field");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
