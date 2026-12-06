@@ -4,8 +4,12 @@
 // they print in and their line widths; curves are flattened; Form XObjects are followed. Text is
 // read through each font's ToUnicode map or its encoding, and runs on one baseline are joined into
 // one string. A picture is read when its edges run along the page's axes and its format is one read
-// here: a JPEG as it is, other samples as PNG, an 8-bit soft mask as transparency. Turned pictures,
-// other formats, shadings and clipping are left out (and counted).
+// here: a JPEG as it is, other samples as PNG, an 8-bit soft mask as transparency. Rectangular clips
+// cut what they cover; a clip that isn't a rectangle is noted and not applied. Optional content (PDF
+// layers) hides its off groups and names what it draws. Dashes, caps, joins and mitres come through as
+// line styles. A gradient (axial or radial shading with type 2 functions) comes in as its middle
+// colour. Annotations are drawn from their normal appearances. Turned pictures, other formats and
+// other shadings are left out (and counted).
 //
 // Objects are found by scanning the file for "n g obj" and inside object streams, so a damaged
 // cross-reference table doesn't matter; the last definition of an object wins, as an incremental
@@ -14,6 +18,7 @@
 
 import { crc32, setU32be } from "../core/bytes.ts";
 import type { BBox, Pt } from "../core/types.ts";
+import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -35,6 +40,19 @@ export interface PdfPath {
   fill: PdfColor | null;
   /** stroke width in points (0 is the thinnest line the device draws) */
   width: number;
+  /**
+   * The dash pattern in points, in the form the DXF reader gives a line type: a dash is positive,
+   * a gap negative and a dot 0. Empty when the line is solid. The phase is not kept.
+   */
+  dashes: readonly number[];
+  /** line cap as the PDF's J gives it: 0 butt, 1 round, 2 square */
+  cap: number;
+  /** line join as the PDF's j gives it: 0 mitre, 1 round, 2 bevel */
+  join: number;
+  /** mitre limit as the PDF's M gives it */
+  miter: number;
+  /** the optional content group (PDF layer) the path is drawn in, when the file names one */
+  layer?: string;
 }
 
 export interface PdfText {
@@ -46,6 +64,8 @@ export interface PdfText {
   size: number;
   text: string;
   color: PdfColor;
+  /** the optional content group (PDF layer) the text is drawn in, when the file names one */
+  layer?: string;
 }
 
 /** A picture on the page: the box it fills, in page points, and its pixels. */
@@ -63,6 +83,8 @@ export interface PdfPicture {
   alpha?: { width: number; height: number; bytes: Uint8Array };
   /** how many of the page's paths were painted before it: it lies over those and beneath the rest */
   over: number;
+  /** the optional content group (PDF layer) the picture is drawn in, when the file names one */
+  layer?: string;
 }
 
 export interface PdfPage {
@@ -75,6 +97,10 @@ export interface PdfPage {
   pictures: PdfPicture[];
   /** what was left out, by kind */
   skipped: Record<string, number>;
+  /** the names of the optional content groups the paths, texts and pictures are drawn in, in paint order */
+  layers: string[];
+  /** things the file does that Rodeo reads but does not apply, one sentence each (a non-rectangular clip, say) */
+  notes: string[];
 }
 
 export interface PdfFile {
@@ -509,6 +535,7 @@ function lastIndexOf(b: Uint8Array, pat: Uint8Array): number {
 }
 
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
+const isLetter = (c: number): boolean => (c | 32) >= 97 && (c | 32) <= 122;
 
 /** Each "n g obj" in the file, as [n, where its object starts], in file order. */
 function scanObjects(b: Uint8Array): [number, number][] {
@@ -527,6 +554,8 @@ function scanObjects(b: Uint8Array): [number, number][] {
     const end = j + 1;
     if (!isDigit(b[j])) continue;
     while (j >= 0 && isDigit(b[j])) j--;
+    // the number may follow a keyword with no space, as "endobj4 0 obj" does in some writers' linearized files
+    if (j >= 0 && !SPACE[b[j]] && !DELIM[b[j]] && !isLetter(b[j])) continue;
     if (end - (j + 1) > 10) continue;
     let n = 0;
     for (let k = j + 1; k < end; k++) n = n * 10 + (b[k] - 48);
@@ -743,8 +772,15 @@ const GLYPHS: Readonly<Record<string, string>> = {
   udieresis: "ü", odieresis: "ö", adieresis: "ä", germandbls: "ß", diameter: "⌀", Omega: "Ω",
 };
 
+/** The Greek glyph names of Symbol, in the order of their letters (alpha to omega, 24 each). */
+const GREEK_NAMES = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega"];
+const GREEK_LOWER = "αβγδεζηθικλμνξοπρστυφχψω";
+const GREEK_UPPER = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ";
+
 function glyphChar(name: string): string | null {
   if (name.length === 1) return name;
+  const greek = GREEK_NAMES.indexOf(name.toLowerCase());
+  if (greek >= 0) return name === name.toLowerCase() ? GREEK_LOWER[greek] : GREEK_UPPER[greek];
   const g = GLYPHS[name];
   if (g) return g;
   const uni = /^uni([0-9A-Fa-f]{4,6})$/.exec(name) ?? /^u([0-9A-Fa-f]{4,6})$/.exec(name);
@@ -858,23 +894,21 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
   const fm = r.get(font.get("FontMatrix"));
   // a Type 3 font's widths are in its own glyph space
   const k = subtype === "Type3" && Array.isArray(fm) ? num(r.get(fm[0]), 0.001) * 1000 : 1;
-  const chars: (string | null)[] = Array.from({ length: 256 }, (_, c) => winAnsi(c));
-  const enc = r.get(font.get("Encoding"));
-  if (isDict(enc)) {
-    const diffs = r.get(enc.get("Differences"));
-    if (Array.isArray(diffs)) {
-      let code = 0;
-      for (const d of diffs) {
-        const v = r.get(d);
-        if (typeof v === "number") code = v;
-        else if (v instanceof Name && code < 256) chars[code++] = glyphChar(v.v);
-      }
-    }
-  }
+  // the glyph each code stands for: the base encoding (named, or the font's own), then /Differences
+  const face = standardFace(nameOf(r.get(font.get("BaseFont"))));
+  const names = encodingNames(r, r.get(font.get("Encoding")), face?.family ?? null, subtype === "TrueType" ? "WinAnsiEncoding" : "StandardEncoding");
+  const chars: string[] = names.map((n) => (n === null ? "" : (WIN_NAME_CHARS.get(n) ?? glyphChar(n) ?? "")));
   const avg = widths.length ? widths.reduce((s, v) => s + v, 0) / widths.length : 500;
+  // without /Widths, a standard font takes its Core 14 widths by glyph name (Courier is 600 throughout)
+  const table = face && face.family !== "Courier" ? standardWidthTable(face.key) : null;
+  const standard = widths.length === 0 ? face : null;
   return {
     twoByte: false,
     width: (code) => {
+      if (standard) {
+        const v = standard.family === "Courier" ? 600 : (table?.get(names[code] ?? "") ?? 0);
+        return v * k;
+      }
       const i = code - first;
       const v = i >= 0 && i < widths.length ? widths[i] : missing || avg;
       return v * k;
@@ -882,6 +916,76 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     text: (code) => toUnicode?.get(code) ?? chars[code] ?? "",
   };
 }
+
+/** The Core 14 face a font's BaseFont names, by family and style (a subset tag is ignored); null for any other font. */
+function standardFace(base: string | null): { family: string; key: string } | null {
+  if (!base) return null;
+  const n = base.replace(/^[A-Z]{6}\+/, "").toLowerCase();
+  const bold = /bold|black|heavy|demi/.test(n);
+  const italic = /italic|oblique/.test(n);
+  if (/symbol/.test(n)) return { family: "Symbol", key: "Symbol" };
+  if (/zapf|dingbat/.test(n)) return { family: "ZapfDingbats", key: "ZapfDingbats" };
+  if (/helvetica|arial/.test(n)) return { family: "Helvetica", key: bold ? "Helvetica-Bold" : "Helvetica" };
+  if (/times/.test(n)) {
+    const key = bold && italic ? "Times-BoldItalic" : bold ? "Times-Bold" : italic ? "Times-Italic" : "Times-Roman";
+    return { family: "Times", key };
+  }
+  if (/courier/.test(n)) return { family: "Courier", key: "Courier" };
+  return null;
+}
+
+const widthTables = new Map<string, Map<string, number>>();
+/** A Core 14 face's glyph advances by name, parsed once from the table. */
+function standardWidthTable(key: string): Map<string, number> {
+  let t = widthTables.get(key);
+  if (!t) {
+    t = new Map();
+    const parts = (STANDARD_WIDTHS[key] ?? []).join(" ").split(" ");
+    for (let i = 0; i + 1 < parts.length; i += 2) t.set(parts[i], Number(parts[i + 1]));
+    widthTables.set(key, t);
+  }
+  return t;
+}
+
+type BaseEncoding = keyof typeof STANDARD_ENCODINGS;
+
+/**
+ * The glyph name each of a simple font's 256 codes stands for (null when none): the encoding it names
+ * or inherits (`/Encoding` as a name, or `/BaseEncoding` in a dictionary), else the font's own built-in
+ * one for Symbol and ZapfDingbats, else `fallback`; then its /Differences on top.
+ */
+function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding): (string | null)[] {
+  const named = (n: string | null): BaseEncoding | null => {
+    if (n === "StandardEncoding" || n === "MacExpertEncoding") return "StandardEncoding";
+    if (n === "MacRomanEncoding" || n === "WinAnsiEncoding") return n;
+    return null;
+  };
+  let base: BaseEncoding | null = named(nameOf(enc));
+  if (!base && isDict(enc)) base = named(nameOf(r.get(enc.get("BaseEncoding"))));
+  if (!base) base = family === "Symbol" ? "SymbolEncoding" : family === "ZapfDingbats" ? "ZapfDingbatsEncoding" : fallback;
+  const table = STANDARD_ENCODINGS[base].join(" ").split(" ");
+  const names: (string | null)[] = Array.from({ length: 256 }, (_, c) => (table[c] === "-" || table[c] === undefined ? null : table[c]));
+  if (isDict(enc)) {
+    const diffs = r.get(enc.get("Differences"));
+    if (Array.isArray(diffs)) {
+      let code = 0;
+      for (const d of diffs) {
+        const v = r.get(d);
+        if (typeof v === "number") code = v;
+        else if (v instanceof Name && code < 256) names[code++] = v.v;
+      }
+    }
+  }
+  return names;
+}
+
+/** WinAnsi's glyph names with their characters, so a name in any standard encoding finds its text. */
+const WIN_NAME_CHARS = new Map<string, string>();
+STANDARD_ENCODINGS.WinAnsiEncoding.join(" ")
+  .split(" ")
+  .forEach((n, c) => {
+    if (n !== "-") WIN_NAME_CHARS.set(n, winAnsi(c));
+  });
 
 // ---- pictures ------------------------------------------------------------------------------
 
@@ -1028,6 +1132,228 @@ const DEVICE_CMYK: ColorSpace = {
 /** a pattern paints with something openvwx doesn't draw; it's shown mid-grey */
 const PATTERN: ColorSpace = { n: 0, initial: [], rgb: () => gray(0.5) };
 
+// ---- clipping, dashes, colour and layers --------------------------------------------------
+
+const boxMeet = (a: BBox, b: BBox): BBox => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+const boxEmpty = (b: BBox): boolean => !(b.x1 > b.x0 && b.y1 > b.y0);
+const inBox = (p: Pt, b: BBox): boolean => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
+const sameAt = (a: Pt, b: Pt): boolean => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+
+/** The points without repeats in a row, and without the closing point that repeats the first. */
+function uniquePoints(points: readonly Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (const p of points) if (!out.length || !sameAt(out[out.length - 1], p)) out.push(p);
+  if (out.length > 1 && sameAt(out[0], out[out.length - 1])) out.pop();
+  return out;
+}
+
+/** The rectangle a clip path is when it is one axis-aligned rectangle; null for anything else. */
+function rectOf(subs: readonly PdfSubpath[]): BBox | null {
+  if (subs.length !== 1) return null;
+  const pts = uniquePoints(subs[0].points);
+  if (pts.length !== 4) return null;
+  const x0 = Math.min(...pts.map((p) => p.x));
+  const x1 = Math.max(...pts.map((p) => p.x));
+  const y0 = Math.min(...pts.map((p) => p.y));
+  const y1 = Math.max(...pts.map((p) => p.y));
+  if (!(x1 > x0 && y1 > y0)) return null;
+  const corner = (p: Pt): boolean => (Math.abs(p.x - x0) < 1e-6 || Math.abs(p.x - x1) < 1e-6) && (Math.abs(p.y - y0) < 1e-6 || Math.abs(p.y - y1) < 1e-6);
+  return pts.every(corner) ? { x0, y0, x1, y1 } : null;
+}
+
+/** A polygon cut to a rectangle, one edge of the rectangle at a time (Sutherland and Hodgman). */
+function cutPolygon(pts: readonly Pt[], r: BBox): Pt[] {
+  const halve = (ps: readonly Pt[], inside: (p: Pt) => boolean, cut: (a: Pt, b: Pt) => Pt): Pt[] => {
+    const out: Pt[] = [];
+    for (let i = 0; i < ps.length; i++) {
+      const cur = ps[i];
+      const prev = ps[(i + ps.length - 1) % ps.length];
+      const ci = inside(cur);
+      const pi = inside(prev);
+      if (ci) {
+        if (!pi) out.push(cut(prev, cur));
+        out.push(cur);
+      } else if (pi) out.push(cut(prev, cur));
+    }
+    return out;
+  };
+  const atX = (x: number) => (a: Pt, b: Pt): Pt => ({ x, y: a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y) });
+  const atY = (y: number) => (a: Pt, b: Pt): Pt => ({ x: a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x), y });
+  let out = halve([...pts], (p) => p.x >= r.x0, atX(r.x0));
+  if (out.length) out = halve(out, (p) => p.x <= r.x1, atX(r.x1));
+  if (out.length) out = halve(out, (p) => p.y >= r.y0, atY(r.y0));
+  if (out.length) out = halve(out, (p) => p.y <= r.y1, atY(r.y1));
+  return out;
+}
+
+/** The part of the segment a to b inside a rectangle (Liang and Barsky), or null when none is. */
+function cutSegment(a: Pt, b: Pt, r: BBox): [Pt, Pt] | null {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  // each edge gives p * t <= q
+  const edge = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  if (!edge(-dx, a.x - r.x0) || !edge(dx, r.x1 - a.x) || !edge(-dy, a.y - r.y0) || !edge(dy, r.y1 - a.y)) return null;
+  return [
+    { x: a.x + t0 * dx, y: a.y + t0 * dy },
+    { x: a.x + t1 * dx, y: a.y + t1 * dy },
+  ];
+}
+
+/** The pieces of an open polyline (or a closed one's outline) that lie inside a rectangle. */
+function cutPolyline(pts: readonly Pt[], closed: boolean, r: BBox): Pt[][] {
+  const runs: Pt[][] = [];
+  let run: Pt[] | null = null;
+  const n = pts.length;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const seg = cutSegment(pts[i], pts[(i + 1) % n], r);
+    if (!seg) {
+      run = null;
+      continue;
+    }
+    const [a, b] = seg;
+    if (!run || !sameAt(run[run.length - 1], a)) {
+      run = [a];
+      runs.push(run);
+    }
+    run.push(b);
+  }
+  return runs.filter((x) => x.length >= 2);
+}
+
+/** A painted path's subpaths cut to a clip rectangle: a filled outline as a polygon, a stroke as lines. */
+function clipSubpaths(subs: readonly PdfSubpath[], r: BBox, filled: boolean): PdfSubpath[] {
+  const out: PdfSubpath[] = [];
+  for (const s of subs) {
+    if (s.points.every((p) => inBox(p, r))) {
+      out.push(s);
+    } else if (s.closed && filled) {
+      const pts = cutPolygon(s.points, r);
+      if (pts.length >= 3) out.push({ points: pts, closed: true });
+    } else {
+      for (const pts of cutPolyline(s.points, s.closed, r)) out.push({ points: pts, closed: false });
+    }
+  }
+  return out;
+}
+
+/**
+ * A PDF dash array (user units, a dash then a gap, repeated when its length is odd) as a line type in
+ * points: a dash positive, a gap negative, a dot 0, as the DXF reader gives them. Empty when solid.
+ */
+function lineDashes(pattern: readonly number[], k: number): number[] {
+  const arr = pattern.length % 2 ? [...pattern, ...pattern] : [...pattern];
+  if (!arr.some((v) => v > 0)) return [];
+  return arr.map((v, i) => {
+    const p = Math.abs(v) * k;
+    if (i % 2 === 0) return p;
+    // a gap of zero would read as a dot, so it is made a sliver of a gap
+    return p > 0 ? -p : -1e-6;
+  });
+}
+
+/**
+ * CIE L*a*b* to sRGB, 0 to 1. The values are relative to the file's white point and scaled onto
+ * D65, the sRGB white, so a file's white comes out white (a von Kries scaling, not a Bradford
+ * adaptation of the chromaticities).
+ */
+function labColor(l: number, a: number, b: number): PdfColor {
+  const fy = (l + 16) / 116;
+  const fx = fy + a / 500;
+  const fz = fy - b / 200;
+  const inv = (t: number): number => (t > 6 / 29 ? t * t * t : (108 / 841) * (t - 4 / 29));
+  const X = inv(fx) * 0.95047;
+  const Y = inv(fy);
+  const Z = inv(fz) * 1.08883;
+  const gamma = (c: number): number => {
+    const v = Math.max(0, Math.min(1, c));
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  };
+  return {
+    r: gamma(3.2406 * X - 1.5372 * Y - 0.4986 * Z),
+    g: gamma(-0.9689 * X + 1.8758 * Y + 0.0415 * Z),
+    b: gamma(0.0557 * X - 0.204 * Y + 1.057 * Z),
+  };
+}
+
+/** A PDF text string as text: UTF-16BE behind a byte order mark, else Latin-1. */
+function textOf(o: Obj | undefined): string | undefined {
+  if (!(o instanceof Uint8Array)) return undefined;
+  if (o[0] === 0xfe && o[1] === 0xff) {
+    let s = "";
+    for (let i = 2; i + 1 < o.length; i += 2) s += String.fromCharCode((o[i] << 8) | o[i + 1]);
+    return s;
+  }
+  return Array.from(o, (c) => String.fromCharCode(c)).join("");
+}
+
+/** The object number of an indirect reference, else null. */
+const refNum = (o: Obj | undefined): number | null => (o instanceof Ref ? o.num : null);
+
+/** The object numbers of the references in an array (or of one reference), resolved through the reader. */
+function refsIn(r: Reader, o: Obj | undefined): number[] {
+  const v = r.get(o);
+  const list: Obj[] = Array.isArray(v) ? v : o === undefined || o === null ? [] : [o];
+  return list.map(refNum).filter((n): n is number => n !== null);
+}
+
+/** The file's optional content: each group's name, and the groups the default configuration hides. */
+interface OptionalContent {
+  readonly names: ReadonlyMap<number, string>;
+  readonly off: ReadonlySet<number>;
+}
+
+const NO_CONTENT: OptionalContent = { names: new Map(), off: new Set() };
+
+/** Reads /OCProperties: the groups' names, and which are off by the default configuration /D. */
+function optionalContent(r: Reader, root: Dict): OptionalContent {
+  const props = r.get(root.get("OCProperties"));
+  if (!isDict(props)) return NO_CONTENT;
+  const names = new Map<number, string>();
+  const all = refsIn(r, props.get("OCGs"));
+  const groups = r.get(props.get("OCGs"));
+  if (Array.isArray(groups)) {
+    for (const g of groups) {
+      const n = refNum(g);
+      const d = r.get(g);
+      const t = isDict(d) ? textOf(r.get(d.get("Name"))) : undefined;
+      if (n !== null && t !== undefined) names.set(n, t);
+    }
+  }
+  const d = r.get(props.get("D"));
+  const off = new Set<number>();
+  if (!isDict(d)) return { names, off };
+  const on = new Set(refsIn(r, d.get("ON")));
+  if (nameOf(r.get(d.get("BaseState"))) === "OFF") {
+    // every group starts off, except those the /ON list turns on
+    for (const n of all) if (!on.has(n)) off.add(n);
+  } else {
+    for (const n of refsIn(r, d.get("OFF"))) off.add(n);
+  }
+  return { names, off };
+}
+
+/**
+ * The clip in force: a rectangle in page points (null when nothing clips), and whether a clip that
+ * isn't a rectangle has been set (it is noted, not applied).
+ */
+interface Clip {
+  rect: BBox | null;
+  shaped: boolean;
+}
+
 interface GState {
   ctm: M6;
   strokeSpace: ColorSpace;
@@ -1035,6 +1361,12 @@ interface GState {
   stroke: PdfColor | null;
   fill: PdfColor | null;
   lineWidth: number;
+  /** the dash array in user units (the PDF's `d`), empty when solid */
+  dash: readonly number[];
+  cap: number;
+  join: number;
+  miter: number;
+  clip: Clip;
   font: Font | null;
   size: number;
   charSpace: number;
@@ -1043,6 +1375,31 @@ interface GState {
   leading: number;
   rise: number;
   render: number;
+}
+
+/** The graphics state a page or an annotation starts with, under `ctm`: black, solid and unclipped. */
+function startState(ctm: M6): GState {
+  return {
+    ctm,
+    strokeSpace: DEVICE_GRAY,
+    fillSpace: DEVICE_GRAY,
+    stroke: gray(0),
+    fill: gray(0),
+    lineWidth: 1,
+    dash: [],
+    cap: 0,
+    join: 0,
+    miter: 10,
+    clip: { rect: null, shaped: false },
+    font: null,
+    size: 0,
+    charSpace: 0,
+    wordSpace: 0,
+    hScale: 100,
+    leading: 0,
+    rise: 0,
+    render: 0,
+  };
 }
 
 /** The text run being joined: the last text and where its baseline ended. */
@@ -1058,8 +1415,88 @@ class Painter {
   readonly skipped: Record<string, number> = {};
   private readonly fonts = new Map<Dict, Promise<Font>>();
   private run: Run | null = null;
+  /** the marked-content entries open now (BMC, BDC, and XObjects with /OC); a hidden one hides what is inside */
+  private readonly marks: { hidden: boolean; name?: string }[] = [];
+  /** set when a painted thing was under a clip that is not a rectangle, which is not applied */
+  shapedClip = false;
+  /** how many gradients were painted as their middle colour */
+  flatGradients = 0;
 
-  constructor(private readonly r: Reader) {}
+  constructor(
+    private readonly r: Reader,
+    private readonly oc: OptionalContent = NO_CONTENT,
+  ) {}
+
+  /** Whether what is drawn now is shown: no open entry hides it. */
+  private shown(): boolean {
+    return !this.marks.some((m) => m.hidden);
+  }
+
+  /** The name of the innermost open group that has one, the PDF layer what is drawn now belongs to. */
+  private layerNow(): string | undefined {
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      const n = this.marks[i].name;
+      if (n !== undefined) return n;
+    }
+    return undefined;
+  }
+
+  /** Whether an optional content group or membership dictionary (`o`) is on, and the name of the group it shows. */
+  private ocState(o: Obj, depth = 0): { on: boolean; name?: string } {
+    const r = this.r;
+    const d = r.get(o);
+    if (!isDict(d)) return { on: true };
+    if (nameOf(r.get(d.get("Type"))) === "OCMD" && depth < 8) {
+      const raw = d.get("OCGs");
+      const v = r.get(raw);
+      const list: Obj[] = Array.isArray(v) ? v : raw === undefined ? [] : [raw];
+      const states = list.map((m) => this.ocState(m, depth + 1));
+      const policy = nameOf(r.get(d.get("P"))) ?? "AnyOn";
+      let on: boolean;
+      if (states.length === 0) on = true;
+      else if (policy === "AllOn") on = states.every((s) => s.on);
+      else if (policy === "AnyOff") on = states.some((s) => !s.on);
+      else if (policy === "AllOff") on = states.every((s) => !s.on);
+      else on = states.some((s) => s.on);
+      return { on, name: states[0]?.name };
+    }
+    const n = refNum(o);
+    const name = n !== null ? this.oc.names.get(n) : textOf(r.get(d.get("Name")));
+    return { on: n === null || !this.oc.off.has(n), name };
+  }
+
+  /**
+   * The middle colour of an axial (type 2) or radial (type 3) shading whose function is one or more
+   * type 2 (exponential) functions: each function at the middle of its domain. Null for anything else.
+   */
+  private midColour(sh: Dict, res: Dict | null): PdfColor | null {
+    const r = this.r;
+    const type = num(r.get(sh.get("ShadingType")));
+    if (type !== 2 && type !== 3) return null;
+    const fo = r.get(sh.get("Function"));
+    const fns: Obj[] = Array.isArray(fo) ? fo : [fo];
+    if (fns.length === 0) return null;
+    const values: number[] = [];
+    for (const raw of fns) {
+      const f = r.get(raw);
+      if (!isDict(f) || num(r.get(f.get("FunctionType"))) !== 2) return null;
+      const domain = r.get(f.get("Domain"));
+      const d0 = Array.isArray(domain) ? num(r.get(domain[0]), 0) : 0;
+      const d1 = Array.isArray(domain) ? num(r.get(domain[1]), 1) : 1;
+      const c0 = r.get(f.get("C0"));
+      const c1 = r.get(f.get("C1"));
+      const a = Array.isArray(c0) ? c0.map((v) => num(r.get(v))) : [0];
+      const b = Array.isArray(c1) ? c1.map((v) => num(r.get(v))) : [1];
+      const x = (d0 + d1) / 2;
+      const t = Math.pow(x, num(r.get(f.get("N")), 1));
+      // one function gives every colour component; several give one each
+      const outs = fns.length === 1 ? a.map((v, i) => v + t * ((b[i] ?? 1) - v)) : [a[0] + t * ((b[0] ?? 1) - a[0])];
+      values.push(...outs);
+    }
+    const cs = this.colorSpace(sh.get("ColorSpace") ?? null, res);
+    if (values.length !== cs.n) return null;
+    return cs.rgb(values);
+  }
 
   skip(kind: string, n = 1): void {
     this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
@@ -1079,7 +1516,7 @@ class Painter {
    * axes and it is in a format read here. A mirrored picture's pixels are turned to match, except a
    * JPEG's, which can't be, so it is left out.
    */
-  private async picture(s: Stream, ctm: M6, res: Dict | null): Promise<void> {
+  private async picture(s: Stream, ctm: M6, res: Dict | null, clip: Clip): Promise<void> {
     const r = this.r;
     const [a, b, c, d] = ctm;
     if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6) {
@@ -1121,7 +1558,16 @@ class Painter {
     // the box it fills: the unit square's corners (0, 0) and (1, 1) on the page
     const p = apply(ctm, 0, 0);
     const q = apply(ctm, 1, 1);
-    const box = { x0: Math.min(p.x, q.x), y0: Math.min(p.y, q.y), x1: Math.max(p.x, q.x), y1: Math.max(p.y, q.y) };
+    let box: BBox = { x0: Math.min(p.x, q.x), y0: Math.min(p.y, q.y), x1: Math.max(p.x, q.x), y1: Math.max(p.y, q.y) };
+    // the part of the box a clip lets through; a picture the clip hides is not read
+    const vis = clip.rect ? boxMeet(box, clip.rect) : box;
+    if (boxEmpty(vis)) return;
+    const partly = vis.x0 > box.x0 + 1e-6 || vis.y0 > box.y0 + 1e-6 || vis.x1 < box.x1 - 1e-6 || vis.y1 < box.y1 - 1e-6;
+    // a JPEG can't be cut here, so a JPEG a clip crosses is left out and counted
+    if (partly && jpeg) {
+      this.skip("pictures partly clipped");
+      return;
+    }
     let data: Uint8Array;
     try {
       data = await r.decode(s);
@@ -1143,7 +1589,7 @@ class Painter {
         this.skip("unreadable streams");
         return;
       }
-      this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length });
+      this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length, layer: this.layerNow() });
       return;
     }
     const rowBytes = Math.ceil((width * comps * bpc) / 8);
@@ -1189,7 +1635,25 @@ class Painter {
         } else px[o + 3] = 255;
       }
     }
-    this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(px, width, height, alpha !== null), width, height, over: this.paths.length });
+    // cut to the clip: pixel column j lies at the box's left plus j of its width, row j at its top less j of its height
+    let pixels = px;
+    let outW = width;
+    let outH = height;
+    if (partly) {
+      const bw = box.x1 - box.x0;
+      const bh = box.y1 - box.y0;
+      const jx0 = Math.max(0, Math.floor(((vis.x0 - box.x0) / bw) * width + 1e-9));
+      const jx1 = Math.min(width, Math.ceil(((vis.x1 - box.x0) / bw) * width - 1e-9));
+      const jy0 = Math.max(0, Math.floor(((box.y1 - vis.y1) / bh) * height + 1e-9));
+      const jy1 = Math.min(height, Math.ceil(((box.y1 - vis.y0) / bh) * height - 1e-9));
+      outW = jx1 - jx0;
+      outH = jy1 - jy0;
+      if (outW < 1 || outH < 1) return;
+      pixels = new Uint8Array(outW * outH * 4);
+      for (let y = 0; y < outH; y++) pixels.set(px.subarray(((jy0 + y) * width + jx0) * 4, ((jy0 + y) * width + jx1) * 4), y * outW * 4);
+      box = { x0: box.x0 + (jx0 / width) * bw, x1: box.x0 + (jx1 / width) * bw, y1: box.y1 - (jy0 / height) * bh, y0: box.y1 - (jy1 / height) * bh };
+    }
+    this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, alpha !== null), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
   }
 
   /** An 8-bit gray image's pixels, such as a soft mask; null when they can't be read. */
@@ -1230,8 +1694,19 @@ class Painter {
         return comps === 1 ? DEVICE_GRAY : comps === 4 ? DEVICE_CMYK : DEVICE_RGB;
       }
       case "CalRGB":
-      case "Lab":
         return DEVICE_RGB;
+      case "Lab": {
+        // the components are L* (0 to 100), a* and b* (within /Range, which is [-100 100 -100 100] by default)
+        const dict = r.get(v[1]);
+        const range = isDict(dict) ? r.get(dict.get("Range")) : null;
+        const rg = Array.isArray(range) && range.length === 4 ? range.map((x) => num(r.get(x))) : [-100, 100, -100, 100];
+        const clampTo = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
+        return {
+          n: 3,
+          initial: [0, 0, 0],
+          rgb: (c) => labColor(clampTo(c[0] ?? 0, 0, 100), clampTo(c[1] ?? 0, rg[0], rg[1]), clampTo(c[2] ?? 0, rg[2], rg[3])),
+        };
+      }
       case "CalGray":
         return DEVICE_GRAY;
       case "Indexed":
@@ -1264,6 +1739,53 @@ class Painter {
     }
   }
 
+  /**
+   * Draws the page's annotations from their normal appearance streams (/AP /N, or the state /AS picks
+   * from a dictionary of them). Each appearance's box, under its /Matrix, is fitted to the annotation's
+   * /Rect. Hidden annotations (/F bit 2) are skipped, and so are those with no appearance.
+   */
+  async annotations(list: Obj, base: M6, res: Dict | null): Promise<void> {
+    const r = this.r;
+    const annots = r.get(list);
+    if (!Array.isArray(annots)) return;
+    for (const raw of annots) {
+      const a = r.get(raw);
+      if (!isDict(a) || (num(r.get(a.get("F"))) & 2) !== 0) continue;
+      const rect = r.get(a.get("Rect"));
+      if (!Array.isArray(rect) || rect.length < 4) continue;
+      const [x0, y0, x1, y1] = rect.slice(0, 4).map((v) => num(r.get(v)));
+      const ap = r.get(a.get("AP"));
+      if (!isDict(ap)) continue;
+      let n = r.get(ap.get("N"));
+      if (isDict(n)) n = r.get(n.get(nameOf(r.get(a.get("AS"))) ?? ""));
+      if (!(n instanceof Stream)) continue;
+      const bb = r.get(n.dict.get("BBox"));
+      if (!Array.isArray(bb) || bb.length < 4) continue;
+      const [bx0, by0, bx1, by1] = bb.slice(0, 4).map((v) => num(r.get(v)));
+      const mx = r.get(n.dict.get("Matrix"));
+      const M: M6 = Array.isArray(mx) && mx.length === 6 ? (mx.map((v) => num(r.get(v))) as M6) : IDENTITY;
+      // the appearance's box once its matrix has turned it: the rectangle it must be fitted into
+      const corners = [apply(M, bx0, by0), apply(M, bx1, by0), apply(M, bx1, by1), apply(M, bx0, by1)];
+      const tx0 = Math.min(...corners.map((c) => c.x));
+      const tx1 = Math.max(...corners.map((c) => c.x));
+      const ty0 = Math.min(...corners.map((c) => c.y));
+      const ty1 = Math.max(...corners.map((c) => c.y));
+      if (!(tx1 > tx0 && ty1 > ty0)) continue;
+      const sx = (Math.max(x0, x1) - Math.min(x0, x1)) / (tx1 - tx0);
+      const sy = (Math.max(y0, y1) - Math.min(y0, y1)) / (ty1 - ty0);
+      const fit: M6 = [sx, 0, 0, sy, Math.min(x0, x1) - tx0 * sx, Math.min(y0, y1) - ty0 * sy];
+      const body = await r.decode(n).catch(() => null);
+      if (!body) {
+        this.skip("unreadable streams");
+        continue;
+      }
+      const fr = r.get(n.dict.get("Resources"));
+      this.run = null;
+      await this.draw(body, isDict(fr) ? fr : res, startState(mul(mul(M, fit), base)), 1);
+      this.run = null;
+    }
+  }
+
   /** Draws a content stream (`data`) with its resources; `depth` counts the forms it is inside. */
   async draw(data: Uint8Array, res: Dict | null, gs: GState, depth: number): Promise<void> {
     const r = this.r;
@@ -1279,6 +1801,8 @@ class Painter {
     let startUser: Pt = { x: 0, y: 0 };
     let tm: M6 = IDENTITY;
     let tlm: M6 = IDENTITY;
+    /** a W or W* is pending: the next painting operator sets the clip from its path */
+    let pendingClip = false;
     const at = (i: number): number => num(ops[i]);
     const begin = (x: number, y: number): void => {
       cur = [apply(st.ctm, x, y)];
@@ -1320,9 +1844,30 @@ class Painter {
     const paint = (stroke: boolean, fill: boolean, closeFirst: boolean): void => {
       if (closeFirst) close();
       const kept = subpaths.filter((s) => s.points.length >= 2);
-      if (kept.length > 0 && (stroke || fill)) {
+      if (kept.length > 0 && (stroke || fill) && this.shown()) {
         const k = Math.sqrt(Math.abs(st.ctm[0] * st.ctm[3] - st.ctm[1] * st.ctm[2]));
-        this.paths.push({ subpaths: kept, stroke: stroke ? st.stroke : null, fill: fill ? st.fill : null, width: st.lineWidth * k });
+        if (st.clip.shaped) this.shapedClip = true;
+        const inside = st.clip.rect ? clipSubpaths(kept, st.clip.rect, fill) : kept;
+        if (inside.length > 0) {
+          this.paths.push({
+            subpaths: inside,
+            stroke: stroke ? st.stroke : null,
+            fill: fill ? st.fill : null,
+            width: st.lineWidth * k,
+            dashes: stroke ? lineDashes(st.dash, k) : [],
+            cap: st.cap,
+            join: st.join,
+            miter: st.miter,
+            layer: this.layerNow(),
+          });
+        }
+      }
+      // a W or W* before this painting operator sets the clip from the path just painted
+      if (pendingClip) {
+        pendingClip = false;
+        const rect = rectOf(kept);
+        if (rect) st.clip = { rect: st.clip.rect ? boxMeet(st.clip.rect, rect) : rect, shaped: st.clip.shaped };
+        else st.clip = { rect: st.clip.rect, shaped: true };
       }
       subpaths = [];
       cur = null;
@@ -1361,6 +1906,12 @@ class Painter {
       }
       const start = apply(m0, 0, 0);
       const end = apply(m1, 0, 0);
+      // text is not cut into glyphs: it is kept when its run starts or ends inside the clip
+      if (!this.shown() || (st.clip.rect && !inBox(start, st.clip.rect) && !inBox(end, st.clip.rect))) {
+        this.run = null;
+        return;
+      }
+      if (st.clip.shaped) this.shapedClip = true;
       const size = Math.hypot(m0[2], m0[3]);
       const angle = (Math.atan2(m0[1], m0[0]) * 180) / Math.PI;
       const color = (st.render === 1 || st.render === 5 ? st.stroke : st.fill) ?? gray(0);
@@ -1378,7 +1929,7 @@ class Painter {
           return;
         }
       }
-      const t: PdfText = { at: start, angle, size, text: str, color };
+      const t: PdfText = { at: start, angle, size, text: str, color, layer: this.layerNow() };
       this.texts.push(t);
       this.run = { text: t, end };
     };
@@ -1409,8 +1960,57 @@ class Painter {
             const egs = res ? r.get(res.get("ExtGState")) : null;
             const g = isDict(egs) ? r.get(egs.get(nameOf(ops[0]) ?? "")) : null;
             if (isDict(g) && typeof r.get(g.get("LW")) === "number") st.lineWidth = Math.abs(num(r.get(g.get("LW"))));
+            if (isDict(g)) {
+              const lc = r.get(g.get("LC"));
+              const lj = r.get(g.get("LJ"));
+              const ml = r.get(g.get("ML"));
+              if (typeof lc === "number") st.cap = lc;
+              if (typeof lj === "number") st.join = lj;
+              if (typeof ml === "number") st.miter = ml;
+              const dash = r.get(g.get("D"));
+              if (Array.isArray(dash) && Array.isArray(r.get(dash[0]))) st.dash = (r.get(dash[0]) as Obj[]).map((v) => num(r.get(v)));
+            }
             break;
           }
+          case "W":
+          case "W*":
+            pendingClip = true;
+            break;
+          case "d": {
+            const pattern = Array.isArray(ops[0]) ? ops[0] : [];
+            st.dash = pattern.map((v) => num(r.get(v)));
+            break;
+          }
+          case "J":
+            st.cap = at(0);
+            break;
+          case "j":
+            st.join = at(0);
+            break;
+          case "M":
+            st.miter = at(0);
+            break;
+          case "BMC":
+            this.marks.push({ hidden: false });
+            break;
+          case "BDC": {
+            // /OC names an optional content group or a membership dictionary, from the resources or inline
+            const tag = nameOf(ops[0]);
+            const props = ops[1];
+            let target: Obj | undefined;
+            if (tag === "OC" && props instanceof Name) {
+              const pd = res ? r.get(res.get("Properties")) : null;
+              target = isDict(pd) ? pd.get(props.v) : undefined;
+            } else if (tag === "OC" && props !== undefined) target = props;
+            if (target !== undefined && target !== null) {
+              const s = this.ocState(target);
+              this.marks.push({ hidden: !s.on, name: s.name });
+            } else this.marks.push({ hidden: false });
+            break;
+          }
+          case "EMC":
+            this.marks.pop();
+            break;
           case "m":
             begin(at(0), at(1));
             break;
@@ -1587,12 +2187,22 @@ class Painter {
             const xo = res ? r.get(res.get("XObject")) : null;
             const x = isDict(xo) ? r.get(xo.get(nameOf(ops[0]) ?? "")) : null;
             if (!(x instanceof Stream)) break;
+            // an XObject's own /OC, and the marked content around the call, decide whether it is shown
+            const xoc = x.dict.get("OC");
+            const own = xoc !== undefined ? this.ocState(xoc) : null;
+            if (!this.shown() || (own && !own.on)) break;
+            const mark = this.marks.length;
+            if (own?.name !== undefined) this.marks.push({ hidden: false, name: own.name });
             const sub = nameOf(r.get(x.dict.get("Subtype")));
             if (sub === "Image") {
-              await this.picture(x, st.ctm, res).catch(() => this.skip("unreadable streams"));
+              await this.picture(x, st.ctm, res, st.clip).catch(() => this.skip("unreadable streams"));
+              this.marks.length = mark;
               break;
             }
-            if (sub !== "Form" || depth >= MAX_FORM_DEPTH) break;
+            if (sub !== "Form" || depth >= MAX_FORM_DEPTH) {
+              this.marks.length = mark;
+              break;
+            }
             const fm = r.get(x.dict.get("Matrix"));
             const m: M6 = Array.isArray(fm) && fm.length === 6 ? (fm.map((v) => num(r.get(v))) as M6) : IDENTITY;
             const fr = r.get(x.dict.get("Resources"));
@@ -1605,12 +2215,35 @@ class Painter {
             }
             this.run = null;
             await this.draw(body, isDict(fr) ? fr : res, { ...st, ctm: mul(m, st.ctm) }, depth + 1);
+            this.marks.length = mark;
             this.run = null;
             break;
           }
-          case "sh":
-            this.skip("shadings");
+          case "sh": {
+            const shs = res ? r.get(res.get("Shading")) : null;
+            const sh = isDict(shs) ? r.get(shs.get(nameOf(ops[0]) ?? "")) : null;
+            if (!this.shown()) break;
+            // a gradient can't be returned, so it is painted as its middle colour over the clip rectangle
+            const mid = isDict(sh) ? this.midColour(sh, res) : null;
+            if (!mid || !st.clip.rect || st.clip.shaped) {
+              this.skip("shadings");
+              break;
+            }
+            const c = st.clip.rect;
+            this.paths.push({
+              subpaths: [{ points: [{ x: c.x0, y: c.y0 }, { x: c.x1, y: c.y0 }, { x: c.x1, y: c.y1 }, { x: c.x0, y: c.y1 }], closed: true }],
+              stroke: null,
+              fill: mid,
+              width: 0,
+              dashes: [],
+              cap: 0,
+              join: 0,
+              miter: 10,
+              layer: this.layerNow(),
+            });
+            this.flatGradients++;
             break;
+          }
           case "BI": {
             // an inline picture: its data runs from ID to EI
             const b = lex.b;
@@ -1689,6 +2322,7 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
   const root = await r.open();
   const pages = listPages(r, root);
   if (pages.length === 0) throw new Error("this PDF has no pages");
+  const oc = optionalContent(r, root);
   return {
     pages: pages.length,
     page: async (n) => {
@@ -1696,8 +2330,11 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       if (!p) throw new Error(`no page ${n + 1}`);
       const box = pageBox(r, p.media, p.crop);
       const rot = (((Math.round(p.rotate / 90) * 90) % 360) + 360) % 360;
+      // /UserUnit is the size of a user unit in points' worth of 1/72 inch: the page and its matrix scale by it
+      const unit = num(r.get(p.dict.get("UserUnit")), 1);
+      const scale = unit > 0 ? unit : 1;
       // the page as it is shown, its bottom left at the origin
-      const base: M6 =
+      const turn: M6 =
         rot === 90
           ? [0, -1, 1, 0, -box.y0, box.x1]
           : rot === 180
@@ -1705,10 +2342,11 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
             : rot === 270
               ? [0, 1, -1, 0, box.y1, -box.x0]
               : [1, 0, 0, 1, -box.x0, -box.y0];
-      const w = box.x1 - box.x0;
-      const h = box.y1 - box.y0;
+      const base = turn.map((v) => v * scale) as M6;
+      const w = (box.x1 - box.x0) * scale;
+      const h = (box.y1 - box.y0) * scale;
       const [width, height] = rot === 90 || rot === 270 ? [h, w] : [w, h];
-      const painter = new Painter(r);
+      const painter = new Painter(r, oc);
       const contents = r.get(p.dict.get("Contents"));
       const streams = (Array.isArray(contents) ? contents.map((c) => r.get(c)) : [contents]).filter((s): s is Stream => s instanceof Stream);
       const parts: Uint8Array[] = [];
@@ -1720,22 +2358,10 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
         }
       }
       const res = r.get(p.resources);
-      await painter.draw(concatBytes(parts), isDict(res) ? res : null, {
-        ctm: base,
-        strokeSpace: DEVICE_GRAY,
-        fillSpace: DEVICE_GRAY,
-        stroke: gray(0),
-        fill: gray(0),
-        lineWidth: 1,
-        font: null,
-        size: 0,
-        charSpace: 0,
-        wordSpace: 0,
-        hScale: 100,
-        leading: 0,
-        rise: 0,
-        render: 0,
-      }, 0);
+      const resources = isDict(res) ? res : null;
+      await painter.draw(concatBytes(parts), resources, startState(base), 0);
+      // annotations are drawn above the page's own content, each from its normal appearance
+      await painter.annotations(p.dict.get("Annots") ?? null, base, resources);
       // what lies wholly off the page is clipped away when it prints
       const on = (pts: readonly Pt[]): boolean => {
         let x0 = Infinity;
@@ -1755,7 +2381,13 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       const pictures = painter.pictures.filter((p) => on([{ x: p.x0, y: p.y0 }, { x: p.x1, y: p.y1 }]));
       const off = painter.paths.length - paths.length + painter.texts.length - texts.length + painter.pictures.length - pictures.length;
       if (off > 0) painter.skip("off the page", off);
-      return { width, height, paths, texts, pictures, skipped: painter.skipped };
+      const layers = [
+        ...new Set([...paths, ...texts, ...pictures].map((x) => x.layer).filter((x): x is string => x !== undefined)),
+      ];
+      const notes: string[] = [];
+      if (painter.shapedClip) notes.push("A clip that is not a rectangle was not applied, so what it hides is drawn.");
+      if (painter.flatGradients > 0) notes.push(`${painter.flatGradients} gradient${painter.flatGradients === 1 ? " is" : "s are"} drawn as the middle colour of the gradient.`);
+      return { width, height, paths, texts, pictures, skipped: painter.skipped, layers, notes };
     },
   };
 }

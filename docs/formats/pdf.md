@@ -1,6 +1,6 @@
 # PDF (.pdf)
 
-Adobe's Portable Document Format, published as ISO 32000-1 (PDF 1.7) and ISO 32000-2 (PDF 2.0), with Adobe's PDF Reference free to read. A file is a header line, a run of numbered objects (numbers, names, strings, arrays, dictionaries and streams), a cross-reference table or stream that says where each object is, and a trailer that names the catalogue. A page's drawing is a stream of postfix operators (`m l c re f S Tj Do` and so on). Rodeo reads one page at a time: its line work and fills as vector paths, its text (through each font's ToUnicode map or its encoding) and its pictures placed at their boxes, with no fonts' outlines, annotations or optional content. It writes its own PDF, one page per layer, as 1.4, 1.5, 1.6 (the default) or 1.7, using the standard Helvetica font without embedding and no compression on the content streams.
+Adobe's Portable Document Format, published as ISO 32000-1 (PDF 1.7) and ISO 32000-2 (PDF 2.0), with Adobe's PDF Reference free to read. A file is a header line, a run of numbered objects (numbers, names, strings, arrays, dictionaries and streams), a cross-reference table or stream that says where each object is, and a trailer that names the catalogue. A page's drawing is a stream of postfix operators (`m l c re f S Tj Do` and so on). Rodeo reads one page at a time: its line work and fills as vector paths (with their dashes, caps and joins, and cut to a rectangular clip), its text (through each font's ToUnicode map or its encoding, and the Core 14 widths for a standard font with no `/Widths`) and its pictures placed at their boxes, with no fonts' outlines. It also draws the page's annotations from their normal appearances, leaves out the optional content groups the default configuration hides, and names each group a path, text or picture is drawn in. It writes its own PDF, one page per layer, as 1.4, 1.5, 1.6 (the default) or 1.7, using the standard Helvetica font without embedding and no compression on the content streams.
 
 | | |
 |---|---|
@@ -8,11 +8,11 @@ Adobe's Portable Document Format, published as ISO 32000-1 (PDF 1.7) and ISO 320
 | Extensions | `.pdf` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#pdf-pdf) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md. The spec is ISO 32000-1 and -2 (paid ISO copies); Adobe's PDF Reference 1.7 is the free equivalent for 1.7 |
-| Rodeo code | read: `web/src/import/pdf.ts` (the lexer, object scan, filters, fonts, pictures and the page drawing), `web/src/app/pdfImport.ts` (File > Import PDF…: places the page, composites a JPEG's soft mask), `web/src/convert/read.ts` (the converter's PDF page); write: `web/src/export/pdf.ts` (the writer), `web/src/export/pdfImage.ts` (image XObjects from PNG and JPEG), `web/src/export/flate.ts` (deflate for images that have transparency), `web/src/export/pageOps.ts` (reads the writer's operators back for EPS and EMF) |
-| Checks | `web/src/import/pdf.check.ts` (pictures only: 29 cases built in code), `web/src/export/pdfVersion.check.ts` (writes 1.4 to 1.7, reads each back with `openPdf`, checks headers, `/UserUnit` and the note), `web/src/convert/check.ts` (writes the fixture as PDF and reads it back) |
+| Rodeo code | read: `web/src/import/pdf.ts` (the lexer, object scan, filters, fonts, pictures, clipping, layers, annotations and the page drawing), `web/src/import/pdfStandard.ts` (Core 14 widths and the built-in encodings, generated), `web/src/app/pdfImport.ts` (File > Import PDF…: places the page, composites a JPEG's soft mask), `web/src/convert/read.ts` (the converter's PDF page); write: `web/src/export/pdf.ts` (the writer), `web/src/export/pdfImage.ts` (image XObjects from PNG and JPEG), `web/src/export/flate.ts` (deflate for images that have transparency), `web/src/export/pageOps.ts` (reads the writer's operators back for EPS and EMF) |
+| Checks | `web/src/import/pdf.check.ts` (53 cases built in code: pictures, UserUnit, optional content, clipping, dashes, standard fonts and encodings, gradients, Lab, annotations; with `PDF_SAMPLES=<folder>` one row per file), `web/src/export/pdfVersion.check.ts` (writes 1.4 to 1.7, reads each back with `openPdf`, checks headers, `/UserUnit` and the note; its big-page line still expects the old half size, see the report), `web/src/convert/check.ts` (writes the fixture as PDF and reads it back) |
 | References | ISO 32000-1 (PDF 1.7) and ISO 32000-2 (PDF 2.0); Adobe's PDF Reference 1.7 (free); pdf.js (Apache-2.0, a reader); pdfium (BSD-3-Clause, Chromium's reader, named in VERSIONS.md as the drawing check); Poppler (GPL-2.0, named in the import commit as the reference drawing); qpdf (Apache-2.0, `qpdf --check`); MuPDF (AGPL-3.0). The open-source survey in the scratchpad has no PDF entry; the licences here are from the projects and not re-checked in this sweep |
-| Test files | public sample files only: `docs/learn/files/*.pdf` (Rodeo's own exports, made for its tutorials and read back by Rodeo). Each check builds its PDFs in code. No third-party PDF is run in this sweep |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | public third-party files in `version-samples/pdf/` (pdf.js test corpus, Apache-2.0; SOURCES.tsv has the URL of each): one each for 1.3 to 2.0 (`1.3/redhat_1_3.pdf` a fragment, refused), plus `1.7/perf_structure_optional_content.pdf` (three layers, OCGs in the default configuration), `1.7/perf_paths_clips.pdf`, `1.4/axial_shading_pattern_matrix.pdf`, `1.5/ShowText-ShadingPattern.pdf`, `1.7/bug1671312_ArialNarrow.pdf`, `1.7/perf_shadings_colorspaces.pdf`, `1.7/shading_extend.pdf`, `1.7/text_layer_symbols.pdf`, `1.1/clippath.pdf`. Rodeo's own exports in `docs/learn/files/*.pdf`. Each check builds its PDFs in code |
+| Last swept | 2026-12-06 against `9019bbd1` |
 
 ## Versions
 
@@ -20,10 +20,10 @@ The header is `%PDF-1.x` (or `%PDF-2.0`) in the first 1024 bytes. Rodeo's reader
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| PDF 1.3 (Acrobat 4) | `%PDF-1.3` | the base of this ledger: no object streams, no cross-reference streams, no transparency. The one file tried didn't read (VERSIONS.md doesn't say why); writing it would drop opacity, so the writer doesn't | 🟡 reader: one file failed, cause not recorded; writer ⬜ |
+| PDF 1.3 (Acrobat 4) | `%PDF-1.3` | the base of this ledger: no object streams, no cross-reference streams, no transparency. The one file tried, `redhat_1_3.pdf` (pdf.js, 871 bytes), is a fragment: its three object headers hold no page tree and no catalogue (its `/Root 8 0 R` object isn't in the file), so it is refused with "no page catalogue", which is right; writing it would drop opacity, so the writer doesn't | 🟡 reader: a 1.3 file with its whole body (none tried yet) is unverified; writer ⬜ |
 | PDF 1.4 (Acrobat 5) | `%PDF-1.4` | transparency: the ExtGState `/CA` and `/ca` opacities, which the writer uses for half-transparent fills and drop shadows | 🟡 read and written; for a page within 200 inches the writer's 1.4 file differs from its 1.5, 1.6 and 1.7 files only in the header |
 | PDF 1.5 (Acrobat 6) | `%PDF-1.5` | object streams and cross-reference streams. The writer still writes a classic table, and only the header differs from 1.4 (pdfVersion.check.ts); the reader reads object streams, and cross-reference streams only as a fallback for the trailer | 🟡 read and written |
-| PDF 1.6 (Acrobat 7) | `%PDF-1.6` | `/UserUnit`, a page's size in user units. The writer uses it for a page over 200 inches (its default version, so the default file); the reader ignores it | 🟡 the writer's default; a 1.6 file with `/UserUnit` reads at 1/UserUnit of its size |
+| PDF 1.6 (Acrobat 7) | `%PDF-1.6` | `/UserUnit`, a page's size in user units. The writer uses it for a page over 200 inches (its default version, so the default file); the reader multiplies the page and its matrix by it | 🟡 the writer's default; the reader applies `/UserUnit` (checked on built files; no public file with it yet) |
 | PDF/A-1b | `pdfaid:part 1` in the XMP metadata | a PDF 1.4 profile for archiving: all fonts embedded, no transparency, XMP metadata. The writer doesn't write XMP or embed fonts | ⬜ no file tried; writer ⬜ |
 | PDF 1.7 (ISO 32000-1) | `%PDF-1.7` | ISO 32000-1 itself. Same layout as 1.6 in the writer (only the header changes, checked); the reader needs nothing new | 🟡 read and written |
 | PDF/X-4 | `GTS_PDFXVersion` in the Info or OutputIntents | a print profile on 1.6: output intent with an ICC profile, Trim and Bleed boxes. The reader ignores the boxes and the intent | ⬜ no file tried; writer ⬜ |
@@ -40,7 +40,7 @@ Code: `web/src/import/pdf.ts` (`Lexer`, `scanObjects`, `Reader.open`, `Reader.ge
 
 - [ ] 🟡 **Header line** — all — Rodeo: reads — `%PDF` must appear in the first 1024 bytes or the file is refused; the version digits are not read
 - [x] ✅ **Binary comment after the header** — all — Rodeo: — — a `%` comment line (the writer's four high bytes) is skipped by the lexer; comments carry nothing
-- [ ] 🟡 **Indirect objects** — all — Rodeo: reads — found by scanning for `n g obj` (object number up to 10 digits, preceded by whitespace), so a damaged or missing xref doesn't matter; the last definition of a number wins, as an incremental update's would; `endobj` is not checked
+- [ ] 🟡 **Indirect objects** — all — Rodeo: reads — found by scanning for `n g obj` (object number up to 10 digits, preceded by whitespace, a delimiter or a letter, as `endobj4 0 obj` in some writers' output), so a damaged or missing xref doesn't matter; the last definition of a number wins, as an incremental update's would; `endobj` is not checked
 - [ ] 🟡 **Object streams** (`/Type /ObjStm`, `/N`, `/First`) — 1.5 on — Rodeo: reads — the index pairs are read and the packed objects served; a plain definition of the same number beats a packed one whatever the update order; a stream that won't decode loses its objects
 - [ ] 🟡 **Cross-reference table** (`xref`, `0000000000 65535 f`) — all — Rodeo: — — not read; free entries are not honoured, so an object deleted in an incremental update still resolves to its older copy
 - [ ] 🟡 **Cross-reference stream** (`/Type /XRef`, `/W`, `/Index`, `/Prev`) — 1.5 on — Rodeo: — — read only as a fallback trailer (the last XRef stream with `/Root`); its field widths and index are not read
@@ -87,7 +87,7 @@ Code: `web/src/import/pdf.ts` (`listPages`, `pageBox`, `openPdf`)
 - [ ] 🟡 **CropBox** — all — Rodeo: reads — intersected with the MediaBox; the page is the box, or the MediaBox when the intersection is empty
 - [ ] 🟡 **Rotate** (multiples of 90, inherited) — all — Rodeo: reads — the page is turned so it is read as it shows
 - [ ] ⬜ **BleedBox, TrimBox, ArtBox** — all — Rodeo: — — not read (print boxes; PDF/X files carry them)
-- [ ] ⬜ **UserUnit** (`/UserUnit`, 1.6 on) — 1.6 on — Rodeo: — — ignored by the reader, so a page with it reads at 1/UserUnit of its real size; the writer's own large pages come back half size (pdfVersion.check.ts reads them in user units)
+- [ ] 🟡 **UserUnit** (`/UserUnit`, 1.6 on) — 1.6 on — Rodeo: reads — the page's size and its matrix are multiplied by it, so the writer's large pages read back at full size; checked on built files only, no public file with `/UserUnit` yet (pdfVersion.check.ts still expects the old half size)
 - [ ] ⬜ **Group and transparency** (`/Group`, `/Trans`) — 1.4 on — Rodeo: — — not read; no knockout or isolation is applied
 - [ ] ⬜ **Page-level entries Annots, Metadata, PieceInfo, Tabs, StructParents** — all — Rodeo: — — not read
 
@@ -100,12 +100,12 @@ Code: `web/src/import/pdf.ts` (`Painter.draw`, the `switch` on the operator)
 - [ ] 🟡 **Path construction** (`m`, `l`, `c`, `v`, `y`, `h`, `re`) — all — Rodeo: reads — curves are flattened into 2 to 32 straight pieces; `re` is four lines and a close; `h` restarts the path at its start
 - [ ] 🟡 **Path painting** (`S`, `s`, `f`, `F`, `f*`, `B`, `B*`, `b`, `b*`, `n`) — all — Rodeo: reads — stroked and filled as the page paints them; `n` paints nothing; a filled path's holes are found by nesting, and a path with more than 200 subpaths (`MAX_NESTED_SUBPATHS`) isn't searched for holes
 - [ ] 🟡 **Line width** (`w`, and `/LW` in an ExtGState) — all — Rodeo: reads — the width is scaled by the matrix; 0 is the thinnest line, and the app gives every imported line at least 2 mils
-- [ ] ⬜ **Clipping** (`W`, `W*`, the clip that `n`, `f` or `S` applies) — all — Rodeo: — — ignored, so what a clip hides is drawn (the import doc says so); a viewer shows only what the clip lets through
-- [ ] ⬜ **Dash pattern** (`d`) — all — Rodeo: — — ignored, so dashed lines come in solid (docs/guide/import-export.md says so)
-- [ ] ⬜ **Line cap and join, miter limit** (`J`, `j`, `M`) — all — Rodeo: — — ignored; every line comes in with the default cap and join
+- [ ] 🟡 **Clipping** (`W`, `W*`, the clip that `n`, `f` or `S` applies) — all — Rodeo: reads — a clip that is one axis-aligned rectangle cuts the paths (a line or a filled outline), the pictures (a PNG is cut to its visible columns and rows; a JPEG a clip crosses is left out and counted as "pictures partly clipped") and the text (kept when its run starts or ends inside); a clip that isn't a rectangle is not applied and the page notes it. Text is not cut through its glyphs
+- [ ] 🟡 **Dash pattern** (`d`, `/D` in an ExtGState) — all — Rodeo: reads — read as a line type in points (a dash positive, a gap negative, a dot 0, as the DXF reader gives them); an odd array repeats; the dash phase is not kept. The import doc (docs/guide/import-export.md) still says dashes come in solid
+- [ ] 🟡 **Line cap and join, miter limit** (`J`, `j`, `M`, `/LC`, `/LJ`, `/ML`) — all — Rodeo: reads — kept on each path (cap 0 butt, 1 round, 2 square; join 0 mitre, 1 round, 2 bevel; mitre limit); pdfImport.ts does not apply them to the imported line yet
 - [ ] ⬜ **Rendering intent, flatness, stroke adjust** (`ri`, `i`, `/SA` in ExtGState) — 1.1 on — Rodeo: — — ignored
-- [ ] 🟡 **ExtGState** (`gs`, the named dictionary in `/Resources /ExtGState`) — 1.2 on — Rodeo: reads — only `/LW` is read; `/CA` and `/ca` (opacity), `/BM` (blend mode), `/SMask`, `/Font` and the rest are ignored, so a see-through object comes in opaque
-- [ ] ⬜ **Marked content and property lists** (`BMC`, `BDC`, `EMC`, `MP`, `DP`, `/OC`, `/Artifact`) — all — Rodeo: — — ignored; see Optional content below
+- [ ] 🟡 **ExtGState** (`gs`, the named dictionary in `/Resources /ExtGState`) — 1.2 on — Rodeo: reads — `/LW`, `/LC`, `/LJ`, `/ML` and `/D` are read; `/CA` and `/ca` (opacity), `/BM` (blend mode), `/SMask`, `/Font` and the rest are ignored, so a see-through object comes in opaque
+- [ ] 🟡 **Marked content and property lists** (`BMC`, `BDC`, `EMC`, `MP`, `DP`, `/OC`, `/Artifact`) — all — Rodeo: reads — `BDC /OC` and `BMC` open a marked entry that `EMC` closes; a hidden `/OC` hides what is inside; `MP`, `DP` and `/Artifact` are ignored; see Optional content below
 - [ ] ⬜ **Compatibility sections** (`BX`, `EX`) — 1.1 on — Rodeo: — — ignored (unknown operators draw nothing)
 
 ### Colour and colour spaces
@@ -118,7 +118,7 @@ Code: `web/src/import/pdf.ts` (`colorSpace`, `DEVICE_GRAY`, `DEVICE_RGB`, `DEVIC
 - [ ] 🟡 **ICCBased** (`N`) — 1.3 on — Rodeo: reads — `N` 1 is gray, 4 is CMYK and anything else RGB; the profile is not used
 - [ ] 🟡 **Indexed** (`/Indexed base hival lookup`) — 1.1 on — Rodeo: reads — the lookup's entries in its base space; index above `hival` clamps
 - [ ] 🟡 **Separation, DeviceN** (spot inks, tint transforms) — 1.2 on — Rodeo: reads — the tint transform is not run: a full tint prints black and a tint of t prints gray at 1 − t (the alternate colour is never used)
-- [ ] 🟡 **Lab** — 1.1 on — Rodeo: reads — treated as RGB, so its three values are used as red, green and blue; the colours will be wrong (see Open questions)
+- [ ] 🟡 **Lab** — 1.1 on — Rodeo: reads — converted to sRGB from L*a*b* (`/Range` honoured, the white point scales the result onto D65, so a file's white is white: von Kries, not Bradford); checked on L 100 (white) and a* 60 (red) only, no Lab file from another program yet
 - [ ] 🟠 **Pattern** (`/Pattern`, `scn`, `SCN` with a pattern name) — 1.2 on — Rodeo: reads — a pattern fill is painted mid-grey; the pattern itself is not read (see Shading and patterns)
 - [ ] ⬜ **Colour space in the writer's own content** — the writer uses DeviceRGB for every colour it writes, so no other space is written (see Writer)
 
@@ -130,16 +130,16 @@ Code: `web/src/import/pdf.ts` (`loadFont`, `readCMap`, `glyphChar`, `winAnsi`, t
 - [ ] 🟡 **Text state** (`Tc`, `Tw`, `Tz`, `Ts`, `TL`, `Tf`) — all — Rodeo: reads — char spacing, word spacing (on single-byte code 32 only), horizontal scale, rise, leading, font and size; `Tf` loads the font
 - [ ] 🟡 **Text rendering mode** (`Tr`) — all — Rodeo: reads — 3 and 7 (invisible, as in OCR layers) draw nothing; 1 and 5 take the stroke colour; 0, 2, 4 and 6 take the fill colour; no text clip is kept
 - [ ] 🟡 **Showing text** (`Tj`, `TJ`, `'`, `"`) — all — Rodeo: reads — a `TJ` kern below −250 thousandths of an em reads as a space; runs on one baseline with the same size, angle and colour are joined into one string, with a space put between them where the gap is more than a fifth of the size
-- [ ] 🟡 **Simple fonts** (`/Subtype /Type1`, `/MMType1`, `/TrueType`) — all — Rodeo: reads — one byte a code; the text is the ToUnicode entry, else the character's name through `/Encoding /Differences` on WinAnsi (the base encoding named there is not read: MacRoman, Standard and Symbol fall back to WinAnsi)
-- [ ] 🟡 **Widths** (`/FirstChar`, `/Widths`, `/MissingWidth` in the FontDescriptor) — all — Rodeo: reads — a font with no `/Widths` advances by the average of its widths (500 when none), which is not the real Helvetica or Times advance
+- [ ] 🟡 **Simple fonts** (`/Subtype /Type1`, `/MMType1`, `/TrueType`) — all — Rodeo: reads — one byte a code; the text is the ToUnicode entry, else the glyph name of the code's encoding (the named `/Encoding` or `/BaseEncoding`, else Symbol's or ZapfDingbats' own, else StandardEncoding for Type 1 and WinAnsi for TrueType) with `/Differences` on top; a glyph name with no character in the table gives no text (ZapfDingbats' `a1`-style names give none; Symbol's Greek names do)
+- [ ] 🟡 **Widths** (`/FirstChar`, `/Widths`, `/MissingWidth` in the FontDescriptor) — all — Rodeo: reads — a font with no `/Widths` whose BaseFont is one of the Core 14 faces (Arial and Times New Roman names included) takes that face's AFM widths by glyph name; any other font advances by the average of its widths (500 when none)
 - [ ] 🟡 **ToUnicode CMap** (`beginbfchar`, `beginbfrange`, array destinations, UTF-16BE) — all — Rodeo: reads — the text takes it before anything else; a glyph name that is not in the small GLYPHS table or `uniXXXX` form gives no text
 - [ ] 🟡 **Type0 (composite) fonts** (`/Subtype /Type0`, `DescendantFonts`, `W` and `DW` widths, two-byte codes) — all — Rodeo: reads — the widths come from the first descendant's `W` and `DW`; the text is the ToUnicode entry only, so a composite font with no ToUnicode shows nothing (counted as "unreadable text" when there were characters)
 - [ ] 🟠 **Type3 fonts** (`/FontMatrix`, `/CharProcs`, `/Resources`) — 1.2 on — Rodeo: reads — the width is scaled from `FontMatrix`; the glyph procedures are not run, so a Type3 glyph draws nothing and its text comes from the encoding alone
 - [ ] ⬜ **Embedded font programs** (`/FontFile` Type 1, `/FontFile2` TrueType, `/FontFile3` Type1C, CIDFontType0C and OpenType) — all — Rodeo: — — not read; no glyph outlines, so text comes through as text and nothing else
-- [ ] ⬜ **Font encodings by name** (`MacRomanEncoding`, `StandardEncoding`, `MacExpertEncoding`, the built-in encodings of Symbol and ZapfDingbats, `/BaseEncoding`) — 1.1 on — Rodeo: — — not read; WinAnsi is used for all of them
+- [ ] 🟡 **Font encodings by name** (`MacRomanEncoding`, `StandardEncoding`, `MacExpertEncoding`, the built-in encodings of Symbol and ZapfDingbats, `/BaseEncoding`) — 1.1 on — Rodeo: reads — the five tables are in `pdfStandard.ts` (from pdf.js's encodings); MacExpert is read as Standard; a name-only glyph gets its character from the WinAnsi table or the glyph list; Symbol's Greek names get Greek letters; no Unicode for the rest of Symbol or ZapfDingbats
 - [ ] ⬜ **CMaps** (`/Encoding` as a CMap name: `Identity-H`, `Identity-V` and embedded CMap streams, vertical writing) — 1.2 on — Rodeo: — — the two-byte codes are assumed and the CMap is not read; vertical text comes out as horizontal
 - [ ] ⬜ **CIDToGIDMap and CID-keyed font data** (`/CIDToGIDMap`, `/CIDSystemInfo`) — 1.3 on — Rodeo: — — not read
-- [ ] ⬜ **Base 14 font metrics** (the AFM widths of Helvetica, Times, Courier and the symbol faces, used when a non-embedded font has no `/Widths`) — all — Rodeo: — — not read; the average width is used instead
+- [ ] 🟡 **Base 14 font metrics** (the AFM widths of Helvetica, Times, Courier and the symbol faces, used when a font has no `/Widths`) — all — Rodeo: reads — all 14 faces' widths in `pdfStandard.ts` (Courier is 600 throughout; the Oblique faces take their upright widths); matched by BaseFont name, not by the font's own program; checked on a font with and without a name match, not against a real sheet
 
 ### XObjects: forms and images
 
@@ -161,8 +161,8 @@ Code: `web/src/import/pdf.ts` (`Painter.draw`'s `Do`, `Painter.picture`, `Painte
 
 Code: `web/src/import/pdf.ts` (`Painter.draw`'s `sh`, the `PATTERN` colour space)
 
-- [ ] 🟠 **sh operator** (a shading painted over the clip) — 1.3 on — Rodeo: — — counted as "shadings" and not drawn
-- [ ] ⬜ **Shading dictionaries** (types 1 to 7: function-based, axial, radial, free-form and lattice mesh, Coons and tensor patches) and their functions (types 0, 2, 3, 4) — 1.3 on — Rodeo: — — not started
+- [ ] 🟡 **sh operator** (a shading painted over the clip) — 1.3 on — Rodeo: reads — an axial or radial shading (types 2 and 3) whose function is type 2 is painted as its middle colour over the clip rectangle; with no rectangular clip, or any other shading, it is counted as "shadings" and not drawn (the page notes how many gradients were flat)
+- [ ] 🟡 **Shading dictionaries** (types 1 to 7: function-based, axial, radial, free-form and lattice mesh, Coons and tensor patches) and their functions (types 0, 2, 3, 4) — 1.3 on — Rodeo: reads — types 2 and 3 with type 2 functions only, at their middle colour; types 1 and 4 to 7 and functions 0, 3 and 4 are not read (no gradients from them)
 - [ ] ⬜ **Tiling patterns** (`/PatternType 1`, the pattern cell and its step) — 1.2 on — Rodeo: — — not read; a pattern fill is painted mid-grey
 - [ ] ⬜ **Shading patterns** (`/PatternType 2`) — 1.3 on — Rodeo: — — not read; a pattern fill is painted mid-grey
 
@@ -170,8 +170,8 @@ Code: `web/src/import/pdf.ts` (`Painter.draw`'s `sh`, the `PATTERN` colour space
 
 Code: none; these are not read.
 
-- [ ] ⬜ **Optional content** (`/OCProperties`, `/OCG`, `/OCMD`, `BDC /OC`, the default configuration's `/D /OFF` and `/ON`) — 1.5 on — Rodeo: — — not read, so every layer draws, including the layers a file hides. Plot PDFs from CAD programs use these for layers
-- [ ] ⬜ **Annotations** (`/Annots`: widgets, links, markup, stamps, text notes) — 1.1 on — Rodeo: — — not read; annotations' appearance streams (`/AP /N`) are not drawn
+- [ ] 🟡 **Optional content** (`/OCProperties`, `/OCG`, `/OCMD`, `BDC /OC`, the default configuration's `/D /OFF` and `/ON`) — 1.5 on — Rodeo: reads — the groups the default configuration hides (`/BaseState /OFF` with `/ON`, else `/OFF`) are not drawn, including the paths, text and pictures in them and XObjects with `/OC`; a group's `/Name` is the `layer` of what it draws (`PdfPage.layers` lists them). OCMD policies `AnyOn`, `AllOn`, `AnyOff`, `AllOff` are read; `/VE` expressions are not (an OCMD with one is read by its groups). Checked on pdf.js's `perf_structure_optional_content.pdf` (three of six groups off by default, the three on are drawn). `/Order` and usage are not read
+- [ ] 🟡 **Annotations** (`/Annots`: widgets, links, markup, stamps, text notes) — 1.1 on — Rodeo: reads — each annotation's normal appearance (`/AP /N`, or the state `/AS` picks) is drawn as a form, its box under `/Matrix` fitted to `/Rect`; hidden ones (`/F` bit 2) are skipped. No `/AS` default, no widget values, no `/MK` or appearance regeneration; checked on a built stamp only; the public `annotation_line_1_5.pdf` was read but its annotation's appearance was not checked by hand
 - [ ] ⬜ **Interactive forms** (`/AcroForm`, field values and their appearances) — 1.2 on — Rodeo: — — not read
 - [ ] ⬜ **3D annotations** (`/Subtype /3D`, U3D and PRC streams) — 1.6 on — Rodeo: — — not read; see [u3d.md](u3d.md) for the stream formats
 - [ ] ⬜ **Document catalogue entries** (`/Outlines`, `/Names`, `/Dests`, `/PageLabels`, `/OpenAction`, `/Metadata`, `/StructTreeRoot`, `/MarkInfo`) — 1.1 on — Rodeo: — — not read
@@ -229,26 +229,24 @@ Code: `web/src/export/pdf.ts` (`exportPdf`, `hasUserUnit`, `MAX_PAGE_PT`, `write
 
 Things seen in the code, the commits or the checks that nobody has explained yet.
 
-- **Lab colours are read as RGB** (`colorSpace`, `case "Lab"`). The three numbers are L*, a* and b*, not red, green and blue, so a Lab drawing will come in with wrong colours. No file in the repo says how often this happens.
-- **`/UserUnit` is ignored on import**, but Rodeo writes it for pages over 200 inches from 1.6 on (pdfVersion.check.ts reads the page back in user units and says so). A file from another program with `/UserUnit` comes in at 1/UserUnit of its size. Which program writes it, and whether an import should multiply it in, is not decided.
+- **Lab is converted with a von Kries scaling onto D65, not a Bradford adaptation.** A file whose white point is far from D50 or D65 may come in a shade off. No Lab file from another program has been read yet.
+- **`/UserUnit` is now applied on import**, which changes what pdfVersion.check.ts expects for the writer's big pages (its line for the big page still expects the half size and fails; the writer team should update it). No public file with `/UserUnit` from another program has been read yet.
 - **The picture limit disagrees with the commit that added pictures.** Commit 73e8d43a says pictures "over 40 million pixels" are left out; the code's `MAX_PICTURE_PIXELS` is 16,384 by 16,384 (268 million), which pdf.check.ts also checks. The code is the later word.
 - **VERSIONS.md ticks PDF import for 1.4 to 2.0, but the repo holds no PDF from another program.** The checks build their PDFs in code and `docs/learn/files/*.pdf` are Rodeo's own exports. Where the import ticks came from (which outside files) is not recorded.
 - **Deleted objects can come back.** The xref table and free entries are not read, so an object an incremental update deleted still resolves to its older copy. Nothing says whether any real file depends on it.
 - **The TIFF predictor at other depths silently returns the data unpredicted** (`unpredict`, `predictor === 2` with `bpc !== 8`). A file that uses it would show garbage pictures with no count.
-- **Dashes, caps, joins and clipping are ignored on import** and the import guide says dashes come in solid. Whether clipping is the bigger loss (a viewer's crop of a plan) has not been measured on a real file.
-- **Non-embedded fonts without `/Widths` advance by an average**, not by the Base 14 metrics. How far that moves text on a real sheet is not measured.
+- **Clipping is applied to rectangles only, and text is kept or dropped whole by its start or end point.** A clip that is a shape is noted and not applied. Dash phase is not kept. pdfImport.ts does not yet use the caps, joins, dashes or layers (see Next). The import guide still says dashes come in solid.
+- **Non-embedded fonts without `/Widths` that aren't a Core 14 name advance by an average.** Core 14 names (Arial, Times New Roman and Courier included, by name only) take the AFM widths now. How far a real sheet moves is not measured.
 - **Writer drops pictures without a count.** `drawItem` writes nothing for an image pdfImage.ts can't write, and PDF has no "left out" note, while EPS and EMF say how many. Whether a user sees the picture missing is not reported.
-- **Optional content and annotations** are the largest gaps for real files: a CAD plot PDF with hidden layers shows them all, and form fields or stamps are not drawn. No file in the repo exercises either.
+- **Embedded font outlines are still not read**, so text whose font has no ToUnicode comes in blank. Symbol and ZapfDingbats glyphs without a Unicode name also come in blank.
+- **redhat_1_3.pdf (1.3) is a fragment**: its three object headers hold no page tree, so the refusal is correct (the file is 871 bytes). No whole 1.3 file has been read yet.
 
 ## Next
 
-1. Apply `/UserUnit` on import (`openPdf`'s page size and the content matrix). Moves the "UserUnit" line to 🟡 and makes the writer's own 1.6 and 1.7 pages with `/UserUnit` read back full size.
-2. Honour optional content: read `/OCProperties /D` (the default `/OFF` and `/ON`), skip the content of OFF groups and the `BDC /OC` runs. Moves "Optional content" from ⬜ to 🟡. CAD plot PDFs use it for layers.
-3. Clipping for paths and pictures: `W`, `W*` and the `re` or path that precedes `n`, applied to what is drawn after it. Moves "Clipping" from ⬜ to 🟡.
-4. Dash, cap, join and miter operators (`d`, `J`, `j`, `M`) mapped onto the imported line's style. Moves the three ⬜ lines to 🟡; dashed plan lines come in dashed.
-5. Standard 14 font widths and the MacRoman, Standard and Symbol encodings (`/BaseEncoding`, the built-in encodings). Moves "Base 14 font metrics" and "Font encodings by name" to 🟡.
-6. Shadings type 2 and 3 (axial and radial) with their type 2 functions, painted as gradients. Moves "sh operator" and "Shading dictionaries" from 🟠 and ⬜ to 🟡.
-7. Lab and ICCBased colours converted to sRGB (Lab through its white point). Moves the "Lab" line to ✅ once checked against a file.
-8. Annotation appearance streams (`/Annots /AP /N`) for stamps and markup, drawn as forms. Moves "Annotations" from ⬜ to 🟡.
-9. Read the xref table's free entries and the `/Prev` chain, so incremental deletions are honoured. Moves "Cross-reference table" and "Trailer" to ✅ once a file with a deletion is tested.
-10. Embedded font outlines (Type 1, CFF and TrueType) for text whose font has no ToUnicode. Moves "Embedded font programs" from ⬜ to 🟡.
+1. pdfImport.ts (not this team's file; diff in the report): one class per `layer` name, the `dashes` as a line type, `cap`/`join`/`miter` on the line, `layers` and `notes` in the summary, and the crop for a JPEG a clip crosses. Then the import guide's "dashes come in solid" line.
+2. pdfVersion.check.ts (writer team's file): its big-page line should expect the full size (6020 mm in points), since the reader now applies `/UserUnit`.
+3. Embedded font outlines (Type 1, CFF and TrueType) for text whose font has no ToUnicode, and the glyph names of ZapfDingbats (`a1` to `a120`) to text. Moves "Embedded font programs" from ⬜ to 🟡.
+4. ICCBased colours: read the profile's own sRGB or gray matrix/TRC for the `N` 3 case, or keep the `/Alternate` space. Moves "ICCBased" to ✅ once a non-sRGB profile file is checked.
+5. Shading types 1 and 4 to 7 (function-based, mesh and patch shadings) and type 3 functions (stitching), as a middle colour too; then tiling patterns, which are painted mid-grey now.
+6. Read the xref table's free entries and the `/Prev` chain, so incremental deletions are honoured. Moves "Cross-reference table" and "Trailer" to ✅ once a file with a deletion is tested.
+7. Clip-aware text: cut text by its clip (a glyph-level clip needs the font outlines of item 3).

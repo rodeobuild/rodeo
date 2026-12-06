@@ -4,15 +4,18 @@
 // its text becomes text objects, grouped and centred in the view at the page's paper size at the
 // chosen scale, in one undo step. Its pictures come in as image objects beneath the line work, and a
 // JPEG with transparency is composited here. The reading is in import/pdf.ts; the pictures it can't
-// place, shadings and clipping are left out, as the summary says. File > Import > Import Metafile…
+// place, gradients past their middle colour and clips that aren't rectangles are left out, as the summary says;
+// its layers (optional content) become classes and its dashes line types. File > Import > Import Metafile…
 // (emfImport.ts) places what it reads the same way.
 
-import type { Attributes, NewShape, Pt } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "../core/index.ts";
+import { paperDashes } from "../import/dxf.ts";
 import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage, type PdfPicture } from "../import/pdf.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h, nextPaint } from "./dom.ts";
 import type { Picture } from "./images.ts";
+import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { layerInfo, store } from "./state.ts";
@@ -75,7 +78,7 @@ export async function importPdf(file: File, scene: Scene, view: View, answer?: P
   const scale = layerScale();
   const choice = answer
     ? answered(answer, pdf.pages, scale)
-    : await askPage(pdf.pages, scale, "Import PDF", "The page is placed at its paper size at this scale, centred in the view, as a group, with its pictures. Shadings and clipping are left out.");
+    : await askPage(pdf.pages, scale, "Import PDF", "The page is placed at its paper size at this scale, centred in the view, as a group, with its pictures. Its layers become classes.");
   if (!choice) return;
   let page: PdfPage;
   try {
@@ -271,15 +274,20 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const placed = choice.lines && session.canAdd("image") ? await pictureShapes(page.pictures, world) : [];
   const shapes: NewShape[] = [];
   const attrs: (Partial<Attributes> | undefined)[] = [];
-  const add = (shape: NewShape, a: Partial<Attributes> | undefined): void => {
+  // the PDF layer each shape is drawn in, and the dashes its pen draws with
+  const layers: (string | undefined)[] = [];
+  const dashes: (readonly number[] | undefined)[] = [];
+  const add = (shape: NewShape, a: Partial<Attributes> | undefined, layer?: string, dash?: readonly number[]): void => {
     shapes.push(shape);
     attrs.push(a);
+    layers.push(layer);
+    dashes.push(dash);
   };
   // each picture goes in where the page paints it among the line work, so a white band painted
   // before a logo stays beneath it; text goes on top of both
   let nextPicture = 0;
   const picturesTo = (over: number): void => {
-    for (; nextPicture < placed.length && placed[nextPicture].over <= over; nextPicture++) add(placed[nextPicture].shape, undefined);
+    for (; nextPicture < placed.length && placed[nextPicture].over <= over; nextPicture++) add(placed[nextPicture].shape, undefined, placed[nextPicture].layer);
   };
   const noPen: Partial<Attributes> = { lineStyle: 0 };
   const noFill: Partial<Attributes> = { fillPattern: 0 };
@@ -291,11 +299,12 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
         ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_POINT)), penFore: colorOf(path.stroke), penOpacity: 100 }
         : noPen;
       const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colorOf(path.fill), fillBack: colorOf(path.fill), fillOpacity: 100 } : noFill;
+      const dash = path.stroke && path.dashes.length > 0 ? path.dashes : undefined;
       const strokes = (): void => {
         for (const s of path.subpaths) {
           const pts = tidy(s.points.map(world), s.closed);
-          if (pts.length === 2 && !s.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill });
-          else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: s.closed && pts.length >= 3 }, { ...pen, ...noFill });
+          if (pts.length === 2 && !s.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill }, path.layer, dash);
+          else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: s.closed && pts.length >= 3 }, { ...pen, ...noFill }, path.layer, dash);
         }
       };
       if (!path.fill) {
@@ -306,7 +315,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
       const polys = fillShapes(rings);
       // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
       const holed = path.stroke !== null && polys.some((p) => p.holes);
-      for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill });
+      for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer, holed ? undefined : dash);
       if (holed) strokes();
     }
     picturesTo(Infinity);
@@ -330,6 +339,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
           angle: Math.round(t.angle * 100) / 100,
         },
         { penFore: colorOf(t.color), penOpacity: 100, ...noFill },
+        t.layer,
       );
     }
   }
@@ -343,9 +353,18 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
     toast(`Nothing to import in ${source}${leftOut}.`, "info");
     return;
   }
+  // dashes in page points are paper points when the page is placed at the layer's scale
+  const paperInchesPerPoint = choice.scale / layerScale() / 72;
   const r = attempt(command, (s) =>
     s.batch(() => {
-      const ids = s.addObjects(layerId, shapes, store.activeClassIndex, attrs);
+      const classOf = pdfClasses(s);
+      const styleOf = pdfLineStyles(s, paperInchesPerPoint);
+      const classes = layers.map((l) => (l === undefined ? store.activeClassIndex : classOf(l)));
+      const looks = attrs.map((a, i) => {
+        const d = dashes[i];
+        return d && a ? { ...a, lineStyle: styleOf(d) } : a;
+      });
+      const ids = s.addObjects(layerId, shapes, classes, looks);
       return ids.length < 2 ? ids[0] : s.groupObjects(ids);
     }),
   );
@@ -357,7 +376,64 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
     objects > 0 ? `${objects} ${objects === 1 ? "object" : "objects"}` : "",
     placed.length > 0 ? `${placed.length} ${placed.length === 1 ? "picture" : "pictures"}` : "",
   ].filter((s) => s !== "");
-  toast(`Imported ${source}: ${made.join(" and ")}${leftOut}.`, "info");
+  const inLayers = page.layers.length > 0 ? ` in ${page.layers.length} ${page.layers.length === 1 ? "layer" : "layers"}` : "";
+  const notes = page.notes.length > 0 ? ` ${page.notes.join(" ")}` : "";
+  toast(`Imported ${source}: ${made.join(" and ")}${inLayers}${leftOut}.${notes}`, "info");
+}
+
+/**
+ * The class each PDF layer (optional content group) goes on: a class of the same name, reused when
+ * the drawing has one, otherwise made. A name a layer, symbol or line type already holds keeps the
+ * active class.
+ */
+function pdfClasses(s: EditSession): (layer: string) => number {
+  const made = new Map<string, number>();
+  return (layer) => {
+    const known = made.get(layer);
+    if (known !== undefined) return known;
+    let index = s.doc.classes().find((c) => c.name.toLowerCase() === layer.toLowerCase())?.index;
+    if (index === undefined) {
+      try {
+        index = s.createClass(layer);
+      } catch {
+        index = store.activeClassIndex;
+      }
+    }
+    made.set(layer, index);
+    return index;
+  };
+}
+
+/**
+ * The line style a PDF dash pattern (points, dash positive and gap negative) draws with: one of the
+ * drawing's line types with the same dashes on paper, or a new one named after the pattern. Rodeo
+ * makes a line type by copying one, so in a drawing that has none the lines are solid.
+ */
+function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: readonly number[]) => number {
+  const made = new Map<string, number>();
+  return (pattern) => {
+    const dashes = paperDashes(pattern, paperInchesPerPoint);
+    if (!dashes) return 2;
+    const key = dashes.join(",");
+    const known = made.get(key);
+    if (known !== undefined) return known;
+    const types = s.doc.lineTypes();
+    const same = types.find((t) => t.dashes.length === dashes.length && t.dashes.every((v, i) => Math.abs(v - dashes[i]) <= 1e-6 * Math.max(1, v)));
+    let style = same?.style ?? 2;
+    if (!same && types.length > 0) {
+      const base = `PDF dash ${pattern.map((d) => Math.round(Math.abs(d) * 100) / 100).join(" ")}`;
+      const taken = (n: string): boolean =>
+        s.doc.classes().some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
+      const name = [base, ...[2, 3, 4, 5, 6, 7, 8, 9].map((k) => `${base} ${k}`)].find((n) => !taken(n));
+      try {
+        if (name) style = -s.createLineType(name, dashes, lineTypePreviews(s.doc, dashes));
+      } catch {
+        // a line type that cannot be made draws solid
+      }
+    }
+    made.set(key, style);
+    return style;
+  };
 }
 
 /**
@@ -365,8 +441,8 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
  * paint order, each with the number of paths painted before it. A picture the browser can't make
  * is left out, so there may be fewer shapes than pictures.
  */
-async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => Pt): Promise<{ shape: NewShape; over: number }[]> {
-  const out: { shape: NewShape; over: number }[] = [];
+async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => Pt): Promise<{ shape: NewShape; over: number; layer?: string }[]> {
+  const out: { shape: NewShape; over: number; layer?: string }[] = [];
   for (const p of pictures) {
     try {
       const picture = await pictureOf(p);
@@ -383,7 +459,7 @@ async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => 
         width: picture.width,
         height: picture.height,
       };
-      out.push({ shape, over: p.over });
+      out.push({ shape, over: p.over, layer: p.layer });
     } catch {
       // left out, and counted by place
     }

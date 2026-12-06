@@ -9,6 +9,8 @@
 // are counted and not read. A picture in a Form XObject takes the form's matrix, indexed, gray and
 // 1-bit samples come out as RGB, and paths still come through beside the pictures.
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../core/bytes.ts";
 import { openPdf, type PdfPage, type PdfPicture } from "./pdf.ts";
@@ -284,6 +286,163 @@ const FLATE = "/Filter /FlateDecode";
     ]),
   );
   check(page.paths.length === 1 && page.pictures.length === 1 && page.skipped["off the page"] === 1, "a stroked line and one picture come in, the picture off the page is counted");
+}
+
+// ---- user units, optional content, clipping, dashes, fonts, shadings and Lab -----------------
+
+/** A one-page PDF with its own catalogue, page entries, content and extra objects from 5 on. */
+function doc(o: { catalog?: string; page?: string; content: string; resources?: string; extra?: (string | Uint8Array)[] }): Uint8Array {
+  return pdfOf([
+    o.catalog ?? "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R ${o.page ?? "/MediaBox [0 0 200 100]"} /Contents 4 0 R /Resources << ${o.resources ?? ""} >> >>`,
+    stream("", enc(o.content)),
+    ...(o.extra ?? []),
+  ]);
+}
+const font = (base: string, extra = ""): string => `<< /Type /Font /Subtype /Type1 /BaseFont /${base} ${extra} >>`;
+const maxX = (pts: readonly { x: number }[]): number => Math.max(...pts.map((p) => p.x));
+
+{
+  // /UserUnit 2: the page is twice its MediaBox in points, and a line is twice as long
+  const page = await firstPage(doc({ page: "/MediaBox [0 0 100 50] /UserUnit 2", content: "0 0 m 10 0 l S" }));
+  check(page.width === 200 && page.height === 100, `a page with /UserUnit 2 is read at twice its MediaBox (got ${page.width} by ${page.height})`);
+  check(page.paths.length === 1 && near(maxX(page.paths[0].subpaths[0].points), 20), "a line in it is scaled by the user unit too");
+}
+
+{
+  // optional content: the group off by default is not drawn, the others carry their names
+  const catalog = "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /OFF [6 0 R] >> >> >>";
+  const page = await firstPage(
+    doc({
+      catalog,
+      resources: "/Properties << /L1 5 0 R /L2 6 0 R >>",
+      content: "/OC /L1 BDC 0 0 m 10 0 l S EMC /OC /L2 BDC 0 10 m 10 10 l S EMC 0 20 m 10 20 l S",
+      extra: ["<< /Type /OCG /Name (Walls) >>", "<< /Type /OCG /Name (Dims) >>"],
+    }),
+  );
+  check(page.paths.length === 2, `the group switched off is not drawn (${page.paths.length} paths drawn)`);
+  check(page.paths[0]?.layer === "Walls", `a path in group Walls carries its name (got ${page.paths[0]?.layer})`);
+  check(page.paths[1]?.layer === undefined, "a path outside any group has no layer");
+  check(page.layers.length === 1 && page.layers[0] === "Walls", "the page lists the groups it draws");
+}
+
+{
+  // a rectangular clip cuts a line; a picture under it is cut to the visible columns
+  const page = await firstPage(doc({ content: "0 0 50 50 re W n 0 0 m 100 0 l S" }));
+  check(page.paths.length === 1 && near(maxX(page.paths[0].subpaths[0].points), 50), "a rectangular clip cuts a line at its edge");
+  const pic = await firstPage(
+    doc({
+      resources: "/XObject << /Im1 5 0 R >>",
+      content: "0 0 100 100 re W n q 200 0 0 100 0 0 cm /Im1 Do Q",
+      extra: [image("/Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", Uint8Array.of(255, 0, 0, 0, 255, 0))],
+    }),
+  );
+  const p = pic.pictures[0];
+  const png = p ? await pngOf(p) : null;
+  check(pic.pictures.length === 1 && p?.width === 1 && boxIs(p, 0, 0, 100, 100), `a picture half under the clip keeps its visible column (got ${boxOf(p)})`);
+  check(!!png && png.ok && same(png.px.subarray(0, 3), [255, 0, 0]), "the kept column is the picture's first pixel (opaque, so RGB)");
+  // a clip that is not a rectangle is not applied, and the page says so
+  const shaped = await firstPage(doc({ content: "0 0 m 50 0 l 0 50 l h W n 0 0 m 100 0 l S" }));
+  check(shaped.paths.length === 1 && near(maxX(shaped.paths[0].subpaths[0].points), 100), "a non-rectangular clip is not applied: the line is drawn whole");
+  check(shaped.notes.length === 1, "and the page notes it");
+}
+
+{
+  // an annotation's normal appearance is fitted to its /Rect; a hidden annotation (/F 2) is not drawn
+  const page = await firstPage(
+    doc({
+      page: "/MediaBox [0 0 200 100] /Annots [5 0 R 6 0 R]",
+      content: "",
+      extra: [
+        "<< /Type /Annot /Subtype /Stamp /Rect [10 10 60 40] /AP << /N 7 0 R >> >>",
+        "<< /Type /Annot /Subtype /Text /F 2 /Rect [0 0 5 5] /AP << /N 8 0 R >> >>",
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 100 50]", enc("0 0 m 100 50 l S")),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 100 50]", enc("0 0 m 1 1 l S")),
+      ],
+    }),
+  );
+  check(page.paths.length === 1, `one visible annotation is drawn, the hidden one is not (${page.paths.length} paths)`);
+  const pts = page.paths[0]?.subpaths[0].points ?? [];
+  check(near(maxX(pts), 60) && near(Math.max(...pts.map((p) => p.y)), 40), `the appearance is fitted to its rectangle (got ${JSON.stringify(pts[1])})`);
+}
+
+{
+  // dash, cap, join and mitre: a dash array is a line type in points; an odd array repeats
+  const page = await firstPage(doc({ content: "[3 2] 0 d 1 J 2 j 4 M 0 0 m 10 0 l S [2 2 2] 0 d 0 5 m 10 5 l S" }));
+  const [a, b] = page.paths;
+  check(same(a?.dashes ?? [], [3, -2]), `a dash array 3 2 is the line type 3, -2 (got ${a?.dashes})`);
+  check(a?.cap === 1 && a?.join === 2 && a?.miter === 4, "cap, join and mitre are read");
+  check(same(b?.dashes ?? [], [2, -2, 2, -2, 2, -2]), "an odd dash array repeats to an even one");
+}
+
+{
+  // standard 14 fonts with no /Widths: Helvetica's A is 667, so B starts 1.3 points after A ends
+  const widthsFor = (base: string): Promise<PdfPage> =>
+    firstPage(
+      doc({
+        resources: "/Font << /F1 5 0 R >>",
+        content: "BT /F1 10 Tf 0 0 Td (A) Tj 8 0 Td (B) Tj ET",
+        extra: [font(base)],
+      }),
+    );
+  const helv = await widthsFor("Helvetica");
+  check(helv.texts.length === 1 && helv.texts[0].text === "AB", `Helvetica's A is 667 wide, so AB joins (got ${JSON.stringify(helv.texts.map((t) => t.text))})`);
+  const other = await widthsFor("NotAStandardFont");
+  check(other.texts.length === 1 && other.texts[0].text === "A B", "a font that isn't standard advances by the average width, so A B has a space");
+  const mac = await firstPage(
+    doc({ resources: "/Font << /F1 5 0 R >>", content: "BT /F1 10 Tf 0 0 Td (\\216) Tj ET", extra: [font("Helvetica", "/Encoding /MacRomanEncoding")] }),
+  );
+  check(mac.texts[0]?.text === "é", `MacRomanEncoding code 0x8E is e-acute (got ${JSON.stringify(mac.texts[0]?.text)})`);
+  const sym = await firstPage(doc({ resources: "/Font << /F1 5 0 R >>", content: "BT /F1 10 Tf 0 0 Td (a) Tj ET", extra: [font("Symbol")] }));
+  check(sym.texts[0]?.text === "α", `Symbol's built-in code 0x61 is alpha (got ${JSON.stringify(sym.texts[0]?.text)})`);
+}
+
+{
+  // an axial shading with a type 2 function is painted as its middle colour over the clip rectangle
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 100 100 re W n /Sh1 sh",
+      extra: ["<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>"],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(page.paths.length === 1 && !!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a gradient is its middle colour (got ${JSON.stringify(f)})`);
+  check(page.notes.length === 1 && page.skipped.shadings === undefined, "the page notes the gradient, and nothing is left out");
+}
+
+{
+  // Lab: L 100 is white, and a positive a* is red
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /L [/Lab << /WhitePoint [0.9505 1 1.089] >>] >>",
+      content: "/L CS 100 0 0 SCN 0 0 m 10 0 l S /L CS 50 60 0 SCN 0 5 m 10 5 l S",
+    }),
+  );
+  const white = page.paths[0]?.stroke;
+  const red = page.paths[1]?.stroke;
+  check(!!white && white.r > 0.99 && white.g > 0.99 && white.b > 0.99, `Lab L 100 is white (got ${JSON.stringify(white)})`);
+  check(!!red && red.r > red.g && red.r > red.b, `Lab a* 60 is red (got ${JSON.stringify(red)})`);
+}
+
+// Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.
+const samples = process.env.PDF_SAMPLES;
+if (samples) {
+  const walk = (d: string): string[] =>
+    readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.toLowerCase().endsWith(".pdf") ? [join(d, e.name)] : []));
+  for (const path of walk(samples).sort()) {
+    const bytes = new Uint8Array(readFileSync(path));
+    const version = /%PDF-(\d\.\d)/.exec(new TextDecoder().decode(bytes.subarray(0, 16)))?.[1] ?? "?";
+    const name = relative(samples, path);
+    try {
+      const file = await openPdf(bytes);
+      const page = await file.page(0);
+      console.log(`row ${name} v${version} pages ${file.pages} paths ${page.paths.length} texts ${page.texts.length} pictures ${page.pictures.length} layers ${JSON.stringify(page.layers)} notes ${page.notes.length} skipped ${JSON.stringify(page.skipped)}`);
+    } catch (err) {
+      console.log(`row ${name} v${version} refused: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 }
 
 if (failures > 0) {

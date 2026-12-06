@@ -242,7 +242,7 @@ const FBX: readonly VersionRow[] = [
 ];
 
 const PDF: readonly VersionRow[] = [
-  row("1.3", "PDF 1.3 (Acrobat 4)", 2000, "%PDF-1.3", "untested", "no", "the one file tried didn't read; writing it would drop opacity"),
+  row("1.3", "PDF 1.3 (Acrobat 4)", 2000, "%PDF-1.3", "untested", "no", "the one public sample is a fragment with no root object, rightly refused; writing it would drop opacity"),
   row("1.4", "PDF 1.4 (Acrobat 5)", 2001, "%PDF-1.4", "yes", "yes", "a page over 200 inches is scaled to fit"),
   row("1.5", "PDF 1.5 (Acrobat 6)", 2003, "%PDF-1.5", "yes", "yes", "a page over 200 inches is scaled to fit"),
   row("1.6", "PDF 1.6 (Acrobat 7)", 2004, "%PDF-1.6", "yes", "yes"),

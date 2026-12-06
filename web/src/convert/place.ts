@@ -311,9 +311,12 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
   const colour = (c: PdfColor): number => colorOf(c.r * 255, c.g * 255, c.b * 255);
   const shapes: NewShape[] = [];
   const attrs: Partial<Attributes>[] = [];
-  const add = (shape: NewShape, a: Partial<Attributes>): void => {
+  // the PDF layer (optional content group) each shape is drawn in
+  const layers: (string | undefined)[] = [];
+  const add = (shape: NewShape, a: Partial<Attributes>, layer?: string): void => {
     shapes.push(shape);
     attrs.push(a);
+    layers.push(layer);
   };
   const noPen: Partial<Attributes> = { lineStyle: 0 };
   const noFill: Partial<Attributes> = { fillPattern: 0 };
@@ -326,8 +329,8 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
     const strokes = (): void => {
       for (const sub of path.subpaths) {
         const pts = tidy(sub.points.map(world), sub.closed);
-        if (pts.length === 2 && !sub.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill });
-        else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: sub.closed && pts.length >= 3 }, { ...pen, ...noFill });
+        if (pts.length === 2 && !sub.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill }, path.layer);
+        else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: sub.closed && pts.length >= 3 }, { ...pen, ...noFill }, path.layer);
       }
     };
     if (!path.fill) {
@@ -338,7 +341,7 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
     const polys = fillShapes(rings);
     // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
     const holed = path.stroke !== null && polys.some((p) => p.holes);
-    for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill });
+    for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer);
     if (holed) strokes();
   }
 
@@ -353,13 +356,33 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
       add(
         { kind: "text", at: world({ x: t.at.x + u.x * shift, y: t.at.y + u.y * shift }), text, height: t.size * k, hAlign: 1, vAlign: 2, angle: Math.round(t.angle * 100) / 100 },
         { penFore: colour(t.color), penOpacity: 100, ...noFill },
+        t.layer,
       );
     }
   }
 
   const skipped: Record<string, number> = { ...page.skipped };
   if (shapes.length === 0) return { count: 0, skipped };
-  s.batch(() => s.addObjects(layerId, shapes, noneClass(s), attrs));
+  s.batch(() => {
+    // a PDF layer is a class of the same name: an existing one is reused, otherwise one is made
+    const none = noneClass(s);
+    const classes = new Map<string, number | undefined>();
+    const classOf = (layer: string | undefined): number | undefined => {
+      if (layer === undefined) return none;
+      if (classes.has(layer)) return classes.get(layer);
+      let index: number | undefined = s.doc.classes().find((c) => c.name.toLowerCase() === layer.toLowerCase())?.index;
+      if (index === undefined) {
+        try {
+          index = s.createClass(layer);
+        } catch {
+          index = none;
+        }
+      }
+      classes.set(layer, index);
+      return index;
+    };
+    s.addObjects(layerId, shapes, layers.map(classOf), attrs);
+  });
   return { count: shapes.length, skipped };
 }
 

@@ -426,7 +426,7 @@ class Player {
     const strokeColor = pen?.color ?? null;
     if (!fillColor && !strokeColor) return;
     const width = pen && pen.width !== null ? this.len(pen.width) : 0;
-    this.paths.push({ subpaths: fill ? subpaths.map((s) => ({ points: s.points, closed: true })) : subpaths, stroke: strokeColor, fill: fillColor, width });
+    this.paths.push({ subpaths: fill ? subpaths.map((s) => ({ points: s.points, closed: true })) : subpaths, stroke: strokeColor, fill: fillColor, width, dashes: [], cap: 0, join: 0, miter: 10 });
   }
 
   moveTo(p: Pt): void {
@@ -929,5 +929,5 @@ export function readEmf(bytes: Uint8Array): PdfPage {
   }
   // a picture drawn only in EMF+ records (no GDI fallback) shows nothing here
   if (p.plus > 0 && p.paths.length === 0 && p.texts.length === 0) p.skip("EMF+ drawing", p.plus);
-  return { width: widthMm * PT_PER_MM, height: heightMm * PT_PER_MM, paths: p.paths, texts: p.texts, pictures: [], skipped: p.skipped };
+  return { width: widthMm * PT_PER_MM, height: heightMm * PT_PER_MM, paths: p.paths, texts: p.texts, pictures: [], skipped: p.skipped, layers: [], notes: [] };
 }

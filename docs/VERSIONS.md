@@ -646,7 +646,7 @@ Checked without the program by: qpdf's check (through pikepdf), pdfinfo, and pdf
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| PDF 1.3 (Acrobat 4) | %PDF-1.3 | 2000 | ❔ | ⬜ |  | the one file tried didn't read; writing it would drop opacity |
+| PDF 1.3 (Acrobat 4) | %PDF-1.3 | 2000 | ❔ | ⬜ |  | the one public sample is a fragment with no root object, rightly refused; writing it would drop opacity |
 | PDF 1.4 (Acrobat 5) | %PDF-1.4 | 2001 | ✅ | ✅ | `1.4` | a page over 200 inches is scaled to fit |
 | PDF 1.5 (Acrobat 6) | %PDF-1.5 | 2003 | ✅ | ✅ | `1.5` | a page over 200 inches is scaled to fit |
 | PDF 1.6 (Acrobat 7) | %PDF-1.6 | 2004 | ✅ | ✅ | `1.6` (default) |  |

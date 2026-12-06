@@ -80,9 +80,9 @@ for (const v of PDF_VERSIONS) {
   const userUnits = count(s, "/UserUnit");
   const mayUserUnit = v === "1.6" || v === "1.7";
   check(mayUserUnit ? userUnits === 1 : userUnits === 0, `${v}: /UserUnit appears ${userUnits} time(s), ${mayUserUnit ? "only on the big page" : "not at all"}`);
-  // the reader takes the MediaBox as the page; a 1.6 page's user unit is not applied, so its size is read in user units
+  // the reader applies a page's user unit, so the big page reads back at its true size
   const big = Math.max(pages[1].width, pages[1].height);
-  if (mayUserUnit) check(count(s, "/UserUnit 2") === 1 && Math.abs(big - (6020 * 72) / 25.4 / 2) < 0.01, `${v}: the big page is 17064.6 points on a user unit of 2 (MediaBox ${big.toFixed(3)})`);
+  if (mayUserUnit) check(count(s, "/UserUnit 2") === 1 && Math.abs(big - (6020 * 72) / 25.4) < 0.01, `${v}: the big page reads back at 17064.6 points, written on a user unit of 2 (${big.toFixed(3)})`);
   else check(Math.abs(big - 14400) < 0.01, `${v}: the big page is scaled to exactly 14400 points on its longer side (${big.toFixed(3)})`);
   const n = notes.get(v)!;
   if (mayUserUnit) check(n.length === 0, `${v}: no note, since a page this size is written with /UserUnit`);

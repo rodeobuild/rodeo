@@ -130,7 +130,9 @@ if (!pages) {
   const badPairs = pages.PAIRS.filter(([from, to]) => !(f.read.includes(from) && (f.write.includes(to) || to === "png")));
   check(badPairs.length === 0, `${pages.PAIRS.length - badPairs.length} of ${pages.PAIRS.length} page pairs are in the format table${badPairs.map(([a, b]) => ` (not: ${a} to ${b})`).join("")}`);
   // a page may say it writes PNG, which the core does not: the page makes that from the SVG
-  const badFormats = pages.PAGE_FORMATS.filter((page) => !(page.read === f.read.includes(page.id) && (page.id === "png" ? page.write : page.write === f.write.includes(page.id))));
+  // a page's id may be an extension of a format with another id (sldprt is read by "cad")
+  const reads = (id: string): boolean => f.read.includes(id) || f.read.includes(formatOfName(`x.${id}`) ?? "");
+  const badFormats = pages.PAGE_FORMATS.filter((page) => !(page.read === reads(page.id) && (page.id === "png" ? page.write : page.write === f.write.includes(page.id))));
   check(badFormats.length === 0, `${pages.PAGE_FORMATS.length - badFormats.length} of ${pages.PAGE_FORMATS.length} page formats have the read and write flags of the format table${badFormats.map((p) => ` (not: ${p.id})`).join("")}`);
 }
 
