@@ -101,6 +101,12 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 **Limits:** a gradient comes in as its middle colour and a pattern fill as no fill. Pictures inside the SVG, clipping paths, masks, markers and filters are left out and counted, and see-through fills come in solid. Text keeps its place and size but not its font.
 
+### HPGL plot files
+
+**File › Import › Import HPGL…**, **File › Open** or dropping a `.plt`, `.hpgl`, `.hpg` or `.hgl` brings an HP-GL or HP-GL/2 plot file in as lines, circles, arcs, fills and labels at the size it plots, each pen a class ("Pen 1") with its colour and width. Encoded polylines (`PE`) and the HP-GL/2 part of a PCL print file are read.
+
+**Limits:** hatched fills come in solid, and line patterns other than dashes, the plotter's own fonts and later pages of a multi-page plot are left out (later pages are counted).
+
 ### Import Image File(s)… and Paste as Bitmap
 
 **File › Import › Import Image File(s)…** places one picture or several on the active layer at 72 dpi. It takes PNG and JPEG, and GIF, WebP and BMP come in as PNG. Pictures dropped on an open drawing come in the same way. A new blank drawing takes pictures too.

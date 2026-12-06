@@ -19058,6 +19058,7 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} boş (0 bayt). OneDrive, Dropbox veya iCloud gibi bir bulut klasöründeyse, bu bilgisayara inmesi bitene kadar bekleyin, sonra yeniden açın.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} bir çizim olamayacak kadar küçük ({1} bayt). İndirilmesi ya da kopyalanması tamamlanmamış olabilir.",
   "Import DGN…": "DGN içe aktar…",
+  "Import HPGL…": "HPGL içe aktar…",
   "Import gbXML…": "gbXML içe aktar…",
   "Import SVG…": "SVG içe aktar…",
   "Import VRML or X3D…": "VRML veya X3D içe aktar…",

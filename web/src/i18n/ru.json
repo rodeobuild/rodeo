@@ -18881,6 +18881,7 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} пуст (0 байт). Если он находится в облачной папке, например OneDrive, Dropbox или iCloud, дождитесь окончания загрузки на этот компьютер и откройте его снова.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} слишком мал для чертежа ({1} байт). Возможно, загрузка или копирование ещё не завершились.",
   "Import DGN…": "Импорт DGN…",
+  "Import HPGL…": "Импорт HPGL…",
   "Import gbXML…": "Импорт gbXML…",
   "Import SVG…": "Импорт SVG…",
   "Import VRML or X3D…": "Импорт VRML или X3D…",

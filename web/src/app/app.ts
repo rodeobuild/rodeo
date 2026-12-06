@@ -1090,6 +1090,7 @@ export class App {
         importDwg: () => void importDwgFile(this.scene, this.view, this.keepImported()),
         importDgn: () => void importDgnFile(this.scene, this.view, this.keepImported()),
         importSvg: () => void importDgnFile(this.scene, this.view, this.keepImported(), "SVG"),
+        importHpgl: () => void importDgnFile(this.scene, this.view, this.keepImported(), "HPGL"),
         importImage: () => importImageFiles(this.view),
         importPdf: () => importPdfFile(this.scene, this.view, this.keepImported()),
         importMetafile: () => importMetafileFile(this.scene, this.view, this.keepImported()),
@@ -1671,7 +1672,7 @@ export class App {
     // (not a picture, Photoshop file or spreadsheet, which are part of the drawing)
     let kept = false;
     try {
-      if (/\.(dwg|dgn|svgz?)$/i.test(name)) {
+      if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl)$/i.test(name)) {
         kept = true;
         await this.openDwg(f, name, { siblings }, named);
       } else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name)) {
@@ -1914,7 +1915,7 @@ export class App {
       return;
     }
     // a DWG or DGN dropped with a drawing open would be imported into it; a template is a drawing of its own
-    if (/\.(dwg|dgn|svgz?)$/i.test(name)) {
+    if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl)$/i.test(name)) {
       await this.openDwg(file, name, {}, null);
       return;
     }
@@ -1948,7 +1949,7 @@ export class App {
       return;
     }
     // a MicroStation DGN comes in as a DWG does
-    if (/\.(dwg|dgn|svgz?)$/i.test(file.name)) {
+    if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl)$/i.test(file.name)) {
       if (store.session) await importDroppedDwg(file, this.scene, this.view, { siblings });
       else {
         try {
@@ -2020,7 +2021,7 @@ export class App {
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
     const keep = this.keepImported();
     await this.openFile(file, handle, all);
-    if (/\.(dwg|dgn|svgz?)$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
+    if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl)$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
   }
 
   /**

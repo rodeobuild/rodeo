@@ -338,6 +338,7 @@ export interface MenuActions extends View3dActions {
   /** File > Import DGN… (MicroStation V7) */
   importDgn(): void;
   importSvg(): void;
+  importHpgl(): void;
   /** File > Import > Import Image File(s)… */
   importImage(): void;
   /** File > Import PDF… */
@@ -609,6 +610,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import DWG…", run: () => actions.importDwg() },
             { label: "Import DGN…", run: () => actions.importDgn() },
             { label: "Import SVG…", run: () => actions.importSvg() },
+            { label: "Import HPGL…", run: () => actions.importHpgl() },
             { label: "Import Image File(s)…", enabled: hasLayer, run: () => actions.importImage() },
             { label: "Import PDF…", enabled: hasLayer, run: () => actions.importPdf() },
             { label: "Import Metafile…", enabled: hasLayer, run: () => actions.importMetafile() },

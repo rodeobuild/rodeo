@@ -19001,6 +19001,7 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} 為空（0 位元組）。如果它位於 OneDrive、Dropbox 或 iCloud 等雲端資料夾中，請等它完全下載到這台電腦後，再重新開啟。",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} 太小，不像是圖面（{1} 位元組）。它可能尚未下載或複製完成。",
   "Import DGN…": "匯入 DGN…",
+  "Import HPGL…": "匯入 HPGL…",
   "Import gbXML…": "匯入 gbXML…",
   "Import SVG…": "匯入 SVG…",
   "Import VRML or X3D…": "匯入 VRML 或 X3D…",

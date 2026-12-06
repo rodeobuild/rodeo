@@ -73,7 +73,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
 | [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ | 1 🟡❔ |
-| [HPGL plot file](#hpgl-plot-file-plt-hpgl) | 2 | ⬜ | ⬜ |
+| [HPGL plot file](#hpgl-plot-file-plt-hpgl-hpg-hgl) | 2 | 2 🟡❔ | ⬜ |
 | [KML](#kml-kml-kmz) | 2 | 2 🟡❔ | 1 🟡❔ |
 
 ## Programs' own files
@@ -679,12 +679,12 @@ Checked without the program by: Ghostscript.
 | EMF |  | 1993 | ✅ | 🟡 | `emf` (default) |  |
 | EMF+ |  | 2001 | ⬜ | ⬜ |  |  |
 
-### HPGL plot file (.plt, .hpgl)
+### HPGL plot file (.plt, .hpgl, .hpg, .hgl)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| HP-GL |  |  | ⬜ | ⬜ |  |  |
-| HP-GL/2 |  |  | ⬜ | ⬜ |  |  |
+| HP-GL | IN; | 1977 | 🟡 | ⬜ |  | pen moves, PE encoded polylines, circles, arcs, labels and fills (solid), each pen a class; 23 public files read |
+| HP-GL/2 | ESC%-1B or BP | 1990 | 🟡 | ⬜ |  | the HP-GL/2 part of a PCL file too; pen widths and colours; hatch fills are drawn solid; 11 public files read |
 
 ## Ticking a row
 

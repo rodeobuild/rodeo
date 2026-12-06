@@ -15,6 +15,7 @@ import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
+import { parseHpgl } from "../import/hpgl.ts";
 import { readEmf } from "../import/emf.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { type MeshFile, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
@@ -61,6 +62,7 @@ async function readFormat(id: string, bytes: Uint8Array, name: string, options: 
     case "dgn":
     case "dxf":
     case "svg":
+    case "hpgl":
       return cad(id, bytes, name, progress);
     case "pdf":
       return pdf(bytes, name, options, progress);
@@ -171,7 +173,7 @@ async function archicad(bytes: Uint8Array, name: string, progress: Progress): Pr
 }
 
 /** A DWG or DXF drawing: its objects placed on a blank drawing, in millimetres or feet and inches. */
-async function cad(id: "dwg" | "dgn" | "dxf" | "svg", bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
+async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array, name: string, progress: Progress): Promise<HeadlessDrawing> {
   progress("Reading the drawing");
   const notes: string[] = [];
   const unreadable: Record<string, number> = {};
@@ -185,6 +187,9 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg", bytes: Uint8Array, name: s
   } else if (id === "dgn") {
     drawing = parseDgn(bytes);
     notes.push("a MicroStation V7 design file");
+  } else if (id === "hpgl") {
+    drawing = parseHpgl(bytes);
+    notes.push("an HP-GL plot file");
   } else if (id === "svg") {
     // a .svgz is gzipped
     drawing = parseSvg(new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes));
@@ -195,7 +200,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg", bytes: Uint8Array, name: s
     progress("Meshing the 3D solids");
     drawing = await meshSolids(drawing, () => libraries().occt());
   }
-  notes.push(id === "dgn" ? "each MicroStation level is a class" : id === "svg" ? "each SVG layer is a class" : "each AutoCAD layer is a class");
+  notes.push(id === "dgn" ? "each MicroStation level is a class" : id === "svg" ? "each SVG layer is a class" : id === "hpgl" ? "each pen is a class" : "each AutoCAD layer is a class");
   // the converter is given no external reference files, so those a drawing needs are left out and named
   const missing = drawing.xrefs.filter((x) => !x.found).map((x) => x.name);
   if (missing.length > 0) notes.push(`external references not found: ${missing.join(", ")}`);
