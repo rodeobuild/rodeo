@@ -41,7 +41,7 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   step?.("Reading the beams, columns and curtain walls");
   const placed = placeAttachedNodes(readStructure(objects), construction.slabs, construction.walls);
   step?.("Reading the doors, windows and objects");
-  const libparts = railingPartsOnTheirLine(readLibParts(objects));
+  const libparts = openingsAboveTheirStory(railingPartsOnTheirLine(readLibParts(objects)), construction, attributes);
   const structure = withRailingNodePoints(withWalkSteps(withFlightSteps(placed, libparts.objects), libparts.objects), libparts.objects);
   step?.("Reading the drafting");
   const drafting = readDrafting(objects);
@@ -54,6 +54,27 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
 export async function readArchicad(read: ReadRange, size: number, progress?: (fraction: number) => void, step?: (what: string) => void): Promise<ArchicadRead> {
   const objects = await readObjects(read, size, new Set([...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS]), progress);
   return decodeArchicad(objects, step);
+}
+
+/**
+ * Every door's and window's sill above its own story. Openings set from their wall's base (an anchor in
+ * the record, libparts.ts) are re-measured from their story's level: Vacation Home's windows hang
+ * from their heads above walls that start 0.6 m and 1.2 m below the floor, and stood that much and their
+ * height too high (a window 3.4 m tall reached from 3.4 m to 6.9 m).
+ */
+export function openingsAboveTheirStory(lp: LibParts, construction: Construction, attributes: ArchicadAttributes): LibParts {
+  if (!lp.doors.some((o) => o.sillFrom === "wall") && !lp.windows.some((o) => o.sillFrom === "wall")) return lp;
+  const levels = new Map(attributes.stories.map((s) => [s.guid, s.level]));
+  const walls = new Map(construction.walls.map((w) => [w.guid, w]));
+  const lift = <T extends LibParts["doors"][number]>(o: T): T => {
+    const w = o.sillFrom === "wall" && o.wall ? walls.get(o.wall) : undefined;
+    const home = w?.floor ? levels.get(w.floor) : undefined;
+    if (!w || home === undefined) return o;
+    const own = (o.floor ? levels.get(o.floor) : undefined) ?? home;
+    const sill = o.sill + home + w.bottomOffset - own;
+    return { ...o, sill, head: sill + o.height, sillFrom: "story" };
+  };
+  return { ...lp, doors: lp.doors.map(lift), windows: lp.windows.map(lift) };
 }
 
 /**

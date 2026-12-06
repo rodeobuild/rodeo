@@ -211,7 +211,8 @@ const CURRENT = id();
 const PROGRAM = id();
 const MARKER = id();
 
-function door(version: Version): Uint8Array {
+/** `vertical`: what the stored height is (2 the sill above the story, 3 the head above the wall's base) */
+function door(version: Version, vertical = 2): Uint8Array {
   return element(
     CLS.door,
     version,
@@ -238,6 +239,7 @@ function door(version: Version): Uint8Array {
       w.setF64(B + 0x57, 0.08);
       w.setF64(B + 0x5f, 0.09);
       w.setU8(B + 0x67, 1);
+      w.setU8(B + 0x68, vertical);
       w.setF64(B + 0x6a, 0.11);
     },
     [
@@ -470,8 +472,9 @@ for (const version of [25, 27, 29] as const) {
     },
     [],
   );
+  const doorData = door(version);
   const objects = byClass([
-    [id(), door(version)],
+    [id(), doorData],
     [id(), skylight(version)],
     [id(), placedObject(CLS.symb, version, null)],
     [id(), placedObject(CLS.symb, version, WALL)],
@@ -491,7 +494,10 @@ for (const version of [25, 27, 29] as const) {
   const d = r.doors[0];
   check(r.doors.length === 1 && r.problems.Door === 1, `${v} the door reads; the one cut short is a problem`);
   check(d?.wall === WALL && d.floor === FLOOR && d.layer === 3 && d.id === "D-1" && d.marker === MARKER, `${v} the door's wall, story, layer, ID and marker read`);
-  check(near(d?.width, 0.95) && near(d?.height, 2.15) && near(d?.sill, 0.05) && near(d?.head, 2.2) && near(d?.along, 1.75), `${v} the door's size, sill, head and place along the wall read`);
+  check(near(d?.width, 0.95) && near(d?.height, 2.15) && near(d?.sill, 0.05) && near(d?.head, 2.2) && near(d?.along, 1.75) && d?.sillFrom === "story", `${v} the door's size, sill, head and place along the wall read`);
+  // the same door set by its head above its wall's base (Vacation Home's windows): the stored 0.05 is its head
+  const hung = readLibParts(new Map([...objects].map(([k, list]) => [k, list.map((o) => (o.data === doorData ? { ...o, data: door(version, 3) } : o))]))).doors[0];
+  check(near(hung?.head, 0.05) && near(hung?.sill, 0.05 - 2.15) && hung?.sillFrom === "wall", `${v} a door set by its head above its wall's base has its sill below it`);
   check(d?.mirrored === true && d.otherSide === false && d.refSide === true && d.anchor === -1 && d.reveal === true, `${v} the door's flags read`);
   check(near(d?.revealDepthOffset, 0.02) && near(d?.jambDepthHead, 0.07) && near(d?.jambDepth, 0.08) && near(d?.jambDepth2, 0.09) && near(d?.revealDepthFromSide, 0.11), `${v} the door's reveal and jambs read`);
   check(d?.libPart?.mainGuid === GUID_TEXT && d.libPart.currentParams === CURRENT && d.params.length === PARAMS.length, `${v} the door's library part and Current parameters are found`);

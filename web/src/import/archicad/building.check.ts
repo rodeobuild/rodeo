@@ -285,6 +285,7 @@ const libparts = {
       along: 2.5,
       sill: 0,
       head: 2.1,
+      sillFrom: "story",
       mirrored: false,
       otherSide: false,
       refSide: false,

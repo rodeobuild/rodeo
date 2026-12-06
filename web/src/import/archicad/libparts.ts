@@ -23,10 +23,13 @@
 // (AC_WIDO_REVEAL_SIDE_2 is the XOR of the two), +0x1c f64 width (AC_WIDO_A_SIZE), +0x24 f64 height
 // (AC_WIDO_B_SIZE), +0x6e the ID. After the block, 116 bytes (120 in Archicad 29), from its end B:
 // +0x0c an i8 -1/0/1 (the anchor of the position: read raw), +0x0f f64 distance along the host wall
-// from its begin point, +0x37 f64 sill height above the story (AC_SILL_TO_CURR_STORY), +0x3f f64
+// from its begin point, +0x37 f64 its height, +0x3f f64
 // reveal depth offset, +0x47, +0x4f, +0x57, +0x5f f64 jamb depths (head, sill, jamb, second jamb),
-// +0x67 u8 reveal, +0x68 u16 where the reveal depth is measured from, +0x6a f64 reveal depth from
-// that side. The width, height, mirror and side flags and the sill were matched against the
+// +0x67 u8 reveal, +0x68 u16 what the height at +0x37 is (0 the sill above the wall's base, 2 the sill
+// above the opening's own story, 3 the head above the wall's base; each value was checked against the
+// openings' drawings in the sections and elevations of the 11 Graphisoft samples: 209 of 218, 890 of
+// 900 and 23 of 23 agree, the rest in drawings older than the model), +0x6a f64 reveal depth from
+// that side. The opening's own story (its EDB::Floor link) can be another than its wall's. The width, height, mirror and side flags and the sill were matched against the
 // AC_WIDO_* parameters of the opening markers (the Symb each opening links to) in every sample whose
 // marker parts have them; the names of the jamb and reveal fields follow the order of Archicad's
 // API window record and are inferred.
@@ -297,8 +300,10 @@ export interface WallOpening extends Placed {
   readonly width: number;
   readonly height: number;
   readonly along: number;
+  /** the sill height above `sillFrom`: its own story's level, or its wall's base (readArchicad makes them all its story's) */
   readonly sill: number;
   readonly head: number;
+  readonly sillFrom: "story" | "wall";
   readonly mirrored: boolean;
   /** opened to the wall's other side (AC_WIDO_REVEAL_SIDE) */
   readonly otherSide: boolean;
@@ -927,9 +932,12 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
         const width = f64(d, q + 0x1c);
         const height = f64(d, q + 0x24);
         const along = f64(d, B + 0x0f);
-        const sill = f64(d, B + 0x37);
+        // the stored height is the sill's or (3) the head's, above the story (2) or the wall's base (0, 3)
+        const vertical = u16(d, B + 0x68);
+        const stored = f64(d, B + 0x37);
+        const sill = vertical === 3 ? stored - height : stored;
         const rest = [0x3f, 0x47, 0x4f, 0x57, 0x5f, 0x6a].map((x) => f64(d, B + x));
-        finite(width, height, along, sill, ...rest);
+        finite(width, height, along, stored, ...rest);
         const base = placed(o, fr, LINK.openingStory, [LINK.openingPart, LINK.objectPart], kind);
         into.push({
           ...base,
@@ -940,6 +948,7 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
           along,
           sill,
           head: sill + height,
+          sillFrom: vertical === 0 || vertical === 3 ? "wall" : "story",
           mirrored: d[q + 0x17] !== 0,
           otherSide: d[q + 0x18] !== 0,
           refSide: d[q + 0x19] !== 0,
