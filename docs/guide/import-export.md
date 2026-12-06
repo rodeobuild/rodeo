@@ -36,7 +36,7 @@ Drawings export as DXF and SVG, and with **Export EPSF…**, **Export Metafile**
 
 ### Export DXF…
 
-**File › Export › Export DXF…** asks which AutoCAD the file is for: Release 11 and 12 (as before), 2000, 2004, 2007, 2010, 2013 or 2018 and newer. The choice is kept for next time. The newer versions keep more of the drawing: polylines as one object each, ellipses as true ellipses, layer names of any length, and text in any alphabet.
+**File › Export › Export DXF…** asks which AutoCAD the file is for: Release 11 and 12 (as before), 2000, 2004, 2007, 2010, 2013 or 2018 and newer. The choice is kept for next time. The newer versions keep more of the drawing: polylines as one object each, ellipses as true ellipses, layer names of any length, and text in any alphabet. Every version keeps each object's pen colour (2000 and newer as the exact colour, Release 12 as AutoCAD's nearest index colour), and 2000 and newer keep its line weight, rounded to AutoCAD's list of weights.
 
 The file's coordinates are always millimetres, whatever units the drawing shows, and the file declares them so.
 
@@ -70,7 +70,7 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 ### Import DXF…
 
-**File › Import › Import DXF…** (or dropping a `.dxf` on the window) brings a DXF drawing into the active layer. It reads the same objects as [DWG files](#dwg-files), polylines with their bulges and points as 2D loci. Each DXF layer becomes a class, and the import is one undo step.
+**File › Import › Import DXF…** (or dropping a `.dxf` on the window) brings a DXF drawing into the active layer. It reads the same objects as [DWG files](#dwg-files), polylines with their bulges and points as 2D loci, curve-fit and spline-fit polylines as their curves, closed splines closed, wipeouts as white fills and the arrays of the oldest DXF files (AutoCAD 2.10) repeated. A drawing from before AutoCAD 2007 that isn't UTF-8 is read in the code page its header names, so Japanese, Chinese, Korean, Cyrillic and other texts come in right. Each DXF layer becomes a class, and the import is one undo step. Binary DXF files are refused with a message.
 
 ### DWG files
 

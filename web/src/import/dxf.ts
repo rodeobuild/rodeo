@@ -112,9 +112,12 @@ const V_ALIGN: Readonly<Record<number, number>> = { 0: 2, 1: 5, 2: 3, 3: 1 };
  * angles are then parametric) or sampled polylines.
  */
 export type DxfShape =
-  | { readonly kind: "point"; readonly at: Pt }
-  | { readonly kind: "line"; readonly a: Pt; readonly b: Pt }
-  | { readonly kind: "polyline"; readonly points: readonly Pt[]; readonly closed: boolean }
+  /** z: the point's height in file units, kept when the file gives one (a plan shape is not placed at it) */
+  | { readonly kind: "point"; readonly at: Pt; readonly z?: number }
+  /** z: the two ends' heights, kept when the file gives a 3D line; the plan is what is drawn */
+  | { readonly kind: "line"; readonly a: Pt; readonly b: Pt; readonly z?: readonly [number, number] }
+  /** z: each point's height, kept for a 3D polyline (flag 8); the plan is what is drawn */
+  | { readonly kind: "polyline"; readonly points: readonly Pt[]; readonly closed: boolean; readonly z?: readonly number[] }
   | {
       readonly kind: "arc";
       readonly center: Pt;
@@ -377,6 +380,40 @@ export function dxfSource(text: string | Iterable<string>): XrefSource {
   };
 }
 
+/** How much of a file's start is searched for its header's $DWGCODEPAGE. */
+const HEADER_SCAN = 64 * 1024;
+
+/**
+ * The TextDecoder encoding a DXF file's text is in when its bytes are not UTF-8: the code page its
+ * $DWGCODEPAGE names in the header at the start of `head` (ANSI_932 is Shift-JIS, ANSI_936 GBK, ANSI_949
+ * EUC-KR, ANSI_950 Big5, ANSI_1251 windows-1251 and so on). Null when the file names none, or one
+ * TextDecoder does not know (ANSI_1361 Johab, the DOS pages), and the caller then takes windows-1252.
+ */
+export function dxfCodePage(head: Uint8Array): string | null {
+  const text = new TextDecoder("windows-1252").decode(head.subarray(0, HEADER_SCAN));
+  const m = /\$DWGCODEPAGE\r?\n\s*3\r?\n\s*(\S+)/.exec(text);
+  return m ? (CODE_PAGES[m[1].toUpperCase()] ?? null) : null;
+}
+
+/** AutoCAD's $DWGCODEPAGE names as the TextDecoder labels that read them. */
+const CODE_PAGES: Readonly<Record<string, string>> = {
+  ANSI_874: "windows-874",
+  ANSI_932: "shift_jis",
+  ANSI_936: "gbk",
+  ANSI_949: "euc-kr",
+  ANSI_950: "big5",
+  ANSI_1250: "windows-1250",
+  ANSI_1251: "windows-1251",
+  ANSI_1252: "windows-1252",
+  ANSI_1253: "windows-1253",
+  ANSI_1254: "windows-1254",
+  ANSI_1255: "windows-1255",
+  ANSI_1256: "windows-1256",
+  ANSI_1257: "windows-1257",
+  ANSI_1258: "windows-1258",
+  ANSI_10000: "macintosh",
+};
+
 /**
  * The drawable objects of a run of entities, with blocks (by upper-case name) expanded through their
  * inserts. `insunits` is the drawing's $INSUNITS code. parseDxf and parseDwg both end here. `xrefs`
@@ -425,7 +462,7 @@ function readPairs(text: string | Iterable<string>): Pair[] {
       const n = Number(word);
       // a name (of a table entry or block, a line type, a text style, a layer) written before AutoCAD 2007 holds
       // any character past ASCII as \U+XXXX; decoded here so an entity finds the layer its name spells
-      pairs.push({ code: n, value: NAME_CODES.has(n) && line.includes("\\U+") ? unicodeEscapes(line) : line });
+      pairs.push({ code: n, value: NAME_CODES.has(n) && /\\[UM]\+/.test(line) ? unicodeEscapes(line) : line });
       // the file ends at its EOF; what follows isn't read (AutoCAD 2.10 and 2.6 put DOS's end-of-file byte, Ctrl-Z, after it)
       if (n === 0 && line.trim().toUpperCase() === "EOF") break;
     }
@@ -745,6 +782,14 @@ function readEntries(list: readonly Entry[], w: Walk, place: Place): void {
   let i = 0;
   while (i < list.length) {
     const e = list[i];
+    if (e.type === "REPEAT") {
+      const end = list.findIndex((x, k) => k > i && x.type === "ENDREP");
+      if (end > i) {
+        repeatArray(list.slice(i + 1, end), list[end], w, place);
+        i = end + 1;
+        continue;
+      }
+    }
     let kids: Entry[] = [];
     let next = i + 1;
     if (e.type === "POLYLINE") {
@@ -761,6 +806,25 @@ function readEntries(list: readonly Entry[], w: Walk, place: Place): void {
     // invisible entities (a dynamic block's other visibility states, for one) are not drawn
     if (numOf(e, 60) === 1) continue;
     readOne(e, kids, w, place);
+  }
+}
+
+/**
+ * An AutoCAD 2.10 REPEAT array: the entities between REPEAT and ENDREP are drawn once for each cell, ENDREP's
+ * 70 columns and 71 rows, spaced by 40 (across) and 41 (up), each copy moved from the first by its cell.
+ */
+function repeatArray(items: readonly Entry[], end: Entry, w: Walk, place: Place): void {
+  const cols = Math.max(1, Math.round(numOf(end, 70, 1)));
+  const rows = Math.max(1, Math.round(numOf(end, 71, 1)));
+  const dx = numOf(end, 40);
+  const dy = numOf(end, 41);
+  if (w.copies + cols * rows > MAX_COPIES) return;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      w.copies++;
+      const m = compose({ a: 1, b: 0, c: 0, d: 1, e: c * dx, f: r * dy }, place.m);
+      readEntries(items, w, { ...place, m, m3: compose3(place.m3, translate3(c * dx, r * dy, 0)) });
+    }
   }
 }
 
@@ -784,14 +848,16 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
   const style = styleOf(e, layer, place, w);
   switch (e.type) {
     case "POINT": {
+      // a point's coordinates are in world coordinates (its extrusion is only a normal), so no object system applies
       const at = pointOf(e, 10);
-      push(w, e.type, layer, at ? { kind: "point", at: applyPt(m, at) } : null, style);
+      push(w, e.type, layer, withZ(at ? { kind: "point", at: applyPt(m, at) } : null, [zIn(place.m3, point3Of(e, 10))]), style);
       return;
     }
-    case "LINE": {
+    case "LINE":
+    case "3DLINE": {
       const a = pointOf(e, 10);
       const b = pointOf(e, 11);
-      push(w, e.type, layer, a && b ? lineShape(m, a, b) : null, style);
+      push(w, e.type, layer, withZ(a && b ? lineShape(m, a, b) : null, [zIn(place.m3, point3Of(e, 10)), zIn(place.m3, point3Of(e, 11))]), style);
       return;
     }
     case "LWPOLYLINE": {
@@ -810,14 +876,24 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
         return;
       }
       const closed = (numOf(e, 70) & 1) === 1;
+      const fitted = fittedCurve(m, e, kids, closed);
+      if (fitted) {
+        push(w, e.type, layer, fitted, style);
+        return;
+      }
       const verts: Vertex[] = [];
+      const heights: number[] = [];
       for (const v of kids) {
         // a spline-fit polyline keeps its frame's control points (flag 16) beside the fitted vertices
         if ((numOf(v, 70) & 16) !== 0) continue;
         const p = pointOf(v, 10);
-        if (p) verts.push({ p, bulge: numOf(v, 42) });
+        if (!p) continue;
+        verts.push({ p, bulge: numOf(v, 42) });
+        heights.push(zIn(place.m3, point3Of(v, 10)));
       }
-      push(w, e.type, layer, polylineShape(m, tracePoints(verts, closed), closed), style);
+      const shape = polylineShape(m, tracePoints(verts, closed), closed);
+      // only a 3D polyline (flag 8) keeps its heights; a 2D one's vertices are in its plane
+      push(w, e.type, layer, (numOf(e, 70) & 8) !== 0 ? withZ(shape, heights) : shape, style);
       return;
     }
     case "SOLID":
@@ -899,6 +975,9 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "HATCH":
       hatch(w, m, e, layer, style);
       return;
+    case "WIPEOUT":
+      wipeout(w, m, e, layer, style);
+      return;
     case "INSERT":
       insert(w, place, m, e, layer, kids, style);
       return;
@@ -916,6 +995,37 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     default:
       skip(w, e.type);
   }
+}
+
+/**
+ * The curve of a 2D polyline drawn as a curve (flag 2, curve-fit, or 4, spline-fit), or null for any other
+ * polyline. AutoCAD keeps the points it made on the curve as vertices: a curve-fit polyline's are the
+ * vertices with flag 1, a spline-fit one's the vertices with flag 8. Those are the curve, so they are
+ * joined as they are. Without them, a curve-fit polyline is a smooth curve through its own vertices, and a
+ * spline-fit one is a cubic B-spline with the frame's control points (flag 16), which is how AutoCAD
+ * draws it from them.
+ */
+function fittedCurve(m: Affine, e: Entry, kids: readonly Entry[], closed: boolean): DxfShape | null {
+  const flags = numOf(e, 70);
+  const splineFit = (flags & 4) !== 0;
+  const curveFit = (flags & 2) !== 0;
+  if (!splineFit && !curveFit) return null;
+  if ((flags & 8) !== 0 || (flags & 64) !== 0 || (flags & 16) !== 0) return null;
+  const made = (v: Entry): boolean => (numOf(v, 70) & (splineFit ? 8 : 1)) !== 0;
+  const generated = kids.filter(made).map((v) => pointOf(v, 10)).filter((p): p is Pt => p !== null);
+  if (generated.length >= 2) return polylineShape(m, generated, closed);
+  const originals = kids.filter((v) => !made(v) && (numOf(v, 70) & 16) === 0).map((v) => pointOf(v, 10)).filter((p): p is Pt => p !== null);
+  if (splineFit) {
+    const frame = kids.filter((v) => (numOf(v, 70) & 16) !== 0).map((v) => pointOf(v, 10)).filter((p): p is Pt => p !== null);
+    if (frame.length < 2) return null;
+    // an open uniform cubic B-spline (clamped at both ends) with the frame as its control points
+    const p = Math.min(3, frame.length - 1);
+    const n = frame.length;
+    const knots = Array.from({ length: n + p + 1 }, (_, i) => (i <= p ? 0 : i >= n ? 1 : (i - p) / (n - p)));
+    const pts = nurbsPoints(frame, knots, [], p);
+    return pts ? polylineShape(m, pts, false) : null;
+  }
+  return originals.length >= 2 ? polylineShape(m, throughPoints(originals, closed), closed) : null;
 }
 
 /** Radians swept counter-clockwise from one angle (degrees) to another; a full turn when they are equal. */
@@ -1391,7 +1501,7 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
   if (e.type === "MTEXT") {
     // the text is group 3 pieces (each up to 250 characters) followed by group 1
     const pieces = e.pairs.filter((p) => p.code === 3).map((p) => p.value);
-    text = mtextPlain(unicodeEscapes(pieces.join("") + (rawOf(e, 1) ?? "")));
+    text = mtextPlain(pieces.join("") + (rawOf(e, 1) ?? ""));
     at = pointOf(e, 10);
     // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians
     const dx = numOf(e, 11);
@@ -1412,7 +1522,38 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
     hAlign = H_ALIGN[h] ?? 1;
     vAlign = V_ALIGN[v] ?? 2;
   }
-  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), numOf(e, 40), rotation, hAlign, vAlign) : null, style);
+  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), numOf(e, 40), rotation, hAlign, vAlign) : null, e.type === "MTEXT" ? mtextStyle(e, style) : style);
+}
+
+/**
+ * An MTEXT's own colour: 421 (true colour) or 63 (index colour) replaces the colour the style gives it.
+ * Colour changes inside the text (\C) are not split out, as one text object has one colour.
+ */
+function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
+  if (hasCode(e, 421)) return { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
+  const index = Math.round(numOf(e, 63, 0));
+  return index >= 1 && index <= 255 ? { ...style, color: aciColor(index), index } : style;
+}
+
+/**
+ * A WIPEOUT, which hides what is under it: a filled area in the paper's colour. Its clip boundary (14, in
+ * pixels of the image from its insertion point 10 along the pixel vectors 11 and 12) is the outline, or its
+ * image's rectangle (13 the size in pixels) when it has no boundary. A WIPEOUT with show off (280 0) is skipped.
+ */
+function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+  const at = pointOf(e, 10);
+  const u = pointOf(e, 11);
+  const v = pointOf(e, 12);
+  if (!at || !u || !v || numOf(e, 280, 1) === 0) {
+    push(w, e.type, layer, null, style);
+    return;
+  }
+  const pixel = (x: number, y: number): Pt => ({ x: at.x + u.x * x + v.x * y, y: at.y + u.y * x + v.y * y });
+  const boundary = repeatedPoints(e, 14);
+  const size = pointOf(e, 13) ?? { x: 0, y: 0 };
+  const outline = boundary.length >= 3 ? boundary.map((p) => pixel(p.x, p.y)) : [pixel(0, 0), pixel(size.x, 0), pixel(size.x, size.y), pixel(0, size.y)];
+  const ring = outline.map((p) => applyPt(m, p));
+  push(w, e.type, layer, ring.length >= 3 ? { kind: "fill", rings: [ring] } : null, { ...style, color: 0xffffff, index: undefined });
 }
 
 /** TEXT codes: %%c, %%d and %%p are the diameter, degree and plus-minus signs; %%% is a percent sign; %%u and %%o are dropped. */
@@ -1433,9 +1574,38 @@ function textCodes(raw: string): string {
   });
 }
 
-/** \U+XXXX escapes as the characters they name. */
+/**
+ * The escapes of text before 2007: \U+XXXX is a character by its code point, and \M+nXXXX a double-byte
+ * character of the code page n names (1 Shift-JIS, 2 Big5, 3 Korean Wansung, 5 GB 2312; 4 Johab has no
+ * decoder here, so it stays as typed). Groups: 1 the code page digit, 2 the double-byte code, 3 the code point.
+ */
+const ESCAPE = /\\(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4}))/g;
+/** The same escapes at the position lastIndex is set to (MTEXT reads them among its codes). */
+const ESCAPE_AT = /(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4}))/y;
+
+/** The character a multibyte escape names, or null when the code page has no decoder here. */
+function multibyteChar(page: string, code: string): string | null {
+  const label = MULTIBYTE_PAGES[page];
+  if (!label) return null;
+  let decoder = decoders.get(label);
+  if (!decoder) {
+    decoder = new TextDecoder(label);
+    decoders.set(label, decoder);
+  }
+  const out = decoder.decode(Uint8Array.of(parseInt(code.slice(0, 2), 16), parseInt(code.slice(2), 16)));
+  return out !== "" && !out.includes("\uFFFD") ? out : null;
+}
+
+/** The TextDecoder label of each \M+ code page digit. */
+const MULTIBYTE_PAGES: Readonly<Record<string, string>> = { "1": "shift_jis", "2": "big5", "3": "euc-kr", "5": "gbk" };
+const decoders = new Map<string, TextDecoder>();
+
+/** \U+XXXX and \M+nXXXX escapes as the characters they name; one that names none is left as typed. */
 function unicodeEscapes(raw: string): string {
-  return raw.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return raw.replace(ESCAPE, (whole: string, page: string | undefined, code: string | undefined, uni: string | undefined) => {
+    if (uni !== undefined) return String.fromCharCode(parseInt(uni, 16));
+    return multibyteChar(page ?? "", code ?? "") ?? whole;
+  });
 }
 
 /**
@@ -1454,7 +1624,14 @@ function mtextPlain(raw: string): string {
     }
     if (i + 1 >= raw.length) break;
     const code = raw[++i];
-    if (code === "P" || code === "X") {
+    // \U+XXXX and \M+nXXXX are one character each (a backslash is \U+005C), so they are taken whole before any other code
+    ESCAPE_AT.lastIndex = i;
+    const esc = ESCAPE_AT.exec(raw);
+    const escChar = esc ? (esc[3] !== undefined ? String.fromCharCode(parseInt(esc[3], 16)) : multibyteChar(esc[1], esc[2] ?? "")) : null;
+    if (esc && escChar !== null) {
+      out += escChar;
+      i += esc[0].length - 1;
+    } else if (code === "P" || code === "X") {
       out += "\n";
     } else if (code === "~") {
       out += " ";
@@ -1720,6 +1897,11 @@ function splineShape(m: Affine, e: Entry): DxfShape | null {
     const knots = e.pairs.filter((p) => p.code === 40).map((p) => parseNum(p.value));
     const weights = e.pairs.filter((p) => p.code === 41).map((p) => parseNum(p.value));
     const pts = nurbsPoints(ctrl, knots, weights.length === ctrl.length ? weights : [], degree);
+    // a closed spline's curve ends where it began, so that repeated end point is dropped and the outline closed
+    if (pts && closed) {
+      const open = pts.length > 1 && same(pts[0], pts[pts.length - 1]) ? pts.slice(0, -1) : pts;
+      return polylineShape(m, open, true);
+    }
     if (pts) return polylineShape(m, pts, false);
   }
   if (fit.length >= 2) {
@@ -1905,6 +2087,26 @@ function applyVec(m: Affine, v: Pt): Pt {
 
 function same(a: Pt, b: Pt): boolean {
   return Math.abs(a.x - b.x) < 1e-9 && Math.abs(a.y - b.y) < 1e-9;
+}
+
+/**
+ * A 3D point's height in world file units: the place's 3D transform applied to it. Only the z of the
+ * point matters here, so the inserts' rotation and move up the drawing count as they should.
+ */
+function zIn(m3: Affine3, p: Pt3): number {
+  return m3[8] * p.x + m3[9] * p.y + m3[10] * p.z + m3[11];
+}
+
+/**
+ * The shape with its heights, when the file gives any that are not zero (a flat drawing keeps none). The
+ * heights must be one per point of a polyline; a line takes two and a point one.
+ */
+function withZ(shape: DxfShape | null, heights: readonly number[]): DxfShape | null {
+  if (!shape || heights.every((z) => z === 0)) return shape;
+  if (shape.kind === "line" && heights.length === 2) return { ...shape, z: [heights[0], heights[1]] };
+  if (shape.kind === "point" && heights.length === 1) return { ...shape, z: heights[0] };
+  if (shape.kind === "polyline" && heights.length === shape.points.length) return { ...shape, z: heights };
+  return shape;
 }
 
 function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {

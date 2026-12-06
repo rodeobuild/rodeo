@@ -1,6 +1,7 @@
 // File access: File System Access API when available, otherwise <input> and
 // download fallbacks. Also installs window-wide drag and drop.
 
+import { dxfCodePage } from "../import/dxf.ts";
 import { h } from "./dom.ts";
 import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
@@ -197,11 +198,13 @@ export async function readDxfText(file: Blob): Promise<string[]> {
   try {
     return await decodeDxfPieces(file, "utf-8");
   } catch {
-    return decodeDxfPieces(file, "windows-1252");
+    // not UTF-8: a drawing before AutoCAD 2007, in the code page its header names (Shift-JIS, GBK, Windows-1251…)
+    const head = new Uint8Array(await file.slice(0, DXF_PIECE).arrayBuffer());
+    return decodeDxfPieces(file, dxfCodePage(head) ?? "windows-1252");
   }
 }
 
-async function decodeDxfPieces(file: Blob, encoding: "utf-8" | "windows-1252"): Promise<string[]> {
+async function decodeDxfPieces(file: Blob, encoding: string): Promise<string[]> {
   const decoder = new TextDecoder(encoding, encoding === "utf-8" ? { fatal: true } : undefined);
   const pieces: string[] = [];
   for (let at = 0; at < file.size; at += DXF_PIECE) {

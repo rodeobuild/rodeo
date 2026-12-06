@@ -9,6 +9,10 @@
 // encoding each version uses: escapes before 2007, UTF-8 from 2007.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
 import type { VwxDocument } from "../core/types.ts";
@@ -24,6 +28,23 @@ const MARKER: Readonly<Record<DxfVersion, string>> = {
   "2013": "AC1027",
   "2018": "AC1032",
 };
+
+/** What the optional ezdxf audit reads back of a file: its version, its audit errors and the LINEs' colours and weights. */
+interface EzdxfRead {
+  version: string;
+  errors: number;
+  lines: { y: number; color: number | null; true: number | null; lw: number | null }[];
+}
+
+/** The Python that reads a DXF with ezdxf and prints EzdxfRead as JSON (run with -I). */
+const EZDXF_READ = `
+import sys, json
+from ezdxf import recover
+doc, auditor = recover.readfile(sys.argv[1])
+lines = [{"y": e.dxf.start.y, "color": e.dxf.get("color"), "true": e.dxf.get("true_color"), "lw": e.dxf.get("lineweight")}
+         for e in doc.modelspace().query("LINE")]
+print(json.dumps({"version": doc.dxfversion, "errors": len(auditor.errors), "lines": lines}))
+`;
 
 /** The drawing every version is written from. */
 function drawing(): VwxDocument {
@@ -168,6 +189,93 @@ for (const version of DXF_VERSIONS) {
     check(text.includes("\\U+00C9tage s\\U+00FCd") === escaped && text.includes("Étage süd") === !escaped, `${version}: the layer name is ${escaped ? "escaped" : "written as it is"} in the file`);
     const back = parseDxf(text);
     check(back.entities.length === 1 && back.entities[0].layer === "Étage süd", `${version}: the line reads back on layer "Étage süd" (${back.entities[0]?.layer})`);
+  }
+}
+
+// Colours and weights: each object's pen colour and line weight are written and read back. R12 has only the
+// index colour (62) and no weight; a file from 2000 on has the exact colour (420) and the weight (370) too.
+// When EZDXF_PY names a Python with ezdxf (the venv in openvwx-scratch), every written version is also
+// audited by ezdxf: it must read the version asked for with no errors, and read the same colours and weights.
+{
+  const s = openVwx(blankDrawing("mm"), "dxf-colours.vwx");
+  const level = s.doc.layers()[0].id;
+  const [red, navy, white] = s.addColors(["#ff0000", "#000080", "#ffffff"]);
+  s.addObject(level, { kind: "line", a: { x: 0, y: 0 }, b: { x: 1000, y: 0 } }, undefined, { penFore: red, lineWeight: 35 });
+  s.addObject(level, { kind: "line", a: { x: 0, y: 100 }, b: { x: 1000, y: 100 } }, undefined, { penFore: navy, lineWeight: 0 });
+  s.addObject(level, { kind: "line", a: { x: 0, y: 200 }, b: { x: 1000, y: 200 } }, undefined, { penFore: white, lineWeight: 9 });
+  check(s.doc.colors().some((c) => c.index === navy && c.css === "#000080"), "the navy colour is in the document palette");
+  const lineAt = (d: DxfDrawing, y: number) => d.entities.find((e) => e.shape.kind === "line" && e.shape.a.y === y);
+
+  for (const version of DXF_VERSIONS) {
+    const text = exportDxf(s.doc, { version });
+    const pairs = pairsOf(text);
+    const modern = version !== "r12";
+    const colourCodes = pairs.filter(([c]) => c === 62).map(([, v]) => Number(v));
+    check(colourCodes.length >= 3 && colourCodes.every((v) => v >= 1 && v <= 255), `${version}: every object has an index colour (62) in range (${colourCodes.join(" ")})`);
+    check(pairs.some(([c]) => c === 420) === modern, `${version}: true colour (420) ${modern ? "written" : "not written before 2000"}`);
+    check(pairs.some(([c]) => c === 370) === modern, `${version}: line weight (370) ${modern ? "written" : "not written in R12"}`);
+
+    const d = parseDxf(text);
+    const red = lineAt(d, 0);
+    const navyLine = lineAt(d, 100);
+    const whiteLine = lineAt(d, 200);
+    if (modern) {
+      check(red?.style.color === 0xff0000 && navyLine?.style.color === 0x000080 && whiteLine?.style.color === 0xffffff,
+        `${version}: red, navy and white read back exact (420)`);
+      // 35 mils is 0.889 mm, and 9 mils 0.229 mm: each takes the nearest weight DXF has (0.90 and 0.25)
+      check(red?.style.weight === 0.9 && navyLine?.style.weight === 0 && whiteLine?.style.weight === 0.25,
+        `${version}: weights 35, 0 and 9 mils read back as 0.90, 0 and 0.25 mm (${red?.style.weight}, ${navyLine?.style.weight}, ${whiteLine?.style.weight})`);
+    } else {
+      check(red?.style.color === 0xff0000 && red.style.index === 1, `${version}: red is index colour 1, which reads back red`);
+      check(whiteLine?.style.index === 7 && whiteLine.style.color === 0x000000, `${version}: white is index 7, black on paper`);
+      check(red?.style.weight === null && navyLine?.style.weight === null, `${version}: no line weight is read back (R12 has none)`);
+    }
+  }
+
+  // by class, a layer takes its class's colour and weight: the Wall class is red at 50 mils (1.27 mm, 120 in DXF)
+  const wall = s.createClass("Wall");
+  s.setClassAttributes(wall, { penFore: red, lineWeight: 50 });
+  s.addObject(level, { kind: "line", a: { x: 0, y: 300 }, b: { x: 1000, y: 300 } }, wall);
+  for (const version of DXF_VERSIONS) {
+    const pairs = pairsOf(exportDxf(s.doc, { version, layersFrom: "classes" }));
+    const at = pairs.findIndex(([c, v]) => c === 2 && v === "Wall");
+    const end = pairs.findIndex(([c], i) => i > at && c === 0);
+    const record = at < 0 ? [] : pairs.slice(at, end);
+    const colour = record.find(([c]) => c === 62)?.[1];
+    const weight = record.find(([c]) => c === 370)?.[1];
+    const modern = version !== "r12";
+    check(colour === "1" && (modern ? record.some(([c, v]) => c === 420 && v === "16711680") && weight === "120" : weight === undefined),
+      `${version}: the Wall layer is red (62 1${modern ? ", 420 red, 370 120" : ""}) (${JSON.stringify(record)})`);
+  }
+
+  const ezdxfPython = process.env.EZDXF_PY;
+  if (!ezdxfPython) {
+    check(true, "ezdxf audit skipped: set EZDXF_PY to a Python with ezdxf to run it");
+  } else {
+    const dir = mkdtempSync(join(tmpdir(), "dxf-check-"));
+    try {
+      for (const version of DXF_VERSIONS) {
+        const file = join(dir, `${version}.dxf`);
+        writeFileSync(file, exportDxf(s.doc, { version }));
+        const run = spawnSync(ezdxfPython, ["-I", "-c", EZDXF_READ, file], { encoding: "utf8" });
+        if (run.status !== 0) {
+          check(false, `${version}: ezdxf could not run (${run.stderr.trim().split("\n").pop()})`);
+          continue;
+        }
+        const out = JSON.parse(run.stdout) as EzdxfRead;
+        check(out.version === MARKER[version] && out.errors === 0, `${version}: ezdxf reads it as ${out.version} with ${out.errors} errors`);
+        const at = (y: number) => out.lines.find((l) => l.y === y);
+        if (version === "r12") {
+          check(at(0)?.color === 1 && at(200)?.color === 7, `${version}: ezdxf reads index colours 1 and 7`);
+        } else {
+          check(at(0)?.true === 0xff0000 && at(100)?.true === 0x000080 && at(200)?.true === 0xffffff,
+            `${version}: ezdxf reads the true colours red, navy and white`);
+          check(at(0)?.lw === 90 && at(100)?.lw === 0 && at(200)?.lw === 25, `${version}: ezdxf reads the same weights, 90, 0 and 25`);
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }
 

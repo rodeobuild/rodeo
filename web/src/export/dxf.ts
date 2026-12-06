@@ -7,10 +7,14 @@
 // share). Entities use the newer types where those exist: LWPOLYLINE for polylines and ELLIPSE for elliptical
 // arcs, where R12 uses POLYLINE with VERTEX and a 64-segment approximation. Layer names keep their
 // characters up to 255, and before 2007 text is written as ASCII, with \U+XXXX for each other character.
-// From 2007 the file is UTF-8 and text is written as it is. Entity colours are not written in any version.
+// From 2007 the file is UTF-8 and text is written as it is. Each object's pen colour is written (62 as the
+// nearest AutoCAD index colour in every version, 420 the exact colour from 2000 on) and so is its line weight
+// (370, hundredths of a millimetre, from 2000 on; R12 has no weight). A layer takes its class's colour and
+// weight when the file is written by class; a layer of the drawing has none of its own, so it is colour 7.
 
+import { aciColor } from "../import/dxf.ts";
 import { textBaselines } from "../core/geometry.ts";
-import type { BBox, LayerInfo, LineType, Pt, Shape, VwxDocument } from "../core/types.ts";
+import type { Attributes, BBox, LayerInfo, LineType, Pt, Shape, VwxDocument } from "../core/types.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, ellipseFrame, fitText, modernName } from "./dxfModern.ts";
 import { joinParts } from "./parts.ts";
@@ -26,6 +30,15 @@ const MAX_TEXT = 255; // R12 limit for group 1 strings
 const ELLIPSE_SEGMENTS = 64;
 const MM_PER_INCH = 25.4;
 const NONE_CLASS = "None"; // the class new objects take; it draws on DXF layer "0"
+/** The line weights DXF has, in hundredths of a millimetre; a weight is written as the nearest of them. */
+const LINE_WEIGHTS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+const MILS_TO_HUNDREDTHS = 2.54; // a mil is 0.0254 mm
+
+/** A pen as DXF writes it: its colour (0xRRGGBB) and its weight in mils (1/1000 inch), when it has one. */
+interface Ink {
+  readonly rgb: number;
+  readonly mils: number | null;
+}
 
 /**
  * What a file of a version after R12 needs as well: the version, the handle counter, and the handle of
@@ -58,19 +71,30 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const picked = opts.layerIds ? opts.layerIds.map((id) => findLayer(allLayers, id)) : allLayers;
   const layers = [...new Map(picked.map((l): [string, LayerInfo] => [l.id, l])).values()];
   const byClass = opts.layersFrom === "classes";
+  // a pen's colour as 0xRRGGBB, looked up once per palette index
+  const rgbs = new Map<number, number>();
+  const inkOf = (a: Attributes): Ink => {
+    let rgb = rgbs.get(a.penFore);
+    if (rgb === undefined) {
+      const m = /^#([0-9a-fA-F]{6})$/.exec(doc.color(a.penFore));
+      rgb = m ? parseInt(m[1], 16) : 0;
+      rgbs.set(a.penFore, rgb);
+    }
+    return { rgb, mils: a.lineWeight };
+  };
 
   // "0" is the DXF default layer and is reserved; names compare case-insensitively.
   const taken = new Set<string>(["0"]);
   const dxfNames = new Map<string, string>();
   if (!byClass) for (const layer of layers) dxfNames.set(layer.id, symbolName(layer.name, taken, ctx));
   // by class: the DXF layer of each class an object is in, in the order they are first used
-  const classLayers = new Map<string, { name: string; hidden: boolean }>();
+  const classLayers = new Map<string, { name: string; hidden: boolean; ink?: Ink }>();
   const classLayer = (className: string): string => {
     if (className === NONE_CLASS) return "0";
     let found = classLayers.get(className);
     if (!found) {
-      const hidden = doc.classes().find((c) => c.name === className)?.visibility === "hidden";
-      found = { name: symbolName(className, taken, ctx), hidden };
+      const cls = doc.classes().find((c) => c.name === className);
+      found = { name: symbolName(className, taken, ctx), hidden: cls?.visibility === "hidden", ...(cls?.attrs ? { ink: inkOf(cls.attrs) } : {}) };
       classLayers.set(className, found);
     }
     return found.name;
@@ -86,6 +110,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
       const shape = obj.shape;
       if (!shape || shape.kind === "image") continue;
       const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
+      entities.pen = obj.attrs ? inkOf(obj.attrs) : null;
       if (!emit(entities, shape, byClass ? classLayer(obj.className) : dxfLayer, ltype)) continue;
       const b = shapeBounds(shape);
       if (b) boxes.push(b);
@@ -93,7 +118,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   }
   const ext = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
 
-  const tableLayers: { name: string; hidden: boolean }[] = byClass
+  const tableLayers: { name: string; hidden: boolean; ink?: Ink }[] = byClass
     ? [...classLayers.values()]
     : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }));
   if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext);
@@ -114,12 +139,11 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     .pair(0, "TABLE").pair(2, "LAYER").pair(70, String(tableLayers.length + 1))
     .pair(0, "LAYER").pair(2, "0").pair(70, "0").pair(62, "7").pair(6, "CONTINUOUS");
   for (const layer of tableLayers) {
-    tables
+    const entry = tables
       .pair(0, "LAYER")
       .pair(2, layer.name)
-      .pair(70, layer.hidden ? "1" : "0") // frozen
-      .pair(62, "7")
-      .pair(6, "CONTINUOUS");
+      .pair(70, layer.hidden ? "1" : "0"); // frozen
+    layerInk(entry, layer.ink).pair(6, "CONTINUOUS");
   }
   tables
     .pair(0, "ENDTAB")
@@ -166,7 +190,7 @@ function symbolName(raw: string, taken: Set<string>, ctx: Ctx | null): string {
  * the two paper and model blocks, the entities and the root OBJECTS dictionary. Its handles are numbered
  * as they are used, so $HANDSEED is taken last.
  */
-function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean }[], ext: BBox): string[] {
+function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: { name: string; hidden: boolean; ink?: Ink }[], ext: BBox): string[] {
   const { handles, owner: modelRecord } = ctx;
   const paperRecord = handles.next();
   const tables = new Writer(ctx).pair(0, "SECTION").pair(2, "TABLES");
@@ -197,9 +221,9 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
   tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", "0")
     .pair(70, "0").pair(62, "7").pair(6, "CONTINUOUS");
   for (const layer of tableLayers) {
-    tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", layer.name)
-      .pair(70, layer.hidden ? "1" : "0") // frozen
-      .pair(62, "7").pair(6, "CONTINUOUS");
+    const entry = tableEntry(tables, "LAYER", handles.next(), layerTable, "AcDbLayerTableRecord", layer.name)
+      .pair(70, layer.hidden ? "1" : "0"); // frozen
+    layerInk(entry, layer.ink).pair(6, "CONTINUOUS");
   }
   endTable(tables);
 
@@ -280,6 +304,61 @@ function modernFile(ctx: Ctx, entities: Writer, ltypes: LineTypes, tableLayers: 
   ];
 }
 
+/**
+ * A layer's colour and weight: colour 7 when it has none. A file after R12 also has the exact colour (420)
+ * and the weight (370) when the pen has one.
+ */
+function layerInk(w: Writer, ink?: Ink): Writer {
+  return ink ? inkPairs(w, ink) : w.pair(62, "7");
+}
+
+/**
+ * An entity's or layer's colour and weight. 62 is the nearest AutoCAD index colour in every version;
+ * from 2000 on 420 gives the exact colour and 370 the weight, in hundredths of a millimetre.
+ */
+function inkPairs(w: Writer, ink: Ink): Writer {
+  w.pair(62, String(aciOf(ink.rgb)));
+  if (w.ctx) {
+    w.pair(420, String(ink.rgb));
+    if (ink.mils !== null) w.pair(370, String(weightOf(ink.mils)));
+  }
+  return w;
+}
+
+/** A line weight in mils as DXF's weight (370): the nearest weight DXF has, in hundredths of a millimetre. */
+function weightOf(mils: number): number {
+  const want = mils * MILS_TO_HUNDREDTHS;
+  return LINE_WEIGHTS.reduce((best, w) => (Math.abs(w - want) < Math.abs(best - want) ? w : best));
+}
+
+const aciCache = new Map<number, number>();
+
+/**
+ * The AutoCAD index colour nearest a colour. Index 7 is the colour of paper, black or white by the
+ * background, so black and white both take 7 and no other index is picked for them.
+ */
+function aciOf(rgb: number): number {
+  if (rgb === 0 || rgb === 0xffffff) return 7;
+  const hit = aciCache.get(rgb);
+  if (hit !== undefined) return hit;
+  const r = (rgb >> 16) & 0xff;
+  const g = (rgb >> 8) & 0xff;
+  const b = rgb & 0xff;
+  let best = 1;
+  let bestDistance = Infinity;
+  for (let i = 1; i <= 255; i++) {
+    if (i === 7) continue;
+    const c = aciColor(i);
+    const d = (((c >> 16) & 0xff) - r) ** 2 + (((c >> 8) & 0xff) - g) ** 2 + ((c & 0xff) - b) ** 2;
+    if (d < bestDistance) {
+      best = i;
+      bestDistance = d;
+    }
+  }
+  aciCache.set(rgb, best);
+  return best;
+}
+
 /** Opens a symbol table with its own handle; a dimension style table adds its subclass marker. */
 function openTable(w: Writer, name: string, handle: string, count: number, extraSub?: string): void {
   w.pair(0, "TABLE").pair(2, name).pair(5, handle).pair(330, "0")
@@ -308,6 +387,9 @@ function ltypeEntry(w: Writer, handle: string, owner: string, name: string, desc
 /** Accumulates DXF group code / value pairs. A file after R12 is given its context. */
 class Writer {
   private readonly lines: string[] = [];
+
+  /** the pen of the object being written, set before each object is emitted; null when it has none */
+  pen: Ink | null = null;
 
   constructor(readonly ctx: Ctx | null = null) {}
 
@@ -380,12 +462,16 @@ class LineTypes {
   }
 }
 
-/** Starts an entity: its type, then for a file after R12 its handle, owner and subclass, then its layer and, for dashed objects, its line type. */
+/**
+ * Starts an entity: its type, then for a file after R12 its handle, owner and subclass, then its layer, its
+ * line type for dashed objects, and its colour and weight when the object has a pen (`pen`).
+ */
 function start(w: Writer, type: string, layer: string, ltype: string | null, subclass?: string): Writer {
   w.pair(0, type);
   if (w.ctx) w.pair(5, w.ctx.handles.next()).pair(330, w.ctx.owner).pair(100, "AcDbEntity");
   w.pair(8, layer);
   if (ltype) w.pair(6, ltype);
+  if (w.pen) inkPairs(w, w.pen);
   if (subclass) sub(w, subclass);
   return w;
 }

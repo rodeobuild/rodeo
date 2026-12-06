@@ -10,7 +10,7 @@ import { blankDrawing } from "../core/blank.ts";
 import { bytesSource } from "../core/container.ts";
 import { type EditSession, openVwx } from "../core/index.ts";
 import { isCompoundFile } from "../import/cfb.ts";
-import { type DxfDrawing, parseDxf } from "../import/dxf.ts";
+import { dxfCodePage, type DxfDrawing, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { readEmf } from "../import/emf.ts";
@@ -340,7 +340,8 @@ function designLayer(s: EditSession): string {
  * hold is read without its text ever being one string.
  */
 function dxfPieces(bytes: Uint8Array): Generator<string> {
-  return decodePieces(bytes, isUtf8(bytes) ? "utf-8" : "windows-1252");
+  // not UTF-8: a drawing before AutoCAD 2007, in the code page its header names
+  return decodePieces(bytes, isUtf8(bytes) ? "utf-8" : (dxfCodePage(bytes) ?? "windows-1252"));
 }
 
 /** True when the bytes are valid UTF-8, read a slice at a time. */
@@ -354,7 +355,7 @@ function isUtf8(bytes: Uint8Array): boolean {
 }
 
 /** The bytes decoded a slice at a time, in one encoding. */
-function* decodePieces(bytes: Uint8Array, encoding: "utf-8" | "windows-1252"): Generator<string> {
+function* decodePieces(bytes: Uint8Array, encoding: string): Generator<string> {
   const decoder = new TextDecoder(encoding, encoding === "utf-8" ? { fatal: true } : undefined);
   const SLICE = 8 * 1024 * 1024;
   for (let at = 0; at < bytes.length; at += SLICE) yield decoder.decode(bytes.subarray(at, at + SLICE), { stream: true });
