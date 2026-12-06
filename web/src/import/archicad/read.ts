@@ -38,7 +38,7 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   step?.("Reading the beams, columns and curtain walls");
   const placed = placeAttachedNodes(readStructure(objects), construction.slabs, construction.walls);
   step?.("Reading the doors, windows and objects");
-  const libparts = readLibParts(objects);
+  const libparts = railingPartsOnTheirLine(readLibParts(objects));
   const structure = withRailingNodePoints(withWalkSteps(withFlightSteps(placed, libparts.objects), libparts.objects), libparts.objects);
   step?.("Reading the drafting");
   const drafting = readDrafting(objects);
@@ -50,4 +50,16 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
 export async function readArchicad(read: ReadRange, size: number, progress?: (fraction: number) => void, step?: (what: string) => void): Promise<ArchicadRead> {
   const objects = await readObjects(read, size, new Set([...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS]), progress);
   return decodeArchicad(objects, step);
+}
+
+/**
+ * A railing's part stored at the plan's origin keeps no place of its own: its railing places it (railingParts.ts,
+ * railingGlobals.ts). Its height there is stale too: Grow's top-floor railings keep parts at 0, 0, 3.2 (a storey's
+ * height), which lifted their posts and rails 3.2 m off the railing, where Archicad's sections show them on it. Such
+ * a part's height is cleared, as the parts stored at 0, 0, 0 have it.
+ */
+export function railingPartsOnTheirLine(lp: LibParts): LibParts {
+  const stale = (o: LibParts["objects"][number]): boolean => !!o.owner && /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !/curtain|stair/.test(o.owner.kind) && !o.position.x && !o.position.y && !!o.position.z;
+  if (!lp.objects.some(stale)) return lp;
+  return { ...lp, objects: lp.objects.map((o) => (stale(o) ? { ...o, position: { ...o.position, z: 0 } } : o)) };
 }
