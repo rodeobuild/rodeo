@@ -33,7 +33,8 @@ import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
-import { readHatchRecords, type HatchRecord } from "./rhinoHatch.ts";
+import { readHatchPatternNames, readHatchRecords, type HatchRecord } from "./rhinoHatch.ts";
+import { hatchRings } from "./rhinoHatchFill.ts";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
@@ -194,6 +195,8 @@ interface Scan {
   /** the hatch records (null until a hatch is met), and those a hatch object has already taken */
   hatches: HatchRecord[] | null;
   readonly hatchUsed: Set<HatchRecord>;
+  /** the hatch pattern names by pattern index (null until a hatch is met) */
+  patternNames: string[] | null;
 }
 
 /** A part made of a brep's faces the file keeps no render mesh for, as `body`, which go in once meshed; `parts` holds it. */
@@ -316,6 +319,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     bytes,
     hatches: null,
     hatchUsed: new Set(),
+    patternNames: null,
   };
   const of = objects.count;
   try {
@@ -966,7 +970,8 @@ function readCurve(s: Scan, c: Curve, item: Item): void {
       return;
     }
   }
-  pushShape(s, curveShape(s, c), item);
+  const shape = curveShape(s, c);
+  pushShape(s, shape, item, undefined, outlineFill(shape));
 }
 
 /** A curve's points as x, y, z in the file's units: its ends or vertices, or its samples when it is no polyline. */
@@ -1399,7 +1404,7 @@ function readAnnotated(s: Scan, g: GeometryBase, item: Item): boolean {
     else if (kind === "radial") shapes = radialShapes(lay.points, style, s.mm, own);
     else if (kind === "angular") shapes = angularShapes(lay.points, style, s.mm, own);
     else shapes = ordinateShapes(lay.points, style, s.mm, own);
-    for (const shape of shapes) pushShape(s, shape, item);
+    for (const shape of shapes) pushShape(s, shape, item, undefined, outlineFill(shape));
   } finally {
     free(plane);
     free(ld);
@@ -1411,8 +1416,10 @@ function readAnnotated(s: Scan, g: GeometryBase, item: Item): boolean {
 
 /**
  * A hatch's boundary loops as closed 2D shapes in plan, from the file's own record of the hatch (rhinoHatch.ts). The
- * record is matched to the hatch object by its pattern, scale, rotation and plane origin, each record once. The fill
- * and the pattern are not kept (a shape has no fill yet). A hatch with no record to match is counted.
+ * record is matched to the hatch object by its pattern, scale, rotation and plane origin, each record once. A solid
+ * pattern ("Solid") fills each outer loop in the hatch's colour, with its holes left open (rhinoHatchFill.ts); any
+ * other pattern is drawn as its outline only (fill null), counted as "hatch pattern fill" (left out) until
+ * Rodeo has hatch patterns. A hatch with no record to match is counted.
  */
 function readHatch(s: Scan, h: Hatch, item: Item): void {
   s.hatches ??= readHatchRecords(s.bytes);
@@ -1431,7 +1438,17 @@ function readHatch(s: Scan, h: Hatch, item: Item): void {
   if (!rec) return count(s, "hatch pattern");
   s.hatchUsed.add(rec);
   for (let i = 0; i < rec.skippedLoops; i++) count(s, "hatch loop");
-  for (const loop of rec.loops) pushShape(s, polylineShape(s, loop.points.map((p) => [p[0], p[1]]), true), item);
+  s.patternNames ??= readHatchPatternNames(s.bytes);
+  const solid = s.patternNames[rec.pattern] === "Solid";
+  if (!solid) count(s, "hatch pattern fill");
+  // a solid hatch takes its object's colour (as the other shapes do), else black, which Rhino's default layer is
+  const fill: Rgb | null = solid ? (item.colour ?? { r: 0, g: 0, b: 0 }) : null;
+  for (const ring of hatchRings(rec.loops)) {
+    const points = ring.points.map((p) => plan(s, [p[0], p[1]]));
+    const shape: NewShape = { kind: "polyline", points, closed: true, ...(ring.hidden.length ? { hidden: [...ring.hidden] } : {}) };
+    // a hole no outer loop holds is an outline, whatever the pattern
+    pushShape(s, shape, item, undefined, ring.outer ? fill : null);
+  }
 }
 
 /** A curve as a 2D shape: a line, a polyline, an arc (a circle, or an arc in a plane parallel to XY), or a sampled polyline. */
@@ -1804,14 +1821,30 @@ function partOf(item: Item, got: Faces): MeshPart {
   };
 }
 
-/** Adds a 2D shape for an object, when it has one; `points` sizes a text in points (see MeshFile.shapes). */
-function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number): void {
+/**
+ * The fill an open curve takes: none (null, an outline) for a line, an open polyline or an arc short of a full turn;
+ * undefined (the drawing's own fill) for a closed one and for anything else.
+ */
+function outlineFill(shape: NewShape | null): null | undefined {
+  if (!shape) return undefined;
+  if (shape.kind === "line") return null;
+  if (shape.kind === "polyline") return shape.closed ? undefined : null;
+  if (shape.kind === "arc") return shape.sweepAngle >= 360 ? undefined : null;
+  return undefined;
+}
+
+/**
+ * Adds a 2D shape for an object, when it has one; `points` sizes a text in points (see MeshFile.shapes). `fill` is
+ * the shape's fill when it is not the drawing's own: a colour fills it solid, null leaves it an outline.
+ */
+function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null): void {
   if (!shape) return;
   const entry: NonNullable<MeshFile["shapes"]>[number] = {
     shape,
     ...(item.tag ? { tag: item.tag } : {}),
     ...(item.colour ? { color: item.colour } : {}),
     ...(points !== undefined ? { points } : {}),
+    ...(fill !== undefined ? { fill } : {}),
     ...(item.source ? { source: item.source } : {}),
   };
   s.out.shapes.push(entry);

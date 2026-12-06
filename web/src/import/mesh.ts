@@ -64,8 +64,10 @@ export interface MeshFile {
    * 2D objects (a Rhino file's curves and text) in millimetres, flat in plan, each with what holds it as a
    * part's `group` and the tag it is on as a part's `tag`. `points` sizes a text in points on paper instead (a Rhino text dot, which has no size in
    * the model), so the layer it comes in on scales it as it does its own text; its `height` is then the 1:1 size.
+   * `fill` is a closed shape's fill: a colour fills it solid, null leaves it empty (an outline), and none takes
+   * the drawing's own attributes.
    */
-  shapes?: { shape: NewShape; group?: string; tag?: string; color?: { r: number; g: number; b: number }; points?: number; source?: string }[];
+  shapes?: { shape: NewShape; group?: string; tag?: string; color?: { r: number; g: number; b: number }; fill?: { r: number; g: number; b: number } | null; points?: number; source?: string }[];
   /**
    * the model as a tree whose repeated parts are symbols (a SketchUp file's components), in the
    * file's units, z up; its `parts` are then empty

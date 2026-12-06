@@ -35,6 +35,10 @@ const SHORT = 0x80000000;
 const CRC = 0x8000;
 const END_OF_TABLE = 0xffffffff;
 const OBJECT_TABLE = 0x10000013;
+// the hatch pattern table, whose entries are the patterns (each a chunk holding its name)
+const PATTERN_TABLE = 0x10000022;
+/** a pattern name is at most this many characters */
+const MAX_NAME = 256;
 const OBJECT_RECORD = 0x20000070;
 const OPENNURBS_CLASS = 0x00027ffa;
 const CLASS_UUID = 0x00027ffb;
@@ -66,6 +70,54 @@ export function readHatchRecords(bytes: Uint8Array): HatchRecord[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * The names of a .3dm file's hatch patterns in the pattern table's order: a hatch record's pattern index is its place
+ * in this list, and the pattern named "Solid" (index 0 in every public file that has one) is a solid fill. rhino3dm
+ * (8.35) gives no pattern table, so the names are read here. Empty when the table does not read.
+ */
+export function readHatchPatternNames(bytes: Uint8Array): string[] {
+  try {
+    return readNames(bytes);
+  } catch {
+    return [];
+  }
+}
+
+function readNames(b: Uint8Array): string[] {
+  if (b.length < 40 || String.fromCharCode(...b.subarray(0, 24)) !== "3D Geometry File Format ") return [];
+  const version = parseInt(String.fromCharCode(...b.subarray(24, 32)).trim(), 10);
+  if (!Number.isFinite(version)) return [];
+  const w = new Walker(b, new DataView(b.buffer, b.byteOffset, b.byteLength), version >= 50);
+  for (const table of w.kids(32, b.length)) {
+    if (!same(table.code, PATTERN_TABLE)) continue;
+    const names: string[] = [];
+    for (const entry of w.kids(table.start, table.body)) {
+      if (entry.code === END_OF_TABLE) break;
+      names.push(firstName(w.dv, entry.start, entry.body));
+    }
+    return names;
+  }
+  return [];
+}
+
+/**
+ * The first string in a pattern entry that is a length (two to 256: at least one character and the zero) followed by
+ * that many UTF-16 code units of printable text ending in a zero: a pattern's name, which openNURBS writes as an
+ * ON_wString. "" when none.
+ */
+function firstName(dv: DataView, start: number, end: number): string {
+  for (let at = start; at + 4 <= end; at++) {
+    const n = dv.getUint32(at, true);
+    if (n < 2 || n > MAX_NAME || at + 4 + 2 * n > end) continue;
+    const units: number[] = [];
+    for (let i = 0; i < n; i++) units.push(dv.getUint16(at + 4 + 2 * i, true));
+    const last = units[n - 1];
+    if (last !== 0 || !units.slice(0, n - 1).every((u) => u >= 0x20 && u < 0x7f)) continue;
+    return String.fromCharCode(...units.slice(0, n - 1));
+  }
+  return "";
 }
 
 function read(b: Uint8Array): HatchRecord[] {

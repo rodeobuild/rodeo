@@ -28,7 +28,8 @@ import type { File3dm, GeometryBase, InstanceReference, Mesh, ObjectAttributes, 
 import { enumValue, HIDDEN_TAG, linkedSourceOf, linkedWarnings, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
 import { bodyMesher } from "./brepStep.ts";
 import { loadOcct } from "./occt.ts";
-import { readHatchRecords } from "./rhinoHatch.ts";
+import { readHatchPatternNames, readHatchRecords } from "./rhinoHatch.ts";
+import { hatchRings, type HatchRing } from "./rhinoHatchFill.ts";
 import fs from "node:fs";
 import { RHINO_MESHING } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
@@ -1200,6 +1201,70 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     const hx = hole.points.map((p) => p[0]);
     const hy = hole.points.map((p) => p[1]);
     check(!hole.outer && near(Math.min(...hx), 103, 0.01) && near(Math.max(...hx), 107, 0.01) && near(Math.min(...hy), 203, 0.01) && near(Math.max(...hy), 207, 0.01), "the arc hole is radius 2 about (105, 205), sampled every 5 degrees");
+  }
+
+  // Hatch pattern names: the pattern table's entries in order, each an ON_wString (its length, then UTF-16 with a zero).
+  {
+    const u32 = (n: number): number[] => [...new Uint8Array(Uint32Array.of(n).buffer)];
+    const i32 = (n: number): number[] => [...new Uint8Array(Int32Array.of(n).buffer)];
+    const wide = (t: string): number[] => {
+      const units = [...t].map((c) => c.charCodeAt(0));
+      units.push(0);
+      return [...u32(units.length), ...units.flatMap((u) => [u & 0xff, u >> 8])];
+    };
+    const chunk = (code: number, body: number[]): number[] => [...u32(code), ...i32(body.length), ...body];
+    const entry = (name: string): number[] => chunk(0x20008077, [...u32(0), ...wide(name), 0, 0, 0, 0]);
+    const table = chunk(0x10000022, [...entry("Solid"), ...entry("Hatch1"), ...u32(0xffffffff), ...i32(0)]);
+    const header = [...new TextEncoder().encode("3D Geometry File Format "), ...new TextEncoder().encode("4       ")];
+    const names = readHatchPatternNames(Uint8Array.from([...header, ...table]));
+    check(names.join("|") === "Solid|Hatch1", `pattern table: its entries read as their names in order (${names.join("|") || "none"})`);
+    check(readHatchPatternNames(Uint8Array.from([...header])).length === 0, "pattern table: a file with none gives no names");
+  }
+
+  // Hatch fills: each outer loop is one ring, its holes joined to it by hidden bridge edges. The nonzero winding of the
+  // ring is 1 inside the outer loop and 0 inside each hole, whichever way the hole is wound.
+  {
+    const sq = (x0: number, y0: number, x1: number, y1: number, ccw = true): [number, number][] => {
+      const p: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      return ccw ? p : p.reverse();
+    };
+    const winding = (r: HatchRing, x: number, y: number): number => {
+      let w = 0;
+      const n = r.points.length;
+      for (let i = 0; i < n; i++) {
+        const a = r.points[i];
+        const b = r.points[(i + 1) % n];
+        const cross = (b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1]);
+        if (a[1] <= y && b[1] > y && cross > 0) w++;
+        else if (a[1] > y && b[1] <= y && cross < 0) w--;
+      }
+      return w;
+    };
+    const loop = (outer: boolean, points: [number, number][]) => ({ outer, points });
+    const one = hatchRings([loop(true, sq(0, 0, 10, 10)), loop(false, sq(2, 2, 4, 4))]);
+    check(one.length === 1 && one[0].outer && one[0].hidden.length === 2, "a hatch with one hole: one ring, with its two bridge edges hidden");
+    check(one.length === 1 && winding(one[0], 1, 1) === 1 && winding(one[0], 3, 3) === 0 && winding(one[0], 8, 8) === 1 && winding(one[0], 12, 12) === 0, "a hole wound the same way as its outer is still left open (winding 0 inside it)");
+    const cw = hatchRings([loop(true, sq(0, 0, 10, 10)), loop(false, sq(2, 2, 4, 4, false))]);
+    check(cw.length === 1 && winding(cw[0], 3, 3) === 0 && winding(cw[0], 1, 1) === 1, "a hole already wound against its outer: the same winding");
+    const two = hatchRings([loop(true, sq(0, 0, 10, 10)), loop(false, sq(2, 2, 4, 4)), loop(false, sq(6, 6, 8, 8, false))]);
+    check(two.length === 1 && two[0].hidden.length === 4 && winding(two[0], 3, 3) === 0 && winding(two[0], 7, 7) === 0 && winding(two[0], 5, 5) === 1, "two holes in one outer: one ring with four hidden bridge edges, both holes open");
+    const loose = hatchRings([loop(true, sq(0, 0, 10, 10)), loop(false, sq(20, 20, 22, 22))]);
+    check(loose.length === 2 && loose[0].outer && !loose[1].outer && loose[1].hidden.length === 0, "a hole no outer loop holds is a ring of its own, an outline (not outer)");
+    const plain = hatchRings([loop(true, sq(0, 0, 10, 10))]);
+    check(plain.length === 1 && plain[0].hidden.length === 0 && plain[0].points.length === 4, "a hatch with no holes: its outer loop as it is");
+  }
+
+  // Open curves and fills: an open line, an open polyline and a closed polyline, as Rhino saves them. An open curve
+  // gets no fill (null, an outline); a closed one keeps the drawing's own (no fill key at all).
+  {
+    const doc = new rhino.File3dm();
+    doc.objects().addCurve(new rhino.LineCurve([0, 0, 0], [1000, 0, 0]), attrs({}));
+    doc.objects().addCurve(new rhino.PolylineCurve([[0, 2000, 0], [1000, 2000, 0], [1000, 3000, 0]]), attrs({}));
+    doc.objects().addCurve(new rhino.PolylineCurve([[0, 4000, 0], [1000, 4000, 0], [1000, 5000, 0], [0, 4000, 0]]), attrs({}));
+    const sh = shapesOf(parse3dm(doc.toByteArray(), rhino));
+    check(sh.length === 3, `open and closed curves: three shapes (got ${sh.length})`);
+    const [ln, open, closed] = sh;
+    check(ln?.fill === null && open?.fill === null && closed !== undefined && !("fill" in closed), "an open line and an open polyline get fill null; a closed polyline keeps the drawing's fill (no fill key)");
   }
 
   // Linked blocks: rhino3dm 8.35 can't create one, and no public file of the 180 in version-samples/3dm has one, so

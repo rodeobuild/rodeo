@@ -698,7 +698,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       const classOf = tagClasses(s);
       const classes = tagged ? model.parts.map((p) => classOf(p.tag)) : undefined;
       // the file's colours exactly, added to the drawing's colour table where it hasn't them
-      const colorOf = exactColors(s, [...model.parts.map((p) => p.color), ...shapes.map((sh) => sh.color)]);
+      const colorOf = exactColors(s, [...model.parts.map((p) => p.color), ...shapes.flatMap((sh) => [sh.color, sh.fill ?? undefined])]);
       const attrs = model.parts.map(attrsMaker(colorOf));
       let made: { count: number; top: string };
       // the group holding the whole import is named after the file, which exports then carry
@@ -738,10 +738,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
             const { shape, points } = shapes[i];
             return points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
           }),
-          shapeAt.map((i) => {
-            const { color } = shapes[i];
-            return color ? { ...drawAttrs, penFore: colorOf(color) } : drawAttrs;
-          }),
+          shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i])),
         );
         // each group's objects, in the file's order
         const byGroup: { name: string; ids: string[] }[] = [];
@@ -850,10 +847,10 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * mm), closed: q.closed, classIndex: classOf(q.tag) })),
         loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * mm), classIndex: classOf(q.tag) })),
         // 2D objects are in millimetres already; a text sized in points takes the layer's scale
-        shapes: (n.shapes ?? []).map(({ shape, color, points, tag }) => ({
-          shape: points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape,
-          attrs: color ? { ...drawAttrs, penFore: colorOf(color) } : drawAttrs,
-          ...(tag ? { classIndex: classOf(tag) } : {}),
+        shapes: (n.shapes ?? []).map((sh) => ({
+          shape: sh.points !== undefined && sh.shape.kind === "text" ? { ...sh.shape, height: sh.points * mmPerPt(layerId) } : sh.shape,
+          attrs: shapeAttrs(drawAttrs, colorOf, sh),
+          ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}),
         })),
         groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
         instances: n.instances.map((i) => ({
@@ -1204,9 +1201,29 @@ function exactColors(s: NonNullable<typeof store.session>, colors: readonly (Mes
   return (c) => indices[css.indexOf(hex(c))];
 }
 
-/** Every part's and 2D object's colour in a tree, each symbol's once. */
+/** Every part's and 2D object's colour (pen and fill) in a tree, each symbol's once. */
 function treeColors(tree: MeshTree): MeshPart["color"][] {
-  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).map((sh) => sh.color)]);
+  return treeNodes(tree).flatMap((n) => [...n.parts.map((p) => p.color), ...(n.shapes ?? []).flatMap((sh) => [sh.color, sh.fill ?? undefined])]);
+}
+
+/**
+ * A 2D object's attributes: the drawing's, with its pen in the file's colour and its fill as the file gives it
+ * (a colour fills it solid, null leaves it empty, none keeps the drawing's fill).
+ */
+function shapeAttrs(
+  drawAttrs: Partial<Attributes> | undefined,
+  colorOf: (c: NonNullable<MeshPart["color"]>) => number,
+  sh: Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill">,
+): Partial<Attributes> | undefined {
+  if (!sh.color && sh.fill === undefined) return drawAttrs;
+  const a: Partial<Attributes> = { ...drawAttrs };
+  if (sh.color) a.penFore = colorOf(sh.color);
+  if (sh.fill === null) a.fillPattern = 0;
+  else if (sh.fill) {
+    const c = colorOf(sh.fill);
+    Object.assign(a, { fillPattern: 1, fillFore: c, fillBack: c });
+  }
+  return a;
 }
 
 /** "; left out 3 lines, 1 point" for what a file left out, or "" when nothing was. */

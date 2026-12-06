@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3605 parts: 299 ✅, 2136 🟡, 288 🟠, 882 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3605 parts: 299 ✅, 2137 🟡, 287 🟠, 882 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -55,7 +55,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 153 | 29 | 96 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 146 | 8 | 100 | 19 | 19 | 5% | 74% | 2026-12-06 | Draw WIPEOUT (class) as its fill: read its layout (ACadSharp's readCadImage, see Open questions) and emit its… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 101 | 0 | 83 | 6 | 12 | 0% | 82% | 2026-12-06 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
-| [Rhino (.3dm)](3dm.md) | 96 | 5 | 57 | 10 | 24 | 5% | 65% | 2026-12-06 | Keep a hatch's fill colour and pattern name. Blocked: a shape has no fill; needs a fill field on shape entrie… |
+| [Rhino (.3dm)](3dm.md) | 96 | 5 | 58 | 9 | 24 | 5% | 66% | 2026-12-06 | Hatch line patterns as lines (ON_HatchPattern's lines per pattern name, the pattern table's fill-type field,… |
 | [Blender (.blend)](blend.md) | 77 | 3 | 42 | 5 | 27 | 4% | 58% | 2026-12-06 | Compare the public 5.x files with a Blender 5 (any install; none here): object counts, face counts and extent… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-06 | Prove an arc's sweep and direction on a drawing: find a leaf line that starts at an arc's centre in a file wh… |
