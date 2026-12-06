@@ -231,7 +231,7 @@ const IGES: readonly VersionRow[] = [
 ];
 
 const FBX: readonly VersionRow[] = [
-  row("6.1", "FBX 6.1 (2006 to 2010)", 2006, "6100", "no", "no", "an older layout of the same records"),
+  row("6.1", "FBX 6.1 (2006 to 2010)", 2006, "6100", "yes", "no", "the mesh sits in its Model; three public files read (binary and text); taken as centimetres, as it names no units"),
   row("7.1", "FBX 7.1 (2011)", 2010, "7100", "yes", "no"),
   row("7.2", "FBX 7.2 (2012)", 2011, "7200", "yes", "yes", "Blender 4.4 imports Rodeo's file with each object where it should be"),
   row("7.3", "FBX 7.3 (2013)", 2012, "7300", "yes", "yes", "as 7.2"),
@@ -332,7 +332,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "fbx", name: "Autodesk FBX", extensions: ["fbx"], group: "model", writes: "7.4", check: "Blender imports it from the command line", versions: FBX },
   { format: "dae", name: "Collada", extensions: ["dae", "zae", "kmz"], group: "model", writes: "1.4.1", check: "xmllint against the Khronos schema; Blender", versions: COLLADA },
   { format: "glb", name: "glTF", extensions: ["glb", "gltf"], group: "model", writes: "2.0", check: "the Khronos glTF validator", versions: [row("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), row("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "part")] },
-  { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.4 to 0.12)", 2016, "PXR-USDC", "yes", "no", "USD 25.02 writes a file in each crate version from 0.4.0 to 0.12.0, and each reads"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
+  { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.4 to 0.16)", 2016, "PXR-USDC", "yes", "no", "USD 25.02 and 26.11 write a file in each crate version from 0.4.0 to 0.16.0, and each reads"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
   { format: "obj", name: "Wavefront OBJ", extensions: ["obj"], group: "model", writes: "obj", versions: single("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version") },
   { format: "stl", name: "STL", extensions: ["stl"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "STL text", 1987, "solid", "yes", "yes", "several solids in one file; 8 of 8 public assimp files read"), row("binary", "STL binary", 1987, undefined, "yes", "yes", "VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted")] },
   { format: "ply", name: "PLY", extensions: ["ply"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "PLY 1.0 text", 1994, "format ascii 1.0", "yes", "yes"), row("binary", "PLY 1.0 binary", 1994, "format binary_little_endian 1.0", "yes", "yes")] },

@@ -187,7 +187,9 @@ Import as symbol makes a symbol named after the file holding the meshes, its ins
 
 - Each Mesh (and Cube, Sphere, Cylinder and Cone) comes in through its transforms.
 - A GeomSubset with its own material is a part of its own.
-- Parts are coloured by their material's diffuse colour or their display colour.
+- Parts are coloured by their material's diffuse colour or their display colour, and see-through where the material's opacity says so.
+- A `.usdz`'s PNG and JPEG textures come in on the parts that map them, through their texture coordinates.
+- Every rotation order (XYZ to ZYX) is applied as USD applies it.
 - Parts are grouped by the prims under the default prim (layers, as Export USD writes them).
 
 The file's units per metre and up axis are used unless the dialog re-scales or redefines them. The dialog can also offset the model or bring it in as a symbol, as Vectorworks' Import USD Options do.
@@ -256,7 +258,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### FBX
 
-**Import FBX…** reads binary and ASCII FBX (Blender, 3ds Max, Maya, Revit, Unity, Unreal), each model through its full transform chain, split by material.
+**Import FBX…** reads binary and ASCII FBX from 6.1 (2006) to 7.7 (Blender, 3ds Max, Maya, Revit, Unity, Unreal), each model through its full transform chain, split by material (per face or per corner). Pictures embedded in the file come in as textures, see-through materials come in see-through, and models hidden in the file come in on a hidden class. An FBX 6.1 file names no units, so it is taken as centimetres.
 
 ### Collada (SketchUp)
 

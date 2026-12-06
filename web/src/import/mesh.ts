@@ -368,6 +368,7 @@ const PLURALS: Record<string, string> = {
   "texture image not in PNG or JPEG": "texture images not in PNG or JPEG",
   "texture image the browser couldn't open": "texture images the browser couldn't open",
   "texture image not saved in the file": "texture images not saved in the file",
+  "texture image not in the file": "texture images not in the file",
   "endless guide line": "endless guide lines",
   "3D locus": "3D loci",
   "body without faces": "bodies without faces",

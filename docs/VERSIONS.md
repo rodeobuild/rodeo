@@ -55,7 +55,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [CityGML](#citygml-gml) | 3 | 3 🟡❔ | ⬜ |
 | [gbXML](#gbxml-gbxml) | 6 | 6 🟡❔ | ⬜ |
 | [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
-| [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 7 ✅ | 5 ✅ |
+| [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 8 ✅ | 5 ✅ |
 | [Collada](#collada-dae-zae-kmz) | 3 | 1 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
 | [glTF](#gltf-glb-gltf) | 2 | 1 ✅ | 1 🟡❔ |
 | [USD](#usd-usdz-usd-usda-usdc) | 3 | 3 ✅ | 1 🟡❔ |
@@ -524,7 +524,7 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| FBX 6.1 (2006 to 2010) | 6100 | 2006 | ⬜ | ⬜ |  | an older layout of the same records |
+| FBX 6.1 (2006 to 2010) | 6100 | 2006 | ✅ | ⬜ |  | the mesh sits in its Model; three public files read (binary and text); taken as centimetres, as it names no units |
 | FBX 7.1 (2011) | 7100 | 2010 | ✅ | ⬜ |  |  |
 | FBX 7.2 (2012) | 7200 | 2011 | ✅ | ✅ | `7.2` | Blender 4.4 imports Rodeo's file with each object where it should be |
 | FBX 7.3 (2013) | 7300 | 2012 | ✅ | ✅ | `7.3` | as 7.2 |
@@ -559,7 +559,7 @@ Checked without the program by: usdchecker.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | USD text (usda 1.0) | #usda 1.0 | 2016 | ✅ | ⬜ |  |  |
-| USD binary (crate 0.4 to 0.12) | PXR-USDC | 2016 | ✅ | ⬜ |  | USD 25.02 writes a file in each crate version from 0.4.0 to 0.12.0, and each reads |
+| USD binary (crate 0.4 to 0.16) | PXR-USDC | 2016 | ✅ | ⬜ |  | USD 25.02 and 26.11 write a file in each crate version from 0.4.0 to 0.16.0, and each reads |
 | USDZ package |  | 2018 | ✅ | 🟡 | `usdz` (default) |  |
 
 ### Wavefront OBJ (.obj)

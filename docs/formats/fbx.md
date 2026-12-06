@@ -8,11 +8,11 @@ Autodesk's exchange format for scenes and models, spoken by Blender, 3ds Max, Ma
 | Extensions | `.fbx` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#autodesk-fbx-fbx) has the import/export tick for every version |
 | Byte notes | none in the repo yet; the record layout is described by ufbx and Blender's importer (see References) |
-| Rodeo code | read: `web/src/import/fbx.ts`; write: `web/src/export/fbx.ts` |
-| Checks | `web/src/import/fbx.check.ts` (reads what the writer makes; Blender with `BLENDER` set); `web/src/export/fbx.check.ts` (each writer version, 7.2 to 7.7, read back with Rodeo's reader, and with `BLENDER` set imported by Blender: the version it reports, each object's triangles and extents, and the symbol model's objects) |
+| Rodeo code | read: `web/src/import/fbx.ts` (`fbxRecords` gives the record tree); write: `web/src/export/fbx.ts` |
+| Checks | `web/src/import/fbx.check.ts`: built in code (a drawing written by Rodeo's own writer; binary files written by hand at 7.4 and 7.5 with zlib arrays, per-corner materials, UVs, a texture and a hidden model; a 6.1 text file); with `FBX_SAMPLES` set to the public folder, every file read with one row each and a text-versus-binary pair check; with `BLENDER` set, Blender's face counts for each binary file it reads and the symbol and write checks. `web/src/export/fbx.check.ts` (each writer version, 7.2 to 7.7, read back with Rodeo's reader, and with `BLENDER` set imported by Blender: the version it reports, each object's triangles and extents, and the symbol model's objects) |
 | References | ufbx/ufbx (MIT or the second licence the README gives; reads 3000 to 7700, 604 test files; `ufbx.c` header sizes at lines 8972 and 9398 and the 6100 ASCII case). blender/blender `scripts/addons_core/io_scene_fbx/parse_fbx.py` (GPL-2.0-or-later; facts only; the 7500 note). three.js `examples/jsm/loaders/FBXLoader.js` (MIT; rejects binary below 6400, ASCII below 7000). assimp `code/AssetLib/FBX` (BSD-3-Clause). Tavrin/fbx-rs (Apache-2.0; checked bit-exact against ufbx). Autodesk FBX SDK (closed; not used) |
-| Test files | public: assimp's test models; ufbx's 604 FBX test files (per its README); Blender's own. The check files write their own files at run time, and Blender writes its default version when asked |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | public, in `version-samples/fbx/` (32 files, one folder per version and form, listed in `SOURCES.tsv`): 6.1 (3), 7.1 (3), 7.2 (3), 7.3 (4), 7.4 (12), 7.5 (5), 7.7 (2). Written by the Autodesk FBX SDK (builds 2007 to 2020, Maya, 3ds Max and the SDK's own samples) and by Blender 2.78 to 4.4. From ufbx's test data (MIT), assimp's test models (BSD-3-Clause), three.js's examples (MIT) and OpenFBX (MIT). The check files write their own files at run time, and Blender writes its default version when asked |
+| Last swept | 2026-12-06 against `147482eb` |
 
 ## Versions
 
@@ -20,14 +20,14 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| FBX 6.1 (6100) | binary: `Kaydara FBX Binary  ` NUL 0x1A NUL, then u32 `6100` at byte 23; ASCII: a `;` comment line with FBX (ufbx special-cases the 6100 ASCII form) | an older layout of the same records, with 32-bit offsets and a 13-byte null record (ufbx) | ⬜ the 32-bit path would read it; no 6.1 file tried |
-| FBX 7.1 (7100) | u32 `7100`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | 🟡 VERSIONS ticks import from a run over public samples (commit ca50a962), but no 7.1 file is in the repo's checks |
-| FBX 7.2 (7200) | u32 `7200`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | ✅ import (VERSIONS, public samples); export ✅: Blender 4.4 imports Rodeo's 7.2 file in `export/fbx.check.ts` (`BLENDER` set) |
-| FBX 7.3 (7300) | u32 `7300` | same as 7.2 | ✅ import (VERSIONS); export as 7.2, imported by Blender 4.4 in the check |
-| FBX 7.4 (7400) | u32 `7400`; the default export | same as 7.2 | ✅ import and export; the default file, imported by Blender in both checks (`BLENDER` set) |
-| FBX 7.5 (7500) | u32 `7500` | 64-bit record words: a 24-byte node header and a 25-byte null record (ufbx gives 25 from 7500 and 13 below); the records are otherwise the same | ✅ import (VERSIONS); export as 64-bit, imported by Blender 4.4 in the check |
-| FBX 7.7 (7700) | u32 `7700`; ASCII `; FBX 7.x.0 project file` | same as 7.5 in the records | ✅ import (VERSIONS); export as 7.5, imported by Blender 4.4 in the check |
-| ASCII FBX 7.x | `; FBX 7.x.0 project file` in the first 512 bytes | the same tree as text: `Name: values { … }`, arrays as `*count` with `a:` lines | 🟡 VERSIONS ticks import; the reader's text path is checked on hand-written files, not on a file Blender or another program wrote |
+| FBX 6.1 (6100) | binary: `Kaydara FBX Binary  ` NUL 0x1A NUL, then u32 `6100` at byte 23; ASCII: a `;` comment line with FBX (ufbx special-cases the 6100 ASCII form) | no Geometry records: the mesh's Vertices and polygons sit in its Model; properties in Properties60 as `Property` records; a model's name comes first and it has no id; a list is one property per value (binary) or bare numbers (ASCII); no GlobalSettings in the binaries read | 🟡 import reads 3 public files (`6100_binary` ×2 from the FBX SDK 2008 and 2019 builds, `6100_ascii` from Blender 2.79, 80 faces like its 7.4 binary pair, which matches by shape); units unproven (see Open questions); Blender refuses 6.1, so no Blender check; no export |
+| FBX 7.1 (7100) | u32 `7100`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | ✅ import: 3 public Maya files (FBX SDK 2019.2 and 2020.3, binary and ASCII) read with the same faces as their pair and as Blender's binary count; no export |
+| FBX 7.2 (7200) | u32 `7200`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | ✅ import: ufbx's marvelous quad (FBX SDK 2020.0.1, binary and ASCII) read, 187 faces, with its embedded texture; Blender reads the binary; export ✅: Blender 4.4 imports Rodeo's 7.2 file in `export/fbx.check.ts` (`BLENDER` set) |
+| FBX 7.3 (7300) | u32 `7300` | same as 7.2 | ✅ import: assimp's 2013 cube with two UV sets (binary and ASCII) and the marvelous quad (binary); Blender reads the binary; export as 7.2, imported by Blender 4.4 in the check |
+| FBX 7.4 (7400) | u32 `7400`; the default export | same as 7.2 | ✅ import: 12 files (Blender 2.78, 2.79, 3.6, 4.1, 4.3, 4.4; FBX SDK 2017 to 2020; three.js, OpenFBX and assimp); export ✅: the default file, imported by Blender in both checks (`BLENDER` set) |
+| FBX 7.5 (7500) | u32 `7500` | 64-bit record words: a 24-byte node header and a 25-byte null record (ufbx gives 25 from 7500 and 13 below); the records are otherwise the same | ✅ import: 5 files (FBX SDK 2018.1 ASCII and binary, with an assimp compressed-array box; ufbx's case files); export as 64-bit, imported by Blender 4.4 in the check |
+| FBX 7.7 (7700) | u32 `7700`; ASCII `; FBX 7.x.0 project file` | same as 7.5 in the records | ✅ import: ufbx's marvelous quad (FBX SDK 2020.0.1, binary and ASCII), 187 faces; export as 7.5, imported by Blender 4.4 in the check |
+| ASCII FBX 7.x (and 6.1) | `; FBX 7.x.0 project file` in the first 512 bytes | the same tree as text: `Name: values { … }`, arrays as `*count` with `a:` lines (7.x) or as bare values (6.1); embedded pictures as base64 in `Content` | ✅ import of 11 public ASCII files from 6.1 to 7.7 (5 of them checked against a binary file of the same model, by shape and face count). Blender 4.4 refuses ASCII, so the pairs are the check; export ⬜ |
 
 ## Ledger
 
@@ -35,16 +35,16 @@ Every part of the file, from the outside in. Record names are the FBX names as t
 
 ### Binary container and records
 
-Code: `web/src/import/fbx.ts` (`parseFbx`, `readBinary`, `record`, `prop`, `arrayOf`), `web/src/export/fbx.ts` (`writeRec`, `writeProp`, `layout`, `exportFbx`)
+Code: `web/src/import/fbx.ts` (`fbxRecords`, `parseFbx`, `readBinary`, `record`, `prop`, `arrayOf`), `web/src/export/fbx.ts` (`writeRec`, `writeProp`, `layout`, `exportFbx`)
 
 - [x] ✅ **Magic** — binary, all — Rodeo: reads, writes — `Kaydara FBX Binary  ` (20 bytes), NUL, 0x1A, NUL: bytes 0 to 22
 - [x] ✅ **Header version** — binary, 6100 to 7700 — Rodeo: reads, writes — u32 at byte 23; sets 32-bit (below 7500) or 64-bit (7500 and on) record words
 - [x] ✅ **Top-level records** — binary — Rodeo: reads, writes — from byte 27 to the top-level null record; a file that ends first is refused ("it ends early")
 - [x] ✅ **Node header, 32-bit (7.2 to 7.4)** — 7200 to 7400 — Rodeo: reads, writes — end offset, property count and property list length (u32 each), then the name length (u8) and the name; the null record is 13 zero bytes. The reader's null test is end offset 0
 - [x] ✅ **Node header, 64-bit (7.5 and 7.7)** — 7500 to 7700 — Rodeo: reads, writes — the same three words as u64 (24 bytes), then the name length and name; the null record is 25 bytes
-- [ ] 🟡 **Node header for 6.1 and 7.1 binaries** — 6100, 7100 — Rodeo: reads — the 32-bit path the code takes; no 6.1 or 7.1 file in the checks. ufbx gives the same 13-byte null record for these versions
+- [x] ✅ **Node header for 6.1 and 7.1 binaries** — 6100, 7100 — Rodeo: reads — the 32-bit path. Read in 2 public 6.1 binaries (FBX SDK 2008 and 2019) and 3 public 7.1 binaries (FBX SDK 2019.2 and 2020.3), with the same faces as their Blender or pair counts; the 13-byte null record
 - [x] ✅ **Record's child list** — all binary — Rodeo: reads, writes — children follow the properties, and a null record ends each list; a record with no properties and no children is followed by a null record unless it is the last of its list (writer)
-- [ ] 🟡 **Record bounds** — all binary — Rodeo: reads — a record whose end offset runs past the one that holds it is refused ("a record runs past the one that holds it"); the properties must fill exactly the property list length
+- [ ] 🟡 **Record bounds** — all binary — Rodeo: reads — a record whose end offset runs past the one that holds it is refused ("a record runs past the one that holds it"); the properties must fill exactly the property list length. Refusals on the public files: none; the two ufbx `casegen_bad_path` files read as empty scenes
 
 ### Property values
 
@@ -53,28 +53,29 @@ Code: `web/src/import/fbx.ts` (`prop`, `arrayOf`); `web/src/export/fbx.ts` (`pro
 - [x] ✅ **Y (int16)** — binary — Rodeo: reads — 2 bytes, little endian
 - [ ] 🟡 **Z (int8)** — binary — Rodeo: reads — 1 byte signed. Not in the spec this page was made from; read as the code says; no file in the repo carries one
 - [x] ✅ **C (bool)** — binary — Rodeo: reads, writes — 1 byte, 0 or 1
-- [ ] 🟡 **B (bool)** — binary — Rodeo: reads — 1 byte read as a bool, as C. Not written; no file in the repo carries one
+- [ ] 🟡 **B (bool)** — binary — Rodeo: reads — 1 byte read as a bool, as C. Not written; no public file carries one
 - [x] ✅ **I (int32)** — binary — Rodeo: reads, writes — 4 bytes, little endian
 - [x] ✅ **F (float32)** — binary — Rodeo: reads — 4 bytes
 - [x] ✅ **D (float64)** — binary — Rodeo: reads, writes — 8 bytes
 - [x] ✅ **L (int64)** — binary — Rodeo: reads, writes — 8 bytes; ids and KTime values. Read as a number, or a BigInt when it is too big to be exact
 - [x] ✅ **S (string)** — binary — Rodeo: reads, writes — u32 length then UTF-8 bytes, no terminator. Names carry a class after a NUL and 0x01 (`Name\0\1Model`), which the reader strips
-- [x] ✅ **R (raw bytes)** — binary — Rodeo: reads, writes — u32 length then bytes; kept as bytes (the FileId is one)
+- [x] ✅ **R (raw bytes)** — binary — Rodeo: reads, writes — u32 length then bytes; kept as bytes (the FileId is one, and a Video's Content is the embedded picture, read by the texture step)
 - [x] ✅ **Array header (count, encoding, byte length)** — binary — Rodeo: reads, writes — u32 count, u32 encoding, u32 byte length, then the data; a data run shorter than the count says is refused ("an array is cut short")
-- [x] ✅ **Array d (float64) and i (int32), encoding 0 (raw)** — binary — Rodeo: reads, writes — the writer's arrays: Vertices as d, PolygonVertexIndex and Materials as i. Read into typed arrays
-- [ ] 🟡 **Array f (float32) and l (int64), encoding 0** — binary — Rodeo: reads — f is read into the same float array as d, l into a BigInt array. No check file carries an f or l array
-- [ ] 🟡 **Array b and c (bytes), encoding 0** — binary — Rodeo: reads — kept as bytes; no check file carries one
-- [ ] 🟡 **Array encoding 1 (zlib deflate)** — binary — Rodeo: reads — inflated by `export/flate.ts` from the zlib stream in place; the writer never compresses, and no check reads a compressed array
+- [x] ✅ **Array d (float64) and i (int32), encoding 0 (raw)** — binary — Rodeo: reads, writes — the writer's arrays: Vertices as d, PolygonVertexIndex and Materials as i. Read into typed arrays. Public 7.1 to 7.7 files carry both (for example the 7.4 box and the 7.2 marvelous quad)
+- [ ] 🟡 **Array f (float32) and l (int64), encoding 0** — binary — Rodeo: reads — f is read into the same float array as d, l into a BigInt array. Public files carry both (the 7.1 Maya animation, the 7.4 three.js rotation test), read without error; only in animation curves, so their values are not checked against a geometry. A geometry's f or l array is not in any public file yet
+- [x] ✅ **Array encoding 1 (zlib deflate), d, i and c** — binary — Rodeo: reads — inflated by `export/flate.ts` from the zlib stream in place. Public files: Blender 2.79's 7.4 ball (its Vertices and PolygonVertexIndex, same faces and polygon count as Blender), the 7.2, 7.3 and 7.7 marvelous quads, and assimp's 7.5 box with a compressed c array; the check builds zlib `d` and `i` arrays by hand (7.4 and 7.5). The writer never compresses
+- [ ] 🟡 **Array b and c (bytes), encoding 0** — binary — Rodeo: reads — kept as bytes. The compressed c array (encoding 1) is read in assimp's 7.5 box; a raw b or c array is in no public file yet
 - [ ] 🟠 **Array encoding other than 0 or 1** — binary — Rodeo: — — refused ("an array is in an unknown encoding")
 
 ### ASCII text
 
 Code: `web/src/import/fbx.ts` (`tokenize`, `parseAscii`, `numberOf`)
 
-- [ ] 🟡 **Header comment** — ASCII, 7.x — Rodeo: reads — the first 512 bytes must hold a `;` line with `FBX`; the version in it is not read
-- [ ] 🟡 **Tokens: strings, numbers, bare words and the punctuation marks** — ASCII — Rodeo: reads — `"…"` strings, numbers (a bigint when too big to be exact), words, and `;` comments to the end of the line; commas are dropped, and `*n` before an array is skipped
-- [ ] 🟡 **Record grammar and array lines** — ASCII — Rodeo: reads — `Name: props { children }`; `a:` lines inside a block are joined into one array held by that record; a block that is not closed, or a closed one never opened, is refused
+- [ ] 🟡 **Header comment** — ASCII, 6.1 and 7.x — Rodeo: reads — the first 512 bytes must hold a `;` line with `FBX`; the version in it is not read (FBXVersion is, when the file gives it)
+- [x] ✅ **Tokens: strings, numbers, bare words and the punctuation marks** — ASCII — Rodeo: reads — `"…"` strings, numbers (a bigint when too big to be exact), words, and `;` comments to the end of the line; commas are dropped, and `*n` before an array is skipped. Read in 11 public ASCII files from 6.1 to 7.7
+- [x] ✅ **Record grammar and array lines** — ASCII — Rodeo: reads — `Name: props { children }`; `a:` lines inside a block are joined into one array held by that record (7.x); a 6.1 array is its values on the line, which the list reader joins. A block that is not closed, or a closed one never opened, is refused
 - [ ] 🟠 **Array counts as written before the values** — ASCII — Rodeo: — — skipped; the array's length is what its values make
+- [x] ✅ **Embedded picture as base64 text (Video Content)** — ASCII — Rodeo: reads — one or more quoted strings, joined and decoded. Read in the 7.2 and 7.7 ASCII quads and the 7.4 ASCII box (one texture each, as their binaries)
 
 ### Header, global settings and documents
 
@@ -83,10 +84,11 @@ Code: `web/src/import/fbx.ts` (`meshesOf`, `props70`, the `GlobalSettings` looku
 - [ ] 🟡 **FBXHeaderExtension (FBXHeaderVersion 1003, FBXVersion, CreationTimeStamp, Creator)** — binary — Rodeo: writes — written with the file's version and the UTC time; the reader ignores the block and takes the version from byte 23
 - [ ] 🟡 **FileId (16 raw bytes)** — binary — Rodeo: writes — a linear congruential sequence of the write time, so the same drawing at the same time gives the same bytes; the reader ignores it
 - [ ] 🟡 **CreationTime, Creator** — binary — Rodeo: writes — the time as text (`YYYY-MM-DD HH:MM:SS:mmm`) and `Rodeo`; the reader ignores both
-- [x] ✅ **GlobalSettings: UpAxis, UpAxisSign, FrontAxis, FrontAxisSign, CoordAxis, CoordAxisSign** — binary, ASCII — Rodeo: reads, writes — axes 0 (x), 1 (y), 2 (z) with signs; the reader makes the frame right-handed and turns the faces round when the declared frame is left-handed (checked on a hand-written file with the front axis turned). The writer writes y up (1), front 2, coordinate 0, all signs 1
-- [ ] 🟡 **GlobalSettings: UnitScaleFactor** — binary, ASCII — Rodeo: reads, writes — the reader takes it as centimetres per unit (millimetres per unit = factor × 10; 10 mm when absent); the writer writes 1. No Maya or 3ds Max file in the repo shows another value
+- [x] ✅ **GlobalSettings: UpAxis, UpAxisSign, FrontAxis, FrontAxisSign, CoordAxis, CoordAxisSign** — binary, ASCII — Rodeo: reads, writes — axes 0 (x), 1 (y), 2 (z) with signs; the reader makes the frame right-handed and turns the faces round when the declared frame is left-handed (checked on a hand-written file with the front axis turned). The writer writes y up (1), front 2, coordinate 0, all signs 1. The 7.1 Maya and 7.4 Blender files checked carry y up, front 2, coordinate 0
+- [ ] 🟡 **GlobalSettings: UnitScaleFactor** — binary, ASCII — Rodeo: reads, writes — the reader takes it as centimetres per unit (millimetres per unit = factor × 10; 10 mm when absent); the writer writes 1. The public files read carry 1. No Unity or 3ds Max file in the set shows another value. The 6.1 ball has no GlobalSettings and is a hundredth the size of its 7.4 pair in the file's own numbers, so 6.1's unit is unproven (Open questions)
 - [ ] 🟡 **GlobalSettings: OriginalUpAxis, OriginalUnitScaleFactor, TimeMode, TimeSpanStart, TimeSpanStop, CustomFrameRate, AmbientColor** — binary — Rodeo: writes — fixed values (time mode 11, 24 fps, zero span); the reader ignores them
-- [ ] ⬜ **GlobalSettings: other properties** — binary, ASCII — Rodeo: — — not read
+- [ ] ⬜ **GlobalSettings: other properties** — binary, ASCII — Rodeo: — — not read. FBX 6 files have no GlobalSettings in the binaries read (6100 cube, 6100 colon-name file)
+- [ ] ⬜ **FBX 6 top-level records: Relations, ObjectData, Version5, Document (Count, RootNode)** — binary, ASCII — Rodeo: — — not read; Relations lists each model with its sub-class (`Model: "Model::Icosphere", "Mesh" {}`) and repeats no connection; ObjectData and Version5 are not used. Public: every 6100 file in `version-samples/fbx/6100_binary` and `6100_ascii`
 - [ ] 🟡 **Documents (Count, Document, RootNode 0)** — binary — Rodeo: writes — one document named Scene, root node 0; the reader ignores it
 - [ ] ⬜ **References** — binary — Rodeo: writes (empty) — not read
 - [ ] 🟡 **Definitions (ObjectType Model, Geometry, Material, GlobalSettings; Count; PropertyTemplate)** — binary — Rodeo: writes — counts and default templates for the object types written; the reader ignores it
@@ -94,71 +96,74 @@ Code: `web/src/import/fbx.ts` (`meshesOf`, `props70`, the `GlobalSettings` looku
 
 ### Objects: models
 
-Code: `web/src/import/fbx.ts` (`meshesOf`, `localOf`, `geometricOf`, `worldOf`, `readModel`); `web/src/export/fbx.ts` (`modelRec`, `meshModel`, `trsOf`)
+Code: `web/src/import/fbx.ts` (`meshesOf`, `localOf`, `geometricOf`, `worldOf`, `readModel`, `nameOf`, `hiddenModel`); `web/src/export/fbx.ts` (`modelRec`, `meshModel`, `trsOf`)
 
-- [x] ✅ **Model id, name and sub-class** — binary, ASCII — Rodeo: reads, writes — id is the first property (L); name the second, `Name\0\1Model` or `Model::Name`; the sub-class (`Mesh`, `Null`, `Camera`, `Light`, `LimbNode`, …) is read as a string. The reader takes any model as a group; only Geometry children draw
-- [ ] 🟡 **Model: Lcl Translation, Lcl Rotation, Lcl Scaling** — binary, ASCII — Rodeo: reads, writes — the local transform, in the file's units and degrees; the writer writes them as the placement of each instance (in centimetres, from millimetres)
+- [x] ✅ **Model id, name and sub-class** — binary, ASCII — Rodeo: reads, writes — from FBX 7 the id is the first property (L) and the name second, `Name\0\1Model` or `Model::Name`; from FBX 6 there is no id and the name comes first (`Model::Name`, then the sub-class `Mesh`). The sub-class (`Mesh`, `Null`, `Camera`, `Light`, `LimbNode`, …) is read as a string. The reader takes any model as a group; only Geometry children (or, in FBX 6, a Model's own Vertices) draw
+- [ ] 🟡 **Model: Lcl Translation, Lcl Rotation, Lcl Scaling** — binary, ASCII — Rodeo: reads, writes — the local transform, in the file's units and degrees; the writer writes them as the placement of each instance (in centimetres, from millimetres). Read from Properties70 (7.x) and Properties60 (6.1), with the test of the 6.1 text file placing its Cube by its translation
 - [ ] 🟡 **Model: RotationActive and RotationOrder** — binary, ASCII — Rodeo: reads — order 0 to 5 (XYZ, XZY, YZX, YXZ, ZXY, ZYX); 6 (spherical) is read as XYZ. The order counts only when RotationActive is set, as Blender reads it
 - [ ] 🟡 **Model: RotationPivot, ScalingPivot, RotationOffset, ScalingOffset** — binary, ASCII — Rodeo: reads — the pivot and offset translations of the transform chain
 - [ ] 🟡 **Model: PreRotation and PostRotation** — binary, ASCII — Rodeo: reads — PreRotation as XYZ Euler, PostRotation as its inverse
 - [ ] 🟡 **Model: GeometricTranslation, GeometricRotation, GeometricScaling** — binary, ASCII — Rodeo: reads — applied to the model's own geometry only, not to the models under it
 - [ ] 🟡 **Model: parent (OO connection)** — binary, ASCII — Rodeo: reads — each model's world transform is its parent's times its own; the whole chain up to 64 deep is used, as Blender and Maya write it
-- [ ] ⬜ **Model: InheritType, Visibility, Show, Shading, Culling, MultiLayer, MultiTake, limits, LookAt and UpVector properties** — binary, ASCII — Rodeo: reads nothing; hidden models come in and every model inherits its parent's whole transform (InheritType not honoured). The writer writes InheritType 1, Visibility 1, Shading true, Culling `CullingOff`, MultiLayer 0, MultiTake 0
-- [ ] ⬜ **NodeAttribute (Camera, Light, Null, LimbNode, Root, …) records** — binary, ASCII — Rodeo: — — not read; a camera or light has no geometry, so it adds nothing
+- [ ] 🟡 **Model: Visibility (FBX 7) and Hidden (FBX 6)** — binary, ASCII — Rodeo: reads — a model whose Visibility is 0, or whose Hidden record says True, comes in with its parts under the class "Hidden in the file", which is hidden. Only its own flag counts, not its parents'. Checked on a hand-built 7.4 and 7.5 file (one hidden, one not) and a 6.1 text file. Public files: none has a hidden model with geometry, so the public files prove no more than the hand-built ones
+- [ ] ⬜ **Model: InheritType, Show, Shading, Culling, MultiLayer, MultiTake, limits, LookAt and UpVector properties** — binary, ASCII — Rodeo: reads nothing; every model inherits its parent's whole transform (InheritType not honoured). The writer writes InheritType 1, Visibility 1, Shading true, Culling `CullingOff`, MultiLayer 0, MultiTake 0
+- [ ] ⬜ **Model: Color, BBoxMin, BBoxMax (FBX 6 Properties60)** — binary, ASCII — Rodeo: — — not read; a model's display colour, not its part's material
+- [ ] ⬜ **NodeAttribute (Camera, Light, Null, LimbNode, Root, …) records** — binary, ASCII — Rodeo: — — not read; a camera or light has no geometry, so it adds nothing. FBX 6 names a camera's switcher `CameraSwitcher` as a Model subclass, read as a group with no geometry
 
 ### Objects: geometry
 
-Code: `web/src/import/fbx.ts` (`meshesOf`, the `readModel` loop, `listOf`); `web/src/export/fbx.ts` (`geometryRec`, `meshOf`)
+Code: `web/src/import/fbx.ts` (`meshesOf`, `holdsMesh`, `readModel`, `listOf`, `uvReader`); `web/src/export/fbx.ts` (`geometryRec`, `meshOf`)
 
 - [x] ✅ **Geometry: id, name, class (Mesh)** — binary, ASCII — Rodeo: reads, writes — a Geometry whose class is `Mesh` is read; any other class is skipped; Line, NurbsCurve, NurbsSurface, Nurbs and Patch are counted (see below)
+- [x] ✅ **Mesh held by its Model (FBX 6, no Geometry record)** — 6100 — Rodeo: reads — a Model with its own Vertices and PolygonVertexIndex is its own geometry, with its LayerElements in it. Read in the 6.1 binaries (12 and 6 faces; the cube's 12 faces agree with ufbx's own count) and the Blender 2.79 ASCII ball (80 faces, as its 7.4 pair)
 - [x] ✅ **GeometryVersion (124)** — binary — Rodeo: writes — the writer's value; the reader ignores it
-- [x] ✅ **Vertices (x, y, z per vertex, d or f)** — binary, ASCII — Rodeo: reads, writes — read into a float array of 3 per vertex; a count that is not a multiple of 3 is cut short. The writer shares a vertex by position, in centimetres, y up
-- [x] ✅ **PolygonVertexIndex (i or l)** — binary, ASCII — Rodeo: reads, writes — each polygon's corners; the last corner of a polygon is written as ~index (negative), so a polygon of any size is read whole, not triangulated. A corner index outside the vertex list drops the face ("bad face"). The writer writes triangles only
-- [ ] 🟡 **LayerElementMaterial: Materials (index array)** — binary, ASCII — Rodeo: reads, writes — the material index for each polygon; with MappingInformationType `AllSame` every polygon takes index 0. The writer writes `ByPolygon` and `IndexToDirect`
-- [ ] 🟡 **LayerElementMaterial: MappingInformationType and ReferenceInformationType** — binary, ASCII — Rodeo: reads — any mapping other than `AllSame` is read as one index per polygon. `ByPolygonVertex` (one index per corner) and `Direct` references are not told apart, so a file that uses them gets the wrong index (see Open questions). ReferenceInformationType is not read
+- [x] ✅ **Vertices (x, y, z per vertex, d or f)** — binary, ASCII — Rodeo: reads, writes — read into a float array of 3 per vertex; a count that is not a multiple of 3 is cut short. The writer shares a vertex by position, in centimetres, y up. In FBX 6 (binary or ASCII) the list is one property per value, and is read the same way
+- [x] ✅ **PolygonVertexIndex (i or l)** — binary, ASCII — Rodeo: reads, writes — each polygon's corners; the last corner of a polygon is written as ~index (negative), so a polygon of any size is read whole, not triangulated. A corner index outside the vertex list drops the face ("bad face"). The writer writes triangles only. Public files: 6.1 to 7.7, the same faces as their pairs and as Blender's polygon counts
+- [ ] 🟡 **LayerElementMaterial: Materials (index array)** — binary, ASCII — Rodeo: reads, writes — the material index for each polygon; with MappingInformationType `AllSame` every polygon takes index 0. The writer writes `ByPolygon` and `IndexToDirect`. Read per polygon (`ByPolygon`), per corner (`ByPolygonVertex`, checked by a hand-built file and by a mutation that breaks it) and per vertex (`ByVertice`, not checked yet)
+- [ ] 🟡 **LayerElementMaterial: MappingInformationType and ReferenceInformationType** — binary, ASCII — Rodeo: reads — `AllSame`, `ByPolygon`, `ByPolygonVertex` and `ByVertice` are read as their entries; `Direct` is read as the entry of the polygon (position), not checked. ReferenceInformationType is not read. The public files read to Blender's face counts (7.1 to 7.7 binaries), with ByPolygon mappings among them
 - [ ] 🟡 **LayerElementMaterial: Name and Version** — binary — Rodeo: writes — empty name and version 101; the reader ignores them
 - [ ] 🟡 **Layer (LayerElement Type, TypedIndex)** — binary — Rodeo: writes — a Layer 0 holding the material element; the reader ignores it
-- [ ] ⬜ **LayerElementNormal (Normals, NormalsW, MappingInformationType, ReferenceInformationType)** — binary, ASCII — Rodeo: — — not read; faces are drawn flat from their corners
-- [ ] ⬜ **LayerElementUV (UV, UVIndex, UVSet name)** — binary, ASCII — Rodeo: — — not read; no texture coordinates
+- [ ] ⬜ **LayerElementNormal (Normals, NormalsW, MappingInformationType, ReferenceInformationType)** — binary, ASCII — Rodeo: — — not read; faces are drawn flat from their corners. Public files carry them (the 6.1 binary's ByPolygonVertex Direct normals). A mesh part has no normal field, so reading them needs a shared-file change (see the report)
+- [ ] 🟡 **LayerElementUV (UV, UVIndex, UVSet name)** — binary, ASCII — Rodeo: reads — the (u, v) of each polygon corner, through UVIndex (IndexToDirect) or straight (Direct), for `ByPolygonVertex` and `ByVertice`; the layer is the one named by the texture's UVSet, else the first. Used only by a textured part (a material whose diffuse texture is embedded). Checked by a hand-built 7.4 and 7.5 file (corners through UVIndex) and on the textured public quads (7.2, 7.3, 7.7 and the 7.4 ASCII box, read without error). `Direct` and `ByVertice` not checked
 - [ ] ⬜ **LayerElementColor (Colors, ColorIndex) and LayerElementVertexColor** — binary, ASCII — Rodeo: — — not read; a part takes its material's colour only
-- [ ] ⬜ **LayerElementSmoothing, LayerElementBinormal, LayerElementTangent, LayerElementEdgeCrease** — binary, ASCII — Rodeo: — — not read
+- [ ] ⬜ **LayerElementSmoothing, LayerElementBinormal, LayerElementTangent, LayerElementEdgeCrease, LayerElementVisibility** — binary, ASCII — Rodeo: — — not read
 - [ ] ⬜ **Edges** — binary, ASCII — Rodeo: — — not read; the polygon list is enough to draw
-- [ ] 🟠 **Line geometry** — binary, ASCII — Rodeo: reads (kind only) — counted "line"; the points are not read
-- [ ] 🟠 **NURBS curves and surfaces, patches (NurbsCurve, NurbsSurface, Nurbs, Patch)** — binary, ASCII — Rodeo: reads (kind only) — counted "curve or surface"; control points, knots, degrees and the `Order` are not read
+- [ ] 🟠 **Line geometry** — binary, ASCII — Rodeo: reads (kind only) — counted "line"; the points are not read. Public: the 7.3 Blender circle is a mesh with edges and no faces
+- [ ] 🟠 **NURBS curves and surfaces, patches (NurbsCurve, NurbsSurface, Nurbs, Patch)** — binary, ASCII — Rodeo: reads (kind only) — counted "curve or surface"; control points, knots, degrees and the `Order` are not read. Public: ASCII 7.2 three.js NURBS file (5 curves and surfaces) is counted, not drawn
 - [ ] ⬜ **Shape (BlendShape, BlendShapeChannel, FullWeights)** — binary, ASCII — Rodeo: — — not read; only the base vertices come in
-- [ ] ⬜ **Deformers: Skin, Cluster (Indexes, Weights, Transform, TransformLink), SubDeformer, Pose (BindPose, PoseNode)** — binary, ASCII — Rodeo: — — not read; a skinned mesh comes in as its stored vertices, at rest
+- [ ] ⬜ **Deformers: Skin, Cluster (Indexes, Weights, Transform, TransformLink), SubDeformer, Pose (BindPose, PoseNode)** — binary, ASCII — Rodeo: — — not read; a skinned mesh comes in as its stored vertices, at rest. Public files carry 11 Deformer and 3 Pose records between them; they are not read
 
 ### Objects: materials
 
-Code: `web/src/import/fbx.ts` (`colourOf`, `props70`); `web/src/export/fbx.ts` (`materialRec`, `materialOf`)
+Code: `web/src/import/fbx.ts` (`colourOf`, `opacityOf`, `props70`); `web/src/export/fbx.ts` (`materialRec`, `materialOf`)
 
-- [ ] 🟡 **Material DiffuseColor (or Diffuse, older)** — binary, ASCII — Rodeo: reads, writes — three channels in 0 to 1, clamped; the part's colour. The writer writes a Phong material per distinct colour and opacity, with DiffuseColor and ShadingModel `phong`
-- [ ] 🟡 **Material Opacity and TransparencyFactor** — binary — Rodeo: writes — Opacity is the opacity; TransparencyFactor is 1 minus it. The reader reads neither
+- [ ] 🟡 **Material DiffuseColor (or Diffuse, older)** — binary, ASCII — Rodeo: reads, writes — three channels in 0 to 1, clamped; the part's colour. FBX 6 keeps it in Properties60 as `Diffuse` (read in the 6.1 text check). The writer writes a Phong material per distinct colour and opacity, with DiffuseColor and ShadingModel `phong`
+- [ ] 🟡 **Material Opacity and TransparencyFactor** — binary, ASCII — Rodeo: reads, writes — the reader takes Opacity, or one minus TransparencyFactor when Opacity is not given, into the part's opacity below 1 (checked on hand-built 7.4 and 7.5 files, both forms; the public assimp Phong cube and three.js exampleWindow read transparent). The writer writes Opacity, and TransparencyFactor as 1 minus it. Not checked: a file that gives both with different values
 - [ ] ⬜ **Material other properties (Specular, Emissive, Ambient, Shininess, reflection, bump, normal and the rest)** — binary, ASCII — Rodeo: — — not read
-- [ ] ⬜ **Material ShadingModel other than phong (lambert, Hair, Unknown)** — binary, ASCII — Rodeo: — — not read beyond the colour
+- [ ] ⬜ **Material ShadingModel other than phong (lambert, Hair, Unknown)** — binary, ASCII — Rodeo: — — not read beyond the colour. FBX 6 uses `lambert` on its materials (the Blender 2.79 ball), read as its colour
 
 ### Objects: textures, video and animation
 
-Code: none (the reader does not look at them)
+Code: `web/src/import/fbx.ts` (`meshesOf`, `textureOf`, `pictureBytes`, `pictureType`, `videoOf`, `diffuseOf`); `web/src/export/fbx.ts` (none)
 
-- [ ] ⬜ **Texture (FileName, RelativeFilename, UVSet, Translation, Rotation, Scaling, Wrap)** — binary, ASCII — Rodeo: — — not read
-- [ ] ⬜ **Video (Type, Filename, RelativeFilename, Content: embedded media)** — binary, ASCII — Rodeo: — — not read; embedded images are not kept
-- [ ] ⬜ **AnimationStack, AnimationLayer, AnimationCurveNode, AnimationCurve (keys, times, values)** — binary, ASCII — Rodeo: — — not read; a file's animation comes in at its rest pose
+- [ ] 🟡 **Texture (the material's DiffuseColor link, UVSet)** — binary, ASCII — Rodeo: reads — a material's DiffuseColor texture (an OP link) gives its part a texture when the texture's Video holds the picture; its UVSet names the UV layer. FileName, RelativeFilename, Translation, Rotation, Scaling, Wrap, Media, Cropping, ModelUVScaling and ModelUVTranslation are not read. Public files: 18 Texture records between them; 6 files read one textured material each with its picture embedded (the 7.2 quad in both forms, the 7.3 and 7.7 binary quads, the 7.7 ASCII quad, and the 7.4 ASCII box), and the rest name a picture that is not in the folder
+- [ ] 🟡 **Video (Content: embedded picture, PNG or JPEG)** — binary, ASCII — Rodeo: reads — the embedded picture (raw bytes in binary, base64 in ASCII), sniffed as PNG or JPEG and handed on as a texture 1 m across. An empty Content (the file's own note of a picture it does not hold) gives none; other types are skipped and counted ("texture image not in PNG or JPEG"). Type, Filename, RelativeFilename, UseMipMap, and the Path and RelPath properties (XRefUrl) are not read. Checked by the hand-built 7.4 and 7.5 files and by the 7.2 and 7.4 ASCII and 7.2 to 7.7 binary public quads. No public file embeds a picture other than PNG
+- [ ] ⬜ **AnimationStack, AnimationLayer, AnimationCurveNode, AnimationCurve (keys, times, values)** — binary, ASCII — Rodeo: — — not read; a file's animation comes in at its rest pose. Public files carry 29 AnimationCurve records between them
 - [ ] ⬜ **Takes (Take name, FileName, LocalTime, ReferenceTime)** — binary — Rodeo: writes (empty `Current`) — not read
 
 ### Connections
 
 Code: `web/src/import/fbx.ts` (`meshesOf`, the `Connections` loop); `web/src/export/fbx.ts` (`connect`)
 
-- [x] ✅ **C "OO" (object to object)** — binary, ASCII — Rodeo: reads, writes — child id then parent id as L values. The reader takes OO links for parents (Model under Model), Geometry under Model and Material under Model; the writer links each model to its parent (0 is the scene), each geometry to its model, and each material to every model using it
-- [ ] ⬜ **C "OP" (object to property, e.g. a texture to DiffuseColor)** — binary, ASCII — Rodeo: — — not read
+- [x] ✅ **C "OO" (object to object)** — binary, ASCII — Rodeo: reads, writes — child id then parent id as L values (in FBX 6 they are the names, `Model::Cube`). The reader takes OO links for parents (Model under Model), Geometry or a Model's mesh under Model, Material under Model, and Video under Texture; the writer links each model to its parent (0 is the scene), each geometry to its model, and each material to every model using it
+- [ ] 🟡 **C "OP" (object to property)** — binary, ASCII — Rodeo: reads — only a Texture to a Material's DiffuseColor (the first such link). Other properties (NormalMap, Bump, Specular, …) are not read; a texture to an OP property other than DiffuseColor is ignored
 - [ ] ⬜ **C "PO" and "PP" (property to object, property to property)** — binary, ASCII — Rodeo: — — not read
 
 ### Instances
 
 Code: `web/src/import/fbx.ts` (`sigOf`, `symbolFor`, `instanceOf`, the tree path of `meshesOf`); `web/src/export/fbx.ts` (`place`, `geometriesOf`, `grouper`)
 
-- [ ] 🟡 **Shared Geometry (one Geometry under several Models)** — binary, ASCII — Rodeo: reads, writes — the reader finds models whose geometry, materials, geometric offset and children repeat, and makes one symbol placed by each instance; a repeat inside a repeat is kept as a symbol of its own only when it repeats more often than its holder. The writer makes one Geometry per symbol object, shared by every instance that places it; a mirrored placement is a negative scale and a sheared one is baked. Checked in the round trip (`symbols.fixture.ts`)
+- [ ] 🟡 **Shared Geometry (one Geometry under several Models)** — binary, ASCII — Rodeo: reads, writes — the reader finds models whose geometry, materials, geometric offset and children repeat, and makes one symbol placed by each instance; a repeat inside a repeat is kept as a symbol of its own only when it repeats more often than its holder. The writer makes one Geometry per symbol object, shared by every instance that places it; a mirrored placement is a negative scale and a sheared one is baked. Checked in the round trip (`symbols.fixture.ts`) and by Blender's linked duplicates (`BLENDER` set)
 - [ ] 🟡 **Groups as Null models** — binary — Rodeo: writes — objects in a group go under a Null named after it; the reader reads groups as models with their own geometry under them (no group name is kept for a part)
 
 ### Units and frame (drawing)
@@ -172,26 +177,27 @@ Code: `web/src/import/fbx.ts` (`meshesOf`, the `frame` and `rows`); `web/src/exp
 
 Things the code, checks or commits say are unexplained or unproven.
 
-- **Import ticks without a file in the repo.** The import ticks for 7.1 to 7.7 are described in commit ca50a962 as a run over public sample files; those files and the run are not in the repo, and no check reads a 7.1, 7.2, 7.3 or 7.5 file that another program wrote: the export check reads Rodeo's own 7.2 to 7.7 writes back with Rodeo's reader. 7.1 has no check at all.
-- **Mapping modes.** The reader takes any `MappingInformationType` other than `AllSame` as one index per polygon. The FBX layout also allows `ByPolygonVertex` (one index per corner) and `Direct` references; those would be read wrong. Which programs write them, and whether Blender's own files use them for materials, is not checked here.
-- **Compressed arrays.** The zlib path (encoding 1) is written in the code and was never run against a file. Blender and ufbx read and write compressed arrays; the repo has no check that does.
-- **Z and B property codes.** `Z` (int8) and `B` (bool) are read, but this page's spec does not list them and no repo file carries them. They may be stray; the reader handles them as the code says.
-- **Unit scale.** `UnitScaleFactor` is read as centimetres per unit. That is FBX's usual default (1 = centimetres), but no Maya, 3ds Max or Unity file in the repo confirms the reader against them.
-- **Hidden models and InheritType.** Visibility and InheritType are not read, so a hidden model comes in and an inherit-scale chain is computed as if each model inherited its parent's whole transform. A file that uses `InheritType` other than 1 would place parts wrongly; no such file is in the repo.
-- **ASCII form.** The text path is checked on hand-written files only. ufbx's own note says the 6.1 ASCII form is a special case; the tokenizer has no version branch.
-- **Blender's FBX 6.1 and 7.1 files.** Blender's `parse_fbx.py` branches on versions below 7500 (survey); no 6.1 or 7.1 file was read here, so the 32-bit path for those is untested.
+- **Units of a 6.1 file.** A 6.1 file has no GlobalSettings in the binaries read, so the reader takes centimetres per unit (10 mm). The Blender 2.79 6.1 ASCII ball is 2 units across; its 7.4 binary pair, from the same Blender, is 200 units across with UnitScaleFactor 1 and the same 80 faces. Which of them is the real size, and what a 6.1 file's units are, is not proven: no Blender, Maya or 3ds Max 6.1 file has been opened by a program that reads units.
+- **Mapping modes.** `ByPolygonVertex` (one index per corner) for materials is now read and checked. `ByVertice` for materials and `Direct` references (materials and UVs) are read but no public file that uses them is in the repo; which programs write them is not checked.
+- **Normals.** LayerElementNormal is not read: a mesh part has no normal field, and the drawing is flat. Public files carry them (the 6.1 binary, the 7.x ones with ByPolygonVertex). Reading them is a shared-file change (see Next).
+- **Texture files outside the FBX.** A texture whose picture is not embedded is skipped and counted. Most public files reference a picture by name only. Their pictures are not in the folders, so a textured drawing from them would need the user's files.
+- **Z and B property codes.** `Z` (int8) and `B` (bool) are read, but this page's spec does not list them and no public file carries them. They may be stray; the reader handles them as the code says.
+- **Unit scale.** `UnitScaleFactor` is read as centimetres per unit. That is FBX's usual default (1 = centimetres). Public 7.x files carry 1 and the pair checks agree with Blender's counts, but no Maya, 3ds Max or Unity file of a non-unit size is in the repo.
+- **InheritType.** Visibility and Hidden are read; InheritType is not. A file that uses `InheritType` other than 1 would place parts wrongly; no public file in the repo shows the case.
+- **Hidden in the file and parent models.** A hidden model's parts come in hidden, but a child of a hidden model is not hidden (only its own flag counts). Whether the programs that write FBX do the same is not checked.
+- **Opacity precedence.** When a material gives both Opacity and TransparencyFactor with different values, the reader takes Opacity. No public file in the repo gives both.
+- **Blender refuses 6.1 and ASCII.** Blender 4.4 imports binary FBX from 7.1 on and says so for ASCII and 6.1, so the 6.1 and the ASCII files are checked against each other (their pairs), not against Blender.
+- **Pictures other than PNG and JPEG.** Textures in other formats are skipped; no public file embeds one.
 
 ## Next
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-1. Read a public FBX of each of 7.1, 7.2, 7.3, 7.5 and 7.7 that another program wrote (ufbx's and assimp's test files) in a check; moves the import ticks from a past run onto evidence in the repo. (Blender itself writes only 7.4.)
-2. Read the layer element normals and UVs (LayerElementNormal, LayerElementUV) with their mapping modes, so shading and texture coordinates come in; moves the two ⬜ layer element lines and the textures they feed.
-3. Fix the material index read for `ByPolygonVertex` and `Direct` references, and add a check for both; moves the MappingInformationType and Materials lines.
-4. Read Texture and Video records and the OP connection from a texture to DiffuseColor, so embedded images come in; moves the Texture, Video and OP lines.
-5. Read the zlib array path (encoding 1) against a Blender-written file with compressed arrays; moves the compressed-array line to ✅.
-6. Turn NURBS curves and surfaces into polygons (tessellate, as the STEP and IGES readers do), starting with NurbsSurface; moves the 🟠 NURBS line (the largest share of skipped geometry in CAD-origin FBX files).
-7. Read Blender's and Maya's 6.1 and 7.1 binaries, from public samples, and tick or fix the two Versions rows; moves the 6100 and 7100 header lines.
-8. Honour Visibility and InheritType on the models, so a hidden part stays hidden and a non-default inherit comes in as the file places it; moves the Model Visibility and InheritType line.
-9. Read the skin and cluster deformers' rest pose (BindPose), so a skinned mesh comes in in its bind pose, not its stored pose; moves the Deformers line.
-10. Read the Material Opacity and TransparencyFactor on import (not just on export), so transparent parts come in transparent; moves the Opacity line.
+1. Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal field on MeshPart in the shared mesh model, which is outside this team's files (a diff is in the report); moves the ⬜ LayerElementNormal line.
+2. Check `ByVertice` and `Direct` materials and UVs against a public file that uses them (search ufbx's and assimp's test data); moves the two 🟡 LayerElementMaterial and LayerElementUV lines to ✅.
+3. Turn NURBS curves and surfaces into polygons (tessellate, as the STEP and IGES readers do), starting with NurbsSurface; moves the 🟠 NURBS line (the largest share of skipped geometry in CAD-origin FBX files).
+4. Read the skin and cluster deformers' rest pose (BindPose), so a skinned mesh comes in in its bind pose, not its stored pose; moves the Deformers line.
+5. Honour InheritType on the models, so a non-default inherit comes in as the file places it; moves the Model InheritType line.
+6. Settle the units of a 6.1 file (a Blender 2.79 or 3ds Max 2008 file opened by a program that reads units, or the ufbx source on the unit rule for files with no GlobalSettings); moves the UnitScaleFactor line and the Open question.
+7. Read Texture transforms and wrap (Translation, Rotation, Scaling, Wrap) so a textured part's picture sits where the file puts it; moves the Texture line.
+8. Read the Material's other properties that a part can take on import (Specular and Emissive as colours, the rest left out); moves the ⬜ Material property line.

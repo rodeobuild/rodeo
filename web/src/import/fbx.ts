@@ -7,15 +7,19 @@
 // triangulated. `frame` gives the millimetres per unit and whether y or z is up, with the axes made
 // right-handed: a file that declares a left-handed frame has its coordinates mirrored and its faces
 // turned round. Left out and counted: NURBS and patch surfaces ("curve or surface") and line geometry
-// ("line"). Cameras, lights, textures, UVs, normals, edges, deformers and animation are ignored, and
-// every model inherits its parent's whole transform (the mode Blender and Maya write). Models that
+// ("line"). A polygon's material comes in with its diffuse colour and opacity, and its diffuse texture
+// comes in too when the file embeds the picture (PNG or JPEG), with the polygon's texture coordinates.
+// Cameras, lights, normals, edges, deformers and animation are ignored, a model's own Visibility (or
+// FBX 6's Hidden) hides its parts, and every model inherits its parent's whole transform (the mode
+// Blender and Maya write). FBX 6 keeps a mesh in its Model and its properties in Properties60; both read
+// here. Models that
 // share geometry (Blender's linked duplicates, the instances export/fbx.ts writes) come back as a
 // tree: the topmost model of each repeat (the same geometries and materials, with the same models
 // under it the same way) is an instance of one symbol, z up, of what it and the models under it
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // export/fbx.ts writes.
 
-import { placementOf, treeTop, type MeshFile, type MeshPart, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { placementOf, treeTop, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 import { inflate } from "../export/flate.ts";
 
 /**
@@ -26,7 +30,7 @@ import { inflate } from "../export/flate.ts";
 type Value = number | bigint | string | Uint8Array | Float64Array | BigInt64Array;
 
 /** A record of the file: its name, its properties and the records inside it. */
-interface Node {
+export interface Node {
   /** the record's name, such as "Model" or "P" */
   name: string;
   /** its properties, in order */
@@ -59,9 +63,14 @@ const DELIMITERS = new Set([" ", "\t", "\r", "\n", "{", "}", ":", ",", "*", '"',
 
 /** Reads an FBX file, binary or ASCII, into its meshes, with the units and up axis it declares in `frame`. */
 export function parseFbx(bytes: Uint8Array): MeshFile {
-  if (BINARY_START.split("").every((c, i) => bytes[i] === c.charCodeAt(0))) return meshesOf(readBinary(bytes));
+  return meshesOf(fbxRecords(bytes));
+}
+
+/** The records of an FBX file, binary or ASCII, as the tree the file holds: for checks and censuses of what a file has. */
+export function fbxRecords(bytes: Uint8Array): Node[] {
+  if (BINARY_START.split("").every((c, i) => bytes[i] === c.charCodeAt(0))) return readBinary(bytes);
   const head = new TextDecoder().decode(bytes.subarray(0, 512));
-  if (/^\s*;[^\n]*FBX/.test(head)) return meshesOf(parseAscii(new TextDecoder().decode(bytes)));
+  if (/^\s*;[^\n]*FBX/.test(head)) return parseAscii(new TextDecoder().decode(bytes));
   throw new Error("it isn't a binary or ASCII FBX file");
 }
 
@@ -306,7 +315,8 @@ function idOf(n: Node): string {
 
 /** A model's or material's name without its class: "Name\0\1Model" and "Model::Name" both give "Name". */
 function nameOf(n: Node): string {
-  const raw = typeof n.props[1] === "string" ? n.props[1] : "";
+  // from FBX 7 the id comes first and the name second; FBX 6 has no id, so its name comes first
+  const raw = typeof n.props[0] === "string" ? n.props[0] : typeof n.props[1] === "string" ? n.props[1] : "";
   const nul = raw.indexOf("\0");
   if (nul >= 0) return raw.slice(0, nul).trim() || "Object";
   const sep = raw.indexOf("::");
@@ -327,7 +337,17 @@ function props70(n: Node | undefined): Map<string, Value[]> {
   for (const p of pick(n?.children ?? [], "Properties70")?.children ?? []) {
     if (p.name === "P" && typeof p.props[0] === "string") out.set(p.props[0], p.props.slice(4));
   }
+  // FBX 6 keeps the same properties in Properties60, as Property records with no label: values after the type and flags
+  for (const p of pick(n?.children ?? [], "Properties60")?.children ?? []) {
+    if (p.name === "Property" && typeof p.props[0] === "string" && !out.has(p.props[0])) out.set(p.props[0], p.props.slice(3));
+  }
   return out;
+}
+
+/** Whether a record holds a mesh: a Geometry of class Mesh, or (FBX 6, which has no Geometry records) a Model with its Vertices in it. */
+function holdsMesh(n: Node | undefined): boolean {
+  if (!n) return false;
+  return n.name === "Geometry" ? n.props[2] === "Mesh" : n.name === "Model" && n.children.some((c) => c.name === "Vertices");
 }
 
 function scalar(p: Map<string, Value[]>, name: string, fallback: number): number {
@@ -346,10 +366,31 @@ function vec(p: Map<string, Value[]>, name: string, fallback: V3): V3 {
 
 /** A child list of a record as numbers, for Vertices, PolygonVertexIndex and the like. */
 function listOf(n: Node | undefined, name: string): Float64Array | undefined {
-  const v = pick(n?.children ?? [], name)?.props[0];
+  const rec = pick(n?.children ?? [], name);
+  const v = rec?.props[0];
   if (v instanceof Float64Array) return v;
   if (v instanceof BigInt64Array) return Float64Array.from(v, Number);
+  // FBX 6 writes a list as one property per value (binary) or as bare numbers on the line (ASCII), not as an array
+  if (rec && rec.props.length && rec.props.every((x) => typeof x === "number" || typeof x === "bigint")) return Float64Array.from(rec.props as number[], Number);
   return undefined;
+}
+
+/**
+ * A reader of a LayerElementUV's (u, v) for a polygon corner: `corner` is the corner's place in the polygon list
+ * (ByPolygonVertex) and `vertex` the vertex it is at (ByVertice); the layer's UVIndex gives the entry of its
+ * UV list unless the reference is Direct. Its lists are read once, here.
+ */
+function uvReader(layer: Node): (corner: number, vertex: number) => [number, number] {
+  const values = listOf(layer, "UV");
+  const map = String(pick(layer.children, "MappingInformationType")?.props[0] ?? "");
+  const ref = String(pick(layer.children, "ReferenceInformationType")?.props[0] ?? "");
+  const index = listOf(layer, "UVIndex");
+  return (corner, vertex) => {
+    const k = map === "ByPolygonVertex" ? corner : map === "ByVertice" || map === "ByVertex" ? vertex : -1;
+    if (!values || k < 0) return [0, 0];
+    const i = ref === "Direct" || !index ? k : (index[k] ?? 0);
+    return [values[2 * i] ?? 0, values[2 * i + 1] ?? 0];
+  };
 }
 
 /** A signed axis as a unit vector in the file's own numbers: axis 0 is x, 1 y, 2 z. */
@@ -470,6 +511,52 @@ function geometricOf(m: Node): M4 {
   return chain(translate(vec(p, "GeometricTranslation", zero)), euler(vec(p, "GeometricRotation", zero), "XYZ"), scaleOf(vec(p, "GeometricScaling", [1, 1, 1])));
 }
 
+/**
+ * A video's embedded picture: the raw bytes a binary file holds, or the base64 text an ASCII file holds (in one
+ * or more quoted strings). An empty Content, which a file gives for a picture it does not hold, is no picture.
+ */
+function pictureBytes(content: Node | undefined): Uint8Array | undefined {
+  const first = content?.props[0];
+  if (first instanceof Uint8Array) return first.length ? first : undefined;
+  const text = (content?.props ?? []).filter((v): v is string => typeof v === "string").join("").replace(/\s+/g, "");
+  if (!text) return undefined;
+  try {
+    return Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The type of a picture from its first bytes: PNG or JPEG, the two a textured part takes, or nothing. */
+function pictureType(b: Uint8Array): MeshTexture["mime"] | undefined {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  return undefined;
+}
+
+/** The tag a hidden model's parts come in under, which the importer hides as a class. */
+export const HIDDEN_TAG = "Hidden in the file";
+
+/**
+ * Whether a model is hidden in the file: its Visibility property is 0 (FBX 7), or its Hidden record says True
+ * (FBX 6, which has no Visibility on a model's record of its own). A model's own flag only, not its parents'.
+ */
+function hiddenModel(m: Node): boolean {
+  const visibility = props70(m).get("Visibility")?.[0];
+  if (visibility !== undefined) return toNumber(visibility) === 0;
+  const hidden = pick(m.children, "Hidden")?.props[0];
+  return hidden === "True" || hidden === 1;
+}
+
+/** A material's opacity, 0..1: its Opacity, or one minus its TransparencyFactor; undefined when the file gives neither. */
+function opacityOf(material: Node | undefined): number | undefined {
+  const p = props70(material);
+  const o = toNumber(p.get("Opacity")?.[0]);
+  if (o !== undefined) return clamp01(o);
+  const t = toNumber(p.get("TransparencyFactor")?.[0]);
+  return t !== undefined ? clamp01(1 - t) : undefined;
+}
+
 /** A part's colour from its material's diffuse colour (or the older "Diffuse"), 0..1 channels. */
 function colourOf(material: Node | undefined): { r: number; g: number; b: number } | undefined {
   const p = props70(material);
@@ -495,15 +582,26 @@ function meshesOf(top: Node[]): MeshFile {
     if (list) list.push(v);
     else m.set(k, [v]);
   };
+  // a texture's video (the record holding its image), and a material's diffuse texture (an OP link to DiffuseColor)
+  const videoOf = new Map<string, string>();
+  const diffuseOf = new Map<string, string>();
   for (const c of pick(top, "Connections")?.children ?? []) {
-    if (c.name !== "C" || c.props[0] !== "OO" || c.props.length < 3) continue;
+    if (c.name !== "C" || c.props.length < 3) continue;
     const child = String(c.props[1]);
     const parent = String(c.props[2]);
+    if (c.props[0] === "OP") {
+      if (c.props[3] === "DiffuseColor" && byId.get(child)?.name === "Texture" && byId.get(parent)?.name === "Material" && !diffuseOf.has(parent)) diffuseOf.set(parent, child);
+      continue;
+    }
+    if (c.props[0] !== "OO") continue;
     const kind = byId.get(child)?.name;
     if (kind === "Geometry") add(geometry, parent, child);
     else if (kind === "Material") add(materials, parent, child);
+    else if (kind === "Video" && byId.get(parent)?.name === "Texture" && !videoOf.has(parent)) videoOf.set(parent, child);
     else if (kind === "Model" && byId.get(parent)?.name === "Model" && !parents.has(child)) parents.set(child, parent);
   }
+  // FBX 6 keeps a mesh in its Model: the model is its own geometry
+  for (const m of objects) if (m.name === "Model" && holdsMesh(m)) add(geometry, idOf(m), idOf(m));
 
   // the axes: FBX's up, front and coordinate axes with their signs, as vectors in the file's numbers
   const settings = props70(pick(top, "GlobalSettings"));
@@ -522,6 +620,35 @@ function meshesOf(top: Node[]): MeshFile {
   const rows: V3[] = yUp ? [right, upV, handed > 0 ? fwd : neg(fwd)] : [right, handed > 0 ? neg(fwd) : fwd, upV];
   const unit = scalar(settings, "UnitScaleFactor", 1);
   const frame = { mm: unit > 0 && Number.isFinite(unit) ? unit * 10 : 10, yUp };
+
+  // whether any part is hidden in the file, which makes the hidden tag's class
+  let anyHidden = false;
+  // the textures and the hidden class the file's parts need, when it has any
+  const extras = (): Pick<MeshFile, "textures" | "hiddenTags"> => ({
+    ...(textures.length ? { textures } : {}),
+    ...(anyHidden ? { hiddenTags: [HIDDEN_TAG] } : {}),
+  });
+  // a material's texture, when its diffuse texture carries its picture (Video Content): an index into `textures`
+  const textures: MeshTexture[] = [];
+  const textureIndex = new Map<string, number | null>();
+  const textureOf = (materialId: string): number | undefined => {
+    const known = textureIndex.get(materialId);
+    if (known !== undefined) return known ?? undefined;
+    let index: number | null = null;
+    const tid = diffuseOf.get(materialId);
+    const tex = tid !== undefined ? byId.get(tid) : undefined;
+    const video = tid !== undefined ? byId.get(videoOf.get(tid) ?? "") : undefined;
+    const bytes = pictureBytes(pick(video?.children ?? [], "Content"));
+    if (tex && bytes) {
+      const mime = pictureType(bytes);
+      if (mime) {
+        textures.push({ name: nameOf(tex), image: bytes, mime, size: 1000 / frame.mm });
+        index = textures.length - 1;
+      } else skip("texture image not in PNG or JPEG");
+    } else if (tid !== undefined) skip("texture image not in the file");
+    textureIndex.set(materialId, index);
+    return index ?? undefined;
+  };
 
   /** Each model's world transform, its parents' first. */
   const worlds = new Map<string, M4>();
@@ -551,12 +678,13 @@ function meshesOf(top: Node[]): MeshFile {
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
   const readModel = (m: Node, place: M4, turn: readonly V3[], name: string, out: MeshPart[]): void => {
     const id = idOf(m);
+    const hidden = hiddenModel(m);
     // a mirrored placement (negative scale) and a left-handed frame each turn the faces round; both together cancel
     const flip = det3(place) * handed < 0;
     const A = applyRows(turn, place);
     for (const gid of geometry.get(id) ?? []) {
       const g = byId.get(gid);
-      if (!g || g.props[2] !== "Mesh") continue;
+      if (!g || !holdsMesh(g)) continue;
       const verts = listOf(g, "Vertices");
       const pvi = listOf(g, "PolygonVertexIndex");
       if (!verts || !pvi) continue;
@@ -576,33 +704,80 @@ function meshesOf(top: Node[]): MeshFile {
       const indexes = listOf(layer, "Materials");
       const mats = materials.get(id) ?? [];
       const byMaterial = new Map<number, MeshPart>();
-      const emit = (idx: number[], poly: number): void => {
+      // a textured material's reader of (u, v) per corner, which is set when its part is made
+      const uvReadOf = new Map<number, ((corner: number, vertex: number) => [number, number]) | undefined>();
+      // the texture coordinates: the layers of the model, and a reader of each one's (u, v) per corner
+      const uvLayers = g.children.filter((c) => c.name === "LayerElementUV");
+      const uvAt = new Map<Node, (corner: number, vertex: number) => [number, number]>();
+      const uvOf = (set: string): ((corner: number, vertex: number) => [number, number]) | undefined => {
+        const l = uvLayers.find((x) => String(pick(x.children, "Name")?.props[0] ?? "") === set) ?? uvLayers[0];
+        if (!l) return undefined;
+        let read = uvAt.get(l);
+        if (!read) {
+          read = uvReader(l);
+          uvAt.set(l, read);
+        }
+        return read;
+      };
+      // the material of a polygon: its entry in the index list, which the mapping says is one for all polygons, one per
+      // polygon, one per corner (the first corner's entry), or one per vertex (the first corner's vertex's entry).
+      // `at` holds each corner's place in the polygon list, which is also its place in a per-corner UV index
+      const emit = (idx: number[], poly: number, at: number[]): void => {
         if (idx.length < 3 || idx.some((c) => c >= n)) return skip("bad face");
-        const key = !indexes || indexes.length === 0 ? -1 : Math.round(mapping === "AllSame" ? indexes[0] : (indexes[poly] ?? indexes[0]));
+        const slot = mapping === "AllSame" ? 0 : mapping === "ByPolygonVertex" ? at[0] : mapping === "ByVertice" || mapping === "ByVertex" ? idx[0] : poly;
+        const key = !indexes || indexes.length === 0 ? -1 : Math.round(indexes[slot] ?? indexes[0]);
         let part = byMaterial.get(key);
         if (!part) {
-          const colour = colourOf(byId.get(mats[key] ?? ""));
-          part = { name, faces: [], ...(colour ? { color: colour } : {}) };
+          const materialId = mats[key] ?? "";
+          const material = byId.get(materialId);
+          const colour = colourOf(material);
+          const opacity = opacityOf(material);
+          const texture = textureOf(materialId);
+          if (hidden) anyHidden = true;
+          part = {
+            name,
+            faces: [],
+            ...(hidden ? { tag: HIDDEN_TAG } : {}),
+            ...(colour ? { color: colour } : {}),
+            ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
+            ...(texture !== undefined ? { texture, uvs: [] } : {}),
+          };
           byMaterial.set(key, part);
           out.push(part);
+          if (texture !== undefined) uvReadOf.set(key, uvOf(String(pick(byId.get(diffuseOf.get(materialId) ?? "")?.children ?? [], "UVSet")?.props[0] ?? "")));
         }
-        const order = flip ? idx.slice().reverse() : idx;
+        // a left-handed placement turns the corners round, and their texture coordinates with them
+        const turnAt = (k: number): number => (flip ? idx.length - 1 - k : k);
+        const order = idx.map((_, k) => idx[turnAt(k)]);
         const face: number[] = [];
         for (const c of order) face.push(pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]);
         part.faces.push(face);
+        if (part.uvs) {
+          const read = uvReadOf.get(key);
+          const flat: number[] = [];
+          for (let k = 0; k < idx.length; k++) {
+            const j = turnAt(k);
+            const [u, v] = read ? read(at[j], idx[j]) : [0, 0];
+            flat.push(u, v);
+          }
+          part.uvs.push(flat);
+        }
       };
       // polygons end at a negative index, which holds the last corner's index as ~i
       let corners: number[] = [];
+      let places: number[] = [];
       let poly = 0;
       for (let k = 0; k < pvi.length; k++) {
         const v = pvi[k];
+        places.push(k);
         if (v >= 0) {
           corners.push(v);
           continue;
         }
         corners.push(-v - 1);
-        emit(corners, poly++);
+        emit(corners, poly++, places);
         corners = [];
+        places = [];
       }
       if (corners.length) skip("bad face");
     }
@@ -624,7 +799,7 @@ function meshesOf(top: Node[]): MeshFile {
     let sig = sigs.get(id);
     if (sig === undefined) {
       const kids = depth < MAX_DEPTH ? (under.get(id) ?? []) : [];
-      const meshes = (geometry.get(id) ?? []).filter((g) => byId.get(g)?.props[2] === "Mesh");
+      const meshes = (geometry.get(id) ?? []).filter((g) => holdsMesh(byId.get(g)));
       const inner = kids.map((k) => `${key(localOf(k))}=${sigOf(k, depth + 1)}`);
       // one with no mesh in it or under it is nothing to repeat
       sig = meshes.length || inner.some((x) => !x.endsWith("=")) ? `${meshes.join(",")};${(materials.get(id) ?? []).join(",")};${key(geometricOf(m))};[${inner.join("|")}]` : "";
@@ -641,7 +816,7 @@ function meshesOf(top: Node[]): MeshFile {
 
   if (!tree) {
     for (const m of models) readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), rows, nameOf(m), parts);
-    return { parts, skipped, frame };
+    return { parts, skipped, frame, ...extras() };
   }
 
   // a tree is z up: the rows that turn the file's numbers to x, y and z with z up
@@ -654,7 +829,7 @@ function meshesOf(top: Node[]): MeshFile {
   const repeated = (sig: string): boolean => sig !== "" && (repeats.get(sig) ?? 0) >= 2;
   // the first geometry's name in a model or under it, which names its symbol
   const geometryName = (m: Node, depth: number): string | undefined => {
-    const g = (geometry.get(idOf(m)) ?? []).map((x) => byId.get(x)).find((x) => x?.props[2] === "Mesh");
+    const g = (geometry.get(idOf(m)) ?? []).map((x) => byId.get(x)).find((x) => holdsMesh(x));
     if (g) return nameOf(g);
     if (depth >= MAX_DEPTH) return undefined;
     for (const k of under.get(idOf(m)) ?? []) {
@@ -702,7 +877,7 @@ function meshesOf(top: Node[]): MeshFile {
     if (depth < MAX_DEPTH) for (const k of under.get(idOf(m)) ?? []) visit(k, depth + 1);
   };
   for (const m of under.get("") ?? []) visit(m, 0);
-  return { parts: [], skipped, frame: { mm: frame.mm, yUp: false }, tree: { symbols, top: treeTop(parts.filter((p) => p.faces.length > 0), instances) } };
+  return { parts: [], skipped, frame: { mm: frame.mm, yUp: false }, tree: { symbols, top: treeTop(parts.filter((p) => p.faces.length > 0), instances) }, ...extras() };
 }
 
 /** A matrix as text that tells the same placements apart, to a part in a billion. */

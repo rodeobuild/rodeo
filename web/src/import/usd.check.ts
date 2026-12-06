@@ -14,7 +14,7 @@
 // USD's own text of it; each file must carry the version asked for.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Mesh3D, VwxDocument } from "../core/types.ts";
@@ -230,6 +230,137 @@ check(byName("Here").length === 1 && near(byName("Here")[0].faces[0][0], 0), "re
 check(!hand.parts.some((p) => p.name === "Off" || p.name === "Hidden" || p.name === "InVariant"), "inactive, invisible and variant prims left out");
 check(hand.skipped.curve === 1, "the curve counted as left out");
 
+// ---- the six rotate orders ------------------------------------------------------------------------
+// A unit x and a unit y, under each rotate op with (30, 40, 50) degrees. The expected corners are
+// where pxr (USD 25.02, inside Blender 4.4: UsdGeomXformCache, GetLocalToWorldTransform) puts them.
+const rotateOrders: Record<string, number[]> = {
+  rotateXYZ: [0.492404, 0.586824, -0.642788, -0.456826, 0.802872, 0.383022],
+  rotateXZY: [0.492404, 0.766044, -0.413176, -0.186811, 0.55667, 0.809456],
+  rotateYXZ: [0.246202, 0.793412, -0.55667, -0.663414, 0.55667, 0.5],
+  rotateYZX: [0.492404, 0.829598, -0.263258, -0.766044, 0.55667, 0.321394],
+  rotateZXY: [0.738606, 0.663414, -0.119764, -0.380236, 0.55667, 0.738606],
+  rotateZYX: [0.492404, 0.870002, 0.025201, -0.586824, 0.310468, 0.747828],
+};
+const orderLayer = Object.keys(rotateOrders)
+  .map(
+    (op) => `def Xform "${op}" {
+    float3 xformOp:${op} = (30, 40, 50)
+    uniform token[] xformOpOrder = ["xformOp:${op}"]
+    def Mesh "Tri" {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(1, 0, 0), (0, 1, 0), (0, 0, 0)]
+    }
+}`,
+  )
+  .join("\n");
+const orders = parseUsda(`#usda 1.0\n${orderLayer}\n`);
+// the parts come in the order the layer lists the orders
+Object.entries(rotateOrders).forEach(([op, want], i) => {
+  const got = orders.parts[i]?.faces[0] ?? [];
+  check(got.length === 9 && want.every((v, k) => near(got[k], v, 1e-5)), `${op}: the x and y corners where pxr puts them`);
+});
+check(orders.parts.length === 6, "a part for each of the six orders");
+
+// ---- textures, opacity and coordinates --------------------------------------------------------------
+// A UsdUVTexture's PNG comes in from the package beside the layer, with the mesh's primvars:st per
+// corner; the material's constant opacity comes in too. The PNG's bytes here are a signature and a
+// few bytes: the reader keeps the image as it is, it doesn't decode it.
+const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const textured = `#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Plate"
+{
+    def Mesh "Vertex"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        rel material:binding = </Plate/Looks/Glass>
+    }
+
+    def Mesh "Corners"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "faceVarying"
+        )
+        int[] primvars:st:indices = [3, 2, 1, 0]
+        rel material:binding = </Plate/Looks/Glass>
+    }
+
+    def Mesh "Loose"
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        rel material:binding = </Plate/Looks/Film>
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Glass"
+        {
+            token outputs:surface.connect = </Plate/Looks/Glass/Shader.outputs:surface>
+            def Shader "Shader"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Plate/Looks/Glass/Tex.outputs:rgb>
+                float inputs:opacity = 0.25
+                token outputs:surface
+            }
+            def Shader "Tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @textures/tex.png@
+                color3f inputs:fallback = (0.5, 0.25, 0.125)
+                token outputs:rgb
+            }
+        }
+        def Material "Film"
+        {
+            token outputs:surface.connect = </Plate/Looks/Film/Shader.outputs:surface>
+            def Shader "Shader"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Plate/Looks/Film/Tex.outputs:rgb>
+                float inputs:opacity = 1
+                token outputs:surface
+            }
+            def Shader "Tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @textures/film.exr@
+                token outputs:rgb
+            }
+        }
+    }
+}
+`;
+const pkgTex = parseUsd(usdzPackage([["plate.usda", new TextEncoder().encode(textured)], ["textures/tex.png", fakePng]]));
+const tp = (n: string) => pkgTex.parts.find((p) => p.name === n);
+check(pkgTex.textures?.length === 1 && pkgTex.textures[0].mime === "image/png" && pkgTex.textures[0].image.every((b, i) => b === fakePng[i]), "the package's PNG comes in as one texture, its bytes as they are");
+check(near(pkgTex.textures?.[0].size ?? 0, 1), "a texture is one metre across: 1 file unit, the layer being in metres");
+const vertexPart = tp("Vertex");
+check(vertexPart?.texture === 0 && vertexPart.uvs?.[0].join() === "0,0,1,0,1,1,0,1", `vertex coordinates per corner: ${vertexPart?.uvs?.[0].join()}`);
+check(near(vertexPart?.opacity ?? 1, 0.25) && !!vertexPart?.color && near(vertexPart.color.r, 0.5) && near(vertexPart.color.b, 0.125), "the constant opacity and the texture's fallback colour");
+const cornerPart = tp("Corners");
+check(cornerPart?.uvs?.[0].join() === "0,1,1,1,1,0,0,0", `faceVarying coordinates through their indices: ${cornerPart?.uvs?.[0].join()}`);
+const loose = tp("Loose");
+check(loose?.texture === undefined && loose?.opacity === undefined, "an image that is not a PNG or JPEG leaves its part without a texture, and opacity 1 is no opacity");
+check(pkgTex.skipped["texture image type"] === 1, "the EXR counted as left out");
+const looseText = parseUsda(textured);
+check(looseText.textures === undefined && looseText.parts.every((p) => p.texture === undefined) && looseText.skipped["texture outside the file"] === 2, `the same layer as text alone: the PNG is outside the file, counted once per part that binds it (${looseText.skipped["texture outside the file"]})`);
+
 let refused = "";
 try {
   parseUsd(new TextEncoder().encode("PXR-USDC\0\0\0\0"));
@@ -418,6 +549,33 @@ if (blender) {
     check(false, `binary USD from pxr: ${String(err).slice(0, 300)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---- a folder of real files: USD_SAMPLES=/path npx tsx src/import/usd.check.ts --------------------
+// Walks the folder for .usd, .usda, .usdc and .usdz files and prints a row for each: what it reads
+// and what it leaves out. A file that is refused counts as a failure.
+const samples = process.env.USD_SAMPLES;
+if (samples) {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? walk(path) : /\.usd[acz]?$/i.test(name) ? [path] : [];
+    });
+  for (const path of walk(samples).sort()) {
+    const name = path.slice(samples.length + 1);
+    try {
+      const bytes = readFileSync(path);
+      const file = parseUsd(new Uint8Array(bytes));
+      const faces = file.parts.reduce((n, p) => n + p.faces.length, 0);
+      const textured = file.parts.filter((p) => p.texture !== undefined).length;
+      const opaque = file.parts.filter((p) => p.opacity !== undefined).length;
+      const head = bytes.subarray(0, 8).toString("latin1").replace(/\0/g, "");
+      console.log(`row ${name}: ${head.startsWith("PK") ? "usdz" : head.startsWith("PXR-USDC") ? `crate ${bytes[8]}.${bytes[9]}.${bytes[10]}` : "text"}; ${file.parts.length} parts, ${faces} faces, ${textured} textured, ${opaque} with opacity, ${file.textures?.length ?? 0} images; left out ${JSON.stringify(file.skipped)}`);
+      check(file.parts.length > 0 || Object.keys(file.skipped).length > 0, `${name} reads`);
+    } catch (err) {
+      check(false, `${name}: ${String(err).slice(0, 200)}`);
+    }
   }
 }
 

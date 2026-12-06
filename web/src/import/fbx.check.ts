@@ -3,6 +3,10 @@
 //   BLENDER=/Applications/Blender.app/Contents/MacOS/Blender npx tsx src/import/fbx.check.ts
 // A drawing (two layers; a box in two colours, a second box, and a slab on the upper layer) is
 // exported and read back: names, colours, polygons, corner positions and volumes must match.
+// Files written by hand here (7.4 and 7.5 binaries with zlib arrays, per-corner materials, UVs, an
+// embedded picture, opacity and a hidden model; a 6.1 text file) are read and checked the same way.
+// With FBX_SAMPLES set to the public folder, every file in it is read and printed as a row, with a
+// text-versus-binary pair check; with BLENDER set too, Blender's polygon counts are compared.
 // A hand-written ASCII file is read for its units, axes, transforms, materials and skipped kinds,
 // and again with its front axis declared the other way round, which turns the faces round. With
 // BLENDER set, Blender imports the drawing file and reports its objects, and Blender builds a scene
@@ -11,13 +15,15 @@
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportFbx } from "../export/fbx.ts";
 import type { Model3D } from "../export/scene3d.ts";
-import { parseFbx } from "./fbx.ts";
+import { fbxRecords, HIDDEN_TAG, parseFbx } from "./fbx.ts";
+import { readdirSync, statSync } from "node:fs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
-import { unfoldTree, type MeshFile } from "./mesh.ts";
+import { unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -57,11 +63,20 @@ function boxTriangles(lo: V3, hi: V3, faces: string[]): Float32Array {
   return Float32Array.from(out);
 }
 
+/** Whether a flat list of corner numbers matches the wanted ones, to 1e-6. */
+function fits3(got: number[] | undefined, want: number[]): boolean {
+  return !!got && got.length === want.length && got.every((v, i) => near(v, want[i], 1e-6));
+}
+
 const ALL = ["-x", "+x", "-y", "+y", "-z", "+z"];
 const RED = "#d62828";
 const BLUE = "#1d4ed8";
 const GREEN = "#00aa44";
 const GREY = "#cccccc";
+// the pure colours the hand-built files give
+const PURE_RED = "#ff0000";
+const PURE_BLUE = "#0000ff";
+const PURE_GREEN = "#00ff00";
 
 const drawing: Model3D = {
   layers: [
@@ -328,6 +343,361 @@ try {
   refused = (e as Error).message;
 }
 check(refused === "it isn't a binary or ASCII FBX file", "other files are refused");
+
+
+// ---- binary and FBX 6 files built here ---------------------------------------------------
+
+// ---- built in code: binary FBX written by hand --------------------------------------------
+
+// A record for the hand-written binary files: its name, its properties and the records inside it. The
+// array properties are the ones a file carries: "ad" doubles and "ai" int32s, raw (encoding 0), or "zd"
+// and "zi", deflated (encoding 1, as Blender and Maya write compressed arrays).
+type Prop = { s: string } | { r: Uint8Array } | { i: number } | { d: number } | { ad: number[] } | { ai: number[] } | { zd: number[] } | { zi: number[] };
+interface Rec {
+  name: string;
+  props?: Prop[];
+  kids?: Rec[];
+}
+
+/** A hand-written FBX binary of `version`, with its records at the top level. */
+function fbxBinary(version: number, top: Rec[]): Uint8Array {
+  const wide = version >= 7500;
+  const word = wide ? 8 : 4;
+  const u32 = (n: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(n);
+    return b;
+  };
+  const prop = (p: Prop): Buffer => {
+    if ("s" in p) return Buffer.concat([Buffer.from("S"), u32(Buffer.byteLength(p.s)), Buffer.from(p.s, "utf8")]);
+    if ("r" in p) return Buffer.concat([Buffer.from("R"), u32(p.r.length), Buffer.from(p.r)]);
+    if ("i" in p) {
+      const b = Buffer.alloc(5);
+      b.write("I");
+      b.writeInt32LE(p.i, 1);
+      return b;
+    }
+    if ("d" in p) {
+      const b = Buffer.alloc(9);
+      b.write("D");
+      b.writeDoubleLE(p.d, 1);
+      return b;
+    }
+    const isDouble = "ad" in p || "zd" in p;
+    const values = "ad" in p ? p.ad : "zd" in p ? p.zd : "ai" in p ? p.ai : p.zi;
+    const raw = Buffer.alloc(values.length * (isDouble ? 8 : 4));
+    values.forEach((v, k) => (isDouble ? raw.writeDoubleLE(v, 8 * k) : raw.writeInt32LE(v, 4 * k)));
+    const zipped = "zd" in p || "zi" in p;
+    const data = zipped ? deflateSync(raw) : raw;
+    return Buffer.concat([Buffer.from(isDouble ? "d" : "i"), u32(values.length), u32(zipped ? 1 : 0), u32(data.length), data]);
+  };
+  const nullRecord = Buffer.alloc(3 * word + 1);
+  /** A record starting at byte `at`: its header, properties and records, the list ending in a null record. */
+  const record = (r: Rec, at: number): Buffer => {
+    const name = Buffer.from(r.name, "utf8");
+    const props = Buffer.concat((r.props ?? []).map(prop));
+    const headerLength = 3 * word + 1 + name.length;
+    let childAt = at + headerLength + props.length;
+    const kids: Buffer[] = [];
+    for (const k of r.kids ?? []) {
+      const b = record(k, childAt);
+      kids.push(b);
+      childAt += b.length;
+    }
+    const body = kids.length ? Buffer.concat([...kids, nullRecord]) : Buffer.alloc(0);
+    const end = at + headerLength + props.length + body.length;
+    const header = Buffer.alloc(headerLength);
+    const put = (n: number, off: number): void => {
+      if (wide) header.writeBigUInt64LE(BigInt(n), off);
+      else header.writeUInt32LE(n, off);
+    };
+    put(end, 0);
+    put(r.props?.length ?? 0, word);
+    put(props.length, 2 * word);
+    header.writeUInt8(name.length, 3 * word);
+    name.copy(header, 3 * word + 1);
+    return Buffer.concat([header, props, body]);
+  };
+  const magic = Buffer.concat([Buffer.from("Kaydara FBX Binary  \0\x1a\0", "latin1"), u32(version)]);
+  const parts: Buffer[] = [magic];
+  let at = magic.length;
+  for (const r of top) {
+    const b = record(r, at);
+    parts.push(b);
+    at += b.length;
+  }
+  parts.push(nullRecord);
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A 7.x scene by hand: a textured, zlib-compressed quad with per-corner materials and UVs, a hidden model, and a 0.5 and 0.75 opacity material. */
+const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+function handScene(version: number, mapping: "ByPolygonVertex" | "ByPolygon"): Uint8Array {
+  const materials = mapping === "ByPolygonVertex" ? { ai: [0, 0, 0, 1, 1, 1] } : { ai: [0, 1] };
+  return fbxBinary(version, [
+    {
+      name: "Objects",
+      kids: [
+        {
+          name: "Geometry",
+          props: [{ i: 1001 }, { s: "Quad\0\x01Geometry" }, { s: "Mesh" }],
+          kids: [
+            { name: "Vertices", props: [{ zd: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
+            { name: "PolygonVertexIndex", props: [{ zi: [0, 1, -3, 0, 2, -4] }] },
+            {
+              name: "LayerElementMaterial",
+              props: [{ i: 0 }],
+              kids: [
+                { name: "MappingInformationType", props: [{ s: mapping }] },
+                { name: "ReferenceInformationType", props: [{ s: "IndexToDirect" }] },
+                { name: "Materials", props: [materials] },
+              ],
+            },
+            {
+              name: "LayerElementUV",
+              props: [{ i: 0 }],
+              kids: [
+                { name: "Name", props: [{ s: "UVChannel_1" }] },
+                { name: "MappingInformationType", props: [{ s: "ByPolygonVertex" }] },
+                { name: "ReferenceInformationType", props: [{ s: "IndexToDirect" }] },
+                { name: "UV", props: [{ ad: [0, 0, 1, 0, 1, 1, 0, 1] }] },
+                { name: "UVIndex", props: [{ ai: [0, 1, 2, 0, 2, 3] }] },
+              ],
+            },
+          ],
+        },
+        { name: "Model", props: [{ i: 2001 }, { s: "Quad\0\x01Model" }, { s: "Mesh" }], kids: [{ name: "Properties70", kids: [{ name: "P", props: [{ s: "Visibility" }, { s: "Visibility" }, { s: "" }, { s: "A" }, { i: 1 }] }] }] },
+        {
+          name: "Geometry",
+          props: [{ i: 1002 }, { s: "Hidden\0\x01Geometry" }, { s: "Mesh" }],
+          kids: [
+            { name: "Vertices", props: [{ ad: [0, 0, 0, 2, 0, 0, 0, 2, 0] }] },
+            { name: "PolygonVertexIndex", props: [{ ai: [0, 1, -3] }] },
+          ],
+        },
+        { name: "Model", props: [{ i: 2002 }, { s: "Hidden\0\x01Model" }, { s: "Mesh" }], kids: [{ name: "Properties70", kids: [{ name: "P", props: [{ s: "Visibility" }, { s: "Visibility" }, { s: "" }, { s: "A" }, { i: 0 }] }] }] },
+        {
+          name: "Material",
+          props: [{ i: 3001 }, { s: "Red\0\x01Material" }, { s: "" }],
+          kids: [{ name: "Properties70", kids: [
+            { name: "P", props: [{ s: "DiffuseColor" }, { s: "Color" }, { s: "" }, { s: "A" }, { d: 1 }, { d: 0 }, { d: 0 }] },
+            { name: "P", props: [{ s: "Opacity" }, { s: "double" }, { s: "Number" }, { s: "" }, { d: 0.5 }] },
+          ] }],
+        },
+        {
+          name: "Material",
+          props: [{ i: 3002 }, { s: "Blue\0\x01Material" }, { s: "" }],
+          kids: [{ name: "Properties70", kids: [
+            { name: "P", props: [{ s: "DiffuseColor" }, { s: "Color" }, { s: "" }, { s: "A" }, { d: 0 }, { d: 0 }, { d: 1 }] },
+            { name: "P", props: [{ s: "TransparencyFactor" }, { s: "double" }, { s: "Number" }, { s: "" }, { d: 0.25 }] },
+          ] }],
+        },
+        { name: "Texture", props: [{ i: 4001 }, { s: "Tex\0\x01Texture" }, { s: "" }], kids: [{ name: "UVSet", props: [{ s: "UVChannel_1" }] }] },
+        { name: "Video", props: [{ i: 5001 }, { s: "Clip\0\x01Video" }, { s: "Clip" }], kids: [{ name: "FileName", props: [{ s: "tex.png" }] }, { name: "Content", props: [{ r: PNG_BYTES }] }] },
+      ],
+    },
+    {
+      name: "Connections",
+      kids: [
+        { name: "C", props: [{ s: "OO" }, { i: 1001 }, { i: 2001 }] },
+        { name: "C", props: [{ s: "OO" }, { i: 1002 }, { i: 2002 }] },
+        { name: "C", props: [{ s: "OO" }, { i: 3001 }, { i: 2001 }] },
+        { name: "C", props: [{ s: "OO" }, { i: 3002 }, { i: 2001 }] },
+        { name: "C", props: [{ s: "OO" }, { i: 2001 }, { i: 0 }] },
+        { name: "C", props: [{ s: "OO" }, { i: 2002 }, { i: 0 }] },
+        { name: "C", props: [{ s: "OO" }, { i: 5001 }, { i: 4001 }] },
+        { name: "C", props: [{ s: "OP" }, { i: 4001 }, { i: 3001 }, { s: "DiffuseColor" }] },
+      ],
+    },
+  ]);
+}
+
+// the same scene in 7.4 and 7.5 (64-bit words), with per-corner and per-polygon materials
+const redOk = (p: MeshPart | undefined): boolean => !!p && colourOk(p.color, PURE_RED) && p.opacity === 0.5 && p.texture === 0;
+for (const version of [7400, 7500]) {
+  for (const mapping of ["ByPolygonVertex", "ByPolygon"] as const) {
+    const label = `FBX ${version} hand-built, ${mapping}`;
+    let hand: MeshFile | undefined;
+    try {
+      hand = parseFbx(handScene(version, mapping));
+    } catch (e) {
+      check(false, `${label}: read (${(e as Error).message})`);
+    }
+    if (!hand) continue;
+    const [red, blue, hidden] = hand.parts;
+    check(hand.frame?.mm === 10 && hand.frame.yUp, `${label}: no unit record, so centimetres and y up`);
+    check(hand.parts.length === 3 && red?.faces.length === 1 && blue?.faces.length === 1, `${label}: one face in each material (${hand.parts.length} parts)`);
+    check(redOk(red) && fits3(red.faces[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]), `${label}: Red's triangle, zlib corners, colour 1 0 0, opacity 0.5, texture 0`);
+    check(!!blue && fits3(blue.faces[0], [0, 0, 0, 1, 1, 0, 0, 1, 0]) && colourOk(blue.color, PURE_BLUE) && blue.opacity === 0.75 && blue.texture === undefined, `${label}: Blue's triangle, colour 0 0 1, opacity 0.75 from TransparencyFactor, no texture`);
+    check(!!red?.uvs && red.uvs.length === 1 && red.uvs[0].every((v, i) => near(v, [0, 0, 1, 0, 1, 1][i], 1e-9)), `${label}: Red's UVs per corner through UVIndex (${red?.uvs?.[0]})`);
+    const tex = hand.textures?.[0];
+    check(hand.textures?.length === 1 && tex?.name === "Tex" && tex.mime === "image/png" && tex.size === 100 && tex.image.length === PNG_BYTES.length && tex.image.every((v, i) => v === PNG_BYTES[i]), `${label}: one PNG texture, embedded bytes, 1 m across (${tex?.size})`);
+    check(!!hidden && hidden.tag === HIDDEN_TAG && !red?.tag && !blue?.tag && !!hand.hiddenTags?.includes(HIDDEN_TAG), `${label}: the hidden model's part is tagged and its class hidden`);
+  }
+}
+
+// FBX 6.1 as text: the mesh in its Model, the properties in Properties60, a model's name and class in one string, and Hidden
+const six = `; FBX 6.1.0 project file
+Objects:  {
+	Model: "Model::Cube", "Mesh" {
+		Version: 232
+		Properties60:  {
+			Property: "Lcl Translation", "Lcl Translation", "A+", 1,0,0
+			Property: "Visibility", "Visibility", "A+", 1
+		}
+		Vertices: 0,0,0,1,0,0,0,1,0,1,1,0
+		PolygonVertexIndex: 0,1,3,-3
+		LayerElementMaterial: 0 {
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: 0
+		}
+	}
+	Material: "Material::Green", "" {
+		Properties60:  {
+			Property: "Diffuse", "ColorRGB", "", 0,1,0
+			Property: "Opacity", "double", "", 0.5
+		}
+	}
+	Model: "Model::Hidden", "Mesh" {
+		Hidden: "True"
+		Vertices: 0,0,0,1,0,0,0,1,0
+		PolygonVertexIndex: 0,1,-3
+	}
+}
+Connections:  {
+	C: "OO","Model::Cube","Model::Scene"
+	C: "OO","Material::Green","Model::Cube"
+	C: "OO","Model::Hidden","Model::Scene"
+}
+`;
+const sixMesh = parseFbx(new TextEncoder().encode(six));
+const cube = sixMesh.parts.find((p) => p.name === "Cube");
+check(sixMesh.parts.length === 2 && !!cube && cube.faces.length === 1 && fits3(cube.faces[0], [1, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0]), "FBX 6.1 text: the Cube's quad, moved 1 along x, from its Model's own Vertices");
+check(!!cube && colourOk(cube.color, PURE_GREEN) && cube.opacity === 0.5, "FBX 6.1 text: Diffuse from Properties60 and Opacity 0.5");
+check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6.1 text: a model with Hidden True is tagged hidden");
+
+// ---- the public sample files (FBX_SAMPLES) -------------------------------------------------
+
+// With FBX_SAMPLES set to a folder, every .fbx under it (the version-samples folders: one per version and
+// form, each file written by another program) is read, and one row per file says its version (from the
+// file's FBXVersion, or the binary header), its kind (binary or ASCII), how many parts and faces it
+// came to, what was skipped and how many records of each kind it holds. A refusal is a row too; a file
+// that should read and does not is a FAIL.
+const samples = process.env.FBX_SAMPLES;
+if (samples) {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir).sort()) {
+      const path = join(dir, e);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (/\.fbx$/i.test(e)) files.push(path);
+    }
+  };
+  walk(samples);
+  // files that are meant to be refused (none yet)
+  const refusals = new Set<string>();
+  for (const path of files) {
+    const name = path.slice(samples.length + 1);
+    const bytes = new Uint8Array(readFileSync(path));
+    const binary = new TextDecoder().decode(bytes.subarray(0, 20)) === "Kaydara FBX Binary  ";
+    const version = binary ? String(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(23, true)) : String(fbxRecords(bytes).find((n) => n.name === "FBXHeaderExtension")?.children.find((c) => c.name === "FBXVersion")?.props[0] ?? "?");
+    try {
+      const mesh = parseFbx(bytes);
+      const faces = mesh.parts.reduce((n, p) => n + p.faces.length, 0);
+      const skipped = Object.entries(mesh.skipped).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
+      const records = fbxRecords(bytes).find((n) => n.name === "Objects")?.children.map((c) => c.name) ?? [];
+      const seeing = [
+        mesh.parts.filter((p) => p.opacity !== undefined).length && `transparent ${mesh.parts.filter((p) => p.opacity !== undefined).length}`,
+        mesh.textures?.length && `textures ${mesh.textures.length}`,
+        mesh.parts.filter((p) => p.tag === HIDDEN_TAG).length && `hidden ${mesh.parts.filter((p) => p.tag === HIDDEN_TAG).length}`,
+      ].filter(Boolean).join(", ");
+      console.log(`row ${name} | ${version} ${binary ? "binary" : "ASCII"} | parts ${mesh.parts.length} faces ${faces} | skipped ${skipped} | objects ${records.length}${seeing ? ` | ${seeing}` : ""}`);
+      if (mesh.tree) console.log(`row ${name} | symbols ${mesh.tree.symbols.length}`);
+    } catch (e) {
+      const message = (e as Error).message;
+      console.log(`row ${name} | ${version} ${binary ? "binary" : "ASCII"} | refused: ${message}`);
+      if (!refusals.has(name)) failures++;
+    }
+  }
+  console.log(`${files.length} file(s) read from ${samples}`);
+
+  // the same model in a text and a binary file of one version (ufbx's marvelous quad, Blender's ball, Maya's cube): each
+  // reads to the same faces, bounds and volume, which checks the text reader and the zlib arrays against the binary ones
+  const pairs: [string, string][] = [
+    ["6100_ascii/ufbx_blender_279_ball_6100_ascii.fbx", "7400_binary/ufbx_blender_279_ball_7400_binary.fbx"],
+    ["7100_ascii/ufbx_maya_cube_7100_ascii.fbx", "7100_binary/ufbx_maya_cube_7100_binary.fbx"],
+    ["7200_ascii/ufbx_marvelous_quad_7200_ascii.fbx", "7200_binary/ufbx_marvelous_quad_7200_binary.fbx"],
+    ["7300_ascii/assimp_2013_ASCII_cube_with_2UVs.fbx", "7300_binary/assimp_2013_BINARY_cube_with_2UVs.fbx"],
+    ["7700_ascii/ufbx_marvelous_quad_7700_ascii.fbx", "7700_binary/ufbx_marvelous_quad_7700_binary.fbx"],
+  ];
+  const summary = (path: string): { faces: number; volume: number; lo: V3; hi: V3 } => {
+    const m = parseFbx(new Uint8Array(readFileSync(join(samples, path))));
+    const faces = zupFaces(m.parts.flatMap((p) => p.faces), m.frame!);
+    const [lo, hi] = boundsOf(faces);
+    return { faces: faces.length, volume: volumeOf(faces), lo, hi };
+  };
+  for (const [a, b] of pairs) {
+    // the two files' sizes may differ (the 6.1 text has no unit record and its scaling is its own), so each is
+    // compared in units of its own extent: the shape, which is what the check is about
+    const sa = summary(a);
+    const sb = summary(b);
+    const extent = (x: typeof sa): number => Math.max(...[0, 1, 2].map((i) => x.hi[i] - x.lo[i]));
+    const ka = extent(sa);
+    const kb = extent(sb);
+    const norm = (x: typeof sa, k: number) => ({ volume: x.volume / k ** 3, lo: x.lo.map((v) => v / k), hi: x.hi.map((v) => v / k) });
+    const na = norm(sa, ka);
+    const nb = norm(sb, kb);
+    const same = sa.faces === sb.faces && near(na.volume, nb.volume, Math.max(1e-9, Math.abs(nb.volume)) * 1e-6) && [0, 1, 2].every((i) => near(na.lo[i], nb.lo[i], 1e-6) && near(na.hi[i], nb.hi[i], 1e-6));
+    check(same, `pair ${a.split("/")[0]} text vs ${b.split("/")[0]} binary: ${sa.faces} and ${sb.faces} faces, same shape (extents ${ka.toFixed(3)} and ${kb.toFixed(3)} in the files' units)`);
+  }
+
+  // with BLENDER set, Blender imports each file and reports its mesh polygons, which the rows above are compared with
+  const blenderPath = process.env.BLENDER;
+  if (blenderPath) {
+    const dir = mkdtempSync(join(tmpdir(), "rodeo-fbx-samples-"));
+    try {
+      const listing = join(dir, "files.json");
+      writeFileSync(listing, JSON.stringify(files));
+      const script = join(dir, "polygons.py");
+      writeFileSync(
+        script,
+        `import bpy, sys, json
+argv = sys.argv[sys.argv.index("--") + 1:]
+files = json.load(open(argv[0]))
+out = {}
+for path in files:
+    try:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.fbx(filepath=path)
+        meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+        out[path] = {"objects": len(meshes), "polygons": sum(len(o.data.polygons) for o in meshes)}
+    except Exception as e:
+        out[path] = {"error": str(e)[:120]}
+print("JSON " + json.dumps(out))
+`,
+      );
+      const out = execFileSync(blenderPath, ["--background", "--factory-startup", "--python", script, "--", listing], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 900_000 });
+      const line = out.split("\n").find((l) => l.startsWith("JSON "));
+      const blender: Record<string, { objects?: number; polygons?: number; error?: string }> = line ? JSON.parse(line.slice(5)) : {};
+      for (const path of files) {
+        const b = blender[path];
+        const name = path.slice(samples.length + 1);
+        let ours = "refused";
+        try {
+          ours = String(parseFbx(new Uint8Array(readFileSync(path))).parts.reduce((n, p) => n + p.faces.length, 0));
+        } catch {
+          // a refusal is shown as "refused" in the row above
+        }
+        // Blender reads binary files from 7.1 on; it refuses the 6.1 and the ASCII ones here, which are shown as not compared
+        if (b && b.polygons !== undefined) check(ours === String(b.polygons), `Blender ${name}: ${ours} faces, Blender ${b.polygons} polygons in ${b.objects} mesh objects`);
+        else console.log(`n/a  Blender ${name}: not compared (${b?.error ? b.error.slice(0, 70) : "no mesh"})`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+}
 
 // ---- Blender ------------------------------------------------------------------------------
 

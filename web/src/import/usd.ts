@@ -6,13 +6,15 @@
 // matrices included) and the prims they reference inside the layer. Each Mesh is a part of its
 // polygons, each GeomSubset bound to a material a part of its own; Cube, Sphere, Cylinder and Cone
 // prims are made into polygons. A part's colour is its bound material's UsdPreviewSurface diffuse
-// colour (bindings inherit down the tree), else its displayColor. Meshes are grouped by the prim
-// under the default prim that holds them (a layer, as export/usd.ts writes them). The file's
-// metersPerUnit (0.01 when it says nothing, as USD has it) and upAxis (y when it says nothing) come
-// back for the importer to apply. Other files' layers, curves, points and instancers are left out,
-// and counted.
+// colour (bindings inherit down the tree), else its displayColor; its opacity is the surface's
+// constant opacity input. A mesh's primvars:st and a UsdUVTexture's image (a PNG or JPEG in the
+// .usdz beside it) come in as the part's texture, with its coordinates per face. Meshes are grouped
+// by the prim under the default prim that holds them (a layer, as export/usd.ts writes them). The
+// file's metersPerUnit (0.01 when it says nothing, as USD has it) and upAxis (y when it says
+// nothing) come back for the importer to apply. Other files' layers, curves, points and instancers
+// are left out, and counted.
 
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
 import { readCrate } from "./usdc.ts";
 import { unzip } from "./zip.ts";
 
@@ -348,9 +350,10 @@ function opMatrix(op: string, v: Value | undefined): Mat | null {
   }
   const single = /^rotate([XYZ])$/.exec(kind);
   if (single) return rotate("XYZ".indexOf(single[1]), n[0] ?? 0);
+  // rotateXYZ and the other five orders: the three axes in the order the name gives, each turned by
+  // its own component of the value (x, y, z), the first one named turned first
   const triple = /^rotate([XYZ]{3})$/.exec(kind);
-  if (triple) {
-    // rotateXYZ turns about x first, then y, then z
+  if (triple && new Set(triple[1]).size === 3) {
     let m = identity();
     for (const ch of triple[1]) m = mul(rotate("XYZ".indexOf(ch), n["XYZ".indexOf(ch)] ?? 0), m);
     return m;
@@ -470,15 +473,74 @@ function pathOf(v: Value | undefined): string | null {
   return null;
 }
 
-/** A text USD layer as parts. */
-export function parseUsda(text: string): UsdFile {
-  if (!/^\s*#usda\b/.test(text)) throw new Error("it isn't a text USD layer");
-  const { meta, prims } = new Parser(tokenize(text)).layer();
-  return sceneOf(meta, prims);
+/** What a material's surface gives the parts it is bound to. */
+interface Surface {
+  color?: MeshPart["color"];
+  opacity?: number;
+  /** a texture's image, in the package beside the layer */
+  image?: { name: string; bytes: Uint8Array; mime: MeshTexture["mime"] };
 }
 
-/** A layer's metadata and root prims (read from text or from binary) as parts. */
-export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]): UsdFile {
+/** A layer's asset path as the file writes it, without a leading "./". */
+function assetOf(v: Value | undefined): string | null {
+  if (v && typeof v === "object" && !Array.isArray(v) && "asset" in v) return v.asset.replace(/^\.\//, "");
+  if (Array.isArray(v) && v.length > 0) return assetOf(v[0]);
+  return null;
+}
+
+/**
+ * Each corner's (u, v) of a mesh's primvars:st, per face, as flat pairs, or null when the mesh has
+ * none. The interpolation is the one the file names; without one it is read from the count of values
+ * (corners, points, faces or one), as the file's arrays must match one of them.
+ */
+function faceUvs(body: Prim, counts: readonly number[], faceVertices: readonly number[]): number[][] | null {
+  const values = nums(body.attrs.get("primvars:st"));
+  if (values.length < 2) return null;
+  const count = values.length / 2;
+  const points = nums(body.attrs.get("points")).length / 3;
+  const named = body.attrs.get("primvars:st#interpolation");
+  const mode =
+    typeof named === "string"
+      ? named
+      : count === faceVertices.length
+        ? "faceVarying"
+        : count === points
+          ? "vertex"
+          : count === counts.length
+            ? "uniform"
+            : count === 1
+              ? "constant"
+              : null;
+  if (!mode) return null;
+  const indices = body.attrs.get("primvars:st:indices") !== undefined ? nums(body.attrs.get("primvars:st:indices")) : null;
+  const out: number[][] = [];
+  let corner = 0;
+  for (let f = 0; f < counts.length; f++) {
+    const uv: number[] = [];
+    for (let j = 0; j < counts[f]; j++) {
+      const domain = mode === "faceVarying" ? corner + j : mode === "vertex" ? faceVertices[corner + j] : mode === "uniform" ? f : 0;
+      const at = indices ? indices[domain] : domain;
+      if (at === undefined || !Number.isFinite(values[at * 2]) || !Number.isFinite(values[at * 2 + 1])) return null;
+      uv.push(values[at * 2], values[at * 2 + 1]);
+    }
+    out.push(uv);
+    corner += counts[f];
+  }
+  return out;
+}
+
+/** A text USD layer as parts. */
+export function parseUsda(text: string, asset?: (name: string) => Uint8Array | undefined): UsdFile {
+  if (!/^\s*#usda\b/.test(text)) throw new Error("it isn't a text USD layer");
+  const { meta, prims } = new Parser(tokenize(text)).layer();
+  return sceneOf(meta, prims, asset);
+}
+
+/**
+ * A layer's metadata and root prims (read from text or from binary) as parts. `asset` gives the bytes
+ * of a file the layer names (a package's entries); without it, a texture is counted as left out.
+ */
+export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[], asset?: (name: string) => Uint8Array | undefined): UsdFile {
   const byPath = new Map<string, Prim>();
   const index = (p: Prim, parent: string): void => {
     const path = `${parent}/${p.name}`;
@@ -488,35 +550,66 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   for (const p of prims) index(p, "");
 
   const parts: MeshPart[] = [];
+  const textures: MeshTexture[] = [];
+  const textureOf = new Map<string, number>();
   const skipped: Record<string, number> = {};
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
   const defaultPrim = typeof meta.get("defaultPrim") === "string" ? `/${meta.get("defaultPrim")}` : null;
+  const mpu = meta.get("metersPerUnit");
+  const metersPerUnit = typeof mpu === "number" && mpu > 0 ? mpu : 0.01;
 
-  /** The diffuse colour of the material at `path`, through its surface output. */
-  const materialColour = (path: string | null): MeshPart["color"] | undefined => {
+  /** The image a UsdUVTexture names, from the package, when it is a PNG or JPEG. */
+  const imageOf = (node: Prim | undefined): Surface["image"] => {
+    const name = assetOf(node?.attrs.get("inputs:file"));
+    if (!name) return undefined;
+    const mime: MeshTexture["mime"] | null = /\.png$/i.test(name) ? "image/png" : /\.jpe?g$/i.test(name) ? "image/jpeg" : null;
+    if (!mime) {
+      skip("texture image type");
+      return undefined;
+    }
+    const bytes = asset?.(name);
+    if (!bytes) {
+      skip("texture outside the file");
+      return undefined;
+    }
+    return { name, bytes, mime };
+  };
+
+  /** The surface a material gives: its diffuse colour, opacity, and the image its diffuse colour reads. */
+  const surfaceOf = (path: string | null): Surface => {
     const mat = path ? byPath.get(path) : undefined;
-    if (!mat) return undefined;
+    if (!mat) return {};
     const surface = pathOf(mat.attrs.get("outputs:surface.connect"));
     const shader = surface ? byPath.get(surface.split(".")[0]) : mat.children.find((c) => c.attrs.get("info:id") === "UsdPreviewSurface");
-    if (!shader) return undefined;
-    const c = shader.attrs.get("inputs:diffuseColor");
-    const n = nums(c);
-    if (n.length >= 3) return { r: n[0], g: n[1], b: n[2] };
-    // a texture's colour isn't read; its fallback, when it gives one
+    if (!shader) return {};
+    const out: Surface = {};
+    const c = nums(shader.attrs.get("inputs:diffuseColor"));
+    if (c.length >= 3) out.color = { r: c[0], g: c[1], b: c[2] };
+    const o = nums(shader.attrs.get("inputs:opacity"));
+    if (o.length === 1 && Number.isFinite(o[0]) && o[0] < 1) out.opacity = Math.max(0, o[0]);
+    if (pathOf(shader.attrs.get("inputs:opacity.connect"))) skip("opacity texture");
+    // a texture's colour isn't read, its fallback is, when it gives one
     const tex = pathOf(shader.attrs.get("inputs:diffuseColor.connect"));
-    const fallback = tex ? nums(byPath.get(tex.split(".")[0])?.attrs.get("inputs:fallback")) : [];
-    if (tex) skip("texture");
-    return fallback.length >= 3 ? { r: fallback[0], g: fallback[1], b: fallback[2] } : undefined;
+    if (tex) {
+      const node = byPath.get(tex.split(".")[0]);
+      const fallback = nums(node?.attrs.get("inputs:fallback"));
+      if (!out.color && fallback.length >= 3) out.color = { r: fallback[0], g: fallback[1], b: fallback[2] };
+      out.image = imageOf(node);
+    }
+    return out;
   };
   const displayColour = (p: Prim): MeshPart["color"] | undefined => {
     const n = nums(p.attrs.get("primvars:displayColor"));
     return n.length >= 3 ? { r: n[0], g: n[1], b: n[2] } : undefined;
   };
 
-  const addPart = (name: string, polys: number[][], m: Mat, color: MeshPart["color"] | undefined, group: string, flip: boolean): void => {
+  /** Adds a part; `uvs` (per face, flat pairs) places its image when it has one. */
+  const addPart = (name: string, polys: number[][], m: Mat, surface: Surface, colour: MeshPart["color"] | undefined, group: string, flip: boolean, uvs?: number[][]): void => {
     if (polys.length === 0) return;
+    const texture = surface.image && uvs ? surface.image : undefined;
+    if (surface.image && !texture) skip("texture without coordinates");
     const out = polys.map((f) => {
       const pts: number[] = [];
       for (let i = 0; i < f.length; i += 3) pts.push(...apply(m, f[i], f[i + 1], f[i + 2]));
@@ -525,7 +618,32 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       for (let i = pts.length - 3; i >= 0; i -= 3) rev.push(pts[i], pts[i + 1], pts[i + 2]);
       return rev;
     });
-    parts.push({ name, faces: out, ...(color ? { color } : {}), ...(group ? { group } : {}) });
+    let texIndex: number | undefined;
+    if (texture) {
+      texIndex = textureOf.get(texture.name);
+      if (texIndex === undefined) {
+        texIndex = textures.length;
+        // a USD texture has no size of its own: one metre across, in the file's units
+        textures.push({ name: texture.name.replace(/\.[^.]+$/, ""), image: texture.bytes, mime: texture.mime, size: 1 / metersPerUnit });
+        textureOf.set(texture.name, texIndex);
+      }
+    }
+    const faceUv = texture && uvs ? uvs.map((uv) => {
+      if (!flip) return uv;
+      const pairs: number[] = [];
+      for (let i = uv.length - 2; i >= 0; i -= 2) pairs.push(uv[i], uv[i + 1]);
+      return pairs;
+    }) : undefined;
+    // the bound material's colour wins over the mesh's displayColor
+    const surfaceColour = surface.color ?? colour;
+    parts.push({
+      name,
+      faces: out,
+      ...(surfaceColour ? { color: surfaceColour } : {}),
+      ...(surface.opacity !== undefined ? { opacity: surface.opacity } : {}),
+      ...(texIndex !== undefined && faceUv ? { texture: texIndex, uvs: faceUv } : {}),
+      ...(group ? { group } : {}),
+    });
   };
 
   /** The meshes under `p` (at `path`), through `parent`'s transform, bound to `binding` unless they bind their own. */
@@ -552,7 +670,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     if (kind) skip(kind);
     else if (PRIMITIVES.has(body.type)) {
       const polys = primitiveFaces(body);
-      if (polys) addPart(body.name, polys, m, materialColour(bound) ?? displayColour(body), g, false);
+      if (polys) addPart(body.name, polys, m, surfaceOf(bound), displayColour(body), g, false);
     } else if (body.type === "Mesh") {
       const pts = nums(body.attrs.get("points"));
       const counts = nums(body.attrs.get("faceVertexCounts"));
@@ -569,6 +687,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         polys.push(c >= 3 && f.every(Number.isFinite) ? f : []);
       }
       const flip = body.attrs.get("orientation") === "leftHanded";
+      const uvAll = faceUvs(body, counts, idx);
       // faces a subset binds to a material of its own come in as parts of their own
       const taken = new Set<number>();
       for (const s of body.children) {
@@ -576,10 +695,11 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         const sub = pathOf(s.attrs.get("material:binding"));
         const ids = nums(s.attrs.get("indices")).filter((i) => polys[i]?.length && !taken.has(i));
         ids.forEach((i) => taken.add(i));
-        addPart(`${body.name}_${s.name}`, ids.map((i) => polys[i]), m, materialColour(sub ?? bound) ?? displayColour(body), g, flip);
+        const surface = surfaceOf(sub ?? bound);
+        addPart(`${body.name}_${s.name}`, ids.map((i) => polys[i]), m, surface, displayColour(body), g, flip, uvAll ? ids.map((i) => uvAll[i]) : undefined);
       }
-      const rest = polys.filter((f, i) => f.length > 0 && !taken.has(i));
-      addPart(body.name, rest, m, materialColour(bound) ?? displayColour(body), g, flip);
+      const rest = polys.map((_, i) => i).filter((i) => polys[i].length > 0 && !taken.has(i));
+      addPart(body.name, rest.map((i) => polys[i]), m, surfaceOf(bound), displayColour(body), g, flip, uvAll ? rest.map((i) => uvAll[i]) : undefined);
     }
     const next = new Set(seen).add(p);
     for (const c of body.children) if (c.type !== "GeomSubset" && c.type !== "Material" && c.type !== "Shader") walk(c, `${path}/${c.name}`, m, bound, g, depth + 1, next);
@@ -587,17 +707,29 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   const roots = defaultPrim && byPath.has(defaultPrim) ? [byPath.get(defaultPrim)!] : prims;
   for (const p of roots) walk(p, `/${p.name}`, identity(), null, "", 0, new Set());
 
-  const mpu = meta.get("metersPerUnit");
   return {
     parts,
     skipped,
-    metersPerUnit: typeof mpu === "number" && mpu > 0 ? mpu : 0.01,
+    metersPerUnit,
     upAxis: meta.get("upAxis") === "Z" ? "Z" : "Y",
+    ...(textures.length > 0 ? { textures } : {}),
   };
 }
 
 /** A .usd, .usda, .usdc or .usdz file's bytes as parts. */
 export function parseUsd(bytes: Uint8Array): UsdFile {
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    // a .usdz: its first USD file is the root layer, and the other files are the images it names
+    const files = unzip(bytes);
+    const root = [...files.keys()].find((k) => /\.usd[ac]?$/i.test(k));
+    if (!root) throw new Error("the package holds no USD layer");
+    return layerOf(files.get(root)!(), (name) => files.get(name)?.());
+  }
+  return layerOf(bytes, undefined);
+}
+
+/** One layer's bytes, binary or text, as parts; `asset` gives the bytes of the files it names. */
+function layerOf(bytes: Uint8Array, asset: ((name: string) => Uint8Array | undefined) | undefined): UsdFile {
   const magic = new TextDecoder().decode(bytes.subarray(0, 8));
   if (magic === "PXR-USDC") {
     let layer: ReturnType<typeof readCrate>;
@@ -607,14 +739,7 @@ export function parseUsd(bytes: Uint8Array): UsdFile {
       // reads past the end come back as RangeErrors
       throw err instanceof RangeError ? new Error("the binary USD is cut short or damaged") : err;
     }
-    return sceneOf(layer.meta, layer.prims);
+    return sceneOf(layer.meta, layer.prims, asset);
   }
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    // a .usdz: its first USD file is the root layer
-    const files = unzip(bytes);
-    const root = [...files.keys()].find((k) => /\.usd[ac]?$/i.test(k));
-    if (!root) throw new Error("the package holds no USD layer");
-    return parseUsd(files.get(root)!());
-  }
-  return parseUsda(new TextDecoder().decode(bytes));
+  return parseUsda(new TextDecoder().decode(bytes), asset);
 }

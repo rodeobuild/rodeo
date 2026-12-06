@@ -9,10 +9,10 @@ Pixar's Universal Scene Description: a layer of prims (named nodes, each with a 
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#usd-usdz-usd-usda-usdc) has the import/export tick for every version |
 | Byte notes | none in the repo yet; the crate layout is in OpenUSD's source (`crateFile.cpp`, not read here) |
 | Rodeo code | read: `web/src/import/usd.ts` (text and prims), `web/src/import/usdc.ts` (crate), `web/src/import/zip.ts` (the package); write: `web/src/export/usd.ts` (text and `.usdz`), `web/src/features/usdz/model.ts` (AR export, via three.js) |
-| Checks | `web/src/import/usd.check.ts` (reads what Rodeo writes, a hand-written layer, and with `BLENDER` set, Blender's and pxr's files: pxr writes the scene in every crate version from 0.4.0 to 0.12.0, and each must say the version asked for and read); `web/src/export/usd.check.ts` (the writer, read back) |
+| Checks | `web/src/import/usd.check.ts` (reads what Rodeo writes, a hand-written layer, the six rotate orders against pxr's transforms, a package's PNG with its coordinates, opacity and fallback colour, built in code; with `BLENDER` set, Blender's and pxr's files: pxr writes the scene in every crate version from 0.4.0 to 0.12.0, and each must say the version asked for and read; with `USD_SAMPLES` set to a folder, a row for each .usd, .usda, .usdc or .usdz in it); `web/src/export/usd.check.ts` (the writer, read back) |
 | References | PixarAnimationStudios/OpenUSD (Apache-2.0; `crateFile.cpp` for crate versions, `CHANGELOG.md` for crate defaults; the reference for the text grammar and the composition rules). lighttransport/LightUSD (formerly TinyUSDZ; reads and writes USDA, USDC and USDZ; licence NOASSERTION by the API). Kroxilon/usdc-parser (MIT; a 010 Editor template of crate records; stale). usd-wg/assets (Apache-2.0; the USD Working Group's test assets). assimp `code/AssetLib/USD` (BSD-3-Clause). Apple's `usdchecker` and the USDZ packaging notes in the OpenUSD docs |
-| Test files | public: usd-wg/assets. Blender's and pxr's own files are made at run time by the check when `BLENDER` is set, and are not committed |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | public: usd-wg/assets (CarbonFrameBike.usdz, a package of a text layer with jpg and png textures; OpenChessSet chess_set.usda, whose references to its own folder are not in the download). Crates 0.13.0 to 0.16.0, bare and in a package, were written by pxr 26.11 (usd-core, PyPI) in the scratch folder: not public. Blender's and pxr's own files are made at run time by the check when `BLENDER` is set, and are not committed |
+| Last swept | 2026-12-06 against `147482eb` |
 
 ## Versions
 
@@ -27,8 +27,8 @@ How each version is told apart and what changed in its layout. Import/export tic
 | USD crate 0.8.0 | `PXR-USDC`, 0.8.0 | payloads carry a layer offset (two f64 after the asset and prim, per the code); pxr won't write a payload in an older crate and writes 0.8.0 instead of the version asked for | ✅ read: pxr-written 0.8.0 file with a payload in the check |
 | USD crate 0.9.0 | `PXR-USDC`, 0.9.0 | none the reader needs beyond 0.8.0, as far as the code shows; USD 25.02's default | ✅ read: pxr-written 0.9.0 file (the default) in the check |
 | USD crate 0.10 to 0.12 | `PXR-USDC`, 0.10.0, 0.11.0 and 0.12.0 | unknown: no OpenUSD source read for these here; nothing the reader needs changes in the files tried | ✅ read: pxr-written 0.10.0, 0.11.0 and 0.12.0 files with a payload in the check (0.12.0 is the newest USD 25.02 writes) |
-| USD crate 0.13 to 0.15 | `PXR-USDC`, 0.13 to 0.15 | unknown: the survey gives 0.15 for USD 26.08 with the weakest source | ❔ not tried: USD 25.02 writes none of them; the reader takes any version from 0.4.0 on |
-| USDZ package | a zip whose first file is the root layer; no version marker | stored (uncompressed) entries, each data run on a 64-byte boundary (the writer pads with an extra field) | ✅ import (VERSIONS); export 🟡 (Blender reads it; Apple's validator not run) |
+| USD crate 0.13 to 0.16 | `PXR-USDC`, 0.13.0 to 0.16.0 (bytes 8 to 10: 0d00, 0e00, 0f00, 1000) | unknown: no OpenUSD source read for these here; nothing the reader failed on in the files tried | 🟡 read: pxr 26.11 crates in 0.13.0, 0.14.0, 0.15.0 and 0.16.0, bare and in a .usdz, each with a mesh, primvars:st, a UsdUVTexture, a float opacity and a time-sampled translate (no default). Not tried: the other value kinds, and variants, in these versions |
+| USDZ package | a zip whose first file is the root layer; no version marker | stored (uncompressed) entries, each data run on a 64-byte boundary (the writer pads with an extra field) | ✅ import (VERSIONS); export 🟡 (Blender reads it; OpenUSD's package validator reads it with no errors, but does not test alignment, see Open questions) |
 
 ## Ledger
 
@@ -42,7 +42,7 @@ Code: `web/src/import/zip.ts` (`unzip`), `web/src/import/usd.ts` (`parseUsd`); `
 - [ ] 🟡 **Entry data: stored (method 0) and deflated (method 8)** — usdz — Rodeo: reads — stored bytes are taken as they are; deflated ones are inflated through `export/flate.ts` (a zlib header is put in front of the raw deflate). Another method is refused by name
 - [ ] ⬜ **Zip64, encryption, data descriptors, CRC-32 of each entry** — usdz — Rodeo: — — not read; the CRC is not checked, and a zip64 archive is read as its 32-bit fields say
 - [ ] 🟡 **Root layer: the first file ending `.usd`, `.usda` or `.usdc`** — usdz — Rodeo: reads — the first name in the central directory that matches; its bytes go to the layer reader. A package with no such file is refused
-- [ ] 🟡 **Stored packaging with 64-byte aligned data** — usdz, written — Rodeo: writes — `usdzPackage` stores each file, pads the local header's extra field so the data starts on a 64-byte boundary (an extra field of at least 4 bytes, header 0x1986, as Pixar's packager writes it), and writes the central directory with UTF-8 names. Checked by Blender reading the package; not run through Apple's validator
+- [ ] 🟡 **Stored packaging with 64-byte aligned data** — usdz, written — Rodeo: writes — `usdzPackage` stores each file, pads the local header's extra field so the data starts on a 64-byte boundary (an extra field of at least 4 bytes, header 0x1986, as Pixar's packager writes it), and writes the central directory with UTF-8 names. Checked by Blender reading the package. OpenUSD's `UsdzPackageValidator` (pxr 26.11) reports no errors on Rodeo's package, but also none on a stored zip whose data is not aligned, so it is no proof of the alignment
 - [ ] 🟡 **AR export (File › Export USDZ, AR)** — usdz, written — Rodeo: writes — the scene is built in metres, y up, by `features/usdz/model.ts`, and written by three.js's `USDZExporter` (outside the repo). Textures are capped at 1024 px by that call. Not checked in the repo
 
 ### Layer metadata
@@ -115,12 +115,14 @@ Code: `web/src/import/usdc.ts` (`unpack`, `array`, `scalar`, `payloadOf`, `dicti
 Code: `web/src/import/usd.ts` (`sceneOf`, `walk`, `localTransform`, `opMatrix`, `primitiveFaces`, `SKIPPED_TYPES`), `web/src/import/usdc.ts` (the prim and attribute fields)
 
 - [ ] 🟡 **Xform: xformOpOrder with translate, scale, orient, transform, rotateX/Y/Z and rotateXYZ** — text, crate — Rodeo: reads — ops multiply in the order listed; a `!invert!` prefix inverts an op; `!resetXformStack!` drops the parents' transforms. Quaternions are w, x, y, z; rotateXYZ turns x, then y, then z
-- [ ] 🟡 **Xform: other rotate orders (rotateXZY, rotateYXZ, rotateYZX, rotateZXY, rotateZYX)** — text, crate — Rodeo: — — not recognised; the op is dropped and the transform is wrong
+- [x] ✅ **Xform: the six rotate orders (rotateXYZ, rotateXZY, rotateYXZ, rotateYZX, rotateZXY, rotateZYX)** — text, crate — Rodeo: reads — the three axes turned in the order the name gives, each by its own component of the value. Checked against the point positions pxr (USD 25.02 in Blender 4.4, and the same numbers in the check) gives for (30, 40, 50) degrees in each order
 - [ ] 🟡 **Xform: single-value scale and the matrix transform** — text, crate — Rodeo: reads — one number scales uniformly; a 16-number transform is taken as the column-major matrix the code describes (the transpose of the row-vector form USD writes)
 - [ ] 🟡 **Mesh: points, faceVertexCounts, faceVertexIndices** — text, crate — Rodeo: reads — each face takes its corners from the index list; a face with fewer than 3 corners or a non-finite point is dropped. Faces come in whole, n-gons included
 - [ ] 🟡 **Mesh: orientation `leftHanded`** — text, crate — Rodeo: reads — the corners of such a mesh are reversed so its faces face out
 - [ ] 🟡 **Mesh: primvars:displayColor (constant)** — text, crate — Rodeo: reads — the first colour, used when no material colour is bound. Per-face colour arrays are not read
-- [ ] ⬜ **Mesh: normals, primvars:normals, primvars:st and other primvars, subdivisionScheme, holeIndices, doubleSided, extent, displayOpacity** — text, crate — Rodeo: — — not read; faces are drawn flat, no holes are cut, and no subdivision is run
+- [ ] 🟡 **Mesh: primvars:st (texture coordinates)** — text, crate — Rodeo: reads — per corner, for faceVarying, vertex, uniform or constant interpolation (the file's `#interpolation`; from the array's length when it has none), through `:indices` when present; used only by a face with a texture. Checked on CarbonFrameBike.usdz: 330 meshes carry it (vertex interpolation, no indices), 26 parts textured, no non-finite coordinate
+- [ ] ⬜ **Mesh: primvars:normals and normals** — text, crate — Rodeo: — — not read: every bike mesh carries `primvars:normals`. A part has no normals field, so the faces are drawn flat; the field would need a change in import/mesh.ts
+- [ ] ⬜ **Mesh: other primvars, subdivisionScheme, holeIndices, doubleSided, extent, displayOpacity** — text, crate — Rodeo: — — not read; no holes are cut and no subdivision is run. The bike's 331 meshes carry `subdivisionScheme` and `doubleSided`
 - [ ] 🟡 **GeomSubset (familyName materialBind, indices, material:binding)** — text, crate — Rodeo: reads — each subset's faces come in as a part of their own, bound to their subset's material; a face is in at most one subset
 - [ ] 🟡 **Cube (size)** — text, crate — Rodeo: reads — six quads, default size 2
 - [ ] 🟡 **Sphere (radius, axis)** — text, crate — Rodeo: reads — made as 12 rows of 24 sides, an approximation with the code's own tessellation, not USD's sphere; default radius 1
@@ -138,9 +140,13 @@ Code: `web/src/import/usd.ts` (`sceneOf`, `walk`, `localTransform`, `opMatrix`, 
 - [ ] 🟡 **Prim `active`, visibility (`invisible`), purpose (`guide`, `proxy`)** — text, crate — Rodeo: reads — an inactive, invisible, guide or proxy prim, and everything under it, is left out
 - [ ] 🟡 **Instancing (`instanceable`, `kind`)** — text, crate — Rodeo: reads (as metadata) — not acted on: an instanceable prim is walked like any other, from the layer's own children
 - [ ] 🟡 **Material binding (`material:binding`, inherited down the tree)** — text, crate — Rodeo: reads — the nearest binding up the tree wins; a child's own binding overrides it
-- [ ] 🟡 **Material: UsdPreviewSurface via `outputs:surface.connect` or a child with `info:id` UsdPreviewSurface** — text, crate — Rodeo: reads — its diffuseColor input (constant) gives the part's colour; with a texture connected, the texture's `inputs:fallback` gives it, else none
-- [ ] ⬜ **UsdPreviewSurface other inputs (opacity, roughness, metallic, normal, emissiveColor, occlusion, specular and the rest)** — text, crate — Rodeo: — — not read; opacity and metallic are not applied
-- [ ] ⬜ **UsdUVTexture (file, sourceColorSpace, wrapS, wrapT, scale, bias) and UsdPrimvarReader** — text, crate — Rodeo: — — not read; no image comes in
+- [ ] 🟡 **Material: UsdPreviewSurface via `outputs:surface.connect` or a child with `info:id` UsdPreviewSurface** — text, crate — Rodeo: reads — its diffuseColor input (constant) gives the part's colour; with a texture connected, the texture's `inputs:fallback` gives it when there is no constant, and its PNG or JPEG image comes in as the part's texture (see UsdUVTexture); an image of another type, or one not in the file, is counted as left out
+- [ ] 🟡 **UsdPreviewSurface opacity** — text, crate — Rodeo: reads — a constant `inputs:opacity` below 1 is the part's opacity; a connected one is counted as "opacity texture" and not read. Checked on pxr's crates and a hand-written layer; the bike has none
+- [ ] ⬜ **UsdPreviewSurface other inputs (roughness, metallic, normal, emissiveColor, occlusion, specular and the rest)** — text, crate — Rodeo: — — not read: roughness (28 nodes in the bike), metallic (19) and normal (8) have no field in a part, so no shading comes in; a normal map is not read
+- [ ] 🟡 **UsdUVTexture (file)** — text, crate — Rodeo: reads — `inputs:file` as a PNG or JPEG in the package beside the layer, bound to a part whose diffuse colour it is (one image per part, a texture one metre across, in the file's units). Checked on CarbonFrameBike.usdz: 26 parts, 3 images, 64,950 corners with coordinates
+- [ ] ⬜ **Skeletons and skinning (SkelRoot, Skeleton, SkelAnimation, skel:skeleton, primvars:skel attributes, bindTransforms, restTransforms)** — text, crate — Rodeo: — — not read; the meshes under a SkelRoot come in at the points the file stores, with no skinning. CarbonFrameBike.usdz has 4 SkelRoot, 4 Skeleton and 1 SkelAnimation
+- [ ] ⬜ **UsdUVTexture other inputs and UsdTransform2d** — text, crate — Rodeo: — — not read: sourceColorSpace (raw on all 8 nodes that carry it in the bike), wrapS and wrapT (repeat on 11 nodes), scale and bias (on 13 and 8), and the UsdTransform2d feeding `inputs:in` (11 nodes in the bike), so a UV transform is not applied
+- [ ] ⬜ **UsdPrimvarReader** — text, crate — Rodeo: — — the reader's `inputs:varname` (9 nodes) and `inputs:frame:stPrimvarName` (8 nodes) are not checked: the mesh's `primvars:st` is used, whatever the reader names
 - [ ] ⬜ **Non-preview material networks (MaterialX, OmniSurface, other shader ids)** — text, crate — Rodeo: — — not read
 
 ### Writer (text and .usdz)
@@ -171,17 +177,25 @@ Things the code, checks or commits say are unexplained or unproven.
 - **Export ✅ for usda and usdz.** VERSIONS ticks `usdz` export as 🟡 and text usda export as ⬜, but the writer produces text (`.usda`, `.usd` holding text) with the same code. The text output is read back by Rodeo's own reader and by Blender only when `BLENDER` is set.
 - **AR export.** `features/usdz/model.ts` builds the scene for three.js's `USDZExporter`; the package's bytes are three.js's, not Rodeo's, so its validity is not Rodeo's claim.
 
+- **Coordinates outside 0 to 1.** CarbonFrameBike.usdz has 54 texture coordinates outside the unit square, with wrap `repeat`. They are passed as written; the importer's handling of coordinates past 1 is not checked here, and the wrap mode is not applied.
+- **UV transforms and colour spaces.** The bike's diffuse textures pass through UsdTransform2d nodes and `sourceColorSpace` raw on 8 nodes. Neither is read, so a UV transform is not applied, and a diffuse image is taken as it is (no sRGB conversion is made, nor is one assumed beyond that).
+- **primvars:st interpolation when unnamed.** With no `#interpolation`, the reader infers it from the array's length (corners, points, faces, or one). USD's own default for a primvar is not checked against OpenUSD here.
+- **Texture size.** USD has no physical size for an image; a texture is taken one metre across, as glTF's is.
+- **The package validator and alignment.** OpenUSD's `UsdzPackageValidator` (usdUtilsValidators, pxr 26.11, run on each prim) reports no errors on Rodeo's package, on pxr's CarbonFrameBike and crate packages, and on a stored zip whose data is not 64-byte aligned (the control). So it does not test alignment; only Blender's reading does.
+- **Crate 0.13 to 0.16 value kinds.** The pxr 26.11 crates read carry only the kinds the probe scene uses (a mesh, primvars:st, a texture, a float opacity, a translate time-sampled with no default value, which reads as no value). The reader's other value paths are not tried on 0.13 or later.
+- **Skeletal and time-sampled values.** The bike's skinned meshes and its SkelAnimation are read as static meshes at the points the file stores; no time sample is read in any file here.
+
 ## Next
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-1. Read `normals` and `primvars:st` on import (with their interpolation), so shading and texture coordinates come in; moves the Mesh normals and primvars lines, and the UsdUVTexture line once the image is read.
-2. Read UsdUVTexture images from the `.usdz` package (the files it asset-references) and bind them to the part; moves the UsdUVTexture and the `file` part of the Material lines.
-3. Read UsdPreviewSurface `opacity`, `roughness` and `metallic` on import (for transparency and the colour model); moves the other-inputs line.
-4. Take the default time (or the first sample) of attributes that have time samples, so animated values come in at one pose; moves the time-samples lines in text and crate.
+1. Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves the Mesh normals line. Needs a normals field on MeshPart in `import/mesh.ts` (not this team's file: diff in the report). The bike has them on all 331 meshes.
+2. Apply the UsdUVTexture's UV transform (UsdTransform2d on `inputs:in`), `wrapS` and `wrapT`, and `inputs:scale` and `inputs:bias`, to the coordinates before they are kept; moves the UsdUVTexture other-inputs line and the UsdTransform2d part of it. The bike has 11 such nodes.
+3. Read UsdPreviewSurface roughness and metallic (28 and 19 nodes in the bike) and the normal map (8): needs fields on MeshPart in `import/mesh.ts` (diff in the report); moves the other-inputs line.
+4. Take the default time (or the first sample) of time-sampled attributes, so animated values come in at one pose, in text and in crate; moves the time-samples lines in both.
 5. Apply the variant selection each prim names (the layer's default variant), so prims inside a variant set come in; moves the variant-set lines in text and crate.
 6. Make BasisCurves and Points into geometry (lines, or small markers as the curve and point readers do); moves the three 🟠 curve and point lines.
 7. Read PointInstancer prototypes and their instance transforms as symbols, reusing the tree the FBX and Rhino readers use; moves the PointInstancer line and the instanceable line.
-8. Add the other rotate orders (`rotateXZY`, `rotateYXZ`, `rotateYZX`, `rotateZXY`, `rotateZYX`) to `opMatrix`, with a check; moves the rotate-orders line.
-9. Read crate 0.13 to 0.15 files from a newer OpenUSD (26.x) in `usd.check.ts`, as 0.4.0 to 0.12.0 are read from Blender 4.4's USD 25.02; moves the 0.13 to 0.15 Versions row.
-10. Run `usdchecker` or Apple's validator on a `.usdz` from the writer and record the result; moves the USDZ packaging and AR export lines.
+8. Skin the meshes under a SkelRoot from the bind transforms and joint weights (the bike has 4 SkelRoot); moves the skeletons line.
+9. Read a crate 0.13 to 0.16 file with dictionaries, lists, variants and time samples that have a default, from pxr 26.11, as the 0.4.0 to 0.12.0 files are read from Blender's pxr; moves the value-kind rows of the 0.13 to 0.16 Versions row to ✅.
+10. Prove the 64-byte alignment of a .usdz with a check on its bytes (not with OpenUSD's validator, which passes an unaligned control): moves the Stored packaging line. This is the writer's file, so it belongs to the export team.

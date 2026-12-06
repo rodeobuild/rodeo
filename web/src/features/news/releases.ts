@@ -34,6 +34,7 @@ export const RELEASES: readonly Release[] = [
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.
+- FBX 6.1 files open, and FBX models bring their embedded textures, see-through materials and hidden objects; USDZ packages bring their textures and see-through materials.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines.
 - IFC models bring the property sets of their types, colours given face by face, spaces on a hidden class, and grids and annotations as 2D lines; IFC 4.1 and 4.2 files open too.
 - PLY files bring their face colours, see-through parts, textures (picked with the file) and edges, and a PLY scan of points alone comes in as points.
