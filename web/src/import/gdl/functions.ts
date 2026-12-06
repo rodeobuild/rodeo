@@ -176,6 +176,12 @@ const mathOne = (f: (x: number) => number): Fn => (rt, args) => finite(f(argNum(
 // opened: Archicad's own RND varies between regenerations, but an import that differs run to run can't
 // be checked or compared.
 let rngState = 0x9e3779b9;
+let rngDraws = 0;
+
+/** How many numbers RND has drawn so far: a run that drew any looks different placed to placed. */
+export function randomDraws(): number {
+  return rngDraws;
+}
 
 /** Seed RND for a run, from a string (a part's GUID and drawing). */
 export function seedRandom(seed: string): void {
@@ -186,6 +192,7 @@ export function seedRandom(seed: string): void {
 
 /** The next number in [0, 1) (mulberry32). */
 function random(): number {
+  rngDraws++;
   rngState = (rngState + 0x6d2b79f5) >>> 0;
   let t = rngState;
   t = Math.imul(t ^ (t >>> 15), t | 1);

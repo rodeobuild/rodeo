@@ -10,7 +10,7 @@
 import type { Access, Expr, Ins, LValue, Program } from "./ast.ts";
 import { parse } from "./parser.ts";
 import { run, type MacroPart, type RunOptions } from "./interp.ts";
-import { seedRandom } from "./functions.ts";
+import { randomDraws, seedRandom } from "./functions.ts";
 import { defaultState, Model3, Plan2, Space, type Value } from "./runtime.ts";
 
 let failures = 0;
@@ -380,6 +380,12 @@ const leaf: MacroPart = {
   const b = draw("part 3d");
   const c = draw("other 3d");
   check(a.join() === b.join() && a.join() !== c.join() && a.every((x) => x >= 0 && x < 10) && new Set(a).size === 3, `RND repeats for a seed and differs for another (${a.map((x) => x.toFixed(3)).join(", ")})`);
+  // a run that draws is told apart from one that doesn't, so the import runs a drawing part per placing
+  const before = randomDraws();
+  draw("part 3d");
+  const drew = randomDraws() - before;
+  runWith(harness(), parse("END 1 + 2\n"));
+  check(drew === 3 && randomDraws() - before === 3, `RND counts its draws, a run without RND draws none (${drew})`);
 }
 
 console.log(failures === 0 ? "all passed" : `${failures} failed`);

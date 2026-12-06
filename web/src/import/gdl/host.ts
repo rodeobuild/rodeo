@@ -22,7 +22,7 @@ import { componentAngle, componentGlobals } from "../archicad/componentGlobals.t
 import { wallTop } from "../archicad/construction.ts";
 import { builtinComponent, railingGlobals } from "../archicad/railingGlobals.ts";
 import { attributeRequests } from "./attributeRequests.ts";
-import { copyValue, seedRandom, type RequestHost } from "./functions.ts";
+import { copyValue, randomDraws, seedRandom, type RequestHost } from "./functions.ts";
 import { run, type MacroPart, type RunOptions } from "./interp.ts";
 import { readBinary3d, type Binary3d } from "./binary.ts";
 import { parse } from "./parser.ts";
@@ -65,6 +65,9 @@ export interface PartRun {
   readonly has3d: boolean;
   /** the materials its 3D scripts defined, which faces whose material is PartMaterials.BASE or above are in */
   readonly materials: PartMaterials;
+  /** whether its scripts drew random numbers (RND), seeded by the placed part: a tree's branches and leaves,
+   *  so two placings with the same parameters still draw apart, as each does in Archicad */
+  readonly random?: boolean;
 }
 
 /** The parsed scripts of one library part; a script that doesn't parse is null and its error is kept. */
@@ -530,8 +533,10 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
   };
 
   // Each drawing starts from the parameters, not from what the other one left in the variables.
+  const draws = randomDraws();
   const three = drawing(3, "3d", copyVars(vars));
   const two = drawing(2, "2d", copyVars(vars));
+  const random = randomDraws() > draws;
 
   const place = isOpening
     ? openingMat(part as WallOpening, wall, width, storyLevel(lib, part), false) ?? identity3()
@@ -552,6 +557,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
     via,
     has3d: scripts.script3d !== null,
     materials: three.materials,
+    random,
   };
 }
 

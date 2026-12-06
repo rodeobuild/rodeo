@@ -724,11 +724,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     },
     textHeight: 2 * PLAN_SCALE,
   };
-  // parts alike in their library part and parameters draw alike: each such part is run once
+  // parts alike in their library part and parameters draw alike: each such part is run once, unless its
+  // run drew random numbers (RND, seeded by the placed part), which each placing draws its own way
   const runs = new Map<string, PartRun | null>();
+  const randomKeys = new Set<string>();
   let boxed = 0;
   const runOf = (part: Placeable, key: string | null): PartRun | null => {
     if (!lib) return null;
+    if (key !== null && randomKeys.has(key)) key = null;
     if (key !== null && runs.has(key)) return runs.get(key)!;
     let run: PartRun | null = null;
     try {
@@ -737,7 +740,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       run = null;
     }
     if (run && !run.bodies.length && !run.plan.length && !ranClean(run)) run = null;
-    if (key !== null) runs.set(key, run);
+    if (key !== null && run?.random) randomKeys.add(key);
+    else if (key !== null) runs.set(key, run);
     return run;
   };
   const objectFrame = (o: { angle: number; mirrored: boolean }, origin: Vec, run: PartRun | null): PartFrame => {
