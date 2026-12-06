@@ -164,6 +164,17 @@ const rows = (...r: number[]): Expr[] => r.map(num_);
   check(mats.has(104) && mats.size === 3, `CPRISM_: the sides take the third material (materials ${[...mats].join(",")})`);
 }
 {
+  // CPRISM_{3} and {4} keep a mask before n: a unit square 0.5 high (rows of x, y, z, status, material)
+  // stands 0.5 high, not n high.
+  for (const name of ["CPRISM_{3}", "CPRISM_{4}"]) {
+    const args = [num_(1), num_(2), num_(3), num_(7), num_(5), num_(0.5), ...rows(0, 0, 0, 15, 4, 1, 0, 0, 15, 4, 1, 1, 0, 15, 4, 0, 1, 0, 15, 4, 0, 0, 0, -1, 4)];
+    const r = bodyOf(name, args);
+    const zs = (r.body?.faces ?? []).flatMap((f) => f.pts.map((p) => p[2]));
+    check(r.body !== undefined && near(volumeOf(r.body), 0.5, 1e-9) && near(Math.max(...zs), 0.5, 1e-12), `${name}: the mask before n is skipped, the square stands 0.5 high (volume ${volumeOf(r.body).toFixed(6)})`);
+    check(r.warnings.length === 0, `${name}: no warnings (${r.warnings.join("; ")})`);
+  }
+}
+{
   // SPRISM_: the unit square, the top a plane through the line (0,0)-(1,0) at z 1 rising 45 degrees
   // to the left of it: z = 1 + v, so the volume is 1 + 1/2.
   const args = [num_(0), num_(0), num_(0), num_(4), num_(0), num_(0), num_(1), num_(0), num_(1), num_(45), ...rows(0, 0, 15, 1, 0, 15, 1, 1, 15, 0, 1, 15, 0, 0, -1)];

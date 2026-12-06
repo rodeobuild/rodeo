@@ -9,6 +9,8 @@
 //   PRISM_ n, h, rows of x, y, status
 //   CPRISM_ top, bottom, side, n, h, rows of x, y, status
 //   CPRISM_{2} top, bottom, side, n, h, rows of x, y, z, status, side material (sample projects)
+//   CPRISM_{3}, CPRISM_{4} top, bottom, side, mask, n, h, rows as {2} (the mask sets texture and edge
+//     options, not the shape; sample projects' window frames, mirrors, shelf rods)
 //   BPRISM_ top, bottom, side, n, h, radius, rows of x, y, status
 //   SPRISM_ top, bottom, side, n, xb, yb, xe, ye, h, angle, rows of x, y, status
 //   SPRISM_{2} top, bottom, side, n, plane 1 (six values), plane 2 (six), rows of x, y, status, side material (sample projects)
@@ -147,11 +149,14 @@ function guarded(rt: Runtime, name: string, body: () => void): void {
   }
 }
 
-/** PRISM, PRISM_, CPRISM_ and CPRISM_{2}: a flat prism of height h, from z 0 to h (below 0 when h is negative). */
-function flatPrism(name: string, withMats: boolean, w: Row): Command {
+/**
+ * PRISM, PRISM_ and CPRISM_ ({2} to {4}): a flat prism of height h, from z 0 to h (below 0 when h is
+ * negative). `lead` counts the values between the materials and n (CPRISM_{3} and {4} keep a mask there).
+ */
+function flatPrism(name: string, withMats: boolean, w: Row, lead = 0): Command {
   return (rt, args) =>
     guarded(rt, name, () => {
-      const from = withMats ? 3 : 0;
+      const from = (withMats ? 3 : 0) + lead;
       const mats = withMats ? [materialOf(rt, args[0]), materialOf(rt, args[1]), materialOf(rt, args[2])] : null;
       const v = valuesOf(rt, args, from);
       const h = v[1] ?? 0;
@@ -417,6 +422,8 @@ registerCommands({
   PRISM_: flatPrism("PRISM_", false, 3),
   CPRISM_: flatPrism("CPRISM_", true, 3),
   "CPRISM_{2}": flatPrism("CPRISM_{2}", true, 5),
+  "CPRISM_{3}": flatPrism("CPRISM_{3}", true, 5, 1),
+  "CPRISM_{4}": flatPrism("CPRISM_{4}", true, 5, 1),
   BPRISM_: bendPrism,
   SPRISM_: slopedPrism,
   "SPRISM_{2}": slopedPrism2,
