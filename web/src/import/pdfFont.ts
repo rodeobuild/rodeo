@@ -22,8 +22,15 @@ export interface TrueTypeProgram {
   unicode(glyph: number): number | null;
 }
 
-/** An embedded font program's glyph names by code, or its TrueType maps. */
-export type FontProgram = { kind: "truetype"; font: TrueTypeProgram } | { kind: "type1" | "cff"; names: (string | null)[] | null };
+/**
+ * An embedded font program's glyph names by code, or its TrueType maps. A CFF program also gives its
+ * names by glyph number (`glyphs`, null for a CID-keyed font, whose glyphs are named by CID only), and an
+ * OpenType program with CFF outlines its cmap and advances (`font`), which are read as a TrueType's are.
+ */
+export type FontProgram =
+  | { kind: "truetype"; font: TrueTypeProgram }
+  | { kind: "type1"; names: (string | null)[] | null }
+  | { kind: "cff"; names: (string | null)[] | null; glyphs: (string | null)[] | null; font: TrueTypeProgram | null };
 
 const STANDARD_NAMES: (string | null)[] = STANDARD_ENCODINGS.StandardEncoding.join(" ")
   .split(" ")
@@ -57,13 +64,14 @@ export function parseFontProgram(b: Uint8Array): FontProgram | null {
     const magic = String.fromCharCode(...b.subarray(0, 4));
     if (magic.startsWith("%!") || (b[0] === 0x80 && b[1] === 1)) return { kind: "type1", names: type1Names(b) };
     if (b[0] === 1 && b[1] === 0) {
-      const names = cffNames(b);
-      return names === undefined ? null : { kind: "cff", names };
+      const face = cffNames(b);
+      return face === undefined ? null : { kind: "cff", names: face.names, glyphs: face.glyphs, font: null };
     }
     if (magic === "OTTO") {
       const cff = sfntTable(b, "CFF ");
-      const names = cff ? cffNames(cff) : undefined;
-      return names === undefined ? null : { kind: "cff", names };
+      const face = cff ? cffNames(cff) : undefined;
+      if (face === undefined) return null;
+      return { kind: "cff", names: face.names, glyphs: face.glyphs, font: readTrueType(b) };
     }
     if ((b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0) || magic === "true") {
       const font = readTrueType(b);
@@ -159,48 +167,50 @@ function cffDict(d: Uint8Array): Map<number, number[]> {
 }
 
 /**
- * The glyph names of a CFF font by code: null when the font's encoding is one this reads as no names
- * (an expert encoding, a CID-keyed font), undefined when the bytes are no CFF font at all.
+ * A CFF font's names: `names` by code (through its encoding) and `glyphs` by glyph number (through its
+ * charset). Either is null when the font gives none, as a CID-keyed font names its glyphs by CID only, or
+ * an expert charset or encoding is used. Undefined when the bytes are no CFF font at all.
  */
-function cffNames(b: Uint8Array): (string | null)[] | null | undefined {
+function cffNames(b: Uint8Array): { names: (string | null)[] | null; glyphs: (string | null)[] | null } | undefined {
   if (b.length < 4) return undefined;
   const name = cffIndex(b, b[2]);
   const top = cffIndex(b, name.end);
   const strings = cffIndex(b, top.end);
   if (top.items.length === 0) return undefined;
   const dict = cffDict(top.items[0]);
-  // a CID-keyed font names its glyphs by CID, not by name
-  if (dict.has(1230)) return null;
   const sidName = (sid: number): string | null => {
     if (sid < CFF_STANDARD_STRINGS.length) return CFF_STANDARD_STRINGS[sid];
     const s = strings.items[sid - CFF_STANDARD_STRINGS.length];
     return s ? String.fromCharCode(...s) : null;
   };
   const csOff = dict.get(17)?.[0] ?? 0;
-  const glyphs = cffIndex(b, csOff).items.length;
+  const glyphCount = cffIndex(b, csOff).items.length;
   // the glyph's string id, by glyph number: the charset, ISOAdobe (0) when none is given
   const sids: number[] = [0];
   const charset = dict.get(15)?.[0] ?? 0;
-  if (charset === 1 || charset === 2) return null;
-  if (charset === 0) for (let g = 1; g < glyphs; g++) sids.push(g);
+  // a CID-keyed font names its glyphs by CID, not by name, and an expert charset names none
+  const cidKeyed = dict.has(1230);
+  if (charset === 1 || charset === 2 || cidKeyed) return { names: null, glyphs: null };
+  if (charset === 0) for (let g = 1; g < glyphCount; g++) sids.push(g);
   else {
     const format = b[charset];
     let p = charset + 1;
     if (format === 0) {
-      for (let g = 1; g < glyphs; g++, p += 2) sids.push((b[p] << 8) | b[p + 1]);
+      for (let g = 1; g < glyphCount; g++, p += 2) sids.push((b[p] << 8) | b[p + 1]);
     } else {
-      while (sids.length < glyphs && p + 3 <= b.length) {
+      while (sids.length < glyphCount && p + 3 <= b.length) {
         const first = (b[p] << 8) | b[p + 1];
         const left = format === 1 ? b[p + 2] : (b[p + 2] << 8) | b[p + 3];
-        for (let k = 0; k <= left && sids.length < glyphs; k++) sids.push(first + k);
+        for (let k = 0; k <= left && sids.length < glyphCount; k++) sids.push(first + k);
         p += format === 1 ? 3 : 4;
       }
     }
   }
+  const glyphs: (string | null)[] = Array.from({ length: glyphCount }, (_, g) => (g < sids.length ? sidName(sids[g]) : null));
   const glyphName = (g: number): string | null => (g < sids.length ? sidName(sids[g]) : null);
   const encoding = dict.get(16)?.[0] ?? 0;
-  if (encoding === 0) return STANDARD_NAMES.slice();
-  if (encoding === 1) return null;
+  if (encoding === 0) return { names: STANDARD_NAMES.slice(), glyphs };
+  if (encoding === 1) return { names: null, glyphs };
   const names: (string | null)[] = Array.from({ length: 256 }, () => null);
   const format = b[encoding];
   let p = encoding + 1;
@@ -217,7 +227,7 @@ function cffNames(b: Uint8Array): (string | null)[] | null | undefined {
       for (let k = 0; k <= left; k++) names[first + k] = glyphName(g++);
     }
     p += 1 + 2 * ranges;
-  } else return null;
+  } else return { names: null, glyphs };
   if (format & 0x80) {
     // supplements: a code with a name of its own, as a string id
     const n = b[p];
@@ -226,7 +236,7 @@ function cffNames(b: Uint8Array): (string | null)[] | null | undefined {
       names[b[q]] = sidName((b[q + 1] << 8) | b[q + 2]);
     }
   }
-  return names;
+  return { names, glyphs };
 }
 
 // ---- TrueType ----------------------------------------------------------------------------------

@@ -148,3 +148,94 @@ export function iccColor(b: Uint8Array): IccColor | null {
     return null;
   }
 }
+
+// ---- CMYK profiles, through the A2B0 table to Lab ---------------------------------------------
+
+/** A CMYK profile's colour in sRGB: four components 0 to 1 in, three 0 to 1 out. */
+export interface IccCmykColor {
+  rgb(c: number, m: number, y: number, k: number): [number, number, number];
+}
+
+/** Lab (D50, the profile connection space) to sRGB: the D50 white, Bradford to D65, then sRGB's matrix and curve. */
+function labToSrgb(l: number, a: number, b: number): [number, number, number] {
+  const fy = (l + 16) / 116;
+  const fx = fy + a / 500;
+  const fz = fy - b / 200;
+  const inv = (t: number): number => (t > 6 / 29 ? t * t * t : (3 * 36) / 841 * (t - 4 / 29));
+  const xyz = [0.9642 * inv(fx), inv(fy), 0.8249 * inv(fz)];
+  const m = mul3(SRGB_FROM_XYZ, BRADFORD_D50_TO_D65);
+  return [0, 1, 2].map((i) => srgbEncode(clamp01(m[i][0] * xyz[0] + m[i][1] * xyz[1] + m[i][2] * xyz[2]))) as [number, number, number];
+}
+
+/**
+ * A CMYK profile's colour through its A2B0 table, a lut8 (`mft1`) or lut16 (`mft2`) with four inputs,
+ * three outputs and a Lab connection space: input curves, the multilinear grid (its first input varies
+ * slowest), output curves, then Lab to sRGB. Null for a profile with another table or connection space,
+ * or one that doesn't parse. Nothing here throws.
+ */
+export function iccCmykColor(b: Uint8Array): IccCmykColor | null {
+  try {
+    if (String.fromCharCode(...b.subarray(16, 20)) !== "CMYK" || String.fromCharCode(...b.subarray(20, 24)) !== "Lab ") return null;
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const tag = tagsOf(b).get("A2B0");
+    if (!tag) return null;
+    const o = tag.off;
+    const type = String.fromCharCode(...b.subarray(o, o + 4));
+    if (type !== "mft1" && type !== "mft2") return null;
+    const inCh = b[o + 8];
+    const outCh = b[o + 9];
+    const grid = b[o + 10];
+    if (inCh !== 4 || outCh !== 3 || grid < 2) return null;
+    // a lut16 has its own table lengths, and 16-bit samples; a lut8 has 256 samples a table
+    const wide = type === "mft2";
+    const nIn = wide ? v.getUint16(o + 48) : 256;
+    const nOut = wide ? v.getUint16(o + 50) : 256;
+    const width = wide ? 2 : 1;
+    const sample = (p: number): number => (wide ? v.getUint16(p) / 65535 : b[p] / 255);
+    const curve = (start: number, n: number): ((x: number) => number) => {
+      if (n < 2) throw new Error("a table with one entry");
+      return (x) => {
+        const pos = clamp01(x) * (n - 1);
+        const i = Math.min(n - 2, Math.floor(pos));
+        const f = pos - i;
+        return sample(start + i * width) * (1 - f) + sample(start + (i + 1) * width) * f;
+      };
+    };
+    const inStart = o + (wide ? 52 : 48);
+    const inCurves = [0, 1, 2, 3].map((ch) => curve(inStart + ch * nIn * width, nIn));
+    const clutStart = inStart + 4 * nIn * width;
+    const points = grid ** 4 * outCh;
+    const outStart = clutStart + points * width;
+    const outCurves = [0, 1, 2].map((ch) => curve(outStart + ch * nOut * width, nOut));
+    if (outStart + 3 * nOut * width > b.length) return null;
+    const strides = [grid ** 3 * outCh, grid ** 2 * outCh, grid * outCh, outCh];
+    return {
+      rgb: (c, m, y, k) => {
+        const x = [c, m, y, k].map((t, ch) => inCurves[ch](t));
+        const pos = x.map((t) => clamp01(t) * (grid - 1));
+        const lo = pos.map((p) => Math.min(grid - 2, Math.floor(p)));
+        const frac = pos.map((p, i) => p - lo[i]);
+        const out = [0, 0, 0];
+        for (let corner = 0; corner < 16; corner++) {
+          let weight = 1;
+          let index = 0;
+          for (let d = 0; d < 4; d++) {
+            const up = (corner >> d) & 1;
+            weight *= up ? frac[d] : 1 - frac[d];
+            index += (lo[d] + up) * strides[d];
+          }
+          if (weight === 0) continue;
+          for (let ch = 0; ch < 3; ch++) out[ch] += weight * sample(clutStart + (index + ch) * width);
+        }
+        // the output curves give the encoded Lab, which is decoded to L*, a* and b*
+        const enc = out.map((t, ch) => outCurves[ch](t));
+        const lab = wide
+          ? [(enc[0] * 65535 * 100) / 65280, enc[1] * 65535 / 256 - 128, enc[2] * 65535 / 256 - 128]
+          : [enc[0] * 100, enc[1] * 255 - 128, enc[2] * 255 - 128];
+        return labToSrgb(lab[0], lab[1], lab[2]);
+      },
+    };
+  } catch {
+    return null;
+  }
+}

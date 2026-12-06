@@ -146,7 +146,7 @@ The page comes in at its paper size at a chosen scale (the layer's by default), 
 
 Its pictures come in as image objects where they lie on the page, over or beneath the line work as the page paints them, with the text on top: a JPEG as it is, other pictures as PNG, and a JPEG with a soft mask (transparency) composited into a PNG. A picture whose edges lie along the page's axes is placed; the summary counts the ones left out. This works in a new blank drawing too.
 
-Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter, and an object a later edit of the file deleted stays deleted. Colours in ICC profiles are converted to the screen's.
+Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter, a file whose page list is broken still opens from the pages it holds, and an object a later edit of the file deleted stays deleted. Colours in ICC profiles are converted to the screen's, CMYK ones through the profile's own table where it has one. Annotations shown only when printed are left out, as on screen.
 
 A rectangular clip cuts the lines, fills and pictures it crosses; a line of text outside it is left out, one inside or across it is kept whole. A gradient or pattern comes in as one colour (its middle or average), and the summary says so.
 

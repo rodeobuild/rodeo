@@ -21,7 +21,7 @@ import { crc32, setU32be } from "../core/bytes.ts";
 import type { BBox, Pt } from "../core/types.ts";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
 import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
-import { iccColor, type IccColor } from "./pdfIcc.ts";
+import { iccColor, iccCmykColor, type IccColor, type IccCmykColor } from "./pdfIcc.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -595,8 +595,13 @@ class Reader {
 
   constructor(readonly bytes: Uint8Array) {}
 
-  /** Indexes every object, finds the catalogue and returns it. */
-  async open(): Promise<Dict> {
+  /** the numbers of every object the file defines, plain or packed in an object stream, in order */
+  numbers(): number[] {
+    return [...new Set([...this.at.keys(), ...this.packed.keys()])].sort((a, b) => a - b);
+  }
+
+  /** Indexes every object, finds the catalogue and returns it; null when the file has none (its pages may still be found by scan). */
+  async open(): Promise<Dict | null> {
     const b = this.bytes;
     if (indexOf(b, ascii("%PDF"), 0, 1024) < 0) throw new Error("this isn't a PDF file");
     const streams: number[] = [];
@@ -657,8 +662,7 @@ class Reader {
         }
       }
     }
-    if (!isDict(root)) throw new Error("this PDF has no page catalogue");
-    return root;
+    return isDict(root) ? root : null;
   }
 
   /**
@@ -985,9 +989,13 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     const dw = isDict(cid) ? num(r.get(cid.get("DW")), 1000) : 1000;
     const widths = new Map<number, number>();
     const w = isDict(cid) ? r.get(cid.get("W")) : null;
-    // a CIDFontType2's own TrueType program: its cmap gives the text of a CID with no ToUnicode, and its hmtx the widths of a font with no /W
+    // the descendant's own program: a TrueType's cmap (or an OpenType's) gives the text of a CID with no ToUnicode, and its hmtx the widths of a font with no /W
     const program = isDict(cid) ? await fontProgram(r, cid) : null;
-    const tt = program?.kind === "truetype" ? program.font : null;
+    const tt = program?.kind === "truetype" ? program.font : program?.kind === "cff" ? program.font : null;
+    // a CFF program that names its glyphs (not CID-keyed) gives each glyph's name, from the glyph a CID draws
+    const glyphNames = program?.kind === "cff" ? program.glyphs : null;
+    // a predefined Unicode CMap (UniJIS-UTF16-H, UniGB-UCS2-H and the like) makes each code the character itself
+    const uniCode = /^Uni[A-Za-z0-9]*-(UTF16|UCS2)(-|$)/.test(nameOf(r.get(font.get("Encoding"))) ?? "");
     // the glyph a CID draws: the CIDToGIDMap (two bytes a CID), or the CID itself under Identity
     const map = isDict(cid) ? r.get(cid.get("CIDToGIDMap")) : null;
     const gidMap = map instanceof Stream ? await r.decode(map).catch(() => null) : null;
@@ -1014,11 +1022,16 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
         const adv = tt.advance(gidOf(code));
         return adv === null ? dw : (adv * 1000) / tt.unitsPerEm;
       },
-      // with no ToUnicode, a TrueType CID's text is its glyph's character in the font's own Unicode cmap
+      // with no ToUnicode, a CID's text is its glyph's character in the font's own Unicode cmap, else the glyph's name (a named CFF)
       text: (code) => {
         if (toUnicode?.has(code)) return toUnicode.get(code) ?? "";
-        const cp = tt?.hasUnicode ? tt.unicode(gidOf(code)) : null;
-        return cp === null || cp === undefined ? "" : String.fromCodePoint(cp);
+        // a surrogate pair comes as two codes, each half of the character, which join as they are put together
+        if (uniCode) return String.fromCharCode(code);
+        const glyph = gidOf(code);
+        const cp = tt?.hasUnicode ? tt.unicode(glyph) : null;
+        if (cp !== null && cp !== undefined) return String.fromCodePoint(cp);
+        const name = glyphNames?.[glyph];
+        return name ? (glyphChar(name) ?? "") : "";
       },
     };
   }
@@ -1388,7 +1401,7 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0):
   const range = numbersOf(r, dict.get("Range"));
   const clampOut = (ys: number[]): number[] =>
     range ? ys.map((y, i) => Math.max(range[2 * i] ?? -Infinity, Math.min(range[2 * i + 1] ?? Infinity, y))) : ys;
-  if (domain.length < 2 || x.length < domain.length / 2) return null;
+  if (domain.length < 2 || x.length < 1) return null;
   const inputs = domain.length / 2;
   const t0 = Math.max(domain[0], Math.min(domain[1], x[0]));
   if (type === 2) {
@@ -1411,48 +1424,59 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0):
     const t = hi === lo ? e0 : e0 + ((t0 - lo) * (e1 - e0)) / (hi - lo);
     return evalFunction(r, fns[Math.min(i, fns.length - 1)], [t], depth + 1);
   }
-  if (type === 4 && f instanceof Stream && range) {
+  if (type === 4 && f instanceof Stream && range && x.length >= inputs) {
     // a PostScript calculator: its outputs are the top of the stack, clamped to the range
     const prog = psProgram(f, await r.decode(f));
     const ins = x.slice(0, inputs).map((v, k) => Math.max(domain[2 * k], Math.min(domain[2 * k + 1], v)));
     const outv = prog ? runPs(prog, ins, range.length / 2) : null;
     return outv ? clampOut(outv) : null;
   }
-  if (type === 0 && inputs <= 2) {
-    // a sampled function: the samples at the corners of the cell around the input, interpolated
+  if (type === 0 && inputs >= 1) {
+    // a sampled function: the samples at the corners of the cell around the input, interpolated. A
+    // dimension with one sample has nothing to interpolate, so any input (or none) takes that sample.
     const size = numbersOf(r, dict.get("Size")) ?? [];
     const bps = num(r.get(dict.get("BitsPerSample")));
     const outs = range ? range.length / 2 : 0;
     if (!(f instanceof Stream) || !range || size.length < inputs || outs < 1 || ![1, 2, 4, 8, 12, 16, 24, 32].includes(bps)) return null;
+    if (size.slice(0, inputs).some((n) => !(n >= 1))) return null;
+    // the dimensions with more than one sample; a cell has 2 corners in each, so their number is capped
+    const live: number[] = [];
+    for (let k = 0; k < inputs; k++) if (size[k] > 1) live.push(k);
+    if (live.length > 8) return null;
     const decode = numbersOf(r, dict.get("Decode")) ?? range;
     const encode = numbersOf(r, dict.get("Encode")) ?? size.flatMap((n) => [0, n - 1]);
     const data = await r.decode(f);
-    // each input's position in the sample grid, and the samples of the cell's corners
-    const pos: number[] = [];
-    const lo: number[] = [];
-    const frac: number[] = [];
+    // each sample's place in the data: the first input varies fastest
+    const strides: number[] = [];
+    let stride = 1;
     for (let k = 0; k < inputs; k++) {
+      strides.push(stride);
+      stride *= size[k];
+    }
+    // each input's position in the sample grid, and the samples of the cell's corners
+    const lo: number[] = new Array<number>(inputs).fill(0);
+    const frac: number[] = new Array<number>(inputs).fill(0);
+    for (let k = 0; k < inputs; k++) {
+      if (size[k] === 1) continue;
+      if (x[k] === undefined) return null;
       const d0 = domain[2 * k];
       const d1 = domain[2 * k + 1];
-      const x0 = Math.max(d0, Math.min(d1, x[k] ?? d0));
+      const x0 = Math.max(d0, Math.min(d1, x[k]));
       const e = (d1 === d0 ? 0 : (x0 - d0) / (d1 - d0)) * ((encode[2 * k + 1] ?? size[k] - 1) - (encode[2 * k] ?? 0)) + (encode[2 * k] ?? 0);
       const p = Math.max(0, Math.min(size[k] - 1, e));
-      pos.push(p);
-      lo.push(Math.min(size[k] - 2, Math.floor(p)));
-      frac.push(p - Math.floor(p));
+      lo[k] = Math.min(size[k] - 2, Math.floor(p));
+      frac[k] = p - Math.floor(p);
     }
     const out = new Array<number>(outs).fill(0);
-    const corners = 1 << inputs;
+    const corners = 1 << live.length;
     for (let c = 0; c < corners; c++) {
       let weight = 1;
       let index = 0;
-      let stride = 1;
-      for (let k = 0; k < inputs; k++) {
-        const up = (c >> k) & 1;
+      live.forEach((k, j) => {
+        const up = (c >> j) & 1;
         weight *= up ? frac[k] : 1 - frac[k];
-        index += (lo[k] + up) * stride;
-        stride *= size[k];
-      }
+        index += (lo[k] + up) * strides[k];
+      });
       if (weight === 0) continue;
       for (let j = 0; j < outs; j++) {
         const raw = bitsAt(data, (index * outs + j) * bps, bps);
@@ -1465,6 +1489,23 @@ async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0):
     return clampOut(out);
   }
   return null;
+}
+
+/**
+ * A shading's function outputs at `x`. A shading's /Function is one function with every output, or an
+ * array of functions with one output each (one a colour component), which is read output by output.
+ * Null when any of them fails.
+ */
+async function functionOutputs(r: Reader, fo: Obj, x: readonly number[]): Promise<number[] | null> {
+  const v = r.get(fo);
+  if (!Array.isArray(v)) return evalFunction(r, fo, x);
+  const out: number[] = [];
+  for (const f of v) {
+    const y = await evalFunction(r, f, x);
+    if (!y || y.length < 1) return null;
+    out.push(y[0]);
+  }
+  return out;
 }
 
 /**
@@ -1497,7 +1538,7 @@ async function meshAverage(r: Reader, sh: Stream, type: number, cs: ColorSpace, 
       const hi = decode[5 + 2 * k] ?? 1;
       v.push(lo + (raw * (hi - lo)) / (2 ** bpcomp - 1));
     }
-    const out = fn ? await evalFunction(r, fn, v) : v;
+    const out = fn ? await functionOutputs(r, fn, v) : v;
     if (!out || out.length < cs.n) return true;
     for (let k = 0; k < cs.n; k++) sum[k] += out[k];
     count++;
@@ -1561,6 +1602,17 @@ function profileColor(r: Reader, s: Stream): Promise<IccColor | null> {
   if (!p) {
     p = r.decode(s).then(iccColor, () => null);
     iccCache.set(s, p);
+  }
+  return p;
+}
+
+/** A CMYK profile's table (A2B0 lut8/lut16), read once per profile stream; null when it isn't one read here. */
+const cmykCache = new WeakMap<Stream, Promise<IccCmykColor | null>>();
+function profileCmyk(r: Reader, s: Stream): Promise<IccCmykColor | null> {
+  let p = cmykCache.get(s);
+  if (!p) {
+    p = r.decode(s).then(iccCmykColor, () => null);
+    cmykCache.set(s, p);
   }
   return p;
 }
@@ -1697,6 +1749,18 @@ const DEVICE_CMYK: ColorSpace = {
 };
 /** a pattern paints with something openvwx doesn't draw; it's shown mid-grey */
 const PATTERN: ColorSpace = { n: 0, initial: [], rgb: () => gray(0.5) };
+
+/** A four-component ICC space whose table the profile converts to sRGB; the same clamping as the device rule. */
+function cmykIccSpace(icc: IccCmykColor): ColorSpace {
+  return {
+    n: 4,
+    initial: [0, 0, 0, 1],
+    rgb: (c) => {
+      const [r, g, b] = icc.rgb(clamp01(c[0] ?? 0), clamp01(c[1] ?? 0), clamp01(c[2] ?? 0), clamp01(c[3] ?? 0));
+      return { r, g, b };
+    },
+  };
+}
 
 /** An ICC-based space of `n` components (1 or 3) whose colours the profile converts to sRGB. */
 function iccSpace(n: 1 | 3, icc: IccColor): ColorSpace {
@@ -1960,6 +2024,8 @@ function optionalContent(r: Reader, root: Dict): OptionalContent {
 interface Clip {
   rect: BBox | null;
   shaped: boolean;
+  /** the outline of the one clip that isn't a rectangle, when it is the only one in force (a shading is painted through it) */
+  shape?: PdfSubpath[];
 }
 
 interface GState {
@@ -2090,23 +2156,12 @@ class Painter {
     if (type === 1) {
       const domain = numbersOf(r, dict.get("Domain")) ?? [0, 1, 0, 1];
       const fo = r.get(dict.get("Function"));
-      comps = fo === null ? null : await evalFunction(r, fo, [(domain[0] + domain[1]) / 2, (domain[2] + domain[3]) / 2]);
+      comps = fo === null ? null : await functionOutputs(r, fo, [(domain[0] + domain[1]) / 2, (domain[2] + domain[3]) / 2]);
     } else if (type === 2 || type === 3) {
       const domain = numbersOf(r, dict.get("Domain")) ?? [0, 1];
       const t = (domain[0] + domain[1]) / 2;
       const fo = r.get(dict.get("Function"));
-      if (Array.isArray(fo)) {
-        // one function for each colour component
-        comps = [];
-        for (const f of fo) {
-          const out = await evalFunction(r, f, [t]);
-          if (!out) {
-            comps = null;
-            break;
-          }
-          comps.push(out[0]);
-        }
-      } else comps = fo === null ? null : await evalFunction(r, fo, [t]);
+      comps = fo === null ? null : await functionOutputs(r, fo, [t]);
     } else if (type >= 4 && type <= 7 && sh instanceof Stream) {
       comps = await meshAverage(r, sh, type, cs, r.get(dict.get("Function")));
     }
@@ -2353,10 +2408,14 @@ class Painter {
       case "ICCBased": {
         const s = r.get(v[1]);
         const comps = s instanceof Stream ? num(r.get(s.dict.get("N")), 3) : 3;
+        if (comps === 4) {
+          // a CMYK profile whose A2B0 table Rodeo reads converts through it; otherwise the device CMYK rule
+          const cmyk = s instanceof Stream ? await profileCmyk(r, s) : null;
+          return cmyk ? cmykIccSpace(cmyk) : DEVICE_CMYK;
+        }
         const icc = s instanceof Stream ? await profileColor(r, s) : null;
         // a profile Rodeo reads gives its own colours, converted to sRGB; one it doesn't takes its /Alternate space, else the device space of its components
         if (!icc && s instanceof Stream && s.dict.has("Alternate")) return this.colorSpace(s.dict.get("Alternate") ?? null, res);
-        if (comps === 4) return DEVICE_CMYK;
         if (comps === 1) return icc ? iccSpace(1, icc) : DEVICE_GRAY;
         return icc ? iccSpace(3, icc) : DEVICE_RGB;
       }
@@ -2409,7 +2468,7 @@ class Painter {
   /**
    * Draws the page's annotations from their normal appearance streams (/AP /N, or the state /AS picks
    * from a dictionary of them). Each appearance's box, under its /Matrix, is fitted to the annotation's
-   * /Rect. Hidden annotations (/F bit 2) are skipped, and so are those with no appearance.
+   * /Rect. Hidden and no-view annotations (/F bits 2 and 6) are skipped, and so are those with no appearance.
    */
   async annotations(list: Obj, base: M6, res: Dict | null): Promise<void> {
     const r = this.r;
@@ -2417,7 +2476,8 @@ class Painter {
     if (!Array.isArray(annots)) return;
     for (const raw of annots) {
       const a = r.get(raw);
-      if (!isDict(a) || (num(r.get(a.get("F"))) & 2) !== 0) continue;
+      // /F bit 2 (Hidden) and bit 6 (NoView, shown on print only) leave an annotation off the screen
+      if (!isDict(a) || (num(r.get(a.get("F"))) & (2 | 32)) !== 0) continue;
       const rect = r.get(a.get("Rect"));
       if (!Array.isArray(rect) || rect.length < 4) continue;
       const [x0, y0, x1, y1] = rect.slice(0, 4).map((v) => num(r.get(v)));
@@ -2533,8 +2593,9 @@ class Painter {
       if (pendingClip) {
         pendingClip = false;
         const rect = rectOf(kept);
-        if (rect) st.clip = { rect: st.clip.rect ? boxMeet(st.clip.rect, rect) : rect, shaped: st.clip.shaped };
-        else st.clip = { rect: st.clip.rect, shaped: true };
+        if (rect) st.clip = { rect: st.clip.rect ? boxMeet(st.clip.rect, rect) : rect, shaped: st.clip.shaped, shape: st.clip.shape };
+        // a second clip that isn't a rectangle leaves no single outline to paint through
+        else st.clip = { rect: st.clip.rect, shaped: true, shape: st.clip.shaped ? undefined : kept };
       }
       subpaths = [];
       cur = null;
@@ -2547,7 +2608,8 @@ class Painter {
       const step = f.twoByte ? 2 : 1;
       for (let i = 0; i + step <= s.length; i += step) {
         const code = f.twoByte ? (s[i] << 8) | s[i + 1] : s[i];
-        const ch = f.text(code);
+        // a noncharacter (U+FFFE, U+FFFF, U+FDD0 to U+FDEF) is no character: a ToUnicode entry naming one is a placeholder, so the glyph has no text
+        const ch = f.text(code).replace(NONCHARACTERS, "");
         out.push(ch);
         const w0 = f.width(code) / 1000;
         const space = !f.twoByte && code === 32 ? st.wordSpace : 0;
@@ -2892,7 +2954,21 @@ class Painter {
             if (!this.shown()) break;
             // a gradient can't be returned, so it is painted as its middle colour over the clip rectangle
             const mid = sh !== null ? await this.shadingColour(sh, res) : null;
-            if (!mid || !st.clip.rect || st.clip.shaped) {
+            if (!mid || (!st.clip.rect && !st.clip.shape)) {
+              this.skip("shadings");
+              break;
+            }
+            // a clip that isn't a rectangle is painted through: the colour fills its outline, cut to the rectangle clip if there is one
+            if (st.clip.shaped && st.clip.shape) {
+              const outline = st.clip.shape.map((q) => ({ points: q.points, closed: true }));
+              const inside = st.clip.rect ? clipSubpaths(outline, st.clip.rect, true) : outline;
+              if (inside.length > 0) {
+                this.paths.push({ subpaths: inside, stroke: null, fill: mid, width: 0, dashes: [], cap: 0, join: 0, miter: 10, layer: this.layerNow() });
+                this.flatGradients++;
+              }
+              break;
+            }
+            if (st.clip.shaped || !st.clip.rect) {
               this.skip("shadings");
               break;
             }
@@ -2934,6 +3010,9 @@ class Painter {
     }
   }
 }
+
+/** The Unicode noncharacters that a font's ToUnicode map sometimes names for a glyph with no character (see show). */
+const NONCHARACTERS = /[\uFDD0-\uFDEF\uFFFE\uFFFF]/g;
 
 const sameColor = (a: PdfColor, b: PdfColor): boolean => Math.abs(a.r - b.r) < 1e-3 && Math.abs(a.g - b.g) < 1e-3 && Math.abs(a.b - b.b) < 1e-3;
 
@@ -2983,13 +3062,42 @@ function listPages(r: Reader, root: Dict): PageRef[] {
   return out;
 }
 
+/**
+ * The pages a scan of the file finds, for a file whose page tree can't be followed (no catalogue, or a
+ * tree with no leaves): every object that is a page (`/Type /Page`), in object-number order, each with what
+ * it inherits from its `/Parent` chain. This is how pdf.js rebuilds a page list, so a file with a
+ * broken root still shows the pages it holds.
+ */
+function scanPages(r: Reader): PageRef[] {
+  const out: PageRef[] = [];
+  for (const n of r.numbers()) {
+    const d = r.get(new Ref(n, 0));
+    if (!isDict(d) || nameOf(r.get(d.get("Type"))) !== "Page") continue;
+    if (out.length >= 10000) break;
+    // the nearest ancestor that gives an entry wins, as it does down the page tree
+    const inherit = (key: string): Obj => {
+      let cur: Dict | null = d;
+      for (let depth = 0; cur && depth < 32; depth++) {
+        if (cur.has(key)) return cur.get(key) ?? null;
+        const up = r.get(cur.get("Parent"));
+        cur = isDict(up) ? up : null;
+      }
+      return null;
+    };
+    out.push({ dict: d, resources: inherit("Resources"), media: inherit("MediaBox"), crop: inherit("CropBox"), rotate: num(r.get(inherit("Rotate")), 0) });
+  }
+  return out;
+}
+
 /** Opens a PDF file's bytes; throws when it can't be read. */
 export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
   const r = new Reader(bytes);
   const root = await r.open();
-  const pages = listPages(r, root);
-  if (pages.length === 0) throw new Error("this PDF has no pages");
-  const oc = optionalContent(r, root);
+  let pages = root ? listPages(r, root) : [];
+  // a page tree that can't be followed (or no catalogue at all) falls back to the page objects a scan finds
+  if (pages.length === 0) pages = scanPages(r);
+  if (pages.length === 0) throw new Error(root ? "this PDF has no pages" : "this PDF has no page catalogue, and no page objects to read");
+  const oc = root ? optionalContent(r, root) : NO_CONTENT;
   return {
     pages: pages.length,
     page: async (n) => {

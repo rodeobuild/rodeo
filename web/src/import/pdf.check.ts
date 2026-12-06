@@ -463,7 +463,7 @@ const maxX = (pts: readonly { x: number }[]): number => Math.max(...pts.map((p) 
 // ---- embedded font programs: TrueType cmap and hmtx, CFF names, Type 1 encodings, ZapfDingbats -----
 
 /** A TrueType font of the tables Rodeo reads: upem 1000, glyph 1 is "A" (U+0041, advance 600), glyph 2 "B" (advance 700). */
-function ttfOf(): Uint8Array {
+function ttfOf(withCmap = true): Uint8Array {
   const tables: [string, Uint8Array][] = [];
   const head = new Uint8Array(54);
   new DataView(head.buffer).setUint16(18, 1000);
@@ -492,7 +492,9 @@ function ttfOf(): Uint8Array {
   cv.setUint16(38, (2 - 0x42) & 0xffff);
   cv.setUint16(40, 0);
   cv.setUint16(42, 0);
-  tables.push(["cmap", cmap], ["head", head], ["hhea", hhea], ["hmtx", hmtx]);
+  // without its cmap the font names no character for any glyph, as the complex sample's TrueType programs do
+  if (withCmap) tables.push(["cmap", cmap]);
+  tables.push(["head", head], ["hhea", hhea], ["hmtx", hmtx]);
   // the sfnt header, the table records in order, then the tables padded to 4 bytes
   const dataStart = 12 + 16 * tables.length;
   let at = dataStart;
@@ -720,6 +722,70 @@ const SRGB_HALF = 1.055 * Math.pow(0.5, 1 / 2.4) - 0.055;
   check(!!png && png.px.length >= 3 && Math.abs(png.px[0] - Math.round(SRGB_HALF * 255)) <= 1, `a picture's pixels are converted by its profile (got ${png?.px[0]})`);
 }
 
+// ---- CMYK profiles: the A2B0 table (lut8) converts the four inks ------------------------------
+
+/** A CMYK profile whose lut8 A2B0 table gives every ink mix the Lab colour (L, 128, 128) for `l8` out of 255: a grid of 2. */
+function cmykLutOf(l8: number): Uint8Array {
+  const grid = 2;
+  const clut = grid ** 4 * 3;
+  const tableAt = 128 + 4 + 12;
+  const out = new Uint8Array(tableAt + 48 + 4 * 256 + clut + 3 * 256);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, out.length);
+  out.set(enc("CMYK"), 16);
+  out.set(enc("Lab "), 20);
+  v.setUint32(128, 1);
+  out.set(enc("A2B0"), 132);
+  v.setUint32(136, tableAt);
+  v.setUint32(140, 48 + 4 * 256 + clut + 3 * 256);
+  out.set(enc("mft1"), tableAt);
+  out[tableAt + 8] = 4;
+  out[tableAt + 9] = 3;
+  out[tableAt + 10] = grid;
+  const ident = (at: number): void => {
+    for (let i = 0; i < 256; i++) out[at + i] = i;
+  };
+  ident(tableAt + 48);
+  ident(tableAt + 48 + 256);
+  ident(tableAt + 48 + 512);
+  ident(tableAt + 48 + 768);
+  const clutAt = tableAt + 48 + 4 * 256;
+  for (let i = 0; i < grid ** 4; i++) {
+    out[clutAt + 3 * i] = l8;
+    out[clutAt + 3 * i + 1] = 128;
+    out[clutAt + 3 * i + 2] = 128;
+  }
+  const outAt = clutAt + clut;
+  for (let ch = 0; ch < 3; ch++) for (let i = 0; i < 256; i++) out[outAt + ch * 256 + i] = i;
+  return out;
+}
+
+{
+  // the lut says every mix is L 50, a and b 0: no ink mix is white, so the table was read, not the device rule
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS0 [/ICCBased 5 0 R] >>",
+      content: "/CS0 CS 0 0 0 0 SC 0 0 m 10 0 l S",
+      extra: [stream("/N 4", cmykLutOf(128))],
+    }),
+  );
+  const st = page.paths[0]?.stroke;
+  const grey = st?.r ?? 0;
+  check(!!st && Math.abs(grey - 0.466) < 0.01 && Math.abs(st.g - grey) < 0.001 && Math.abs(st.b - grey) < 0.001, `a CMYK profile's table converts the inks (no ink gives white; got ${JSON.stringify(st)})`);
+  // a table Rodeo can't read (a lut8 with three inputs) falls back on the device CMYK rule
+  const bad = cmykLutOf(128);
+  bad[128 + 4 + 12 + 8] = 3;
+  const dev = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS0 [/ICCBased 5 0 R] >>",
+      content: "/CS0 CS 0 0 0 0 SC 0 0 m 10 0 l S",
+      extra: [stream("/N 4", bad)],
+    }),
+  );
+  const ds = dev.paths[0]?.stroke;
+  check(!!ds && ds.r === 1 && ds.g === 1 && ds.b === 1, `an unreadable CMYK profile falls back on the device rule (got ${JSON.stringify(ds)})`);
+}
+
 // ---- shadings and patterns as their middle or average colour ----------------------------------
 
 {
@@ -854,6 +920,172 @@ function updatedPdf(deleted: boolean): Uint8Array {
   check(crossing.texts.length === 1 && crossing.texts[0].text.length === 30, `a run that starts and ends outside a clip but crosses it is kept (got ${JSON.stringify(crossing.texts.map((t) => t.text.length))})`);
   const outside = await firstPage(doc({ resources: "/Font << /F1 5 0 R >>", content: "60 0 50 100 re W n BT /F1 10 Tf 10 50 Td (A) Tj ET", extra: [font("Helvetica")] }));
   check(outside.texts.length === 0, `a run wholly outside a clip is dropped (got ${JSON.stringify(outside.texts.map((t) => t.text))})`);
+}
+
+// ---- shaded clips, many-input sampled functions and a CID font with no cmap -----------------
+
+{
+  // a shading under a triangle clip is painted as its middle colour filling the triangle (purple from red and blue)
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "q 50 0 m 150 0 l 100 100 l h W n /Sh1 sh Q", extra: [shade] }));
+  const p = page.paths[0];
+  const f = p?.fill;
+  check(page.paths.length === 1 && !!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a shading under a triangle clip fills the triangle with its middle colour (got ${JSON.stringify(f)})`);
+  check(p?.subpaths.length === 1 && p.subpaths[0].points.length === 3 && page.skipped.shadings === undefined, `the triangle's outline is the clip, and nothing is counted as a flat shading (skipped ${JSON.stringify(page.skipped)})`);
+}
+
+{
+  // a triangle clip inside a rectangle clip: the fill is cut to the rectangle, so no point is past x 100
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "0 0 100 100 re W n q 50 0 m 150 0 l 100 100 l h W n /Sh1 sh Q", extra: [shade] }));
+  const pts = page.paths.flatMap((q) => q.subpaths.flatMap((s) => s.points));
+  check(page.paths.length === 1 && pts.length > 0 && Math.max(...pts.map((q) => q.x)) <= 100 + 1e-6, `a triangle clip inside a rectangle clip is cut to the rectangle (x up to ${pts.length ? Math.max(...pts.map((q) => q.x)) : "none"})`);
+}
+
+{
+  // two clips that aren't rectangles: the shading has no single outline to paint through, so it is counted and not drawn
+  const shade = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >>";
+  const page = await firstPage(doc({ resources: "/Shading << /Sh1 5 0 R >>", content: "q 50 0 m 150 0 l 100 100 l h W n 0 0 m 200 0 l 100 100 l h W n /Sh1 sh Q", extra: [shade] }));
+  check(page.paths.length === 0 && page.skipped.shadings === 1, `two clips that aren't rectangles leave the shading counted, not drawn (skipped ${JSON.stringify(page.skipped)})`);
+}
+
+{
+  // a sampled function with 18 inputs, each with one sample (so any input gives the one sample): the sample is red
+  // a shading gives its function one input, so the other 17 inputs are never read; poppler refuses such a function
+  const dom = Array.from({ length: 18 }, () => "0 1").join(" ");
+  const sizes = Array.from({ length: 18 }, () => "1").join(" ");
+  const shade = `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function 6 0 R >>`;
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 100 100 re W n /Sh1 sh",
+      extra: [shade, stream(`/FunctionType 0 /Domain [${dom}] /Range [0 1 0 1 0 1] /Size [${sizes}] /BitsPerSample 8`, Uint8Array.of(255, 0, 0))],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(!!f && near(f.r, 1) && near(f.g, 0) && near(f.b, 0), `a sampled function of 18 inputs with one sample each gives that sample (got ${JSON.stringify(f)})`);
+}
+
+{
+  // a CID font (Identity-H) whose TrueType program has no cmap and no ToUnicode names no character: its runs are counted, not read
+  const bare = ttfOf(false);
+  const withCmap = ttfOf(true);
+  const build = (program: Uint8Array): Uint8Array =>
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <00010002> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Glyphs /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Glyphs /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 600 >>",
+        "<< /Type /FontDescriptor /FontName /Glyphs /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>",
+        stream("/Length1 " + program.length, program),
+      ],
+    });
+  const bareText = await firstPage(build(bare));
+  const cmapText = await firstPage(build(withCmap));
+  check(bareText.texts.length === 0 && (bareText.skipped["unreadable text"] ?? 0) === 1, `a CID font with no cmap and no ToUnicode gives no text and counts its run (skipped ${JSON.stringify(bareText.skipped)})`);
+  check(cmapText.texts.map((t) => t.text).join("") === "AB", `the same CID font with its cmap reads AB (got ${JSON.stringify(cmapText.texts.map((t) => t.text))})`);
+}
+
+{
+  // a CIDFontType0C that is not CID-keyed names its glyphs in its charset: Identity codes 1 and 2 are glyphs 1 ("A") and 2 ("custom1", no character)
+  const bytes = cffOf();
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <00010002> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Named /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Named /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /DW 600 >>",
+        "<< /Type /FontDescriptor /FontName /Named /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile3 8 0 R >>",
+        stream("/Subtype /CIDFontType0C", bytes),
+      ],
+    }),
+  );
+  check(page.texts.map((t) => t.text).join("") === "A", `a CID font whose CFF names its glyphs reads the named glyph's character (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+}
+
+// ---- a page tree that can't be followed: the page objects a scan finds --------------------------
+
+{
+  // no catalogue and no trailer /Root: the one page object is still read, as pdf.js reads a broken file
+  const content = stream("", enc("0 0 1 rg 0 0 50 50 re f"));
+  const body = Buffer.concat([
+    enc("%PDF-1.4\n"),
+    enc("1 0 obj\n<< /Type /Page /MediaBox [0 0 200 100] /Contents 2 0 R >>\nendobj\n"),
+    enc("2 0 obj\n"),
+    content,
+    enc("\nendobj\ntrailer\n<< /Size 3 >>\n%%EOF\n"),
+  ]);
+  const file = await openPdf(new Uint8Array(body));
+  const page = await file.page(0);
+  check(file.pages === 1 && page.width === 200 && page.height === 100 && page.paths.length === 1, `a file with no catalogue reads its page object (pages ${file.pages}, paths ${page.paths.length})`);
+}
+
+{
+  // a catalogue whose page tree has no leaves: the page object found by scan inherits /Rotate from its tree node
+  const file = await openPdf(
+    pdfOf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Count 0 /Kids [] /Rotate 90 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>",
+      stream("", enc("0 0 1 rg 0 0 50 50 re f")),
+    ]),
+  );
+  const page = await file.page(0);
+  check(file.pages === 1 && page.width === 100 && page.height === 200 && page.paths.length === 1, `a page found by scan turns by the /Rotate it inherits from its tree (size ${page.width} x ${page.height})`);
+}
+
+{
+  // a predefined Unicode CMap (UniJIS-UTF16-H) with no font program: each two-byte code is the character itself (U+3042 and U+3041)
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 20 Tf 10 50 Td <30423041> Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Kozmin /Encoding /UniJIS-UTF16-H /DescendantFonts [6 0 R] >>",
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Kozmin /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 4 >> /DW 1000 >>",
+      ],
+    }),
+  );
+  check(page.texts.map((t) => t.text).join("") === "\u3042\u3041", `a UniJIS-UTF16-H font reads each code as its Unicode character (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+}
+
+{
+  // a no-view annotation (/F 32) is left off the screen, as a hidden one is; a print-only one (/F 4) is on screen
+  const page = await firstPage(
+    doc({
+      page: "/MediaBox [0 0 200 100] /Annots [5 0 R 6 0 R]",
+      content: "",
+      extra: [
+        "<< /Type /Annot /Subtype /Widget /F 32 /Rect [10 10 60 40] /AP << /N 7 0 R >> >>",
+        "<< /Type /Annot /Subtype /Widget /F 4 /Rect [70 10 120 40] /AP << /N 8 0 R >> >>",
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 50 30]", enc("0 0 m 50 30 l S")),
+        stream("/Type /XObject /Subtype /Form /BBox [0 0 50 30]", enc("0 30 m 50 0 l S")),
+      ],
+    }),
+  );
+  const x = page.paths[0]?.subpaths[0].points[0].x ?? -1;
+  check(page.paths.length === 1 && near(x, 70), `a no-view annotation is not drawn and a print-only one is (${page.paths.length} paths, first x ${x})`);
+}
+
+{
+  // a ToUnicode entry that names a noncharacter (U+FFFF) is a placeholder: that glyph has no text, and a run of only such glyphs is unreadable
+  const toUnicode = enc("/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0001> <FFFF> <0002> <0041> endbfchar endcmap end end");
+  const build = (content: string): Uint8Array =>
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content,
+      extra: [
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Placeholder /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>",
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Placeholder /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>",
+        stream("", toUnicode),
+      ],
+    });
+  const mixed = await firstPage(build("BT /F1 20 Tf 10 50 Td <00010002> Tj ET"));
+  check(mixed.texts.map((t) => t.text).join("") === "A", `a noncharacter is no text, so the A beside it is all that reads (got ${JSON.stringify(mixed.texts.map((t) => t.text))})`);
+  const only = await firstPage(build("BT /F1 20 Tf 10 50 Td <0001> Tj ET"));
+  check(only.texts.length === 0 && (only.skipped["unreadable text"] ?? 0) === 1, `a run of only noncharacters is counted unreadable (skipped ${JSON.stringify(only.skipped)})`);
 }
 
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.
