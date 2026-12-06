@@ -72,6 +72,7 @@ import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFo
 import { pluginLightGeneration } from "./lightingDevice.ts";
 import { parasolidGeneration } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
+import type { Splice } from "./splice.ts";
 import { RESOURCE_TYPES, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
@@ -981,45 +982,57 @@ export class Model implements VwxDocument {
     this.rebuild();
   }
 
-  /** Re-derive the tree and indices after `datas` changed. */
-  rebuild(): void {
+  /**
+   * Re-derive the tree and indices after `datas` changed. `splices` say where, when the caller
+   * knows: in order, each start where it is in the records before any applies.
+   */
+  rebuild(splices?: readonly Splice[]): void {
     const before = this.recs;
     const roots = this.roots;
     const classKids = this.classList?.children;
     const datas = this.datas;
     const byData = this.recByData;
-    const stamp = (rebuildStamp += 2);
-    // The Recs in order, found walking the old list and the new in step: a record still in its
-    // place is kept, one that left it is gone, one that took a place is fresh (a record moved is
-    // both). An import commits a thousand times to a drawing of up to a million records, and each
-    // commit changes a few places in it (the name table, a layer, the objects added), so the tree
-    // and what is read from it are found again only there; past a quarter of the records changed,
-    // or should a record come twice, all of it is built again.
-    // (mapped, not filled in: JavaScriptCore makes a long `new Array(n)` a slower kind of array)
+    let stamp = (rebuildStamp += 2);
+    // The Recs in order: a record still in its place is kept, one that left it is gone, one that
+    // took a place is fresh (a record moved is both). An import commits a thousand times to a
+    // drawing of up to a million records, and each commit changes a few places in it (the name
+    // table, a layer, the objects added), so the tree and what is read from it are found again
+    // only there; past a quarter of the records changed, or should a record come twice, all of it
+    // is built again.
     const gone: Rec[] = [];
     const fresh: Rec[] = [];
     let local = before.length > 0;
-    let i = 0;
-    const recs = datas.map((d) => {
-      let r: Rec | undefined;
-      if (i < before.length && before[i].data === d) r = before[i++];
-      else {
-        r = byData.get(d);
-        if (!r) {
-          r = new Rec(d);
-          byData.set(d, r);
-          fresh.push(r);
-        } else if (r.index > i && r.index < before.length && before[r.index] === r && r.mark < stamp) {
-          // kept, after records that are gone
-          while (i < r.index) gone.push(before[i++]);
-          i++;
-        } else fresh.push(r);
+    let recs = local && splices ? this.splicedRecs(before, splices, gone, fresh, stamp) : null;
+    if (!recs) {
+      if (local && splices) {
+        // splices that don't fit the records: found again by walking the lists
+        gone.length = fresh.length = 0;
+        stamp = rebuildStamp += 2;
       }
-      if (r.mark >= stamp) local = false;
-      r.mark = stamp;
-      return r;
-    });
-    while (i < before.length) gone.push(before[i++]);
+      // the old list and the new walked in step (mapped, not filled in: a long `new Array(n)` is
+      // a slower kind of array)
+      let i = 0;
+      recs = datas.map((d) => {
+        let r: Rec | undefined;
+        if (i < before.length && before[i].data === d) r = before[i++];
+        else {
+          r = byData.get(d);
+          if (!r) {
+            r = new Rec(d);
+            byData.set(d, r);
+            fresh.push(r);
+          } else if (r.index > i && r.index < before.length && before[r.index] === r && r.mark < stamp) {
+            // kept, after records that are gone
+            while (i < r.index) gone.push(before[i++]);
+            i++;
+          } else fresh.push(r);
+        }
+        if (r.mark >= stamp) local = false;
+        r.mark = stamp;
+        return r;
+      });
+      while (i < before.length) gone.push(before[i++]);
+    }
     local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
@@ -1086,6 +1099,80 @@ export class Model implements VwxDocument {
     this.planParts = new WeakMap();
     this.planBesides = new WeakMap();
     this.fontNames = null;
+  }
+
+  /**
+   * The Recs of `datas` after `splices` of the records `before`: those the splices take out are
+   * gone, those they put in fresh (marked as rehang wants them). Null should the splices not fit
+   * the records, or a record come twice.
+   */
+  private splicedRecs(before: readonly Rec[], splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Rec[] | null {
+    const datas = this.datas;
+    const byData = this.recByData;
+    const n = before.length;
+    let net = 0;
+    let end = 0;
+    for (const s of splices) {
+      if (s.start < end || s.start + s.del > n) return null;
+      end = s.start + s.del;
+      for (let k = s.start; k < end; k++) {
+        const r = before[k];
+        r.mark = stamp;
+        gone.push(r);
+      }
+      net += s.add - s.del;
+    }
+    if (datas.length !== n + net) return null;
+    net = 0;
+    for (const s of splices) {
+      for (let k = 0; k < s.add; k++) {
+        const d = datas[s.start + net + k];
+        let r = byData.get(d);
+        if (!r) {
+          r = new Rec(d);
+          byData.set(d, r);
+        } else if (r.mark === stamp + 1 || (r.mark !== stamp && before[r.index] === r)) {
+          // placed twice, or kept where it was as well
+          return null;
+        }
+        r.mark = stamp + 1;
+        fresh.push(r);
+      }
+      net += s.add - s.del;
+    }
+    // as Plan.build: one list as long as it can get, filled and cut to length
+    const out = fresh.length ? before.concat(fresh) : before.slice();
+    let w = 0;
+    let i = 0;
+    let f = 0;
+    for (const s of splices) {
+      // the records up to the splice are kept, moved along by what went in or out before them
+      if (w === i) w = i = s.start;
+      else {
+        for (; i < s.start; i++, w++) {
+          if (before[i].data !== datas[w]) return null;
+          out[w] = before[i];
+        }
+      }
+      for (let k = 0; k < s.add; k++) out[w++] = fresh[f++];
+      i += s.del;
+    }
+    if (w === i) w = n;
+    else {
+      for (; i < n; i++, w++) {
+        if (before[i].data !== datas[w]) return null;
+        out[w] = before[i];
+      }
+    }
+    out.length = w;
+    // the records either side of each splice are where datas has them (those moved along are checked as they move)
+    net = 0;
+    for (const s of splices) {
+      const at = s.start + net;
+      if ((at > 0 && out[at - 1].data !== datas[at - 1]) || (at + s.add < w && out[at + s.add].data !== datas[at + s.add])) return null;
+      net += s.add - s.del;
+    }
+    return out;
   }
 
   /** The camera plug-ins after an edit that left the record formats and names be: those it didn't reach, and any it did. */

@@ -106,10 +106,32 @@ export class Rec {
   children: Rec[] = [];
   /** scratch for Model.rebuild: the rebuild that last placed it, or one more when its children are found again (rehang) */
   mark = 0;
+  /**
+   * The owner's two 32-bit halves and the type, as the tree walks read them: on the record, not
+   * from its bytes, which an import's thousand rebuilds of up to a million records would read
+   * again each time. Read again should `data` be another array (`keyed` is the one they are of).
+   */
+  ownerLo: number;
+  ownerHi: number;
+  kind: number;
+  keyed: Uint8Array;
 
   constructor(data: Uint8Array, index = 0) {
     this.data = data;
     this.index = index;
+    this.keyed = data;
+    this.ownerLo = u32(data, 0x26);
+    this.ownerHi = u32(data, 0x2a);
+    this.kind = data[0x19];
+  }
+
+  /** Reads the owner and type again from `data` (see ownerLo). */
+  rekey(): void {
+    const d = this.data;
+    this.keyed = d;
+    this.ownerLo = u32(d, 0x26);
+    this.ownerHi = u32(d, 0x2a);
+    this.kind = d[0x19];
   }
 
   get type(): number {
@@ -146,6 +168,7 @@ export class Rec {
 
   set owner(v: bigint) {
     setU64(this.data, 0x26, v);
+    this.rekey();
   }
 
   get ptr10(): bigint {
@@ -214,8 +237,9 @@ export function buildTree(recs: Rec[]): Rec[] {
   };
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i];
-    const lo = u32(rec.data, 0x26);
-    const hi = u32(rec.data, 0x2a);
+    if (rec.keyed !== rec.data) rec.rekey();
+    const lo = rec.ownerLo;
+    const hi = rec.ownerHi;
     const top = stack.length - 1;
     if (top >= 0 && stack[top].lo === lo && stack[top].hi === hi) {
       // sibling of the current list
@@ -230,7 +254,7 @@ export function buildTree(recs: Rec[]): Rec[] {
     if (!parent) roots.push(rec);
     else if (parent.children === NO_CHILDREN) parent.children = [rec];
     else parent.children.push(rec);
-    if (rec.type === 0) stack.pop();
+    if (rec.kind === 0) stack.pop();
   }
   return roots;
 }
@@ -243,7 +267,7 @@ const stackHolder: (Rec | null)[] = [];
 /**
  * The tree buildTree would hang `recs` in, found again from the tree they hung in before an edit:
  * `gone` are the records that left their place (removed, replaced or moved) and `fresh` those that
- * took one (new, or moved), each a record marked `stamp` by the caller as placed. Every record's
+ * took one (new, or moved); no record but a fresh one is marked past `stamp` yet. Every record's
  * index and parent are found again (a cheap pass), but a record keeps its list of children unless
  * a child came, went or moved, so an edit that adds a few objects to a big drawing makes a few
  * lists, not one for every record that holds any. Returns the top-level records.
@@ -262,8 +286,9 @@ export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[],
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i];
     rec.index = i;
-    const lo = u32(rec.data, 0x26);
-    const hi = u32(rec.data, 0x2a);
+    if (rec.keyed !== rec.data) rec.rekey();
+    const lo = rec.ownerLo;
+    const hi = rec.ownerHi;
     if (top < 0 || stackLo[top] !== lo || stackHi[top] !== hi) {
       let k = top - 1;
       while (k >= 0 && (stackLo[k] !== lo || stackHi[k] !== hi)) k--;
@@ -282,7 +307,7 @@ export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[],
       rec.parent = parent;
     }
     if (!parent) roots.push(rec);
-    if (rec.type === 0) top--;
+    if (rec.kind === 0) top--;
   }
   stackHolder.fill(null);
   // a holder comes before what it holds, so its list is emptied before its first child is added

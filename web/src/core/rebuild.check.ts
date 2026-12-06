@@ -3,8 +3,10 @@
 // classes, symbols, worksheets, undo and redo, which bring back records an edit took out), the
 // model's records, parents, children and top-level records, and the names, classes, symbols,
 // worksheets and colours read from them, are those of the same records hung again from nothing
-// (buildTree). An add to one layer keeps the other layers' lists of children (the tree was not
-// built whole), and a change past a quarter of the records is built whole.
+// (buildTree). Every edit, undo and redo hands the rebuild the splices it made, which fit; splices
+// that don't fit are found by walking the lists. An add to one layer keeps the other layers' lists
+// of children (the tree was not built whole), and a change past a quarter of the records is built
+// whole.
 // Run: node --import tsx src/core/rebuild.check.ts [drawing.vwx]
 
 import { readFileSync } from "node:fs";
@@ -66,6 +68,17 @@ function differs(model: Model): string | null {
 const file = process.argv[2];
 const s = openVwx(file ? new Uint8Array(readFileSync(file)) : blankDrawing("mm"), file ?? "blank.vwx");
 const model = s.doc as Model;
+// how often an edit's rebuild took the records from its splices, and how often they didn't fit
+const spliced = { fit: 0, misfit: 0 };
+{
+  const m = model as unknown as { splicedRecs: (...a: unknown[]) => Rec[] | null };
+  const own = m.splicedRecs;
+  m.splicedRecs = function (this: unknown, ...a: unknown[]) {
+    const out = own.apply(this, a);
+    spliced[out ? "fit" : "misfit"]++;
+    return out;
+  };
+}
 
 // a small seeded generator, so a failure repeats
 let seed = 20261205;
@@ -143,6 +156,38 @@ check(tried.size === ops.length, `every kind of edit was made (${ops.filter(([k]
   const kept = other?.children;
   s.batch(() => { for (const layer of design()) s.addObjects(layer, Array.from({ length: 400 }, shape)); });
   check(!!kept && other!.children !== kept && differs(model) === null, "a change of most of the drawing is built whole");
+}
+
+// a record's owner and type as the tree walks read them follow its bytes: set through it, or another array of them
+{
+  const r = new Rec(model.recs[model.recs.length - 2].data.slice());
+  r.owner = 0x1234567890abn;
+  const set = r.ownerLo === 0x567890ab && r.ownerHi === 0x1234;
+  const other = r.data.slice();
+  other[0x26] = 7;
+  other[0x19] = 0;
+  r.data = other;
+  buildTree([r]);
+  check(set && r.ownerLo === 0x56789007 && r.kind === 0, "a record's owner and type, kept for the tree walks, follow its bytes");
+}
+
+check(spliced.misfit === 0 && spliced.fit > 500, `every edit, undo and redo gave its rebuild splices that fit (${spliced.fit} fit, ${spliced.misfit} didn't)`);
+
+// splices that don't fit the records are found again by walking the lists
+{
+  const [a] = design();
+  s.addObjects(a, [shape()]);
+  const misfit = spliced.misfit;
+  const datas = model.datas;
+  const last = model.recs.length - 1;
+  // a record replaced by a copy of its bytes, with splices that say nothing changed beside it
+  model.datas = datas.slice();
+  model.datas[last - 1] = datas[last - 1].slice();
+  model.rebuild([{ start: last, del: 0, add: 0 }]);
+  const same = differs(model) === null && model.recs[last - 1].data === model.datas[last - 1];
+  // and splices longer than the drawing
+  model.rebuild([{ start: last, del: 5, add: 0 }]);
+  check(same && differs(model) === null && spliced.misfit === misfit + 2, "splices that don't fit the records are walked instead");
 }
 
 if (failures) {

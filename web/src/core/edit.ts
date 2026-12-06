@@ -321,13 +321,64 @@ class Plan {
     this.inserts.set(at, list);
   }
 
+  /** Where the last build changed the records: in order, each start where it is in the records before any applies (none: the same records). */
+  runs: Splice[] = [];
+
   build(): Uint8Array[] {
-    const out: Uint8Array[] = [];
-    for (let i = 0; i <= this.datas.length; i++) {
-      const ins = this.inserts.get(i);
-      if (ins) for (const d of ins) out.push(d);
-      if (i < this.datas.length && !this.removed.has(i)) out.push(this.cur(i));
+    const datas = this.datas;
+    const n = datas.length;
+    // the places the plan changes, in order: records put in before one, one taken out, one replaced by other bytes
+    const at = new Set<number>(this.inserts.keys());
+    for (const i of this.removed) at.add(i);
+    for (const [i, d] of this.replaced) if (d !== datas[i]) at.add(i);
+    const points = [...at].sort((a, b) => a - b);
+    // One list as long as it can get, filled and cut to length: slice and concat make it in one
+    // piece, where pushing a record at a time copies the list each time it grows (and a long
+    // `new Array(n)` is a slow kind of array). An import commits a thousand times to a drawing of
+    // up to a million records.
+    let added: Uint8Array[] | null = null;
+    for (const ins of this.inserts.values()) {
+      for (const d of ins) (added ??= []).push(d);
     }
+    const out = added ? datas.concat(added) : datas.slice();
+    const runs: Splice[] = [];
+    let w = 0;
+    let i = 0;
+    for (const p of points) {
+      // the records up to p are kept, moved along by what went in or out before them
+      if (w === i) w = i = p;
+      else while (i < p) out[w++] = datas[i++];
+      const from = w;
+      let del = 0;
+      const ins = this.inserts.get(p);
+      if (ins) for (const d of ins) out[w++] = d;
+      if (p < n) {
+        i = p + 1;
+        if (this.removed.has(p)) del = 1;
+        else {
+          const d = this.replaced.get(p) ?? datas[p];
+          if (d !== datas[p]) del = 1;
+          out[w++] = d;
+        }
+      }
+      // a record kept after those put in before it is not part of the run
+      const add = w - from - (p < n && !del ? 1 : 0);
+      if (!del && !add) continue;
+      const last = runs.at(-1);
+      if (last && last.start + last.del === p) runs[runs.length - 1] = { start: last.start, del: last.del + del, add: last.add + add };
+      else runs.push({ start: p, del, add });
+    }
+    if (w === i) w = n;
+    else while (i < n) out[w++] = datas[i++];
+    out.length = w;
+    // a run that puts back the very records it takes out (one moved a place along) changed nothing
+    let net = 0;
+    this.runs = runs.filter((r) => {
+      let same = r.del === r.add;
+      for (let k = 0; same && k < r.del; k++) same = out[r.start + net + k] === datas[r.start + k];
+      net += r.add - r.del;
+      return !same;
+    });
     return out;
   }
 }
@@ -986,7 +1037,7 @@ export class Session implements EditSession {
     const s = this.undoStack.pop()!;
     this.doc.datas = spliced(this.doc.datas, s.start, s.added.length, s.removed);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.before);
-    this.doc.rebuild();
+    this.doc.rebuild([{ start: s.start, del: s.added.length, add: s.removed.length }]);
     this.redoStack.push(s);
     const header = s.header && { at: s.header.at, bytes: s.header.before, before: s.header.after };
     this.announce({ start: s.start, del: s.added.length, add: s.removed, removed: s.added, kind: s.kind, ids: s.ids, header });
@@ -1000,7 +1051,7 @@ export class Session implements EditSession {
     const s = this.redoStack.pop()!;
     this.doc.datas = spliced(this.doc.datas, s.start, s.removed.length, s.added);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.after);
-    this.doc.rebuild();
+    this.doc.rebuild([{ start: s.start, del: s.removed.length, add: s.added.length }]);
     this.undoStack.push(s);
     const header = s.header && { at: s.header.at, bytes: s.header.after, before: s.header.before };
     this.announce({ start: s.start, del: s.removed.length, add: s.added, removed: s.removed, kind: s.kind, ids: s.ids, header });
@@ -1173,10 +1224,9 @@ export class Session implements EditSession {
     const after = plan.build();
     this.guardChange(this.doc.datas, after);
     if (this.batching) {
-      const before = this.doc.datas;
-      if (after.length === before.length && after.every((d, i) => d === before[i])) return;
+      if (!plan.runs.length) return;
       this.doc.datas = after;
-      this.doc.rebuild();
+      this.doc.rebuild(plan.runs);
       this.batching.kinds.add(kind);
       // one at a time: an import's ids can be too many arguments for a spread
       for (const id of ids) this.batching.ids.push(id);
@@ -1184,7 +1234,7 @@ export class Session implements EditSession {
     }
     if (this.record(this.doc.datas, after, kind, ids)) {
       this.doc.datas = after;
-      this.doc.rebuild();
+      this.doc.rebuild(plan.runs);
       this.announceTop();
       this.emit(kind, ids);
     }
