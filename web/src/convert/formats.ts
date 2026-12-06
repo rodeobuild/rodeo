@@ -14,7 +14,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "dgn", name: "DGN", long: "MicroStation DGN (V7)", readExtensions: ["dgn"], writeExtensions: [], kind: "2d", mime: "application/octet-stream" },
   { id: "dxf", name: "DXF", long: "AutoCAD DXF", readExtensions: ["dxf"], writeExtensions: ["dxf"], kind: "2d", mime: "application/dxf" },
   { id: "pdf", name: "PDF", long: "PDF", readExtensions: ["pdf"], writeExtensions: ["pdf"], kind: "2d", mime: "application/pdf" },
-  { id: "svg", name: "SVG", long: "SVG image", readExtensions: [], writeExtensions: ["svg"], kind: "2d", mime: "image/svg+xml" },
+  { id: "svg", name: "SVG", long: "SVG image", readExtensions: ["svg", "svgz"], writeExtensions: ["svg"], kind: "2d", mime: "image/svg+xml" },
   { id: "eps", name: "EPS", long: "Encapsulated PostScript", readExtensions: [], writeExtensions: ["eps"], kind: "2d", mime: "application/postscript" },
   { id: "emf", name: "EMF", long: "Windows metafile", readExtensions: ["emf"], writeExtensions: ["emf"], kind: "2d", mime: "image/emf" },
   { id: "rvt", name: "Revit", long: "Revit project", readExtensions: ["rvt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },

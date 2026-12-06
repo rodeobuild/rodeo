@@ -1,0 +1,1203 @@
+// SVG import, the reading side (no DOM, so it runs under Node too). parseSvg reads an SVG document
+// into a DxfDrawing, so an SVG draws through the same path as a DXF or a DGN: each fill becomes a
+// `fill` entity of its rings, each outline a `polyline` or `arc` in its stroke colour, and each run of
+// text a `text` shape. Coordinates are the root's user units (the viewBox, or the width and height
+// in px when there is none), with the y axis flipped so the drawing is upright; mmPerUnit gives the
+// millimetres per unit. parseSvgReport also returns the notes: what was approximated or not drawn.
+//
+// Read: the root's width, height, viewBox and preserveAspectRatio (`none` stretches, any other value
+// scales uniformly and ignores the alignment); nested svg, g, a, switch (the first child that applies),
+// symbol and use (href and xlink:href, with x, y, width and height), defs (not drawn); path (every
+// command, arcs converted from endpoint to centre form); rect (rx and ry), circle, ellipse, line,
+// polyline, polygon; text with tspan (x, y, dx, dy, rotate, text-anchor, font-size); transform lists
+// (matrix, translate, scale, rotate about a centre, skewX, skewY); presentation attributes, the style
+// attribute, and <style> sheets. Sheets handle element, .class, #id and compound selectors (tag.class,
+// tag#id) in comma lists. Not handled, counted in the notes: descendant, child and sibling combinators,
+// attribute selectors, pseudo-classes and pseudo-elements, at-rules (@media, @import), and `!important`
+// precedence (the declaration is taken as written). Inkscape layers name their entities' layer, and the
+// top-level groups of an Illustrator file do too; elsewhere the layer is "0".
+//
+// Approximated: a gradient fill takes the colour of the stop nearest the middle; a pattern fill is not
+// drawn; a nonzero fill with holes is drawn even-odd; a clip-path or mask is ignored (its content is
+// drawn unclipped); a group's opacity is ignored (drawn opaque); a stroke with a partly transparent
+// colour is drawn opaque; text runs with no x are not measured (their position is the last one).
+// Not drawn, counted in `skipped`: image and foreignObject, and every element this reader does not know.
+// A marker, a filter and an animation are not drawn or played.
+//
+// SVGZ (gzip) is not read here: the planner unpacks it and passes the text. A file whose root is not
+// svg is refused with an Error that names what it is.
+
+import type { Pt } from "../core/types.ts";
+import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
+import { type XmlNode, findAll, parseXml } from "./xml.ts";
+
+/** A 2D affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. */
+type M = readonly [number, number, number, number, number, number];
+
+const ID: M = [1, 0, 0, 1, 0, 0];
+const DEG = Math.PI / 180;
+const TWO_PI = 2 * Math.PI;
+/** A DXF text height is the cap height, about 0.72 of the em (see import/dxf.ts CAP_HEIGHT). */
+const CAP_HEIGHT = 0.72;
+/** The initial font size, in user units (the CSS `medium`). */
+const DEFAULT_FONT = 16;
+/** Millimetres per CSS pixel (one user unit when the viewBox is not scaled). */
+const MM_PER_PX = 25.4 / 96;
+/** Most nested elements read (svg, g, use and switch together); deeper ones are skipped. */
+const MAX_DEPTH = 200;
+/** Most link hops a paint server's href chain is followed. */
+const MAX_HREF = 8;
+
+/** Elements that draw nothing themselves: definitions, text metadata, and scripts. */
+const SILENT = new Set([
+  "defs", "style", "title", "desc", "metadata", "script", "symbol", "clipPath", "mask", "marker", "pattern",
+  "linearGradient", "radialGradient", "filter", "font", "font-face", "cursor", "view", "color-profile",
+]);
+/** Animation elements, which are not played. */
+const ANIMATION = new Set(["animate", "set", "animateMotion", "animateTransform", "animateColor", "discard"]);
+/** Elements this reader draws. Anything else is counted as skipped. */
+const RENDERED = new Set(["g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text"]);
+/** Presentation attributes: they are read from an element's attributes, below its stylesheet and style. */
+const PRESENTATION = [
+  "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset",
+  "opacity", "visibility", "display", "color", "font-size", "text-anchor", "font-family", "clip-path", "mask", "filter",
+  "marker-start", "marker-mid", "marker-end", "stop-color", "stop-opacity",
+];
+
+/** The CSS named colours, 0xRRGGBB, as "name:hex" pairs. */
+const NAMED_COLORS = (
+  "aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4 " +
+  "black:000000 blanchedalmond:ffebcd blue:0000ff blueviolet:8a2be2 brown:a52a2a burlywood:deb887 cadetblue:5f9ea0 " +
+  "chartreuse:7fff00 chocolate:d2691e coral:ff7f50 cornflowerblue:6495ed cornsilk:fff8dc crimson:dc143c cyan:00ffff " +
+  "darkblue:00008b darkcyan:008b8b darkgoldenrod:b8860b darkgray:a9a9a9 darkgreen:006400 darkgrey:a9a9a9 " +
+  "darkkhaki:bdb76b darkmagenta:8b008b darkolivegreen:556b2f darkorange:ff8c00 darkorchid:9932cc darkred:8b0000 " +
+  "darksalmon:e9967a darkseagreen:8fbc8f darkslateblue:483d8b darkslategray:2f4f4f darkslategrey:2f4f4f " +
+  "darkturquoise:00ced1 darkviolet:9400d3 deeppink:ff1493 deepskyblue:00bfff dimgray:696969 dimgrey:696969 " +
+  "dodgerblue:1e90ff firebrick:b22222 floralwhite:fffaf0 forestgreen:228b22 fuchsia:ff00ff gainsboro:dcdcdc " +
+  "ghostwhite:f8f8ff gold:ffd700 goldenrod:daa520 gray:808080 grey:808080 green:008000 greenyellow:adff2f " +
+  "honeydew:f0fff0 hotpink:ff69b4 indianred:cd5c5c indigo:4b0082 ivory:fffff0 khaki:f0e68c lavender:e6e6fa " +
+  "lavenderblush:fff0f5 lawngreen:7cfc00 lemonchiffon:fffacd lightblue:add8e6 lightcoral:f08080 lightcyan:e0ffff " +
+  "lightgoldenrodyellow:fafad2 lightgray:d3d3d3 lightgreen:90ee90 lightgrey:d3d3d3 lightpink:ffb6c1 " +
+  "lightsalmon:ffa07a lightseagreen:20b2aa lightskyblue:87cefa lightslategray:778899 lightslategrey:778899 " +
+  "lightsteelblue:b0c4de lightyellow:ffffe0 lime:00ff00 limegreen:32cd32 linen:faf0e6 magenta:ff00ff maroon:800000 " +
+  "mediumaquamarine:66cdaa mediumblue:0000cd mediumorchid:ba55d3 mediumpurple:9370db mediumseagreen:3cb371 " +
+  "mediumslateblue:7b68ee mediumspringgreen:00fa9a mediumturquoise:48d1cc mediumvioletred:c71585 midnightblue:191970 " +
+  "mintcream:f5fffa mistyrose:ffe4e1 moccasin:ffe4b5 navajowhite:ffdead navy:000080 oldlace:fdf5e6 olive:808000 " +
+  "olivedrab:6b8e23 orange:ffa500 orangered:ff4500 orchid:da70d6 palegoldenrod:eee8aa palegreen:98fb98 " +
+  "paleturquoise:afeeee palevioletred:db7093 papayawhip:ffefd5 peachpuff:ffdab9 peru:cd853f pink:ffc0cb plum:dda0dd " +
+  "powderblue:b0e0e6 purple:800080 rebeccapurple:663399 red:ff0000 rosybrown:bc8f8f royalblue:4169e1 " +
+  "saddlebrown:8b4513 salmon:fa8072 sandybrown:f4a460 seagreen:2e8b57 seashell:fff5ee sienna:a0522d silver:c0c0c0 " +
+  "skyblue:87ceeb slateblue:6a5acd slategray:708090 slategrey:708090 snow:fffafa springgreen:00ff7f steelblue:4682b4 " +
+  "tan:d2b48c teal:008080 thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0 violet:ee82ee wheat:f5deb3 white:ffffff " +
+  "whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32"
+).split(" ");
+const NAMED = new Map<string, number>(NAMED_COLORS.map((p): [string, number] => {
+  const i = p.indexOf(":");
+  return [p.slice(0, i), parseInt(p.slice(i + 1), 16)];
+}));
+
+/** A subpath: where it starts, its segments, and whether it is closed. */
+interface Sub {
+  readonly start: Pt;
+  readonly ops: Op[];
+  closed: boolean;
+}
+
+/** One segment: a line, a cubic curve, or an arc in centre form (parametric angles t1 to t1 + dt). */
+type Op =
+  | { readonly k: "L"; readonly p: Pt }
+  | { readonly k: "C"; readonly p1: Pt; readonly p2: Pt; readonly p: Pt }
+  | { readonly k: "A"; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number; readonly phi: number; readonly t1: number; readonly dt: number; readonly p: Pt };
+
+/** A computed style: the inherited properties as written (paint values stay raw until they are drawn) and the element's own opacity. */
+interface CStyle {
+  readonly fill: string;
+  readonly fillRule: string;
+  readonly fillOpacity: number;
+  readonly stroke: string;
+  readonly strokeWidth: string;
+  readonly strokeOpacity: number;
+  readonly strokeDash: string;
+  readonly color: string;
+  readonly visible: boolean;
+  readonly fontSize: string;
+  readonly anchor: string;
+  readonly opacity: number;
+}
+
+const INITIAL: CStyle = {
+  fill: "black",
+  fillRule: "nonzero",
+  fillOpacity: 1,
+  stroke: "none",
+  strokeWidth: "1",
+  strokeOpacity: 1,
+  strokeDash: "none",
+  color: "black",
+  visible: true,
+  fontSize: String(DEFAULT_FONT),
+  anchor: "start",
+  opacity: 1,
+};
+
+/** A simple selector: an element name, an id, and classes; each part optional. */
+interface Simple {
+  readonly tag: string | null;
+  readonly id: string | null;
+  readonly classes: readonly string[];
+  readonly spec: number;
+}
+
+/** One stylesheet rule for one selector of a list, in source order. */
+interface Rule {
+  readonly simple: Simple;
+  readonly order: number;
+  readonly decls: readonly (readonly [string, string])[];
+}
+
+/** A colour as 0xRRGGBB and an alpha in 0..1. */
+interface Rgba {
+  readonly rgb: number;
+  readonly alpha: number;
+}
+
+/** A paint: its colour, and whether it is an approximation (a gradient's middle stop). */
+interface Paint extends Rgba {
+  readonly approx: boolean;
+}
+
+/** A text run to place: its text, position, rotation in degrees and style. */
+interface Run {
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  readonly rotate: number;
+  readonly style: CStyle;
+}
+
+/** A parametric arc in centre form. */
+interface ArcC {
+  readonly cx: number;
+  readonly cy: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly phi: number;
+  readonly t1: number;
+  readonly dt: number;
+}
+
+/** A viewBox: its origin and size in user units. */
+interface ViewBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** What the reader did and did not draw, for the notes and checks. */
+export interface SvgReport {
+  readonly drawing: DxfDrawing;
+  /** approximations and parts not drawn, counted by a short description */
+  readonly notes: Readonly<Record<string, number>>;
+}
+
+// ---- matrices --------------------------------------------------------------------------------
+
+/** a · b: b is applied first, then a. */
+function mul(a: M, b: M): M {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
+
+function applyM(m: M, x: number, y: number): Pt {
+  return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+}
+
+/** The factor the matrix scales areas by, as a length factor: sqrt of |det|. */
+function linScale(m: M): number {
+  return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+}
+
+/** Whether the matrix keeps a circle a circle (equal, perpendicular axes). */
+function keepsCircles(m: M): boolean {
+  const n1 = m[0] * m[0] + m[1] * m[1];
+  const n2 = m[2] * m[2] + m[3] * m[3];
+  const dot = m[0] * m[2] + m[1] * m[3];
+  const tol = 1e-9 * (n1 + n2 + 1e-300);
+  return Math.abs(n1 - n2) <= tol && Math.abs(dot) <= tol;
+}
+
+const translate = (x: number, y: number): M => [1, 0, 0, 1, x, y];
+
+/** The matrix of an SVG transform list ("translate(10) rotate(45 5 5)"); a malformed list is read as far as it goes. */
+function parseTransform(raw: string | undefined): M {
+  let m: M = ID;
+  if (!raw) return m;
+  for (const hit of raw.matchAll(/([a-zA-Z]+)\s*\(([^)]*)\)/g)) {
+    const name = hit[1];
+    const a = hit[2].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.some((v) => !Number.isFinite(v))) continue;
+    let t: M | null = null;
+    if (name === "matrix" && a.length === 6) t = [a[0], a[1], a[2], a[3], a[4], a[5]];
+    else if (name === "translate" && a.length >= 1) t = translate(a[0], a[1] ?? 0);
+    else if (name === "scale" && a.length >= 1) t = [a[0], 0, 0, a[1] ?? a[0], 0, 0];
+    else if (name === "rotate" && a.length >= 1) {
+      const r = a[0] * DEG;
+      const rot: M = [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0];
+      t = a.length >= 3 ? mul(translate(a[1], a[2]), mul(rot, translate(-a[1], -a[2]))) : rot;
+    } else if (name === "skewX" && a.length >= 1) t = [1, 0, Math.tan(a[0] * DEG), 1, 0, 0];
+    else if (name === "skewY" && a.length >= 1) t = [1, Math.tan(a[0] * DEG), 0, 1, 0, 0];
+    if (t) m = mul(m, t);
+  }
+  return m;
+}
+
+/** A viewBox's matrix into a viewport of w by h: `none` stretches, otherwise a uniform fit with the alignment. */
+function viewBoxMatrix(vb: ViewBox, w: number, h: number, par: string): M {
+  const parts = par.trim().split(/\s+/);
+  const sx = w / vb.w;
+  const sy = h / vb.h;
+  if (parts[0] === "none") return [sx, 0, 0, sy, -vb.x * sx, -vb.y * sy];
+  const s = parts.includes("slice") ? Math.max(sx, sy) : Math.min(sx, sy);
+  const align = parts[0] === "defer" ? (parts[1] ?? "xMidYMid") : (parts[0] ?? "xMidYMid");
+  const ax = /xMin/.test(align) ? 0 : /xMax/.test(align) ? 1 : 0.5;
+  const ay = /YMin/.test(align) ? 0 : /YMax/.test(align) ? 1 : 0.5;
+  return [s, 0, 0, s, (w - vb.w * s) * ax - vb.x * s, (h - vb.h * s) * ay - vb.y * s];
+}
+
+// ---- lengths, numbers and colours --------------------------------------------------------------
+
+const LENGTH_RE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|mm|cm|in|pt|pc|em|ex|%)?\s*$/;
+
+/** A length in user units (px); a percentage is of `ref`. Null when it is not a length. */
+function lengthPx(raw: string | undefined, ref: number): number | null {
+  if (raw === undefined) return null;
+  const m = LENGTH_RE.exec(raw);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  switch (m[2]) {
+    case "mm": return v * (96 / 25.4);
+    case "cm": return v * (96 / 2.54);
+    case "in": return v * 96;
+    case "pt": return v * (4 / 3);
+    case "pc": return v * 16;
+    case "em": return v * DEFAULT_FONT;
+    case "ex": return v * (DEFAULT_FONT / 2);
+    case "%": return (v * ref) / 100;
+    default: return v;
+  }
+}
+
+/** A length attribute, or `def` when absent or not a length. */
+function len(raw: string | undefined, ref: number, def = 0): number {
+  return lengthPx(raw, ref) ?? def;
+}
+
+/** A plain number, or a percentage read as a fraction (for opacity). Null when it is not one. */
+function fraction(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const t = raw.trim();
+  const v = t.endsWith("%") ? Number(t.slice(0, -1)) / 100 : Number(t);
+  if (t === "" || !Number.isFinite(v)) return null;
+  return Math.min(1, Math.max(0, v));
+}
+
+function hslToRgb(h: number, s: number, l: number): number {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const m = l - c / 2;
+  const sector = Math.floor(hp);
+  const [r, g, b] = sector === 0 ? [c, x, 0] : sector === 1 ? [x, c, 0] : sector === 2 ? [0, c, x] : sector === 3 ? [0, x, c] : sector === 4 ? [x, 0, c] : [c, 0, x];
+  const to = (v: number): number => Math.round((v + m) * 255);
+  return (to(r) << 16) | (to(g) << 8) | to(b);
+}
+
+/** A CSS colour: a name, #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), transparent, or currentColor ("current"). Null when it is none of these. */
+function parseColor(raw: string): Rgba | "current" | null {
+  const s = raw.trim().toLowerCase();
+  if (s === "currentcolor") return "current";
+  if (s === "transparent") return { rgb: 0, alpha: 0 };
+  if (s.startsWith("#")) {
+    const hex = s.slice(1);
+    if (!/^[0-9a-f]+$/.test(hex)) return null;
+    if (hex.length === 3 || hex.length === 4) {
+      const d = (i: number): number => parseInt(hex[i] + hex[i], 16);
+      const rgb = (d(0) << 16) | (d(1) << 8) | d(2);
+      return { rgb, alpha: hex.length === 4 ? d(3) / 255 : 1 };
+    }
+    if (hex.length === 6 || hex.length === 8) {
+      const rgb = parseInt(hex.slice(0, 6), 16);
+      return { rgb, alpha: hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1 };
+    }
+    return null;
+  }
+  const fn = /^(rgba?|hsla?)\((.*)\)$/.exec(s);
+  if (fn) {
+    const a = fn[2].split(/[\s,/]+/).filter(Boolean);
+    if (a.length !== 3 && a.length !== 4) return null;
+    const alpha = a.length === 4 ? fraction(a[3]) ?? 1 : 1;
+    if (fn[1].startsWith("rgb")) {
+      const ch = a.slice(0, 3).map((t) => {
+        const v = t.endsWith("%") ? (parseFloat(t) * 255) / 100 : parseFloat(t);
+        return Math.min(255, Math.max(0, Math.round(v)));
+      });
+      if (ch.some((v) => Number.isNaN(v))) return null;
+      return { rgb: (ch[0] << 16) | (ch[1] << 8) | ch[2], alpha };
+    }
+    const h = parseFloat(a[0]);
+    const sat = Math.min(1, Math.max(0, parseFloat(a[1]) / 100));
+    const light = Math.min(1, Math.max(0, parseFloat(a[2]) / 100));
+    if ([h, sat, light].some((v) => Number.isNaN(v))) return null;
+    return { rgb: hslToRgb(h, sat, light), alpha };
+  }
+  const named = NAMED.get(s);
+  return named === undefined ? null : { rgb: named, alpha: 1 };
+}
+
+/** The local part of a name with a prefix ("svg:rect" is "rect"). */
+function localOf(name: string): string {
+  const i = name.indexOf(":");
+  return i < 0 ? name : name.slice(i + 1);
+}
+
+/** The first number of a list attribute ("10 20 30" is 10), or undefined. */
+function firstOf(raw: string | undefined): string | undefined {
+  return raw?.trim().split(/[\s,]+/)[0] || undefined;
+}
+
+/** Declarations as name and value pairs, from a style attribute or a rule body. */
+function parseDecls(body: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const part of body.split(";")) {
+    const i = part.indexOf(":");
+    if (i < 0) continue;
+    const name = part.slice(0, i).trim().toLowerCase();
+    const value = part.slice(i + 1).replace(/!\s*important\s*$/i, "").trim();
+    if (name && value) out.push([name, value]);
+  }
+  return out;
+}
+
+/** The simple selector a single selector is, or null when it has a combinator, an attribute or a pseudo. */
+function parseSimple(sel: string): Simple | null {
+  const m = /^(\*|[A-Za-z][\w-]*)?((?:[.#][A-Za-z_][\w-]*)*)$/.exec(sel);
+  if (!m || (!m[1] && !m[2])) return null;
+  const ids: string[] = [];
+  const classes: string[] = [];
+  for (const tok of m[2].match(/[.#][A-Za-z_][\w-]*/g) ?? []) {
+    if (tok[0] === "#") ids.push(tok.slice(1));
+    else classes.push(tok.slice(1));
+  }
+  if (ids.length > 1) return null;
+  const tag = m[1] && m[1] !== "*" ? m[1] : null;
+  return { tag, id: ids[0] ?? null, classes, spec: (ids.length ? 100 : 0) + classes.length * 10 + (tag ? 1 : 0) };
+}
+
+function matchesSimple(s: Simple, el: XmlNode): boolean {
+  if (s.tag && localOf(el.name) !== s.tag) return false;
+  if (s.id !== null && el.attrs.id !== s.id) return false;
+  if (s.classes.length) {
+    const have = (el.attrs.class ?? "").split(/\s+/);
+    for (const c of s.classes) if (!have.includes(c)) return false;
+  }
+  return true;
+}
+
+// ---- path data ---------------------------------------------------------------------------------
+
+const NUM_RE = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
+
+/** A cursor over path data, for numbers and the arc flags (which may be written without separators). */
+class Scan {
+  i = 0;
+  constructor(private readonly s: string) {}
+
+  done(): boolean {
+    this.skipSep();
+    return this.i >= this.s.length;
+  }
+
+  skipSep(): void {
+    while (this.i < this.s.length && /[\s,]/.test(this.s[this.i])) this.i++;
+  }
+
+  num(): number | null {
+    this.skipSep();
+    NUM_RE.lastIndex = this.i;
+    const m = NUM_RE.exec(this.s);
+    if (!m) return null;
+    this.i = NUM_RE.lastIndex;
+    return parseFloat(m[0]);
+  }
+
+  nums(k: number): number[] | null {
+    const out: number[] = [];
+    for (let j = 0; j < k; j++) {
+      const v = this.num();
+      if (v === null) return null;
+      out.push(v);
+    }
+    return out;
+  }
+
+  flag(): number | null {
+    this.skipSep();
+    const c = this.s[this.i];
+    if (c !== "0" && c !== "1") return null;
+    this.i++;
+    return c === "1" ? 1 : 0;
+  }
+}
+
+/** The centre form of an arc from its endpoints (SVG 1.1 F.6.5), or null when it is a straight line. */
+function arcCenter(p1: Pt, p2: Pt, rxIn: number, ryIn: number, phiDeg: number, fa: number, fs: number): ArcC | null {
+  let rx = Math.abs(rxIn);
+  let ry = Math.abs(ryIn);
+  if (rx === 0 || ry === 0) return null;
+  const phi = phiDeg * DEG;
+  const c = Math.cos(phi);
+  const s = Math.sin(phi);
+  const dx = (p1.x - p2.x) / 2;
+  const dy = (p1.y - p2.y) / 2;
+  const x1p = c * dx + s * dy;
+  const y1p = -s * dx + c * dy;
+  // radii too small for the chord are scaled up to fit it
+  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lam > 1) {
+    const k = Math.sqrt(lam);
+    rx *= k;
+    ry *= k;
+  }
+  const rx2 = rx * rx;
+  const ry2 = ry * ry;
+  const num = rx2 * ry2 - rx2 * y1p * y1p - ry2 * x1p * x1p;
+  const den = rx2 * y1p * y1p + ry2 * x1p * x1p;
+  let coef = den === 0 ? 0 : Math.sqrt(Math.max(0, num / den));
+  if (fa === fs) coef = -coef;
+  const cxp = (coef * rx * y1p) / ry;
+  const cyp = (-coef * ry * x1p) / rx;
+  const cx = c * cxp - s * cyp + (p1.x + p2.x) / 2;
+  const cy = s * cxp + c * cyp + (p1.y + p2.y) / 2;
+  const ux = (x1p - cxp) / rx;
+  const uy = (y1p - cyp) / ry;
+  const vx = (-x1p - cxp) / rx;
+  const vy = (-y1p - cyp) / ry;
+  const t1 = Math.atan2(uy, ux);
+  let dt = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  if (fs === 0 && dt > 0) dt -= TWO_PI;
+  else if (fs === 1 && dt < 0) dt += TWO_PI;
+  return { cx, cy, rx, ry, phi, t1, dt };
+}
+
+/** A point on an arc at parametric angle t. */
+function arcPt(op: Extract<Op, { k: "A" }>, t: number): Pt {
+  const c = Math.cos(op.phi);
+  const s = Math.sin(op.phi);
+  const ct = Math.cos(t);
+  const st = Math.sin(t);
+  return { x: op.cx + op.rx * c * ct - op.ry * s * st, y: op.cy + op.rx * s * ct + op.ry * c * st };
+}
+
+/**
+ * The subpaths of path data. Every command is read, absolute and relative; reading stops at the first
+ * error and keeps what came before, as SVG does. Arcs are kept in centre form, and an arc of no length is left out.
+ */
+function parsePath(d: string): Sub[] {
+  const sc = new Scan(d);
+  const subs: Sub[] = [];
+  let sub = null as Sub | null;
+  let cur: Pt = { x: 0, y: 0 };
+  let cmd = "";
+  let lastCubic: Pt | null = null;
+  let lastQuad: Pt | null = null;
+  let started = false;
+  const ensure = (): Sub => {
+    if (!sub || sub.closed) {
+      sub = { start: cur, ops: [], closed: false };
+      subs.push(sub);
+    }
+    return sub;
+  };
+  for (;;) {
+    if (sc.done()) break;
+    const ch = d[sc.i];
+    if (/[A-Za-z]/.test(ch)) {
+      if (!"MmLlHhVvCcSsQqTtAaZz".includes(ch)) break;
+      cmd = ch;
+      sc.i++;
+    } else if (!cmd || cmd === "Z" || cmd === "z") break;
+    if (!started && cmd !== "M" && cmd !== "m") break;
+    started = true;
+    const rel = cmd === cmd.toLowerCase();
+    const up = cmd.toUpperCase();
+    const at = (x: number, y: number): Pt => (rel ? { x: cur.x + x, y: cur.y + y } : { x, y });
+    let cubicCtrl: Pt | null = null;
+    let quadCtrl: Pt | null = null;
+    if (up === "Z") {
+      // a Z closes the subpath and the current point goes back to its start
+      if (sub) {
+        sub.closed = true;
+        cur = sub.start;
+      }
+      sub = null;
+    } else if (up === "M") {
+      const a = sc.nums(2);
+      if (!a) break;
+      const p = at(a[0], a[1]);
+      sub = { start: p, ops: [], closed: false };
+      subs.push(sub);
+      cur = p;
+      cmd = rel ? "l" : "L";
+    } else if (up === "L") {
+      const a = sc.nums(2);
+      if (!a) break;
+      const p = at(a[0], a[1]);
+      ensure().ops.push({ k: "L", p });
+      cur = p;
+    } else if (up === "H") {
+      const a = sc.nums(1);
+      if (!a) break;
+      const p = { x: rel ? cur.x + a[0] : a[0], y: cur.y };
+      ensure().ops.push({ k: "L", p });
+      cur = p;
+    } else if (up === "V") {
+      const a = sc.nums(1);
+      if (!a) break;
+      const p = { x: cur.x, y: rel ? cur.y + a[0] : a[0] };
+      ensure().ops.push({ k: "L", p });
+      cur = p;
+    } else if (up === "C" || up === "S") {
+      const a = sc.nums(up === "C" ? 6 : 4);
+      if (!a) break;
+      const c1 = up === "C" ? at(a[0], a[1]) : lastCubic ? { x: 2 * cur.x - lastCubic.x, y: 2 * cur.y - lastCubic.y } : cur;
+      const rest = up === "C" ? 2 : 0;
+      const c2 = at(a[rest], a[rest + 1]);
+      const p = at(a[rest + 2], a[rest + 3]);
+      ensure().ops.push({ k: "C", p1: c1, p2: c2, p });
+      cur = p;
+      cubicCtrl = c2;
+    } else if (up === "Q" || up === "T") {
+      const a = sc.nums(up === "Q" ? 4 : 2);
+      if (!a) break;
+      const q: Pt = up === "Q" ? at(a[0], a[1]) : lastQuad ? { x: 2 * cur.x - lastQuad.x, y: 2 * cur.y - lastQuad.y } : cur;
+      const p: Pt = up === "Q" ? at(a[2], a[3]) : at(a[0], a[1]);
+      const c1 = { x: cur.x + (2 / 3) * (q.x - cur.x), y: cur.y + (2 / 3) * (q.y - cur.y) };
+      const c2 = { x: p.x + (2 / 3) * (q.x - p.x), y: p.y + (2 / 3) * (q.y - p.y) };
+      ensure().ops.push({ k: "C", p1: c1, p2: c2, p });
+      cur = p;
+      quadCtrl = q;
+    } else if (up === "A") {
+      const rx = sc.num();
+      const ry = sc.num();
+      const rot = sc.num();
+      const fa = sc.flag();
+      const fs = sc.flag();
+      const x = sc.num();
+      const y = sc.num();
+      if (rx === null || ry === null || rot === null || fa === null || fs === null || x === null || y === null) break;
+      const p = at(x, y);
+      if (p.x !== cur.x || p.y !== cur.y) {
+        const arc = arcCenter(cur, p, rx, ry, rot, fa, fs);
+        const s = ensure();
+        if (arc) s.ops.push({ k: "A", cx: arc.cx, cy: arc.cy, rx: arc.rx, ry: arc.ry, phi: arc.phi, t1: arc.t1, dt: arc.dt, p });
+        else s.ops.push({ k: "L", p });
+        cur = p;
+      }
+    }
+    lastCubic = cubicCtrl;
+    lastQuad = quadCtrl;
+  }
+  return subs.filter((s) => s.ops.length > 0);
+}
+
+/** A subpath as points in its own units: its curves sampled, an arc every 5.6 degrees. */
+function flatten(sub: Sub): Pt[] {
+  const out: Pt[] = [sub.start];
+  let c = sub.start;
+  for (const op of sub.ops) {
+    if (op.k === "L") out.push(op.p);
+    else if (op.k === "C") {
+      for (let i = 1; i <= 16; i++) {
+        const t = i / 16;
+        const u = 1 - t;
+        out.push({
+          x: u * u * u * c.x + 3 * u * u * t * op.p1.x + 3 * u * t * t * op.p2.x + t * t * t * op.p.x,
+          y: u * u * u * c.y + 3 * u * u * t * op.p1.y + 3 * u * t * t * op.p2.y + t * t * t * op.p.y,
+        });
+      }
+    } else {
+      const n = Math.max(2, Math.ceil(Math.abs(op.dt) / (Math.PI / 32)));
+      for (let i = 1; i <= n; i++) out.push(i === n ? op.p : arcPt(op, op.t1 + (op.dt * i) / n));
+    }
+    c = op.p;
+  }
+  return out;
+}
+
+/**
+ * A subpath that is one whole arc (a circle, or one arc segment) as an arc in the drawing's units
+ * (centre, radius, start angle and sweep in degrees, counter-clockwise), when the transform keeps it a
+ * circle. Null otherwise, and the subpath is flattened.
+ */
+function circleArc(sub: Sub, m: M): { center: Pt; radius: number; start: number; sweep: number } | null {
+  if (sub.ops.length !== 1) return null;
+  const op = sub.ops[0];
+  if (op.k !== "A" || op.dt === 0) return null;
+  if (Math.abs(op.rx - op.ry) > 1e-9 * Math.max(op.rx, op.ry) || !keepsCircles(m)) return null;
+  const center = applyM(m, op.cx, op.cy);
+  const radius = op.rx * Math.hypot(m[0], m[1]);
+  const first = arcPt(op, op.t1);
+  const p0 = applyM(m, first.x, first.y);
+  const start = (Math.atan2(p0.y - center.y, p0.x - center.x) / DEG + 360) % 360;
+  const sign = m[0] * m[3] - m[1] * m[2] < 0 ? -1 : 1;
+  return { center, radius, start, sweep: (sign * op.dt) / DEG };
+}
+
+// ---- the reader --------------------------------------------------------------------------------
+
+/** Counts of what was drawn, approximated or left out; these become the report's notes and the drawing's skipped. */
+class Out {
+  readonly entities: DxfEntity[] = [];
+  readonly skipped: Record<string, number> = {};
+  readonly notes: Record<string, number> = {};
+
+  skip(what: string): void {
+    this.skipped[what] = (this.skipped[what] ?? 0) + 1;
+  }
+
+  note(what: string): void {
+    this.notes[what] = (this.notes[what] ?? 0) + 1;
+  }
+}
+
+const EFFECT_NOTES: Readonly<Record<string, string>> = {
+  "clip-path": "clip-path (drawn unclipped)",
+  mask: "mask (drawn unmasked)",
+  filter: "filter (not applied)",
+  "marker-start": "marker (not drawn)",
+  "marker-mid": "marker (not drawn)",
+  "marker-end": "marker (not drawn)",
+};
+
+class Reader {
+  readonly out = new Out();
+  readonly ids = new Map<string, XmlNode>();
+  rules: Rule[] = [];
+  vb: ViewBox = { x: 0, y: 0, w: 300, h: 150 };
+  diag = 0;
+  mm = MM_PER_PX;
+
+  /** The element's declarations: presentation attributes, then sheet rules in order, then its style attribute. */
+  declOf(el: XmlNode): Map<string, string> {
+    const m = new Map<string, string>();
+    for (const p of PRESENTATION) {
+      const v = el.attrs[p];
+      if (v !== undefined) m.set(p, v.trim());
+    }
+    for (const r of this.rules) {
+      if (!matchesSimple(r.simple, el)) continue;
+      for (const [k, v] of r.decls) m.set(k, v);
+    }
+    if (el.attrs.style) for (const [k, v] of parseDecls(el.attrs.style)) m.set(k, v);
+    for (const [k, v] of [...m]) if (v === "inherit") m.delete(k);
+    return m;
+  }
+
+  /** The computed style of an element: its declarations over its parent's inherited values. */
+  styleOf(parent: CStyle, decl: Map<string, string>): CStyle {
+    const pick = <T>(name: string, ok: (v: string) => T | null, def: T): T => {
+      const v = decl.get(name);
+      if (v === undefined) return def;
+      const r = ok(v);
+      return r === null ? def : r;
+    };
+    const paintOk = (v: string): string | null => (v === "none" || v.startsWith("url(") || parseColor(v) !== null ? v : null);
+    const colorOk = (v: string): string | null => (parseColor(v) !== null ? v : null);
+    const opacityOk = (v: string): number | null => fraction(v);
+    const visibility = decl.get("visibility");
+    return {
+      fill: pick("fill", paintOk, parent.fill),
+      fillRule: pick("fill-rule", (v) => (v === "evenodd" || v === "nonzero" ? v : null), parent.fillRule),
+      fillOpacity: pick("fill-opacity", opacityOk, parent.fillOpacity),
+      stroke: pick("stroke", paintOk, parent.stroke),
+      strokeWidth: pick("stroke-width", (v) => (lengthPx(v, this.diag) !== null ? v : null), parent.strokeWidth),
+      strokeOpacity: pick("stroke-opacity", opacityOk, parent.strokeOpacity),
+      strokeDash: pick("stroke-dasharray", (v) => v, parent.strokeDash),
+      color: pick("color", colorOk, parent.color),
+      visible: visibility === undefined ? parent.visible : visibility === "visible" ? true : visibility === "hidden" || visibility === "collapse" ? false : parent.visible,
+      fontSize: pick("font-size", (v) => (lengthPx(v, this.diag) !== null ? v : null), parent.fontSize),
+      anchor: pick("text-anchor", (v) => (v === "start" || v === "middle" || v === "end" ? v : null), parent.anchor),
+      opacity: pick("opacity", opacityOk, 1),
+    };
+  }
+
+  /** A paint as colour and alpha, or null for none or for a paint that draws nothing here. */
+  paintOf(raw: string, colorRaw: string): Paint | null {
+    const v = raw.trim();
+    if (v === "none") return null;
+    const u = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)\s*(.*)$/i.exec(v);
+    if (u) {
+      const got = this.paintServer(u[1]);
+      if (got) return got;
+      return u[2] ? this.paintOf(u[2], colorRaw) : null;
+    }
+    const c = parseColor(v);
+    if (c === "current") return this.paintOf(colorRaw, "black");
+    if (c) return { rgb: c.rgb, alpha: c.alpha, approx: false };
+    return null;
+  }
+
+  /** A gradient's middle-stop colour, or null (a pattern is not drawn; a missing server is not drawn). */
+  paintServer(id: string): Paint | null {
+    const g = this.ids.get(id);
+    if (!g) {
+      this.out.note("paint server not found (not drawn)");
+      return null;
+    }
+    const name = localOf(g.name);
+    if (name === "pattern") {
+      this.out.note("pattern fill (not drawn)");
+      return null;
+    }
+    if (name !== "linearGradient" && name !== "radialGradient") {
+      this.out.note("paint server not found (not drawn)");
+      return null;
+    }
+    const stops = this.stopsOf(g, 0);
+    if (stops.length === 0) return null;
+    let best = stops[0];
+    for (const s of stops) if (Math.abs(s.offset - 0.5) < Math.abs(best.offset - 0.5)) best = s;
+    this.out.note("gradient fill (middle stop)");
+    return { rgb: best.rgb, alpha: best.alpha, approx: true };
+  }
+
+  /** The stops of a gradient, following its href to a gradient that holds them. */
+  stopsOf(g: XmlNode, depth: number): { offset: number; rgb: number; alpha: number }[] {
+    const own = g.children.filter((c) => localOf(c.name) === "stop");
+    if (own.length === 0 && depth < MAX_HREF) {
+      const href = g.attrs.href ?? g.attrs["xlink:href"];
+      const next = href?.startsWith("#") ? this.ids.get(href.slice(1)) : undefined;
+      if (next) return this.stopsOf(next, depth + 1);
+    }
+    return own.map((s) => {
+      const d = this.declOf(s);
+      const c = parseColor(d.get("stop-color") ?? "black");
+      const rgba: Rgba = c && c !== "current" ? c : { rgb: 0, alpha: 1 };
+      return { offset: fraction(s.attrs.offset) ?? 0, rgb: rgba.rgb, alpha: rgba.alpha * (fraction(d.get("stop-opacity")) ?? 1) };
+    });
+  }
+
+  /** The line type for a stroke's dash list, in the drawing's units; null when solid. */
+  dashOf(raw: string, lin: number): DxfLineType | null {
+    if (raw === "none" || raw === "") return null;
+    const vals = raw.split(/[\s,]+/).filter(Boolean).map((p) => lengthPx(p, this.diag));
+    if (vals.some((v) => v === null || v < 0)) return null;
+    const nums = vals as number[];
+    if (nums.reduce((a, b) => a + b, 0) <= 0) return null;
+    const all = nums.length % 2 ? [...nums, ...nums] : nums;
+    const dashes: number[] = [];
+    for (let i = 0; i < all.length; i += 2) dashes.push(all[i] * lin, -all[i + 1] * lin);
+    return { name: "SVG dash", dashes };
+  }
+
+  /** Renders one element with its parent's matrix and style, into this reader's entities. */
+  render(el: XmlNode, parentM: M, parent: CStyle, layer: string, nest: number, chain: readonly string[]): void {
+    if (nest > MAX_DEPTH) return;
+    const colon = el.name.indexOf(":");
+    if (colon >= 0 && el.name.slice(0, colon) !== "svg") return;
+    const name = localOf(el.name);
+    if (SILENT.has(name)) return;
+    if (ANIMATION.has(name)) {
+      this.out.note("animation (not played)");
+      return;
+    }
+    const decl = this.declOf(el);
+    if (decl.get("display") === "none") return;
+    if (name === "image" || name === "foreignObject") {
+      this.out.skip(name);
+      return;
+    }
+    if (!RENDERED.has(name)) {
+      this.out.skip(name);
+      return;
+    }
+    const style = this.styleOf(parent, decl);
+    const m = mul(parentM, parseTransform(el.attrs.transform));
+    const noted = new Set<string>();
+    for (const p of Object.keys(EFFECT_NOTES)) {
+      const v = decl.get(p);
+      if (v !== undefined && v !== "none" && !noted.has(EFFECT_NOTES[p])) {
+        noted.add(EFFECT_NOTES[p]);
+        this.out.note(EFFECT_NOTES[p]);
+      }
+    }
+    if (style.opacity < 1) this.out.note("opacity below 1 (drawn opaque)");
+
+    if (name === "g" || name === "a") {
+      let childLayer = layer;
+      if (name === "g" && el.attrs["inkscape:groupmode"] === "layer") childLayer = el.attrs["inkscape:label"] ?? el.attrs.id ?? layer;
+      else if (name === "g" && nest === 0 && el.attrs.id) childLayer = el.attrs.id;
+      this.children(el, m, style, childLayer, nest + 1, chain);
+    } else if (name === "svg") {
+      const x = len(el.attrs.x, this.vb.w);
+      const y = len(el.attrs.y, this.vb.h);
+      const w = len(el.attrs.width, this.vb.w, this.vb.w);
+      const h = len(el.attrs.height, this.vb.h, this.vb.h);
+      const vb = parseViewBox(el.attrs.viewBox);
+      const inner = mul(mul(m, translate(x, y)), vb ? viewBoxMatrix(vb, w, h, el.attrs.preserveAspectRatio ?? "xMidYMid meet") : ID);
+      this.children(el, inner, style, layer, nest + 1, chain);
+    } else if (name === "switch") {
+      const pick = el.children.find((c) => applies(c));
+      if (pick) this.render(pick, m, style, layer, nest + 1, chain);
+    } else if (name === "use") {
+      this.use(el, m, style, layer, nest, chain);
+    } else if (name === "text") {
+      this.text(el, m, style, layer);
+    } else {
+      this.shape(name, el, m, style, layer);
+    }
+  }
+
+  /** Renders the child elements of a container. */
+  children(el: XmlNode, m: M, style: CStyle, layer: string, nest: number, chain: readonly string[]): void {
+    for (const c of el.children) this.render(c, m, style, layer, nest, chain);
+  }
+
+  /** A use: its target drawn at the use's position, or a symbol drawn into the use's size. */
+  use(el: XmlNode, m: M, style: CStyle, layer: string, nest: number, chain: readonly string[]): void {
+    const href = el.attrs.href ?? el.attrs["xlink:href"];
+    if (!href || !href.startsWith("#")) {
+      this.out.note("use of an external file (not followed)");
+      return;
+    }
+    const id = href.slice(1);
+    const target = this.ids.get(id);
+    if (!target) {
+      this.out.note("use target not found (not drawn)");
+      return;
+    }
+    if (chain.includes(id)) {
+      this.out.skip("use (cycle)");
+      return;
+    }
+    const mu = mul(m, translate(len(el.attrs.x, this.vb.w), len(el.attrs.y, this.vb.h)));
+    const next = [...chain, id];
+    if (localOf(target.name) === "symbol") {
+      const decl = this.declOf(target);
+      if (decl.get("display") === "none") return;
+      const w = len(el.attrs.width, this.vb.w, this.vb.w);
+      const h = len(el.attrs.height, this.vb.h, this.vb.h);
+      const vb = parseViewBox(target.attrs.viewBox);
+      const inner = vb ? mul(mu, viewBoxMatrix(vb, w, h, target.attrs.preserveAspectRatio ?? "xMidYMid meet")) : mu;
+      this.children(target, inner, this.styleOf(style, decl), layer, nest + 1, next);
+      return;
+    }
+    this.render(target, mu, style, layer, nest + 1, next);
+  }
+
+  /** The subpaths of a shape element, in its user units; none when it has no geometry. */
+  geometry(name: string, el: XmlNode): Sub[] {
+    const a = el.attrs;
+    const vw = this.vb.w;
+    const vh = this.vb.h;
+    if (name === "path") return parsePath(a.d ?? "");
+    if (name === "rect") {
+      const x = len(a.x, vw);
+      const y = len(a.y, vh);
+      const w = len(a.width, vw);
+      const h = len(a.height, vh);
+      if (!(w > 0 && h > 0)) return [];
+      let rx = lengthPx(a.rx, vw);
+      let ry = lengthPx(a.ry, vh);
+      if (rx === null && ry === null) rx = ry = 0;
+      else if (rx === null) rx = ry;
+      else if (ry === null) ry = rx;
+      const cr = Math.min(Math.max(rx ?? 0, 0), w / 2);
+      const cs = Math.min(Math.max(ry ?? 0, 0), h / 2);
+      if (cr <= 0 || cs <= 0) {
+        const p = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+        return [{ start: p[0], ops: [{ k: "L", p: p[1] }, { k: "L", p: p[2] }, { k: "L", p: p[3] }, { k: "L", p: p[0] }], closed: true }];
+      }
+      const arc = (cx: number, cy: number, t1: number, p: Pt): Op => ({ k: "A", cx, cy, rx: cr, ry: cs, phi: 0, t1, dt: Math.PI / 2, p });
+      return [
+        {
+          start: { x: x + cr, y },
+          ops: [
+            { k: "L", p: { x: x + w - cr, y } },
+            arc(x + w - cr, y + cs, -Math.PI / 2, { x: x + w, y: y + cs }),
+            { k: "L", p: { x: x + w, y: y + h - cs } },
+            arc(x + w - cr, y + h - cs, 0, { x: x + w - cr, y: y + h }),
+            { k: "L", p: { x: x + cr, y: y + h } },
+            arc(x + cr, y + h - cs, Math.PI / 2, { x, y: y + h - cs }),
+            { k: "L", p: { x, y: y + cs } },
+            arc(x + cr, y + cs, Math.PI, { x: x + cr, y }),
+          ],
+          closed: true,
+        },
+      ];
+    }
+    if (name === "circle" || name === "ellipse") {
+      let rx: number;
+      let ry: number;
+      if (name === "circle") rx = ry = len(a.r, this.diag);
+      else {
+        const ex = lengthPx(a.rx, vw);
+        const ey = lengthPx(a.ry, vh);
+        rx = ex ?? ey ?? 0;
+        ry = ey ?? ex ?? 0;
+      }
+      if (!(rx > 0 && ry > 0)) return [];
+      const cx = len(a.cx, vw);
+      const cy = len(a.cy, vh);
+      const start = { x: cx + rx, y: cy };
+      return [{ start, ops: [{ k: "A", cx, cy, rx, ry, phi: 0, t1: 0, dt: TWO_PI, p: start }], closed: true }];
+    }
+    if (name === "line") {
+      const p = { x: len(a.x1, vw), y: len(a.y1, vh) };
+      return [{ start: p, ops: [{ k: "L", p: { x: len(a.x2, vw), y: len(a.y2, vh) } }], closed: false }];
+    }
+    if (name === "polyline" || name === "polygon") {
+      const nums = (a.points ?? "").match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g)?.map(Number) ?? [];
+      const pts: Pt[] = [];
+      for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i], y: nums[i + 1] });
+      if (pts.length < 2) return [];
+      return [{ start: pts[0], ops: pts.slice(1).map((p) => ({ k: "L" as const, p })), closed: name === "polygon" }];
+    }
+    return [];
+  }
+
+  /** A shape's fill and outline. */
+  shape(name: string, el: XmlNode, m: M, style: CStyle, layer: string): void {
+    if (!style.visible) return;
+    const subs = this.geometry(name, el);
+    if (subs.length === 0) return;
+    const type = name.toUpperCase();
+    const lin = linScale(m);
+
+    if (name !== "line") {
+      const fill = this.paintOf(style.fill, style.color);
+      if (fill) {
+        const rings = subs.map((s) => flatten(s).map((p) => applyM(m, p.x, p.y))).filter((r) => r.length >= 3);
+        if (rings.length) {
+          if (rings.length > 1 && style.fillRule === "nonzero") this.out.note("nonzero fill drawn as even-odd");
+          this.paintNote(fill.alpha * style.fillOpacity * style.opacity, "fill");
+          this.out.entities.push({ type, layer, shape: { kind: "fill", rings }, style: { color: fill.rgb, weight: null, lineType: null } });
+        }
+      }
+    }
+
+    const stroke = this.paintOf(style.stroke, style.color);
+    const width = lengthPx(style.strokeWidth, this.diag) ?? 1;
+    if (stroke && width > 0) {
+      this.paintNote(stroke.alpha * style.strokeOpacity * style.opacity, "stroke");
+      const weight = width * lin * this.mm;
+      const lineType = this.dashOf(style.strokeDash, lin);
+      const sty: DxfStyle = { color: stroke.rgb, weight, lineType };
+      for (const sub of subs) {
+        const arc = circleArc(sub, m);
+        if (arc) {
+          this.out.entities.push({ type, layer, shape: { kind: "arc", center: arc.center, radius: arc.radius, startAngle: arc.start, sweepAngle: arc.sweep }, style: sty });
+          continue;
+        }
+        const pts = flatten(sub).map((p) => applyM(m, p.x, p.y));
+        if (pts.length >= 2) this.out.entities.push({ type, layer, shape: { kind: "polyline", points: pts, closed: sub.closed }, style: sty });
+      }
+    }
+  }
+
+  /** Notes a paint drawn with some transparency: it is drawn opaque. */
+  paintNote(alpha: number, which: string): void {
+    if (alpha < 0.999) this.out.note(`partly transparent ${which} (drawn opaque)`);
+  }
+
+  /** The text runs of a text element: its own text, then each tspan or textPath in order. */
+  runs(el: XmlNode, style: CStyle): Run[] {
+    const out: Run[] = [];
+    const cur = { x: len(firstOf(el.attrs.x), this.vb.w), y: len(firstOf(el.attrs.y), this.vb.h), rot: rotateOf(el.attrs.rotate) };
+    cur.x += len(firstOf(el.attrs.dx), this.vb.w);
+    cur.y += len(firstOf(el.attrs.dy), this.vb.h);
+    const walk = (node: XmlNode, st: CStyle, pos: { x: number; y: number; rot: number }): void => {
+      const own = node.text.replace(/\s+/g, " ").trim();
+      if (own) out.push({ text: own, x: pos.x, y: pos.y, rotate: pos.rot, style: st });
+      for (const c of node.children) {
+        const cn = localOf(c.name);
+        if (cn !== "tspan" && cn !== "textPath" && cn !== "a") continue;
+        const cs = this.styleOf(st, this.declOf(c));
+        if (cn === "textPath") this.out.note("textPath (drawn flat, at its start)");
+        const p = { x: pos.x, y: pos.y, rot: pos.rot };
+        if (c.attrs.x !== undefined) p.x = len(firstOf(c.attrs.x), this.vb.w);
+        if (c.attrs.y !== undefined) p.y = len(firstOf(c.attrs.y), this.vb.h);
+        if (c.attrs.rotate !== undefined) p.rot = rotateOf(c.attrs.rotate);
+        p.x += len(firstOf(c.attrs.dx), this.vb.w);
+        p.y += len(firstOf(c.attrs.dy), this.vb.h);
+        if (c.attrs.x === undefined && c.attrs.y === undefined) this.out.note("text run placed without measuring its advance");
+        walk(c, cs, p);
+      }
+    };
+    walk(el, style, cur);
+    return out;
+  }
+
+  /** A text element: one `text` shape per run with fill, in the drawing's units. */
+  text(el: XmlNode, m: M, style: CStyle, layer: string): void {
+    if (!style.visible) return;
+    const lin = linScale(m);
+    for (const run of this.runs(el, style)) {
+      if (!run.style.visible) continue;
+      const fill = this.paintOf(run.style.fill, run.style.color);
+      if (!fill) continue;
+      this.paintNote(fill.alpha * run.style.fillOpacity * run.style.opacity, "fill");
+      const at = applyM(m, run.x, run.y);
+      const r = (run.rotate * Math.PI) / 180;
+      const dir = applyM(m, Math.cos(r), Math.sin(r));
+      const dirOrigin = applyM(m, 0, 0);
+      const rotation = (((Math.atan2(dir.y - dirOrigin.y, dir.x - dirOrigin.x) / DEG) % 360) + 360) % 360;
+      const size = lengthPx(run.style.fontSize, this.diag) ?? DEFAULT_FONT;
+      const hAlign = run.style.anchor === "middle" ? 2 : run.style.anchor === "end" ? 3 : 1;
+      const shape: DxfShape = { kind: "text", at, text: run.text, height: size * lin * CAP_HEIGHT, rotation, hAlign, vAlign: 2 };
+      this.out.entities.push({ type: "TEXT", layer, shape, style: { color: fill.rgb, weight: null, lineType: null } });
+    }
+  }
+}
+
+/** The first angle of a rotate list, in degrees. */
+function rotateOf(raw: string | undefined): number {
+  const v = firstOf(raw);
+  return v === undefined ? 0 : Number(v) || 0;
+}
+
+/** Whether a switch child applies: no required extension, and English (or no) language. */
+function applies(el: XmlNode): boolean {
+  if (el.attrs.requiredExtensions !== undefined) return false;
+  const lang = el.attrs.systemLanguage;
+  if (lang === undefined) return true;
+  return lang.split(",").some((l) => {
+    const t = l.trim().toLowerCase();
+    return t === "en" || t.startsWith("en-");
+  });
+}
+
+function parseViewBox(raw: string | undefined): ViewBox | null {
+  if (raw === undefined) return null;
+  const n = raw.split(/[\s,]+/).filter(Boolean).map(Number);
+  if (n.length !== 4 || n.some((v) => !Number.isFinite(v))) return null;
+  if (!(n[2] > 0 && n[3] > 0)) return null;
+  return { x: n[0], y: n[1], w: n[2], h: n[3] };
+}
+
+/** Parses a stylesheet's rules: element, class, id and compound selectors in comma lists; anything else is noted and skipped. */
+function parseSheet(css: string, out: Out): Rule[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules: Rule[] = [];
+  let order = 0;
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf("{", i);
+    if (open < 0) break;
+    const prelude = text.slice(i, open).trim();
+    let depth = 1;
+    let j = open + 1;
+    while (j < text.length && depth > 0) {
+      if (text[j] === "{") depth++;
+      else if (text[j] === "}") depth--;
+      j++;
+    }
+    const body = text.slice(open + 1, depth === 0 ? j - 1 : j);
+    i = j;
+    if (!prelude) continue;
+    if (prelude.startsWith("@")) {
+      out.note("CSS at-rule not handled");
+      continue;
+    }
+    const decls = parseDecls(body);
+    for (const part of prelude.split(",")) {
+      const simple = parseSimple(part.trim());
+      if (!simple) {
+        out.note("CSS selector not handled");
+        continue;
+      }
+      rules.push({ simple, order: order++, decls });
+    }
+  }
+  return rules.sort((a, b) => a.simple.spec - b.simple.spec || a.order - b.order);
+}
+
+/**
+ * Reads an SVG document into a drawing and its notes. Throws an Error that says it is not an SVG when the
+ * text does not read as XML or its root is not svg.
+ */
+export function parseSvgReport(text: string): SvgReport {
+  const src = text.replace(/^﻿/, "");
+  let root: XmlNode;
+  try {
+    root = parseXml(src);
+  } catch {
+    throw new Error("not an SVG file: it does not read as XML");
+  }
+  const rootName = localOf(root.name);
+  if (rootName !== "svg" || (root.name.includes(":") && root.name.slice(0, root.name.indexOf(":")) !== "svg")) {
+    throw new Error(`not an SVG file: the root element is <${root.name}>, not <svg>`);
+  }
+
+  const reader = new Reader();
+  const stack: XmlNode[] = [root];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    const id = n.attrs.id;
+    if (id !== undefined && !reader.ids.has(id)) reader.ids.set(id, n);
+    for (let k = n.children.length - 1; k >= 0; k--) stack.push(n.children[k]);
+  }
+  const sheets = findAll(root, "style");
+  reader.rules = parseSheet(sheets.map((s) => s.text).join("\n"), reader.out);
+
+  // the root's size and viewBox: the user units are the viewBox's, scaled to the size in millimetres
+  const vb = parseViewBox(root.attrs.viewBox);
+  const sizeOf = (raw: string | undefined, dim: number | undefined): number => {
+    const v = raw === undefined || raw.trim().endsWith("%") ? null : lengthPx(raw, dim ?? 0);
+    return v !== null && v > 0 ? v : dim ?? 300;
+  };
+  const W = sizeOf(root.attrs.width, vb?.w);
+  const H = sizeOf(root.attrs.height, vb?.h);
+  const view: ViewBox = vb ?? { x: 0, y: 0, w: W, h: H };
+  const par = (root.attrs.preserveAspectRatio ?? "xMidYMid meet").trim().split(/\s+/);
+  const sx = W / view.w;
+  const sy = H / view.h;
+  const none = par[0] === "none";
+  const s = none ? Math.min(sx, sy) : par.includes("slice") ? Math.max(sx, sy) : Math.min(sx, sy);
+  const kx = none ? sx / s : 1;
+  const ky = none ? sy / s : 1;
+  reader.vb = view;
+  reader.diag = Math.sqrt((view.w * view.w + view.h * view.h) / 2);
+  reader.mm = s * MM_PER_PX;
+  // user (x, y) to drawing units: origin at the viewBox's left, y up from its bottom
+  const root0: M = [kx, 0, 0, -ky, -view.x * kx, (view.y + view.h) * ky];
+
+  const rootStyle = reader.styleOf(INITIAL, reader.declOf(root));
+  const m0 = mul(root0, parseTransform(root.attrs.transform));
+  reader.children(root, m0, rootStyle, "0", 0, []);
+
+  const drawing: DxfDrawing = {
+    entities: reader.out.entities,
+    meshes: [],
+    solids: [],
+    skipped: reader.out.skipped,
+    mmPerUnit: reader.mm,
+    hiddenLayers: new Set<string>(),
+    xrefs: [],
+  };
+  return { drawing, notes: reader.out.notes };
+}
+
+/**
+ * Reads an SVG document (the text of a .svg file) into a drawing in the same form a DXF or DGN reads to.
+ * Throws an Error when the text is not an SVG. See parseSvgReport for the notes.
+ */
+export function parseSvg(text: string): DxfDrawing {
+  return parseSvgReport(text).drawing;
+}

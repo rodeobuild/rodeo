@@ -70,7 +70,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [E57 point cloud](#e57-point-cloud-e57) | 1 | ⬜ | ⬜ |
 | [LAS point cloud](#las-point-cloud-las-laz) | 5 | ⬜ | ⬜ |
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
-| [SVG](#svg-svg) | 2 | ⬜ | 1 🟡❔ |
+| [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
 | [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ | 1 🟡❔ |
 | [HPGL plot file](#hpgl-plot-file-plt-hpgl) | 2 | ⬜ | ⬜ |
@@ -651,12 +651,12 @@ Checked without the program by: qpdf's check (through pikepdf), pdfinfo, and pdf
 | PDF/A-2b | pdfaid:part 2 | 2011 | ❔ | ⬜ |  |  |
 | PDF 2.0 (ISO 32000-2) | %PDF-2.0 | 2017 | ✅ | ⬜ |  |  |
 
-### SVG (.svg)
+### SVG (.svg, .svgz)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| SVG 1.1 | version="1.1" | 2003 | ⬜ | 🟡 | `1.1` (default) |  |
-| SVG 2 |  | 2018 | ⬜ | ⬜ |  |  |
+| SVG 1.1 | version="1.1" | 2003 | 🟡 | 🟡 | `1.1` (default) | shapes, paths, text, use and symbols, style sheets and Inkscape or Illustrator layers; a gradient is its middle colour, and pictures, clips, masks and markers are not drawn |
+| SVG 2 |  | 2018 | 🟡 | ⬜ |  | href without xlink is read; mesh gradients, paint-order and transform-origin are not |
 
 ### Encapsulated PostScript (.eps)
 

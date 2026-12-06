@@ -40,6 +40,7 @@ const RODEO_TYPES: FilePickerType[] = [{ description: "Rodeo drawing", accept: {
 
 const DWG_TYPES: FilePickerType[] = [{ description: "AutoCAD drawing", accept: { "application/acad": [".dwg"] } }];
 const DGN_TYPES: FilePickerType[] = [{ description: "MicroStation drawing", accept: { "application/octet-stream": [".dgn"] } }];
+const SVG_TYPES: FilePickerType[] = [{ description: "SVG drawing", accept: { "image/svg+xml": [".svg", ".svgz"] } }];
 /** File > Open takes pictures too: each opens as a new drawing with the picture placed (app.ts openPicture). */
 const PICTURE_TYPES: FilePickerType[] = [
   { description: "Picture", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/gif": [".gif"], "image/webp": [".webp"], "image/bmp": [".bmp"], "image/tiff": [".tif", ".tiff"], "image/heic": [".heic", ".heif"] } },
@@ -71,7 +72,7 @@ const IMPORT_TYPES: FilePickerType[] = [
   { description: "Spreadsheet", accept: { "text/csv": [".csv", ".tsv", ".dif", ".slk", ".sylk", ".xlsx", ".xlsm"] } },
 ];
 /** Everything File > Open (and the start screen's Open) takes. */
-const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...DGN_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
+const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...DGN_TYPES, ...SVG_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
 /** New from Template takes any file File > Open takes: templates first (app.ts openTemplate). */
 const TEMPLATE_OPEN_TYPES: FilePickerType[] = [...TEMPLATE_TYPES, ...OPEN_TYPES.filter((t) => !VWX_TYPES.includes(t))];
 
@@ -154,6 +155,11 @@ export function pickDwg(): Promise<PickedFile | null> {
 /** Asks the user for a MicroStation .dgn file. Resolves null when the picker is cancelled. */
 export function pickDgn(): Promise<PickedFile | null> {
   return pickBinaryDrawing(DGN_TYPES, ".dgn");
+}
+
+/** File > Import SVG…: an SVG picture, read as a drawing of lines, shapes and text. */
+export function pickSvg(): Promise<PickedFile | null> {
+  return pickBinaryDrawing(SVG_TYPES, ".svg,.svgz,image/svg+xml");
 }
 
 /** Asks the user for one file of `types` (`accept` for the plain file input). Resolves null when the picker is cancelled. */

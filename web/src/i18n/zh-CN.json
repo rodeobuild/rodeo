@@ -18894,6 +18894,7 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} 为空（0 字节）。如果它位于 OneDrive、Dropbox 或 iCloud 等云端文件夹中，请等它完全下载到这台电脑后，再重新打开。",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} 太小，不像是图形文件（{1} 字节）。它可能还没有完成下载或复制。",
   "Import DGN…": "导入 DGN…",
+  "Import SVG…": "导入 SVG…",
   "Import VRML or X3D…": "导入 VRML 或 X3D…",
   "Import AMF…": "导入 AMF…",
   "Import LandXML…": "导入 LandXML…",

@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3525 parts: 219 ✅, 1965 🟡, 259 🟠, 1082 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3543 parts: 221 ✅, 1995 🟡, 258 🟠, 1069 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -102,11 +102,11 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Collada (.dae)](dae.md) | 55 | 0 | 39 | 2 | 14 | 0% | 71% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 41 | 13 | 16 | 0 | 12 | 32% | 71% | 2026-12-06 | Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants.… |
-| [3MF (.3mf)](3mf.md) | 33 | 0 | 18 | 0 | 15 | 0% | 55% | 2026-12-06 | Read `texture2d` and `texture2dgroup` with `tex2coord` and the image in the package, into a part's `texture`… |
-| [3D Studio (.3ds)](3ds.md) | 32 | 1 | 14 | 3 | 14 | 3% | 47% | 2026-12-06 | Read the master scale chunk `0x0100` and apply it to the units the dialog gets, so a 3ds Max file in its own… |
+| [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw the beam lattice's beams as lines in the tree (`MeshLine`), so a lattice-only file comes in as edges ins… |
+| [3D Studio (.3ds)](3ds.md) | 32 | 1 | 20 | 2 | 9 | 3% | 66% | 2026-12-06 | Find a public 3DS with a master scale other than 1.0 (a 3ds Max or lib3ds test file), and settle the directio… |
 | [PLY (.ply)](ply.md) | 30 | 7 | 13 | 3 | 7 | 23% | 67% | 2026-12-06 | Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Move… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
-| [STL (.stl)](stl.md) | 23 | 4 | 15 | 0 | 4 | 17% | 83% | 2026-12-06 | Add a check for `parseStl`: round trip through `exportStlBinary` and `exportStlAscii`, a binary file whose he… |
+| [STL (.stl)](stl.md) | 23 | 4 | 17 | 0 | 2 | 17% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
 
 ### Pages and pictures
 
@@ -115,10 +115,10 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [PDF (.pdf)](pdf.md) | 121 | 2 | 69 | 14 | 36 | 2% | 59% | 2026-12-06 | Apply `/UserUnit` on import (`openPdf`'s page size and the content matrix). Moves the "UserUnit" line to 🟡 a… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 57 | 0 | 43 | 5 | 9 | 0% | 75% | 2026-12-06 | Read LOGFONTW's weight, italic and face name, and map them to a regular, bold or italic face of the drawing's… |
+| [SVG (.svg)](svg.md) | 48 | 1 | 36 | 0 | 11 | 2% | 77% | 2026-12-06 | Pictures inside an SVG (`image` with a data URL or a sibling file) placed as image objects, the way DWG IMAGE… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 35 | 0 | 0 | 0 | 35 | 0% | 0% | 2026-12-06 | Read the HP-GL core commands (lines `Command terminator`, `IN`, `SP`, `PU`, `PD`, `PA`, `PR`) into polylines… |
 | [Encapsulated PostScript (.eps)](eps.md) | 33 | 0 | 22 | 0 | 11 | 0% | 67% | 2026-12-06 | Run the output through Ghostscript (or another PostScript interpreter) on a set of outputs in the repo, to co… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read a PDF's 3D annotation and its stream's subtype and length (ties to the 3D annotation line in pdf.md), wi… |
-| [SVG (.svg)](svg.md) | 31 | 0 | 20 | 0 | 11 | 0% | 65% | 2026-12-06 | Read SVG back for the element set the writer uses (`g`, `path`, `ellipse`, `text`, `tspan`, `image`, `clipPat… |
 | [DWF (.dwf, .dwfx)](dwf.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read flyfish-dev/dwf-viewer (AGPL-3.0, so Rodeo can read and port with its licence terms) for the `manifest.x… |
 
 ### Survey, GIS and point clouds

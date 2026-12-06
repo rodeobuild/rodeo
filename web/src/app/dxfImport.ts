@@ -13,6 +13,8 @@
 
 import type { Attributes, EditSession, NewShape } from "../core/index.ts";
 import { parseDgn } from "../import/dgn.ts";
+import { gunzip } from "../import/gzip.ts";
+import { parseSvg } from "../import/svg.ts";
 import { dwgSource, parseDwg, type DwgDrawing } from "../import/dwg.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { meshSolids } from "../import/solids.ts";
@@ -31,7 +33,7 @@ import {
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
-import { pickDgn, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
+import { pickDgn, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
@@ -100,13 +102,13 @@ export async function importDwgFile(scene: Scene, view: View, imported?: (file: 
   imported?.(picked.file instanceof File ? picked.file : new File([picked.file], picked.name));
 }
 
-/** File > Import DGN…: asks for a MicroStation .dgn file and imports it into the active layer, as Import DWG… does a .dwg. */
-export async function importDgnFile(scene: Scene, view: View, imported?: (file: File) => void): Promise<void> {
-  if (!readyToImport("DGN")) return;
+/** File > Import DGN… and Import SVG…: asks for a MicroStation .dgn or an SVG file and imports it into the active layer, as Import DWG… does a .dwg. */
+export async function importDgnFile(scene: Scene, view: View, imported?: (file: File) => void, kind: "DGN" | "SVG" = "DGN"): Promise<void> {
+  if (!readyToImport(kind)) return;
   let picked: PickedFile | null;
   let bytes: Uint8Array;
   try {
-    picked = await pickDgn();
+    picked = await (kind === "SVG" ? pickSvg() : pickDgn());
     if (!picked) return;
     bytes = new Uint8Array(await picked.file.arrayBuffer());
   } catch (err) {
@@ -122,9 +124,14 @@ export function isDgnName(name: string): boolean {
   return /\.dgn$/i.test(name);
 }
 
-/** What a binary drawing file is called, in messages and the undo step. */
-function binaryKind(name: string): "DWG" | "DGN" {
-  return isDgnName(name) ? "DGN" : "DWG";
+/** Whether a drawing file is an SVG picture (or a gzipped one), which comes in as a DWG does. */
+export function isSvgName(name: string): boolean {
+  return /\.svgz?$/i.test(name);
+}
+
+/** What a drawing file read through readBinary is called, in messages and the undo step. */
+function binaryKind(name: string): "DWG" | "DGN" | "SVG" {
+  return isDgnName(name) ? "DGN" : isSvgName(name) ? "SVG" : "DWG";
 }
 
 /**
@@ -133,6 +140,11 @@ function binaryKind(name: string): "DWG" | "DGN" {
  * only a model space. A V8 DGN is refused there, with what to do instead.
  */
 function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>): DwgDrawing {
+  // an SVG's lines, shapes and text, by the SVG reader (import/svg.ts); a .svgz is gzipped
+  if (isSvgName(name)) {
+    const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
+    return { ...parseSvg(text), release: "SVG", space: "model", unreadable: {} };
+  }
   if (!isDgnName(name)) return parseDwg(bytes, xrefs);
   return { ...parseDgn(bytes), release: "MicroStation V7", space: "model", unreadable: {} };
 }
@@ -212,7 +224,7 @@ async function whileShown<T>(name: string, bytes: number, work: () => T): Promis
 }
 
 /** True when there is a drawing and an active layer to import into; otherwise says why. */
-function readyToImport(kind: "DXF" | "DWG" | "DGN"): boolean {
+function readyToImport(kind: "DXF" | "DWG" | "DGN" | "SVG"): boolean {
   if (!store.session) {
     toast(`Open a drawing before importing a ${kind} file.`, "info");
     return false;

@@ -1,0 +1,336 @@
+// Checks the SVG reader under Node. Run from web/:
+//   npx tsx src/import/svg.check.ts
+// Every SVG here is written in the check, with its expected numbers worked by hand (the notes say how),
+// so the checks need no files. Round trip: a drawing written by Rodeo's own SVG writer (exportSvg) is read
+// back. With SVG_SAMPLES set to a folder, every .svg in it (recursively) is read and one row per file is
+// printed (entities by kind, skipped and notes); that walk needs files and prints, it does not fail.
+
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { blankDrawing } from "../core/blank.ts";
+import { openVwx } from "../core/index.ts";
+import type { Pt } from "../core/types.ts";
+import { exportSvg } from "../export/svg.ts";
+import type { DxfDrawing, DxfEntity } from "./dxf.ts";
+import { parseSvg, parseSvgReport } from "./svg.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol;
+const SVG = (attrs: string, body: string): string => `<svg xmlns="http://www.w3.org/2000/svg" ${attrs}>${body}</svg>`;
+/** The drawing of a viewBox of 0 0 10 10 at 10 mm: one user unit is one mm, y flipped about 10. */
+const TEN = 'width="10mm" height="10mm" viewBox="0 0 10 10"';
+
+const ofKind = (d: DxfDrawing, kind: string): DxfEntity[] => d.entities.filter((e) => e.shape.kind === kind);
+/** The first ring of a fill entity, or no points when it is not one. */
+const ringOf = (e: DxfEntity | undefined): Pt[] => (e && e.shape.kind === "fill" ? [...(e.shape.rings[0] ?? [])] : []);
+const pts = (e: DxfEntity): Pt[] => (e.shape.kind === "polyline" ? [...e.shape.points] : []);
+const hasPt = (list: readonly Pt[], x: number, y: number): boolean => list.some((p) => near(p.x, x, 1e-6) && near(p.y, y, 1e-6));
+const bbox = (list: readonly Pt[]): { x0: number; y0: number; x1: number; y1: number } => ({
+  x0: Math.min(...list.map((p) => p.x)),
+  y0: Math.min(...list.map((p) => p.y)),
+  x1: Math.max(...list.map((p) => p.x)),
+  y1: Math.max(...list.map((p) => p.y)),
+});
+
+// ---- refusal ----------------------------------------------------------------------------------
+
+function refuses(text: string): string | null {
+  try {
+    parseSvg(text);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+const notSvg = refuses("<html><body/></html>");
+check(notSvg !== null && /not an SVG file: the root element is <html>/.test(notSvg), `a non-SVG root is refused: ${notSvg}`);
+const broken = refuses("<svg <<<");
+check(broken !== null && /not an SVG file/.test(broken), `text that is not XML is refused: ${broken}`);
+
+// ---- units and the flip -----------------------------------------------------------------------
+
+{
+  // 100 mm over 200 user units is 0.5 mm a unit; the rect fills the viewBox, so its ring is the box, upright
+  const d = parseSvg(SVG('width="100mm" height="50mm" viewBox="0 0 200 100"', '<rect x="0" y="0" width="200" height="100" fill="red"/>'));
+  check(near(d.mmPerUnit, 0.5, 1e-9), `mm per unit is 0.5 for 100 mm over 200 units (${d.mmPerUnit})`);
+  const fill = ofKind(d, "fill")[0];
+  const ring = ringOf(fill);
+  const b = bbox([...ring]);
+  check(near(b.x0, 0) && near(b.x1, 200) && near(b.y0, 0) && near(b.y1, 100), `the rect's ring is the viewBox box (${JSON.stringify(b)})`);
+  check(hasPt([...ring], 0, 100), "the top-left of the SVG (y = 0) is the top of the drawing (y = 100)");
+}
+{
+  // preserveAspectRatio none: 200 mm by 50 mm over a 100 by 100 viewBox stretches x by 4 against y
+  const d = parseSvg(SVG('width="200mm" height="50mm" viewBox="0 0 100 100" preserveAspectRatio="none"', '<rect x="0" y="0" width="100" height="100" fill="red"/>'));
+  const ring = ringOf(ofKind(d, "fill")[0]);
+  const b = bbox(ring);
+  check(near(b.x1, 400, 1e-6) && near(b.y1, 100, 1e-6) && near(d.mmPerUnit, 0.5, 1e-9), `preserveAspectRatio none stretches x to 400 units (${b.x1}), mm per unit 0.5`);
+}
+{
+  // no viewBox: the width and height in px are the user units, 1 unit = 25.4/96 mm
+  const d = parseSvg(SVG('width="96" height="96"', '<rect x="0" y="0" width="10" height="10" fill="red"/>'));
+  check(near(d.mmPerUnit, 25.4 / 96, 1e-12), `no viewBox: 96 px is 25.4 mm (mm per unit ${d.mmPerUnit})`);
+}
+
+// ---- arcs: hand numbers ------------------------------------------------------------------------
+
+{
+  // M0 0 A1 1 0 0 1 2 0: centre (1,0), from angle pi to 2pi through (1,-1). Flipped about 10: centre (1,10),
+  // starts at (0,10) at 180 degrees; the y-flip reverses the sweep, so it is -180 degrees.
+  const d = parseSvg(SVG(TEN, '<path d="M0 0 A1 1 0 0 1 2 0" fill="none" stroke="black"/>'));
+  const a = ofKind(d, "arc")[0];
+  const s = a && a.shape.kind === "arc" ? a.shape : null;
+  check(s !== null && near(s.center.x, 1) && near(s.center.y, 10) && near(s.radius, 1), "arc A1 1 0 0 1 2 0: centre (1,10), radius 1");
+  check(s !== null && near(s.startAngle, 180) && near(s.sweepAngle, -180), `arc sweep -180 from 180 degrees (${s?.startAngle}, ${s?.sweepAngle})`);
+}
+{
+  // M0 0 A2 2 0 0 1 2 0: centre (1, sqrt 3), from 240 to 300 degrees (a 60 degree sweep). Flipped: centre
+  // (1, 10 - sqrt 3), start angle atan2(sqrt 3, -1) = 120 degrees, sweep -60 degrees, ending at (2,10).
+  const d = parseSvg(SVG(TEN, '<path d="M0 0 A2 2 0 0 1 2 0" fill="none" stroke="black"/>'));
+  const s = ofKind(d, "arc")[0]?.shape;
+  check(s?.kind === "arc" && near(s.center.x, 1) && near(s.center.y, 10 - Math.sqrt(3)) && near(s.radius, 2), "small arc: centre (1, 10 - sqrt 3), radius 2");
+  check(s?.kind === "arc" && near(s.startAngle, 120, 1e-6) && near(s.sweepAngle, -60, 1e-6), `small arc: start 120, sweep -60 (${s?.kind === "arc" ? s.startAngle : "-"}, ${s?.kind === "arc" ? s.sweepAngle : "-"})`);
+}
+{
+  // the compact flags: "A2 2 0 01 2 0" is the same arc as "A2 2 0 0 1 2 0"
+  const a = parseSvg(SVG(TEN, '<path d="M0 0 A2 2 0 0 1 2 0" fill="none" stroke="black"/>'));
+  const b = parseSvg(SVG(TEN, '<path d="M0 0 A2 2 0 01 2 0" fill="none" stroke="black"/>'));
+  check(JSON.stringify(a.entities) === JSON.stringify(b.entities), "compact arc flags (01) read as the spaced flags");
+}
+{
+  // a circle stroked is one arc of 360 degrees; an ellipse that is not a circle is a closed polyline on the ellipse
+  const c = parseSvg(SVG(TEN, '<circle cx="5" cy="5" r="3" fill="none" stroke="black"/>'));
+  const s = ofKind(c, "arc")[0]?.shape;
+  check(s?.kind === "arc" && near(s.radius, 3) && near(s.center.x, 5) && near(s.center.y, 5) && near(Math.abs(s.sweepAngle), 360), "circle stroke is an arc of 360 degrees");
+  const e = parseSvg(SVG(TEN, '<ellipse cx="5" cy="5" rx="4" ry="2" fill="none" stroke="black"/>'));
+  const p = pts(ofKind(e, "polyline")[0]);
+  const onEllipse = p.every((q) => near(((q.x - 5) / 4) ** 2 + ((q.y - 5) / 2) ** 2, 1, 1e-9));
+  check(p.length >= 60 && onEllipse && ofKind(e, "arc").length === 0, `ellipse stroke is a polyline on the ellipse (${p.length} points)`);
+}
+
+// ---- rounded corners ---------------------------------------------------------------------------
+
+{
+  // rect 0..10 with rx 2: the top-right corner arc has centre (8,2) and ends at (10,2), flipped to (10,8)
+  const d = parseSvg(SVG(TEN, '<rect x="0" y="0" width="10" height="10" rx="2" fill="blue" stroke="none"/>'));
+  const ring = ringOf(ofKind(d, "fill")[0]);
+  const b = bbox(ring);
+  check(hasPt(ring, 10, 8) && near(b.x0, 0) && near(b.x1, 10) && near(b.y0, 0) && near(b.y1, 10), "rounded rect: corner point (10,8) and the box 0..10");
+  check(!hasPt(ring, 10, 10), "rounded rect: the sharp corner is cut away");
+}
+
+// ---- path commands -----------------------------------------------------------------------------
+
+{
+  // the relative path and its absolute form (worked by hand: M1 1, L3 1, H4, V2, C to (7,3), S to (9,3),
+  // Q to (11,3), T to (13,3)) read to the same drawing
+  const rel = parseSvg(SVG(TEN, '<path d="m1 1 l2 0 h1 v1 c1 0 2 1 3 1 s1 1 2 0 q1 0 2 0 t2 0 z" fill="none" stroke="black"/>'));
+  const abs = parseSvg(SVG(TEN, '<path d="M1 1 L3 1 H4 V2 C5 2 6 3 7 3 S8 4 9 3 Q10 3 11 3 T13 3 Z" fill="none" stroke="black"/>'));
+  check(JSON.stringify(rel.entities) === JSON.stringify(abs.entities) && abs.entities.length === 1, "relative commands (m l h v c s q t z) read as their absolute forms");
+  const p = pts(abs.entities[0]);
+  check(hasPt(p, 13, 7) && hasPt(p, 9, 7), "path points: (13,3) flips to (13,7); (9,3) to (9,7)");
+}
+{
+  // a path with an error reads up to the error: "M0 0 L1 1 X 5" keeps the one segment
+  const d = parseSvg(SVG(TEN, '<path d="M0 0 L1 1 X 5" fill="none" stroke="black"/>'));
+  check(pts(d.entities[0]).length === 2, "a path reads up to its first error");
+}
+
+// ---- transforms ----------------------------------------------------------------------------------
+
+{
+  // translate(2,0) scale(2): (x,y) to (2+2x, 2y); the rect 0..1 becomes 2..4, flipped to y 6..10 -> 10-2y
+  const d = parseSvg(SVG(TEN, '<g transform="translate(2,0) scale(2)"><rect x="0" y="0" width="1" height="1" fill="black" stroke="none"/></g>'));
+  const ring = ringOf(ofKind(d, "fill")[0]);
+  const b = bbox(ring);
+  check(near(b.x0, 2) && near(b.x1, 4) && near(b.y0, 8) && near(b.y1, 10), `translate then scale: box 2..4 by 8..10 (${JSON.stringify(b)})`);
+}
+{
+  // rotate(90 5 5) turns (6,5) to (5,6) and (7,5) to (5,7); flipped they are (5,4) and (5,3)
+  const d = parseSvg(SVG(TEN, '<path transform="rotate(90 5 5)" d="M6 5 L7 5" fill="none" stroke="black"/>'));
+  const p = pts(d.entities[0]);
+  check(hasPt(p, 5, 4) && hasPt(p, 5, 3), "rotate(90 5 5) about a centre");
+}
+{
+  // skewX(45): (0,1) to (1,1), flipped to (1,9)
+  const d = parseSvg(SVG(TEN, '<path transform="skewX(45)" d="M0 0 L0 1" fill="none" stroke="black"/>'));
+  check(hasPt(pts(d.entities[0]), 1, 9), "skewX(45) shears by tan 45 degrees");
+}
+{
+  // matrix(1,0,0,1,3,4) moves (0,0) to (3,4), flipped to (3,6)
+  const d = parseSvg(SVG(TEN, '<path transform="matrix(1 0 0 1 3 4)" d="M0 0 L0 0.001" fill="none" stroke="black"/>'));
+  check(hasPt(pts(d.entities[0]), 3, 6), "matrix(a b c d e f) is read in its own order");
+}
+
+// ---- use, symbol and cycles --------------------------------------------------------------------
+
+{
+  // use x=2 y=3 under scale(2): the rect 0..1 becomes (4..6, 6..8), flipped to y 2..4
+  const d = parseSvg(SVG(TEN, '<defs><rect id="r" width="1" height="1"/></defs><use href="#r" x="2" y="3" transform="scale(2)" fill="black" stroke="none"/>'));
+  const b = bbox(ringOf(ofKind(d, "fill")[0]));
+  check(near(b.x0, 4) && near(b.x1, 6) && near(b.y0, 2) && near(b.y1, 4), `use with x, y and a transform (${JSON.stringify(b)})`);
+}
+{
+  // a symbol's viewBox 0 0 1 1 fitted into a use of 10 by 10: the unit square fills the box
+  const d = parseSvg(SVG(TEN, '<symbol id="s" viewBox="0 0 1 1"><rect width="1" height="1" stroke="none" fill="black"/></symbol><use href="#s" width="10" height="10"/>'));
+  const b = bbox(ringOf(ofKind(d, "fill")[0]));
+  check(near(b.x0, 0) && near(b.x1, 10) && near(b.y0, 0) && near(b.y1, 10), "symbol with a viewBox fitted by use width and height");
+}
+{
+  const d = parseSvg(SVG(TEN, '<use id="u" href="#u"/>'));
+  check((d.skipped["use (cycle)"] ?? 0) === 1, "a use that uses itself is counted, not followed");
+}
+
+// ---- styles ------------------------------------------------------------------------------------
+
+const fillOf = (body: string, rootAttrs = ""): number | undefined => {
+  const d = parseSvg(SVG(`${TEN} ${rootAttrs}`, body));
+  const f = ofKind(d, "fill")[0];
+  return f ? f.style.color : undefined;
+};
+check(fillOf('<rect width="1" height="1" fill="#f00"/>') === 0xff0000, "fill #rgb");
+check(fillOf('<rect width="1" height="1" fill="#1a2b3c"/>') === 0x1a2b3c, "fill #rrggbb");
+check(fillOf('<rect width="1" height="1" fill="rgb(0, 128, 255)"/>') === 0x0080ff, "fill rgb()");
+check(fillOf('<rect width="1" height="1" fill="rgb(100%, 0%, 0%)"/>') === 0xff0000, "fill rgb() with percentages");
+check(fillOf('<rect width="1" height="1" fill="hsl(120, 100%, 25%)"/>') === 0x008000, "fill hsl() is rgb(0,128,0)");
+check(fillOf('<rect width="1" height="1" fill="Navy"/>') === 0x000080, "fill a colour name, case free");
+check(fillOf('<rect width="1" height="1" fill="#abc"/>') === 0xaabbcc, "fill #abc");
+check(fillOf('<rect width="1" height="1" fill="currentColor"/>', 'color="#123456"') === 0x123456, "fill currentColor takes color");
+check(fillOf('<rect width="1" height="1" fill="rgba(255,0,0,0.5)"/>') === 0xff0000, "fill rgba() keeps the colour");
+check(fillOf('<rect width="1" height="1" fill="#f00" style="fill:#00f"/>') === 0x0000ff, "the style attribute beats the presentation attribute");
+{
+  const d = parseSvg(SVG(TEN, '<style>.a{fill:#ff0000} #b{fill:#008000} rect{stroke:blue}</style><rect class="a" width="1" height="1"/><rect id="b" class="a" width="1" height="1"/>'));
+  const fills = ofKind(d, "fill").map((e) => e.style.color);
+  check(fills[0] === 0xff0000 && fills[1] === 0x008000, "a sheet: .class then #id (the id is more specific)");
+}
+{
+  const { notes } = parseSvgReport(SVG(TEN, '<style>g rect{fill:red} @media print{rect{fill:blue}}</style><rect width="1" height="1" fill="none"/>'));
+  check((notes["CSS selector not handled"] ?? 0) === 1 && (notes["CSS at-rule not handled"] ?? 0) === 1, "descendant selectors and at-rules are noted, not applied");
+}
+check(ofKind(parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" display="none"/>')), "fill").length === 0, "display none is left out");
+{
+  const d = parseSvg(SVG(TEN, '<g visibility="hidden"><rect width="1" height="1" fill="black"/><rect visibility="visible" x="2" width="1" height="1" fill="black"/></g>'));
+  check(ofKind(d, "fill").length === 1, "visibility hidden is left out, a visible child is kept");
+}
+{
+  const d = parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" stroke="black" stroke-width="0.5" stroke-dasharray="2 1"/>'));
+  const line = d.entities.find((e) => e.shape.kind === "polyline");
+  check(line?.style.weight !== null && near(line?.style.weight ?? 0, 0.5, 1e-9), `stroke-width 0.5 is 0.5 mm (${line?.style.weight})`);
+  check(line?.style.lineType?.dashes.length === 2 && near(line.style.lineType.dashes[0], 2) && near(line.style.lineType.dashes[1], -1), "stroke-dasharray 2 1 is dashes 2 and gap -1");
+}
+{
+  const d = parseSvg(SVG(TEN, '<path d="M0 0 L1 1" fill="none" stroke="#00ff00" stroke-width="2" stroke-opacity="0.5"/>'));
+  const { notes } = parseSvgReport(SVG(TEN, '<path d="M0 0 L1 1" fill="none" stroke="#00ff00" stroke-opacity="0.5"/>'));
+  check(d.entities[0].style.color === 0x00ff00 && (notes["partly transparent stroke (drawn opaque)"] ?? 0) === 1, "a partly transparent stroke is drawn opaque and counted");
+}
+
+// ---- gradients, pattern, clip, marker, image -----------------------------------------------------
+
+{
+  const d = parseSvg(SVG(TEN, '<defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/><stop offset="0.5" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect width="1" height="1" fill="url(#g)" stroke="none"/>'));
+  const { notes } = parseSvgReport(SVG(TEN, '<defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/><stop offset="0.5" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect width="1" height="1" fill="url(#g)" stroke="none"/>'));
+  check(ofKind(d, "fill")[0]?.style.color === 0x00ff00 && (notes["gradient fill (middle stop)"] ?? 0) === 1, "a gradient fill takes the middle stop's colour (noted)");
+}
+{
+  const { drawing, notes } = parseSvgReport(SVG(TEN, '<defs><pattern id="p"><rect width="1" height="1"/></pattern></defs><rect width="1" height="1" fill="url(#p)"/>'));
+  check(drawing.entities.length === 0 && (notes["pattern fill (not drawn)"] ?? 0) === 1, "a pattern fill is not drawn and is noted");
+}
+{
+  const { drawing, notes } = parseSvgReport(SVG(TEN, '<defs><clipPath id="c"><rect width="1" height="1"/></clipPath></defs><rect width="5" height="5" fill="black" stroke="none" clip-path="url(#c)"/>'));
+  check(ofKind(drawing, "fill").length === 1 && (notes["clip-path (drawn unclipped)"] ?? 0) === 1, "a clip-path is ignored and the content drawn unclipped (noted)");
+}
+{
+  const d = parseSvg(SVG(TEN, '<image href="data:image/png;base64,AAAA" width="1" height="1"/><foreignObject><div/></foreignObject><frobnicate/>'));
+  check(d.skipped["image"] === 1 && d.skipped["foreignObject"] === 1 && d.skipped["frobnicate"] === 1, "image, foreignObject and an unknown element are counted as skipped");
+}
+{
+  const { notes } = parseSvgReport(SVG(TEN, '<marker id="m"><path d="M0 0"/></marker><path d="M0 0 L1 1" marker-end="url(#m)" stroke="black"/>'));
+  check((notes["marker (not drawn)"] ?? 0) === 1, "a marker reference is noted and not drawn");
+}
+{
+  // switch takes the first child that applies: the first has a required extension, so the second draws
+  const d = parseSvg(SVG(TEN, '<switch><rect requiredExtensions="http://x" width="1" height="1" fill="#ff0000"/><rect width="1" height="1" fill="#00ff00"/></switch>'));
+  check(ofKind(d, "fill").length === 1 && ofKind(d, "fill")[0].style.color === 0x00ff00, "switch draws the first child that applies");
+}
+
+// ---- layers --------------------------------------------------------------------------------------
+
+{
+  const body = `<g inkscape:groupmode="layer" inkscape:label="Walls" id="layer1"><rect width="1" height="1" fill="black" stroke="none"/><g><rect x="2" width="1" height="1" fill="black" stroke="none"/></g></g><g id="Layer_2"><rect x="4" width="1" height="1" fill="black" stroke="none"/></g><rect x="6" width="1" height="1" fill="black" stroke="none"/>`;
+  const d = parseSvg(SVG(`${TEN} xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"`, body));
+  const layers = ofKind(d, "fill").map((e) => e.layer);
+  check(layers[0] === "Walls" && layers[1] === "Walls" && layers[2] === "Layer_2" && layers[3] === "0", `layers: Inkscape label, nested inherits, Illustrator top-level id, else "0" (${layers.join(",")})`);
+}
+
+// ---- text ----------------------------------------------------------------------------------------
+
+{
+  // x 2 y 4, middle anchor, size 2: the first run "Hi" is at (2,6) (y flipped), height 2 * 0.72 cap height.
+  // The tspan at (5,6) rotated 90 is at (5,4), reads upward (world 270 degrees), keeps the middle anchor.
+  const d = parseSvg(SVG(TEN, '<text x="2" y="4" font-size="2" text-anchor="middle" fill="black">Hi<tspan x="5" y="6" rotate="90">There</tspan></text>'));
+  const t = d.entities.filter((e) => e.shape.kind === "text");
+  const a = t[0]?.shape;
+  const b = t[1]?.shape;
+  check(t.length === 2, "text with a tspan gives one text per run");
+  check(a?.kind === "text" && near(a.at.x, 2) && near(a.at.y, 6) && near(a.height, 2 * 0.72) && a.hAlign === 2 && near(a.rotation, 0), "text run: at (2,6), cap height 1.44, middle");
+  check(b?.kind === "text" && near(b.at.x, 5) && near(b.at.y, 4) && b.text === "There" && near(b.rotation, 270, 1e-6), `tspan run: at (5,4), rotated to 270 (${b?.kind === "text" ? b.rotation : "-"})`);
+}
+
+// ---- round trip through Rodeo's own writer --------------------------------------------------------
+
+{
+  const s = openVwx(blankDrawing("mm"), "svg-read.vwx");
+  const layer = s.doc.layers()[0].id;
+  s.addObjects(layer, [
+    { kind: "rect", x0: 0, y0: 0, x1: 100, y1: 50 },
+    { kind: "arc", center: { x: 300, y: 0 }, radius: 40, startAngle: 0, sweepAngle: 360 },
+    { kind: "line", a: { x: 0, y: 200 }, b: { x: 100, y: 200 } },
+  ]);
+  const text = exportSvg(s.doc, [layer]);
+  let d: DxfDrawing | null = null;
+  try {
+    d = parseSvg(text);
+  } catch (err) {
+    console.log(`     ${err instanceof Error ? err.message : err}`);
+  }
+  check(d !== null && d.entities.length > 0, `Rodeo's own SVG reads back (${d?.entities.length ?? 0} entities)`);
+  if (d) {
+    const kinds = d.entities.map((e) => e.shape.kind);
+    check(kinds.includes("polyline") || kinds.includes("arc") || kinds.includes("fill"), `round trip: outlines and fills read (${[...new Set(kinds)].join(", ")})`);
+    const r = parseSvgReport(text).notes;
+    console.log(`     round-trip notes: ${JSON.stringify(r)}`);
+  }
+}
+
+// ---- the public walk (prints, does not fail) ------------------------------------------------------
+
+const folder = process.env.SVG_SAMPLES;
+if (folder) {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.svg$/i.test(name)) files.push(p);
+    }
+  };
+  walk(folder);
+  for (const f of files.sort()) {
+    try {
+      const { drawing, notes } = parseSvgReport(readFileSync(f, "utf8"));
+      const kinds: Record<string, number> = {};
+      for (const e of drawing.entities) kinds[e.shape.kind] = (kinds[e.shape.kind] ?? 0) + 1;
+      console.log(`row ${f.slice(folder.length + 1)} | entities ${JSON.stringify(kinds)} | skipped ${JSON.stringify(drawing.skipped)} | notes ${JSON.stringify(notes)}`);
+    } catch (err) {
+      console.log(`row ${f.slice(folder.length + 1)} | refused: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+}
+
+console.log(failures === 0 ? "all svg checks pass" : `${failures} svg check(s) FAILED`);
+process.exit(failures === 0 ? 0 : 1);

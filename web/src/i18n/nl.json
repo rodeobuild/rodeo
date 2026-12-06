@@ -18975,6 +18975,7 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} is leeg (0 bytes). Staat het in een clouddmap zoals OneDrive, Dropbox of iCloud, wacht dan tot het klaar is met downloaden naar deze computer en open het daarna opnieuw.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} is te klein om een tekening te zijn ({1} bytes). Misschien is het downloaden of kopiëren nog niet klaar.",
   "Import DGN…": "DGN importeren…",
+  "Import SVG…": "SVG importeren…",
   "Import VRML or X3D…": "VRML of X3D importeren…",
   "Import AMF…": "AMF importeren…",
   "Import LandXML…": "LandXML importeren…",
