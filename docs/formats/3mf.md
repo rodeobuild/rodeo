@@ -12,7 +12,7 @@
 | Checks | `web/src/import/threemf.check.ts` (units, an unknown unit said, a build transform with a quarter turn, a mirrored placement, components placed twice, the production extension's `p:path`, base materials and colour groups, multi-property and composite colours, a texture group with its PNG (and a mirrored one, and a missing image), beams and balls counted, a slice-stacked object counted, a beam-only file refused, the required extensions said or refused, a support object left out, bad faces and a cycle, and the packages that must fail; each package built in memory as a stored zip). `THREEMF_SAMPLES=<folder>` walks the public files: 21 of 23 read, 2 beam-lattice-only files refused with that reason |
 | References | [3MF Core specification](https://github.com/3MFConsortium/spec_core) (BSD-2-Clause, per the survey); [3MF samples and conformance files](https://github.com/3MFConsortium/3mf-samples) (BSD-2-Clause, per the survey); [lib3mf](https://github.com/3MFConsortium/lib3mf) (the consortium's reference implementation; licence not checked here); [hannobraun/3mf-rs](https://github.com/hannobraun/3mf-rs) (Rust reader and writer; the survey finds no licence it can name, so read for facts only); the three.js 3MF loader (MIT, per the survey) |
 | Test files | 3MF Consortium's `3mf-samples` (core, material with a textured file `multipletextures.3mf` and `sphere_logo.3mf`, production, slices, beam lattice), listed in `version-samples/SOURCES.tsv`; the packages `threemf.check.ts` builds in memory |
-| Last swept | 2026-12-06 against `73107ee0` |
+| Last swept | 2026-12-06 against `8d40e6b4` |
 
 ## Versions
 
@@ -23,7 +23,7 @@ How each version is told apart and what changed. Rodeo reads the core as one ver
 | 3MF core 1.x (2015) | model namespace `http://schemas.microsoft.com/3dmanufacturing/core/2015/02` on the root `model` element of `3D/3dmodel.model` (from the survey; Rodeo does not check it) | the base here: resources, build, unit, metadata, objects and components | 🟡 read: 21 of the 23 public files in `3mf-samples` (core, material, production, slices) come in; the 2 beam-lattice-only files are refused; not written (export ⬜) |
 | Materials extension (1.x) | its own namespace on `basematerials`, `colorgroup`, `texture2d`, `texture2dgroup`, `compositematerials`, `multiproperties` | adds colour and texture resources to the core's base materials | 🟡 base materials, colour groups, textures (PNG and JPEG, `tex2coord`) read; composite and multi-property materials read as their first colour (a mix is said); `p2`, `p3` and the tile styles not read |
 | Production extension | its namespace on `p:path`, `p:UUID` and the build item and component attributes | model parts other than the root, named by a path, and UUIDs on each element | 🟡 `p:path` read (the other part is read with its own ids); UUIDs not read |
-| Beam lattice, slice, secure content, displacement | their own namespaces and elements | beams and balls; slice stacks; encrypted model parts; displacement maps | 🟡 beams and balls counted and not drawn; slice stacks drawn from their own mesh (said); secure content refused with the reason; displacement said, not applied |
+| Beam lattice, slice, secure content, displacement | their own namespaces and elements | beams and balls; slice stacks; encrypted model parts; displacement maps | 🟡 beams drawn as six-sided struts and balls as octahedra (all 3 public lattice files read); slice stacks drawn from their own mesh (said); secure content refused with the reason; displacement said, not applied |
 
 ## Ledger
 
@@ -61,7 +61,7 @@ Code: `web/src/import/threemf.ts` (`readObject`, `PRINTED`, `emit`)
 - [ ] 🟡 **`mesh` `triangles` and `triangle` (v1, v2, v3)** — all — Rodeo: reads — three corners; a triangle with two equal corners, an index out of range or a bad coordinate is a bad face, counted in `skipped`
 - [ ] 🟡 **Triangle colour (`pid`, `p1`, else the object's `pid` and `pindex`, else the inherited colour)** — all — Rodeo: reads — the colour resource's entry at `p1`; a triangle with no colour is drawn without one
 - [ ] ⬜ **Triangle `p2`, `p3` (per-vertex property indices, multi-properties)** — all — Rodeo: — — not read; only `p1` is used (a triangle's first corner colour, or a multi-property's first colour)
-- [ ] 🟡 **`mesh` `beamlattice` (balls, beams, beamsets, lattice)** — all — Rodeo: reads — the object's triangles come in; its beams and balls are counted in `skipped` (`beam`, `ball`) and not drawn; a file that is only a beam lattice is refused with that reason. Beamsets, `ballmode` and the lattice's own settings are not read
+- [ ] 🟡 **`mesh` `beamlattice` (balls, beams, beamsets, lattice)** — all — Rodeo: reads — each beam (`v1`, `v2`, `r1`, `r2`, the lattice's `radius` by default, its `pid` and `p1`) is a six-sided strut closed flat at both ends, added to the object's triangles in its colour (`latticeTriangles`); each ball (`vindex`, `r`, the lattice's `ballradius`) an octahedron; the import says how many. Checked in `threemf.check.ts` (triangle counts, sides facing out) and on `variable_voronoi.3mf` (1,291 beams of varying radius, seen in the dev server), `pyramid_beamlattice.3mf` (391) and `spinal_implant.3mf` (11,821 beams beside its shell, 242,092 triangles). Not read: `cap1`/`cap2` and the lattice `cap` (sphere and hemisphere ends are drawn flat), `p2`, beamsets, `ballmode`, `minlength`, `precision`, and the `clippingmesh` and `representationmesh` the lattice may name (the representation mesh is drawn as any other object only if the build places it)
 - [ ] 🟡 **`mesh` `slicestack` and `slice` (slice extension)** — all — Rodeo: reads — an object given only as a slice stack (no mesh) is counted as `slice stack`; one with its low-resolution mesh is drawn from that mesh and the import says so. The slices (`/2D/…` parts and their polygons) are not read
 
 ### Components and build
@@ -98,15 +98,14 @@ Code: none
 - **History.** The reader came in with commit 87132a98 (2026-11-20). No writer exists.
 - **Texture origin.** Taken as the spec says (lower left, v up), and the public textured files come in with their pictures. Whether the picture lands the right way up in the drawing was not compared by eye against the 3MF Consortium's render (`multipletextures.png` exists in the samples and is the next check).
 - **Slice stacks** in the 3 public slice files (`box_sliced`, `sphere_sliced`, `torus_sliced`) each have a 12-face low-resolution mesh that is drawn; the slices they name are not read, so the drawing is the coarse shape, not the sliced one.
-- **Beam-only files** (`variable_voronoi.3mf` with 1,291 beams, `pyramid_beamlattice.3mf` with 391) are refused. The lattice-only print is the common case for a beam lattice, so refusing it is a gap until beams are drawn (Next 1).
 - **Secure content** was not tested on a file: no public secure-content sample was found. The refusal is checked on a built package only.
 - **`p2` and `p3`** (the per-vertex property indices of the materials extension) are not read, so a triangle whose three corners have different colours takes the colour at `p1` only.
-- **Empty objects** that hold only components are drawn as nothing and are not counted; beams are counted (see above).
+- **Empty objects** that hold only components are drawn as nothing and are not counted.
 - **Unit default.** A model with no `unit` attribute is millimetres, the core's default.
 
 ## Next
 
-1. Draw the beam lattice's beams as lines in the tree (`MeshLine`), so a lattice-only file comes in as edges instead of being refused. Moves the beam lattice line to ✅ once the public beam files draw.
+1. Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` when the lattice names one. Moves the beam lattice line to ✅.
 2. Read `p2` and `p3` (per-vertex colour gradients and the multi-property indices), so a gradient triangle comes in as the file gives it. Moves the `p2`/`p3` line to 🟡.
 3. Read the slices (`/2D/…` parts) and draw a sliced object from them, not from its low-resolution mesh. Moves the slice stack line to ✅.
 4. Read the tile styles (`tilestyleu`, `tilestylev`: wrap, mirror, clamp) on textures, so tiled triangles come in as tiled. Moves the texture line to ✅ once one tiled file is checked against its render.

@@ -303,7 +303,9 @@ Blender gets a Rodeo collection with a collection per design layer and an object
 
 Colours, base materials and textures come in (a texture mapped by the file's texture coordinates); a triangle of several colours takes its first one.
 
-**Limits:** supports and other non-printing objects are left out and counted. A file that is only a beam lattice is refused, and an object built from slices comes in as its own mesh.
+A beam lattice comes in as six-sided struts (each as thick as its beam) and its balls as small octahedra.
+
+**Limits:** supports and other non-printing objects are left out and counted. Beam ends are drawn flat, and an object built from slices comes in as its own mesh.
 
 ### SketchUp
 

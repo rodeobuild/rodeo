@@ -596,7 +596,7 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| 3MF core 1.x |  | 2015 | ✅ | ⬜ |  | colours, base materials and textures; a beam lattice is refused and sliced objects are drawn from their meshes; 21 of 23 3MF Consortium samples read |
+| 3MF core 1.x |  | 2015 | ✅ | ⬜ |  | colours, base materials, textures and beam lattices (as struts); sliced objects are drawn from their meshes; all 23 3MF Consortium samples read |
 
 ### VRML and X3D (.wrl, .wrz, .x3d, .x3dv, .x3dz)
 

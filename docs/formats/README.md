@@ -102,7 +102,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Collada (.dae)](dae.md) | 55 | 0 | 39 | 2 | 14 | 0% | 71% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 41 | 13 | 16 | 0 | 12 | 32% | 71% | 2026-12-06 | Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants.… |
-| [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw the beam lattice's beams as lines in the tree (`MeshLine`), so a lattice-only file comes in as edges ins… |
+| [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |
 | [3D Studio (.3ds)](3ds.md) | 32 | 1 | 20 | 2 | 9 | 3% | 66% | 2026-12-06 | Find a public 3DS with a master scale other than 1.0 (a 3ds Max or lib3ds test file), and settle the directio… |
 | [PLY (.ply)](ply.md) | 30 | 7 | 13 | 3 | 7 | 23% | 67% | 2026-12-06 | Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Move… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |

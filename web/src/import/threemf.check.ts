@@ -216,22 +216,33 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
   check(f.parts[0]?.texture === undefined && (f.warnings ?? []).some((w) => w.includes("missing.png")), "texture: an image not in the package draws the faces plain, and the warning names it");
 }
 
-// ---- beam lattice and slices: counted, the shell's triangles drawn ---------------------------------
+// ---- beam lattice and slices: beams as struts, balls as octahedra, slice stacks counted ------------
 
 {
-  const lattice = `<beamlattice><beams><beam v1="0" v2="1"/><beam v1="1" v2="2"/></beams><balls><ball vindex="0"/></balls></beamlattice>`;
+  const lattice = `<beamlattice radius="0.1"><beams><beam v1="0" v2="1"/><beam v1="1" v2="2" r1="0.2"/></beams><balls><ball vindex="0"/></balls></beamlattice>`;
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles>${lattice}</mesh></object>` +
     `<object id="2" type="model" slicestackid="7"/></resources><build><item objectid="1"/><item objectid="2"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
-  check(f.parts.flatMap((p) => p.faces).length === 1, "beams: the lattice object's shell triangle is drawn");
-  check(f.skipped.beam === 2 && f.skipped.ball === 1, `beams: two beams and a ball are counted, not drawn (skipped ${JSON.stringify(f.skipped)})`);
+  // a strut is 6 sides of 2 triangles and two ends of 4; a ball is 8
+  check(f.parts.flatMap((p) => p.faces).length === 1 + 2 * 20 + 8, `beams: the shell triangle, two struts and a ball are drawn (${f.parts.flatMap((p) => p.faces).length} triangles)`);
+  check(f.skipped.beam === undefined && (f.warnings ?? []).some((w) => w.includes("2 lattice beams are drawn as six-sided struts") && w.includes("1 ball")), "beams: the struts and ball are said, not counted as left out");
   check(f.skipped["slice stack"] === 1, `slices: an object built from a slice stack with no mesh is counted (skipped ${JSON.stringify(f.skipped)})`);
 }
 
 {
-  // a file that is only a beam lattice is refused with that reason, not as having no meshes
-  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/></vertices><beamlattice><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
-  check(throwsWith(() => parse3mf(pack(MODEL("millimeter", body))), "is a beam lattice"), "beams only: the file is refused as a beam lattice");
+  // a file that is only a beam lattice comes in as its struts, the sides facing out from the beam's axis
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  const faces = f.parts.flatMap((p) => p.faces);
+  check(faces.length === 20, `beams only: one strut of 20 triangles (${faces.length})`);
+  let outward = 0;
+  for (const t of faces) {
+    const [a, b, c] = [t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)];
+    const n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])];
+    const m = [(a[0] + b[0] + c[0]) / 3 - 5, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+    if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] > 0) outward++;
+  }
+  check(outward === 20, `beams only: every triangle faces away from the strut's middle (${outward} of 20)`);
 }
 
 // ---- colour groups mixed in a multi-property group and a composite; the extensions a file needs --------

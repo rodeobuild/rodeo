@@ -66,7 +66,7 @@ interface ObjectDef {
   xyz: Float64Array;
   tris: Tri[];
   components: Component[];
-  /** the beam lattice's beams and balls, which are counted and not drawn */
+  /** the beam lattice's beams and balls, drawn as six-sided struts and small octahedra (their triangles are in tris) */
   beams: number;
   balls: number;
   /** whether the object is built from slices (a slice stack it names) */
@@ -246,11 +246,9 @@ function readObject(el: XmlNode): ObjectDef {
           p: [p1, p2, p3],
         });
       }
-    // a beam lattice's beams and balls, counted: the triangles of its shell are drawn as any other
-    for (const lattice of kids(mesh, "beamlattice")) {
-      obj.beams += kids(lattice, "beams").flatMap((b) => kids(b, "beam")).length;
-      obj.balls += kids(lattice, "balls").flatMap((b) => kids(b, "ball")).length;
-    }
+    // a beam lattice's beams and balls, drawn as six-sided struts and small octahedra in the object's own
+    // colour, added to its triangles
+    for (const lattice of kids(mesh, "beamlattice")) latticeTriangles(lattice, obj);
   }
   for (const comps of kids(el, "components"))
     for (const c of kids(comps, "component")) {
@@ -258,6 +256,104 @@ function readObject(el: XmlNode): ObjectDef {
       if (objectId !== null) obj.components.push({ objectId, matrix: matrixOf(attr(c, "transform")), path: attr(c, "path") });
     }
   return obj;
+}
+
+/** The sides a beam is drawn with: a hexagonal strut is the fewest that still reads as round. */
+const STRUT_SIDES = 6;
+
+/**
+ * A beam lattice (the 3MF beam lattice extension) as triangles of `obj`: each beam a six-sided strut from
+ * its v1 to its v2, r1 to r2 across (the lattice's radius when not given), closed flat at both ends (its
+ * sphere and hemisphere caps are drawn flat; where struts meet, the joint is filled by its neighbours);
+ * each ball an octahedron of its radius at its vertex. The new vertices are added after the mesh's own.
+ */
+function latticeTriangles(lattice: XmlNode, obj: ObjectDef): void {
+  const radius = Number(attr(lattice, "radius") ?? 0);
+  const ballRadius = Number(attr(lattice, "ballradius") ?? radius);
+  const beams = kids(lattice, "beams").flatMap((b) => kids(b, "beam"));
+  const balls = kids(lattice, "balls").flatMap((b) => kids(b, "ball"));
+  const base = obj.xyz;
+  const nBase = base.length / 3;
+  const extra: number[] = [];
+  const at = (i: number): [number, number, number] => [base[3 * i], base[3 * i + 1], base[3 * i + 2]];
+  const add = (x: number, y: number, z: number): number => {
+    extra.push(x, y, z);
+    return nBase + extra.length / 3 - 1;
+  };
+  const tri = (a: number, b: number, c: number, pid: string | null, p: number): void => {
+    obj.tris.push({ v: [a, b, c], pid, p: [p, p, p] });
+  };
+  for (const beam of beams) {
+    const v1 = Number(attr(beam, "v1"));
+    const v2 = Number(attr(beam, "v2"));
+    if (!(v1 >= 0 && v1 < nBase && v2 >= 0 && v2 < nBase)) continue;
+    const r1 = Number(attr(beam, "r1") ?? radius);
+    const r2 = Number(attr(beam, "r2") ?? r1);
+    const a = at(v1);
+    const b = at(v2);
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const len = Math.hypot(d[0], d[1], d[2]);
+    if (!(len > 0) || !(r1 > 0 || r2 > 0)) continue;
+    const z = d.map((c) => c / len);
+    // two directions across the beam: u away from the axis's smallest component, w = z × u
+    const seed = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const dot = seed[0] * z[0] + seed[1] * z[1] + seed[2] * z[2];
+    const u0 = [seed[0] - dot * z[0], seed[1] - dot * z[1], seed[2] - dot * z[2]];
+    const ul = Math.hypot(u0[0], u0[1], u0[2]);
+    const u = u0.map((c) => c / ul);
+    const w = [z[1] * u[2] - z[2] * u[1], z[2] * u[0] - z[0] * u[2], z[0] * u[1] - z[1] * u[0]];
+    const ring = (p: [number, number, number], r: number): number[] => {
+      const out: number[] = [];
+      for (let k = 0; k < STRUT_SIDES; k++) {
+        const t = (2 * Math.PI * k) / STRUT_SIDES;
+        const c = Math.cos(t) * r;
+        const s = Math.sin(t) * r;
+        out.push(add(p[0] + c * u[0] + s * w[0], p[1] + c * u[1] + s * w[1], p[2] + c * u[2] + s * w[2]));
+      }
+      return out;
+    };
+    const lo = ring(a, r1);
+    const hi = ring(b, r2);
+    const pid = attr(beam, "pid") ?? obj.pid;
+    const p = Number(attr(beam, "p1") ?? obj.pindex);
+    for (let k = 0; k < STRUT_SIDES; k++) {
+      const k1 = (k + 1) % STRUT_SIDES;
+      // the sides, wound so their faces look outward (the ring turns anticlockwise about the axis)
+      tri(lo[k], lo[k1], hi[k1], pid, p);
+      tri(lo[k], hi[k1], hi[k], pid, p);
+      // the flat ends: v2's facing along the axis, v1's against it
+      if (k > 0 && k1 > 0) {
+        tri(hi[0], hi[k], hi[k1], pid, p);
+        tri(lo[0], lo[k1], lo[k], pid, p);
+      }
+    }
+    obj.beams++;
+  }
+  for (const ball of balls) {
+    const v = Number(attr(ball, "vindex"));
+    const r = Number(attr(ball, "r") ?? ballRadius);
+    if (!(v >= 0 && v < nBase) || !(r > 0)) continue;
+    const c = at(v);
+    const px = add(c[0] + r, c[1], c[2]);
+    const nx = add(c[0] - r, c[1], c[2]);
+    const py = add(c[0], c[1] + r, c[2]);
+    const ny = add(c[0], c[1] - r, c[2]);
+    const pz = add(c[0], c[1], c[2] + r);
+    const nz = add(c[0], c[1], c[2] - r);
+    const pid = attr(ball, "pid") ?? obj.pid;
+    const p = Number(attr(ball, "p") ?? obj.pindex);
+    for (const [x, y] of [[px, py], [py, nx], [nx, ny], [ny, px]] as const) {
+      tri(x, y, pz, pid, p);
+      tri(y, x, nz, pid, p);
+    }
+    obj.balls++;
+  }
+  if (extra.length) {
+    const xyz = new Float64Array(base.length + extra.length);
+    xyz.set(base);
+    xyz.set(extra, base.length);
+    obj.xyz = xyz;
+  }
 }
 
 /** One model part: its objects and colour and texture resources, and (for the root model) its build items. */
@@ -403,6 +499,8 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
   };
   let plainCorners = 0;
   let slicedDrawn = 0;
+  let latticeBeams = 0;
+  let latticeBalls = 0;
   let tiled = 0;
   let mixed = 0;
   const acc = new Map<string, { group: string | undefined; name: string; color: Rgba | null; texture: number | undefined; faces: number[][]; uvs: number[][] }>();
@@ -430,9 +528,8 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
       count(obj.type);
       return;
     }
-    // the lattice and slice parts of a printed object are counted, not drawn
-    count("beam", obj.beams);
-    count("ball", obj.balls);
+    latticeBeams += obj.beams;
+    latticeBalls += obj.balls;
     if (obj.sliced) {
       // a slice stack's own mesh is its low-resolution shape; the slices themselves are not read
       if (obj.tris.length === 0) count("slice stack");
@@ -493,12 +590,12 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     const group = item.label ?? obj?.name ?? `Object ${item.objectId}`;
     emit(next, part, item.objectId, item.matrix, null, group, 0, []);
   }
-  if (acc.size === 0 && (skipped.beam ?? 0) > 0) throw new Error(`this 3MF file is a beam lattice (${skipped.beam.toLocaleString("en")} beams), which isn't read yet`);
+  if (latticeBeams || latticeBalls) warnings.push(`${latticeBeams.toLocaleString("en")} lattice ${latticeBeams === 1 ? "beam is" : "beams are"} drawn as six-sided struts with flat ends${latticeBalls ? `, and ${latticeBalls.toLocaleString("en")} ${latticeBalls === 1 ? "ball" : "balls"} as octahedra` : ""}`);
   if (acc.size === 0) throw new Error("no meshes in this 3MF file");
   if (mixed) warnings.push(`${mixed.toLocaleString("en")} ${mixed === 1 ? "triangle mixes" : "triangles mix"} colours, which a part can't show, so ${mixed === 1 ? "it is" : "they are"} drawn in the first`);
   if (tiled) warnings.push(`${tiled.toLocaleString("en")} ${tiled === 1 ? "triangle has" : "triangles have"} texture coordinates past the image's edge; the file's tile style is not read, so their tiling is not drawn`);
   if (slicedDrawn) warnings.push(`${slicedDrawn.toLocaleString("en")} ${slicedDrawn === 1 ? "object is" : "objects are"} built from slices: drawn from ${slicedDrawn === 1 ? "its" : "their"} own mesh, the slices are not read`);
-  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are counted, not drawn)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
+  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are drawn as struts; clipping and representation meshes are not read)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
   for (const prefix of required) if (partial[prefix]) warnings.push(`the file needs ${partial[prefix]}`);
   if (plainCorners) warnings.push(`${plainCorners.toLocaleString("en")} ${plainCorners === 1 ? "triangle's texture is" : "triangles' textures are"} not read, so drawn plain`);
 
