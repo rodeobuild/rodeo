@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3624 parts: 304 ✅, 2159 🟡, 292 🟠, 869 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3624 parts: 304 ✅, 2160 🟡, 292 🟠, 868 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -99,7 +99,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 56 | 5 | 18 | 14% | 75% | 2026-12-06 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
 | [Autodesk FBX (.fbx)](fbx.md) | 87 | 32 | 36 | 2 | 17 | 37% | 78% | 2026-12-06 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [glTF (.glb, .gltf)](glb.md) | 82 | 4 | 57 | 5 | 16 | 5% | 74% | 2026-12-06 | Apply the PNG texture alpha: give `MeshTexture` an alpha field (from `decodePng`'s `rgba[3]`) and let the ren… |
-| [Collada (.dae)](dae.md) | 56 | 0 | 42 | 2 | 12 | 0% | 75% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
+| [Collada (.dae)](dae.md) | 56 | 0 | 43 | 2 | 11 | 0% | 77% | 2026-12-06 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-06 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |

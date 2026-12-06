@@ -21,6 +21,10 @@ export interface ModelPiece {
   opacity: number;
   /** 9 floats (three x, y, z corners) per triangle, counter-clockwise seen from outside; mm, z up */
   triangles: Float32Array;
+  /** the drawing's texture (its resource index) the piece shows by `uvs`, when it places one itself */
+  texture?: number;
+  /** (u, v) at each triangle corner, 6 per triangle, fractions of the image, v up (Mesh3D.uvs) */
+  uvs?: Float32Array;
 }
 
 export interface ModelObject {
@@ -148,7 +152,7 @@ export function modelOf(doc: VwxDocument, layerIds: ReadonlySet<string>, symbols
         objects.set(id, obj);
         list.push(obj);
       }
-      if (!obj.instance) obj.pieces.push({ color: m.color, opacity: m.opacity, triangles: m.triangles });
+      if (!obj.instance) obj.pieces.push({ color: m.color, opacity: m.opacity, triangles: m.triangles, ...(m.texture > 0 && m.uvs ? { texture: m.texture, uvs: m.uvs } : {}) });
     }
   };
   gather(

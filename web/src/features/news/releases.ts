@@ -38,6 +38,7 @@ export const RELEASES: readonly Release[] = [
 - glTF models come in with their morph targets' shapes, and meshopt-compressed normals and rotations; a glTF's cameras become saved views.
 - DXF and DWG polylines that taper come in as filled shapes, and multiline text that changes colour or size part way comes in run by run.
 - STEP and IGES colours come in as the file gives them; they came in darker before.
+- Export Collada keeps textures, and Collada 1.5.0 files from Khronos' test suite open.
 - IFC elements show their materials, wall and slab layers and classification codes in Object Info, and IFC 2x files open.
 - IGES files come in at their own size even when OpenCascade misreads the unit, and IGES 4.0 files open.
 - FBX curves and lines come in, and Maya models that don't inherit their parent's scale sit where Maya puts them.

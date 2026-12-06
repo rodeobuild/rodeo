@@ -478,7 +478,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### Collada (SketchUp)
 
-**Export Collada (SketchUp)…** asks for the version, COLLADA 1.4.1 (as before) or 1.5.0, and writes it in metres, z up, a node per layer and object, which SketchUp's **File › Import** and Blender read at full size with its colours.
+**Export Collada (SketchUp)…** asks for the version, COLLADA 1.4.1 (as before) or 1.5.0, and writes it in metres, z up, a node per layer and object, which SketchUp's **File › Import** and Blender read at full size with its colours. A mesh that shows a texture by its own texture coordinates is written with its picture inside the `.dae`, so it comes back textured into Rodeo; Blender keeps the texture slot but not a picture held inside the file.
 
 ### PLY
 

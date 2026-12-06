@@ -4062,8 +4062,8 @@ export class App {
         const { exportFbx } = await import("../export/fbx.ts");
         await out(`${name}.fbx`, new Blob([exportFbx(modelOf(doc, layers, true), undefined, version as FbxVersion | undefined) as BlobPart], { type: "application/octet-stream" }));
       } else if (format === "dae") {
-        const { exportColladaParts } = await import("../export/collada.ts");
-        await out(`${name}.dae`, partsBlob(exportColladaParts(modelOf(doc, layers, true), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
+        const { colladaModelOf, exportColladaParts } = await import("../export/collada.ts");
+        await out(`${name}.dae`, partsBlob(exportColladaParts(colladaModelOf(modelOf(doc, layers, true), doc), undefined, version as ColladaVersion | undefined), "model/vnd.collada+xml"));
       } else if (format === "ply") {
         const { exportPly } = await import("../export/ply.ts");
         await out(`${name}.ply`, new Blob([exportPly(modelOf(doc, layers), version as PlyVersion | undefined) as BlobPart], { type: "application/octet-stream" }));

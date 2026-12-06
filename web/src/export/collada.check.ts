@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { parseCollada } from "../import/collada.ts";
 import { type MeshPart, treeFaces, unfoldTree } from "../import/mesh.ts";
-import { COLLADA_DEFAULT, COLLADA_VERSIONS, type ColladaVersion, exportCollada } from "./collada.ts";
+import { COLLADA_DEFAULT, COLLADA_VERSIONS, type ColladaModel, type ColladaVersion, exportCollada, type TexturedPiece } from "./collada.ts";
 import type { Model3D } from "./scene3d.ts";
 
 type V3 = [number, number, number];
@@ -113,6 +113,68 @@ for (const version of COLLADA_VERSIONS) {
   assert.equal(exportCollada(scene(), when), exportCollada(scene(), when, "1.4.1"), "the default is 1.4.1");
   assert.throws(() => exportCollada(scene(), when, "2.0" as ColladaVersion), { message: "Rodeo doesn't write COLLADA 2.0 (it writes 1.4.1, 1.5.0)" });
   console.log("ok   Collada: the default is 1.4.1; an unknown version is refused");
+}
+
+// textures: a piece that shows one of the model's images is written with the picture in library_images, its
+// (u, v) pairs as a TEXCOORD source and a textured diffuse on its material; read back, it is a textured part
+// with the same faces, uvs and picture. A piece whose uvs do not fit its triangles, or whose texture is not
+// in the model, is written plain.
+{
+  const brick = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3, 250, 251]);
+  // a 1 m square in the plane y = 0, as two triangles (9 numbers each, in mm, z up), and its uvs, 6 per triangle
+  const square = new Float32Array([0, 0, 0, 1000, 0, 0, 1000, 0, 1000, 0, 0, 0, 1000, 0, 1000, 0, 0, 1000]);
+  const squareUvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
+  const wall: TexturedPiece = { color: "#ffffff", opacity: 1, triangles: square, texture: 0, uvs: squareUvs };
+  const badUvs: TexturedPiece = { color: "#ffffff", opacity: 1, triangles: square, texture: 0, uvs: new Float32Array(6) };
+  const missing: TexturedPiece = { color: "#ffffff", opacity: 1, triangles: square, texture: 3, uvs: squareUvs };
+  const model: ColladaModel = {
+    layers: [
+      {
+        id: "T",
+        name: "Textured",
+        elevation: 0,
+        objects: [
+          { id: "w", name: "Wall", className: "None", pieces: [wall, piece("#ff0000", box(2000, 0, 0, 3000, 1000, 1000))] },
+          { id: "u", name: "Bad uvs", className: "None", pieces: [badUvs] },
+          { id: "m", name: "Missing texture", className: "None", pieces: [missing] },
+        ],
+      },
+    ],
+    textures: [{ name: "Brick", image: brick, mime: "image/png" }],
+  };
+  for (const version of COLLADA_VERSIONS) {
+    const text = exportCollada(model, when, version);
+    assert.equal(text.match(/<library_images>/g)?.length, 1, `${version} texture: one library_images`);
+    assert.ok(text.includes(`<image id="img1" name="Brick"><init_from>data:image/png;base64,${Buffer.from(brick).toString("base64")}</init_from></image>`), `${version} texture: the picture inside the file`);
+    assert.ok(text.indexOf("<library_images>") < text.indexOf("<library_effects>"), `${version} texture: images before effects (the schema's order)`);
+    assert.equal(text.match(/<texture texture="fx\d+-sampler" texcoord="CHANNEL1"\/>/g)?.length, 1, `${version} texture: one textured material`);
+    assert.ok(text.includes('<input semantic="TEXCOORD" source="#geom1-uvs" offset="1" set="0"/>'), `${version} texture: the TEXCOORD input`);
+
+    const f = parseCollada(text);
+    assert.equal(f.textures?.length, 1, `${version} texture: one texture read`);
+    const read = f.textures![0];
+    assert.equal(read.name, "Brick", `${version} texture: its name`);
+    assert.equal(read.mime, "image/png", `${version} texture: its media type`);
+    assert.deepEqual(Array.from(read.image), Array.from(brick), `${version} texture: its bytes`);
+
+    const parts = partsOfFile(f);
+    const wall = parts.find((p) => p.name === "Wall" && p.texture === 0);
+    assert.ok(wall, `${version} texture: the wall is a textured part`);
+    assert.equal(wall.faces.length, 2, `${version} texture: two triangles`);
+    assert.equal(wall.color, undefined, `${version} texture: a textured part has no flat colour`);
+    const mm = f.frame!.mm;
+    for (let i = 0; i < 2; i++) {
+      const want = Array.from(square.slice(9 * i, 9 * i + 9));
+      const got: number[] = wall.faces[i].map((v: number) => v * mm);
+      assert.ok(got.every((v: number, k: number) => Math.abs(v - want[k]) < 1e-3), `${version} texture: triangle ${i} corners in mm`);
+      assert.deepEqual(wall.uvs?.[i].map((v) => Math.round(v * 1e6) / 1e6), Array.from(squareUvs.slice(6 * i, 6 * i + 6)), `${version} texture: triangle ${i} uvs`);
+    }
+    const plain = parts.find((p) => p.name === "Wall" && p.texture === undefined);
+    assert.equal(plain?.faces.length, 12, `${version} texture: the plain red box beside it`);
+    assert.ok(parts.some((p) => p.name === "Bad uvs" && p.texture === undefined && p.faces.length === 2), `${version} texture: uvs that do not fit make a plain piece`);
+    assert.ok(parts.some((p) => p.name === "Missing texture" && p.texture === undefined && p.faces.length === 2), `${version} texture: a texture not in the model makes a plain piece`);
+  }
+  console.log("ok   Collada textures: the picture, uvs and textured material round-trip; a bad uvs or texture is written plain");
 }
 
 console.log("collada: all passed");

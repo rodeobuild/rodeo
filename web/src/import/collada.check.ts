@@ -9,6 +9,9 @@
 // Blender imports the exported file and reports its objects (count, world bounds in metres, material
 // colours), which must match the reader; and Blender builds a scene, exports it with
 // bpy.ops.wm.collada_export, and the reader's face counts and bounds must match Blender's.
+// With DAE_SAMPLES set to a folder, every .dae in it is read and printed, and with BLENDER too Blender imports each
+// one: its triangle count and vertex positions are compared with the reader's and printed as rows (a difference is
+// reported, not failed: Blender drops or reads some files differently, as the format page says).
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -614,6 +617,8 @@ check(decodeCollada(enc("\uFEFF<COLLADA/>")) === "<COLLADA/>", "a UTF-8 byte ord
 // ---- real public files: DAE_SAMPLES names a folder, every .dae, .kmz and .zae in it is read -----------
 
 const samples = process.env.DAE_SAMPLES;
+/** The public .dae files read above that have a visual scene, for the Blender comparison below. */
+const sampleReads: { file: string; flat: MeshPart[]; mm: number }[] = [];
 if (samples) {
   console.log(`samples in ${samples}`);
   const walk = (dir: string): string[] =>
@@ -634,6 +639,7 @@ if (samples) {
       const up = /<up_axis>\s*([^<]*?)\s*</.exec(source)?.[1] ?? "(none)";
       const unit = /<unit[^>]*\smeter="([^"]*)"/.exec(source)?.[1] ?? "(none)";
       const flat = read.tree ? unfoldTree(read.tree) : read.parts;
+      if (lower.endsWith(".dae")) sampleReads.push({ file, flat, mm: read.frame?.mm ?? 1 });
       const faces = flat.reduce((n, p) => n + p.faces.length, 0);
       const textured = flat.filter((p) => p.texture !== undefined).length;
       const lines = read.tree ? treeLines(read.tree).lines : 0;
@@ -761,6 +767,35 @@ for ob in bpy.context.scene.objects:
 print("JSON " + json.dumps({"objects": objects}))
 `;
 
+/** Imports each file given after -- with Blender's importer and prints each mesh object's triangles and world vertices (metres, Z up). */
+const DUMP_PY = `
+import bpy, json, math, sys
+argv = sys.argv[sys.argv.index("--") + 1:]
+out = {}
+def finite(v):
+    return v if math.isfinite(v) else None
+for path in argv:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    try:
+        bpy.ops.wm.collada_import(filepath=path)
+    except Exception as e:
+        out[path] = {"error": str(e)}
+        continue
+    bpy.context.view_layer.update()
+    objs = []
+    for ob in bpy.context.scene.objects:
+        if ob.type != "MESH":
+            continue
+        me = ob.data
+        me.calc_loop_triangles()
+        # the corners of its triangles, in the world, as the reader's faces are
+        verts = [[finite(c) for c in (ob.matrix_world @ me.vertices[i].co)] for tri in me.loop_triangles for i in tri.vertices]
+        nan = sum(1 for v in verts for c in v if c is None)
+        objs.append({"faces": len(me.loop_triangles), "verts": verts, "nan": nan})
+    out[path] = {"objects": objs}
+print("JSON " + json.dumps(out))
+`;
+
 // ---- Blender ------------------------------------------------------------------------------
 
 const blender = process.env.BLENDER;
@@ -846,6 +881,50 @@ if (!blender) {
     check(placed.length === 7, `Blender symbols: two Seats, four Legs and the Table (${placed.length} objects)`);
     check(seatAt([1.5, 1, 0.7], [2, 1.5, 0.75]) && seatAt([4.5, 0, 0.4], [5, 0.5, 0.45]), "Blender symbols: the turned and the mirrored Chair's Seats where they were");
     check(placed.some((o) => boxNear(o, [4.5, 0.46, 0], [4.54, 0.5, 0.4], 1e-5)), "Blender symbols: a mirrored Chair's Leg, placed through both instances, where it was");
+    // (d) Blender reads each public .dae the reader read: the triangle count and the set of vertex positions must agree,
+    // with the file's axes or Blender's (Y up turned to Z up). Blender gives NaN for lookat and skew and drops some faces
+    // it cannot read, so a file that differs is printed as a row and counted, not failed
+    if (sampleReads.length) {
+      // a NaN (Blender's answer for a lookat or skew) comes out as null
+      const batch = runBlender(DUMP_PY, sampleReads.map((s) => s.file)) as Record<string, { error?: string; objects?: { faces: number; verts: (number | null)[][]; nan: number }[] }>;
+      // a point's cell at a tenth of a millimetre; two files' points agree when each is in a cell next to the other's
+      const cell = (v: (number | null)[]): number[] | null => (v.every((c) => c !== null) ? v.map((c) => Math.round((c as number) * 1e4)) : null);
+      const cellKey = (c: number[]): string => c.join(" ");
+      const near = (c: number[], into: Set<string>): boolean => {
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (into.has(cellKey([c[0] + dx, c[1] + dy, c[2] + dz]))) return true;
+        return false;
+      };
+      let agree = 0;
+      for (const { file, flat, mm } of sampleReads) {
+        const name = relative(samples!, file);
+        const b = batch[file];
+        const objects = b?.objects ?? [];
+        const k = mm / 1000;
+        // the reader's corners, in metres (its faces are in the file's units, scaled to millimetres by the frame)
+        const mine: number[][] = flat.flatMap((p) =>
+          p.faces.flatMap((f) => {
+            const corners: number[][] = [];
+            for (let i = 0; i + 2 < f.length; i += 3) corners.push([f[i] * k, f[i + 1] * k, f[i + 2] * k]);
+            return corners;
+          }),
+        );
+        const tris = flat.reduce((n, p) => n + p.faces.reduce((m, f) => m + f.length / 3 - 2, 0), 0);
+        const blenderTris = objects.reduce((n, o) => n + o.faces, 0);
+        const blenderCells = objects.flatMap((o) => o.verts.map(cell)).filter((c): c is number[] => c !== null);
+        const nan = objects.reduce((n, o) => n + o.nan, 0);
+        const blenderSet = new Set(blenderCells.map(cellKey));
+        // every point of one side has a point of the other in its cell or a neighbour, both ways
+        const agrees = (mine2: number[][]): boolean => {
+          const own = new Set(mine2.map((v) => cellKey(v.map((c) => Math.round(c * 1e4)))));
+          return mine2.every((v) => near(v.map((c) => Math.round(c * 1e4)), blenderSet)) && blenderCells.every((c) => near(c, own));
+        };
+        const yUp = (v: number[]): number[] => [v[0], -v[2], v[1]];
+        const matches = nan > 0 ? "NaN from Blender" : agrees(mine) ? "as the file" : agrees(mine.map(yUp)) ? "Y up turned to Z up" : "no";
+        if (b?.error || (matches !== "no" && matches !== "NaN from Blender" && tris === blenderTris)) agree++;
+        console.log(`  Blender ${name} | triangles reader ${tris} Blender ${blenderTris} | vertex positions ${matches}${b?.error ? ` | Blender: ${b.error}` : ""}`);
+      }
+      console.log(`  Blender agrees on ${agree} of ${sampleReads.length} public .dae files (triangles and vertex positions)`);
+    }
   } catch (e) {
     check(false, `Blender checks ran (${(e as Error).message})`);
   } finally {

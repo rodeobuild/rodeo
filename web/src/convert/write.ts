@@ -223,8 +223,8 @@ async function model3dBytes(
       return exportFbx(scene3d.modelOf(doc, set, true), undefined, version as import("../export/fbx.ts").FbxVersion | undefined);
     }
     case "dae": {
-      const { exportColladaParts } = await import("../export/collada.ts");
-      return encodeParts(exportColladaParts(scene3d.modelOf(doc, set, true), undefined, version as import("../export/collada.ts").ColladaVersion | undefined));
+      const { colladaModelOf, exportColladaParts } = await import("../export/collada.ts");
+      return encodeParts(exportColladaParts(colladaModelOf(scene3d.modelOf(doc, set, true), doc), undefined, version as import("../export/collada.ts").ColladaVersion | undefined));
     }
     case "3dm": {
       const { export3dm } = await import("../export/rhino.ts");
