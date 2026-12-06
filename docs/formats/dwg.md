@@ -1,0 +1,269 @@
+# AutoCAD DWG (.dwg)
+
+AutoCAD's native drawing format, from Release 1 (1982) to the 2018 layout that AutoCAD 2018 to 2026 still save. It is a custom binary format, not published by Autodesk as a spec. The file is a set of named sections (header, classes, object map, objects; from R2004 each section is cut into compressed, sometimes encrypted pages) and every object is a bit-packed record whose fields depend on the release. The reference is the Open Design Alliance's "Open Design Specification for .dwg files" (v5.4.1 is the version Rodeo's reader follows); LibreDWG and ACadSharp were used as cross-checks. Rodeo reads R13 (AC1012) to the 2018 layout (AC1032) and decodes only the objects it draws; it does not write DWG (it writes DXF, see [dxf.md](dxf.md)).
+
+| | |
+|---|---|
+| Kind | program |
+| Extensions | `.dwg` |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#autocad-dwg-dwg) has the import/export tick for every version |
+| Byte notes | none in FORMAT.md. The reference is the ODA Open Design Specification for .dwg files, v5.4.1 (the reader's stated basis; LibreDWG's diff against 5.4.2 is in the survey). Section names come from ACadSharp, not checked against a file here |
+| Rodeo code | read: `web/src/import/dwg.ts` (whole reader), `web/src/import/xclip.ts` (clipped inserts), `web/src/convert/versions.ts` (which releases open); write: none |
+| Checks | `web/src/import/dwg.check.ts` (built R2000 and R2004 files; with `DWG_SAMPLES` set, every public sample against its DXF twin), `web/src/import/xclip.check.ts` |
+| References | LibreDWG (GPL-3.0, C, reads all releases from R1.2 and writes DWG; the widest reader, with its own R2007 page code); ACadSharp (MIT, C#, reads and writes R14 to 2018; its object model is the cross-check for the object decoders); yun-petrel DwgParser (Apache-2.0, C#, AC1015 to AC1032 with cross-version conversion); ODA Open Design Specification for .dwg files (free, Open Design Alliance); ODA File Converter (closed binary; one of the checks named in VERSIONS.md) |
+| Test files | public sample files only: LibreDWG's test data (one folder per release) and ACadSharp's samples, read through `DWG_SAMPLES`. Not run in this sweep |
+| Last swept | 2026-12-06 against `baa91b41` |
+
+## Versions
+
+Marker: the six bytes at 0x00. Rodeo's reader takes R13 on; older files are refused with a message that says to save them as DXF or as a newer DWG. The version rows are in [docs/VERSIONS.md](../VERSIONS.md#autocad-dwg-dwg).
+
+| Version | Marker in the file | What changes from the version before | Ledger |
+|---|---|---|---|
+| AutoCAD 1.0 | `MC0.0` | first MicroCAD release; a layout of its own, not read (LibreDWG reads it; the ODA spec's pre-R13 chapter is not checked here) | ⬜ refused |
+| AutoCAD 1.2 | `AC1.2` | pre-R13 layout, same family as 1.0; refused | ⬜ refused |
+| AutoCAD 1.4 | `AC1.40` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD 2.0 | `AC1.50` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD 2.10 | `AC2.10` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD 2.5 | `AC1002` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD 2.6 | `AC1003` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD Release 9 | `AC1004` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD Release 10 | `AC1006` | pre-R13 layout; refused | ⬜ refused |
+| AutoCAD Release 11 and 12 | `AC1009` | R11 and R12 share one layout; refused, with the message to save as DXF | ⬜ refused |
+| AutoCAD Release 13 | `AC1012` | first layout read. Section locator table at 0x15 (records 0 header, 1 classes, 2 object map). Text is code-page TV strings in the data stream. Object headers carry the entity's EED before its handle, and entities have previous and next links. Thickness and extrusion are full-width BD / 3BD | 🟡 read |
+| AutoCAD Release 14 | `AC1014` | same object forms as R13 for every type Rodeo reads (the reader takes R13 and R14 as one branch). The header reads the current viewport handle | 🟡 read |
+| AutoCAD 2000 to 2002 | `AC1015` | single-bit forms BT and BE (zero thickness, default extrusion). Handle stream offset (RL) given before the handle. Layer and line type handles move into the entity head after the colour. DD (default-relative) doubles in LINE and LWPOLYLINE. Previous and next entity links still there unless their bit is set. Header read from here (for $INSUNITS and $LTSCALE) | 🟡 read |
+| AutoCAD 2004 to 2006 | `AC1018` | encrypted file header at 0x80, page map and section map, LZ77 page compression (R2004 variant). Colours in CMC form (true colour, colour book, names). No prev/next links; owned-object counts on block headers; xdic presence bit | 🟡 read |
+| AutoCAD 2007 to 2009 | `AC1021` | Reed-Solomon coded system pages (read without correction), the R2007 LZ77 variant, UTF-16 text (TU) moved to a string stream after the data, sized in bits just before the handles | 🟡 read |
+| AutoCAD 2010 to 2012 | `AC1024` | object type as an OT code (2-bit forms, 0x1F0 + byte for a class), handle-stream size (MC) before the object, maintenance byte (0x0B) gates an extra header field and class field, visual style handles in the entity head | 🟡 read |
+| AutoCAD 2013 to 2017 | `AC1027` | REQUIREDVERSIONS in the header (BLL); binary-data bit in the entity head; new spline scenarios; ACIS data of solids, regions and bodies leaves the entity for the AcDsPrototype_1b section | 🟡 read |
+| AutoCAD 2018 and newer | `AC1032` | an ATTRIB can hold multi-line MTEXT (a kind byte, 2 and 4); one more RL in the header and in the classes section; otherwise the 2013 layout | 🟡 read |
+| not in VERSIONS.md: AutoCAD 2005 code | `AC1019` | code defined but not used by any release (LibreDWG notes it). Rodeo refuses it: not in its release list | ⬜ refused |
+| not in VERSIONS.md: 2027 or later | `AC10xx` above 1032 (none seen) | no sample and no code seen. Rodeo reads any code above 1032 with the 2018 layout, which is a guess until one is seen | 🟡 guessed |
+
+## Ledger
+
+### File header and version marker
+
+Code: `web/src/import/dwg.ts` (`fileOf`, `readDwg`, `headerOf`)
+
+- [ ] 🟡 **Version marker (bytes 0 to 5)** — all — Rodeo: reads — six ASCII bytes such as `AC1032`; mapped to a release name. `fileOf` clamps any code above 1032 to the 2018 layout, so a later code reads as 2018 by guess
+- [ ] 🟡 **Maintenance release byte (0x0B)** — R2010 on — Rodeo: reads — only gates the extra header field and class field in R2010 and R2013 (when above 3); the other values of the byte are not known
+- [ ] 🟡 **Code page (0x13, a 16-bit number)** — all — Rodeo: reads — picks the text decoder for TV strings through a table of about 46 code pages (`CODE_PAGES`); a code page not in the table falls back to windows-1252; the table has not been checked entry by entry against the spec
+- [ ] ⬜ **Image seeker (0x0D, a long) and reserved bytes (0x06 to 0x0A, 0x0C, 0x0E to 0x12, 0x17 to 0x18)** — all — Rodeo: — — the thumbnail's offset and zero or unknown fields; not read
+
+### Section table, page map and section map
+
+Code: `web/src/import/dwg.ts` (`sections15`, `sections18`, `sections21`, `systemPage`, `systemPage21`, `deinterleave`, `objectMap`)
+
+- [ ] 🟡 **Section locator records (R13 to R2000)** — AC1012, AC1014, AC1015 — Rodeo: reads — a count at 0x15 and records of 9 bytes from 0x19 (number byte, seeker, size); records 0 (header), 1 (classes) and 2 (object map) are read, others are ignored
+- [ ] 🟡 **Encrypted file header (R2004 on, 0x80, 0x6C bytes)** — AC1018, AC1021, AC1024, AC1027, AC1032 — Rodeo: reads — XORed with a fixed 16-bit LCG sequence; check text `AcFssFcAJMB` at its start (else "damaged"); page map offset at 0x54 (+0x100); section map id at 0x5C. Other fields unknown and unread
+- [ ] 🟡 **R2007 file header and metadata (0x80, 0x400 bytes of interleaved Reed-Solomon blocks)** — AC1021 — Rodeo: reads — three interleaved blocks of 239 bytes de-interleaved without correction; metadata decompressed and eight 64-bit fields read at 0x18, 0x38, 0x50, 0x58, 0xB0, 0xC0, 0xC8, 0xD8; maps counted from 0x480. Remaining metadata (0x110 bytes) unread; damage is not corrected
+- [ ] 🟡 **Page map (R2004 on)** — AC1018 to AC1032 — Rodeo: reads — system page of pairs (page number as i32, size as u32); a negative number is a gap that carries 16 more bytes, skipped; pages start at 0x100 and follow one another
+- [ ] 🟡 **Section map (R2004 and 2010+)** — AC1018 to AC1032 — Rodeo: reads — section count, then per section its size (u64), page count, max page size, compressed flag (value 2), encrypted flag (value 1), a 64-byte name and page records (page number, size, offset as u64). Only the wanted sections are decoded (see below); other entries are stepped over
+- [ ] 🟡 **Section map (R2007)** — AC1021 — Rodeo: reads — same role with a UTF-16 name of a length given in the entry and an encoding field (4 = Reed-Solomon 251-byte blocks, de-interleaved first); page ids as u64
+- [ ] 🟡 **Data page header (32 bytes, R2004 on)** — AC1018 to AC1032 — Rodeo: reads — compressed size (u32 at +8) XORed with `0x4164536B` xor the page's file offset. The other header fields (page type, decompressed size, checksum) are not read and no checksum is checked
+- [ ] 🟡 **Object map (AcDb:Handles)** — all — Rodeo: reads — runs of at most 2,032 bytes, each with a big-endian size, then (handle step, location step) pairs as unsigned and signed-by-bit values; each run's trailing CRC is stepped over, not checked. Zero handle steps are skipped
+- [ ] 🟠 **Section name list beyond the five read** — R2004 on — Rodeo: — — names AcDb:SummaryInfo, AcDb:Preview, AcDb:AppInfo, AcDb:AppInfoHistory, AcDb:AuxHeader, AcDb:FileDepList, AcDb:RevHistory, AcDb:Security, AcDb:VBAProject, AcDb:Template, AcDb:ObjFreeSpace and AcDb:SecondHeader are named in ACadSharp's section list; their data is located by the map and not read
+- [ ] 🟡 **Sections read (AcDb:Header, AcDb:Classes, AcDb:Handles, AcDb:AcDbObjects, AcDb:AcDsPrototype_1b)** — R2004 on — Rodeo: reads — the five wanted names; an encrypted wanted section fails with "the drawing is password protected"; no other section is decoded
+
+### Compression and encryption
+
+Code: `web/src/import/dwg.ts` (`decompress18`, `decompress21`, `TAIL_COPIES`, `copyPiece`)
+
+- [ ] 🟡 **LZ77, R2004 variant (system pages and data pages)** — AC1018 to AC1032 — Rodeo: reads — opcodes from the high nibble (literal runs, short and long copies with a 0x11 end marker; a long count is a run of zero bytes each adding 0xFF); a copy that points before the start throws. Checked only on the samples
+- [ ] 🟡 **LZ77, R2007 variant (system pages and data pages)** — AC1021 — Rodeo: reads — literal runs in blocks of 32 with quarters reversed (`TAIL_COPIES` gives the tail pieces for each length below 32); copy instructions from nibble 0, 1, 2 and default. Checked only on the samples
+- [ ] 🟡 **Uncompressed section pages** — R2004 on — Rodeo: reads — copied raw when the section's compressed flag is not 2; not seen on a sample checked here
+- [ ] 🟠 **Encrypted section data (flag value 1)** — R2004 on — Rodeo: — — the encrypted flag makes the read fail with "password protected"; the cipher is not decoded
+- [ ] 🟠 **R2007 Reed-Solomon parity (the 255 minus k bytes of each block)** — AC1021 — Rodeo: reads — parity bytes are dropped by the de-interleaving; no error correction is applied
+
+### Bit-level data types
+
+Code: `web/src/import/dwg.ts` (class `Bits`)
+
+- [x] ✅ **B (bit) and BB (two bits)** — all — Rodeo: reads — `bit()`, `bb()` read MSB first from a bit position
+- [x] ✅ **RC, RS, RL, RD (raw byte, short, long, double)** — all — Rodeo: reads — `byte()`, `rs()`, `rl()`, `rd()` little-endian, from any bit position
+- [x] ✅ **2RD (two raw doubles)** — all — Rodeo: reads — `rd2()`
+- [x] ✅ **BS and BL (bit short, bit long)** — all — Rodeo: reads — BS codes 00 (RS), 01 (one raw byte), 10 (zero), 11 (256); BL 00 (RL), 01 (one raw byte), 10 (zero), 11 (not defined, read as zero)
+- [x] ✅ **BD (bit double)** — all — Rodeo: reads — 00 (RD), 01 (1.0), 10 (0.0), 11 (not defined, read as zero)
+- [ ] 🟡 **DD (double with a default)** — R2000 on — Rodeo: reads — 00 keeps the default, 11 raw double, 01 replaces the default's low four bytes, 10 replaces bytes 4 and 5 and then the low four. Its use in LINE, LWPOLYLINE, INSERT scales and 3DFACE is checked only through the samples
+- [x] ✅ **BT and BE (thickness and extrusion)** — R2000 on — Rodeo: reads — BT: a single 1 bit for zero thickness, else BD; BE: a single 1 bit for (0,0,1), else 3BD. Before R2000 both are full BD forms
+- [ ] 🟡 **BLL (length in three bits, then that many bytes)** — R2013 on — Rodeo: reads — used for REQUIREDVERSIONS in the header and for silhouette viewport ids; not checked on a sample
+- [x] ✅ **MC (modular char) and MS (modular short)** — all — Rodeo: reads — `mc()` seven bits per byte with a continuation bit; `ms()` 15 bits per two-byte group with a continuation bit in the top bit of the high byte. Used for object sizes and handle-stream sizes
+- [ ] 🟡 **OT (object type, R2010 on)** — R2010 on — Rodeo: reads — 00 gives one byte; 01 gives 0x1F0 plus one byte (a class); 10 and 11 give a raw 16-bit short. The 10 and 11 forms are not checked on a sample
+- [x] ✅ **H (handle reference)** — all — Rodeo: reads — the form byte's high nibble gives the kind; codes 0 to 5 are an absolute handle of the byte count in the low nibble; 6 is the handle plus one, 8 minus one, 0x0A plus an offset, 0x0C minus an offset (all from the owning object's handle). The reference kind (soft owner, hard owner, soft pointer, hard pointer) is not kept
+- [ ] 🟡 **TV (code-page string, before R2007)** — AC1012 to AC1021 — Rodeo: reads — a BS length in bytes, decoded with the file's code page; trailing NULs stripped. A TV in a string-stream position in R2007 on is read as TU
+- [ ] 🟡 **TU (UTF-16 string, R2007 on)** — AC1021 to AC1032 — Rodeo: reads — a BS count of UTF-16 characters from the string stream; trailing NULs stripped. Strings are read only from the string stream; their flags are as in the object
+- [ ] 🟡 **CMC (colour, colour book and names)** — all — Rodeo: reads — before R2004 a BS index; from R2004 a BS index, a BL value whose top byte gives the kind (0xC2 true colour, 0xC3 index, 0xC0 by layer, 0xC1 by block), and a flag byte for up to two names (read to keep the stream in step, then dropped)
+- [ ] ⬜ **3B (three-bit code) and 3RD (three raw doubles)** — all — Rodeo: — — not read as types here; BD3 (`bd3()`) is used for 3D points and the raw forms are not needed by the decoders that exist
+
+### Header variables section
+
+Code: `web/src/import/dwg.ts` (`headerOf`, `readHeader`)
+
+- [ ] 🟡 **Header section start (size, and the extra fields by release)** — R2000 on — Rodeo: reads — an RL size at the section's start; a second RL when the maintenance byte is above 3 from R2010 (and always from R2018); a third RL from R2007. R13 and R14 have no $INSUNITS and read as unitless
+- [ ] 🟡 **$INSUNITS** — R2000 on — Rodeo: reads — a BS after the CELWEIGHT, ENDCAPS and JOINSTYLE flags, taken as the drawing's units when 0 to 24; else unitless
+- [ ] 🟡 **$LTSCALE** — R2000 on — Rodeo: reads — a BD straight after the 19 BS drawing settings (USERI1 to TEXTQLTY); used only when above zero and finite, else 1
+- [ ] ⬜ **Other header variables (about 380 of them, in ODA order)** — all — Rodeo: — — read past by type so that $INSUNITS and $LTSCALE sit at the right bit; their values are not kept (including $DIMSCALE, $LUNITS, $AUNITS, $ANGDIR, $PDMODE, $MEASUREMENT and the rest of the $DIM family)
+- [ ] ⬜ **Header table handles (CLAYER, TEXTSTYLE, CELTYPE, CMLSTYLE, DIMSTYLE, the table controls, the dictionaries, the layout dictionaries, visual styles)** — R2000 on — Rodeo: — — read as handles and dropped; the current layer and style by these handles are not used
+- [ ] ⬜ **Header strings (DIMPOST, DIMAPOST, MENU, HYPERLINKBASE, STYLESHEET, DIMALTMZS, DIMMZS)** — R2000 on — Rodeo: — — read past, not kept
+- [ ] ⬜ **Header fields after the strings in R2007 on (the string-stream and handle-stream forms)** — R2007 on — Rodeo: — — the header's text and handles are in streams of their own; the reader reads the data stream only, so anything after the first stream is out of reach
+
+### Classes section
+
+Code: `web/src/import/dwg.ts` (`classesOf`)
+
+- [ ] 🟡 **Class section header (size, maximum class number, flags)** — all — Rodeo: reads — size as RL, a second RL when the maintenance byte is above 3 from R2010 (and always from R2018), the string-stream size from R2007, the highest class number and two bytes and a bit from R2004
+- [ ] 🟡 **Class record: number, proxy flags, application name, C++ name, DXF name, zombie bit, item class** — all — Rodeo: reads — the DXF name upper-cased; "entity" when the item class is 0x1F2, otherwise an object. Application and C++ names are read and dropped
+- [ ] 🟡 **Class record: instance count and versions (R2004 on)** — R2004 on — Rodeo: — — five BL values stepped over: instance count, DWG version, maintenance version and two unknowns, none kept
+- [ ] 🟡 **Class-defined objects (number 500 and up)** — all — Rodeo: reads — a class's name decides what is decoded: LWPOLYLINE, HATCH, MESH, ACAD_TABLE, MULTILEADER, ARC_DIMENSION, LARGE_RADIAL_DIMENSION and SPATIAL_FILTER are read (see below); other classes are counted as skipped (entities) or passed over (objects)
+
+### Object map and object records
+
+Code: `web/src/import/dwg.ts` (`objectMap`, `readObjects`, `readObject`)
+
+- [ ] 🟡 **Object record header (size as MS, handle-stream size as MC from R2010, type)** — all — Rodeo: reads — MS size; MC handle size R2010 on; type as OT (R2010 on) or BS. Records with no size or a size past the file are skipped
+- [ ] 🟡 **Object placement (offsets from the object map)** — all — Rodeo: reads — each handle's offset counts from the whole file before R2004 and from the start of the objects section from R2004 (`objects` in `Sections`)
+- [ ] 🟠 **Extended entity data (EED, after the handle)** — all — Rodeo: — — each record's application handle and bytes are stepped over and not kept (so application XDATA is lost)
+- [ ] 🟠 **Proxy graphics image (flag bit, then bytes)** — all — Rodeo: — — the bytes are stepped over. These are the drawing of an object the reader lacks (see the proxy rows)
+- [ ] 🟡 **Handle-stream start** — all — Rodeo: reads — R13 and R14: an RL after the EED and proxy graphics; R2000 to R2007: an RL before the handle; R2010 on: the object's end less the MC handle-stream size. A start before or past its object throws
+- [ ] 🟡 **Object head for non-graphic objects (owner, reactors, extension dictionary)** — R2000 on — Rodeo: reads — the owner handle, reactor count and handles, the xdic handle (R2004 on, with its presence bit) and the binary-data bit (R2013 on). Used for DICTIONARY, XRECORD and SPATIAL_FILTER only
+- [ ] 🟡 **String stream (R2007 on)** — AC1021 to AC1032 — Rodeo: reads — a flag bit just before the handles; if set, the 16 bits before it (32 for a long one) give the string size in bits, ending at that field. Used for TU strings of objects
+- [ ] 🟡 **Entity common data: owner space mode (BB), owner handle, reactors, xdic** — all — Rodeo: reads — mode 2 is model space and 1 paper space; mode 0 is an owned entity (a block, polyline or insert child), whose owner handle is kept. Reactor handles and the xdic are read and dropped
+- [ ] 🟡 **Entity common data: layer, line type, colour, line type scale, invisibility, lineweight** — all — Rodeo: reads — layer handle (R13 and R14 in the head; R2000 on after the colour); line type handle or BY_LAYER, BY_BLOCK, CONTINUOUS by the flag pair (R2000 on) or the BIT before it (R13 and R14); colour BS with the true-colour (0x8000) and colour-book (0x4000) flags, and BL values (kinds 0xC2, 0xC3, 0xC0, 0xC1); line type scale BD (48); invisibility BS (bit 1 hides the entity); lineweight index byte (370) from R2000 on
+- [ ] 🟠 **Entity common data: plot style, material, shadow, visual styles, binary data** — R2000 on — Rodeo: — — the handles and bytes after the line type are stepped over
+- [ ] 🟠 **Entity common data: previous and next links (R13 to R2000)** — R13 to R2000 — Rodeo: — — two handles stepped over when the flag bit says they are there (before R2004)
+
+### Drawn entities (decoded into DXF groups)
+
+Code: `web/src/import/dwg.ts` (`decodeEntity` and its helpers; `ENTITY_NAMES` gives the type numbers)
+
+- [ ] 🟡 **TEXT (type 1)** — R13 on — Rodeo: reads — insertion point, alignment point (when given), height, rotation, value, horizontal and vertical justification; drawn with the default font. Not read: text style handle (the font, width factor, oblique), elevation, thickness, generation flags
+- [ ] 🟡 **ATTRIB (type 2)** — R13 on — Rodeo: reads — as TEXT, with its value, justification, flags (70) and multi-line kind (R2018: MTEXT attribs shown as one line). The tag and field length are read and dropped, so the attribute's name is not kept
+- [ ] 🟠 **ATTDEF (type 3)** — R13 on — Rodeo: — — read as a definition and not drawn; its prompt, tag and default are not kept (the reader returns no entity)
+- [ ] 🟠 **BLOCK (type 4), ENDBLK (type 5), SEQEND (type 6)** — R13 on — Rodeo: — — the markers are located and skipped; the block contents come from the block header (BLOCK_HEADER) and the owned entities. The DXF walker writes its own SEQEND after a polyline or an insert with attributes
+- [ ] 🟡 **INSERT (type 7)** — R13 on — Rodeo: reads — insertion point, scale in x, y and z (three encodings, R2000 on), rotation, extrusion, the block's handle (its block header gives the name), an attribute count (R2004 on) left unread; the attributes are linked by their owner. Clip filter from its extension dictionary (see XCLIP below)
+- [ ] 🟡 **MINSERT (type 8)** — R13 on — Rodeo: reads — as INSERT, plus the array's column and row counts (70, 71) and spacings (44, 45); the DXF walker expands the array into copies
+- [ ] 🟡 **VERTEX of a 2D polyline (type 10)** — R13 on — Rodeo: reads — flags, point, start width (end width read when start is not negative), bulge. The tangent and vertex id are not read; the widths are dropped
+- [ ] 🟡 **VERTEX of a 3D polyline (type 11)** — R13 on — Rodeo: reads — flags and point; nothing else of the vertex is read here
+- [ ] 🟡 **VERTEX of a polygon mesh (type 12)** — R13 on — Rodeo: reads — flags (64 added) and point. Kept as a mesh vertex
+- [ ] 🟡 **VERTEX of a polyface mesh, position (type 13)** — R13 on — Rodeo: reads — flags (128 and 64 added) and point
+- [ ] 🟡 **VERTEX of a polyface mesh, face record (type 14)** — R13 on — Rodeo: reads — four vertex indices (BS each, 0 for none), kept as the face's corners
+- [ ] 🟡 **POLYLINE, 2D (type 15)** — R13 on — Rodeo: reads — flags (the vertex-fit and spline-fit bits 8, 16 and 64 removed), curve type (read and dropped), start and end width (dropped), thickness, elevation, extrusion. Vertices follow as objects of their own and are joined to it by owner
+- [ ] 🟡 **POLYLINE, 3D (type 16)** — R13 on — Rodeo: reads — spline fit (dropped), closed flag (bit 0). The 3D flag (8) is set; vertices follow
+- [ ] 🟡 **POLYLINE, polyface mesh (type 29)** — R13 on — Rodeo: reads — vertex and face counts (read and dropped); the flag 64 is set; vertices and faces follow
+- [ ] 🟡 **POLYLINE, polygon mesh (type 30)** — R13 on — Rodeo: reads — flags, smooth type, M and N counts and densities (all kept as 70 to 75)
+- [ ] 🟡 **ARC (type 17)** — R13 on — Rodeo: reads — centre, radius, start and end angles (as degrees), extrusion. Thickness (BT) is read and dropped, so a thick arc draws flat
+- [ ] 🟡 **CIRCLE (type 18)** — R13 on — Rodeo: reads — centre, radius, extrusion. Thickness is read and dropped
+- [ ] 🟡 **LINE (type 19)** — R13 on — Rodeo: reads — both ends in x and y (the end as a DD change from the start from R2000). The z values are read when the flat bit is off and dropped, so only x and y come in. Thickness and extrusion are not read, so a line in a turned plane is taken as in the world
+- [ ] 🟡 **DIMENSION, ordinate (type 20)** — R13 on — Rodeo: reads — the clone insertion point (group 12) and the block the dimension draws through (its anonymous block, by handle). The text middle point and the typed text are read and dropped; the defining points and the measured angle are not read; the drawing comes from the block
+- [ ] 🟡 **DIMENSION, linear (type 21)** — R13 on — Rodeo: as type 20 (drawn from its anonymous block; defining points and override text dropped)
+- [ ] 🟡 **DIMENSION, aligned (type 22)** — R13 on — Rodeo: as type 20
+- [ ] 🟡 **DIMENSION, angular 3-point (type 23)** — R13 on — Rodeo: as type 20
+- [ ] 🟡 **DIMENSION, angular 2-line (type 24)** — R13 on — Rodeo: as type 20
+- [ ] 🟡 **DIMENSION, radius (type 25)** — R13 on — Rodeo: as type 20
+- [ ] 🟡 **DIMENSION, diameter (type 26)** — R13 on — Rodeo: as type 20
+- [ ] 🟡 **POINT (type 27)** — R13 on — Rodeo: reads — insertion point only. Thickness, extrusion and the x-axis angle are not read; the point style ($PDMODE) is not applied
+- [ ] 🟡 **3DFACE (type 28)** — R13 on — Rodeo: reads — four corners (the first raw and the rest as changes from the one before from R2000) and the invisible-edge flags (70), or none when the no-flags bit is set; a triangle's fourth corner is its third
+- [ ] 🟡 **SOLID (type 31) and TRACE (type 32)** — R13 on — Rodeo: reads — four corners (in the OCS), elevation read and dropped, extrusion. Thickness is read and dropped
+- [ ] 🟠 **SHAPE (type 33)** — R13 on — Rodeo: — — its record is located and counted as skipped (shape number, style and insertion not decoded)
+- [ ] 🟠 **VIEWPORT (type 34)** — R13 on — Rodeo: — — located and counted as skipped; not used to pick the sheet's view. Excluded from the paper-space count. Its centre, scale, view height and frozen layers per viewport are not read
+- [ ] 🟡 **ELLIPSE (type 35)** — R13 on — Rodeo: reads — centre, major axis end, extrusion (3BD), axis ratio, start and end parameters (in radians). No thickness in the spec
+- [ ] 🟡 **SPLINE (type 36)** — R13 on — Rodeo: reads — flags (closed, periodic, rational), degree, knots, control points with weights, fit points, end tangents (given only when set). From R2013 the scenario (fit or control) follows the knot-parameter field, not checked on a sample. Knot and control tolerances are read and dropped
+- [ ] 🟡 **REGION (type 37), 3DSOLID (type 38), BODY (type 39)** — R13 on — Rodeo: reads — ACIS data for the solid: before R2013 from the entity (version 1: blocks of ciphered SAT text; version 2: the SAT or SAB data up to its end marker), from R2013 from the AcDsPrototype_1b section by handle. The wireframe data (points, isolines, silhouettes) is stepped over. The B-rep itself is read by `acis.ts`, see [sat.md](sat.md)
+- [ ] 🟠 **RAY (type 40), XLINE (type 41)** — R13 on — Rodeo: — — located and counted as skipped; a ray or construction line is not drawn
+- [ ] 🟠 **OLEFRAME (type 43)** — R13 on — Rodeo: — — located and counted as skipped; the OLE object's data is not read (the older form of OLE2FRAME)
+- [ ] 🟡 **MTEXT (type 44)** — R13 on — Rodeo: reads — insertion point, direction, height, attachment, text (as stored, with inline codes such as `\P` not interpreted here). Rectangle width and height, drawing direction, line spacing, background and columns are read and dropped
+- [ ] 🟡 **LEADER (type 45)** — R13 on — Rodeo: reads — annotation and path type, and the path's points. The arrowhead, the dogleg and the text or block at its end (other objects) are not read
+- [ ] 🟠 **TOLERANCE (type 46)** — R13 on — Rodeo: — — located and counted as skipped; the feature control frame is not drawn
+- [ ] 🟠 **MLINE (type 47)** — R13 on — Rodeo: — — located and counted as skipped; the multiline's vertices and its MLINESTYLE are not read
+- [ ] 🟡 **LWPOLYLINE (type 77)** — R13 on — Rodeo: reads — flags (closed, and the counts of vertices, bulges, vertex ids and widths), constant width (dropped), elevation and thickness (dropped), extrusion, vertices (the first raw, the rest as DD changes from R2000), bulges. The per-vertex widths and vertex ids are not read; the polyline draws at its layer's weight
+- [ ] 🟡 **HATCH (type 78)** — R13 on — Rodeo: reads — from R2004 the gradient (its first colour as 421, with a gradient flag); elevation, extrusion, pattern name, solid fill flag, associativity; loops as polylines (bulges, closed, points) or as edges (lines, arcs, ellipse arcs, splines with their control points, weights and knots); pattern lines (angle, origin, offset, dashes) when not solid; pixel size when the loop is derived. The seed points are not read; the count of a loop's source objects is read and dropped (their handles are in the handle stream)
+- [ ] 🟡 **MESH (class MESH, R2010 on)** — R2010 on — Rodeo: reads — version, blend crease, subdivision level, vertices (as 3D points) and the face list (each face's corner count and indices). The subdivision levels, edges and creases are not read: the base cage is drawn
+- [ ] 🟡 **ACAD_TABLE (class)** — R2010 on — Rodeo: reads — as INSERT of its anonymous block, which holds the table's lines and cell text; the table's own cell and row data is not read
+- [ ] 🟡 **MULTILEADER (class, R2010 on)** — R2010 on — Rodeo: reads — the context (leader roots with points and dogleg, the text as MTEXT or the block by handle, scale and rotation), path type, landing and dogleg flags, arrowhead (by handle; "none" and the default are told apart by `_NONE` and a null handle), content type, text and block attributes. The leader line colour, weight and style and most text fields are read and dropped
+- [ ] 🟠 **ARC_DIMENSION and LARGE_RADIAL_DIMENSION (classes)** — R2010 on — Rodeo: reads — read as DIMENSION (through their anonymous block); the defining points are dropped
+- [ ] 🟠 **IMAGE (class) with IMAGEDEF and IMAGEDEF_REACTOR** — R2010 on — Rodeo: — — the image entity is class-defined and counted as skipped; the picture file path and the clip boundary are not read
+- [ ] 🟠 **WIPEOUT (class)** — R2010 on — Rodeo: — — counted as skipped; its mask is not applied to what is under it
+- [ ] 🟠 **PDF, DWF and DGN underlays (classes PDFUNDERLAY, DWFUNDERLAY, DGNUNDERLAY)** — R2010 on — Rodeo: — — class entities counted as skipped; the underlay's file and clip are not read
+- [ ] 🟠 **POINTCLOUD and related point-cloud objects (class)** — R2013 on — Rodeo: — — counted as skipped; the point data is not read
+- [ ] 🟠 **LIGHT, SUN and surfaces (classes or entity types with no reader)** — R2007 on — Rodeo: — — class entities counted as skipped; their data is not read (the SUN object is a non-graphic object, see below)
+- [ ] 🟠 **ACAD_PROXY_ENTITY (type 498, as Rodeo's table lists it)** — R2000 on — Rodeo: — — counted as skipped. Its proxy graphic (the drawing the writing program stored) is stepped over, not drawn. See Open questions for the number
+- [ ] 🟠 **Class entities with no decoder (any class name not decoded above)** — all — Rodeo: — — counted as skipped under their class name; a class number with no class record is passed over without a count
+
+### Table records and control objects
+
+Code: `web/src/import/dwg.ts` (`readObject`, `blockHeader`, `layerRecord`, `lineTypeDashes`)
+
+- [ ] 🟡 **BLOCK_HEADER (type 49)** — R13 on — Rodeo: reads — name, anonymous, has-attributes, xref and overlay bits, loaded bit, owned-object count (R2004 on, not for xrefs), base point, and for an xref or overlay its file path (TV). The block's entities come through their owner handle. `*Model_Space` and `*Paper_Space` are found by name
+- [ ] 🟡 **LAYER (type 51)** — R13 on — Rodeo: reads — name; the on/frozen bits (R2000 on: flag bits 1 frozen, 2 off; R13 and R14: frozen and off bits); the weight index (bits 5 to 9 of the flags, R2000 on); the colour (index or true colour; a negative index is off); external reference block, plot style, material and line type handles. Frozen in new viewports, locked and plot flags are not kept
+- [ ] ⬜ **BLOCK_CONTROL (type 48), LAYER_CONTROL (50), STYLE_CONTROL (52), LTYPE_CONTROL (56), VIEW_CONTROL (60), UCS_CONTROL (62), VPORT_CONTROL (64), APPID_CONTROL (66), DIMSTYLE_CONTROL (68), VP_ENT_HDR_CONTROL (70)** — R13 on — Rodeo: — — the table controls are not read; the tables are read from their records
+- [ ] 🟡 **LTYPE (type 57)** — R13 on — Rodeo: reads — name, description (read and dropped), pattern length, alignment, and the dash list: each dash's length (BD) is kept; its shape number, offsets, scale, rotation and shape flags are read and dropped. Used for drawing dashed lines (scaled by $LTSCALE)
+- [ ] ⬜ **STYLE (type 53)** — R13 on — Rodeo: — — the text style (font file or SHX name, height, width factor, oblique angle, flags) is not read; text is drawn in the default font. This is a gap for every TEXT and MTEXT
+- [ ] ⬜ **VIEW (type 61), UCS (type 63), VPORT (type 65), APPID (type 67), DIMSTYLE (type 69), VP_ENT_HDR (type 71)** — R13 on — Rodeo: — — the named views, user coordinate systems, viewport settings, application ids and dimension styles are not read. The DIMENSION's own block carries its drawing
+- [ ] ⬜ **GROUP (type 72) and MLINESTYLE (type 73)** — R13 on — Rodeo: — — group membership and multiline styles are not read
+- [ ] ⬜ **LAYOUT (type 82) and PLOTSETTINGS** — R2000 on — Rodeo: — — the layouts are not read; paper space is taken from the `*Paper_Space` block when model space draws nothing, and its paper size is not read
+- [ ] ⬜ **ACDBPLACEHOLDER (type 80), VBA_PROJECT (type 81), LONG_TRANSACTION (type 76)** — R13 on — Rodeo: — — non-graphic objects passed over (not decoded; not counted)
+
+### Non-graphic objects
+
+Code: `web/src/import/dwg.ts` (`readObject`, `dictionaryOf`, `invertedMark`, `spatialFilter`)
+
+- [ ] 🟡 **DICTIONARY (type 42)** — R13 on — Rodeo: reads — its entries (names as TV, handles after the object's own). Every dictionary is kept by handle; only ACAD_FILTER, SPATIAL and ACAD_XREC_ROUNDTRIP are looked up. Its other fields (cloning, hard owner) read and dropped
+- [ ] 🟡 **XRECORD (type 79)** — R13 on — Rodeo: reads — its data bytes are scanned for the text ACAD_INVERTEDCLIP_ROUNDTRIP (so a clip that shows what is outside is marked). Its typed values are not decoded
+- [ ] 🟡 **SPATIAL_FILTER (class)** — R13 on — Rodeo: reads — the boundary points (a BS count, then raw 2D points), the 24 doubles of the two matrices, the clip-on flag. Normal, origin and front and back clip distances are read and dropped. Used by XCLIP
+- [ ] ⬜ **DICTIONARYWDFLT, DICTIONARYVAR, SORTENTSTABLE and other dictionary-like objects** — R13 on — Rodeo: — — non-graphic objects passed over
+- [ ] ⬜ **Dynamic block parameters and actions (BLOCKVISIBILITYPARAMETER, BLOCKPOLARPARAMETER and other class objects)** — R2007 on — Rodeo: — — passed over. A dynamic block is drawn in the state its block holds; its parameters and visibility states are not applied
+- [ ] ⬜ **FIELD, FIELDLIST and the associative objects (ACDBASSOCNETWORK and the like)** — R2007 on — Rodeo: — — passed over; field text is drawn as stored
+- [ ] ⬜ **MLEADERSTYLE, TABLESTYLE, MATERIAL, VISUALSTYLE, SCALE, SUN and LIGHT settings objects** — R2007 on — Rodeo: — — passed over. The styles behind MULTILEADER and ACAD_TABLE are not read; materials and the sun are not used
+- [ ] ⬜ **ACAD_PROXY_OBJECT (class, non-graphic)** — R2000 on — Rodeo: — — passed over; the proxy's data is not kept
+
+### Xrefs, XCLIP and 3D solids
+
+Code: `web/src/import/dwg.ts` (`blockHeader`, `partsOf`, `clipOfInsert`, `modelerEntity`, `acisData`, `acisOfPrototype`); `web/src/import/xclip.ts`
+
+- [ ] 🟡 **External references (xref blocks and overlays)** — R13 on — Rodeo: reads — the block's name, its file path (TV) and its base point. The walk lists each xref by name; `dwgSource` reads the file it names (files dropped with the drawing are used, otherwise a dialog asks for them). An overlay is not drawn inside another xref. Its layers come in named with the xref prefix (as `SITEPLAN|WALLS`)
+- [ ] 🟡 **XCLIP (clipped inserts)** — R13 on — Rodeo: reads — from an INSERT's extension dictionary: ACAD_FILTER, then SPATIAL, then the SPATIAL_FILTER record; an inverted clip (ACAD_INVERTEDCLIP_ROUNDTRIP in its dictionary's XRECORD) is not clipped and is drawn whole. `xclip.ts` cuts lines, polylines and arcs where they cross the boundary, intersects fills (polygon-clipping), keeps a point or text whose insertion point is inside; 3D faces, meshes and solids are drawn whole; text is not cut letter by letter
+- [ ] 🟡 **Solids, regions and bodies: ACIS data before R2013** — R13 to R2010 — Rodeo: reads — the entity's data after its wireframe block: an unknown bit, a version (1 or 2), then SAT blocks with the character swap undone (version 1) or the data up to the end marker (version 2); line ends made LF. SAB binary kept as is. The data is handed to `acis.ts` (see [sat.md](sat.md)); the entity's other fields are not read
+- [ ] 🟡 **Solids, regions and bodies: ACIS data from R2013 (AcDsPrototype_1b section)** — R2013 on — Rodeo: reads — the section's file header gives its segment, schema and data indexes; schemas list their properties; a record whose schema has an ASM_Data property holds the solid's data, which may be spread over blob pages. A section that fails to read leaves the solids without data (counted)
+- [ ] 🟠 **Wireframe data of solids (point, isolines, silhouettes)** — R13 on — Rodeo: — — stepped over; not drawn
+
+### Fonts and shapes (SHX)
+
+Code: `web/src/import/dwg.ts` (no reader; text is drawn in the default font)
+
+- [ ] ⬜ **Text style font names (SHX, TTF) and width, oblique and generation flags** — R13 on — Rodeo: — — the STYLE record is not read (see above); the font the drawing names is not used
+- [ ] ⬜ **SHX font files and big fonts** — all — Rodeo: — — a font file is not read; the survey (`dwg-2d`) lists three small open SHX parsers. Not used by Rodeo
+
+## Open questions
+
+- **Codes above 1032.** `fileOf` clamps any AC10xx above 1032 to the 2018 layout and labels it "newer than 2018". No sample of a 2027 or later code has been seen, so this is a guess. The survey lists none. Refusing unknown codes would be safer until one is seen.
+- **AC1019 (2005).** The survey notes this code is defined but not used by any release. Rodeo refuses it. Whether any file carries it is not known.
+- **Proxy entity number 498.** Rodeo's table lists 498 as ACAD_PROXY_ENTITY. The ODA spec numbers proxies by class (500 and up), and this number was not checked against it or a file.
+- **Section names.** The names beyond the five wanted (AcDb:Preview, AcDb:SummaryInfo and so on) come from ACadSharp's list from memory of its source. They were not checked against a file in this sweep.
+- **Object type numbers.** The fixed numbers for entities and controls that Rodeo decodes were checked by the code and by the checks; those in the table above that Rodeo does not decode (e.g. 33 SHAPE, 40 RAY, 46 TOLERANCE, 73 MLINESTYLE, 80 PLACEHOLDER, 81 VBA_PROJECT, 82 LAYOUT) are from the ODA object-type list as recalled, not checked against the spec text in this sweep.
+- **Thickness and extrusion dropped.** ARC, CIRCLE, POINT, SOLID, TRACE and LWPOLYLINE read their thickness and drop it; LINE does not read its thickness or extrusion at all. Whether the DXF walker draws thickness is not checked here. A test with a thick wall would settle it.
+- **LWPOLYLINE widths.** Per-vertex start and end widths and vertex ids are not read; only the counts are. A variable-width polyline draws at its layer width. Whether any public sample uses them is not known.
+- **Text style.** TEXT, MTEXT and ATTRIB are drawn in the default font because STYLE (53) is not read. Every drawing with a named style (for example a fitted font or a width factor) differs from AutoCAD. The DXF twins of the public samples show the difference.
+- **ATTRIB tag.** The attribute's tag is read and dropped, so only values come in. Whether anything in the DXF walker needs the tag is not checked.
+- **Header variables.** Only $INSUNITS and $LTSCALE are kept. The read-past count depends on the ODA variable order for each release. An error there sets units wrongly with no message (it falls back to unitless).
+- **Maintenance byte.** The R2010 and R2013 extra fields are gated on the maintenance byte being above 3. Files with a lower value in those releases were not checked.
+- **Checks run.** The built R2000 and R2004 files are small (two layers, a line, a text, a block with a circle and an insert). Other releases are covered only by `DWG_SAMPLES`, which this sweep did not run. Statuses for R13 to R2018 are therefore 🟡 unless a line says otherwise.
+- **Object map CRC.** The CRC after each object map run is stepped over, not checked. A damaged map is read as far as it parses.
+- **Reed-Solomon.** R2007 system pages are read without correction. A damaged file is not repaired and may read wrong without an error.
+- **Encryption.** Encrypted sections fail with "password protected". Whether AutoCAD's own password protection uses this flag was not checked on a file.
+
+## Next
+
+The most useful work left on this format, best first. Each names the ledger lines it would move.
+
+1. Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and ATTRIB. Moves the TEXT, ATTRIB and MTEXT lines toward ✅ and the STYLE line from ⬜ to 🟡.
+2. Keep thickness and extrusion of LINE, ARC, CIRCLE, POINT, SOLID and TRACE, and draw them as walls and faces. Moves LINE, ARC, CIRCLE, POINT, SOLID and TRACE toward ✅. Confirm first whether the DXF walker draws thickness at all (group 39).
+3. Read the proxy graphic image (bytes stepped over in the common entity data) and draw the proxy's own lines when its class is unknown; this is the drawing the writing program stored. Moves the proxy line (498) and the proxy graphic line from 🟠 to 🟡.
+4. Decode RAY (40) and XLINE (41) as long lines, and TOLERANCE (46) and MLINE (47) with their vertices. Moves the four 🟠 lines to 🟡.
+5. Read LWPOLYLINE per-vertex widths and vertex ids, and the constant width, and keep them with the polyline. Moves the LWPOLYLINE line to ✅.
+6. Read VIEWPORT (34) for paper space: its scale, centre and view height, so the sheet can be drawn at its scales. Moves the VIEWPORT line from 🟠 to 🟡.
+7. Read the dimension's own defining points (13, 14, 15, the angle) and its override text, so dimension text and placement can be checked against the block. Moves the seven DIMENSION lines from 🟡 toward ✅.
+8. Confirm the R2013 ACIS prototype reader and the version-2 solid data on samples from each of R2013 to R2018 (`DWG_SAMPLES`), and record the result on the solid lines. Moves the solid lines from 🟡 to ✅ where they match.
+9. Read the summary info, preview and app info sections (names in the Open questions) for the file's title and thumbnail, and keep the preview for the file check. Moves the Preview, summary info and app info lines from ⬜ to 🟡.
+10. Make codes above 1032 refuse with a message instead of reading as 2018, until a sample shows their layout. Moves the 2027+ row in Versions from guessed to refused, and the version marker line to ✅.

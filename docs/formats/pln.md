@@ -1,0 +1,313 @@
+# Archicad (.pln, .pla, .tpl)
+
+Graphisoft's building-design program. A `.pln` is a project, a `.pla` a project archive (it also packs the project's library parts), and a `.tpl` a template. Since Archicad 17 the file is a "random object file": the 8-byte signature `ROF FDB `, a 32-byte header, then allocations (`BL` blocks sized in 16-byte units) and QuickLZ-compressed groups that expand into more of them, back to back to the end. Each allocation holds one object of Archicad's object database (a class GUID, a 23-byte header, the class data). Nothing is published by Graphisoft about the layout; every class layout here was measured on Graphisoft's sample projects and on files saved by the program. Rodeo reads the model from those objects, not from an IFC export. It does not write `.pln` files; Archicad's own route to Rodeo's model is IFC, which Rodeo reads and writes separately.
+
+| | |
+|---|---|
+| Kind | program |
+| Extensions | `.pln`, `.pla`, `.tpl` |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#archicad-pln-pla-tpl) has the import/export tick for every version |
+| Byte notes | the layout comments at the top of each file in `web/src/import/archicad/` and of `web/src/import/pln.ts`; no FORMAT.md section yet |
+| Rodeo code | read: `web/src/import/pln.ts` (container, preview, meta, Project Info), `web/src/import/archicad/` (objects, attributes, construction, structure, drafting, libparts, geometry, building model), `web/src/app/archicadImport.ts` and `plnImport.ts` (the drawing); write: none |
+| Checks | `web/src/import/pln.check.ts`, `web/src/import/archicad/*.check.ts`, `web/src/app/archicadImport.check.ts`, `web/src/app/plnImport.check.ts` |
+| References | [OpenAEC-Foundation/open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) (Archicad 24 to 29 loader, spec v0.9), [IOExtend/PlaIO](https://github.com/IOExtend/PlaIO) (container only), [helenkwok/pla-open](https://github.com/helenkwok/pla-open) (container, stories, walls, openings). Licences not checked in the open-source survey (`arch-bim-a`). Graphisoft's Archicad API devkit is for add-ons and says nothing of the file. |
+| Test files | Graphisoft's public sample projects: Hillside House, Water Educational Center, Vacation Home, Villa Patio, and a Graphisoft Japan Archicad 28 sample. Every other sample named in the code is a private sample. |
+| Last swept | 2026-12-06 against `baa91b41` |
+
+## Versions
+
+The row for each version is the one in [docs/VERSIONS.md](../VERSIONS.md#archicad-pln-pla-tpl). Markers are the bytes the code reads to tell versions apart. Archicad 25, 27, 28 and 29 share one object database (the class GUIDs are the same from 24 to 29, per the survey); what differs is the base-class version chain that precedes each class's data.
+
+| Version | Marker in the file | What changes from the version before | Ledger |
+|---|---|---|---|
+| 8 to 16 | No `ROF FDB ` signature. The program's name and version are text in the first 64 KB (`olderArchicadVersion` in `web/src/app/archicadImport.ts`). Layout unknown. | Not read. The file is refused and the message names the version it was saved with. | ⬜ refused, no reader |
+| 17 | `ROF FDB ` signature, then the 32-byte header | First version with the ROF container. The container is read (preview, meta, Project Info); the element layouts are not (only 25, 27 and 29 are decoded). | 🟡 container and the three objects only |
+| 18 to 24 | Same container as 17 (the survey: "records differ") | Element records differ from 25 and are not decoded. Project Info and meta read; the model is not. No file of these versions is in the tests. | ❔ container only, no file seen |
+| 25 | Base-class chain `07 00 04 00 82 00` before `03 00 00 01` (drafting); `04 00` then `82 00` in the element chain; attribute block `0x82` | The first decoded version. Element data starts after the header with no 16-byte prefix. A beam's anchor sits at block+97. Some beams and columns have no 3D cache (a 0x72-byte block). Column ID block 200 bytes. Walls store a zero 3D box (see Wall). | 🟡 model read, Hillside House and Villa Patio checked |
+| 26 | Not named in the code. Its one known difference: `VBElem::Opening` (shafts, pipe and duct holes, facade slots) exists from 26 on. | Openings cut walls and slabs. | ❔ ticked in VERSIONS.md; no 26 file is named in the code (open question) |
+| 27 | Base-class chain `09 00 82 00` before `03 00 00 01`; attribute block `0x82` | No 16-byte-plus-m block before the class data (29 has it). Camera name sits 16 bytes before 29's; view cone a byte after. Wall gable list is read in the wall body. | 🟡 model read, samples checked |
+| 28 | As 27 (`09 00 82 00`) but one base class's version is 3 (the fifth from last of the class versions after the repeated class GUID; 2 in every 25 and 27 element) | That class opens the data of every element built on it with a block: a u32 length m, then m bytes. Before the fix (commit `53e72cae`) 28 files opened with 0 walls and 0 slabs. | 🟡 model read after `53e72cae`; Graphisoft Japan's 28 sample |
+| 29 | Base-class chain `09 00 83 00`; attribute block `0x83` | Element data begins with 16 bytes, a u32 m and m bytes (roofs keep 8 bytes more than walls). Attribute and element headers gain fields. Cameras and the "Air Space" fill (0% solid in 29, a vectorial fill with no lines in 25) differ. | 🟡 model read, samples checked |
+| 30 | Not in VERSIONS.md. Marker unknown. | Not known. | ⬜ no file tried |
+
+## Ledger
+
+Each line gives what Rodeo knows of one part of the file. `Code:` names the file that reads it.
+
+### Container, header and objects
+
+Code: `web/src/import/pln.ts`, `web/src/import/archicad/objects.ts`
+
+- [x] ✅ **ROF signature** — 17+ — Rodeo: reads — `ROF FDB ` in bytes 0 to 7, checked in full (`isRof`); a file without it is refused, and older files get the message in `archicadImport.ts`
+- [ ] 🟡 **File header** — 17+ — Rodeo: skips — 32 bytes (0x00 to 0x1f; the first allocation starts at 0x20). The layoutVersion and formatVersion fields (raw hex, per the survey's PlaIO reader) are not decoded
+- [ ] 🟡 **Allocation header ("BL" block)** — 17+ — Rodeo: reads — size in 16-byte units (u32 at +2), class tag (u16 at +6), form byte (+9: 0xBn plain with a u32 length, 0xAn stored with a u16 length, or u32 when n ≥ 7), stored-mode byte (+10: 0x84 as is, 0x85 zero mask, 0x86 QuickLZ), payload at +27 (plain), or +8 bytes more in mask and QuickLZ forms. Bytes +0 to +1, +7 to +8 and the rest of the header's GUID and length fields are not decoded
+- [ ] 🟡 **QuickLZ level 1 chunks (stored mode 0x86)** — 17+ — Rodeo: reads — header of 3 bytes (short) or 9 (long), packed bit, level from flags; level 1 only (other levels throw "isn't read"); a match is a hash of three bytes, the table kept as the compressor kept it
+- [ ] 🟡 **Zero-byte mask (stored mode 0x85)** — 17+ — Rodeo: reads — expanded by `zeroMask`; the expanded size is the u32 after the stored length
+- [ ] 🟡 **Compressed group** — 17+ — Rodeo: reads — 16-byte magic `79 a8 a9 96 45 b4 4a f3 98 38 33 c3 3a 06 1b 06` at its start; the expanded size is read from the group; it holds allocations back to back; opened only when an object isn't found outside groups
+- [ ] 🟠 **Free space and system blocks (tags 0xF000 and up)** — 17+ — Rodeo: skips — database's own blocks (free space, directories) are walked past in 16-byte steps; their contents are not read
+- [ ] 🟡 **Object header (23 bytes after the class GUID)** — 17+ — Rodeo: skips — `02 00 00`, a u32 sequence number, four zero bytes, a u32 stamp, four zero bytes, a u32; the class data (OBJECT_DATA) is taken from after it. The sequence number and stamp are not used
+- [ ] 🟡 **Class GUID at the payload's start** — 17+ — Rodeo: reads — 16 bytes, the same in every version; the key objects are gathered by
+- [ ] 🟡 **Tail of the object's class data** — 17+ — Rodeo: — — the last u32 of the object (length of its first section) and the links section (u32 length, u16 1, entries of tag, link-type GUID and targets: 11/01 owned links, 12/02 back-links to an owner) are read by the construction and structure decoders; the rest of the links section is not
+- [ ] ⬜ **Undecoded classes** — 17+ — Rodeo: counts — objects of classes no decoder names are gathered and counted as "records that couldn't be read" when a decoder fails on one (`problems`); their contents are not read
+
+### Project preview, plan meta and Project Info
+
+Code: `web/src/import/pln.ts` (`readPln`). No code in the app calls `readPln`; only `pln.check.ts` does, so none of these reaches the drawing.
+
+- [ ] 🟡 **ProjectPreviewAndCreditData (class 988b37d8…)** — 17+ — Rodeo: reads (readPln) — the preview PNG (PNG signature, length from the chunks) with its width and height
+- [ ] 🟠 **Credit picture after the preview** — 17+ — Rodeo: skips — a second PNG in the same object; not read
+- [ ] 🟡 **PlanMetaInformation (class ba0d826f…)** — 17+ — Rodeo: reads (readPln) — Archicad version the plan was last saved with and started in (`version`), and their times (`time`)
+- [ ] 🟡 **PIF::ProjectInfo (class ea2d06e2…)** — 17+ — Rodeo: reads (readPln) — the filled-in Project Info fields as labelled pairs, in Archicad's order, custom fields after; empty fields handled by the `empty` flag. Which Project Info field types exist beyond text is not checked
+
+### Stories and the project's databases
+
+Code: `web/src/import/archicad/attributes.ts`, `web/src/import/archicad/drafting.ts`
+
+- [ ] 🟡 **EDB::Floor (story)** — 25 27 29 — Rodeo: reads — name at OBJECT_DATA+8, i16 story index (negative below the ground story), u8 show on sections, then u16 and u32 (not used); the element list it holds is not used
+- [ ] 🟡 **EDB::FloorGeometry (level)** — 25 27 29 — Rodeo: reads — f64 level in metres above project zero at OBJECT_DATA+8, last field the Floor's GUID
+- [ ] 🟡 **EDB::FloorStructure (story list)** — 25 27 29 — Rodeo: reads — the database's floors (u32 count and GUIDs) and the database; one more floor than the stories, whose level is the top of the top story (dropped; gives the top story its height)
+- [ ] 🟡 **EDB::FloorIndirection (top-linked story)** — 25 27 29 — Rodeo: reads — the story a wall, column or stair is linked to at its top (link 47cc487b…, or 2dbcbe5e… for columns) and its own link to the Floor (805bf9ba…)
+- [ ] 🟡 **Project navigator** — 25 27 29 — Rodeo: reads — story count and order from EDB::Floor, FloorStructure and the database classes below; the layout order in the navigator is not read
+- [ ] 🟡 **Database classes (floor plan, section, elevation, interior elevation, detail, worksheet, layout, master layout, 3D document, hotlinked module, IES common drawing)** — 25 27 29 — Rodeo: reads — each object's owning database is found by its class (`DATABASE_CLASSES`); drafting inside a section, elevation, detail or worksheet goes to a hidden design layer. Master layouts (dd231e04…), 3D documents (c2bb4499…) and IES common drawings (623bfe0d…) are recognised but their contents are not drawn
+- [ ] 🟡 **Hotlinked module database** — 25 27 29 — Rodeo: reads — a module's own copy of its elements is not placed; the module's placed copies are, with their own stories; one sample has twelve modules
+- [ ] 🟡 **Interior elevation database (a577a69b…)** — 27 — Rodeo: reads — section-like database with its own sight cache; unnamed in the files read, seen only in an Archicad 27 file
+
+### Attributes (layers, pens, materials, fills and the rest)
+
+Code: `web/src/import/archicad/attributes.ts`
+
+- [ ] 🟡 **ADB::AttributeSet and ADB::AttributeContainer** — 25 27 29 — Rodeo: reads — one set per database; a container per kind with a 4-letter tag stored reversed ("2YAL" for layers), the current attribute's GUID, its members (01 and a reference type with a u32 count; 11 one GUID; 12 none) and its set. The set's last reference tells the project's database from a module's (`MAIN_DATABASE`)
+- [ ] 🟡 **VBAttr::Layer** — 25 27 29 — Rodeo: reads — name, index, intersection group (u32 at OBJECT_DATA's own data); flags 1 hidden, 2 locked, 0x10 forced to wireframe. Other flag bits not decoded
+- [ ] 🟡 **VBAttr::LayerComb (layer combinations)** — 25 27 29 — Rodeo: reads — per layer: hidden, locked, wireframe (u8 each) and an intersection group (i32). Unnamed combinations with index 0 are view snapshots and are skipped
+- [ ] 🟡 **VBAttr::PenTable (pens and pen sets)** — 25 27 29 — Rodeo: reads — 255 pens of u16 4, u32, name ("Pen1"…), index, 12 bytes (not decoded), f64 weight in mm on paper, u16 red, green, blue (0..65535), 4 bytes, description. Pen tables of a view's settings (VBD::PenSet) are not returned
+- [ ] 🟡 **VBAttr::Material (surface)** — 25 27 29 — Rodeo: reads — colour (u16 x3), ambient, diffuse, specular, transparency, shine, transparency attenuation, specular and emission colours, texture name, texture flags (kept raw), texture width, height and rotation. The rendering engine's parameters after them are not read; the second copy of the hatches in the profile is separate
+- [ ] 🟡 **VBAttr::BuildingMaterial** — 25 27 29 — Rodeo: reads — ID, intersection priority (u32), cut fill and cut background pen (i16, -1 none), surface, fill orientation, thermal conductivity, density, heat capacity, embodied energy and carbon (f64). The u8 values and the two strings after each group are not decoded
+- [ ] 🟡 **VBAttr::CompWall (composite)** — 25 27 29 — Rodeo: reads — total thickness (f64), skin count, 48 skin slots (building material, frame pen, kind 1 core, 5 finish, 6 other, thickness), 49 skin lines (line type reference and pen). Flags 4 walls, 8 slabs, 0x10 roofs, 0x20 shells
+- [ ] 🟡 **VBAttr::Profile (complex profile)** — 25 27 29 — Rodeo: reads — its hatch records (fill pen, background pen, fill, building material, polygon with arcs and contour ends). Its vector image's second copy of the hatches is not read
+- [ ] 🟡 **VBAttr::Fill, vectorial** — 25 27 29 — Rodeo: reads — bitmap pattern (8 bytes), x and y spacing, angle, symbol layout (4 f64), kind 0, hatch lines (spacing, angle, offset, origin, dash and gap lengths). Flags 1 scaled with the model, 2 cut, 4 drafting, 8 cover
+- [ ] 🟡 **VBAttr::Fill, solid** — 25 27 29 — Rodeo: reads — kind 2 with its percent (f64); "Air Space" is a 0% solid fill in 29
+- [ ] 🟠 **VBAttr::Fill, gradients and image** — 25 27 29 — Rodeo: — — kinds 4 (linear), 5 (radial) and 6 (image, with the image's name) are identified by code; their parameters are not read
+- [ ] ⬜ **VBAttr::Fill, symbol** — 25 27 29 — Rodeo: — — kind 1 (symbol fill) is named in the code but its content is not read
+- [ ] 🟡 **VBAttr::LineType** — 25 27 29 — Rodeo: reads — solid and dashed line types (dashes and dots as groups with kind 2 and 3); definition scale, period, height; fixed or model-scaled (lengths in mm for fixed). The 100 bytes after the kind are not decoded
+- [ ] ⬜ **Symbol line types** — 25 27 29 — Rodeo: — — kind 3 (symbol) items are not read
+- [ ] 🟡 **VBAttr::RoomCat (zone category)** — 25 27 29 — Rodeo: reads — code, stamp file name, stamp name, colour (u16 x3); stamp parameters not read
+- [ ] 🟡 **GeoLoc::GeoLocation** — 25 27 29 — Rodeo: reads — sun-study date (u16 year, month, day, hour), longitude, latitude, altitude (f64), time zone (i16 minutes), project north (f64, degrees; default 90). Found by its date, as its start moves between versions. Working units (AM::UnitSettingsObject) and the survey point are not read
+- [ ] ⬜ **Renovation status** — — — Rodeo: — — named in a comment on a view's element records in `web/src/import/archicad/geometry.ts`; no class read
+- [ ] ⬜ **MEP systems** — — — Rodeo: — — no class named in the code or in the survey
+- [ ] ⬜ **Element properties and classifications** — — — Rodeo: — — not read from the .pln (see Properties below)
+
+### Walls and their shapes
+
+Code: `web/src/import/archicad/construction.ts`, `web/src/import/archicad/building.ts`
+
+- [ ] 🟡 **Wall (class 8245654f…)** — 25 27 29 — Rodeo: reads — ID, reference line (begin and end x, y), thickness at +0x4d and at its end (+0x55, trapezoids), arc angle (+0x75), top offset, height (+0x99), bottom offset (+0xa1); a top linked to a story keeps its top there; profile type (u16 at +0xb8: 0 straight, 1 slanted, 2 double slanted) and slant angles (+0xba, +0xc2); building material (i32 at +0xd7), structure (u16 at +0xe1: 1 basic, 2 composite, 3 complex profile), composite (i32 at +0xe5); reference-line location and offset; the footprint polygon. Surfaces (+0x38, +0x3e, +0x44): which side is which is not confirmed. Its 3D box is zero in 25 and 27
+- [ ] 🟡 **Straight upright wall** — 25 27 29 — Rodeo: reads — a wall on its centreline with its composite's skins as components (building.ts)
+- [ ] 🟡 **Curved, slanted and trapezoid walls** — 25 27 29 — Rodeo: reads — their plan outline standing from foot to top as a 3D body (building.ts); slanted walls lean as Archicad leans them
+- [ ] 🟡 **Polygonal walls** — 25 27 29 — Rodeo: reads — a nonzero byte at E+0xcc adds a block (corner count and a Polygon2D outline) that moves the later fields; the outline comes in as 3D. The rest of that block is not decoded
+- [ ] 🟠 **Gable records** — 25 27 29 — Rodeo: skips — 22-byte records (06 00, a GUID, u32) in 25 and 27 and at +0xe9 in the element body; located, not used
+- [ ] 🟡 **Complex-profile wall (link 32763ee6…)** — 25 27 29 — Rodeo: reads — the profile's geometry comes from the linked object (98652b46…, a vector image) and runs along the wall; the profile's attribute index is not stored inline
+- [ ] 🟡 **Wall footprint polygon** — 25 27 29 — Rodeo: reads — the plan outline (some are stale copies; many 25 files store none, so the reference line, thickness and offsets are used). The 77-byte tail after the footprint (a u32, the 3D box in 29, six i32 and a byte) is not decoded in full
+- [ ] 🟡 **Element header (every construction class)** — 25 27 29 — Rodeo: reads — flags byte, layer (i32), story (i16 plus u16), serial (u32), element ID (UTF-16 with a u32 count); 25 has ten more bytes. The home story is the element's link to its EDB::Floor (0312b679…)
+
+### Slabs, roofs, meshes, morphs and shells
+
+Code: `web/src/import/archicad/construction.ts`, `web/src/import/archicad/bodies.ts`
+
+- [ ] 🟡 **Slab (class Ceil, 75125c94…)** — 25 27 29 — Rodeo: reads — level (f64), reference plane (0 top, 3 bottom), offset, thickness, two surfaces (top and bottom, order not confirmed), building material, structure (u16 1 basic, 2 composite), composite; outline polygon; the 3D box. Heights from the home story
+- [ ] 🟠 **Slab texture projection record** — 25 27 29 — Rodeo: skips — a type (u32) and type-dependent data
+- [ ] 🟡 **Slab edge records (per outline edge)** — 25 27 29 — Rodeo: reads — edge id, trim type (u16), edge angle (f64), an overridden surface; the trim types are not named
+- [ ] 🟠 **Slab default edge record** — 25 27 29 — Rodeo: skips — the side surface record with no id; its bytes are not decoded
+- [ ] 🟡 **Roof (class Roof, 21764c9d…), single plane** — 25 27 29 — Rodeo: reads — thickness (f64), two surfaces, building material, structure, composite (from attributes after the surfaces), pivot line midpoint and direction (2x2 rotation), level at the pivot line (f64, at o+131), slope in degrees (o+140), pivot line end and begin, outline polygon with edge records. The underside is level + d·tan(slope); the top is a thickness / cos(slope) above it. Checked against the drawings in sections
+- [ ] ⬜ **Multi-plane roofs** — — — Rodeo: — — pivot polygons and per-edge slopes; no sample has one, so their class and layout are unknown
+- [ ] 🟡 **Mesh (class 46ee2f8f…, terrain and roof meshes)** — 25 27 29 — Rodeo: reads — level (f64), surfaces (top, sides), skirt (f64 at +0x37), outline polygon, level points (x, y, z and id), ridge ends, outline heights above the level.
+- [ ] ⬜ **Mesh triangulation cache** — 25 27 29 — Rodeo: — — each mesh owns one (MeshTriangulationCache); not read
+- [ ] 🟠 **Mesh texture record** — 25 27 29 — Rodeo: skips — located after the outline heights; not decoded
+- [ ] 🟡 **Morph (VBElem::FreeShape, class 7b3c36e6…)** — 25 27 29 — Rodeo: reads — a byte, two u16, placement as a 3x4 matrix (rows x', y', z' from the body's (x, y, z, 1)), z above the home story; a morph made only of edges comes in as its edges
+- [ ] 🟡 **Body (VBElem::BodyData, class ad8c58f1…, link 6bfa7fd5…)** — 25 27 29 — Rodeo: reads — the faces of a morph's or a roof's body (building.ts uses them as bodies); its internal fields are read as the reader needs
+- [ ] 🟡 **Revolved shell (class 6620e48d…, its name not stored in any sample)** — 25 27 29 — Rodeo: reads — placement point, 3x4 matrix, profile polyline with arcs (x along the axis, y out from it), slant, revolution angle (pi/2, 2pi or pi/2 for a plain one), segments a circle is drawn in. Checked against the domes of one sample, whose 23 shells match Archicad's own sections
+- [ ] ⬜ **Extruded and ruled shells** — 25 27 29 — Rodeo: counts — left out, counted in the import summary; a slanted or distorted revolution is also not read
+- [ ] 🟠 **Wall profile object (class 98652b46…)** — 25 27 29 — Rodeo: skips — the complex profile's own copy of its vector image, reached by link 32763ee6…; not decoded beyond the wall's use
+
+### Connections and junctions
+
+Code: `web/src/import/archicad/construction.ts` (its comment), `web/src/import/archicad/structure.ts`
+
+- [ ] ⬜ **Wall-slab, wall-beam, column-wall, beam-slab, slab-column, beam-beam and beam-column connections** — 25 27 29 — Rodeo: — — junction objects that record which element cuts which where they meet; their links name both elements; not read
+- [ ] ⬜ **JunctionSet (JCTN::JunctionSet)** — 25 27 29 — Rodeo: — — owns the connections above; not read
+- [ ] ⬜ **NWall and NWallGroup (wall-to-wall junctions)** — 25 27 29 — Rodeo: — — a junction between two walls and the joint's position along them; a group of the NWalls at one point; not read
+- [ ] ⬜ **Curtain wall junctions and accessories (cwJunction 71414c83…, cwAccessory e535c29b…)** — 25 27 29 — Rodeo: — — not built; a junction or accessory is left out (building.ts)
+
+### Openings
+
+Code: `web/src/import/archicad/construction.ts`, `web/src/import/archicad/building.ts`
+
+- [ ] 🟡 **VBElem::Opening (class 79aa4667…)** — 26 27 29 — Rodeo: reads — its host (5fb3f549… link), frame in the host's own coordinates (a wall: x along its line from the begin, z up from its foot; a slab: x, y from its lowest-numbered corner), anchor (1 middle, 2 top middle), and a rectangle, circle or own outline. Cut through walls and slabs; across a slab's edge it notches the slab; one that cuts a slab in two leaves two slabs. Opening in curved, slanted, profiled or body walls is not cut
+- [ ] 🟠 **Opening in an element other than a wall or slab** — 26 27 29 — Rodeo: skips — counted as not cut
+- [ ] 🟡 **Openings past their wall's ends** — 26 27 29 — Rodeo: reads — cut in the straight wall on the same story whose line it stands on, where a wall was split after it was placed; cut in nothing when no wall stands there (counted)
+
+### Beams, columns and their segments
+
+Code: `web/src/import/archicad/structure.ts`
+
+- [ ] 🟡 **Beam (class 85d2c2a5…)** — 25 27 29 — Rodeo: reads — a byte, level (reference line height above the story), reference line begin and end (x, y), arc angle (0 straight), attributes and pens, slant angle (+0x61; 0 level, positive rising to the end), anchor (i32, 0 to 8, section point on the reference line). The 3D cache is used when present (four points: reference line at its level and moved to the section's centre); a beam with no cache (25) takes its section from its segment
+- [ ] 🟡 **Beam segment (c67babcb…)** — 25 27 29 — Rodeo: reads — building material (i32 at +0x22; a complex profile's segment keeps a stale value), two pen overrides, surface indices along the faces (+0x36, i32, 0 = none)
+- [ ] 🟡 **Rectangular section shape (551919c4…)** — 25 27 29 — Rodeo: reads — width and height (f64); in 29, 12 more bytes first; the contour cache's bounding box when present
+- [ ] 🟡 **Circular section shape (3929c1d6…, class name not stored in any sample)** — 25 27 29 — Rodeo: reads — width and height as a circle's diameter (equal in every sample)
+- [ ] 🟡 **Profiled section shape (40ae2588…) and assembly segment profile (d72bcdf4…)** — 25 27 29 — Rodeo: reads — the attribute index of the project's profile at byte 49 of the profile's first section; the segment's own copy of the profile's vector image is kept there, read with the attribute's hatch reader. Beams and columns take the profile as the element keeps it (stretched where the profile stretches)
+- [ ] 🟡 **Column (class 85ebe813…)** — 25 27 29 — Rodeo: reads — top offset (from the top-linked story), height (used when not top-linked), bottom offset, slant direction angle, origin, slant angle (+0x4f; pi/2 upright), axis rotation (+0x57); 200-byte ID block
+- [ ] 🟡 **Leaning columns** — 25 27 29 — Rodeo: reads — come in leaning from their slant (commit 39d05d98)
+- [ ] 🟡 **Column segment (ab821a7a…)** — 25 27 29 — Rodeo: reads — as a beam segment; link 21864427… from the column
+- [ ] 🟡 **Curved beams** — 25 27 29 — Rodeo: reads — follow their arc (angle at the beam's header)
+- [ ] 🟡 **Beam or column whose header keeps a GUID list before its ID** — 25 27 29 — Rodeo: reads — the list (01 00, count of 2, each after 06 00; 56 bytes) is skipped and the ID found by its next printable string within 256 bytes (every beam of one sample, 200 of 200, reads)
+
+### Curtain walls
+
+Code: `web/src/import/archicad/structure.ts`, `web/src/import/archicad/building.ts`, `web/src/import/archicad/bodies.ts`
+
+- [ ] 🟡 **Curtain wall (class 17c853c6…)** — 25 27 29 — Rodeo: reads — header; owns its placed segments, frames and panels; default templates (7484b6fb…, e53f3a20…, 27130ae6…, db35bf66…) are used for templates only
+- [ ] 🟡 **CWSegment (42a7e656…)** — 25 27 29 — Rodeo: reads — reference line begin and end as 3D points, z story-relative (14 bytes before the points)
+- [ ] 🟡 **CWFrame (bd19ff35…)** — 25 27 29 — Rodeo: reads — section (two halves of the width, depth from and to; f64), kind (u32: 3 a frame body, 0 an axis line alone), box (minX, minY, maxX, maxY, minZ, maxZ) in absolute z
+- [ ] 🟡 **CWPanel (3d2db167…)** — 25 27 29 — Rodeo: reads — the frames that bound it (06 00 and GUID); its outline is rebuilt from where those frames' axes meet. Its look is a library part (see Doors and objects)
+- [ ] 🟡 **Panels that don't close their frames** — 25 27 29 — Rodeo: reads — drawn as the flat rectangle their frames span where they lie in one plane within 5 cm
+- [ ] 🟠 **Curtain wall default frames, panels and accessories as templates** — 25 27 29 — Rodeo: skips — used only as templates; placed copies are read
+
+### Stairs
+
+Code: `web/src/import/archicad/structure.ts`, `web/src/import/archicad/stairParts.ts`, `web/src/import/archicad/componentGlobals.ts`
+
+- [ ] 🟡 **Stair (class 157f0ffa…)** — 25 27 29 — Rodeo: reads — header; placement point and a 3x3 matrix turning about z; owns its treads, risers, structures, library-part Symbs and scheme; its top link (74c103da…)
+- [ ] 🟡 **StairSchemeGeometry (class 9c2b8087… in the table; the code's comment names 3f141750…, which is the link type)** — 25 27 29 — Rodeo: reads — step lines (records 03 00 3d 00: box, count 2, 24 bytes of ends x1, y1, x2, y2 in the stair's plan coordinates, up the stair), and tread outlines (records 00 01 1f 00: box, vertex count, closed vertices), used for each tread's shape
+- [ ] 🟡 **Walking-line stair (polyline records 03 00 3d 00)** — 25 27 29 — Rodeo: reads — outline (the one of most area), a flight line and a walking line; step lines laid through each place its parts stand, square to the walking line (older U-shaped stairs, and stairs laid out by their walking line)
+- [ ] 🟡 **Stair with no scheme (hotlinked module)** — 25 27 29 — Rodeo: reads — its own flight's two sides and walking line give the step lines; the going from where its placed treads and risers stand (30 such stairs in one sample, in a hotlinked module)
+- [ ] 🟡 **Tread (VBElem::Tread, af5e42b0…)** — 25 27 29 — Rodeo: reads — its step line, its outline (tapering and winders included), its scripts run against the Tread script's globals (componentGlobals.ts)
+- [ ] 🟡 **Riser (VBElem::Riser, 81aed3bf…)** — 25 27 29 — Rodeo: reads — stands on its step line under the tread above (top at the origin, RISER_HEIGHT down)
+- [ ] 🟡 **Stair structure / stringers (9db37a31…)** — 25 27 29 — Rodeo: reads — stringers drawn plainly as their section (ac_stairStructureWidth, ac_stairStructureThickness) under their path (STAIR_STRUCTURE_GEOMETRY); the scripts of Archicad's own stair parts are not in the project, so they are drawn from this
+- [ ] 🟡 **Stair beam supports (63437f9f…)** — 25 27 29 — Rodeo: reads — beams under a flight or landing; owners of the beam Symbs
+- [ ] ⬜ **Beam under a landing** — 25 27 29 — Rodeo: — — Archicad gives its script the landing's structure outline, which isn't read from the file
+- [ ] 🟡 **Stair library-part Symbs (382c5061…, d1d25093…)** — 25 27 29 — Rodeo: reads — the Symbs whose owner is the stair; their scripts run where the library is packed in the project (gdl host)
+
+### Railings
+
+Code: `web/src/import/archicad/structure.ts`, `web/src/import/archicad/railingGlobals.ts`, `web/src/import/archicad/railingParts.ts`
+
+- [ ] 🟡 **Railing (class 1ae65a4c…)** — 25 27 29 — Rodeo: reads — header; placement (origin x, y, z and a 3x3 matrix, then a copy); owns its nodes, segments and their patterns
+- [ ] 🟡 **Railing node (b0fb595d… first, 00b2cffa… the rest)** — 25 27 29 — Rodeo: reads — owns a vertex; the first node is Archicad's hidden lead-in, not a point on the path
+- [ ] 🟡 **Static railing vertex (14178fd9…)** — 25 27 29 — Rodeo: reads — x, y (plan) and z
+- [ ] 🟡 **Attached railing vertex (2ef99de3…)** — 25 27 29 — Rodeo: reads — a point fixed to a slab's edge is placed on that outline corner (host link and outline vertex, u32 in its first section); a point between two fixed points (0fd48ea8…) is placed from them (commit a851abc5)
+- [ ] 🟠 **Attached vertex fixed to a wall or stair** — 25 27 29 — Rodeo: skips — stores no point; the rails and panels of its two segments are left out, its posts without a position of their own too
+- [ ] 🟡 **Railing segment (9995f529…)** — 25 27 29 — Rodeo: reads — height (f64 five bytes after its ID "RAILING SEGMENT - 001") per segment; the sample heights run 0.9 to 3.2 m
+- [ ] 🟡 **Rail (VBElem::Rail, f9501618…) and Toprail / Handrail (9756eb59…, 9e6a1837…)** — 25 27 29 — Rodeo: reads — path (railingGlobals' RAIL_POLYLINE_GEOMETRY, plan and z) and profile (ac_railWidth x ac_railHeight, round for iProfile 2); each rail and handrail its own height; profiled rails take their real section
+- [ ] ⬜ **Rail arcs (non-zero projection angle)** — 25 27 29 — Rodeo: — — the arc's angle is in the path row (POLY3D_PROJANGLE) but the arcs are not decoded
+- [ ] 🟡 **Railing post (1fe1c6a6…)** — 25 27 29 — Rodeo: reads — section (ac_postWidth x ac_postThickness, round for iProfile 2) from the floor to the rail height, at its Symb (a baluster along its segment) or the segment's start node; cut square
+- [ ] 🟡 **Baluster (9a13a3f4…), baluster set (04e7aa52…) and inner post (9933f312…)** — 25 27 29 — Rodeo: reads — as parts of their segment; the baluster set's own geometry is not decoded beyond its patterns
+- [ ] 🟡 **Railing panel (62125bbd…)** — 25 27 29 — Rodeo: reads — a sheet ac_panelThickness thick between its segment's two nodes, from PANEL_BOTTOM to the rail height; a segment's panels without a place of their own split its length evenly. The guessed panel bottom is a constant
+- [ ] ⬜ **Panel outlines and railing connections (toprail connection ed10259d…, handrail connection d4c915ef…)** — 25 27 29 — Rodeo: — — a panel's outline is not decoded, so panels get no script globals; connections are not drawn
+- [ ] 🟡 **Rail end, rail-end and handrail-end caps (ID "TOPRAIL END - 001", "HANDRAIL END - 001"), railing finish (353fe43a…)** — 25 27 29 — Rodeo: reads — a finish (cap) is linked by its rail end, so takes that end's node and rail and is drawn as a 5 mm cap on the end
+- [ ] 🟠 **Railing pattern (1d37e110…)** — 25 27 29 — Rodeo: skips — owns posts, panels, balusters and rails as children; the pattern's own fields are not decoded
+
+### Doors, windows, skylights, objects and lamps
+
+Code: `web/src/import/archicad/libparts.ts`, `web/src/import/archicad/gdlParts.ts`, `web/src/import/archicad/pard.ts`
+
+- [ ] 🟡 **Door (8976f0d8…) and Window ("Wind", a061f193…)** — 25 27 29 — Rodeo: reads — the opening block: width, height, mirror, side flags, sill height above the story (f64 at +0x37), reveal depth offset (+0x3f), jamb depths (+0x47 to +0x5f), reveal flag (+0x67), reveal origin (+0x68) and depth (+0x6a); a position on the host wall (+0x0f f64 distance from its begin) and its anchor (+0x0c, i8). The reveal and jamb field names are inferred from Archicad's API window record, not confirmed
+- [ ] 🟡 **Skylight (VBElem::Skylight, 6ef0a954…)** — 25 27 29 — Rodeo: reads — the opening fields (width, height, flags, ID); the anchor point and azimuth and elevation angles (f64s, after 98 bytes); two local coordinates and a few other values not decoded. Host is its roof
+- [ ] 🟡 **Symb (object, c3ceefdb…)** — 25 27 29 — Rodeo: reads — mirrored (+0x21, checked against the object's 2D box), x (+0x26), y (+0x2e), rotation (+0x36), z above the story (+0x3e), parameters A and B (+0x46, +0x4e), ID (+0x77). +0x22 (set on every lamp) is not decoded. Symbs whose owner is a wall, curtain wall, stair or railing are marked by their owner (OWNER_LINKS) and used by the owner's decoder
+- [ ] 🟡 **Light (lamp, 558b2a34…)** — 25 27 29 — Rodeo: reads — switch, colour (red, green, blue, 0 to 1) and intensity come from the GDL parameters gs_light_switch, gs_color_red/green/blue and gs_light_intensity
+- [ ] 🟡 **VBElem::LibPartReference (3da3fc2b…)** — 25 27 29 — Rodeo: reads — main and revision GUIDs (Windows GUID form), file name, name, the subtype's main and revision GUIDs (the parent in its ancestry), the library's name, and references to the three GDL parameter lists
+- [ ] 🟡 **VBElem::PersistentLibPartID (be1d4f9e…)** — 25 27 29 — Rodeo: reads — main and revision GUIDs, file name, name
+- [ ] 🟡 **GDL parameter lists (UserGDLParamList 7d22db11…, CurrentGDLParamList cde72b80…, ProgramGDLParamList 14321661…)** — 25 27 29 — Rodeo: reads — 72-byte records (u16 type, u8 array, u8 flags, dimensions, value at +0x10, name 32 bytes ASCII, data offset, data length, extra length); strings are NUL-ended UTF-16 in the data area. The Current list holds the values in effect; Program is a subset Archicad sets
+- [ ] 🟠 **GDL parameter type codes not in PARAM_TYPES** — 25 27 29 — Rodeo: skips — listed as "unknown"; the code names the others
+
+### Packed library (.pla, and the library parts a .pln carries)
+
+Code: `web/src/import/archicad/libparts.ts`, `web/src/import/archicad/pard.ts`, `web/src/import/gdl/host.ts` (see [gsm.md](gsm.md) for the library part format and GDL)
+
+- [ ] 🟡 **LM::EmbeddedLibItem (embedded library tree, 93a4ef56…)** — 25 27 29 — Rodeo: reads — folders and files of the project's embedded library, levels from the root (02 01, u32, name, a folder flag, time and size for files)
+- [ ] 🟡 **DatabaseLibraryContainerLibPartContent (2cf8aa6f…)** — 25 27 29 — Rodeo: reads — file name, MIME type (model/vnd.gs-gdl for library parts), tag, time stamps, size and the file itself; read only when asked (large)
+- [ ] 🟡 **DatabaseLibraryContainerSymbolHeader (5db0c05c…) and LibPartHeader (3f36a8a2…)** — 25 27 29 — Rodeo: reads — the file name of each library part (GDL files) and of the others (images, text, lists); each header links its content and folder
+- [ ] 🟡 **Library part file (.gsm, "WW" or "mm" header)** — 25 27 29 — Rodeo: reads — its sections' names, offsets and lengths; the script sections (1DSC master, 2DSC, 3DSC, PRSC parameters, UISC, VLSC values, FMSC and BMSC migration) as UTF-8 text; the 3D script runs in the GDL host. See [gsm.md](gsm.md)
+- [ ] 🟡 **PARD (parameter defaults, pard.ts)** — 25 27 29 — Rodeo: reads — record count at +0x41, 72-byte records from +0x51 (type code, array flag, flags, dimensions, value at +0x10 as f64 or i32 in the low half, name at +0x18); the host starts each part's variables from it
+- [ ] 🟡 **ANCS (ancestry)** — 25 27 29 — Rodeo: reads — pairs of main and revision GUIDs, root first (u32 count at +0x14)
+- [ ] 🟠 **Textures, images and other library files** — 25 27 29 — Rodeo: skips — named by surfaces; the texture bytes are not read
+- [ ] ⬜ **Other library containers (.tpl master library, .pmk, .mod, .lcf)** — — — Rodeo: — — no file of these kinds seen; the survey has no reader
+
+### Drafting: lines, arcs, text, dimensions
+
+Code: `web/src/import/archicad/drafting.ts`
+
+- [ ] 🟡 **Common drafting header** — 25 27 29 — Rodeo: reads — drawing order (u8), layer (i32), story (i16; meaningful for floor-plan elements only), sequence number (u32 at +0x11 in 27 and 29, +0x1b in 25)
+- [ ] 🟡 **VBElem::Line (737dfebd…)** — 25 27 29 — Rodeo: reads — begin and end (x, y)
+- [ ] 🟡 **VBElem::Arc (2b7b49f3…)** — 25 27 29 — Rodeo: reads — centre, radius, main axis angle, minor/major ratio, begin and end angles, reflected (clockwise), whole (full circle or ellipse)
+- [ ] 🟡 **PolyLine (228bdcb0…)** — 25 27 29 — Rodeo: reads — box and polygon (points, arcs with turning angles, contour ends; the first contour is the outline, others holes)
+- [ ] 🟡 **Spline (a620311e…)** — 25 27 29 — Rodeo: reads — points and their length-before, length-after and direction triples; trailing vertex IDs checked for length, not read
+- [ ] 🟡 **Hatch (346130666…, a fill)** — 25 27 29 — Rodeo: reads — its ID string, orientation kind, origin, 2x2 matrix, inner radius, the polygon's box and outline; pen, line type, shown flag, fill index, foreground and background pens from the fields before the link list
+- [ ] 🟡 **Word (text, ae7ec0e6…)** — 25 27 29 — Rodeo: reads — text (paragraphs split by \r), runs (from, count, style bits, size in paper mm, pen), justification (0 left, 1 centre, -1 right, 20 full), location (x, y, width, height), angle
+- [ ] ⬜ **Text anchors, text styles and line spacing** — 25 27 29 — Rodeo: — — listed as not decoded
+- [ ] 🟠 **Note (dimension and area text)** — 25 27 29 — Rodeo: skips — linked to its dimension or fill; its contents are not decoded
+- [ ] 🟠 **Label (0cb50116…) and its words and elements** — 25 27 29 — Rodeo: skips — recognised as a class; label geometry is not decoded; the label's words and elements are linked by their links only
+- [ ] 🟡 **Hotspot (27ffacda…)** — 25 27 29 — Rodeo: reads — point (x, y, z), pen (u32 at +0x18)
+- [ ] 🟡 **VBElem::Dim (e5385d96…), DimElem (cbee9357…), DimElemDerivedData (631df7a4…)** — 25 27 29 — Rodeo: reads — dimension line point and direction; each DimElem's point (0, 0 when associated with an element, which is linked); the projected point on the dimension line (D+0x10, D+0x1c in 29). The dimension's text is a Note (see above)
+- [ ] 🟡 **LevDim (fa780869…) and LevDimDerivedData (c6cad7b8…)** — 25 27 29 — Rodeo: reads — position (x, y) and the shown level (D, or D+0xc in 29)
+- [ ] 🟡 **Room (zone, 2e33d03a…)** — 25 27 29 — Rodeo: reads — name and number strings (at D+99, D+89 or D+211), base and height (f64), polygon (95 bytes after the number); the stamp is a Symb
+- [ ] 🟡 **Camera (eaa31afb…)** — 27 29 — Rodeo: reads — name (27: 16 bytes before 29's; 29: D+37), eye and target (x, y, z), view cone in degrees (81 bytes after the name in 29); each becomes a saved view
+- [ ] 🟡 **Group (d94bc14a…)** — 25 27 29 — Rodeo: reads — members as a multi-link and the parent group
+
+### Views, sections and the stored drawings
+
+Code: `web/src/import/archicad/geometry.ts`, `web/src/import/archicad/drafting.ts`
+
+- [ ] 🟡 **Element drawing per view (VirtSy, class 15b15de3…)** — 25 27 29 — Rodeo: reads (geometry.ts) — the hidden-line drawing of each element in each section, elevation, interior elevation or 3D document: lines, arcs, polylines, fills and 3D hotspots in the view's plane, with the scale and record counts; checked by geometry.check.ts. **Not used by the import** (`read.ts` doesn't call `readGeometry`); doors, windows, objects and stairs have Archicad's own 2D only in those views
+- [ ] 🟠 **Text records of a view drawing** — 25 27 29 — Rodeo: skips — present but not decoded (geometry.ts)
+- [ ] ⬜ **Drawings placed on layouts (DLM::StoredIDFData, DLM::RuntimeIDFData)** — 25 27 29 — Rodeo: — — zlib-compressed, each with a table of the elements in it; not grouped by element; not read
+- [ ] ⬜ **View settings (VBD::ViewSetting, view pen sets)** — 25 27 29 — Rodeo: — — referred to by the pen tables; not read
+
+### Viewpoints, layouts and the project navigator
+
+Code: `web/src/import/archicad/building.ts`, `web/src/import/archicad/drafting.ts`
+
+- [ ] 🟡 **Cameras as saved views** — 27 29 — Rodeo: reads — each camera becomes a perspective through its eye and target, as wide as its view cone; repeated names are numbered
+- [ ] 🟡 **Layouts (sheet layers)** — 25 27 29 — Rodeo: reads — the layout database's elements go on a sheet layer per layout; placed drawings are not
+- [ ] 🟠 **Master layouts** — 25 27 29 — Rodeo: skips — recognised, not drawn
+
+### Properties, classifications and IFC data
+
+Code: `web/src/import/pln.ts`
+
+- [ ] ⬜ **Element properties and classifications** — 25 27 29 — Rodeo: — — not read from the .pln
+- [ ] ⬜ **IFC data** — — — Rodeo: — — a .pln holds no IFC export; Archicad's IFC export is read by `web/src/import/ifc.ts`, which is a separate reader
+- [ ] 🟡 **Project Info** — 17+ — Rodeo: reads (readPln only) — see the preview section above
+
+### Hotlinked modules and previews
+
+- [ ] 🟡 **Hotlinked module's stories and attributes** — 25 27 29 — Rodeo: reads — one set and one story structure per module source kept in the file (`attributes.ts`); its placed copies are read, its own copy isn't placed
+- [ ] 🟡 **Preview** — 17+ — Rodeo: reads (readPln only) — see the preview section above
+
+## Open questions
+
+- **Archicad 26.** VERSIONS.md ticks 26 as ✅, but no code comment names a 26 file, and the only 26 fact is that openings exist from 26. Which samples were 26? Its marker bytes are not known.
+- **Archicad 30.** Not in VERSIONS.md, and the code names nothing past 29. The survey's Archicad 25 to 29 note says the element class GUIDs match 24 to 29; whether 30 keeps them is untested.
+- **StairSchemeGeometry GUID.** The comment on the stair names the class as `3f141750…`, but the class table has `9c2b8087…` as `stairScheme` and `3f141750…` as the link type `stairScheme`. Which is the class and which the link?
+- **Wall and slab surfaces.** Which of the three wall surfaces is the reference side, the opposite side or the edges is not confirmed (construction.ts); the same for slab top and bottom, and mesh top and sides.
+- **Wall 3D box.** Zero in 25 and 27; in 29 it is set. Does 25 or 27 keep the wall's 3D extent anywhere else?
+- **Beams and columns without a 3D cache.** Some 25 beams and columns have a 0x72-byte block with no cache; what the block holds is not known.
+- **Door and window reveals.** The jamb and reveal field names are inferred from Archicad's API window record; no sample confirms each one.
+- **Light +0x22.** Set on every lamp; meaning not known.
+- **Multi-plane roofs.** Class and layout unknown; no sample has one.
+- **Renovation status and MEP systems.** Neither class is named in the code or the survey.
+- **Archicad 17 to 24.** Container read; element layouts not measured; no file tried.
+- **Shell class name.** Not stored in any sample, so the revolved shell's class (6620e48d…) is known only by its GUID.
+- **Unknown bytes in attributes.** Building material's u8 values and two strings, the 100 bytes of a line type, the pen table's 12 and 4 bytes.
+- **geometry.ts is not wired in.** The element drawings per view are decoded and checked but the import doesn't use them. Whether the import should, and how the 2D from them would be placed, is not decided.
+
+## Next
+
+1. Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs show their 2D in sections and elevations. Moves the VirtSy and view-drawing lines from 🟡 to ✅ where they draw.
+2. Read the junction objects (WallSlab, WallBeam, BeamSlab, ColumnWall, the JunctionSet): cut-outs where walls and slabs meet. Moves the connection lines from ⬜ to 🟡.
+3. Extruded and ruled shells. Moves the shell line from ⬜ to 🟡 (the revolved reader gives the profile).
+4. Renovation status and MEP systems: find their classes in a sample file and read the attribute lines. Moves two ⬜ attribute lines.
+5. Symbol fills and symbol line types (fills kind 1, line types kind 3). Moves two ⬜ attribute lines.
+6. Text: anchors, styles and line spacing (Word), Note contents (dimension and area text) and Label geometry. Moves the ⬜ and 🟠 drafting lines.
+7. Curtain wall junctions and accessories, and the rail arcs. Moves the curtain wall and railing ⬜ lines.
+8. Archicad 17 to 24 element layouts, with a sample of each. Moves the ❔ rows of VERSIONS.md.
+9. Mesh triangulation cache and texture records, the gable records, and the 77-byte wall tail. Moves the mesh and wall 🟠 and 🟡 lines.
+10. The Project Info and preview readers are used by no app code, so either wire them into the file's summary or remove the claim that they're read for the user.

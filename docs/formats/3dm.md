@@ -1,0 +1,209 @@
+# Rhino (.3dm)
+
+McNeel's Rhino file, written by openNURBS, the C++ library behind Rhino. A file is a 32-byte start section, then a run of typecode-tagged chunks: tables (settings, properties, layers, materials, objects and the rest) with one record per item, and an end-of-file mark. Each object is a geometry record plus attributes. The format is published in the sense that openNURBS is open source (McNeel's own licence text, read for facts only here); Rodeo reads and writes it through rhino3dm, McNeel's openNURBS compiled to WebAssembly (MIT), and decodes only a few of the chunks itself.
+
+| | |
+|---|---|
+| Kind | program |
+| Extensions | `.3dm` (a Rhino backup, `.3dmbak`, is not handled as its own format; see Open questions) |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#rhino-3dm) has the import/export tick for every version |
+| Byte notes | none in FORMAT.md; the ledger below is the byte map. Reference: openNURBS `opennurbs_3dm.h`, `opennurbs_archive.cpp` |
+| Rodeo code | read: `web/src/import/rhino.ts` (with `rhino3dm.ts`, `rhinoBrep.ts`, `rhinoFields.ts`, `rhinoPages.ts`, `subd.ts`); write: `web/src/export/rhino.ts`, `web/src/export/rhinoTrip.ts` (writing back over an opened file); the Rhino source is kept by `web/src/app/rhinoSource.ts` |
+| Checks | `web/src/import/rhino.check.ts` (reader, writer and the archive numbers of Rhino 2 to 8), `web/src/export/rhinoTrip.check.ts` (round trip over an opened file). `rhinoPages.ts`, `rhinoFields.ts` and `subd.ts` have no check of their own |
+| References | [mcneel/opennurbs](https://github.com/mcneel/opennurbs) (reference implementation, McNeel licence); [mcneel/rhino3dm](https://github.com/mcneel/rhino3dm) (MIT, the binding Rodeo loads); [cadmpeg](https://github.com/cadmpeg/cadmpeg), its Rhino page (docs/formats/rhino_3dm.md) with the layout tables (licence not checked); the mitcad/Mitcad and getcadcraft/modelcraft readers (not read here) |
+| Test files | `docs/learn/files/small-shed.3dm` (in the repo's docs); openNURBS `example_files/V1` to `V8` (not in the repo, from the open-source survey) |
+| Last swept | 2026-12-06 against `baa91b41` |
+
+## Versions
+
+How each version is told apart and what changed in its layout. Import/export ticks stay in docs/VERSIONS.md. The marker is the 8-character version field at bytes 24 to 31 of the start section, right-justified, after the 24-byte text "3D Geometry File Format ".
+
+| Version | Marker in the file | What changes from the version before | Ledger |
+|---|---|---|---|
+| Rhino 1 (1998) | archive `1` | flat chunks, no tables in the same way; end-of-file mark optional (cadmpeg). openNURBS no longer writes it | 🟡 read by rhino3dm (import ticked in VERSIONS.md); Rodeo's own chunk walk not tested on archive 1 |
+| Rhino 2 (2000) | archive `2` | table sequence, 4-byte chunk lengths | 🟡 read and written (rhino3dm); extruded solids go as meshes |
+| Rhino 3 (2002) | archive `3` | same framing as 2 | 🟡 written and read back; no real Rhino 3 file read |
+| Rhino 4 (2007) | archive `4` | same framing as 2; no extrusion objects (Rhino 5 adds them), so Rodeo writes prisms as meshes or polysurfaces | 🟡 read and written; extruded solids go as meshes |
+| Rhino 5, legacy grammar (archive `5`) | archive `5` | 4-byte lengths and the V5 grammar; distinct from archive 50 (cadmpeg) | ⬜ no file seen; rhino3dm reads it, Rodeo's own walk treats it as 4-byte (see Open questions) |
+| Rhino 5 (2012) | archive `50` | 8-byte chunk lengths from here (`wide` in rhinoPages.ts); extrusion objects first appear | 🟡 written; read files not yet tested (one file held nothing Rodeo draws) |
+| Rhino 6 (2018) | archive `60` | 8-byte lengths; a viewport carries its target point (before 6, the target sits on the view); render content with the texture projection modes Rodeo reads | 🟡 read and written |
+| Rhino 7 (2020) | archive `70` | no layout change Rodeo's reader depends on | 🟡 written; files read held surfaces with no render mesh |
+| Rhino 8 (2023) | archive `80` | no layout change Rodeo's reader depends on; the default written | 🟡 read and written; the default |
+| Rhino 9 (2025) | archive `90` (openNURBS 9.x branch) | adds section style, markup and pageview group tables (openNURBS 9.x, May 2025 and Jan 2026, per the survey). Rhino 9 files often have no render mesh that rhino3dm can read, so their breps are meshed by OpenCascade | 🟡 read (breps meshed by OpenCascade); not written; not in docs/VERSIONS.md |
+
+## Ledger
+
+Every part of the file, from the outside in. One line per part.
+
+### Start section and chunk framing
+
+Code: `web/src/import/rhinoPages.ts` (the only chunk walk Rodeo makes itself), `web/src/import/rhino3dm.ts` (rhino3dm does the rest)
+
+- [x] ✅ **Start section: magic and version field** — all — Rodeo: reads — 32 bytes: "3D Geometry File Format " (24 bytes, bytes 0 to 23) and the archive version right-justified in bytes 24 to 31; read by rhinoPages.ts, refused when the magic is wrong (rhino.ts, "it isn't a Rhino 3DM file")
+- [ ] 🟡 **Chunk header: typecode and length** — all — Rodeo: reads — typecode 4 bytes LE; length 4 bytes before archive 50, 8 bytes from 50 (`wide`); read in rhinoPages.ts only, for the settings table, the object table (details only) and the view records; the rest is rhino3dm's
+- [ ] 🟡 **Short chunk (bit 0x80000000)** — all — Rodeo: reads — no body; the value is the length field itself; handled in rhinoPages.ts `chunk()`
+- [ ] 🟡 **CRC chunk (bit 0x8000)** — all — Rodeo: reads — body ends in a 4-byte checksum; rhinoPages.ts skips it and checks nothing; which checksum (openNURBS' CRC) is not verified by Rodeo
+- [ ] 🟡 **End of table (0xFFFFFFFF)** — all — Rodeo: reads — stops a table's child walk in rhinoPages.ts `kids()`
+- [ ] ⬜ **End-of-file mark** — all — Rodeo: — — openNURBS' end-of-file chunk; not read (openNURBS' list; not in Rodeo's code)
+- [ ] 🟠 **Chunk body of an unknown typecode** — all — Rodeo: keeps — skipped by its length in rhinoPages.ts and by rhino3dm; contents not read
+- [ ] ⬜ **Archive 5 (legacy V5 grammar)** — 5 — Rodeo: — — 4-byte values in the legacy grammar; not checked by Rodeo's walk
+
+### Properties table
+
+Code: `web/src/import/rhino.ts` (`documentTextOf`), `web/src/import/rhinoFields.ts`
+
+- [ ] 🟡 **Document user text (key and value strings)** — all — Rodeo: reads — `file.strings()` read by rhino3dm, keys starting with "." dropped; feeds the layout fields `%<DocumentText("key")>%` (rhinoFields.ts); the table's position in the file is not checked
+- [ ] ⬜ **Notes** — all — Rodeo: — — the file's notes text (openNURBS properties); not read, not written
+- [ ] ⬜ **Revision history** — all — Rodeo: — — author, dates and counts of saves; not read, not written
+- [ ] ⬜ **Preview image** — all — Rodeo: — — the bitmap Rhino shows in the file browser; not read; export keeps none
+- [ ] ⬜ **Application that wrote the file** — all — Rodeo: — — name and version of the writing program; not read
+
+### Settings table
+
+Code: `web/src/import/rhino.ts` (`scan`, `mmPerUnit`), `web/src/import/rhinoPages.ts` (`viewport`, `attributes`), `web/src/export/rhino.ts` (`exportNew`, `exportOver`)
+
+- [ ] 🟡 **Model unit system** — all — Rodeo: reads, writes — the model's units become the frame's millimetres (`mmPerUnit`: Angstroms to light years, printer points and picas, custom and unset taken as millimetres); export writes millimetres, or metres for a drawing reaching more than 100 m from its origin
+- [ ] 🟡 **Page unit system** — all — Rodeo: reads — the layouts' paper and detail sizes in millimetres (`pageMm`), else the model's units
+- [ ] 🟡 **Model absolute tolerance** — all — Rodeo: writes — 0.001 in the file's units (0.001 mm, or 1 mm in a metre file); not read on import
+- [ ] ⬜ **Model angle tolerance** — all — Rodeo: — — not read, not written
+- [ ] 🟡 **Named views list (NAMED_VIEW_LIST)** — all — Rodeo: reads — each named view's name and camera (see Viewport record), read in rhinoPages.ts and listed as saved views (Named Views in the Rhino look)
+- [ ] 🟡 **Model viewports list (VIEW_LIST)** — all — Rodeo: reads — each model viewport's camera, with kind "model" (`views.model`); layouts are the same list with kind "page"
+- [ ] 🟡 **View record: name, viewport, target, attributes** — 6+ (target before 6 on the view) — Rodeo: reads — name (VIEW_NAME); viewport (VIEW_VIEWPORT); target (VIEW_TARGET, or the viewport's own from minor 3); attributes (VIEW_ATTRIBUTES: kind model, page or detail, paper width and height, page number from minor 2)
+- [ ] 🟡 **Viewport (ON_Viewport) camera** — all — Rodeo: reads — projection (parallel or perspective, 2 is perspective), location, direction, up and right (unit vectors), frustum (six doubles), target (minor 3); the validity flags gate the camera; the viewport id from minor 1
+- [ ] 🟠 **Viewport locks and symmetries** — 6+ — Rodeo: — — 5 bytes skipped after the viewport id (minor 3), meaning unknown
+- [ ] 🟡 **Page settings (number)** — all — Rodeo: reads — the layout's page number, taken from the third integer of the page settings chunk inside ON_3dmView attributes (minor 2); the first two integers' meaning is not known
+- [ ] ⬜ **Print and page setup (paper, margins, plot style)** — all — Rodeo: — — not read beyond paper size and number
+- [ ] ⬜ **Render settings (ambient, sun, skylight, ground plane, render channels)** — all — Rodeo: — — not read; the Rodeo render uses its own
+- [ ] ⬜ **Grid, snap and other document settings** — all — Rodeo: — — not read, not written
+- [ ] ⬜ **Plug-in and render settings (user data on settings)** — all — Rodeo: — — not read
+
+### Tables
+
+Code: `web/src/import/rhino.ts` (each table through rhino3dm: `layers`, `materials`, `instanceDefinitions`, `groups`, `dimstyles`, `strings`, `views`, `renderContent`, `objects`), `web/src/export/rhino.ts`
+
+- [ ] ⬜ **Bitmap table (pixel bitmaps of Rhino 1 to 4 era)** — 1–4 — Rodeo: — — not read
+- [ ] 🟡 **Embedded texture images** — 2+ — Rodeo: reads — image files saved in the file, read by name (`getEmbeddedFileAsBase64`), PNG and JPEG only (`pictureType`); a linked image on another computer counted (NO_IMAGE), a non-picture counted (BAD_IMAGE); the table that holds them is not checked here
+- [ ] 🟡 **Texture mapping (uvw transform of a material's bitmap texture)** — 2+ — Rodeo: reads — `uvwTransform` as a 4 × 4 matrix, applied to the render mesh's (u, v); projection by the model's coordinates for Planar (WCS) and Planar (WCS box) (see render content); object-level mapping (box, cylinder, sphere set on an object) not read
+- [ ] 🟡 **Material table (render materials)** — all — Rodeo: reads — diffuse colour (0 to 1 channels), transparency (opacity = 1 − transparency), bitmap texture (`getBitmapTexture`, diffuse or PBR base colour); export writes no materials. Not read: specular, ambient, emission, shine, reflectivity, bump, transparency and reflection maps
+- [ ] 🟡 **Render material content (render content tree)** — 6+ — Rodeo: reads — the texture projection mode `rdk-texture-projection-mode` of the bitmap texture or PBR base colour slot: 2 is Planar (WCS), 4 is Planar (WCS box); every other parameter and node not read
+- [ ] 🟡 **Linetype table** — all — Rodeo: — — not read: every line comes in solid; Rhino's dash patterns are lost
+- [ ] 🟡 **Layer table** — all — Rodeo: reads, writes — name and full path (`Walls::Interior`), parent, visible (a layer is off when it or a parent is), colour, render material index; the Default layer becomes None; export writes a layer per design layer and a sublayer per class (`addLayer`, `parentLayerId`). Not read: linetype, plot colour and weight, locked, layer-level display settings
+- [ ] ⬜ **Layer viewport overrides (per-viewport visibility, colour and linetype)** — all — Rodeo: — — not read
+- [ ] 🟡 **Group table** — all — Rodeo: reads, writes — each group's name; object group membership (`getGroupList`) as nested groups for top-level objects (`groupedTop`); export writes each group by its id (`groupTable.add`) and the objects' `addToGroup`. Nesting follows the file's membership
+- [ ] ⬜ **Font table** — all — Rodeo: — — not read; text comes in as Rodeo's own text, sized from the dimension style
+- [ ] 🟡 **Text style and dimension style table** — all — Rodeo: reads — read only for a text's height (`getTextHeight` with the text's own style, else the file's first); the other dimension style fields are not read; export writes none
+- [ ] ⬜ **Light table** — all — Rodeo: — — lights in the object table are counted as skipped ("light")
+- [ ] ⬜ **Hatch pattern table** — all — Rodeo: — — not read; hatch objects counted as skipped ("hatch pattern")
+- [ ] 🟡 **Instance definition table (blocks, linked blocks)** — all — Rodeo: reads, writes — each definition's objects read once and placed by each instance's transform (up to 8 levels, `MAX_NEST`); as symbols on import when the file places blocks. Export writes each symbol as a definition (`instanceDefinitions.add`) and each placed symbol as an instance (`addInstanceObject`). Linked (external file) definitions: not read; their update settings not read
+- [ ] 🟡 **Object table (one record per object)** — all — Rodeo: reads, writes — read through rhino3dm (`objects`); export writes new objects into it, and rhinoTrip.ts writes over an opened file (deleted objects removed by id, the rest kept). Rodeo's own walk reads it only for detail views (below)
+- [ ] ⬜ **History record table (construction history)** — 5+ — Rodeo: — — not read; export writes none
+- [ ] ⬜ **User data and plug-in table (user data on objects, the document and layers)** — all — Rodeo: — — not read on import; not written; kept only as Rhino writes the file back over it
+- [ ] ⬜ **Section style table** — 9 — Rodeo: — — openNURBS 9.x branch (May 2025), per the survey; not read
+- [ ] ⬜ **Markup table** — 9 — Rodeo: — — openNURBS 9.x branch (Jan 2026), per the survey; not read
+- [ ] ⬜ **Pageview group table** — 9 — Rodeo: — — openNURBS 9.x branch (Jan 2026), per the survey; not read
+- [ ] 🟡 **Layouts (page views)** — all — Rodeo: reads — each layout from the view list (`kind` page, its id and paper), in Rhino's page order; its page-space objects as sheet layers, its title block and notes; page number and paper (rhinoPages.ts, rhino.ts `pagesOf`). A layout with no paper is as big as what is on it
+- [ ] 🟡 **Layout text fields** — all — Rodeo: reads — rhinoFields.ts fills `DocumentText("key")`, `Date("format")`, `PageName()`, `PageNumber()`, `NumPages()`, `PageWidth()`, `PageHeight()` and `FileName(…)`; any other field shows `####` as Rhino does
+
+### Object attributes
+
+Code: `web/src/import/rhino.ts` (`readObject`, `colourOf`, `materialOf`), `web/src/export/rhino.ts` (`attributes`)
+
+- [ ] 🟡 **Layer index (object's layer)** — all — Rodeo: reads, writes — the object's class is its layer's full path; a layer that is off or an object hidden on its own gets HIDDEN_TAG; export writes the layer index of the design layer and class
+- [ ] 🟡 **Colour source and object colour** — all — Rodeo: reads, writes — the four sources: object colour, material colour, parent (block), layer colour (`colourOf`); export writes an object colour for each piece whose colour is set
+- [ ] 🟡 **Material source and material index** — all — Rodeo: reads — object, parent, layer or none (`materialOf`); export writes none
+- [ ] 🟡 **Object name** — all — Rodeo: reads, writes — becomes the part or shape name; export names each object after Rodeo's object
+- [ ] 🟡 **Object visibility and mode** — all — Rodeo: reads — hidden on its own (visible off, or mode Hidden) comes in shown and tagged HIDDEN_TAG; objects on a hidden layer come in with the layer's class, hidden
+- [ ] 🟡 **Active space and viewport id** — all — Rodeo: reads — page-space objects go to their layout (by viewport id); model-space objects to the model
+- [ ] 🟡 **Object id** — all — Rodeo: reads, writes — read as the source id for rhinoTrip (matching on write-back); a new object gets the id rhino3dm assigns
+- [ ] 🟡 **Group list (object's groups)** — all — Rodeo: reads, writes — top-level objects only; see Group table
+- [ ] 🟡 **Instance definition flag (object is a block's member)** — all — Rodeo: reads — a block's objects are read through their instances, not on their own (`isInstanceDefinitionObject`)
+- [ ] ⬜ **Object linetype, plot colour and plot weight** — all — Rodeo: — — not read; export writes none
+- [ ] ⬜ **Object display order** — all — Rodeo: — — not read
+- [ ] ⬜ **Object user strings and user data** — all — Rodeo: — — not read
+- [ ] ⬜ **Object decoration, frozen and locked flags, section style** — all — Rodeo: — — not read
+
+### Geometry: points, curves and 2D
+
+Code: `web/src/import/rhino.ts` (`readGeometry`, `curveShape`, `arcShape`, `readDot`, `readText`), `web/src/export/rhino.ts` (`writeFlat`, `writeArc`, `writeText`)
+
+- [ ] 🟡 **Point (ON_Point)** — all — Rodeo: reads, writes — located in plan (x and y; z dropped on import), a locus; export writes `addPoint` at the object's height
+- [ ] 🟠 **Point cloud (ON_PointCloud)** — all — Rodeo: — — counted as "point cloud", not read
+- [ ] 🟡 **Line curve (ON_LineCurve)** — all — Rodeo: reads, writes — a 2D line in plan; z dropped on import; export writes `addLine`
+- [ ] 🟡 **Polyline curve (ON_PolylineCurve) and polyline** — all — Rodeo: reads, writes — points in plan, closed flag (a closed one repeats its first point in the file and loses it in Rodeo); z dropped; export writes `addPolyline` (a closed one repeats its first point)
+- [ ] 🟡 **Arc and circle (ON_ArcCurve)** — all — Rodeo: reads, writes — in planes parallel to XY, read as an arc in plan with its start and sweep counter-clockwise from +x; other planes sampled; export writes `addCircle` or `addArc`
+- [ ] 🟡 **Ellipse and other curves (NURBS, poly curves, any other)** — all — Rodeo: reads — sampled into 128 points (`CURVE_SAMPLES`), so the curve is approximate; export writes an ellipse as 64 sampled segments (`ELLIPSE_SEGMENTS`)
+- [ ] 🟡 **Text (ON_Text, annotation type Text)** — all — Rodeo: reads — plain text only (`plainText`), its plane origin and angle (plus `textRotationDegrees`), height from its dimension style in millimetres (default 2.5 mm); rich text formatting, alignment and frames not read; export writes a text dot (see Text dot)
+- [ ] 🟡 **Text dot (ON_TextDot)** — all — Rodeo: reads, writes — text, point, and `fontHeight` in points (default 14 when 0); a dot with no text is ignored; export writes a dot with its size in points (at least 3)
+- [ ] 🟠 **Dimensions (linear, aligned, angular, radial, diameter, ordinate)** — all — Rodeo: — — counted as "annotation"; not read
+- [ ] 🟠 **Leader** — all — Rodeo: — — counted as "annotation"
+- [ ] 🟠 **Centermark** — all — Rodeo: — — counted as "annotation"
+- [ ] 🟠 **Hatch (ON_Hatch)** — all — Rodeo: — — counted as "hatch pattern"; boundaries and pattern not read
+- [ ] 🟠 **Light (ON_Light)** — all — Rodeo: — — counted as "light"; the light's type and position not read
+- [ ] 🟠 **Clipping plane (ON_ClippingPlane)** — not checked — Rodeo: — — counted as "other object"
+- [ ] 🟠 **Morph control** — not checked — Rodeo: — — counted as "other object"
+
+### Geometry: surfaces and solids
+
+Code: `web/src/import/rhino.ts` (`readMesh`, `readBrep`, `readExtrusion`, `readSurface`, `readSubD`, `meshFaces`), `web/src/import/rhinoBrep.ts` (`rhinoBody`), `web/src/import/subd.ts`, `web/src/export/rhino.ts` (`pieceGeometry`, `prismExtrusion`, `flatFaces`, `pieceMesh`)
+
+- [ ] 🟡 **Mesh (ON_Mesh): vertices and faces** — all — Rodeo: reads, writes — vertices and faces as triangles or quads (a triangle is a quad with its last corner repeated); a face with a bad index or fewer than three corners is counted ("bad face"); each mesh becomes a part. Export writes `addMesh` with coplanar triangle pairs joined into quads, normals split at 30° creases
+- [ ] 🟡 **Mesh texture coordinates** — all — Rodeo: reads — `textureCoordinates` when the material has an image (applied through the uvw matrix, or projected in plan for the WCS projections); export writes none
+- [ ] ⬜ **Mesh normals and vertex colours** — all — Rodeo: — — not read; the viewer computes its own normals
+- [ ] 🟡 **Brep (ON_Brep): faces, render meshes** — all — Rodeo: reads, writes — each face's render mesh (`getMesh`) is a part's faces; a face with none waits for OpenCascade (see below); export writes `addBrep` for flat pieces only (a trimmed plane per part, with its holes)
+- [ ] 🟡 **Brep face surface (NURBS form, orientation)** — all — Rodeo: reads — `toNurbsSurface` (points, knots, weights), `orientationIsReversed`, a double-sided flag for a non-solid brep; the face's own surface type is not kept
+- [ ] 🟡 **Brep loops and trims** — all — Rodeo: reads — each loop's trims become coedges (edge index, reversal, start and end vertex); a singular trim (a pole, no edge) is dropped; rhino3dm gives no trim curves in a surface's own parameters, so OpenCascade projects the edges onto the surface
+- [ ] 🟡 **Brep edges and vertices** — all — Rodeo: reads — each edge's NURBS curve (`toNurbsCurve`) and its end vertices' locations (`location`); edges shared between faces are made once; loop types (outer or inner) not read
+- [ ] 🟡 **Breps with no render mesh (OpenCascade meshes them)** — all — Rodeo: reads — the brep is converted to Rodeo's neutral B-rep (rhinoBrep.ts) and meshed by OpenCascade at about the Rhino default (`RHINO_MESHING`); without a mesher they are counted as "surface without a render mesh" and left out
+- [ ] 🟡 **Extrusion (ON_Extrusion)** — 5+ — Rodeo: reads, writes — its render mesh is a part; with none saved, `toBrep` then OpenCascade; export writes capped extrusions for prisms (`addExtrusion`) from archive 5 (older versions get meshes; a write-back over an older file turns the file's own extrusions into polysurfaces); the profile and path not read
+- [ ] 🟡 **Surface on its own (ON_Surface: NURBS, revolution, sum, plane, sweep)** — all — Rodeo: reads — every Surface class goes through `Brep.createFromSurface` and OpenCascade (no render mesh is kept for a bare surface); each kind is not checked one by one
+- [ ] 🟡 **SubD (ON_SubD): control net** — 6+ — Rodeo: reads — vertices (control point, corner flag), faces (vertex ids), creases and sharp edges (both as creases), read by its `vertices`, `faces` and `edges` walks; subdivided by Rodeo (`subd.ts`) up to three levels (fewer for big nets), creases kept sharp; export writes none
+- [ ] ⬜ **SubD display mesh and vertex tags (edit state)** — 6+ — Rodeo: — — not read
+- [ ] ⬜ **Trim curves in a surface's own parameters** — all — Rodeo: — — rhino3dm gives none; OpenCascade finds trims by projecting the edges (see Brep loops and trims)
+
+### Layouts, views and details
+
+Code: `web/src/import/rhinoPages.ts` (`readRhinoPages`), `web/src/import/rhino.ts` (`pagesOf`, `readPageObject`, `meshView`)
+
+- [ ] 🟡 **Detail view object (ON_DetailView)** — not checked — Rodeo: reads — its rectangle on the page from its bounding box (rhino3dm), its camera (the view inside, its attributes), its scale (`pagePerModel`, from minor 1); the boundary curve chunk is skipped; a detail looking straight down is a live plan viewport at its scale, one from any other side a hidden-line drawing (rhino.ts `pagesOf`)
+- [ ] 🟡 **Detail view boundary curve** — 5+ — Rodeo: — — located by its chunk and skipped
+- [ ] 🟡 **Object table walk for details** — all — Rodeo: reads — only records whose type is the detail type, with their ON_DetailView class data (rhinoPages.ts); other records are not read by Rodeo's walk
+
+### Export-only content
+
+Code: `web/src/export/rhino.ts`, `web/src/export/rhinoTrip.ts`
+
+- [ ] 🟡 **Write-back over an opened file (kept objects, by id)** — all — Rodeo: keeps, writes — objects the drawing still has and didn't change stay as Rhino saved them; changed ones are moved to their layer or recoloured in place; deleted ones removed by id (rhinoTrip.ts `matchRhino`); new objects written; everything Rodeo doesn't read (hatches, dimensions, SubD, lights, views and render settings) is left in the file as rhino3dm re-writes it, not checked per table
+- [ ] 🟡 **Version written (archive 2 to 8)** — 2 to 8 — Rodeo: writes — the file's archive number is asked for (`toByteArrayOptions`, `options.version`); archive 1 and 9 are refused
+- [ ] ⬜ **Writing user data, render content, views and materials** — all — Rodeo: — — none written; a new file's views, materials and linetypes are rhino3dm's defaults
+
+## Open questions
+
+Things seen in the code, commits or the survey that nobody has explained yet.
+
+- **Archive 5 against 50.** Rodeo's walk (`wide = version >= 50`) treats archive 5 as 4-byte lengths, which is what the survey says the legacy V5 grammar uses, but no file of that version has been read here.
+- **Rhino 9 breps with no render mesh.** Commit 52ac8eea: rhino3dm 8.35 and the 9.2 beta both leave Rhino 9 breps without a mesh rhino3dm can read. The cause (a Rhino 9 mesh layout rhino3dm can't decode, or meshes not saved) is not known.
+- **Chunk checksum.** The 4 bytes at the end of a CRC chunk are skipped, never checked, so a damaged body is not caught by Rodeo's own walk.
+- **Document user text.** Which table holds the strings rhino3dm returns as `file.strings()` is not checked here.
+- **Viewport locks and symmetries.** Five bytes after the viewport id (minor 3) are skipped; their values are unknown.
+- **Page settings.** The first two integers of the page settings chunk are not known; the third is the page number.
+- **Validity flags.** A viewport's camera is dropped when its validCamera or validFrustum flag is 0; what those flags mean in a file written by other Rhino versions is not checked.
+- **Trim curves.** rhino3dm gives no trim curves in a surface's own parameters; the OpenCascade route projects edges, which may differ on a very curved surface. No file tested for the difference.
+- **Layer "Default".** Rhino's Default layer comes in as None unless off, a choice made for the Rhino look, not a file fact.
+- **Hidden by mode.** An object with mode Hidden and one with visible off both get HIDDEN_TAG; the two are not told apart in the file.
+- **`.3dmbak`.** The survey says the content is presumed .3dm and not verified. Rodeo does not list it as an extension.
+- **Linetypes.** No file has been checked for dash patterns; every line is drawn solid.
+
+## Next
+
+The most useful work left on this format, best first. Each names the ledger lines it would move.
+
+1. Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as skipped today. Moves the Dimensions, Leader and Centermark lines to 🟡.
+2. Read hatches (boundaries and fill colour) as 2D shapes. Moves Hatch pattern table and Hatch (ON_Hatch) to 🟡.
+3. Keep the z of 2D curves and points on import, so 3D lines and polylines come in at their height. Moves Point, Line curve and Polyline curve to ✅ for their geometry.
+4. Read object-level texture mapping (box, cylinder, sphere set on an object). Moves Texture mapping's object-level part and Mesh texture coordinates.
+5. Read linetypes and object plot weights, so dashed and weighted lines come in as Rhino draws them. Moves Linetype table, Object linetype, plot colour and weight.
+6. Read the Rhino 9 tables (section style, markup, pageview group) so Rhino 9 files open whole. Moves the three Rhino 9 table lines and Rhino 9 in the Versions table.
+7. Read linked (external file) block definitions as symbols, with their file. Moves Instance definition table.
+8. Read the properties table (notes, application, preview) and settings tolerances, for the file's own information. Moves the properties and tolerance lines.
+9. Check the chunk CRC and the archive 5 framing against real files. Moves CRC chunk, Chunk header for archive 5, and the archive 5 row.
+10. Read mesh normals and vertex colours, which Rhino uses for shading. Moves Mesh normals and vertex colours.

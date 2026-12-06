@@ -1,0 +1,148 @@
+# Format ledger
+
+How much of every CAD, BIM and 3D file format Rodeo understands, part by part and version by version. The goal is every byte of every file, of every program and every version, decoded and understood. Each format has a page here listing every part of its files (header, sections, records, entities, objects, fields) with how far it is decoded, what Rodeo does with it, and what is still unknown, so the next person can pick up where the last one stopped.
+
+This sits under two other ledgers:
+
+- [docs/VERSIONS.md](../VERSIONS.md): which **versions** of each format Rodeo opens and saves (one tick per version).
+- [FORMAT.md](../../FORMAT.md) and [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md): the byte-level notes for `.vwx` and `.rodeo`. Other formats' byte notes live in their pages here, or in the spec they point to.
+
+## Status marks
+
+| Mark | Meaning |
+|:-:|---|
+| ✅ | **Done.** Every byte of this part is understood (its meaning is known, or it is shown to be constant or padding across files), and Rodeo handles it as far as it matters: reads it, writes it, or keeps it when it carries nothing to draw. Only these lines are ticked `[x]`. |
+| 🟡 | **Partly decoded.** Rodeo reads or uses it, but some fields or bytes are unknown or guessed, some variants or versions aren't handled, or it was checked on very few files. The line says what is missing. |
+| 🟠 | **Located only.** Rodeo can find it (its bounds, its length, its type), skip it or carry it through byte for byte, but doesn't know what is inside. |
+| ⬜ | **Not started.** Known to exist, from files, a spec or another project, and nothing is decoded or read yet. |
+
+Each ledger line reads:
+
+```
+- [ ] 🟡 **LWPOLYLINE** — R14–2018 — Rodeo: reads, writes — vertices, bulges and widths read; constant width ignored
+```
+
+`Rodeo:` says what Rodeo does with the part: `reads` (into the drawing), `writes` (on export or save), `keeps` (carried through unchanged), or `—` (nothing).
+
+The mark is about understanding, `Rodeo:` about use. A part decoded by a library Rodeo ships (openskp, rhino3dm, rvt-rs, cadmpeg, OpenCascade) counts as decoded, and the line says which library; a 🟡 line with `Rodeo: —` is decoded but unused, usually the easiest work left.
+
+## Keeping it up to date
+
+Anyone working on a file format (a reader, a writer, a new format or version, decoding records or fields, reverse-engineering bytes, an import or export fix) updates that format's page in the same commit:
+
+1. **Change the lines you moved.** Tick a part when it is done, move it from ⬜ to 🟡 when Rodeo starts reading it, note the fields you decoded and the ones still unknown.
+2. **Log what you found, even if you didn't work on it.** A record type you saw but skipped, a field that differs between versions, a flag nobody has explained, a version marker: add it as a ⬜ or 🟠 line (or under Open questions) with what you saw and where, so a later session can pick it up.
+3. **Keep the Versions table and Next list current.** A new version gets a row; finished work leaves Next; new leads join it, best first.
+4. **A format with no page yet** gets one copied from [_template.md](_template.md), and leaves [backlog.md](backlog.md).
+5. **Run the script**, which checks every page and rewrites the index below:
+   `node web/scripts/format-ledger.ts write` (and `check` to only check).
+
+This repository is public. Never name, quote or describe a private sample file, its layers, its text or its client; call it "a private sample".
+
+## Index
+
+<!-- index:start -->
+Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
+
+65 pages, 3482 parts: 175 ✅, 1806 🟡, 221 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+
+### Programs' own files
+
+| Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
+|---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 250 | 2 | 212 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
+| [Archicad (.pln, .pla, .tpl)](pln.md) | 155 | 1 | 114 | 18 | 22 | 1% | 74% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
+| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 152 | 29 | 95 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** Blank drawings, e… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 132 | 8 | 81 | 24 | 19 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |
+| [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Get a 2015 and a 2016 file (Autodesk's samples) and read BasicFileInfo's stream version, the Partitions numbe… |
+| [Rhino (.3dm)](3dm.md) | 96 | 1 | 56 | 10 | 29 | 1% | 59% | 2026-12-06 | Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as… |
+| [Blender (.blend)](blend.md) | 76 | 3 | 42 | 5 | 26 | 4% | 59% | 2026-12-06 | Read a Blender 2.8, 3.x and 4.0 to 4.3 file each (any Blender saves its own version), and set the Versions ro… |
+| [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Warn when `unreadRootEntities` is above zero on a classic import, so a model that lost geometry says so (move… |
+| [Allplan (.ndw)](ndw.md) | 50 | 0 | 29 | 12 | 9 | 0% | 58% | 2026-12-06 | Find the class numbers of arcs, texts and hatchings in the 2027 public template files (starting from the 2D l… |
+| [Rodeo file (.rodeo)](rodeo.md) | 33 | 25 | 6 | 0 | 2 | 76% | 94% | 2026-12-06 | Check the CRC-32 of each entry when reading, and refuse a damaged one with its name (the CRC-32 line). |
+| [MicroStation (.dgn)](dgn.md) | 31 | 0 | 0 | 0 | 31 | 0% | 0% | 2026-12-06 | Read dgnlib-1.1 (MIT) and GDAL's `ogr/ogrsf_frmts/dgn` (MIT/X) for the V7 element header and the line, shape,… |
+| [3ds Max (.max)](max.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read BlenderMax's `file-structure.md` (in BlenderMax's docs) (GPL-3.0, so facts and a port of any logic, not… |
+| [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
+| [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |
+| [SolidWorks part (.sldprt)](sldprt.md) | 27 | 0 | 8 | 0 | 19 | 0% | 30% | 2026-12-06 | Test the implode streams (1997 to 2010) through the reader with a public sample, and record the result on the… |
+| [Navisworks (.nwd, .nwc, .nwf)](nwd.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read NwcIO's triangle-strip, polyline and stored-normal readers (MIT) and port the logic into a Rodeo reader… |
+| [Inventor part (.ipt)](ipt.md) | 22 | 0 | 8 | 0 | 14 | 0% | 36% | 2026-12-06 | Record the Inventor years and their RSe schemas and majors from the public corpus, and fill the years note. M… |
+| [Maya (.ma, .mb)](mb.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read chadrik's `maya_scenefile_parser` (MIT) for the ASCII block splitter and the callback model (`on_create_… |
+| [NX and Creo parts (.prt)](prt.md) | 22 | 0 | 9 | 0 | 13 | 0% | 41% | 2026-12-06 | Record, for each public NX and Creo part in the corpus, its release (from the NX product header or the Creo b… |
+| [Solid Edge (.par, .asm, .psm)](par.md) | 22 | 0 | 0 | 0 | 22 | 0% | 0% | 2026-12-06 | Read cadmpeg's `solidedge.md` (Apache-2.0) for the stream map and the schema-token rule; move the CFB, `PARAS… |
+| [Cinema 4D (.c4d)](c4d.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read Paul Bourke's 4.x page (1997, with its C++ source) for the 12-byte header and the chunk framing; that fi… |
+| [Chief Architect (.plan)](plan.md) | 18 | 0 | 0 | 0 | 18 | 0% | 0% | 2026-12-06 | Find one public Chief Architect sample plan (from the program's own sample set or its help pages) and record… |
+| [Fusion (.f3d)](f3d.md) | 18 | 0 | 7 | 0 | 11 | 0% | 39% | 2026-12-06 | Read the timeline's recipes for extrude and revolve (fission's replay is a reference) into parametric feature… |
+| [FreeCAD (.FCStd)](fcstd.md) | 17 | 0 | 6 | 0 | 11 | 0% | 35% | 2026-12-06 | Check FCStd placements: a document with two copies of one shape at different placements, read through `readNa… |
+
+### Exchange formats
+
+| Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
+|---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [AutoCAD DXF (.dxf)](dxf.md) | 102 | 3 | 64 | 1 | 34 | 3% | 66% | 2026-12-06 | Write entity colours and lineweights, and the layers' colour and weight (ENTITIES colour, lineweight and LAYE… |
+| [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 72 | 0 | 45 | 2 | 25 | 0% | 63% | 2026-12-06 | Read a foreign IFC2X3 file and an IFC4 file from buildingSMART's samples through the importer, and fill the i… |
+| [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
+| [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
+| [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
+| [My Virtual Rig (.mvr)](mvr.md) | 39 | 0 | 14 | 3 | 22 | 0% | 36% | 2026-12-06 | Tick the MVR versions in docs/VERSIONS.md by testing Rodeo's 1.5 export in pymvr (`open-stage/python-mvr`) an… |
+| [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
+| [gbXML (.gbxml, .xml)](gbxml.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read the campus, building and space tree with their ids and names, and no geometry (lines `Campus`, `Building… |
+| [GDTF (.gdtf)](gdtf.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Get gdtf-spec.md (mvrdevelopment/spec) and check every element name in this page against it, then tick the Co… |
+| [JT (.jt)](jt.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read Siemens' JT v10 file format reference rev B (published) for the header, the TOC and the segment headers,… |
+| [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |
+
+### 3D models and scenes
+
+| Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
+|---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 83 | 12 | 51 | 5 | 15 | 14% | 76% | 2026-12-06 | Read `normals` and `primvars:st` on import (with their interpolation), so shading and texture coordinates com… |
+| [Autodesk FBX (.fbx)](fbx.md) | 80 | 23 | 34 | 4 | 19 | 29% | 71% | 2026-12-06 | Read one binary FBX from Blender for each writer version (7.2, 7.3, 7.5, 7.7; Blender writes its own, at the… |
+| [glTF (.glb, .gltf)](glb.md) | 67 | 0 | 30 | 1 | 36 | 0% | 45% | 2026-12-06 | Read `baseColorTexture` with `TEXCOORD_0` and its image (`MeshTexture`), so textured models come in textured.… |
+| [Collada (.dae)](dae.md) | 52 | 0 | 28 | 2 | 22 | 0% | 54% | 2026-12-06 | Read the profile_COMMON `transparent` and `transparency` values into a part's `opacity`, so the writer's see-… |
+| [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 40 | 0 | 0 | 0 | 40 | 0% | 0% | 2026-12-06 | Read VRML97 `Shape` with `IndexedFaceSet`, `Coordinate`, `Transform` and `DEF`/`USE`, with the text parser's… |
+| [Wavefront OBJ (.obj, .mtl)](obj.md) | 40 | 0 | 18 | 0 | 22 | 0% | 45% | 2026-12-06 | Read the `.mtl` next to the `.obj` (found by `mtllib`, else by name) for `Kd`, `d` and `Tr`, and split parts… |
+| [3MF (.3mf)](3mf.md) | 33 | 0 | 18 | 0 | 15 | 0% | 55% | 2026-12-06 | Read `texture2d` and `texture2dgroup` with `tex2coord` and the image in the package, into a part's `texture`… |
+| [3D Studio (.3ds)](3ds.md) | 32 | 1 | 14 | 3 | 14 | 3% | 47% | 2026-12-06 | Read the master scale chunk `0x0100` and apply it to the units the dialog gets, so a 3ds Max file in its own… |
+| [PLY (.ply)](ply.md) | 30 | 7 | 13 | 3 | 7 | 23% | 67% | 2026-12-06 | Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Move… |
+| [AMF (.amf)](amf.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names and `unit` values abov… |
+| [STL (.stl)](stl.md) | 23 | 4 | 15 | 0 | 4 | 17% | 83% | 2026-12-06 | Add a check for `parseStl`: round trip through `exportStlBinary` and `exportStlAscii`, a binary file whose he… |
+
+### Pages and pictures
+
+| Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
+|---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [PDF (.pdf)](pdf.md) | 121 | 2 | 69 | 14 | 36 | 2% | 59% | 2026-12-06 | Apply `/UserUnit` on import (`openPdf`'s page size and the content matrix). Moves the "UserUnit" line to 🟡 a… |
+| [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
+| [Windows metafile (.emf, .wmf)](emf.md) | 57 | 0 | 43 | 5 | 9 | 0% | 75% | 2026-12-06 | Read LOGFONTW's weight, italic and face name, and map them to a regular, bold or italic face of the drawing's… |
+| [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 35 | 0 | 0 | 0 | 35 | 0% | 0% | 2026-12-06 | Read the HP-GL core commands (lines `Command terminator`, `IN`, `SP`, `PU`, `PD`, `PA`, `PR`) into polylines… |
+| [Encapsulated PostScript (.eps)](eps.md) | 33 | 0 | 22 | 0 | 11 | 0% | 67% | 2026-12-06 | Run the output through Ghostscript (or another PostScript interpreter) on a set of outputs in the repo, to co… |
+| [U3D and PRC (3D in PDF)](u3d.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read a PDF's 3D annotation and its stream's subtype and length (ties to the 3D annotation line in pdf.md), wi… |
+| [SVG (.svg)](svg.md) | 31 | 0 | 20 | 0 | 11 | 0% | 65% | 2026-12-06 | Read SVG back for the element set the writer uses (`g`, `path`, `ellipse`, `text`, `tspan`, `image`, `clipPat… |
+| [DWF (.dwf, .dwfx)](dwf.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read flyfish-dev/dwf-viewer (AGPL-3.0, so Rodeo can read and port with its licence terms) for the `manifest.x… |
+
+### Survey, GIS and point clouds
+
+| Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
+|---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [LAS and LAZ (.las, .laz)](las.md) | 49 | 0 | 0 | 0 | 49 | 0% | 0% | 2026-12-06 | Read the public header (lines `File signature`, `Point data record format`, `Scale factors`, `Offsets`, `Max… |
+| [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 42 | 0 | 30 | 0 | 12 | 0% | 71% | 2026-12-06 | Add a `shapefile.check.ts` that round-trips a set from `shapefileSet` through `parseShp` and `parseDbf`, and… |
+| [CityGML (.gml)](citygml.md) | 38 | 0 | 0 | 0 | 38 | 0% | 0% | 2026-12-06 | Read a CityGML 2.0 file's `CityModel` and its `cityObjectMember`s, with the city object's class and its `boun… |
+| [E57 (.e57)](e57.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read the 48-byte header and the page layout with CRC-32C checking (lines `File header`, `Pages of 1024 bytes`… |
+| [LandXML (.xml)](landxml.md) | 28 | 0 | 0 | 0 | 28 | 0% | 0% | 2026-12-06 | Read a `TIN` surface (`Pnts` and `Faces`) into a mesh with its units applied, and the north-east axis rule (l… |
+| [KML (.kml, .kmz)](kml.md) | 25 | 0 | 13 | 0 | 12 | 0% | 52% | 2026-12-06 | Read plain KML placemarks, `Polygon`, `LineString` and `Point` geometry back into drawing objects, so Rodeo c… |
+| [GeoJSON (.geojson)](geojson.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read a FeatureCollection of Point, LineString and Polygon features into plain shapes with their properties ke… |
+
+### Parts, plug-ins and scripts
+
+| Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
+|---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [Archicad library parts and GDL (.gsm, .gdl)](gsm.md) | 230 | 22 | 163 | 30 | 15 | 10% | 80% | 2026-12-06 | Log the unknown command and REQUEST names over the sample corpus (`GDL_CORPUS`): the most frequent of the ⬜ c… |
+| [Grasshopper definitions (.gh, .ghx)](gh.md) | 65 | 21 | 35 | 4 | 5 | 32% | 86% | 2026-12-06 | Read every item of a persistent item, not only the first, once a real file with several is found. Moves Persi… |
+| [Vectorworks plug-ins (.vso, .vsm, .vst, .vlb)](vwplugin.md) | 36 | 2 | 27 | 1 | 6 | 6% | 81% | 2026-12-06 | Get a Vectorworks-written `.vso`, `.vsm` and `.vst` (the SDK's sample plug-ins, or a plug-in from Vectorworks… |
+
+<!-- index:end -->
+
+## Backlog
+
+Programs and formats with no page yet are listed in [backlog.md](backlog.md), from the open-source survey of 282 CAD, BIM and 3D programs and standards.

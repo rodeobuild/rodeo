@@ -1,0 +1,19 @@
+# Notes for agents working on Rodeo
+
+## File formats: keep the format ledger up to date
+
+[docs/formats/](docs/formats/README.md) is the ledger of how much of every CAD, BIM and 3D file format Rodeo understands, part by part (header, sections, records, entities, objects, fields) and version by version. The goal is every byte of every format, in every version, decoded and understood, and the ledger is how sessions hand that work on.
+
+Whenever you work on a file format (a reader or writer, a new format or version, decoding records or fields, reverse-engineering bytes, an import or export fix), update that format's page in `docs/formats/` in the same commit:
+
+- Change the status of every part you moved (✅ 🟡 🟠 ⬜, meanings in [docs/formats/README.md](docs/formats/README.md)), with the fields still unknown.
+- **Log what you discover even when you don't work on it**: a record type you saw and skipped, a field that differs between versions, an unexplained flag, a version marker. Add it as a ⬜ or 🟠 line, or under Open questions, with what you saw and where, so a later session can pick it up.
+- Keep the page's Versions table and Next list current.
+- A format with no page gets one from [docs/formats/_template.md](docs/formats/_template.md) and leaves [docs/formats/backlog.md](docs/formats/backlog.md).
+- Then run `node web/scripts/format-ledger.ts write` (it checks every page and rewrites the index).
+
+Keep the other ledgers in step as before: `web/src/convert/versions.ts` → docs/VERSIONS.md (which versions open and save), `FORMAT.md` (Vectorworks byte notes), `docs/RODEO-FORMAT.md`.
+
+A Stop hook (`.claude/hooks/format-ledger-reminder.mjs`) reminds you once when a branch changes format code but no ledger page.
+
+This repository is public: never name, quote or describe a private sample file, its layers, text or client in the ledger or anywhere else; call it "a private sample".
