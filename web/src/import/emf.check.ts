@@ -1,0 +1,485 @@
+// Checks the EMF reader under Node. Run from web/:
+//   npx tsx src/import/emf.check.ts
+// Every file here is built in code, record by record, to the offsets MS-EMF gives: the font's weight,
+// italic and face; a dashed pen with its caps, joins and mitre limit; bitmaps (24-bit bottom-up, 8-bit
+// with a palette, a mirrored box, a raster operation that is left out); clips (a rectangle, a stroke
+// cut to one, RESTOREDC, a path, a region, ETO_OPAQUE); a stock font. Pictures are decoded back with
+// glbPng's decodePng, so the stored PNG and the pixels are checked together.
+// EMF_SAMPLES=<folder> also walks a folder of public EMF files, one row per file: the frame, paths,
+// texts (with their bold and italic faces), pictures (each decoded), and what was left out.
+// EMF_PNG_OUT=<folder> keeps each picture as a PNG there, for an outside reader to open.
+
+import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { readEmf } from "./emf.ts";
+import { decodePng } from "./glbPng.ts";
+import type { PdfPath } from "./pdf.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+const near = (a: number, b: number, tol = 1e-3): boolean => Math.abs(a - b) <= tol;
+
+// ---- building records ------------------------------------------------------------------------
+
+const le32 = (v: number): number[] => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+const le16 = (v: number): number[] => [v & 0xff, (v >>> 8) & 0xff];
+const f32 = (v: number): number[] => {
+  const b = new DataView(new ArrayBuffer(4));
+  b.setFloat32(0, v, true);
+  return [...new Uint8Array(b.buffer)];
+};
+const utf16 = (s: string): number[] => {
+  const out: number[] = [];
+  for (const ch of s) out.push(...le16(ch.charCodeAt(0)));
+  return out;
+};
+/** pads to a multiple of four bytes */
+const pad4 = (a: number[]): number[] => (a.length % 4 ? [...a, ...new Array(4 - (a.length % 4)).fill(0)] : a);
+/** a record: its type and size, then the body (which starts at record offset 8) */
+const rec = (type: number, body: number[]): number[] => {
+  const b = pad4(body);
+  return [...le32(type), ...le32(8 + b.length), ...b];
+};
+const zeros = (n: number): number[] => new Array(n).fill(0);
+const RED = 0x0000ff;
+const BLUE = 0xff0000;
+
+/** An EMF file of records: a header for a device of `px` pixels that is `mm` millimetres, and a frame in 0.01 mm. */
+function emf(records: number[][], px = 1000, mm = 254, frame = [0, 0, 25400, 25400]): Uint8Array {
+  const hdr = [
+    ...le32(1),
+    ...le32(108),
+    ...zeros(16),
+    ...le32(frame[0]),
+    ...le32(frame[1]),
+    ...le32(frame[2]),
+    ...le32(frame[3]),
+    ...le32(0x464d4520),
+    ...le32(0x10000),
+    ...le32(0),
+    ...le32(0),
+    ...le16(1),
+    ...le16(0),
+    ...le32(0),
+    ...le32(0),
+    ...le32(0),
+    ...le32(px),
+    ...le32(px),
+    ...le32(mm),
+    ...le32(mm),
+    ...le32(0),
+    ...le32(0),
+    ...le32(0),
+    ...le32(mm * 1000),
+    ...le32(mm * 1000),
+  ];
+  const body = records.flat();
+  const eof = rec(14, [...le32(0), ...le32(0), ...le32(16)]);
+  const all = [...hdr, ...body, ...eof];
+  const n = records.length + 2;
+  const out = new Uint8Array(all);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(48, all.length, true);
+  dv.setUint32(52, n, true);
+  return out;
+}
+
+const moveTo = (x: number, y: number): number[] => rec(27, [...le32(x), ...le32(y)]);
+const lineTo = (x: number, y: number): number[] => rec(54, [...le32(x), ...le32(y)]);
+const rect = (l: number, t: number, r: number, b: number): number[] => rec(43, [...le32(l), ...le32(t), ...le32(r), ...le32(b)]);
+const clipRect = (l: number, t: number, r: number, b: number): number[] => rec(30, [...le32(l), ...le32(t), ...le32(r), ...le32(b)]);
+const select = (i: number): number[] => rec(37, le32(i));
+const saveDc = (): number[] => rec(33, []);
+const restoreDc = (n: number): number[] => rec(34, le32(n));
+const setMiter = (v: number): number[] => rec(58, f32(v));
+const setBk = (c: number): number[] => rec(25, le32(c));
+const setBkMode = (m: number): number[] => rec(18, le32(m));
+const beginPath = (): number[] => rec(59, []);
+const endPath = (): number[] => rec(60, []);
+const selectClipPath = (mode: number): number[] => rec(67, le32(mode));
+
+/** CREATEBRUSHINDIRECT: a solid brush of a COLORREF. */
+const brush = (i: number, colour: number): number[] => rec(39, [...le32(i), ...le32(0), ...le32(colour), ...le32(0)]);
+/** CREATEBRUSHINDIRECT: a hatched brush (style 2) with one of the six hatch styles. */
+const hatchBrush = (i: number, colour: number, hatch: number): number[] => rec(39, [...le32(i), ...le32(2), ...le32(colour), ...le32(hatch)]);
+/** CREATEPEN: a cosmetic pen of a style, width and COLORREF. */
+const pen = (i: number, style: number, width: number, colour: number): number[] => rec(38, [...le32(i), ...le32(style), ...le32(width), ...le32(0), ...le32(colour)]);
+/** EXTCREATEPEN: a geometric (or cosmetic) pen with style entries (for PS_USERSTYLE). */
+const extPen = (i: number, style: number, width: number, colour: number, entries: number[]): number[] =>
+  rec(95, [...le32(i), ...zeros(16), ...le32(style), ...le32(width), ...le32(0), ...le32(colour), ...le32(0), ...le32(entries.length), ...entries.flatMap(le32)]);
+/** EXTCREATEFONTINDIRECTW: a font by its LOGFONTW (height, weight, italic and face). */
+const font = (i: number, height: number, weight: number, italic: boolean, face: string): number[] =>
+  rec(82, [
+    ...le32(i),
+    ...le32(height),
+    ...le32(0),
+    ...le32(0),
+    ...le32(0),
+    ...le32(weight),
+    italic ? 1 : 0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    ...pad4(utf16(face)).concat(zeros(64)).slice(0, 64),
+  ]);
+/** EXTTEXTOUTW: `text` at (x, y), with its options and bounds rectangle. */
+const textOut = (x: number, y: number, text: string, options = 0, bounds = [0, 0, 0, 0]): number[] => {
+  const s = pad4(utf16(text));
+  return rec(84, [
+    ...zeros(16),
+    ...le32(1),
+    ...le32(0),
+    ...le32(0),
+    ...le32(x),
+    ...le32(y),
+    ...le32(text.length),
+    ...le32(76),
+    ...le32(options),
+    ...bounds.flatMap(le32),
+    ...le32(0),
+    ...s,
+  ]);
+};
+
+/**
+ * A DIB: a BITMAPINFOHEADER, its colour table, and its bits, bottom row first (`bottomUp`) or top
+ * row first. `px(x, y)` gives a pixel's colour as three bytes (24-bit) or its palette index (8-bit).
+ */
+function dib(w: number, h: number, bpp: 8 | 24, px: (x: number, y: number) => number | number[], palette: number[][] = [], bottomUp = true): { head: number[]; bits: number[] } {
+  const head = [...le32(40), ...le32(w), ...le32(bottomUp ? h : -h), ...le16(1), ...le16(bpp), ...le32(0), ...le32(0), ...le32(0), ...le32(0), ...le32(palette.length), ...le32(0)];
+  for (const c of palette) head.push(c[2], c[1], c[0], 0);
+  const stride = Math.ceil((w * (bpp === 24 ? 3 : 1)) / 4) * 4;
+  const bits: number[] = [];
+  for (let file = 0; file < h; file++) {
+    const y = bottomUp ? h - 1 - file : file;
+    const row: number[] = [];
+    for (let x = 0; x < w; x++) {
+      const p = px(x, y);
+      if (bpp === 24) row.push(...(p as number[]).slice().reverse());
+      else row.push(p as number);
+    }
+    while (row.length < stride) row.push(0);
+    bits.push(...row);
+  }
+  return { head, bits };
+}
+
+/** STRETCHDIBITS: the bitmap drawn into `dest`, from `src`, with a raster operation. */
+function stretchDibits(dest: [number, number, number, number], src: [number, number, number, number], d: { head: number[]; bits: number[] }, rop = 0xcc0020): number[] {
+  const offBmi = 80;
+  const offBits = offBmi + d.head.length;
+  return rec(81, [
+    ...zeros(16),
+    ...le32(dest[0]),
+    ...le32(dest[1]),
+    ...le32(src[0]),
+    ...le32(src[1]),
+    ...le32(src[2]),
+    ...le32(src[3]),
+    ...le32(offBmi),
+    ...le32(d.head.length),
+    ...le32(offBits),
+    ...le32(d.bits.length),
+    ...le32(0),
+    ...le32(rop),
+    ...le32(dest[2]),
+    ...le32(dest[3]),
+    ...d.head,
+    ...d.bits,
+  ]);
+}
+
+/** BITBLT with an inline bitmap (a copy of its source rectangle at the same size). */
+function bitBlt(dest: [number, number, number, number], src: [number, number], d: { head: number[]; bits: number[] }, rop = 0xcc0020): number[] {
+  const offBmi = 100;
+  const offBits = offBmi + d.head.length;
+  return rec(76, [
+    ...zeros(16),
+    ...le32(dest[0]),
+    ...le32(dest[1]),
+    ...le32(dest[2]),
+    ...le32(dest[3]),
+    ...le32(rop),
+    ...le32(src[0]),
+    ...le32(src[1]),
+    ...zeros(24),
+    ...le32(0),
+    ...le32(0),
+    ...le32(offBmi),
+    ...le32(d.head.length),
+    ...le32(offBits),
+    ...le32(d.bits.length),
+    ...d.head,
+    ...d.bits,
+  ]);
+}
+
+/** SETDIBITSTODEVICE: a source rectangle of a bitmap drawn at a point, unscaled. */
+function setDibits(x: number, y: number, src: [number, number, number, number], d: { head: number[]; bits: number[] }): number[] {
+  const offBmi = 76;
+  const offBits = offBmi + d.head.length;
+  return rec(80, [
+    ...zeros(16),
+    ...le32(x),
+    ...le32(y),
+    ...le32(src[0]),
+    ...le32(src[1]),
+    ...le32(src[2]),
+    ...le32(src[3]),
+    ...le32(offBmi),
+    ...le32(d.head.length),
+    ...le32(offBits),
+    ...le32(d.bits.length),
+    ...le32(0),
+    ...le32(0),
+    ...le32(src[3]),
+    ...d.head,
+    ...d.bits,
+  ]);
+}
+
+/** A DIB from a header and palette (as bytes) and its bits, for the depths the helper above doesn't make. */
+function dibFrom(head: number[], palette: number[][], bits: number[]): { head: number[]; bits: number[] } {
+  const table = palette.flatMap((c) => [c[2], c[1], c[0], 0]);
+  return { head: [...head, ...table], bits };
+}
+
+/** The page the picture's corners are on, in points (the file's frame is 254 mm high, 1 pixel is 0.72 pt). */
+const TOP = 720;
+
+function decoded(bytes: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
+  return decodePng(bytes);
+}
+const pixel = (img: { width: number; rgba: Uint8Array }, x: number, y: number): number[] => {
+  const o = (y * img.width + x) * 4;
+  return [img.rgba[o], img.rgba[o + 1], img.rgba[o + 2]];
+};
+
+// ---- the built checks -----------------------------------------------------------------------
+
+{
+  // fonts: weight, italic and face name come through, and the text takes them
+  const page = readEmf(emf([font(1, -20, 700, true, "Times New Roman"), select(1), textOut(0, 0, "Hi"), font(2, -20, 400, false, "Arial"), select(2), textOut(0, 50, "Lo")]));
+  check(page.texts.length === 2, "two texts read");
+  const [a, b] = page.texts;
+  check(a?.text === "Hi" && a.bold && a.italic && a.face === "Times New Roman", "a 700 italic face: bold, italic, its name");
+  check(b?.text === "Lo" && !b.bold && !b.italic && b.face === "Arial", "a 400 upright face: regular, its name");
+  const bolder = readEmf(emf([font(1, -20, 600, false, "Arial"), select(1), textOut(0, 0, "W")]));
+  check(bolder.texts[0]?.bold === true, "a weight of 600 is bold (GDI's semibold is bold for this purpose)");
+  const stock = readEmf(emf([select(0x80000000 | 11), textOut(0, 0, "Y")]));
+  check(stock.texts[0]?.face === "Courier New", "stock font 11 (ANSI fixed) takes its face");
+}
+
+{
+  // a dashed pen with flat caps and mitre joins, and a mitre limit set before its stroke
+  const page = readEmf(
+    emf([extPen(2, 0x10000 | 7 | 0x200 | 0x2000, 2, RED, [10, 4, 0, 4]), select(2), setMiter(4), moveTo(0, 0), lineTo(100, 0)]),
+  );
+  const p = page.paths[0] as PdfPath | undefined;
+  check(!!p && p.stroke !== null && p.stroke.r === 1 && p.stroke.g === 0, "the dashed pen strokes in red");
+  check(!!p && near(p.width, 1.44), `its width is 2 px, 1.44 pt (got ${p?.width})`);
+  check(!!p && p.dashes.length === 4 && near(p.dashes[0], 7.2) && near(p.dashes[1], -2.88) && p.dashes[2] === 0 && near(p.dashes[3], -2.88), `dashes on 7.2, off 2.88, dot, off 2.88 (got ${p?.dashes.join(",")})`);
+  check(!!p && p.cap === 0 && p.join === 0, "flat caps and mitre joins read from the pen style");
+  check(!!p && p.miter === 4, "SETMITERLIMIT sets the stroke's mitre limit");
+  const round = readEmf(emf([extPen(2, 0x10000 | 0, 2, RED, []), select(2), moveTo(0, 0), lineTo(100, 0)]));
+  check(round.paths[0]?.cap === 1 && round.paths[0]?.join === 1 && round.paths[0]?.dashes.length === 0, "a solid pen with no end or join style is round and solid");
+  const predefined = readEmf(emf([pen(3, 2, 1, 0), select(3), moveTo(0, 0), lineTo(100, 0)]));
+  check(predefined.paths[0]?.dashes.length === 2 && near(predefined.paths[0].dashes[0], 2.16) && near(predefined.paths[0].dashes[1], -2.16), `PS_DOT is 3 px on and 3 off (got ${predefined.paths[0]?.dashes.join(",")})`);
+}
+
+{
+  // a 24-bit bottom-up bitmap: the first row of the file is the bottom row of the picture
+  const d = dib(2, 2, 24, (x, y) => (y === 0 ? (x === 0 ? [0, 0, 255] : [255, 255, 255]) : x === 0 ? [255, 0, 0] : [0, 255, 0]));
+  const page = readEmf(emf([stretchDibits([0, 0, 100, 100], [0, 0, 2, 2], d)]));
+  check(page.pictures.length === 1 && page.pictures[0].mime === "image/png", "a STRETCHDIBITS picture is read as a PNG");
+  const pic = page.pictures[0];
+  check(!!pic && near(pic.x0, 0) && near(pic.x1, 72) && near(pic.y0, TOP - 72) && near(pic.y1, TOP), `its box is the destination, 72 pt square (got ${pic && [pic.x0, pic.y0, pic.x1, pic.y1].join(",")})`);
+  const img = decoded(pic.bytes);
+  check(img.width === 2 && img.height === 2, "the PNG is 2 by 2");
+  check(pixel(img, 0, 0).join() === "0,0,255" && pixel(img, 1, 0).join() === "255,255,255", "the top row is blue, white (the file's last row)");
+  check(pixel(img, 0, 1).join() === "255,0,0" && pixel(img, 1, 1).join() === "0,255,0", "the bottom row is red, green");
+  // the same bitmap with a negative height: the box turns over
+  const flipped = readEmf(emf([stretchDibits([0, 0, 100, -100], [0, 0, 2, 2], d)]));
+  const fImg = decoded(flipped.pictures[0].bytes);
+  check(pixel(fImg, 0, 0).join() === "255,0,0", "a mirrored box puts the bottom row on top");
+}
+
+{
+  // an 8-bit bitmap with a palette, drawn unscaled by SETDIBITSTODEVICE at a point
+  const d = dib(2, 1, 8, (x) => x, [[0, 255, 0], [255, 255, 0]]);
+  const page = readEmf(emf([setDibits(200, 0, [0, 0, 2, 1], d)]));
+  check(page.pictures.length === 1, "an 8-bit bitmap with a palette is read");
+  const pic = page.pictures[0];
+  check(!!pic && near(pic.x1 - pic.x0, 1.44) && near(pic.y1 - pic.y0, 0.72), "SETDIBITSTODEVICE draws the source size, unscaled");
+  const img = decoded(pic.bytes);
+  check(pixel(img, 0, 0).join() === "0,255,0" && pixel(img, 1, 0).join() === "255,255,0", "palette indices give the palette's colours");
+}
+
+{
+  // BITBLT: a copy is drawn; another raster operation is left out and counted
+  const d = dib(1, 1, 24, () => [10, 20, 30]);
+  const copy = readEmf(emf([bitBlt([0, 0, 1, 1], [0, 0], d)]));
+  check(copy.pictures.length === 1, "a BITBLT copy of an inline bitmap is drawn");
+  const other = readEmf(emf([bitBlt([0, 0, 1, 1], [0, 0], d, 0x42)]));
+  check(other.pictures.length === 0 && other.skipped["bitmap raster operations"] === 1, "a BITBLT with another raster operation is left out and counted");
+}
+
+{
+  // clips: a rectangle fill is cut to the clip rectangle; RESTOREDC puts the clip back
+  const cut = readEmf(emf([clipRect(0, 0, 50, 50), pen(4, 5, 1, 0), brush(5, RED), select(4), select(5), rect(0, 0, 100, 100)]));
+  const fill = cut.paths.find((q) => q.fill !== null);
+  const xs = fill?.subpaths.flatMap((s) => s.points.map((q) => q.x)) ?? [];
+  const ys = fill?.subpaths.flatMap((s) => s.points.map((q) => q.y)) ?? [];
+  check(!!fill && near(Math.min(...xs), 0) && near(Math.max(...xs), 36) && near(Math.min(...ys), TOP - 36) && near(Math.max(...ys), TOP), "a rectangle fill is cut to a clip rectangle of 50 px");
+  const stroked = readEmf(emf([clipRect(0, 0, 50, 50), pen(6, 0, 1, 0), select(6), moveTo(-100, 25), lineTo(100, 25)]));
+  const line = stroked.paths.find((q) => q.stroke !== null);
+  const sp = line?.subpaths[0]?.points ?? [];
+  check(sp.length === 2 && near(sp[0].x, 0) && near(sp[1].x, 36) && near(sp[0].y, TOP - 18), "a stroke is cut to the pieces inside the clip");
+  const restored = readEmf(emf([saveDc(), clipRect(0, 0, 50, 50), restoreDc(-1), brush(7, RED), pen(8, 5, 1, 0), select(7), select(8), rect(0, 0, 100, 100)]));
+  const back = restored.paths.find((q) => q.fill !== null);
+  const bx = back?.subpaths.flatMap((s) => s.points.map((q) => q.x)) ?? [];
+  check(!!back && near(Math.max(...bx), 72), "RESTOREDC puts back the clip that SaveDC kept");
+  const path = readEmf(emf([beginPath(), rect(0, 0, 30, 30), endPath(), selectClipPath(1), brush(9, RED), pen(10, 5, 1, 0), select(9), select(10), rect(0, 0, 100, 100)]));
+  const pf = path.paths.find((q) => q.fill !== null);
+  const px = pf?.subpaths.flatMap((s) => s.points.map((q) => q.x)) ?? [];
+  check(!!pf && near(Math.max(...px), 21.6), "a SelectClipPath rectangle clips what follows");
+  const region = readEmf(emf([rec(75, [...le32(48), ...le32(5), ...le32(32), ...le32(1), ...le32(1), ...le32(16), ...le32(0), ...le32(0), ...le32(40), ...le32(40), ...le32(0), ...le32(0), ...le32(40), ...le32(40)]), brush(11, RED), pen(12, 5, 1, 0), select(11), select(12), rect(0, 0, 100, 100)]));
+  const rf = region.paths.find((q) => q.fill !== null);
+  const rx = rf?.subpaths.flatMap((s) => s.points.map((q) => q.x)) ?? [];
+  check(!!rf && near(Math.max(...rx), 28.8), "a region of one rectangle (RGN_COPY) clips what follows");
+  const opaque = readEmf(emf([setBk(BLUE), textOut(0, 0, "X", 2, [0, 0, 40, 20]), textOut(100, 100, "Z", 0)]));
+  const bg = opaque.paths.find((q) => q.fill !== null && q.fill.b === 1 && q.fill.r === 0);
+  check(!!bg && opaque.texts.length === 2, "ETO_OPAQUE fills its rectangle with the background colour");
+}
+
+{
+  // a file that is not EMF is refused
+  let refused = false;
+  try {
+    readEmf(new Uint8Array(200));
+  } catch (e) {
+    refused = e instanceof Error && e.message.includes("isn't an enhanced metafile");
+  }
+  check(refused, "a file that isn't EMF is refused");
+}
+
+{
+  // hatched brushes: lines a device pixel wide, eight pixels apart, over an opaque background; a transparent mode leaves the background out
+  const horizontal = readEmf(emf([hatchBrush(20, RED, 0), select(20), rect(0, 0, 100, 100)]));
+  const bg = horizontal.paths.find((q) => q.fill !== null && q.stroke === null);
+  const hl = horizontal.paths.find((q) => q.stroke !== null && q.fill === null);
+  check(!!bg && bg.fill?.r === 1 && bg.fill?.g === 1, "a hatched brush over an opaque background fills it with the background first");
+  check(!!hl && hl.stroke?.r === 1 && hl.stroke?.g === 0 && near(hl.width, 0.72), "its lines are the brush colour, one device pixel wide");
+  check(!!hl && hl.subpaths.length >= 12 && hl.subpaths.length <= 15, `horizontal lines eight pixels apart across 72 pt (got ${hl?.subpaths.length})`);
+  const transparent = readEmf(emf([setBkMode(1), hatchBrush(21, RED, 0), select(21), rect(0, 0, 100, 100)]));
+  check(!transparent.paths.some((q) => q.fill !== null && q.stroke === null), "a transparent background mode leaves the background out");
+  const cross = readEmf(emf([setBkMode(1), hatchBrush(22, RED, 4), select(22), rect(0, 0, 100, 100)]));
+  // the rectangle's own black outline is a stroke too, so only the red lines count
+  check(cross.paths.filter((q) => q.stroke?.r === 1 && q.stroke?.g === 0).length === 2, "a cross hatch is two families of lines");
+  const diag = readEmf(emf([setBkMode(1), hatchBrush(23, RED, 2), select(23), rect(0, 0, 100, 100)]));
+  const dl = diag.paths.find((q) => q.stroke !== null);
+  const dx = dl?.subpaths.flatMap((s) => s.points.map((q) => q.x)) ?? [];
+  check(!!dl && near(Math.min(...dx), 0, 1e-3) && near(Math.max(...dx), 72, 1e-3), "forward diagonal lines are cut to the rectangle");
+  const cut = readEmf(emf([setBkMode(1), clipRect(0, 0, 50, 50), hatchBrush(24, RED, 0), select(24), rect(0, 0, 100, 100)]));
+  const cl = cut.paths.find((q) => q.stroke !== null);
+  const cy = cl?.subpaths.flatMap((s) => s.points.map((q) => q.y)) ?? [];
+  check(!!cl && Math.min(...cy) >= TOP - 36 - 1e-6, "hatch lines are cut to the clip too");
+}
+
+{
+  // GradientFill: a rectangle in bands from one vertex's colour to the other's; a triangle in its average colour
+  const black = [0, 0, 0, 0];
+  const redv = [0, 0, 0xff00 & 0xff, 0xff00 >> 8];
+  const vert = (x: number, y: number, r: number, g: number, b: number): number[] => [...le32(x), ...le32(y), ...le16(r), ...le16(g), ...le16(b), ...le16(0)];
+  const body = (nVer: number, nTri: number, mode: number, verts: number[], mesh: number[]): number[] => [...zeros(16), ...le32(nVer), ...le32(nTri), ...le32(mode), ...verts, ...mesh];
+  void black;
+  void redv;
+  const rectGrad = readEmf(emf([rec(118, body(2, 1, 0, [...vert(0, 0, 0, 0, 0), ...vert(100, 100, 0xff00, 0, 0)], [...le32(0), ...le32(1)]))]));
+  const bands = rectGrad.paths.filter((q) => q.fill !== null);
+  check(bands.length === 36, `a rectangle 72 pt across is 36 bands (got ${bands.length})`);
+  check(bands.length > 1 && bands[0].fill!.r < 0.05 && bands[bands.length - 1].fill!.r > 0.95, "the bands run from the first vertex's colour to the second's");
+  const tri = readEmf(emf([rec(118, body(3, 1, 2, [...vert(0, 0, 0, 0, 0), ...vert(100, 0, 0xff00, 0, 0), ...vert(0, 100, 0, 0, 0xff00)], [...le32(0), ...le32(1), ...le32(2)]))]));
+  const tf = tri.paths.find((q) => q.fill !== null);
+  check(!!tf && near(tf.fill!.r, 1 / 3, 0.01) && near(tf.fill!.b, 1 / 3, 0.01) && near(tf.fill!.g, 0, 0.01), "a triangle gradient is one fill in the average of its vertices");
+}
+
+{
+  // POLYTEXTOUTW: each EMRTEXT is a string of its own
+  const strings = [
+    [...le32(0), ...le32(0), ...le32(1), ...le32(120), ...le32(0), ...zeros(16), ...le32(0)],
+    [...le32(0), ...le32(20), ...le32(1), ...le32(124), ...le32(0), ...zeros(16), ...le32(0)],
+  ];
+  const body = [...zeros(16), ...le32(1), ...le32(0), ...le32(0), ...le32(2), ...strings.flat(), ...pad4(utf16("A")), ...pad4(utf16("B"))];
+  const page = readEmf(emf([rec(97, body)]));
+  check(page.texts.length === 2 && page.texts[0].text === "A" && page.texts[1].text === "B" && near(page.texts[1].at.y, TOP - 14.4 - 0.905 * 8.64), "PolyTextOutW reads each string at its reference (top aligned: the baseline one ascent down)");
+}
+
+{
+  // bitmaps of 1, 4 and 16 bits: a palette index's bit, a nibble, and 565 bit masks
+  const head = (w: number, bpp: number, comp: number, used: number): number[] => [...le32(40), ...le32(w), ...le32(-1), ...le16(1), ...le16(bpp), ...le32(comp), ...le32(0), ...le32(0), ...le32(0), ...le32(used), ...le32(0)];
+  const bits1 = dibFrom(head(3, 1, 0, 2), [[0, 0, 0], [255, 255, 255]], [0xa0, 0, 0, 0]);
+  const one = readEmf(emf([stretchDibits([0, 0, 30, 10], [0, 0, 3, 1], bits1)]));
+  const i1 = decoded(one.pictures[0].bytes);
+  check(pixel(i1, 0, 0).join() === "255,255,255" && pixel(i1, 1, 0).join() === "0,0,0" && pixel(i1, 2, 0).join() === "255,255,255", "a 1-bit bitmap gives each pixel its palette colour");
+  const bits4 = dibFrom(head(2, 4, 0, 2), [[255, 0, 0], [0, 255, 0]], [0x10, 0, 0, 0]);
+  const four = readEmf(emf([stretchDibits([0, 0, 20, 20], [0, 0, 2, 1], bits4)]));
+  const i4 = decoded(four.pictures[0].bytes);
+  check(pixel(i4, 0, 0).join() === "0,255,0" && pixel(i4, 1, 0).join() === "255,0,0", "a 4-bit bitmap takes its high nibble first");
+  const masks = [...le32(0xf800), ...le32(0x07e0), ...le32(0x001f)];
+  const h16 = [...head(2, 16, 3, 0), ...masks];
+  const bits16 = dibFrom(h16, [], [0x00, 0xf8, 0x1f, 0x00]);
+  const six = readEmf(emf([stretchDibits([0, 0, 20, 20], [0, 0, 2, 1], bits16)]));
+  const i16 = decoded(six.pictures[0].bytes);
+  check(pixel(i16, 0, 0).join() === "255,0,0" && pixel(i16, 1, 0).join() === "0,0,255", "a 16-bit bitmap with 565 masks reads its channels");
+}
+
+// ---- public files (EMF_SAMPLES) ---------------------------------------------------------------
+
+const samples = process.env.EMF_SAMPLES;
+if (samples) {
+  const pngOut = process.env.EMF_PNG_OUT;
+  if (pngOut) mkdirSync(pngOut, { recursive: true });
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.emf$/i.test(name)) files.push(p);
+    }
+  };
+  walk(samples);
+  console.log(`${files.length} EMF files in ${samples}`);
+  for (const f of files.sort()) {
+    const name = f.slice(samples.length + 1);
+    try {
+      const page = readEmf(new Uint8Array(readFileSync(f)));
+      const bold = page.texts.filter((t) => t.bold).length;
+      const italic = page.texts.filter((t) => t.italic).length;
+      const pics = page.pictures.map((pic, k) => {
+        const img = decodePng(pic.bytes);
+        if (pngOut) writeFileSync(join(pngOut, `${name.replace(/[\\/]/g, "_")}-${k}.png`), pic.bytes);
+        return `${img.width}x${img.height}`;
+      });
+      const skipped = Object.entries(page.skipped).map(([k, v]) => `${k}:${v}`).join(" ");
+      console.log(
+        `ok   ${name}\t${page.width.toFixed(1)}x${page.height.toFixed(1)} pt\tpaths ${page.paths.length}\ttexts ${page.texts.length} (bold ${bold}, italic ${italic})\tpictures ${pics.length}${pics.length ? ` [${pics.join(", ")}]` : ""}\tskipped ${skipped || "-"}\tnotes ${page.notes.length}`,
+      );
+    } catch (e) {
+      console.log(`FAIL ${name}: ${e instanceof Error ? e.message : String(e)}`);
+      failures++;
+    }
+  }
+}
+
+if (failures > 0) {
+  console.log(`${failures} failed`);
+  process.exit(1);
+}
+console.log("all built checks passed");

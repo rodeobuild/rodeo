@@ -1,16 +1,20 @@
 // Windows enhanced metafile (.emf) import, the reading side: readEmf (no DOM) plays a metafile's GDI
 // records into the page Import PDF places (import/pdf.ts's PdfPage): its line work and fills as
-// paths and its text as texts, in points, y up, the origin at the bottom left of the picture's frame.
-// Logical coordinates go through the world transform, the mapping mode with its window and
-// viewport, and the reference device's pixels to millimetres, as GDI maps them. Pens, brushes and
-// fonts (and the stock ones) are followed, with SaveDC and RestoreDC, path brackets and the arc
-// direction; curves, ellipses and arcs are flattened. Pictures (bitmaps), regions and pattern or
-// hatch fills are left out and counted, as are files drawn only in EMF+ records; clipping is left
-// out as Import PDF leaves it.
+// paths, its text as texts and its bitmaps as pictures, in points, y up, the origin at the bottom
+// left of the picture's frame. Logical coordinates go through the world transform, the mapping mode
+// with its window and viewport, and the reference device's pixels to millimetres, as GDI maps them.
+// Pens (with their dash lists, caps and joins), brushes and fonts (with their face, weight and italic
+// flag) are followed, with SaveDC and RestoreDC, path brackets and the arc direction; curves, ellipses
+// and arcs are flattened. Clip rectangles, regions and paths narrow what they cover (import/emfClip.ts
+// cuts the fills and lines, and the bitmaps' boxes and pixels). Bitmaps come from STRETCHDIBITS,
+// SETDIBITSTODEVICE, BITBLT and STRETCHBLT (import/emfBitmap.ts). Regions and pattern or hatch fills
+// are left out and counted, as are files drawn only in EMF+ records.
 
 import type { Pt } from "../core/types.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
-import type { PdfColor, PdfPage, PdfPath, PdfSubpath, PdfText } from "./pdf.ts";
+import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from "./pdf.ts";
+import { type Rgb, type SrcRect, pngRgb, readDib } from "./emfBitmap.ts";
+import { type ClipOp, type Region, clipFill, clipStroke, combine, moveRegion, pathRegion, rectRegion, rectsRegion, regionBox } from "./emfClip.ts";
 
 const PT_PER_MM = 72 / 25.4;
 /** straight pieces a Bézier curve becomes */
@@ -37,8 +41,10 @@ const SETVIEWPORTEXTEX = 11;
 const SETVIEWPORTORGEX = 12;
 const EOF = 14;
 const SETMAPMODE = 17;
+const SETBKMODE = 18;
 const SETPOLYFILLMODE = 19;
 const SETTEXTALIGN = 22;
+const SETBKCOLOR = 25;
 const SETTEXTCOLOR = 24;
 const OFFSETCLIPRGN = 26;
 const MOVETOEX = 27;
@@ -61,6 +67,7 @@ const ROUNDRECT = 44;
 const ARC = 45;
 const CHORD = 46;
 const PIE = 47;
+const SETMITERLIMIT = 58;
 const LINETO = 54;
 const ARCTO = 55;
 const POLYDRAW = 56;
@@ -99,6 +106,9 @@ const POLYDRAW16 = 92;
 const CREATEMONOBRUSH = 93;
 const CREATEDIBPATTERNBRUSHPT = 94;
 const EXTCREATEPEN = 95;
+const POLYTEXTOUTA = 96;
+const POLYTEXTOUTW = 97;
+const GRADIENTFILL = 118;
 const SMALLTEXTOUT = 108;
 const ALPHABLEND = 114;
 const TRANSPARENTBLT = 116;
@@ -113,12 +123,54 @@ const MM_ISOTROPIC = 7;
 const MM_ANISOTROPIC = 8;
 const FIXED_MM: Readonly<Record<number, number>> = { 2: 0.1, 3: 0.01, 4: 0.254, 5: 0.0254, 6: 25.4 / 1440 };
 
+// pens
 const PS_NULL = 5;
+const PS_USERSTYLE = 7;
 const PS_STYLE_MASK = 0xf;
+const PS_ENDCAP_MASK = 0xf00;
+const PS_ENDCAP_SQUARE = 0x100;
+const PS_ENDCAP_FLAT = 0x200;
+const PS_JOIN_MASK = 0xf000;
+const PS_JOIN_BEVEL = 0x1000;
+const PS_JOIN_MITER = 0x2000;
 const PS_GEOMETRIC = 0x10000;
 const PS_TYPE_MASK = 0xf0000;
+/** the dash lists of the predefined pen styles (on and off lengths, in logical units), by style */
+const PREDEFINED_DASHES: Readonly<Record<number, readonly number[]>> = {
+  1: [18, 6],
+  2: [3, 3],
+  3: [9, 3, 3, 3],
+  4: [9, 3, 3, 3, 3, 3],
+  // PS_ALTERNATE: a dot every other pixel
+  8: [0, 1],
+};
 const BS_SOLID = 0;
 const BS_NULL = 1;
+const BS_HATCHED = 2;
+const OPAQUE = 2;
+const GRADIENT_RECT_V = 1;
+const GRADIENT_TRIANGLE = 2;
+/** the hatch styles of a hatched brush: horizontal, vertical, forward and back diagonals, and the two crosses */
+const HS_HORIZONTAL = 0;
+const HS_VERTICAL = 1;
+const HS_FDIAGONAL = 2;
+const HS_BDIAGONAL = 3;
+const HS_CROSS = 4;
+const HS_DIAGCROSS = 5;
+/** the hatch lines of each style, as the families they are in: h, v, / (forward) and \ (back) */
+const HATCH_FAMILIES: Readonly<Record<number, readonly string[]>> = {
+  [HS_HORIZONTAL]: ["h"],
+  [HS_VERTICAL]: ["v"],
+  [HS_FDIAGONAL]: ["/"],
+  [HS_BDIAGONAL]: ["\\"],
+  [HS_CROSS]: ["h", "v"],
+  [HS_DIAGCROSS]: ["/", "\\"],
+};
+/** the most lines one hatch family may have on a shape; a denser one is left out and counted */
+const MAX_HATCH_LINES = 4000;
+/** the straight pieces a gradient's band is drawn in, at most (a gradient rectangle is striped with these bands) */
+const MAX_GRADIENT_BANDS = 64;
+// text
 const TA_UPDATECP = 1;
 const TA_HMASK = 6;
 const TA_RIGHT = 2;
@@ -126,20 +178,55 @@ const TA_CENTER = 6;
 const TA_VMASK = 24;
 const TA_BOTTOM = 8;
 const TA_BASELINE = 24;
+const ETO_OPAQUE = 2;
+const ETO_CLIPPED = 4;
 const ETO_PDY = 0x2000;
 const AD_CLOCKWISE = 2;
 const STOCK = 0x80000000;
+// raster operations and clip modes
+const SRCCOPY = 0xcc0020;
+/** the raster operations that fill a rectangle without a bitmap: the current brush (PATCOPY), black and white */
+const PATCOPY = 0xf00021;
+const BLACKNESS = 0x000042;
+const WHITENESS = 0xff0062;
+/** a raster operation that copies nothing: a bitmap-less BITBLT with it draws nothing */
+const DSTNOP = 0x00aa0029;
+const RGN_AND = 1;
+const RGN_OR = 2;
+const RGN_XOR = 3;
+const RGN_DIFF = 4;
+const RGN_COPY = 5;
+
+/** A text the file draws, with the face and style its font asks for (the reader's own fields; PdfText has the rest). */
+export interface EmfText extends PdfText {
+  /** the font's face name as the file gives it (Arial, Times New Roman…), '' when there is none */
+  readonly face: string;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+/** The picture an EMF file draws, with its texts' faces and styles. */
+export interface EmfPage extends PdfPage {
+  readonly texts: EmfText[];
+}
 
 interface Pen {
   /** null for no line */
   readonly color: PdfColor | null;
   /** logical units, or null for a cosmetic pen (the thinnest line) */
   readonly width: number | null;
+  /** the dash list in logical units, on and off lengths alternately; empty for a solid line */
+  readonly dashes: readonly number[];
+  /** PdfPath's line cap (0 butt, 1 round, 2 square) and join (0 mitre, 1 round, 2 bevel) */
+  readonly cap: number;
+  readonly join: number;
 }
 
 interface Brush {
   /** null for no fill */
   readonly color: PdfColor | null;
+  /** a hatch style (HS_HORIZONTAL 0 to HS_DIAGCROSS 5) for a hatched brush; absent for a solid one */
+  readonly hatch?: number;
 }
 
 interface Font {
@@ -147,6 +234,10 @@ interface Font {
   readonly height: number;
   /** tenths of a degree, anticlockwise */
   readonly escapement: number;
+  readonly face: string;
+  /** a weight of 600 or more */
+  readonly bold: boolean;
+  readonly italic: boolean;
 }
 
 type GdiObject = { readonly pen: Pen } | { readonly brush: Brush } | { readonly font: Font } | { readonly other: true };
@@ -170,10 +261,24 @@ interface Dc {
   clockwise: boolean;
   /** the current position, logical */
   at: Pt;
+  /** the clip in force, in page points; null when nothing clips */
+  clip: Region | null;
+  /** the mitre limit (SETMITERLIMIT; GDI's default is 10) */
+  miter: number;
+  /** the background colour (SETBKCOLOR), which opaque text and hatched brushes fill with */
+  background: PdfColor;
+  /** OPAQUE (true, the default) or TRANSPARENT background mode (SETBKMODE) */
+  bkOpaque: boolean;
 }
 
 const BLACK: PdfColor = { r: 0, g: 0, b: 0 };
+const WHITE: PdfColor = { r: 1, g: 1, b: 1 };
 const rgb = (r: number, g: number, b: number): PdfColor => ({ r: r / 255, g: g / 255, b: b / 255 });
+
+/** A font of the stock set, by its face (height an em of 12 units). */
+const stockFont = (face: string): Font => ({ height: -12, escapement: 0, face, bold: false, italic: false });
+/** A cosmetic pen with round ends and joins, which is what GDI's stock and CreatePen pens draw. */
+const plainPen = (color: PdfColor | null, width: number | null = null): Pen => ({ color, width, dashes: [], cap: 1, join: 1 });
 
 /** The stock objects GetStockObject gives, by their index. */
 const STOCK_OBJECTS: Readonly<Record<number, GdiObject>> = {
@@ -183,15 +288,58 @@ const STOCK_OBJECTS: Readonly<Record<number, GdiObject>> = {
   3: { brush: { color: rgb(64, 64, 64) } },
   4: { brush: { color: BLACK } },
   5: { brush: { color: null } },
-  6: { pen: { color: rgb(255, 255, 255), width: null } },
-  7: { pen: { color: BLACK, width: null } },
-  8: { pen: { color: null, width: null } },
+  6: { pen: plainPen(rgb(255, 255, 255)) },
+  7: { pen: plainPen(BLACK) },
+  8: { pen: plainPen(null) },
+  // OEM_FIXED_FONT, ANSI_FIXED_FONT, ANSI_VAR_FONT, SYSTEM_FONT, DEVICE_DEFAULT_FONT, SYSTEM_FIXED_FONT, DEFAULT_GUI_FONT
+  10: { font: stockFont("Courier New") },
+  11: { font: stockFont("Courier New") },
+  12: { font: stockFont("Arial") },
+  13: { font: stockFont("Arial") },
+  14: { font: stockFont("Arial") },
+  16: { font: stockFont("Courier New") },
+  17: { font: stockFont("Arial") },
   18: { brush: { color: rgb(255, 255, 255) } },
-  19: { pen: { color: BLACK, width: null } },
+  19: { pen: plainPen(BLACK) },
 };
 
 function colorRef(v: number): PdfColor {
   return rgb(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff);
+}
+
+/** The line cap of a pen style, in PdfPath's numbers: round unless the style says flat or square. */
+function capOf(style: number): number {
+  const c = style & PS_ENDCAP_MASK;
+  return c === PS_ENDCAP_FLAT ? 0 : c === PS_ENDCAP_SQUARE ? 2 : 1;
+}
+
+/** The line join of a pen style, in PdfPath's numbers: round unless the style says mitre or bevel. */
+function joinOf(style: number): number {
+  const j = style & PS_JOIN_MASK;
+  return j === PS_JOIN_MITER ? 0 : j === PS_JOIN_BEVEL ? 2 : 1;
+}
+
+/** A dash list in PdfPath's form (the DXF reader's): a dash positive, a gap negative, a dot 0. An odd list repeats, as a PDF's does. */
+function pdfDashes(list: readonly number[]): number[] {
+  const arr = list.length % 2 ? [...list, ...list] : [...list];
+  if (!arr.some((v) => v > 0)) return [];
+  return arr.map((v, i) => {
+    const p = Math.abs(v);
+    if (i % 2 === 0) return p;
+    // a gap of zero would read as a dot, so it is made a sliver of a gap
+    return p > 0 ? -p : -1e-6;
+  });
+}
+
+/** The face name of a LOGFONTW at `o` in the record (UTF-16, up to 32 characters, ending at a zero). */
+function faceOf(bytes: Uint8Array, o: number, end: number): string {
+  let s = "";
+  for (let k = 0; k < 32 && o + k * 2 + 1 < end; k++) {
+    const c = bytes[o + k * 2] | (bytes[o + k * 2 + 1] << 8);
+    if (c === 0) break;
+    s += String.fromCharCode(c);
+  }
+  return s;
 }
 
 function compose(a: Xform, b: Xform): Xform {
@@ -204,6 +352,22 @@ function compose(a: Xform, b: Xform): Xform {
     a[4] * b[0] + a[5] * b[2] + b[4],
     a[4] * b[1] + a[5] * b[3] + b[5],
   ];
+}
+
+/** The clip operation a GDI combine mode names (RGN_AND and the rest). */
+function opOf(mode: number): ClipOp {
+  return mode === RGN_AND ? "and" : mode === RGN_OR ? "or" : mode === RGN_XOR ? "xor" : mode === RGN_DIFF ? "diff" : "copy";
+}
+
+/** Whether a region is one axis-aligned rectangle (its outline turns only at right angles). */
+function isRectangle(r: Region): boolean {
+  if (r.length !== 1 || r[0].length !== 1 || r[0][0].length !== 5) return false;
+  const ring = r[0][0];
+  for (let k = 0; k < 4; k++) {
+    const [a, b] = [ring[k], ring[k + 1]];
+    if (Math.abs(a[0] - b[0]) > 1e-9 && Math.abs(a[1] - b[1]) > 1e-9) return false;
+  }
+  return true;
 }
 
 /** Subpaths being built, in page points: open figures and closed ones. */
@@ -237,10 +401,20 @@ class Figures {
   }
 }
 
+/** The bitmap a record names: its header and bits in the file, and what to cut from them. */
+interface Dib {
+  readonly bmi: number;
+  readonly bmiSize: number;
+  readonly bits: number;
+  readonly bitsSize: number;
+}
+
 class Player {
   readonly paths: PdfPath[] = [];
-  readonly texts: PdfText[] = [];
+  readonly texts: EmfText[] = [];
+  readonly pictures: PdfPicture[] = [];
   readonly skipped: Record<string, number> = {};
+  readonly notes: string[] = [];
   private readonly objects = new Map<number, GdiObject>();
   private readonly saved: Dc[] = [];
   private dc: Dc;
@@ -257,9 +431,9 @@ class Player {
     private readonly heightMm: number,
   ) {
     this.dc = {
-      pen: { color: BLACK, width: null },
+      pen: plainPen(BLACK),
       brush: { color: rgb(255, 255, 255) },
-      font: { height: -12, escapement: 0 },
+      font: stockFont("Arial"),
       textColor: BLACK,
       textAlign: 0,
       mapMode: MM_TEXT,
@@ -270,11 +444,20 @@ class Player {
       world: IDENTITY,
       clockwise: false,
       at: { x: 0, y: 0 },
+      clip: null,
+      miter: 10,
+      background: WHITE,
+      bkOpaque: true,
     };
   }
 
   skip(kind: string, n = 1): void {
     this.skipped[kind] = (this.skipped[kind] ?? 0) + n;
+  }
+
+  /** A sentence about the file that the reader reads but does not apply, once. */
+  note(text: string): void {
+    if (!this.notes.includes(text)) this.notes.push(text);
   }
 
   // ---- mapping ---------------------------------------------------------------------------
@@ -329,6 +512,17 @@ class Player {
     return m[0] * m[3] - m[1] * m[2] < 0;
   }
 
+  /** Whether the transform keeps the axes square to the page, so a picture's box is its outline. */
+  private axisAligned(): boolean {
+    const m = this.toMm();
+    return Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9;
+  }
+
+  /** The corners of a logical rectangle, in page points. */
+  rectPoints(l: number, t: number, r: number, b: number): Pt[] {
+    return [this.pt(l, t), this.pt(r, t), this.pt(r, b), this.pt(l, b)];
+  }
+
   // ---- state -----------------------------------------------------------------------------
 
   setMapMode(mode: number): void {
@@ -378,6 +572,18 @@ class Player {
     this.dc.clockwise = d === AD_CLOCKWISE;
   }
 
+  setMiter(limit: number): void {
+    this.dc.miter = limit;
+  }
+
+  setBackground(c: PdfColor): void {
+    this.dc.background = c;
+  }
+
+  setBkMode(opaque: boolean): void {
+    this.dc.bkOpaque = opaque;
+  }
+
   save(): void {
     this.saved.push({ ...this.dc });
   }
@@ -406,6 +612,62 @@ class Player {
     else if ("font" in o) this.dc.font = o.font;
   }
 
+  // ---- clipping --------------------------------------------------------------------------
+
+  /** Combines the clip with a region in page points, by GDI's mode for it. */
+  clipWith(shape: Region, mode: number): void {
+    this.dc.clip = combine(this.dc.clip, opOf(mode), shape);
+  }
+
+  /** IntersectClipRect and ExcludeClipRect: the logical rectangle, combined with the clip (AND or DIFF). */
+  clipRect(l: number, t: number, r: number, b: number, mode: number): void {
+    const shape = rectRegion(this.rectPoints(l, t, r, b));
+    this.clipWith(shape, mode);
+  }
+
+  /** ExtSelectClipRgn with the rectangles of a region: their union, combined by the mode; no rectangles and RGN_COPY clears the clip. */
+  clipRects(rects: readonly (readonly Pt[])[], mode: number): void {
+    if (rects.length === 0) {
+      if (mode === RGN_COPY) this.dc.clip = null;
+      return;
+    }
+    this.clipWith(rectsRegion(rects), mode);
+  }
+
+  /** OffsetClipRgn: the clip moved by a logical offset. */
+  offsetClip(dx: number, dy: number): void {
+    if (!this.dc.clip) return;
+    const o = this.pt(0, 0);
+    const d = this.pt(dx, dy);
+    this.dc.clip = moveRegion(this.dc.clip, d.x - o.x, d.y - o.y);
+  }
+
+  /** SelectClipPath: the bracket's figures, combined with the clip by the mode. */
+  clipPath(mode: number): void {
+    const f = this.path;
+    this.path = null;
+    this.inBracket = false;
+    if (!f) return;
+    this.clipWith(pathRegion(f.take().map((s) => s.points)), mode);
+  }
+
+  /** Whether a text's box can show through the clip (and any rectangle it is clipped to); a crossing one is drawn whole. */
+  private textShows(box: readonly Pt[], clipTo: readonly Pt[] | null): boolean {
+    const b = bboxOf(box);
+    if (clipTo) {
+      const c = bboxOf(clipTo);
+      if (!overlaps(b, c)) return false;
+    }
+    if (this.dc.clip) {
+      const cb = regionBox(this.dc.clip);
+      if (!cb || !overlaps(b, cb)) return false;
+      if (b.x0 < cb.x0 || b.y0 < cb.y0 || b.x1 > cb.x1 || b.y1 > cb.y1) {
+        this.note("Text that a clip crosses is drawn whole.");
+      }
+    }
+    return true;
+  }
+
   // ---- drawing ---------------------------------------------------------------------------
 
   /** Figures to add to: the path bracket's, or ones drawn at once. */
@@ -419,14 +681,139 @@ class Player {
     this.paint(f.take(), filled, true);
   }
 
+  /**
+   * Paints figures with the pen and brush in force, cut to the clip. Without a clip the fill and the
+   * outline are one path; with one, the fill is cut to closed rings and the outline to the lines inside.
+   */
   private paint(subpaths: PdfSubpath[], fill: boolean, stroke: boolean): void {
     if (subpaths.length === 0) return;
     const pen = stroke ? this.dc.pen : null;
-    const fillColor = fill ? this.dc.brush.color : null;
+    const brush = this.dc.brush;
+    const hatch = fill ? brush.hatch : undefined;
+    if (hatch !== undefined && brush.color) this.hatchFill(subpaths, hatch, brush.color);
+    const fillColor = fill && hatch === undefined ? brush.color : null;
     const strokeColor = pen?.color ?? null;
     if (!fillColor && !strokeColor) return;
     const width = pen && pen.width !== null ? this.len(pen.width) : 0;
-    this.paths.push({ subpaths: fill ? subpaths.map((s) => ({ points: s.points, closed: true })) : subpaths, stroke: strokeColor, fill: fillColor, width, dashes: [], cap: 0, join: 0, miter: 10 });
+    const outline = {
+      width,
+      dashes: pen ? pdfDashes(pen.dashes.map((v) => this.len(v))) : [],
+      cap: pen?.cap ?? 0,
+      join: pen?.join ?? 0,
+      miter: this.dc.miter,
+    };
+    const clip = this.dc.clip;
+    if (!clip) {
+      this.paths.push({ subpaths: fill ? subpaths.map((s) => ({ points: s.points, closed: true })) : subpaths, stroke: strokeColor, fill: fillColor, ...outline });
+      return;
+    }
+    if (fillColor) {
+      const rings = subpaths.flatMap((s) => clipFill(s.points, clip));
+      if (rings.length > 0) this.paths.push({ subpaths: rings, stroke: null, fill: fillColor, width: 0, dashes: [], cap: 0, join: 0, miter: 10 });
+    }
+    if (strokeColor) {
+      const lines = subpaths.flatMap((s) => clipStroke(s.points, fill ? true : s.closed, clip));
+      if (lines.length > 0) this.paths.push({ subpaths: lines, stroke: strokeColor, fill: null, ...outline });
+    }
+  }
+
+  /**
+   * A hatched brush's fill: the background behind it when the mode is opaque, then the brush's lines
+   * (one device pixel wide, eight pixels apart) cut to the shape and the clip. The lines are drawn in
+   * page space, as GDI draws hatches in device space.
+   */
+  private hatchFill(subpaths: PdfSubpath[], style: number, colour: PdfColor): void {
+    const shape = pathRegion(subpaths.map((s) => s.points));
+    const area = combine(this.dc.clip, "and", shape);
+    const box = area ? regionBox(area) : null;
+    if (!area || !box) return;
+    const families = HATCH_FAMILIES[style];
+    if (!families) {
+      this.skip("hatched or patterned fills");
+      return;
+    }
+    if (this.dc.bkOpaque) this.pushRegion(area, this.dc.background);
+    // one device pixel in points, and the spacing of the lines: eight pixels across
+    const px = ((this.mmPerPx.x + this.mmPerPx.y) / 2) * PT_PER_MM;
+    const gap = 8 * px;
+    const span = { x0: box.x0 - 1, x1: box.x1 + 1, y0: box.y0 - 1, y1: box.y1 + 1 };
+    for (const family of families) {
+      // the lines are y = c (h), x = c (v), y = x + c (/) and y = c - x (\); across a diagonal the gap is the perpendicular one
+      const diagonal = family !== "h" && family !== "v";
+      const step = diagonal ? gap * Math.SQRT2 : gap;
+      const [lo, hi] =
+        family === "h" ? [span.y0, span.y1] : family === "v" ? [span.x0, span.x1] : family === "/" ? [span.y0 - span.x1, span.y1 - span.x0] : [span.y0 + span.x0, span.y1 + span.x1];
+      if ((hi - lo) / step > MAX_HATCH_LINES) {
+        this.skip("hatch lines too dense");
+        continue;
+      }
+      const lines: PdfSubpath[] = [];
+      for (let c = Math.floor(lo / step) * step; c <= hi; c += step) {
+        const seg: Pt[] =
+          family === "h"
+            ? [{ x: span.x0, y: c }, { x: span.x1, y: c }]
+            : family === "v"
+              ? [{ x: c, y: span.y0 }, { x: c, y: span.y1 }]
+              : family === "/"
+                ? [{ x: span.x0, y: span.x0 + c }, { x: span.x1, y: span.x1 + c }]
+                : [{ x: span.x0, y: c - span.x0 }, { x: span.x1, y: c - span.x1 }];
+        lines.push(...clipStroke(seg, false, area));
+      }
+      if (lines.length > 0) this.paths.push({ subpaths: lines, stroke: colour, fill: null, width: px, dashes: [], cap: 0, join: 0, miter: 10 });
+    }
+  }
+
+  /** A region filled with a colour, as one path with no outline. */
+  private pushRegion(r: Region, colour: PdfColor): void {
+    const subs: PdfSubpath[] = r.flatMap((poly) => poly.map((ring) => ({ points: ring.slice(0, -1).map(([x, y]) => ({ x, y })), closed: true })));
+    if (subs.length > 0) this.paths.push({ subpaths: subs, stroke: null, fill: colour, width: 0, dashes: [], cap: 0, join: 0, miter: 10 });
+  }
+
+  /**
+   * GradientFill of a rectangle: striped in bands from the colour at one vertex to the colour at the
+   * other, across the rectangle (or down it, when `vertical`). The bands are cut to the clip.
+   */
+  gradientRect(a: GradientVertex, b: GradientVertex, vertical: boolean): void {
+    const extent = vertical ? Math.abs(this.pt(a.x, a.y).y - this.pt(a.x, b.y).y) : Math.abs(this.pt(a.x, a.y).x - this.pt(b.x, a.y).x);
+    const bands = Math.max(1, Math.min(MAX_GRADIENT_BANDS, Math.round(extent / 2)));
+    for (let k = 0; k < bands; k++) {
+      const t0 = k / bands;
+      const t1 = (k + 1) / bands;
+      const colour = mix(a.c, b.c, (t0 + t1) / 2);
+      const rectPts = vertical
+        ? this.rectPoints(a.x, a.y + (b.y - a.y) * t0, b.x, a.y + (b.y - a.y) * t1)
+        : this.rectPoints(a.x + (b.x - a.x) * t0, a.y, a.x + (b.x - a.x) * t1, b.y);
+      this.fillWith(rectPts, colour);
+    }
+  }
+
+  /** GradientFill of a triangle: one flat fill in its vertices' average colour. */
+  gradientTriangle(vs: readonly GradientVertex[]): void {
+    const avg = mix(mix(vs[0].c, vs[1].c, 0.5), vs[2].c, 1 / 3);
+    this.fillWith(
+      vs.map((v) => this.pt(v.x, v.y)),
+      avg,
+    );
+  }
+
+  /** A closed polygon filled with a colour, cut to the clip. */
+  private fillWith(points: Pt[], colour: PdfColor): void {
+    const subs = this.dc.clip ? clipFill(points, this.dc.clip) : [{ points, closed: true }];
+    if (subs.length > 0) this.paths.push({ subpaths: subs, stroke: null, fill: colour, width: 0, dashes: [], cap: 0, join: 0, miter: 10 });
+  }
+
+  /** A rectangle filled as a raster operation with no bitmap does: with the brush (PATCOPY), or black or white. */
+  fillRop(d: SrcRect, rop: number): void {
+    const points = this.rectPoints(d.x, d.y, d.x + d.w, d.y + d.h);
+    if (rop === PATCOPY) this.paint([{ points, closed: true }], true, false);
+    else this.fillWith(points, rop === BLACKNESS ? BLACK : WHITE);
+  }
+
+  /** A filled rectangle of the background colour (opaque text), cut to the clip. */
+  fillBox(l: number, t: number, r: number, b: number): void {
+    const points = this.rectPoints(l, t, r, b);
+    const subs = this.dc.clip ? clipFill(points, this.dc.clip) : [{ points, closed: true }];
+    if (subs.length > 0) this.paths.push({ subpaths: subs, stroke: null, fill: this.dc.background, width: 0, dashes: [], cap: 0, join: 0, miter: 10 });
   }
 
   moveTo(p: Pt): void {
@@ -630,14 +1017,21 @@ class Player {
     if (f) this.paint(f.take(), fill, stroke);
   }
 
-  /** SelectClipPath: the bracket's figures become the clip, which is left out (as Import PDF leaves it). */
-  clipPath(): void {
-    this.path = null;
-    this.inBracket = false;
+  // ---- pens and fonts -------------------------------------------------------------------
+
+  /** An EXTCREATEPEN's pen: its style, width, brush, colour and (for a user style) its dash entries. */
+  extPen(style: number, width: number, brushStyle: number, colour: PdfColor, entries: readonly number[]): GdiObject {
+    const none = (style & PS_STYLE_MASK) === PS_NULL || brushStyle === BS_NULL;
+    if (!none && brushStyle !== BS_SOLID) this.skip("patterned lines");
+    const geometric = (style & PS_TYPE_MASK) === PS_GEOMETRIC;
+    const dashes = none ? [] : (style & PS_STYLE_MASK) === PS_USERSTYLE ? entries : (PREDEFINED_DASHES[style & PS_STYLE_MASK] ?? []);
+    return { pen: { color: none ? null : colour, width: geometric && width > 0 ? width : null, dashes, cap: capOf(style), join: joinOf(style) } };
   }
 
-  /** ExtTextOut: `text` at the logical `ref` (or the current position), as the text alignment places it. */
-  text(ref: Pt, text: string, advance: number | null): void {
+  // ---- text and bitmaps -------------------------------------------------------------------
+
+  /** ExtTextOut: `text` at the logical `ref` (or the current position), as the text alignment places it; `clipTo` is the rectangle it is clipped to (ETO_CLIPPED), in page points. */
+  text(ref: Pt, text: string, advance: number | null, clipTo: readonly Pt[] | null): void {
     if (!text) return;
     const dc = this.dc;
     const at = dc.textAlign & TA_UPDATECP ? dc.at : ref;
@@ -651,22 +1045,103 @@ class Player {
     const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const u = { x: (b.x - a.x) / d, y: (b.y - a.y) / d };
     const n = { x: -u.y, y: u.x };
-    const width = advance !== null ? this.len(advance) : helveticaWidth(text) * em;
+    const width = advance !== null ? this.len(advance) : helveticaWidth(text, dc.font.bold) * em;
     const h0 = dc.textAlign & TA_HMASK;
     const along = h0 === TA_CENTER ? -width / 2 : h0 === TA_RIGHT ? -width : 0;
     const v0 = dc.textAlign & TA_VMASK;
     const across = v0 === TA_BASELINE ? 0 : v0 === TA_BOTTOM ? DESCENT * em : -ASCENT * em;
     const start = { x: a.x + u.x * along + n.x * across, y: a.y + u.y * along + n.y * across };
     if (dc.textAlign & TA_UPDATECP && advance !== null) dc.at = { x: dc.at.x + advance, y: dc.at.y };
-    this.texts.push({ at: start, angle: (Math.atan2(u.y, u.x) * 180) / Math.PI, size: em, text, color: dc.textColor });
+    // the text's box: along the baseline and one em across
+    const end = { x: start.x + u.x * width, y: start.y + u.y * width };
+    const box = [start, end, { x: end.x + n.x * em, y: end.y + n.y * em }, { x: start.x + n.x * em, y: start.y + n.y * em }];
+    if (!this.textShows(box, clipTo)) return;
+    this.texts.push({ at: start, angle: (Math.atan2(u.y, u.x) * 180) / Math.PI, size: em, text, color: dc.textColor, face: dc.font.face, bold: dc.font.bold, italic: dc.font.italic });
   }
+
+  /**
+   * A bitmap drawn into the logical rectangle `dest` (a negative width or height mirrors it), from the
+   * source rectangle `src` of the DIB `dib` (read as top-down pixels). The picture is placed in page
+   * points, cut to the clip, with its pixels turned to match.
+   */
+  placePicture(dest: SrcRect, px: Rgb): void {
+    if (!this.axisAligned()) {
+      this.skip("rotated pictures");
+      return;
+    }
+    // the first row and column of the picture start at the corner `a`
+    const a = this.pt(dest.x, dest.y);
+    const b = this.pt(dest.x + dest.w, dest.y + dest.h);
+    const box = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+    if (!(box.x1 > box.x0 && box.y1 > box.y0)) return;
+    let vis = box;
+    if (this.dc.clip) {
+      const cb = regionBox(this.dc.clip);
+      if (!cb) return;
+      vis = { x0: Math.max(box.x0, cb.x0), y0: Math.max(box.y0, cb.y0), x1: Math.min(box.x1, cb.x1), y1: Math.min(box.y1, cb.y1) };
+      if (!(vis.x1 > vis.x0 && vis.y1 > vis.y0)) return;
+      if (!isRectangle(this.dc.clip)) this.note("A picture under a clip that isn't a rectangle is cut to the clip's box.");
+    }
+    // the picture's first column is at the left unless `a` is on the right, and its first row at the top unless `a` is below
+    const flipX = a.x > b.x;
+    const flipY = a.y < b.y;
+    const W = box.x1 - box.x0;
+    const H = box.y1 - box.y0;
+    const c0 = Math.max(0, Math.floor(((vis.x0 - box.x0) / W) * px.width + 1e-6));
+    const c1 = Math.min(px.width, Math.ceil(((vis.x1 - box.x0) / W) * px.width - 1e-6));
+    const r0 = Math.max(0, Math.floor(((box.y1 - vis.y1) / H) * px.height + 1e-6));
+    const r1 = Math.min(px.height, Math.ceil(((box.y1 - vis.y0) / H) * px.height - 1e-6));
+    const w = c1 - c0;
+    const h = r1 - r0;
+    if (w <= 0 || h <= 0) return;
+    const out = new Uint8Array(w * h * 3);
+    for (let r = 0; r < h; r++) {
+      const sr = flipY ? px.height - 1 - (r0 + r) : r0 + r;
+      for (let c = 0; c < w; c++) {
+        const sc = flipX ? px.width - 1 - (c0 + c) : c0 + c;
+        const from = (sr * px.width + sc) * 3;
+        const to = (r * w + c) * 3;
+        out[to] = px.rgb[from];
+        out[to + 1] = px.rgb[from + 1];
+        out[to + 2] = px.rgb[from + 2];
+      }
+    }
+    this.pictures.push({ x0: vis.x0, y0: vis.y0, x1: vis.x1, y1: vis.y1, mime: "image/png", bytes: pngRgb(w, h, out), width: w, height: h, over: this.paths.length });
+  }
+}
+
+/** A gradient's vertex: a logical point and its colour. */
+interface GradientVertex {
+  readonly x: number;
+  readonly y: number;
+  readonly c: PdfColor;
+}
+
+/** A colour part way from `a` to `b` (t from 0 to 1). */
+function mix(a: PdfColor, b: PdfColor, t: number): PdfColor {
+  return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t };
+}
+
+/** The bounding box of points. */
+function bboxOf(points: readonly Pt[]): { x0: number; y0: number; x1: number; y1: number } {
+  return {
+    x0: Math.min(...points.map((p) => p.x)),
+    y0: Math.min(...points.map((p) => p.y)),
+    x1: Math.max(...points.map((p) => p.x)),
+    y1: Math.max(...points.map((p) => p.y)),
+  };
+}
+
+/** Whether two boxes share any area. */
+function overlaps(a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean {
+  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 }
 
 /**
  * The picture an EMF file draws, read into a page: its size (the header's frame) in points, its
- * paths and texts, and what was left out by kind. Throws on a file that isn't an EMF.
+ * paths, texts and pictures, and what was left out by kind. Throws on a file that isn't an EMF.
  */
-export function readEmf(bytes: Uint8Array): PdfPage {
+export function readEmf(bytes: Uint8Array): EmfPage {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 88 || v.getUint32(0, true) !== HEADER || v.getUint32(40, true) !== EMF_SIGNATURE) throw new Error("it isn't an enhanced metafile (EMF)");
   const i32 = (o: number): number => v.getInt32(o, true);
@@ -686,6 +1161,51 @@ export function readEmf(bytes: Uint8Array): PdfPage {
   const widthMm = Math.max(frame.r - frame.l, 0.01);
   const heightMm = Math.max(frame.b - frame.t, 0.01);
   const p = new Player(mmPerPx, { x: frame.l, y: frame.t }, heightMm);
+
+  /** The bitmap a record names at these offsets (from the record's start), or null when the record has none in the file. */
+  const dibAt = (r: number, offBmi: number, cbBmi: number, offBits: number, cbBits: number): Dib | null => {
+    if (cbBmi === 0 || offBmi === 0) return null;
+    return { bmi: r + offBmi, bmiSize: cbBmi, bits: r + offBits, bitsSize: cbBits };
+  };
+  /** A bitmap record: copied from the file's bitmap when its raster operation is a plain copy, and read as pixels. */
+  const bitmap = (dest: SrcRect, src: SrcRect, dib: Dib | null, rop: number, usage: number): void => {
+    if (!dib) {
+      p.skip("pictures");
+      return;
+    }
+    if (rop !== SRCCOPY) {
+      p.skip("bitmap raster operations");
+      return;
+    }
+    const px = readDib(bytes, dib.bmi, dib.bmiSize, dib.bits, dib.bitsSize, src, usage);
+    if (typeof px === "string") p.skip(`bitmaps not read: ${px}`);
+    else p.placePicture(dest, px);
+  };
+
+  /** A rectangle in a record, `o` bytes from its start. */
+  const rectIn = (r: number, o: number): { l: number; t: number; r: number; btm: number } => ({ l: i32(r + o), t: i32(r + o + 4), r: i32(r + o + 8), btm: i32(r + o + 12) });
+
+  /**
+   * One string of an ExtTextOut or a PolyTextOut record at `r`: its reference, characters, options,
+   * the rectangle at `rectAt` (null when the record has none) and its advances at `offDx` (0 for none).
+   */
+  const drawText = (r: number, size: number, wide: boolean, t: { x: number; y: number; chars: number; offString: number; options: number; rectAt: number | null; offDx: number }): void => {
+    if (t.offString + t.chars * (wide ? 2 : 1) > size) return;
+    // the rectangle an opaque or clipped string names
+    const rect = t.rectAt !== null && t.options & (ETO_OPAQUE | ETO_CLIPPED) ? rectIn(r, t.rectAt) : null;
+    if (rect && t.options & ETO_OPAQUE) p.fillBox(rect.l, rect.t, rect.r, rect.btm);
+    let text = "";
+    for (let k = 0; k < t.chars; k++) text += String.fromCharCode(wide ? v.getUint16(r + t.offString + k * 2, true) : bytes[r + t.offString + k]);
+    // the characters' advances, when the record gives them (pairs, x then y, with ETO_PDY)
+    let advance: number | null = null;
+    const step = t.options & ETO_PDY ? 8 : 4;
+    if (t.offDx > 0 && t.offDx + t.chars * step <= size) {
+      advance = 0;
+      for (let k = 0; k < t.chars; k++) advance += i32(r + t.offDx + k * step);
+    }
+    const clipTo = rect && t.options & ETO_CLIPPED ? p.rectPoints(rect.l, rect.t, rect.r, rect.btm) : null;
+    p.text({ x: t.x, y: t.y }, text.replace(/\0+$/, ""), advance, clipTo);
+  };
 
   let at = 0;
   while (at + 8 <= bytes.length) {
@@ -792,8 +1312,30 @@ export function readEmf(bytes: Uint8Array): PdfPage {
         p.usePath(true, true);
         break;
       case SELECTCLIPPATH:
-        p.clipPath();
+        p.clipPath(u32(r + 8));
         break;
+      case INTERSECTCLIPRECT:
+      case EXCLUDECLIPRECT: {
+        const b = box(8);
+        p.clipRect(b.l, b.t, b.r, b.btm, type === INTERSECTCLIPRECT ? RGN_AND : RGN_DIFF);
+        break;
+      }
+      case OFFSETCLIPRGN:
+        p.offsetClip(i32(r + 8), i32(r + 12));
+        break;
+      case EXTSELECTCLIPRGN: {
+        // RgnData: a RGNDATAHEADER of 32 bytes at 16 (its count at 24), then the RECTLs of the rectangles
+        const cb = u32(r + 8);
+        const nCount = cb > 0 && size >= 48 ? Math.min(u32(r + 24), Math.floor((size - 48) / 16)) : 0;
+        const rects = Array.from({ length: nCount }, (_, k) => {
+          const o = 48 + k * 16;
+          const [l, t, rr, b] = [i32(r + o), i32(r + o + 4), i32(r + o + 8), i32(r + o + 12)];
+          return p.rectPoints(l, t, rr, b);
+        });
+        if (cb > 0 && nCount === 0) p.skip("regions");
+        p.clipRects(rects, u32(r + 12));
+        break;
+      }
       case SETMAPMODE:
         p.setMapMode(u32(r + 8));
         break;
@@ -823,6 +1365,12 @@ export function readEmf(bytes: Uint8Array): PdfPage {
       case SETARCDIRECTION:
         p.setArcDirection(u32(r + 8));
         break;
+      case SETMITERLIMIT:
+        p.setMiter(v.getFloat32(r + 8, true));
+        break;
+      case SETBKCOLOR:
+        p.setBackground(colorRef(u32(r + 8)));
+        break;
       case SETTEXTCOLOR:
         p.setTextColor(colorRef(u32(r + 8)));
         break;
@@ -831,6 +1379,9 @@ export function readEmf(bytes: Uint8Array): PdfPage {
         break;
       case SETPOLYFILLMODE:
         // holes are found by nesting, as Import PDF finds them
+        break;
+      case SETBKMODE:
+        p.setBkMode(u32(r + 8) === OPAQUE);
         break;
       case SAVEDC:
         p.save();
@@ -841,23 +1392,51 @@ export function readEmf(bytes: Uint8Array): PdfPage {
       case CREATEPEN: {
         const style = u32(r + 12) & PS_STYLE_MASK;
         const width = i32(r + 16);
-        p.create(u32(r + 8), { pen: { color: style === PS_NULL ? null : colorRef(u32(r + 24)), width: width > 0 ? width : null } });
+        const dashes = style === PS_NULL ? [] : (PREDEFINED_DASHES[style] ?? []);
+        p.create(u32(r + 8), { pen: { color: style === PS_NULL ? null : colorRef(u32(r + 24)), width: width > 0 ? width : null, dashes, cap: 1, join: 1 } });
         break;
       }
       case EXTCREATEPEN: {
-        const style = u32(r + 28);
-        const width = u32(r + 32);
-        const brushStyle = u32(r + 36);
-        const none = (style & PS_STYLE_MASK) === PS_NULL || brushStyle === BS_NULL;
-        if (!none && brushStyle !== BS_SOLID) p.skip("patterned lines");
-        const geometric = (style & PS_TYPE_MASK) === PS_GEOMETRIC;
-        p.create(u32(r + 8), { pen: { color: none ? null : colorRef(u32(r + 40)), width: geometric && width > 0 ? width : null } });
+        // the EXTLOGPEN at 28: style, width, brush style, colour, hatch, then the style entries
+        const entries = Array.from({ length: Math.max(0, Math.min(u32(r + 48), (size - 52) / 4)) }, (_, k) => u32(r + 52 + k * 4));
+        p.create(u32(r + 8), p.extPen(u32(r + 28), u32(r + 32), u32(r + 36), colorRef(u32(r + 40)), entries));
         break;
       }
       case CREATEBRUSHINDIRECT: {
         const style = u32(r + 12);
-        if (style !== BS_SOLID && style !== BS_NULL) p.skip("hatched or patterned fills");
-        p.create(u32(r + 8), { brush: { color: style === BS_SOLID ? colorRef(u32(r + 16)) : null } });
+        const colour = colorRef(u32(r + 16));
+        if (style === BS_SOLID) p.create(u32(r + 8), { brush: { color: colour } });
+        else if (style === BS_HATCHED) p.create(u32(r + 8), { brush: { color: colour, hatch: u32(r + 20) } });
+        else {
+          if (style !== BS_NULL) p.skip("hatched or patterned fills");
+          p.create(u32(r + 8), { brush: { color: null } });
+        }
+        break;
+      }
+      case GRADIENTFILL: {
+        // TRIVERTEXs of 16 bytes from 36 (x, y, then 16-bit red, green, blue), and the mesh after them
+        const nVer = u32(r + 24);
+        const nTri = u32(r + 28);
+        const mode = u32(r + 32);
+        const verts: GradientVertex[] = Array.from({ length: Math.min(nVer, Math.floor((size - 36) / 16)) }, (_, k) => {
+          const o = r + 36 + k * 16;
+          return { x: i32(o), y: i32(o + 4), c: rgb(v.getUint16(o + 8, true) >> 8, v.getUint16(o + 10, true) >> 8, v.getUint16(o + 12, true) >> 8) };
+        });
+        const meshAt = r + 36 + nVer * 16;
+        if (mode === GRADIENT_TRIANGLE) {
+          // each triangle: three vertex indices
+          for (let k = 0; k < nTri && meshAt + k * 12 + 12 <= r + size; k++) {
+            const idx = [0, 4, 8].map((o) => u32(meshAt + k * 12 + o));
+            if (idx.every((i) => i < verts.length)) p.gradientTriangle(idx.map((i) => verts[i]));
+          }
+          p.note("a triangle gradient is drawn in one colour, the average of its vertices");
+        } else {
+          // each rectangle: the indices of its upper-left and lower-right vertices
+          for (let k = 0; k < nTri && meshAt + k * 8 + 8 <= r + size; k++) {
+            const [a, b] = [u32(meshAt + k * 8), u32(meshAt + k * 8 + 4)];
+            if (a < verts.length && b < verts.length) p.gradientRect(verts[a], verts[b], mode === GRADIENT_RECT_V);
+          }
+        }
         break;
       }
       case CREATEMONOBRUSH:
@@ -865,9 +1444,20 @@ export function readEmf(bytes: Uint8Array): PdfPage {
         p.skip("hatched or patterned fills");
         p.create(u32(r + 8), { brush: { color: null } });
         break;
-      case EXTCREATEFONTINDIRECTW:
-        p.create(u32(r + 8), { font: { height: i32(r + 12) || -12, escapement: i32(r + 20) } });
+      case EXTCREATEFONTINDIRECTW: {
+        // the LOGFONTW at 12: height, width, escapement (28 weight, 32 italic, 40 the face name)
+        const weight = i32(r + 28);
+        p.create(u32(r + 8), {
+          font: {
+            height: i32(r + 12) || -12,
+            escapement: i32(r + 20),
+            face: size >= 104 ? faceOf(bytes, r + 40, r + size) : "",
+            bold: weight >= 600,
+            italic: bytes[r + 32] !== 0,
+          },
+        });
         break;
+      }
       case SELECTOBJECT:
         p.select(u32(r + 8));
         break;
@@ -875,44 +1465,45 @@ export function readEmf(bytes: Uint8Array): PdfPage {
         p.delete(u32(r + 8));
         break;
       case EXTTEXTOUTW:
-      case EXTTEXTOUTA: {
-        const ref = { x: i32(r + 36), y: i32(r + 40) };
-        const chars = u32(r + 44);
-        const offString = u32(r + 48);
-        const options = u32(r + 52);
-        const offDx = u32(r + 72);
-        const wide = type === EXTTEXTOUTW;
-        if (offString + chars * (wide ? 2 : 1) > size) break;
-        let text = "";
-        for (let k = 0; k < chars; k++) text += String.fromCharCode(wide ? v.getUint16(r + offString + k * 2, true) : bytes[r + offString + k]);
-        // the characters' advances, when the record gives them (pairs, x then y, with ETO_PDY)
-        let advance: number | null = null;
-        const step = options & ETO_PDY ? 8 : 4;
-        if (offDx > 0 && offDx + chars * step <= size) {
-          advance = 0;
-          for (let k = 0; k < chars; k++) advance += i32(r + offDx + k * step);
+      case EXTTEXTOUTA:
+        drawText(r, size, type === EXTTEXTOUTW, { x: i32(r + 36), y: i32(r + 40), chars: u32(r + 44), offString: u32(r + 48), options: u32(r + 52), rectAt: size >= 72 ? 56 : null, offDx: u32(r + 72) });
+        break;
+      case POLYTEXTOUTA:
+      case POLYTEXTOUTW: {
+        // EMRTEXTs of 40 bytes from 40: a reference, characters, string offset, options, rectangle and advances offset
+        const n = Math.min(u32(r + 36), Math.floor((size - 40) / 40));
+        for (let k = 0; k < n; k++) {
+          const o = 40 + k * 40;
+          drawText(r, size, type === POLYTEXTOUTW, { x: i32(r + o), y: i32(r + o + 4), chars: u32(r + o + 8), offString: u32(r + o + 12), options: u32(r + o + 16), rectAt: o + 20, offDx: u32(r + o + 36) });
         }
-        p.text(ref, text.replace(/\0+$/, ""), advance);
         break;
       }
       case SMALLTEXTOUT:
         p.skip("unreadable text");
         break;
-      case BITBLT:
+      case BITBLT: {
+        const dest = { x: i32(r + 24), y: i32(r + 28), w: i32(r + 32), h: i32(r + 36) };
+        const rop = u32(r + 40);
+        const dib = dibAt(r, u32(r + 84), u32(r + 88), u32(r + 92), u32(r + 96));
+        if (!dib && (rop === PATCOPY || rop === BLACKNESS || rop === WHITENESS)) p.fillRop(dest, rop);
+        else if (!dib && rop === DSTNOP) break;
+        else bitmap(dest, { x: i32(r + 44), y: i32(r + 48), w: i32(r + 32), h: i32(r + 36) }, dib, rop, u32(r + 80));
+        break;
+      }
       case STRETCHBLT:
+        bitmap({ x: i32(r + 24), y: i32(r + 28), w: i32(r + 32), h: i32(r + 36) }, { x: i32(r + 44), y: i32(r + 48), w: i32(r + 52), h: i32(r + 56) }, dibAt(r, u32(r + 92), u32(r + 96), u32(r + 100), u32(r + 104)), u32(r + 40), u32(r + 88));
+        break;
+      case STRETCHDIBITS:
+        bitmap({ x: i32(r + 24), y: i32(r + 28), w: i32(r + 72), h: i32(r + 76) }, { x: i32(r + 32), y: i32(r + 36), w: i32(r + 40), h: i32(r + 44) }, dibAt(r, u32(r + 48), u32(r + 52), u32(r + 56), u32(r + 60)), u32(r + 68), u32(r + 64));
+        break;
+      case SETDIBITSTODEVICE:
+        bitmap({ x: i32(r + 24), y: i32(r + 28), w: i32(r + 40), h: i32(r + 44) }, { x: i32(r + 32), y: i32(r + 36), w: i32(r + 40), h: i32(r + 44) }, dibAt(r, u32(r + 48), u32(r + 52), u32(r + 56), u32(r + 60)), SRCCOPY, u32(r + 64));
+        break;
       case MASKBLT:
       case PLGBLT:
-      case SETDIBITSTODEVICE:
-      case STRETCHDIBITS:
       case ALPHABLEND:
       case TRANSPARENTBLT:
         p.skip("pictures");
-        break;
-      case EXCLUDECLIPRECT:
-      case INTERSECTCLIPRECT:
-      case EXTSELECTCLIPRGN:
-      case OFFSETCLIPRGN:
-        // clipping is left out, as Import PDF leaves it: what it would hide is drawn
         break;
       case FILLRGN:
       case FRAMERGN:
@@ -928,6 +1519,6 @@ export function readEmf(bytes: Uint8Array): PdfPage {
     }
   }
   // a picture drawn only in EMF+ records (no GDI fallback) shows nothing here
-  if (p.plus > 0 && p.paths.length === 0 && p.texts.length === 0) p.skip("EMF+ drawing", p.plus);
-  return { width: widthMm * PT_PER_MM, height: heightMm * PT_PER_MM, paths: p.paths, texts: p.texts, pictures: [], skipped: p.skipped, layers: [], notes: [] };
+  if (p.plus > 0 && p.paths.length === 0 && p.texts.length === 0 && p.pictures.length === 0) p.skip("EMF+ drawing", p.plus);
+  return { width: widthMm * PT_PER_MM, height: heightMm * PT_PER_MM, paths: p.paths, texts: p.texts, pictures: p.pictures, skipped: p.skipped, layers: [], notes: p.notes };
 }

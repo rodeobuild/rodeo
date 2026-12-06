@@ -69,6 +69,10 @@ export interface PdfText {
   color: PdfColor;
   /** the optional content group (PDF layer) the text is drawn in, when the file names one */
   layer?: string;
+  /** the font's face name, and whether it is bold or italic, when the reader knows them (EMF's do); placed texts take them */
+  face?: string;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 /** A picture on the page: the box it fills, in page points, and its pixels. */

@@ -52,6 +52,7 @@ export const RELEASES: readonly Release[] = [
 - PDF import reads text in OpenType and named CFF fonts, converts CMYK colours through the file's ICC profile, fills shapes a gradient is clipped to, and opens files whose page list is broken.
 - 3DS files bring Targa pictures, their textures' tiling and offset, and their cameras as saved views.
 - Blender files bring packed textures on their UV maps, see-through materials, shape keys at their current values, and Bézier and poly curves.
+- Metafiles bring their pictures, dashed lines, hatch brushes, gradients and clipping, and their text in its own font, bold and italic.
 - Rhino patterned hatches come in with their pattern's lines, and Rhino curves keep their plot weights.
 - STEP parts come in on a class for each of the file's layers.
 - Export IFC gives walls and slabs a material layer as thick as they are, walls their lengths, areas and volumes, and IFC 4 files whole flat faces instead of triangles.

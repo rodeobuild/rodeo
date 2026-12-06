@@ -2,7 +2,7 @@
 // as vector objects, as Import PDF places a page: its line work and fills as lines and polygons in
 // the drawing's nearest colours at their line weights, its text as text objects, grouped and
 // centred in the view at the picture's size at the chosen scale, in one undo step. The reading is
-// in import/emf.ts; pictures, pattern fills and clipping are left out, as the summary says.
+// in import/emf.ts, with its pictures, hatch brushes as lines, clipping, and each text's face, bold and italic.
 
 import { readEmf } from "../import/emf.ts";
 import type { PdfPage } from "../import/pdf.ts";
@@ -47,7 +47,7 @@ export async function importMetafile(file: File, scene: Scene, view: View): Prom
     fileIn(file, file.name, errorMessage(err));
     return;
   }
-  const choice = await askPage(1, layerScale(), "Import Metafile", "The picture is placed at its size at this scale, centred in the view, as a group. Pictures, pattern fills and clipping are left out.");
+  const choice = await askPage(1, layerScale(), "Import Metafile", "The picture is placed at its size at this scale, centred in the view, as a group.");
   if (!choice) return;
   await nextPaint();
   await place(page, choice, file.name, "Import Metafile", scene, view);

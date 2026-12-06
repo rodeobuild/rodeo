@@ -8,7 +8,7 @@
 // its layers (optional content) become classes and its dashes line types. File > Import > Import Metafile…
 // (emfImport.ts) places what it reads the same way.
 
-import type { Attributes, EditSession, NewShape, Pt } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt, TextStyle } from "../core/index.ts";
 import { paperDashes } from "../import/dxf.ts";
 import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage, type PdfPicture } from "../import/pdf.ts";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
@@ -277,6 +277,8 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   // the PDF layer each shape is drawn in, and the dashes its pen draws with
   const layers: (string | undefined)[] = [];
   const dashes: (readonly number[] | undefined)[] = [];
+  // the face, bold and italic each text takes, by its place in `shapes` (texts whose reader knows them)
+  const faces = new Map<number, TextStyle>();
   const add = (shape: NewShape, a: Partial<Attributes> | undefined, layer?: string, dash?: readonly number[]): void => {
     shapes.push(shape);
     attrs.push(a);
@@ -328,6 +330,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
       // leading spaces move the start along the baseline
       const shift = lead * 0.25 * t.size;
       const u = { x: Math.cos((t.angle * Math.PI) / 180), y: Math.sin((t.angle * Math.PI) / 180) };
+      if (t.face || t.bold || t.italic) faces.set(shapes.length, { ...(t.face ? { font: t.face } : {}), ...(t.bold ? { bold: true } : {}), ...(t.italic ? { italic: true } : {}) });
       add(
         {
           kind: "text",
@@ -365,6 +368,7 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
         return d && a ? { ...a, lineStyle: styleOf(d) } : a;
       });
       const ids = s.addObjects(layerId, shapes, classes, looks);
+      textFaces(s, ids, faces);
       return ids.length < 2 ? ids[0] : s.groupObjects(ids);
     }),
   );
@@ -379,6 +383,31 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const inLayers = page.layers.length > 0 ? ` in ${page.layers.length} ${page.layers.length === 1 ? "layer" : "layers"}` : "";
   const notes = page.notes.length > 0 ? ` ${page.notes.join(" ")}` : "";
   toast(`Imported ${source}: ${made.join(" and ")}${inLayers}${leftOut}.${notes}`, "info");
+}
+
+/**
+ * Gives the placed texts their face, bold and italic (`faces` by place in the shapes, `ids` the objects made from
+ * them), texts alike in one step. A face the font list lacks is added to it; a drawing with no font list keeps
+ * its texts' font and still takes bold and italic.
+ */
+function textFaces(s: EditSession, ids: readonly string[], faces: ReadonlyMap<number, TextStyle>): void {
+  const alike = new Map<string, { style: TextStyle; ids: string[] }>();
+  for (const [i, style] of faces) {
+    const id = ids[i];
+    if (id === undefined) continue;
+    const key = `${style.font ?? ""}|${style.bold ? 1 : 0}|${style.italic ? 1 : 0}`;
+    const group = alike.get(key);
+    if (group) group.ids.push(id);
+    else alike.set(key, { style, ids: [id] });
+  }
+  for (const { style, ids: some } of alike.values()) {
+    try {
+      s.setTextStyle(some, style);
+    } catch {
+      const { font: _, ...rest } = style;
+      if (rest.bold || rest.italic) s.setTextStyle(some, rest);
+    }
+  }
 }
 
 /**
