@@ -69,7 +69,8 @@ import type { ArchicadDrawing } from "./archicadImport.ts";
 import { savedViews } from "./panels/views.ts";
 import { addArchicadCameras, archicadModelDrawing, archicadSummary, isArchicadName } from "./plnImport.ts";
 import { importWorksheet, isWorksheetFile } from "./worksheetImport.ts";
-import { importShapefileFiles } from "./shapefileImport.ts";
+import { importShapefileFiles, importShapefiles, isGeoName } from "./shapefileImport.ts";
+import { unzip } from "../import/zip.ts";
 import { canCut2DSection, cut2DSection, cut3DSection } from "./cutSection.ts";
 import { SectionTool } from "./tools/section.ts";
 import { HatchTool } from "./tools/hatch.ts";
@@ -374,7 +375,27 @@ function holdsObjects(doc: VwxDocument): boolean {
 }
 
 function importsIntoDrawing(name: string): boolean {
-  return /\.(dxf|pdf)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name);
+  return /\.(dxf|pdf|shp)$/i.test(name) || isMetafile(name) || meshFormat(name) !== null || isWorksheetFile(name) || isGeoName(name);
+}
+
+/** What a dropped .zip holds that Rodeo imports: an OBJ model with its libraries, or a shapefile. */
+async function zipHolds(file: Blob): Promise<"obj" | "shp" | null> {
+  try {
+    const names = [...unzip(new Uint8Array(await file.arrayBuffer())).keys()];
+    return names.some((n) => /\.obj$/i.test(n)) ? "obj" : names.some((n) => /\.shp$/i.test(n)) ? "shp" : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a .kmz holds a 3D model (a SketchUp or Google Earth one, read as Collada) rather than only placemarks. */
+async function kmzHoldsModel(file: Blob & { name: string }): Promise<boolean> {
+  if (!/\.kmz$/i.test(file.name)) return false;
+  try {
+    return [...unzip(new Uint8Array(await file.arrayBuffer())).keys()].some((n) => /\.dae$/i.test(n));
+  } catch {
+    return false;
+  }
 }
 
 /** the regions that measure in feet and inches */
@@ -1269,11 +1290,15 @@ export class App {
     });
     installCoincidentKey(this.canvas, this.scene, this.view);
     // pictures dropped on an open drawing are imported together, as Import Image File(s) does
-    installFileDrop((file, handle, all) => {
+    installFileDrop((dropped, droppedHandle, all) => {
+      // an OBJ or shapefile dropped with its other files (.mtl and pictures, .dbf and .prj) leads them
+      const lead = all.find((f) => /\.(obj|shp)$/i.test(f.name));
+      const file = lead ?? dropped;
+      const handle = !lead || lead === dropped ? droppedHandle : Promise.resolve(null);
       const pictures = all.filter((f) => isImageName(f.name));
       // plug-ins for other CAD programs go to their installer (features/cadplugins)
       if (filesTaken(all)) return;
-      if (store.session && isImageName(file.name)) void importImages(pictures, this.view);
+      if (store.session && isImageName(file.name) && !lead) void importImages(pictures, this.view);
       else if (store.session) void this.openDropped(file, handle, all);
       // with no drawing open, the file opens as a drawing of its own, named after it (also when the desktop app is handed it)
       else void handle.then((h) => this.openNamed(file, file.name, h, null, all));
@@ -1936,10 +1961,18 @@ export class App {
       await importMetafile(file, this.scene, this.view);
       return;
     }
-    if (meshFormat(file.name)) {
-      // a model dropped with no drawing open comes into a new, untitled one
+    // GIS data: a shapefile (with its .dbf, .prj… dropped beside it), GeoJSON, KML, and a KMZ with no 3D model
+    // in it (one with a model is a Collada one), through the shapefile import
+    const zipped = /\.zip$/i.test(file.name) ? await zipHolds(file) : null;
+    if (/\.shp$/i.test(file.name) || zipped === "shp" || (isGeoName(file.name) && !(await kmzHoldsModel(file)))) {
       if (!store.session) await this.newDrawing(false, namedAs(file.name));
-      await importMesh(file, this.scene, this.view);
+      await importShapefiles(/\.shp$/i.test(file.name) ? all.length ? all : [file] : [file], this.scene, this.view);
+      return;
+    }
+    if (meshFormat(file.name) || zipped === "obj") {
+      // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
+      if (!store.session) await this.newDrawing(false, namedAs(file.name));
+      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" ? "obj" : undefined });
       return;
     }
     if (isRevitName(file.name)) {

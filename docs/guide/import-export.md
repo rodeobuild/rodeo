@@ -149,11 +149,11 @@ A big model (100,000 faces and objects or more) shows a card while it comes in: 
 
 OBJ and 3DS files' units and up axis are asked for (metres, y up for OBJ and z up for 3DS at first); glTF is metres, y up.
 
-A part's colour (an OBJ vertex colour, a glTF material's base colour, a 3DS material's diffuse colour) becomes its fill, in the drawing's nearest colour. A glTF material's base colour texture comes in as a texture on its meshes, mapped by the file's texture coordinates, and a see-through material (`BLEND` or `MASK` with an alpha below 1) keeps its opacity. A glTF opened on its own keeps its cameras as saved views.
+A part's colour (an OBJ vertex colour or material colour, a glTF material's base colour, a 3DS material's diffuse colour) becomes its fill, in the drawing's nearest colour. An OBJ reads its materials from the `.mtl` files it names: pick or drop them with the `.obj`, with the pictures they name, or a zip of them all. Then each material's colour, opacity and picture come in, the picture as a texture mapped by the file's texture coordinates, and an object of several materials is one mesh each. An OBJ's lines and points come in as 3D polygons and loci. A glTF material's base colour texture comes in as a texture on its meshes, mapped by the file's texture coordinates, and a see-through material (`BLEND` or `MASK` with an alpha below 1) keeps its opacity. A glTF opened on its own keeps its cameras as saved views.
 
 New meshes copy their settings from a mesh in the drawing, or, in a drawing that has none (a new one), a built-in mesh.
 
-**Limits:** lines, points, OBJ and 3DS textures, Draco- and meshopt-compressed glTF (refused, naming the extension) and a `.gltf` whose buffers or images are in separate files are left out. A model brought in as a symbol leaves its textures out.
+**Limits:** 3DS textures, OBJ normals and smoothing groups (faces are flat), OBJ curves and surfaces (counted), a Targa (`.tga`) picture (its material's colour is used), Draco- and meshopt-compressed glTF (refused, naming the extension) and a `.gltf` whose buffers or images are in separate files are left out. A model brought in as a symbol leaves its textures out.
 
 ### STL
 
@@ -237,7 +237,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### Collada (SketchUp)
 
-**Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports: components instanced from the library, nested transforms and materials' diffuse colours, grouped by the model's top-level nodes.
+**Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports, and `.zae` packages: components instanced from the library, nested transforms and materials' diffuse colours and textures, grouped by the model's top-level nodes. Collada 1.4.0, 1.4.1 and 1.5 files read, in UTF-8 or UTF-16. A `.kmz` holding only placemarks, with no model, comes in as GIS data (see [GeoJSON and KML](#geojson-and-kml)).
 
 ### Blender
 
@@ -455,7 +455,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 **Limits:** no textures or KMZ, and it hasn't been opened in Google Earth itself.
 
-## GIS shapefiles
+## GIS data: shapefiles, GeoJSON and KML
 
 ### Import Shapefile…
 
@@ -471,6 +471,14 @@ The `.dbf` attributes can be attached as a record format named `<name> Data` (te
 Units come from the `.prj`, or are asked for without one. Data more than 10 km from the origin is centred. Longitude and latitude are projected equirectangular about the data's centre, as no other projection is read and the drawing keeps no georeference.
 
 **Limits:** MultiPatch features are counted and left out.
+
+Dropping a `.shp` with its other files, or a zip of them, imports it the same way.
+
+### GeoJSON and KML
+
+The same import reads GeoJSON (`.geojson`, `.json`) and Google Earth's KML and KMZ: pick them in **Import Shapefile…** or drop them on the window. Points, lines and polygons come in as for a shapefile, a set for each kind, with each feature's properties (GeoJSON) or name, description, folder and extended data (KML) as its record. GeoJSON's longitude and latitude, or the metre system its `crs` names, are placed as a shapefile's are; KML is always longitude and latitude.
+
+**Limits:** KML heights, styles, ground overlays, network links and screen overlays are left out, and a GeoJSON feature crossing the date line isn't cut.
 
 ### Export Shapefile…
 

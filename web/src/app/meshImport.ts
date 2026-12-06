@@ -30,7 +30,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/i
 import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { PropertySets } from "../import/building.ts";
-import { countOf, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
+import { countOf, objText, parse3ds, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -128,7 +128,7 @@ const A_FORMAT: Record<Format, string> = {
   native: "a CAD",
 };
 const ACCEPT: Record<Format, string> = {
-  obj: ".obj",
+  obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
   gltf: ".glb,.gltf,model/gltf-binary,model/gltf+json",
   "3ds": ".3ds",
   stl: ".stl,model/stl",
@@ -136,7 +136,7 @@ const ACCEPT: Record<Format, string> = {
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
   "3dm": ".3dm",
   fbx: ".fbx",
-  dae: ".dae,.kmz,model/vnd.collada+xml,application/vnd.google-earth.kmz",
+  dae: ".dae,.kmz,.zae,model/vnd.collada+xml,application/vnd.google-earth.kmz",
   blend: ".blend",
   ply: ".ply",
   "3mf": ".3mf,model/3mf",
@@ -157,7 +157,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["usd", /\.usd[acz]?$/i],
   ["3dm", /\.3dm$/i],
   ["fbx", /\.fbx$/i],
-  ["dae", /\.(dae|kmz)$/i],
+  ["dae", /\.(dae|kmz|zae)$/i],
   // Blender's numbered backups (.blend1, .blend2) are .blend files too
   ["blend", /\.blend\d*$/i],
   ["ply", /\.ply$/i],
@@ -230,15 +230,23 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
-  const input = h("input", { attrs: { type: "file", accept: ACCEPT[format] }, hidden: true });
+  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them
+  const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(format === "obj" ? { multiple: "" } : {}) }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
-    const file = input.files?.[0];
+    const all = [...(input.files ?? [])];
+    const file = (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) || all[0];
     input.remove();
-    if (file) void importMesh(file, scene, view).then(() => imported?.(file));
+    if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
   });
   input.addEventListener("cancel", () => input.remove());
   input.click();
+}
+
+/** What came with a model's file: the other files picked or dropped with it (an OBJ's .mtl and pictures), and its format when its name doesn't say (an OBJ zip). */
+export interface MeshAlso {
+  readonly siblings?: readonly File[];
+  readonly format?: Format;
 }
 
 /** An OBJ, 3DS, STL, PLY or USD file's units, millimetres each, and which way is up; an STL or USD model as a symbol, a USD model moved by `offset` (mm, x, y and z in the drawing). */
@@ -358,11 +366,16 @@ function placed(from: number, faces: number, objects: number): void {
 }
 
 /** The file read as `format`, each reader of the newer formats loaded as it is first needed; a Rhino file's reading shows on `c`'s card. */
-async function readModel(format: Format, name: string, bytes: Uint8Array, c?: ImportCard): Promise<MeshFile> {
+async function readModel(format: Format, name: string, bytes: Uint8Array, c?: ImportCard, siblings: readonly File[] = []): Promise<MeshFile> {
   const base = name.replace(/\.[^.]+$/, "");
   switch (format) {
-    case "obj":
-      return parseObj(new TextDecoder().decode(bytes));
+    case "obj": {
+      // a zip of the .obj with its .mtl and pictures, or the .obj with those picked or dropped beside it
+      if (/\.zip$/i.test(name)) return parseObjZip(bytes);
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(mtl|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
+      return parseObj(objText(bytes), files, name.replace(/\.obj$/i, ""));
+    }
     case "gltf":
       return parseGltf(bytes);
     case "3ds":
@@ -399,8 +412,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "fbx":
       return (await import("../import/fbx.ts")).parseFbx(bytes);
     case "dae": {
-      const { parseCollada, parseKmz } = await import("../import/collada.ts");
-      return /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(new TextDecoder().decode(bytes));
+      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("../import/collada.ts");
+      // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept
+      return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
     }
     case "blend":
       return (await import("../import/blend.ts")).parseBlend(bytes);
@@ -475,8 +489,8 @@ function nameGroup(s: NonNullable<typeof store.session>, id: string, base: strin
  * active layer. `units`, when given, answers what an OBJ, 3DS, STL, PLY or USD import would ask (the
  * Agents panel).
  */
-export async function importMesh(file: File, scene: Scene, view: View, units?: MeshUnits): Promise<void> {
-  const format = meshFormat(file.name);
+export async function importMesh(file: File, scene: Scene, view: View, units?: MeshUnits, also: MeshAlso = {}): Promise<void> {
+  const format = also.format ?? meshFormat(file.name);
   if (!format || !ready(format)) return;
   let asked: MeshUnits | null = null;
   if (ASKS.has(format)) {
@@ -486,19 +500,19 @@ export async function importMesh(file: File, scene: Scene, view: View, units?: M
   // a WebAssembly reader's first load and a large model's geometry take a while; the card stays while it is placed
   const c: ImportCard = { card: SLOW.has(format) ? showLoading(`Reading ${file.name}…`) : null, start: performance.now(), readSpeed: null };
   try {
-    await importRead(file, format, asked, c, scene, view, units);
+    await importRead(file, format, asked, c, scene, view, units, also.siblings ?? []);
   } finally {
     c.card?.();
   }
 }
 
 /** importMesh once the units are asked: the file read, then placed, with `c`'s card showing how far it has got. */
-async function importRead(file: File, format: Format, given: MeshUnits | null, c: ImportCard, scene: Scene, view: View, units?: MeshUnits): Promise<void> {
+async function importRead(file: File, format: Format, given: MeshUnits | null, c: ImportCard, scene: Scene, view: View, units: MeshUnits | undefined, siblings: readonly File[]): Promise<void> {
   let asked = given;
   let model: MeshFile;
   try {
     await nextPaint();
-    model = await readModel(format, file.name, new Uint8Array(await file.arrayBuffer()), c);
+    model = await readModel(format, file.name, new Uint8Array(await file.arrayBuffer()), c, siblings);
     // what a converter could not convert: kept with the error reports, not drawn
     for (const w of model.warnings ?? []) note(`${file.name}: ${w}`);
   } catch (err) {
@@ -1141,7 +1155,7 @@ function askUnits(format: Asks): Promise<MeshUnits | null> {
         cls: "muted",
         text:
           format === "obj"
-            ? `Each object or group becomes a mesh on the active layer, at the model's own coordinates; several are grouped. Lines, points, textures and materials are left out (vertex colours are kept).`
+            ? `Each object or group becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Pick the .mtl and pictures with the .obj, or a zip of them, for its materials and textures.`
             : format === "stl"
               ? `Each solid becomes a mesh on the active layer, at the model's own coordinates; several are grouped. As a symbol, the definition holds them and an instance at the origin shows them where they were. `
               : format === "ply"

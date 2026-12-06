@@ -246,6 +246,7 @@ const PDF: readonly VersionRow[] = [
 ];
 
 const COLLADA: readonly VersionRow[] = [
+  row("1.4.0", "Collada 1.4.0", 2006, 'version="1.4.0"', "part", "no", "assimp's three 1.4.0 files read with their own triangle counts; two of them write decimal commas, read as points"),
   row("1.4.1", "Collada 1.4.1", 2006, 'version="1.4.1"', "yes", "part", "SketchUp and Blender read it; names with spaces or symbols break this schema's rule for names"),
   row("1.5.0", "Collada 1.5.0", 2008, 'version="1.5.0"', "part", "yes", "Rodeo's own 1.5.0 files read back; the outside files tried held no scene"),
 ];
@@ -314,14 +315,14 @@ export const LEDGER: readonly FormatVersions[] = [
   },
   { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", versions: [row("1.0", "GDTF 1.0", undefined, undefined, "no", "no"), row("1.1", "GDTF 1.1", undefined, undefined, "no", "no"), row("1.2", "GDTF 1.2", undefined, undefined, "no", "no")] },
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: "shp", check: "GDAL's ogrinfo", versions: single("shp", "Shapefile", 1998, undefined, "yes", "part", "the format has one version") },
-  { format: "geojson", name: "GeoJSON", extensions: ["geojson"], group: "exchange", versions: single("rfc7946", "GeoJSON (RFC 7946)", 2016, undefined, "no", "no") },
+  { format: "geojson", name: "GeoJSON", extensions: ["geojson"], group: "exchange", versions: [row("2008", "GeoJSON 2008", 2008, '"crs" member', "part", "no", "named CRS84, EPSG:4326 and metre systems are used; a linked crs is not followed"), row("rfc7946", "GeoJSON (RFC 7946)", 2016, undefined, "part", "no", "every geometry type, properties and text sequences; the antimeridian is not cut")] },
   { format: "landxml", name: "LandXML", extensions: ["xml"], group: "exchange", versions: [row("1.0", "LandXML 1.0", 2002, undefined, "no", "no"), row("1.1", "LandXML 1.1", 2006, undefined, "no", "no"), row("1.2", "LandXML 1.2", 2008, undefined, "no", "no"), row("2.0", "LandXML 2.0", undefined, undefined, "no", "no")] },
   { format: "citygml", name: "CityGML", extensions: ["gml"], group: "exchange", versions: [row("1.0", "CityGML 1.0", 2008, undefined, "no", "no"), row("2.0", "CityGML 2.0", 2012, undefined, "no", "no"), row("3.0", "CityGML 3.0", 2021, undefined, "no", "no")] },
   { format: "gbxml", name: "gbXML", extensions: ["gbxml"], group: "exchange", versions: single("any", "gbXML", undefined, undefined, "no", "no") },
   { format: "dwf", name: "DWF", extensions: ["dwf", "dwfx"], group: "exchange", versions: [row("dwf", "DWF 6", undefined, undefined, "no", "no"), row("dwfx", "DWFx", 2007, undefined, "no", "no")] },
   // models
   { format: "fbx", name: "Autodesk FBX", extensions: ["fbx"], group: "model", writes: "7.4", check: "Blender imports it from the command line", versions: FBX },
-  { format: "dae", name: "Collada", extensions: ["dae"], group: "model", writes: "1.4.1", check: "xmllint against the Khronos schema; Blender", versions: COLLADA },
+  { format: "dae", name: "Collada", extensions: ["dae", "zae", "kmz"], group: "model", writes: "1.4.1", check: "xmllint against the Khronos schema; Blender", versions: COLLADA },
   { format: "glb", name: "glTF", extensions: ["glb", "gltf"], group: "model", writes: "2.0", check: "the Khronos glTF validator", versions: [row("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), row("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "part")] },
   { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.4 to 0.12)", 2016, "PXR-USDC", "yes", "no", "USD 25.02 writes a file in each crate version from 0.4.0 to 0.12.0, and each reads"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
   { format: "obj", name: "Wavefront OBJ", extensions: ["obj"], group: "model", writes: "obj", versions: single("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version") },
@@ -340,7 +341,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "eps", name: "Encapsulated PostScript", extensions: ["eps"], group: "page", writes: "3.0", check: "Ghostscript", versions: single("3.0", "EPSF 3.0", 1992, "%!PS-Adobe-3.0 EPSF-3.0", "no", "part") },
   { format: "emf", name: "Windows metafile", extensions: ["emf"], group: "page", writes: "emf", versions: [row("wmf", "WMF", 1990, undefined, "no", "no"), row("emf", "EMF", 1993, undefined, "yes", "part"), row("emf+", "EMF+", 2001, undefined, "no", "no")] },
   { format: "hpgl", name: "HPGL plot file", extensions: ["plt", "hpgl"], group: "page", versions: [row("hpgl", "HP-GL", undefined, undefined, "no", "no"), row("hpgl2", "HP-GL/2", undefined, undefined, "no", "no")] },
-  { format: "kml", name: "KML", extensions: ["kml", "kmz"], group: "exchange", writes: "2.2", versions: [row("2.2", "KML 2.2", 2008, "kml/2.2", "no", "part"), row("2.3", "KML 2.3", 2015, "kml/2.3", "no", "no")] },
+  { format: "kml", name: "KML", extensions: ["kml", "kmz"], group: "exchange", writes: "2.2", versions: [row("2.2", "KML 2.2", 2008, "kml/2.2", "part", "part", "placemarks, folders and styles' colours; ground overlays and network links are not read"), row("2.3", "KML 2.3", 2015, "kml/2.3", "part", "no", "Google's gx: tracks read; no 2.3 file tried")] },
 ];
 
 /** The ledger's entry for a format id, or undefined. */

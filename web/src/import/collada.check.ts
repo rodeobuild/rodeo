@@ -11,14 +11,15 @@
 // bpy.ops.wm.collada_export, and the reader's face counts and bounds must match Blender's.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { exportCollada } from "../export/collada.ts";
 import type { Model3D } from "../export/scene3d.ts";
 import { zipFiles } from "../export/zip.ts";
-import { parseCollada, parseKmz } from "./collada.ts";
-import { unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
+import { decodeCollada, parseCollada, parseKmz, parseZae } from "./collada.ts";
+import { treeLines, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
+import { unzip } from "./zip.ts";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 
 let failures = 0;
@@ -198,6 +199,7 @@ check(!!sheer && sameTriangles(toMm(sheer.faces), boxTriangles(5300, 0, 0, 5500,
 check(!!beam && sameTriangles(toMm(beam.faces), boxTriangles(0, 0, 3000, 4000, 300, 3300)), "round trip: Beam's positions at level 2");
 check(!!slab && slab.group === "Ground" && !!beam && beam.group === "Level 2", "round trip: groups are the layers");
 check(rt.parts.reduce((n, p) => n + p.faces.length, 0) === 48, "round trip: 48 faces in all");
+check(!!sheer && near(sheer.opacity ?? -1, 0.5), "round trip: the see-through piece comes back at opacity 0.5");
 
 // the objects in groups: their own nodes, named, inside a node named after each group
 const grouped: Model3D = {
@@ -248,7 +250,7 @@ const brickParts = brick[0]?.content.parts ?? [];
 check(brickParts.length === 1 && brickParts[0].faces.length === 6 && brickParts[0].faces.every((f) => f.length === 12), "SketchUp: the symbol holds the box once, six quads");
 check(!!brickParts[0] && boxNear(bounds(brickParts[0].faces), [0, 0, 0], [2, 1, 3]), "SketchUp: the symbol's box in its own frame");
 check(!!brickParts[0] && isColour(brickParts[0].color, "#cc1a1a", 0.01), "SketchUp: colour from the phong diffuse");
-check((sk.skipped.line ?? 0) === 1, "SketchUp: the line is left out and counted once");
+check(!sk.parts.length && sk.skipped.line === undefined && (brick[0]?.content.lines?.length ?? 0) === 1, "SketchUp: the edge line is read into the symbol, not skipped");
 const skTop = sk.tree?.top;
 const skPlaced = [...(skTop?.instances ?? []), ...(skTop?.groups ?? []).flatMap((g) => g.instances.map((i) => ({ ...i, group: g.name })))];
 const placedAs = (name: string): ((typeof skPlaced)[number] & { group?: string }) | undefined => skPlaced.find((i) => i.name === name);
@@ -315,6 +317,272 @@ try {
   notXml = (e as Error).message;
 }
 check(notXml === "it isn't an XML file", "unclosed markup is refused");
+
+// ---- features: opacity, textures, holes, strips, lines, cameras, morphs, packages -----------
+
+console.log("features");
+/** A Collada document with its libraries (given as their XML) and one visual scene, z up and metres unless given. */
+function daeDoc(p: { body?: string; scene: string; up?: string; unit?: string }): string {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit meter="${p.unit ?? "1"}" name="meter"/><up_axis>${p.up ?? "Z_UP"}</up_axis></asset>
+${p.body ?? ""}
+<library_visual_scenes><visual_scene id="Scene">${p.scene}</visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#Scene"/></scene>
+</COLLADA>`;
+}
+const QUAD_POS = "0 0 0 1 0 0 1 1 0 0 1 0";
+const QUAD_UV = "0 0 1 0 1 1 0 1";
+/** A square 1 × 1 in the plane z = 0: one polylist quad with a TEXCOORD input (set 0) and a material. */
+function quadGeometry(id: string, symbol: string): string {
+  return `<geometry id="${id}"><mesh>
+<source id="${id}-pos"><float_array id="${id}-pos-a" count="12">${QUAD_POS}</float_array><technique_common><accessor source="#${id}-pos-a" count="4" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<source id="${id}-uv"><float_array id="${id}-uv-a" count="8">${QUAD_UV}</float_array><technique_common><accessor source="#${id}-uv-a" count="4" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>
+<vertices id="${id}-v"><input semantic="POSITION" source="#${id}-pos"/></vertices>
+<polylist material="${symbol}" count="1"><input semantic="VERTEX" source="#${id}-v" offset="0"/><input semantic="TEXCOORD" source="#${id}-uv" offset="1" set="0"/><vcount>4</vcount><p>0 0 1 1 2 2 3 3</p></polylist>
+</mesh></geometry>`;
+}
+/** A lambert effect with a diffuse colour and optional transparent/transparency XML. */
+function lambertFx(id: string, diffuse: string, transparency = ""): string {
+  return `<effect id="${id}"><profile_COMMON><technique sid="common"><lambert><diffuse>${diffuse}</diffuse>${transparency}</lambert></technique></profile_COMMON></effect>`;
+}
+/** A node placing a geometry through a material symbol bound to a material. */
+function instanceOf(name: string, geom: string, symbol: string, material: string, binding = ""): string {
+  return `<node name="${name}"><instance_geometry url="#${geom}"><bind_material><technique_common><instance_material symbol="${symbol}" target="#${material}">${binding}</instance_material></technique_common></bind_material></instance_geometry></node>`;
+}
+const materialXml = (id: string, fx: string): string => `<material id="${id}"><instance_effect url="#${fx}"/></material>`;
+
+// opacity: A_ONE alpha, A_ONE with a factor, RGB_ZERO (black is opaque), and no transparent colour at all
+const opacityFile = parseCollada(
+  daeDoc({
+    body: `<library_effects>
+${lambertFx("fa", "<color>1 0 0 1</color>", '<transparent opaque="A_ONE"><color>1 1 1 0.4</color></transparent><transparency><float>1</float></transparency>')}
+${lambertFx("fb", "<color>0 1 0 1</color>", '<transparent opaque="A_ONE"><color>1 1 1 1</color></transparent><transparency><float>0.5</float></transparency>')}
+${lambertFx("fc", "<color>0 0 1 1</color>", '<transparent opaque="RGB_ZERO"><color>0.2 0.2 0.2 1</color></transparent>')}
+${lambertFx("fd", "<color>1 1 1 1</color>")}
+</library_effects>
+<library_materials>${materialXml("ma", "fa")}${materialXml("mb", "fb")}${materialXml("mc", "fc")}${materialXml("md", "fd")}</library_materials>
+<library_geometries>${quadGeometry("g", "M")}</library_geometries>`,
+    scene: `${instanceOf("A", "g", "M", "ma")}${instanceOf("B", "g", "M", "mb")}${instanceOf("C", "g", "M", "mc")}${instanceOf("D", "g", "M", "md")}`,
+  }),
+);
+const opacityOfPart = (name: string): number | undefined => opacityFile.parts.find((p) => p.name === name)?.opacity;
+check(near(opacityOfPart("A") ?? -1, 0.4), "opacity: A_ONE alpha 0.4 reads 0.4");
+check(near(opacityOfPart("B") ?? -1, 0.5), "opacity: A_ONE alpha 1 times a factor 0.5 reads 0.5");
+check(near(opacityOfPart("C") ?? -1, 0.8), "opacity: RGB_ZERO, black is opaque, colour 0.2 grey reads 0.8");
+// the Illusoft 1.4.0 way: an opaque white colour at factor 0 is opaque; a factor of 0.4 on it is see-through at 0.4
+const illusoft = parseCollada(daeDoc({ body: `<library_effects>${lambertFx("fi", "<color>1 1 1 1</color>", "<transparent><color>1 1 1 1</color></transparent><transparency><float>0</float></transparency>")}${lambertFx("fj", "<color>1 1 1 1</color>", "<transparent><color>1 1 1 1</color></transparent><transparency><float>0.4</float></transparency>")}</library_effects><library_materials>${materialXml("mi", "fi")}${materialXml("mj", "fj")}</library_materials><library_geometries>${quadGeometry("gi", "M")}</library_geometries>`, scene: instanceOf("I", "gi", "M", "mi") + instanceOf("J", "gi", "M", "mj") }));
+check(illusoft.parts.find((p) => p.name === "I")?.opacity === undefined && near(illusoft.parts.find((p) => p.name === "J")?.opacity ?? -1, 0.4), "opacity: an opaque white at factor 0 stays opaque (Illusoft); factor 0.4 reads 0.4");
+check(opacityOfPart("D") === undefined && opacityFile.parts.find((p) => p.name === "D")?.color !== undefined, "opacity: no transparent colour leaves the part opaque (no opacity field)");
+
+// textures: the full sampler chain from an embedded image, from a package path, and the two refusals
+const TEXTURED = (image: string, texcoord = "CH1"): string =>
+  daeDoc({
+    body: `<library_images><image id="img1" name="brick"><init_from>${image}</init_from></image></library_images>
+<library_effects><effect id="ft"><profile_COMMON>
+<newparam sid="surf"><surface type="2D"><init_from>img1</init_from></surface></newparam>
+<newparam sid="samp"><sampler2D><source>surf</source></sampler2D></newparam>
+<technique sid="common"><lambert><diffuse><texture texture="samp" texcoord="${texcoord}"/></diffuse></lambert></technique>
+</profile_COMMON></effect></library_effects>
+<library_materials>${materialXml("mt", "ft")}</library_materials>
+<library_geometries>${quadGeometry("gt", "M")}</library_geometries>`,
+    scene: instanceOf("Brick", "gt", "M", "mt", '<bind_vertex_input semantic="CH1" input_semantic="TEXCOORD" input_set="0"/>'),
+  });
+const embedded = parseCollada(TEXTURED("data:image/png;base64,iVBORw0KGgo="));
+check(embedded.textures?.length === 1 && embedded.textures[0].mime === "image/png", "texture: an embedded PNG is read through the sampler chain");
+check(embedded.parts.length === 1 && embedded.parts[0].texture === 0 && embedded.parts[0].color === undefined, "texture: the part shows texture 0, and no flat colour");
+check(sameNumbers(embedded.parts[0].uvs?.[0] ?? [], [0, 0, 1, 0, 1, 1, 0, 1]), "texture: the face's uvs come from the TEXCOORD input of set 0");
+const packed = parseCollada(TEXTURED("textures/brick.png"), (path) => (path === "textures/brick.png" ? new Uint8Array([137, 80, 78, 71]) : undefined));
+check(packed.textures?.length === 1 && packed.textures[0].image.length === 4 && packed.textures[0].size === 1, "texture: a package path reads its bytes, one metre across");
+const bare = parseCollada(TEXTURED("textures/brick.png"));
+check(bare.textures === undefined && bare.parts[0].texture === undefined && (bare.skipped["texture image not saved in the file"] ?? 0) === 1, "texture: a bare .dae's missing image is skipped and counted");
+check(!!bare.warnings?.some((w) => w.includes("brick")), "texture: and warned by name");
+const tga = parseCollada(TEXTURED("textures/brick.tga"), () => new Uint8Array([1, 2, 3]));
+check(tga.textures === undefined && (tga.skipped["texture image not in PNG or JPEG"] ?? 0) === 1, "texture: a TGA is refused as not PNG or JPEG");
+
+// holes: a square with a square hole cut out of it, its triangles covering 12 of the 16 square units
+const holed = parseCollada(
+  daeDoc({
+    body: `<library_effects>${lambertFx("fh", "<color>0.5 0.5 0.5 1</color>")}</library_effects>
+<library_materials>${materialXml("mh", "fh")}</library_materials>
+<library_geometries><geometry id="gh"><mesh>
+<source id="hp"><float_array id="hp-a" count="24">0 0 0 4 0 0 4 4 0 0 4 0 1 1 0 3 1 0 3 3 0 1 3 0</float_array><technique_common><accessor source="#hp-a" count="8" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="hv"><input semantic="POSITION" source="#hp"/></vertices>
+<polygons material="M"><input semantic="VERTEX" source="#hv" offset="0"/><ph><p>0 1 2 3</p><h>4 5 6 7</h></ph></polygons>
+</mesh></geometry></library_geometries>`,
+    scene: instanceOf("Frame", "gh", "M", "mh"),
+  }),
+);
+const holeFaces = holed.parts.flatMap((p) => p.faces);
+const area2 = (f: number[]): number => Math.abs((f[3] - f[0]) * (f[7] - f[1]) - (f[6] - f[0]) * (f[4] - f[1])) / 2;
+const holeArea = holeFaces.reduce((s, f) => s + area2(f), 0);
+const inHole = holeFaces.some((f) => {
+  const cx = (f[0] + f[3] + f[6]) / 3;
+  const cy = (f[1] + f[4] + f[7]) / 3;
+  return cx > 1 && cx < 3 && cy > 1 && cy < 3;
+});
+check(near(holeArea, 12, 1e-6), `holes: the triangles cover the square less the hole (${holeArea.toFixed(3)} of 12)`);
+check(!inHole && !holed.skipped.hole, "holes: no triangle lies in the hole, and none is counted as a hole");
+
+// strips and fans: a tristrip of four corners is two triangles (the second winding flipped), a trifan two around the first
+const strips = parseCollada(
+  daeDoc({
+    body: `<library_effects>${lambertFx("fs", "<color>0 1 1 1</color>")}</library_effects>
+<library_materials>${materialXml("ms", "fs")}</library_materials>
+<library_geometries><geometry id="gs"><mesh>
+<source id="sp"><float_array id="sp-a" count="12">0 0 0 1 0 0 1 1 0 0 1 0</float_array><technique_common><accessor source="#sp-a" count="4" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="sv"><input semantic="POSITION" source="#sp"/></vertices>
+<tristrips material="M" count="1"><input semantic="VERTEX" source="#sv" offset="0"/><p>0 1 2 3</p></tristrips>
+</mesh></geometry>
+<geometry id="gf"><mesh>
+<source id="fp"><float_array id="fp-a" count="12">0 0 0 1 0 0 1 1 0 0 1 0</float_array><technique_common><accessor source="#fp-a" count="4" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="fv"><input semantic="POSITION" source="#fp"/></vertices>
+<trifans material="M" count="1"><input semantic="VERTEX" source="#fv" offset="0"/><p>0 1 2 3</p></trifans>
+</mesh></geometry></library_geometries>`,
+    scene: `${instanceOf("Strip", "gs", "M", "ms")}${instanceOf("Fan", "gf", "M", "ms")}`,
+  }),
+);
+const strip = strips.parts.find((p) => p.name === "Strip")?.faces ?? [];
+const fan = strips.parts.find((p) => p.name === "Fan")?.faces ?? [];
+check(strip.length === 2 && sameNumbers(strip[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]) && sameNumbers(strip[1], [1, 1, 0, 1, 0, 0, 0, 1, 0]), "strips: a tristrip is (0,1,2) then (2,1,3), each facing its way");
+check(fan.length === 2 && sameNumbers(fan[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]) && sameNumbers(fan[1], [0, 0, 0, 1, 1, 0, 0, 1, 0]), "strips: a trifan is (0,1,2) then (0,2,3)");
+
+// lines: a lines element and a linestrip, under a node moved 10 along x; a file with lines is a tree (z up)
+const linesFile = parseCollada(
+  daeDoc({
+    body: `<library_effects>${lambertFx("fl", "<color>0 0 0 1</color>")}</library_effects>
+<library_materials>${materialXml("ml", "fl")}</library_materials>
+<library_geometries><geometry id="gl"><mesh>
+<source id="lp"><float_array id="lp-a" count="9">0 0 0 1 0 0 1 1 0</float_array><technique_common><accessor source="#lp-a" count="3" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="lv"><input semantic="POSITION" source="#lp"/></vertices>
+<lines material="M" count="1"><input semantic="VERTEX" source="#lv" offset="0"/><p>0 2</p></lines>
+<linestrips material="M" count="1"><input semantic="VERTEX" source="#lv" offset="0"/><p>0 1 2</p></linestrips>
+</mesh></geometry></library_geometries>`,
+    scene: `<node name="Edges"><translate>10 0 0</translate><instance_geometry url="#gl"><bind_material><technique_common><instance_material symbol="M" target="#ml"/></technique_common></bind_material></instance_geometry></node>`,
+  }),
+);
+const lineList = linesFile.tree?.top.lines ?? [];
+check(!!linesFile.tree && linesFile.parts.length === 0 && lineList.length === 2, "lines: a file with lines is a tree, its lines in the top node");
+check(lineList.length === 2 && sameNumbers(lineList[0].points, [10, 0, 0, 11, 1, 0]), "lines: a lines element's pair is one line, moved with its node");
+check(lineList.length === 2 && sameNumbers(lineList[1].points, [10, 0, 0, 11, 0, 0, 11, 1, 0]), "lines: a linestrip is one polyline through its corners");
+
+// cameras: a perspective camera turned to look along +z (rotated 90 about x), and an orthographic one
+const camFile = parseCollada(
+  daeDoc({
+    body: `<library_cameras><camera id="cp"><optics><technique_common><perspective><yfov>40</yfov><aspect_ratio>1.5</aspect_ratio><znear>0.5</znear><zfar>100</zfar></perspective></technique_common></optics></camera>
+<camera id="co"><optics><technique_common><orthographic><xmag>5</xmag><ymag>3</ymag><znear>1</znear><zfar>50</zfar></orthographic></technique_common></optics></camera></library_cameras>`,
+    scene: `<node name="Cam"><translate>0 -10 2</translate><rotate>1 0 0 90</rotate><instance_camera url="#cp"/></node>
+<node name="Plan"><translate>0 0 20</translate><instance_camera url="#co"/></node>`,
+    up: "Y_UP",
+  }),
+);
+const cams = camFile.views?.named ?? [];
+const perspCam = cams.find((v) => v.name === "Cam");
+check(cams.length === 2 && !!perspCam && perspCam.projection === "perspective", "cameras: two instance_camera nodes become two named views");
+check(!!perspCam && sameNumbers([...perspCam.location], [0, -2000, -10000], 1e-6), "cameras: the position is the node's, in millimetres and z up");
+check(!!perspCam && sameNumbers([...perspCam.direction], [0, 0, 1], 1e-9) && sameNumbers([...perspCam.up], [0, -1, 0], 1e-9), "cameras: looks along the node's -z, turned to z up (direction and up)");
+check(!!perspCam && sameNumbers([...perspCam.right], [1, 0, 0], 1e-9), "cameras: right is the view's cross product of direction and up");
+check(!!perspCam && near(perspCam.frustum.top, 500 * Math.tan((20 * Math.PI) / 180), 1e-6) && near(perspCam.frustum.right, 500 * 1.5 * Math.tan((20 * Math.PI) / 180), 1e-6), "cameras: yfov 40 with aspect 1.5 at znear 0.5 m gives the frustum in mm");
+const plan = cams.find((v) => v.name === "Plan");
+check(!!plan && plan.projection === "parallel" && near(plan.frustum.right, 5000) && near(plan.frustum.top, 3000), "cameras: an orthographic camera's frustum is its magnification in mm");
+
+// morphs and missing geometry are counted, not silently dropped
+const morphFile = parseCollada(
+  daeDoc({
+    body: `<library_controllers><controller id="mc"><morph source="#gm"><targets/></morph></controller></library_controllers>
+<library_geometries>${quadGeometry("gm", "M")}</library_geometries>`,
+    scene: `<node name="Morph"><instance_controller url="#mc"/></node><node name="Gone"><instance_geometry url="#nothere"/></node>`,
+  }),
+);
+check(morphFile.parts.length === 0 && morphFile.skipped["morph controller"] === 1, "morphs: a morph controller places nothing and is counted once");
+check(morphFile.skipped["missing geometry"] === 1, "morphs: an instance of a missing geometry is counted once");
+
+// packages: a ZAE whose manifest names its model, and whose model's picture is in the package
+const zaeBytes = zipFiles([
+  ["META-INF/manifest.xml", enc('<?xml version="1.0"?><manifest><dae_root>./models/box%20one.dae</dae_root></manifest>')],
+  [
+    "models/box one.dae",
+    enc(
+      TEXTURED("../textures/brick.png"),
+    ),
+  ],
+  ["textures/brick.png", new Uint8Array([137, 80, 78, 71, 1])],
+]);
+const zae = parseZae(zaeBytes);
+check(zae.textures?.length === 1 && zae.textures[0].image.length === 5 && zae.parts[0]?.texture === 0, "packages: a ZAE reads the root its manifest names, and the picture beside it");
+
+// concave polygons, decimal commas, UTF-16 files and an unnamed primitive under one material
+
+const L_SHAPE = daeDoc({
+  body: `<library_effects>${lambertFx("fl2", "<color>0 0 1 1</color>")}</library_effects>
+<library_materials>${materialXml("ml2", "fl2")}</library_materials>
+<library_geometries><geometry id="gL"><mesh>
+<source id="lsp"><float_array id="lsp-a" count="18">0 0 0 2 0 0 2 1 0 1 1 0 1 2 0 0 2 0</float_array><technique_common><accessor source="#lsp-a" count="6" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="lsv"><input semantic="POSITION" source="#lsp"/></vertices>
+<polylist material="M"><input semantic="VERTEX" source="#lsv" offset="0"/><vcount>6</vcount><p>0 1 2 3 4 5</p></polylist>
+</mesh></geometry></library_geometries>`,
+  scene: instanceOf("L", "gL", "M", "ml2"),
+});
+const lShape = parseCollada(L_SHAPE);
+const lFaces = lShape.parts.flatMap((p) => p.faces);
+const lArea = lFaces.reduce((t, f) => t + area2(f), 0);
+check(lFaces.length === 4 && lFaces.every((f) => f.length === 9), "concave: an L-shaped hexagon is four triangles, not a fan");
+check(near(lArea, 3, 1e-9), "concave: the four triangles cover the L (area 3)");
+check(lShape.parts[0]?.color !== undefined && isColour(lShape.parts[0].color, "#0000ff", 0.01), "unnamed primitive: one instance material gives its colour");
+
+const commas = parseCollada(daeDoc({
+  body: `<library_geometries><geometry id="gc"><mesh>
+<source id="cp"><float_array id="cp-a" count="9">0,5 0,25 0 1 0 0 0 1 0</float_array><technique_common><accessor source="#cp-a" count="3" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="cv"><input semantic="POSITION" source="#cp"/></vertices>
+<triangles><input semantic="VERTEX" source="#cv" offset="0"/><p>0 1 2</p></triangles>
+</mesh></geometry></library_geometries>`,
+  scene: `<node name="Comma"><instance_geometry url="#gc"/></node>`,
+}));
+check(sameNumbers(commas.parts[0]?.faces[0] ?? [], [0.5, 0.25, 0, 1, 0, 0, 0, 1, 0]), "decimal comma: 0,5 and 0,25 read as points");
+
+const utf16 = new Uint8Array([0xff, 0xfe, ...Buffer.from(TEXTURED("data:image/png;base64,iVBORw0KGgo=").replace(/^<\?xml[^>]*>/, "").trimStart(), "utf16le")]);
+check(decodeCollada(utf16).startsWith("<COLLADA") && parseCollada(decodeCollada(utf16)).parts.length === 1, "UTF-16 with a byte order mark is read as its text");
+check(decodeCollada(enc("\uFEFF<COLLADA/>")) === "<COLLADA/>", "a UTF-8 byte order mark is dropped");
+
+// ---- real public files: DAE_SAMPLES names a folder, every .dae, .kmz and .zae in it is read -----------
+
+const samples = process.env.DAE_SAMPLES;
+if (samples) {
+  console.log(`samples in ${samples}`);
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(join(dir, e.name)) : /\.(dae|kmz|zae)$/i.test(e.name) ? [join(dir, e.name)] : [],
+    );
+  for (const file of walk(samples).sort()) {
+    const name = relative(samples, file);
+    try {
+      const bytes = new Uint8Array(readFileSync(file));
+      const lower = file.toLowerCase();
+      const read: MeshFile = lower.endsWith(".kmz") ? parseKmz(bytes) : lower.endsWith(".zae") ? parseZae(bytes) : parseCollada(decodeCollada(bytes));
+      // the version and up axis are the document's own (for a package, its first .dae)
+      const archive = lower.endsWith(".dae") ? null : unzip(bytes);
+      const daeName = archive ? [...archive.keys()].find((n) => /\.dae$/i.test(n)) : undefined;
+      const source = archive ? decodeCollada(archive.get(daeName ?? "")?.() ?? new Uint8Array()) : decodeCollada(bytes);
+      const version = /<COLLADA[^>]*\sversion="([^"]*)"/.exec(source)?.[1] ?? "?";
+      const up = /<up_axis>\s*([^<]*?)\s*</.exec(source)?.[1] ?? "(none)";
+      const unit = /<unit[^>]*\smeter="([^"]*)"/.exec(source)?.[1] ?? "(none)";
+      const flat = read.tree ? unfoldTree(read.tree) : read.parts;
+      const faces = flat.reduce((n, p) => n + p.faces.length, 0);
+      const textured = flat.filter((p) => p.texture !== undefined).length;
+      const lines = read.tree ? treeLines(read.tree).lines : 0;
+      const cameras = read.views?.named.length ?? 0;
+      const warn = read.warnings?.length ? ` | warnings ${read.warnings.length}` : "";
+      console.log(
+        `  ${name} | Collada ${version} | up ${up} | unit ${unit} | parts ${flat.length} | faces ${faces} | textured ${textured} | lines ${lines} | cameras ${cameras} | skipped ${JSON.stringify(read.skipped)}${warn}`,
+      );
+    } catch (e) {
+      // a file with no visual scene (a physics or kinematics sample) has nothing to draw: its refusal is right
+      const why = (e as Error).message;
+      if (/no visual scene/.test(why)) console.log(`  ${name} | refused: ${why}`);
+      else check(false, `sample ${name} reads (${why})`);
+    }
+  }
+}
 
 // ---- Blender scripts ----------------------------------------------------------------------
 

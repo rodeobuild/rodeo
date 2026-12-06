@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 257 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 259 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -50,13 +50,13 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | 1 🟡❔ |
 | [GDTF](#gdtf-gdtf) | 3 | ⬜ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
-| [GeoJSON](#geojson-geojson) | 1 | ⬜ | ⬜ |
+| [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
 | [LandXML](#landxml-xml) | 4 | ⬜ | ⬜ |
 | [CityGML](#citygml-gml) | 3 | ⬜ | ⬜ |
 | [gbXML](#gbxml-gbxml) | 1 | ⬜ | ⬜ |
 | [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
 | [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 7 ✅ | 5 ✅ |
-| [Collada](#collada-dae) | 2 | 1 ✅ 1 🟡❔ | 1 ✅ 1 🟡❔ |
+| [Collada](#collada-dae-zae-kmz) | 3 | 1 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
 | [glTF](#gltf-glb-gltf) | 2 | 1 ✅ | 1 🟡❔ |
 | [USD](#usd-usdz-usd-usda-usdc) | 3 | 3 ✅ | 1 🟡❔ |
 | [Wavefront OBJ](#wavefront-obj-obj) | 1 | 1 ✅ | 1 🟡❔ |
@@ -74,7 +74,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
 | [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ | 1 🟡❔ |
 | [HPGL plot file](#hpgl-plot-file-plt-hpgl) | 2 | ⬜ | ⬜ |
-| [KML](#kml-kml-kmz) | 2 | ⬜ | 1 🟡❔ |
+| [KML](#kml-kml-kmz) | 2 | 2 🟡❔ | 1 🟡❔ |
 
 ## Programs' own files
 
@@ -469,7 +469,8 @@ Checked without the program by: GDAL's ogrinfo.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| GeoJSON (RFC 7946) |  | 2016 | ⬜ | ⬜ |  |  |
+| GeoJSON 2008 | "crs" member | 2008 | 🟡 | ⬜ |  | named CRS84, EPSG:4326 and metre systems are used; a linked crs is not followed |
+| GeoJSON (RFC 7946) |  | 2016 | 🟡 | ⬜ |  | every geometry type, properties and text sequences; the antimeridian is not cut |
 
 ### LandXML (.xml)
 
@@ -505,8 +506,8 @@ Checked without the program by: GDAL's ogrinfo.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| KML 2.2 | kml/2.2 | 2008 | ⬜ | 🟡 | `2.2` (default) |  |
-| KML 2.3 | kml/2.3 | 2015 | ⬜ | ⬜ |  |  |
+| KML 2.2 | kml/2.2 | 2008 | 🟡 | 🟡 | `2.2` (default) | placemarks, folders and styles' colours; ground overlays and network links are not read |
+| KML 2.3 | kml/2.3 | 2015 | 🟡 | ⬜ |  | Google's gx: tracks read; no 2.3 file tried |
 
 ## 3D model formats
 
@@ -527,12 +528,13 @@ Checked without the program by: Blender imports it from the command line.
 | FBX 7.7 (2020) | 7700 | 2019 | ✅ | ✅ | `7.7` | as 7.2 |
 | ASCII FBX 7.x | ; FBX 7.x |  | ✅ | ⬜ |  |  |
 
-### Collada (.dae)
+### Collada (.dae, .zae, .kmz)
 
 Checked without the program by: xmllint against the Khronos schema; Blender.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
+| Collada 1.4.0 | version="1.4.0" | 2006 | 🟡 | ⬜ |  | assimp's three 1.4.0 files read with their own triangle counts; two of them write decimal commas, read as points |
 | Collada 1.4.1 | version="1.4.1" | 2006 | ✅ | 🟡 | `1.4.1` (default) | SketchUp and Blender read it; names with spaces or symbols break this schema's rule for names |
 | Collada 1.5.0 | version="1.5.0" | 2008 | 🟡 | ✅ | `1.5.0` | Rodeo's own 1.5.0 files read back; the outside files tried held no scene |
 

@@ -26,7 +26,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "glb", name: "glTF", long: "glTF binary", readExtensions: ["glb", "gltf"], writeExtensions: ["glb"], kind: "3d", mime: "model/gltf-binary" },
   { id: "obj", name: "OBJ", long: "Wavefront OBJ", readExtensions: ["obj"], writeExtensions: ["obj"], kind: "3d", mime: "model/obj" },
   { id: "fbx", name: "FBX", long: "Autodesk FBX", readExtensions: ["fbx"], writeExtensions: ["fbx"], kind: "3d", mime: "application/octet-stream" },
-  { id: "dae", name: "Collada", long: "Collada", readExtensions: ["dae", "kmz"], writeExtensions: ["dae"], kind: "3d", mime: "model/vnd.collada+xml" },
+  { id: "dae", name: "Collada", long: "Collada", readExtensions: ["dae", "kmz", "zae"], writeExtensions: ["dae"], kind: "3d", mime: "model/vnd.collada+xml" },
   { id: "stl", name: "STL", long: "STL (3D printing)", readExtensions: ["stl"], writeExtensions: ["stl"], kind: "3d", mime: "model/stl" },
   { id: "ply", name: "PLY", long: "PLY polygon file", readExtensions: ["ply"], writeExtensions: ["ply"], kind: "3d", mime: "application/octet-stream" },
   { id: "3mf", name: "3MF", long: "3D Manufacturing Format", readExtensions: ["3mf"], writeExtensions: [], kind: "3d", mime: "model/3mf" },

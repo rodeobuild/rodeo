@@ -20,7 +20,7 @@ import { joinHoles } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import type { View } from "./view.ts";
 
-const ACCEPT = ".shp,.shx,.dbf,.prj,.cpg,.zip";
+const ACCEPT = ".shp,.shx,.dbf,.prj,.cpg,.zip,.geojson,.json,.kml,.kmz";
 /** metres a degree of latitude spans (the mean Earth radius's) */
 const METRES_PER_DEGREE = (6371008.8 * Math.PI) / 180;
 /** data whose centre lies farther than this from the internal origin comes in centred on it at first */
@@ -77,21 +77,45 @@ function fieldValue(kind: RecordFieldSpec["kind"], v: DbfValue): RecordValue | n
   return String(v);
 }
 
-/** Imports the shapefiles among `files`. */
+/** Whether a file is GIS data the GeoJSON or KML reader takes (a .json only when it is GeoJSON). */
+export function isGeoName(name: string): boolean {
+  return /\.(geojson|geojsonl|geojsons|kml|kmz)$/i.test(name);
+}
+
+/** A GeoJSON, KML or KMZ file read into sets as the shapefile reader gives them, or null for a file of neither (a shapefile's part). */
+async function readGeoFile(name: string, data: Uint8Array): Promise<{ sets: Shapefile[]; notes: string[] } | null> {
+  const stem = name.replace(/\.[^.]+$/, "") || name;
+  if (/\.kmz$/i.test(name)) return (await import("../import/kml.ts")).readKmz(data, stem);
+  if (/\.kml$/i.test(name)) return (await import("../import/kml.ts")).readKml(new TextDecoder().decode(data), stem);
+  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await import("../import/geojson.ts")).readGeoJson(new TextDecoder().decode(data), stem);
+  return null;
+}
+
+/** Imports the shapefiles, GeoJSON, KML and KMZ files among `files`. */
 export async function importShapefiles(files: readonly File[], scene: Scene, view: View): Promise<void> {
   const doc = store.session?.doc;
   if (!doc) return;
   let sets: Shapefile[];
+  // what the GeoJSON and KML readers left out or changed, for the message
+  const notes: string[] = [];
   try {
     const bytes = new Map<string, Uint8Array>();
-    for (const f of files) bytes.set(f.name, new Uint8Array(await f.arrayBuffer()));
-    sets = readShapefiles(bytes);
+    const geoSets: Shapefile[] = [];
+    for (const f of files) {
+      const data = new Uint8Array(await f.arrayBuffer());
+      const read = await readGeoFile(f.name, data);
+      if (read) {
+        geoSets.push(...read.sets);
+        notes.push(...read.notes);
+      } else bytes.set(f.name, data);
+    }
+    sets = [...geoSets, ...(bytes.size ? readShapefiles(bytes) : [])];
   } catch (err) {
-    toast(`Could not read the shapefile: ${errorMessage(err)}`);
+    toast(`Could not read the file: ${errorMessage(err)}`);
     return;
   }
   if (sets.length === 0) {
-    toast("Pick a shapefile's .shp with its .dbf, .shx and .prj (or a zip of them).", "info");
+    toast("Pick a shapefile's .shp with its .dbf, .shx and .prj (or a zip of them), a GeoJSON file, or a KML or KMZ file.", "info");
     return;
   }
   const noDbf = sets.filter((s) => s.fields.length === 0 && s.rows.length === 0).length;
@@ -277,14 +301,17 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
   setSelection(made.filter((m) => !m.layer || m.layer === firstLayer).flatMap((m) => m.ids));
   if (ids.length) zoomToSelection(scene, view);
   const n = ids.length;
+  const sources = files.filter((f) => /\.(shp|zip|json|geojsonl?|geojsons|kml|kmz)$/i.test(f.name));
   const recs = made.filter((m) => m.fields > 0).length;
   const empty = made.reduce((k, m) => k + m.empty, 0);
   const skipped = sets.reduce((k, x) => k + x.skipped, 0);
   const parts = [
-    `Imported ${n.toLocaleString()} ${n === 1 ? "feature" : "features"} from ${made.length === 1 ? made[0].file : `${made.length} shapefiles`}`,
-    recs ? `with ${recs === made.length ? "their" : `${recs} files'`} attributes as records` : "",
+    // one GeoJSON or KML file makes a set for each kind of geometry, so the file picked is named, not its sets
+    `Imported ${n.toLocaleString()} ${n === 1 ? "feature" : "features"} from ${sources.length === 1 ? sources[0].name : made.length === 1 ? made[0].file : `${made.length} files`}`,
+    recs ? `with ${recs === made.length ? "their" : `${recs} sets'`} attributes as records` : "",
     empty ? `${empty} empty left out` : "",
     skipped ? `${skipped} MultiPatch ${skipped === 1 ? "feature" : "features"} not read` : "",
+    ...[...new Set(notes)].slice(0, 3),
   ].filter(Boolean);
   toast(`${parts.join("; ")}.`, "info");
 }

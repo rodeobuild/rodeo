@@ -7,12 +7,12 @@ OBJ is a text format from Wavefront Technologies (1990), kept alive by use rathe
 | Kind | mesh |
 | Extensions | `.obj` (geometry); `.mtl` (the material library it names, not opened by Rodeo) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#wavefront-obj-obj) has the import/export tick for the format |
-| Byte notes | none; the text statements below are the byte map. The file is UTF-8 text read as one string |
-| Rodeo code | read: `web/src/import/mesh.ts` (`parseObj`), dispatched from `web/src/app/meshImport.ts`; write: `web/src/export/model3d.ts` (`exportObj`, `exportObjParts`) |
-| Checks | `web/src/export/parts.check.ts` (the OBJ export in pieces joins to the text `exportObj` gives). No check of `parseObj` on a file from outside |
+| Byte notes | none; the text statements below are the byte map. The file is text: UTF-8, or UTF-16 when it starts with a byte order mark (`objText` reads both) |
+| Rodeo code | read: `web/src/import/mesh.ts` (`parseObj`, `readObj`, `parseObjZip`, `objText`), dispatched from `web/src/app/meshImport.ts`; write: `web/src/export/model3d.ts` (`exportObj`, `exportObjParts`) |
+| Checks | `web/src/export/parts.check.ts` (the OBJ export in pieces joins to the text `exportObj` gives); `web/src/import/obj.check.ts` (the reader on hand-written text and a zip, and with `OBJ_SAMPLES` set a row per public file) |
 | References | the Wavefront OBJ description (informal, 1990; copied by every tool); PRONOM, The National Archives' format registry (its OBJ and MTL signature, in the open-source survey); [assimp](https://github.com/assimp/assimp) `code/AssetLib/Obj` (BSD-3-Clause, per the survey); three.js's OBJ and MTL loaders (MIT, per the survey) |
-| Test files | assimp's test models for OBJ (public, listed in [VERSIONS.md](../VERSIONS.md#where-to-find-test-files)); files written by `exportObj` |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | 87 OBJ files from assimp's test models, three.js's examples and tinyobjloader's models, with their `.mtl` and images (in `version-samples/obj/`, rows in `SOURCES.tsv`); files written by `exportObj` |
+| Last swept | 2026-12-06 against `87928725` |
 
 ## Versions
 
@@ -20,9 +20,9 @@ How each version is told apart and what changed in its layout. OBJ has one versi
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| OBJ (Wavefront, 1990) | none; lines starting `v`, `vt`, `vn`, `f` | the base here: vertices, faces, groups, objects, material library | 🟡 geometry read; materials not read (import ✅ in VERSIONS.md for the geometry; export 🟡: vertex colours, no `.mtl` written) |
-| OBJ with vertex colours | `v x y z r g b` (seven words on a `v` line) | a de facto extension (MeshLab, Blender and others read it); not in the original description | 🟡 read as each vertex's colour; the values are clamped to 0..1 |
-| OBJ with the MTL extensions | `Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso`, `norm` in `.mtl` | physically based material keys added to MTL by later tools | ⬜ not read (the `.mtl` is not opened) |
+| OBJ (Wavefront, 1990) | none; lines starting `v`, `vt`, `vn`, `f` | the base here: vertices, faces, groups, objects, material library | 🟡 geometry read, materials read from the `.mtl` (colour, opacity, image), lines and points read into a tree; `vn` checked but not used; curves not read (export 🟡: vertex colours, no `.mtl` written) |
+| OBJ with vertex colours | `v x y z r g b` (seven words on a `v` line) | a de facto extension (MeshLab, Blender and others read it); not in the original description | 🟡 read as each vertex's colour, which wins over the material's `Kd`; a file in 0..255 (one vertex with all three values past 1) is divided by 255, else 0..1 (see Open questions) |
+| OBJ with the MTL extensions | `Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso`, `norm` in `.mtl` | physically based material keys added to MTL by later tools | ⬜ not read (the `.mtl` keys listed below are read; these are not) |
 | OBJ curves and surfaces | `cstype`, `deg`, `curv`, `curv2`, `surf`, `parm`, `trim`, `hole`, `scrv`, `sp`, `end` | the free-form statements from the original description | ⬜ counted as "curve or surface" (`curv`, `surf`); the rest ignored |
 
 ## Ledger
@@ -31,71 +31,72 @@ Every part of the file, from the outside in. One line per part. The OBJ statemen
 
 ### Line syntax
 
-Code: `web/src/import/mesh.ts` (`parseObj`)
+Code: `web/src/import/mesh.ts` (`readObj`, `objText`)
 
-- [ ] 🟡 **Comments and blank lines (`#`)** — all — Rodeo: reads — a line starting with `#` after trimming is skipped; a `#` after a statement is not handled (see Open questions)
-- [ ] 🟡 **Line continuation (a backslash at a line's end)** — all — Rodeo: reads — joined with the next line, a space between
-- [ ] 🟡 **Whitespace and line ends (LF, CRLF, CR)** — all — Rodeo: reads — split on any run of white space; any of the three line ends
+- [x] ✅ **Comments (`#`)** — all — Rodeo: reads — a `#` takes the rest of its line, whole-line or after a statement (`f 1 2 3 # note`)
+- [x] ✅ **Line continuation (a backslash at a line's end)** — all — Rodeo: reads — joined with the next line, a space between
+- [x] ✅ **Whitespace and line ends (LF, CRLF, CR)** — all — Rodeo: reads — split on any run of white space; any of the three line ends
+- [ ] 🟡 **Text encoding (UTF-8, UTF-16 with a byte order mark)** — all — Rodeo: reads — `objText` reads UTF-16 LE and BE by their byte order mark (assimp's `box_UTF16BE.obj` reads as six faces); the importer still decodes UTF-8, so it must call `objText` (the change is in the report)
 
 ### Vertices
 
-Code: `web/src/import/mesh.ts` (`parseObj`, the `v` branch)
+Code: `web/src/import/mesh.ts` (`readObj`, the `v`, `vt` and `vn` branches)
 
-- [ ] 🟡 **v x y z (geometric vertex)** — all — Rodeo: reads — three numbers, in the file's units and axes; a value that is not a number is kept as NaN, and a face using that vertex is a bad face
-- [ ] 🟡 **v x y z w (homogeneous vertex)** — all — Rodeo: reads — the fourth value `w` is read past and ignored; a `w` other than 1 would need dividing out, which is not done
-- [ ] 🟡 **v x y z r g b (vertex colour extension)** — all — Rodeo: reads — the colour is taken when the line has all seven words and the three colour values are numbers; each clamped to 0..1, so a file in 0..255 comes in white (see Open questions); a part's colour is its first corner's vertex colour
-- [ ] ⬜ **vt u v [w] (texture coordinates)** — all — Rodeo: — — not read; the texture index in a face corner is dropped
-- [ ] ⬜ **vn x y z (normals)** — all — Rodeo: — — not read; the face's shading is not taken from the file
+- [x] ✅ **v x y z (geometric vertex)** — all — Rodeo: reads — three numbers, in the file's units and axes; a value that is not a number is kept as NaN, and a face using that vertex is a bad face
+- [ ] 🟡 **v x y z w (homogeneous vertex)** — all — Rodeo: reads — the fourth value `w` is read past and ignored; a `w` other than 1 would need dividing out, which is not done (no public file with a `w` other than 1 was found to check)
+- [ ] 🟡 **v x y z r g b (vertex colour extension)** — all — Rodeo: reads — the colour is taken when the line has all six numbers; it wins over the material's `Kd`; a part takes its first corner's vertex colour. The range: 0..255 when any vertex has all three values past 1, else 0..1 (see Open questions). All public vertex-colour files (assimp, three.js, tinyobjloader) are 0..1; the 0..255 case is checked by hand only
+- [ ] 🟡 **vt u v [w] (texture coordinates)** — all — Rodeo: reads — `u` and `v` (`v` 0 when omitted), `w` read past; each face corner's `/vt` number picks one, negative numbers count back; a corner with no valid `vt` draws its face plain
+- [ ] 🟡 **vn x y z (normals)** — all — Rodeo: reads and checks — a `vn` line of three numbers is counted; one without three numbers is a bad normal line, said in the warnings. The normals are not kept: `MeshPart` has no normals field, so faces draw flat (see Next)
 - [ ] ⬜ **vp u [v] [w] (parameter-space vertices)** — all — Rodeo: — — ignored, not counted
 
 ### Faces
 
-Code: `web/src/import/mesh.ts` (`parseObj`, the `f` branch)
+Code: `web/src/import/mesh.ts` (`readObj`, the `f` branch)
 
-- [ ] 🟡 **f v (vertex index only)** — all — Rodeo: reads — positive indices are 1-based; negative ones count back from the latest vertex (-1 is the last one read so far); index 0, or an index past the vertices read so far, makes the face a bad face
-- [ ] 🟡 **f v/vt, f v//vn, f v/vt/vn (index forms with texture or normal indices)** — all — Rodeo: reads — the first number of each corner is the vertex; the `/vt` and `/vn` numbers are not read (they are dropped with the rest of the corner)
-- [ ] 🟡 **Faces of any corner count (three or more)** — all — Rodeo: reads — kept as one polygon of n corners; a face with fewer than three corners, a NaN corner or a bad index is a bad face and counted in `skipped`
-- [ ] 🟡 **Face belongs to the current object or group** — all — Rodeo: reads — the part is the `o` or `g` in force when the face comes; a face before any `o` or `g` is in a part named "" (see the groups line)
+- [x] ✅ **f v (vertex index only)** — all — Rodeo: reads — positive indices are 1-based; negative ones count back from the latest vertex read so far (-1 is the last one); index 0, or one past the vertices read so far, makes the face a bad face
+- [x] ✅ **f v/vt, f v//vn, f v/vt/vn (index forms)** — all — Rodeo: reads — the vertex is the face's geometry; `/vt` is used (texture coordinates); `/vn` is checked (see vn). A bad `/vt` or `/vn` reference keeps its face: that face draws plain, said in the warnings
+- [x] ✅ **Faces of any corner count (three or more)** — all — Rodeo: reads — kept as one polygon of n corners (not triangulated; Blender's polygon count agrees on the samples checked); a face with fewer than three corners, a NaN corner or a bad vertex index is a bad face, counted in `skipped`
+- [x] ✅ **Face belongs to its group and its material** — all — Rodeo: reads — the faces of one `o` or `g` name and one `usemtl` are one part (see the groups and materials lines)
 
 ### Points, lines and curves
 
-Code: `web/src/import/mesh.ts` (`parseObj`, the `l`, `p`, `curv`, `surf` branches)
+Code: `web/src/import/mesh.ts` (`readObj`, the `l`, `p`, `curv`, `surf` branches)
 
-- [ ] ⬜ **l v [v…] (line)** — all — Rodeo: — — counted in `skipped` as "line", not drawn; the indices are not read
-- [ ] ⬜ **p v [v…] (point)** — all — Rodeo: — — counted as "point", not drawn
+- [ ] 🟡 **l v [v…] (line)** — all — Rodeo: reads — each corner's vertex, in order, as a line of its points in a tree (`MeshTreeNode.lines`, not closed); a line with fewer than two corners or a bad index is `bad line`, counted in `skipped`. Its `vt` numbers are read past
+- [ ] 🟡 **p v [v…] (point)** — all — Rodeo: reads — each vertex a point in the tree (`MeshTreeNode.points`); a bad index is `bad point`, counted
 - [ ] ⬜ **curv u0 u1 v… (curve on a surface)** — all — Rodeo: — — counted as "curve or surface", not drawn
 - [ ] ⬜ **surf s0 s1 t0 t1 v… (surface)** — all — Rodeo: — — counted as "curve or surface", not drawn
 - [ ] ⬜ **cstype (rat bspline, bezier, …), deg, curv2, parm, trim, hole, scrv, sp, end** — all — Rodeo: — — ignored with no count; the free-form curve and surface data is not read
 
 ### Groups, objects and smoothing
 
-Code: `web/src/import/mesh.ts` (`parseObj`, `mergeNamesakes`)
+Code: `web/src/import/mesh.ts` (`readObj`, the `o`, `g` and `usemtl` branches)
 
-- [ ] 🟡 **o name (object)** — all — Rodeo: reads — starts a part named after the rest of the line; the words are joined with a space
-- [ ] 🟡 **g name [name…] (group)** — all — Rodeo: reads — as `o`; a group of several names is one part with the names joined by a space
-- [ ] 🟡 **Parts of one name merged** — all — Rodeo: reads — every part with the same name, from any `o` or `g`, is one part, in the order first seen
+- [x] ✅ **o name (object)** — all — Rodeo: reads — the rest of the line is the name, spaces kept
+- [x] ✅ **g name [name…] (group)** — all — Rodeo: reads — as `o`; several names are one name, joined by a space
+- [x] ✅ **Parts of one name and material merged** — all — Rodeo: reads — faces of one name, material and texture are one part, in the order first seen. A name with two or more materials in its group reads as `name (material)` for each; one material keeps the bare name
 - [ ] ⬜ **Hierarchy of o and g (the file's own nesting)** — all — Rodeo: — — not kept: `o` and `g` are read the same, so a group and the object in it are not told apart
-- [ ] ⬜ **s (smoothing group, s off)** — all — Rodeo: — — ignored; shading is not taken from it
+- [ ] ⬜ **s (smoothing group)** — all — Rodeo: — — ignored, no count; shading is not taken from it (the faces draw flat)
 - [ ] ⬜ **mg (merging group)** — all — Rodeo: — — ignored
 
 ### Materials: usemtl and mtllib
 
-Code: `web/src/import/mesh.ts` (`parseObj` does not look at these words); `web/src/app/meshImport.ts` (the OBJ import asks units and up axis)
+Code: `web/src/import/mesh.ts` (`readObj`); `web/src/app/meshImport.ts` (the OBJ import asks units and up axis)
 
-- [ ] ⬜ **mtllib name (material library file)** — all — Rodeo: — — ignored; the `.mtl` file is not opened
-- [ ] ⬜ **usemtl name (material for the faces that follow)** — all — Rodeo: — — ignored; faces of one object under several materials are one part, coloured only by vertex colour
-- [ ] 🟡 **Part colour from vertex colours only** — all — Rodeo: reads — as the vertex colour line above; an OBJ with a `.mtl` and no vertex colours comes in with no colour, so most parts come in as the drawing's default
+- [ ] 🟡 **mtllib name [name…] (material library files)** — all — Rodeo: reads — the libraries are read from the files the importer passes (`readObj(text, files, objName)`), by base name without case; a space inside a name is written `\ `; a library not in the files is said in the warnings. With no mtllib line the `.mtl` with the `.obj`'s own name is read. Needs the importer to pass the other files (see Next)
+- [x] ✅ **usemtl name (material for the faces that follow)** — all — Rodeo: reads — faces split into parts by material; a material not in any library is said once and its faces draw in the default colour
+- [ ] 🟡 **Part colour** — all — Rodeo: reads — a vertex colour when present, else the material's `Kd` (a textured part takes no colour from `Kd`, the image shows instead)
 
-### Material library (.mtl), not read
+### Material library (.mtl)
 
-Code: none; `parseObj` takes the `.obj` text only
+Code: `web/src/import/mesh.ts` (`readMtl`, `readMap`)
 
-- [ ] ⬜ **newmtl name** — mtl — Rodeo: — — not read
-- [ ] ⬜ **Ka, Kd, Ks, Ke (ambient, diffuse, specular, emissive colours; RGB, spectral or xyz)** — mtl — Rodeo: — — not read
-- [ ] ⬜ **Ns (specular exponent), Ni (optical density)** — mtl — Rodeo: — — not read
-- [ ] ⬜ **d (dissolve) and Tr (transparency), with `-halo`** — mtl — Rodeo: — — not read; the opacity of a material is lost
-- [ ] ⬜ **illum (illumination model 0 to 10)** — mtl — Rodeo: — — not read
-- [ ] ⬜ **map_Ka, map_Kd, map_Ks, map_Ns, map_d, map_bump / bump, disp, decal, refl, with their options (-o, -s, -t, -clamp, -blendu, -blendv, -bm, -imfchan, -type)** — mtl — Rodeo: — — not read; no texture comes in
+- [x] ✅ **newmtl name** — mtl — Rodeo: reads — the rest of the line is the name (names with spaces, and leading spaces, read as one)
+- [ ] 🟡 **Kd r g b (diffuse colour)** — mtl — Rodeo: reads — three numbers, clamped to 0..1; `spectral` and `xyz` forms are not read
+- [ ] 🟡 **d and Tr (dissolve and transparency)** — mtl — Rodeo: reads — opacity is `d` (last value on the line; `-halo` read past) or else `1 - Tr`; `d` wins when a material has both, whatever their order. The halo dissolve (`-halo`) is taken as a plain dissolve: the value is not recomputed from the normal
+- [ ] 🟡 **map_Kd (diffuse image)** — mtl — Rodeo: reads — the image named (base name, any folder, any case) is the texture of the material's faces that have `vt`; PNG, JPEG, GIF, WebP and BMP are read by their first bytes, a TGA, DDS or TIFF is said and the faces draw plain. `-s` (scale) and `-o` (offset) move the coordinates as `u' = s·u + o` (Blender's importer does the same, checked on a test file); `-clamp`, `-blendu`, `-blendv`, `-bm`, `-imfchan`, `-type`, `-texres`, `-boost`, `-mm`, `-cc` and `-t` are read past; an unknown option takes one following word that has no dot (`-colorspace sRGB`); a file name may have spaces
+- [ ] ⬜ **Ka, Ks, Ke, Ns, Ni, illum (ambient, specular, emissive, shininess, optical density, model)** — mtl — Rodeo: — — not read; the drawing takes its own material
+- [ ] ⬜ **map_Ka, map_Ks, map_Ns, map_d, map_bump / bump, disp, decal, refl (other maps)** — mtl — Rodeo: — — not read, no image comes in for them
 - [ ] ⬜ **Tf (transmission filter)** — mtl — Rodeo: — — not read
 - [ ] ⬜ **PBR keys Pr, Pm, Ps, Pc, Pcr, aniso, anisor, norm** — mtl — Rodeo: — — not read
 
@@ -111,18 +112,29 @@ Code: `web/src/export/model3d.ts` (`exportObjParts`, `meshName`, `layerName`)
 
 ## Open questions
 
-- **Trailing comments.** A `#` after the statement on the same line (for example `f 1 2 3 # note`) is read as an extra corner, which is not a number, so the whole face counts as a bad face. The `#` rule in the reader only covers whole lines. Not tested on a file; the code shows it.
-- **Colour range.** Vertex colours above 1 are clamped to 1. An exporter that writes 0..255 (some do) would come in white. No outside file with vertex colours was checked for its range.
-- **The material library is ignored.** Most OBJ files from other programs name their colours in the `.mtl`. Those come in plain. Whether the next person should read `.mtl` (and which keys) is the first thing a survey of outside files would settle.
-- **o and g are the same.** A file that uses `g` for parts inside an `o` object gets one part per name, not a hierarchy.
+- **Trailing comments.** Resolved: a `#` takes the rest of its line in statements and in `.mtl` lines (the sample `issue-389-comment.obj` reads).
+- **Colour range.** A file is 0..255 when any vertex has all three colour values past 1, else 0..1. Every public vertex-colour file checked (assimp `cube_with_vertexcolors`, three.js `female02_vertex_colors`, tinyobjloader `cube-vertexcol`) is 0..1, so the 0..255 branch is only checked with a hand-written file. A 0..255 file with no vertex past 1 on all three channels is read as 0..1: only a bright vertex shows its range.
+- **Which colour wins.** A vertex colour beats the material's `Kd` (the vertex is the more specific); a file with both is rare and no public file was found that has both.
+- **`d` against `Tr`.** `d` wins when a material has both (assimp's `tr-and-d-issue-43` has both: `d 0.75` and `Tr 0.5`, read as 0.75). Which one a viewer should use is not settled by the description; this follows the usual reading.
+- **`-s` and `-o` placement.** Applied as `u' = s·u + o`, the placement Blender 4.4's importer gives (its mapping node's Scale is `-s`, its Location `-o`). The description does not say the order; Blender is the only reference checked for it. The only public file with `-o` (tinyobjloader's `texture-options-issue-85`) has no image in the download, so it is checked on a made file.
+- **Normals are read and not used.** A file whose faces use `vn` draws flat. The torus file `catmark_torus_creases0.obj` has no `vn` lines and 128 normal references, which the reader counts and keeps the faces for. Keeping normals needs a field `MeshPart` lacks.
+- **Smoothing groups are ignored.** `s 1` and `s off` do not change the drawing.
+- **The material library is read, but its textures are not checked visually.** Textured reading is checked against assimp's `spider.obj` (4 JPEG textures, 19 parts, UVs -0.49..1.48 with tiling) and three.js's `male02` and `female02` (JPEG, 14 and 15 textured parts, tiled coordinates). Samples whose images are not in their folder (tinyobjloader `texture-*`, `issue-*`) draw plain with a warning.
+- **Lines and points make a tree.** A file with `l` or `p` lines gets `MeshFile.tree` with its faces on `top.parts` and `parts` empty; a file without them keeps the flat `parts`. The importer takes `model.tree` first (`meshImport.ts` `importRead`), so a file with lines draws them whether or not it has textures.
+- **A point-only cloud.** assimp's `point_cloud.obj` has `v` lines and no `p`, so nothing is drawn; a file of vertices alone is not turned into points.
 - **Units and up axis are unknown.** The import asks for them (metres, y up at first, per meshImport.ts) and the export header says metres, y up.
-- **Faces before their vertices.** A negative index counts back from the vertices read so far, so a file whose faces come before the vertices they use gets bad faces. Not checked against a real file.
+- **o and g are the same.** A file that uses `g` for parts inside an `o` object gets one part per name, not a hierarchy.
+- **Faces before their vertices.** A negative index counts back from the vertices read so far, so a file whose faces come before the vertices they use gets bad faces. Not checked against a real file (a hand-written case says so).
+- **UTF-16.** Read by `objText`; the importer still decodes UTF-8 until it calls `objText` (see Next).
+- **Concave faces.** Kept as polygons, not triangulated. Our face counts agree with Blender 4.4's polygon counts on the samples checked (assimp `WusonOBJ`, `spider`, `regr01`; three.js `male02`; tinyobjloader `cornell_box`).
 
 ## Next
 
-1. Read the `.mtl` next to the `.obj` (found by `mtllib`, else by name) for `Kd`, `d` and `Tr`, and split parts by `usemtl`. Moves the `usemtl`, `mtllib`, `Kd` and `d` lines to 🟡.
-2. Read `vt` and `map_Kd` so textured OBJ files come in textured (MeshTexture supports images). Moves the `vt`, `map_*` lines to 🟡.
-3. Read `vn` so each face's normals are the file's (or keep them for shading). Moves `vn` and `s` to 🟡.
-4. Keep `l` and `p` as lines and points in the tree (`MeshLine`, `points`), instead of counting them. Moves the line and point lines to 🟡.
-5. Strip a trailing `#` comment from a statement before reading it, and decide the 0..255 colour case from a real file.
-6. Add a reader check for OBJ (none exists): a hand-written file with negative indices, texture indices and a bad face, read back.
+1. Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants. Needs a planner decision on the type.
+2. Smoothing groups (`s`): decide whether they shade anything once normals are kept.
+3. Homogeneous vertices (`v x y z w` with `w` other than 1): divide the coordinates by `w`, with a check.
+4. Free-form curves and surfaces (`cstype`, `curv`, `surf`, `parm`, `trim`, `hole`, `scrv`, `sp`, `end`): read the basis and the knots, or keep counting them. No public file with a curve was found yet.
+5. The rest of the material library: `Ka`, `Ks`, `Ns`, `illum`, the other maps, and the PBR keys, with a public file each (the three.js `pbr-mat-ext` and tinyobjloader `refl`, `norm-texopt` files are the leads).
+6. Export: write `mtllib`, `usemtl`, `vt` and the material colours, so a Rodeo file exported with textures comes back with them (the writer writes vertex colours only).
+7. Get the samples whose images are missing (tinyobjloader `texture-*`, `issue-*`, `colorspace-*`) from their upstream folders, so the textured read is checked on them too.
+

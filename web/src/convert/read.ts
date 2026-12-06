@@ -15,7 +15,7 @@ import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { readEmf } from "../import/emf.ts";
 import { parseIfc } from "../import/ifc.ts";
-import { type MeshFile, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
+import { type MeshFile, objText, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
 import { readerTrapped, readPlainWith, readWith, type RvtRead } from "../import/rvtModel.ts";
@@ -245,7 +245,7 @@ async function mesh(id: string, bytes: Uint8Array, name: string, options: ReadOp
 async function readModel(id: string, name: string, base: string, bytes: Uint8Array, progress: Progress): Promise<MeshFile> {
   switch (id) {
     case "obj":
-      return parseObj(new TextDecoder().decode(bytes));
+      return parseObj(objText(bytes));
     case "glb":
       return parseGltf(bytes);
     case "3ds":
@@ -274,8 +274,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "fbx":
       return (await import("../import/fbx.ts")).parseFbx(bytes);
     case "dae": {
-      const { parseCollada, parseKmz } = await import("../import/collada.ts");
-      return /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(new TextDecoder().decode(bytes));
+      const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("../import/collada.ts");
+      return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
     }
     case "blend":
       return (await import("../import/blend.ts")).parseBlend(bytes);
