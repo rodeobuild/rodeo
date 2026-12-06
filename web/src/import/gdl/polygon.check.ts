@@ -86,6 +86,19 @@ const framed = [
   check(c0.some((p) => near(p[0], D.x, 1e-9) && near(p[1], D.y, 1e-9)), "the arc ends at the next point, D");
 }
 {
+  // 3000: Basin 27's bowl, from (0.0911,-0.168) about (0,0) to the radius through (-0.0911,-0.168). The arc
+  // goes the shorter way round (down under the centre), never back up over the rim at y = 0.
+  const cs = contours([row(-0.0911, 0, 1), row(0.0911, 0, 1), row(0.0911, -0.168, 1), row(0, 0, 900), row(-0.0911, -0.168, 3000)], state);
+  const pts = cs[0].pts;
+  const r = Math.hypot(0.0911, 0.168);
+  check(Math.min(...pts.map((p) => p[1])) < -r + 0.01, "a 3000 arc swings the short way, down through the bowl's bottom");
+  check(Math.max(...pts.map((p) => p[1])) <= 1e-9, "a 3000 arc does not swing the long way round over the rim");
+  // A point off the circle only gives the final radius: the arc ends on its circle along that radius.
+  const off = contours([row(1, 0, 1), row(0, 0, 900), row(0, 2, 3000)], state)[0].pts;
+  check(off.some((p) => near(p[0], 0, 1e-9) && near(p[1], 1, 1e-9)), "a 3000 arc ends on its circle, on the radius through its point");
+  check(!off.some((p) => near(p[1], 2, 1e-9)), "a 3000 arc's point off the circle is not drawn");
+}
+{
   // A tangential arc from (1,0) along +x to (2,1): the circle is centred (1,1) with radius 1.
   const cs = contours([row(0, 0, 15), row(1, 0, 15), row(2, 1, 1000)], state);
   const pts = cs[0].pts;

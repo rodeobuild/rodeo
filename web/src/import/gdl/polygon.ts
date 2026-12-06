@@ -238,7 +238,13 @@ export function contours(points: readonly PolyPoint[], state: DrawState, onWarn?
         const r = Math.hypot(s[0] - c[0], s[1] - c[1]);
         const a0 = Math.atan2(s[1] - c[1], s[0] - c[0]);
         const a1 = Math.atan2(P[1] - c[1], P[0] - c[0]);
-        arc(c, r, a0, mod2pi(a1 - a0), bits, tag, P);
+        // the point is on the arc's final radius, not necessarily on the arc: the arc ends on its circle there.
+        // It goes the shorter way round: a basin's bowl (Basin 27: from 0.0911,-0.168 to -0.0911,-0.168 about 0,0)
+        // and a pendant lamp's barrel shade (Pendant Lamp 23, shade 12) both turn clockwise, where the long way
+        // round would sweep back over the basin's rim and stretch the lamp 0.22 m past its ends, as Archicad's
+        // sections of it don't.
+        const ccw = mod2pi(a1 - a0);
+        arc(c, r, a0, ccw > Math.PI ? ccw - 2 * Math.PI : ccw, bits, tag);
         break;
       }
       case "centre-angle": {
