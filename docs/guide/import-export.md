@@ -234,7 +234,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### STEP and IGES
 
-**File › Import › Import STEP…** and **Import IGES…** (or dropping a `.stp`, `.step`, `.igs` or `.iges`) read the solids and surfaces of mechanical CAD files, through [OpenCascade](https://www.opencascade.com) as WebAssembly (LGPL-2.1, loaded only when such a file is first imported). Units and up axis come from the file, and STEP and IGES are z up.
+**File › Import › Import STEP…** and **Import IGES…** (or dropping a `.stp`, `.step`, `.igs` or `.iges`) read the solids and surfaces of mechanical CAD files, through [OpenCascade](https://www.opencascade.com) as WebAssembly (LGPL-2.1, loaded only when such a file is first imported). Units and up axis come from the file, and STEP and IGES are z up. Rodeo reads an IGES file's own header for its unit, and when OpenCascade has read the file in another unit (a header it can't parse, as some exporters write) the model is scaled back to the file's own size.
 
 - Each assembly comes in as a group named after its node, and each part as a mesh named after it.
 - A part's faces keep the colour the file gives them, the same numbers the file writes, so a part with coloured faces comes in as one mesh per colour.

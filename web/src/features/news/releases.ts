@@ -38,6 +38,7 @@ export const RELEASES: readonly Release[] = [
 - glTF models come in with their morph targets' shapes, and meshopt-compressed normals and rotations; a glTF's cameras become saved views.
 - DXF and DWG polylines that taper come in as filled shapes, and multiline text that changes colour or size part way comes in run by run.
 - STEP and IGES colours come in as the file gives them; they came in darker before.
+- IGES files come in at their own size even when OpenCascade misreads the unit, and IGES 4.0 files open.
 - FBX curves and lines come in, and Maya models that don't inherit their parent's scale sit where Maya puts them.
 - SVG pictures come in, embedded or picked with the file; exported SVGs keep gradients, fonts and their size in millimetres.
 - Export OBJ keeps textures: a textured model downloads as a zip of the .obj, its .mtl and pictures.

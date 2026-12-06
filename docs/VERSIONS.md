@@ -414,9 +414,9 @@ Checked without the program by: OpenCascade reads it back.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| IGES 4.0 | version flag 6 | 1988 | ❔ | ⬜ |  |  |
+| IGES 4.0 | version flag 6 | 1988 | 🟡 | ⬜ |  | two public files (in metres and in inches) read at their own size; a CSG-only file is refused; not compared with another reader |
 | IGES 5.1 | version flag 9 | 1991 | ❔ | ⬜ |  |  |
-| IGES 5.2 | version flag 10 | 1993 | 🟡 | ⬜ |  | one public file Rhino wrote reads, not compared with another reader |
+| IGES 5.2 | version flag 10 | 1993 | 🟡 | ⬜ |  | one public file Rhino wrote reads at its own size (its header's miscounted string made OpenCascade take inches); not compared with another reader |
 | IGES 5.3 | version flag 11 | 1996 | ✅ | 🟡 | `5.3` (default) | Inventor 2019's 10 mm cube reads; the files written are read back by OpenCascade only |
 
 ### Parasolid (.x_t, .x_b)

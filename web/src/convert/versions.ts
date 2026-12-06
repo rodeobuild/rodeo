@@ -224,9 +224,9 @@ const STEP: readonly VersionRow[] = [
 ];
 
 const IGES: readonly VersionRow[] = [
-  row("4.0", "IGES 4.0", 1988, "version flag 6", "untested", "no"),
+  row("4.0", "IGES 4.0", 1988, "version flag 6", "part", "no", "two public files (in metres and in inches) read at their own size; a CSG-only file is refused; not compared with another reader"),
   row("5.1", "IGES 5.1", 1991, "version flag 9", "untested", "no"),
-  row("5.2", "IGES 5.2", 1993, "version flag 10", "part", "no", "one public file Rhino wrote reads, not compared with another reader"),
+  row("5.2", "IGES 5.2", 1993, "version flag 10", "part", "no", "one public file Rhino wrote reads at its own size (its header's miscounted string made OpenCascade take inches); not compared with another reader"),
   row("5.3", "IGES 5.3", 1996, "version flag 11", "yes", "part", "Inventor 2019's 10 mm cube reads; the files written are read back by OpenCascade only"),
 ];
 

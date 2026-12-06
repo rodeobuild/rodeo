@@ -42,6 +42,8 @@ export interface IgesFile {
   readonly global: IgesGlobal;
   /** the entities by directory pointer */
   readonly entities: ReadonlyMap<number, IgesEntity>;
+  /** the directory pointers of entities with no parameter lines (left out of `entities`) */
+  readonly missing: readonly number[];
 }
 
 /** The lines of a section (its letter in column 73), each with its 72 data columns. */
@@ -56,6 +58,13 @@ function sectionLines(text: string, letter: string): string[] {
 function numberOrText(s: string): number | string {
   const n = Number(s.replace(/[dD]/, "E"));
   return /^[-+]?(\d+\.?\d*|\.\d+)([eEdD][-+]?\d+)?$/.test(s) && Number.isFinite(n) ? n : s;
+}
+
+/** The index of the first parameter or record delimiter at or after `from` (the record's end when there is none). */
+function scanTo(record: string, from: number, pd: string, rd: string): number {
+  let j = from;
+  while (j < record.length && record[j] !== pd && record[j] !== rd) j++;
+  return j;
 }
 
 /**
@@ -73,8 +82,15 @@ export function fieldsOf(record: string, pd = ",", rd = ";"): IgesParam[] {
     const h = /^(\d+)H/.exec(record.slice(k, k + 12));
     if (h) {
       const start = k + (h[0] as string).length;
-      out.push(record.slice(start, start + Number(h[1])));
-      i = start + Number(h[1]);
+      const end = start + Number(h[1]);
+      // a count that runs past the string's own end (a writer that miscounted its path, as one Rhino file does) would
+      // shift every later field: then the string is what lies up to the next delimiter, as OpenCascade reads it
+      let after = end;
+      while (record[after] === " ") after++;
+      const closed = after >= record.length || record[after] === pd || record[after] === rd;
+      const stop = closed ? end : scanTo(record, start, pd, rd);
+      out.push(record.slice(start, stop));
+      i = stop;
     } else {
       let j = i;
       while (j < record.length && record[j] !== pd && record[j] !== rd) j++;
@@ -115,12 +131,17 @@ export function readIgesText(text: string): IgesFile {
   const dir = sectionLines(text, "D");
   const field = (line: string, n: number): string => line.slice(n * 8, n * 8 + 8).trim();
   const entities = new Map<number, IgesEntity>();
+  const missing: number[] = [];
   for (let k = 0; k + 1 < dir.length; k += 2) {
     const a = dir[k] as string;
     const b = dir[k + 1] as string;
     const pointer = k + 1;
     const record = data.get(pointer);
-    if (record === undefined) throw new Error(`IGES entity ${pointer} has no parameter data`);
+    // an entity whose parameter lines are missing (a writer's broken back pointer) is left out and counted, not a refusal
+    if (record === undefined) {
+      missing.push(pointer);
+      continue;
+    }
     const values = fieldsOf(record, pd, rd);
     entities.set(pointer, {
       pointer,
@@ -133,13 +154,80 @@ export function readIgesText(text: string): IgesFile {
     });
   }
   if (entities.size === 0) throw new Error("not an IGES file: no entities");
-  return { global, entities };
+  return { global, entities, missing };
 }
 
-/** The millimetres in one unit, from the name Global parameter 15 gives (1 for millimetres or a name not listed). */
+/**
+ * The millimetres in one unit, from the name Global parameter 15 gives (1 for millimetres or a name not listed).
+ * Used only when the unit flag (parameter 14) is one the spec does not give.
+ */
 export function unitMillimetres(name: string): number {
-  const table: Record<string, number> = { IN: 25.4, INCH: 25.4, MM: 1, CM: 10, M: 1000, FT: 304.8, FEET: 304.8 };
+  const table: Record<string, number> = { IN: 25.4, INCH: 25.4, MM: 1, CM: 10, M: 1000, FT: 304.8, FEET: 304.8, MI: 1609344, KM: 1000000, MIL: 0.0254, UM: 0.001, UIN: 0.0000254 };
   return table[name.toUpperCase()] ?? 1;
+}
+
+/**
+ * The millimetres in one unit, from the unit flag (Global parameter 14), which the spec gives as: 1 inch, 2
+ * millimetre, 4 foot, 5 mile, 6 metre, 7 kilometre, 8 mil, 9 micron, 10 centimetre, 11 microinch (flag 3 is not
+ * given). null for a flag the spec does not give. Checked against occt-import-js's own reading of each flag.
+ */
+export function unitFlagMillimetres(flag: number): number | null {
+  const table: Record<number, number> = { 1: 25.4, 2: 1, 4: 304.8, 5: 1609344, 6: 1000, 7: 1000000, 8: 0.0254, 9: 0.001, 10: 10, 11: 0.0000254 };
+  return table[flag] ?? null;
+}
+
+/** The millimetres in one unit the file's Global section names: its flag when the spec gives it, else its name. */
+export function unitMillimetresOf(global: IgesGlobal): number {
+  return unitFlagMillimetres(global.unitFlag) ?? unitMillimetres(global.unitName);
+}
+
+/**
+ * The diagonal of the box round a file's own points, in its own units: lines, points, vertices, curve control points
+ * and patch corners. A curve's control points reach past its geometry, so this is an upper bound for curved files.
+ */
+export function rawDiagonal(f: IgesFile): number | null {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  const take = (p: readonly number[]): void => p.forEach((v, k) => {
+    lo[k] = Math.min(lo[k] as number, v);
+    hi[k] = Math.max(hi[k] as number, v);
+  });
+  for (const e of f.entities.values()) {
+    if (e.type === 110) {
+      take(point(e.params, 0));
+      take(point(e.params, 3));
+    } else if (e.type === 116) take(point(e.params, 0));
+    else if (e.type === 502) vertexList(e).forEach(take);
+    else if (e.type === 126) curvePoints(e)?.forEach(take);
+    else if (e.type === 128) patchCorners(e)?.forEach(take);
+  }
+  if (!Number.isFinite(lo[0])) return null;
+  return Math.hypot(...[0, 1, 2].map((k) => (hi[k] as number) - (lo[k] as number)));
+}
+
+/** The unit scale occt-import-js's reading of a file is out by: the factor that brings it to the file's own units. */
+export interface UnitCorrection {
+  /** what to multiply occt's coordinates by (1 when they are right, or when no unit explains the difference) */
+  readonly factor: number;
+  /** the unit occt seems to have applied, in millimetres, when it differs from the file's (null when none) */
+  readonly applied: number | null;
+}
+
+/**
+ * Compares occt's extent with the file's own: `seen` is occt's diagonal in millimetres, `raw` the file's own
+ * diagonal, `expected` the millimetres in the file's unit. When occt's ratio is within 3% of the file's unit, it
+ * is right. When it is within 3% of another unit's factor, occt used that unit, and the result is scaled to the
+ * file's own. Any other ratio is left alone: a curved file's control points make its extent a little too large.
+ */
+export function unitCorrection(seen: number, raw: number, expected: number): UnitCorrection {
+  const ratio = seen / raw;
+  const close = (a: number, b: number): boolean => Math.abs(a / b - 1) <= 0.03;
+  if (!Number.isFinite(ratio) || ratio <= 0) return { factor: 1, applied: null };
+  if (close(ratio, expected)) return { factor: 1, applied: null };
+  const table = [25.4, 1, 304.8, 1609344, 1000, 1000000, 0.0254, 0.001, 10, 0.0000254];
+  const used = table.find((u) => close(ratio, u));
+  if (used === undefined) return { factor: 1, applied: null };
+  return { factor: expected / used, applied: used };
 }
 
 /** A parameter as a number, 0 when it is empty or text. */
@@ -328,6 +416,78 @@ export function trimmedOf(f: IgesFile): IgesTrimmed[] {
       corners: patchCorners(patch) ?? [],
       outline,
     });
+  }
+  return out;
+}
+
+/** A general note (212) of the file: one string, placed by its origin, with its character size and angle. */
+export interface IgesNote {
+  readonly pointer: number;
+  readonly level: number;
+  /** the note's origin, in the file's own units (its Z is kept, as the file gives it) */
+  readonly at: [number, number, number];
+  /** the character height, in the file's own units */
+  readonly height: number;
+  /** the character width, in the file's own units */
+  readonly width: number;
+  /** the fifth parameter of each string: 1.5708 (a right angle) in every public file checked; read as the text's angle, unverified */
+  readonly angle: number;
+  readonly text: string;
+}
+
+/**
+ * The general notes of a file (212). Each note holds NN strings, each as a block of twelve values and its text:
+ * the character count, width, height, font, an angle, three zeros, the origin (x, y, z) and the text. Form 0 has
+ * one string; form 6 (checked on forIGES's f408x) has more. The origin is the block's ninth to eleventh value.
+ */
+export function notesOf(f: IgesFile): IgesNote[] {
+  const out: IgesNote[] = [];
+  for (const e of f.entities.values()) {
+    if (e.type !== 212) continue;
+    const strings = Math.max(1, num(e.params[0]));
+    for (let i = 0; i < strings; i++) {
+      const s = 1 + 12 * i;
+      const text = str(e.params[s + 11]);
+      if (text === "" && num(e.params[s]) === 0) continue;
+      out.push({
+        pointer: e.pointer,
+        level: e.level,
+        at: [num(e.params[s + 8]), num(e.params[s + 9]), num(e.params[s + 10])],
+        height: num(e.params[s + 2]),
+        width: num(e.params[s + 1]),
+        angle: num(e.params[s + 4]),
+        text,
+      });
+    }
+  }
+  return out;
+}
+
+/** A copious data entity's polyline in the plan: a linear path (106 forms 11 and 12) as its points, Z kept. */
+export interface IgesPolyline {
+  readonly pointer: number;
+  readonly level: number;
+  readonly points: [number, number, number][];
+}
+
+/**
+ * The linear paths of a file (106 forms 11 and 12, the copious-data polylines). Form 11 holds 2D points: the
+ * interpretation flag, the count N and the Z displacement, then N pairs. Form 12 holds 3D points: the flag, N,
+ * then N triples. The layout is checked on forIGES's f100x (form 11) and f126x (form 12).
+ */
+export function polylinesOf(f: IgesFile): IgesPolyline[] {
+  const out: IgesPolyline[] = [];
+  for (const e of f.entities.values()) {
+    if (e.type !== 106 || (e.form !== 11 && e.form !== 12)) continue;
+    const n = num(e.params[1]);
+    const points: [number, number, number][] = [];
+    if (e.form === 11) {
+      const zt = num(e.params[2]);
+      for (let i = 0; i < n; i++) points.push([num(e.params[3 + 2 * i]), num(e.params[4 + 2 * i]), zt]);
+    } else {
+      for (let i = 0; i < n; i++) points.push(point(e.params, 2 + 3 * i));
+    }
+    out.push({ pointer: e.pointer, level: e.level, points });
   }
   return out;
 }

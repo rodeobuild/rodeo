@@ -15,6 +15,7 @@
 
 import { type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
+import { readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type UnitCorrection } from "./igesRead.ts";
 import { srgbEncode } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 
@@ -50,7 +51,51 @@ export async function readStep(bytes: Uint8Array, load: OcctLoader, options: Rea
 
 /** An IGES file's shapes as a tree of parts, as readStep reads a STEP file's (an IGES file is read whole). */
 export async function readIges(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
-  return readShapes("IGES", [bytes], (occt, b, p) => occt.ReadIgesFile(b, p), load, options.progress);
+  let corrected: UnitCorrection | null = null;
+  const file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress);
+  const c = corrected as UnitCorrection | null;
+  if (c?.applied == null) return file;
+  // the import says when Rodeo set the size right, so a model that still looks wrong can be reported
+  const note = `scaled by ${+c.factor.toPrecision(4)}: OpenCascade read the file in ${unitWord(c.applied)}, its header says ${unitWord(c.applied * c.factor)}`;
+  return { ...file, warnings: [...(file.warnings ?? []), note] };
+}
+
+/** A unit's name for a note, from its millimetres (as unitCorrection's table gives them). */
+function unitWord(mm: number): string {
+  const names: [number, string][] = [[25.4, "inches"], [1, "millimetres"], [304.8, "feet"], [1609344, "miles"], [1000, "metres"], [1e6, "kilometres"], [0.0254, "mils"], [0.001, "microns"], [10, "centimetres"], [0.0000254, "microinches"]];
+  return names.find(([u]) => Math.abs(mm / u - 1) < 1e-6)?.[1] ?? `units of ${mm} mm`;
+}
+
+/**
+ * occt-import-js's IGES reading, scaled to the file's own unit where occt used another one. Rodeo trusts the file's
+ * Global section (igesRead.ts): its own extent in its own units is set against occt's, and a ratio that is one
+ * unit's factor (and not the file's) is taken out. A file Rodeo can't read itself is left as occt gives it.
+ */
+function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) => void): OcctResult {
+  if (!r.success) return r;
+  let file: IgesFile;
+  try {
+    file = readIgesText(new TextDecoder("latin1").decode(bytes));
+  } catch {
+    return r;
+  }
+  const raw = rawDiagonal(file);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const m of r.meshes) {
+    const a = m.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k] as number, a[i + k] as number);
+      hi[k] = Math.max(hi[k] as number, a[i + k] as number);
+    }
+  }
+  if (raw === null || !Number.isFinite(lo[0])) return r;
+  const seen = Math.hypot(...[0, 1, 2].map((k) => (hi[k] as number) - (lo[k] as number)));
+  const correction = unitCorrection(seen, raw, unitMillimetresOf(file.global));
+  const { factor } = correction;
+  if (factor !== 1) said(correction);
+  if (factor !== 1) for (const m of r.meshes) for (let i = 0; i < m.attributes.position.array.length; i++) m.attributes.position.array[i] = (m.attributes.position.array[i] as number) * factor;
+  return r;
 }
 
 /** The file as the pieces to read: the file itself, or a big STEP file's batches (each as bytes). */

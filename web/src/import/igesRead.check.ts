@@ -16,7 +16,7 @@ import type { Model3D } from "../export/scene3d.ts";
 import { readIges } from "./step.ts";
 import type { MeshPart, MeshTreeNode } from "./mesh.ts";
 import { occtLib } from "./occt.ts";
-import { curvePoints, patchCorners, readIgesText, solidsOf, trimmedOf, unitMillimetres, vertexList, type IgesFile } from "./igesRead.ts";
+import { fieldsOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "./igesRead.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -71,7 +71,7 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
   // the units flag changed to inches: the file's own numbers are the same, occt reads them 25.4 times as large
   const inches = r.text.replace(/,2,2HMM,/, ",1,2HIN,");
   const fi = readIgesText(inches);
-  check(fi.global.unitFlag === 1 && fi.global.unitName === "IN" && unitMillimetres(fi.global.unitName) === 25.4, "IGES units: a file that says IN gives 25.4 mm to the unit");
+  check(fi.global.unitFlag === 1 && fi.global.unitName === "IN" && unitMillimetresOf(fi.global) === 25.4, "IGES units: a file that says IN gives 25.4 mm to the unit");
   const occt = await occtLib();
   const parts = (n: MeshTreeNode): MeshPart[] => [...n.parts, ...n.groups.flatMap(parts)];
   const read = await readIges(bytesOf(inches), async () => occt);
@@ -95,9 +95,29 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
   check(faces.every((t) => t.name === "Plate" && t.colour !== null && Math.abs((t.colour?.[1] ?? 0) - 1) < 0.001), "IGES trimmed surfaces: named and coloured green as the object");
 }
 
-// the public files, when a folder is given: version, units, what each holds, and the extents against occt's. The
-// factor occt applies is the ratio of its extent to the file's own, which must be the unit's millimetres when the file
-// names its unit; a file with no unit name is reported with the factor occt used, not checked.
+// the unit flag and the Hollerith count: a count that runs past its string (Rhino's testfile.igs writes 38 for a 32-character path) must not shift the fields after it
+{
+  const global = "1H,,1H;,,38HC:\\Users\\PP\\Desktop\\testfile.igs,26HRhinoceros ( Jul 27 2022 ),31HTrout Lake IGES 012 Jul 27 2022,32,38,6,308,15,,1.0D0,2,2HMM,1,0.254D0,13H231116.083049,0.001D0,39.0D0,,,10,0,13H231116.083049;";
+  const fields = fieldsOf(global);
+  check(fields[13] === 2 && fields[14] === "MM", `IGES Global: a Hollerith count one too long (Rhino's testfile.igs) leaves the unit flag and name right (flag ${String(fields[13])}, ${String(fields[14])})`);
+  check(fields[3] === "C:\\Users\\PP\\Desktop\\testfile.igs", "IGES Global: the path string ends at its comma, not at its count");
+}
+{
+  // the unit flags the spec gives, each with its millimetres: occt-import-js reads each one this way (checked on the cube, flag by flag)
+  const want: [number, number][] = [[1, 25.4], [2, 1], [4, 304.8], [5, 1609344], [6, 1000], [7, 1000000], [8, 0.0254], [9, 0.001], [10, 10], [11, 0.0000254]];
+  check(want.every(([flag, mm]) => unitFlagMillimetres(flag) === mm), "IGES unit flags: 1 inch, 2 mm, 4 foot, 5 mile, 6 metre, 7 km, 8 mil, 9 micron, 10 cm, 11 microinch");
+  check(unitFlagMillimetres(3) === null && unitFlagMillimetres(12) === null, "IGES unit flags: 3 and 12 are not given, so the name is used");
+  // the correction: occt's ratio of its extent to the file's own
+  const fix = unitCorrection(25.4 * 100, 100, 1);
+  check(Math.abs(fix.factor - 1 / 25.4) < 1e-9 && fix.applied === 25.4, "IGES units: occt at inches on a millimetre file is scaled back by 1/25.4");
+  check(unitCorrection(100.5, 100, 1).factor === 1, "IGES units: a ratio within 3% of the file's own unit is left alone");
+  check(unitCorrection(60, 100, 1).factor === 1, "IGES units: a ratio that is no unit's factor is left alone (a curved file's control points)");
+  check(unitCorrection(1000 * 100, 100, 25.4).factor === 25.4 / 1000 && unitCorrection(1000 * 100, 100, 25.4).applied === 1000, "IGES units: occt at metres on an inch file is scaled to inches");
+}
+
+// the public files, when a folder is given: version, units, the unit occt used against the file's own, and the rule's
+// result. Only a file with no curves or surfaces has exact control points, so only those are checked; the rest are
+// printed as info (their control points, and rational weights, reach past the geometry).
 const dir = process.env.IGES_SAMPLES;
 if (dir && existsSync(dir)) {
   const occt = await occtLib();
@@ -117,19 +137,8 @@ if (dir && existsSync(dir)) {
       const census = new Map<number, number>();
       for (const e of f.entities.values()) census.set(e.type, (census.get(e.type) ?? 0) + 1);
       const types = [...census].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}x${n}`).join(" ");
-      // the extent in the file's own numbers: its lines, points, vertices and curve points
-      const lo = [Infinity, Infinity, Infinity];
-      const hi = [-Infinity, -Infinity, -Infinity];
-      const take = (p: readonly number[]): void => p.forEach((v, k) => { lo[k] = Math.min(lo[k] as number, v); hi[k] = Math.max(hi[k] as number, v); });
-      for (const e of f.entities.values()) {
-        if (e.type === 110) { take(e.params.slice(0, 3) as number[]); take(e.params.slice(3, 6) as number[]); }
-        if (e.type === 116) take(e.params.slice(0, 3) as number[]);
-        if (e.type === 502) vertexList(e).forEach(take);
-        if (e.type === 126) curvePoints(e)?.forEach(take);
-        if (e.type === 128) patchCorners(e)?.forEach(take);
-      }
-      const own = Math.hypot(...[0, 1, 2].map((k) => (hi[k] as number) - (lo[k] as number)));
-      const solids = solidsOf(f).length;
+      const raw = rawDiagonal(f);
+      const expected = unitMillimetresOf(f.global);
       let read;
       try {
         read = await readIges(bytesOf(text), async () => occt);
@@ -141,15 +150,31 @@ if (dir && existsSync(dir)) {
       const oo = [Infinity, Infinity, Infinity];
       const oh = [-Infinity, -Infinity, -Infinity];
       for (const p of occtParts(read.tree!.top)) for (const fc of p.faces) for (let i = 0; i < fc.length; i += 3) for (let k = 0; k < 3; k++) { oo[k] = Math.min(oo[k] as number, fc[i + k] as number); oh[k] = Math.max(oh[k] as number, fc[i + k] as number); }
-      const seen = Math.hypot(...[0, 1, 2].map((k) => (oh[k] as number) - (oo[k] as number)));
-      const factor = seen / own;
-      const named = f.global.unitName !== "";
-      const mm = unitMillimetres(f.global.unitName);
-      console.log(`  ${sub}/${name}: version ${f.global.version}, unit flag ${f.global.unitFlag} "${f.global.unitName}", solids ${solids}, entities ${f.entities.size}: ${types}; occt applies ${factor.toFixed(4)} (the name says ${mm})`);
-      // only a file of lines, points and vertices has exact extents: a curve or surface file's control points reach past its geometry, so its factor is printed as info
-      const exact = ![...f.entities.values()].some((e) => e.type === 126 || e.type === 128);
-      if (named && exact) check(Number.isFinite(factor) && Math.abs(factor - mm) / mm < 0.02, `${sub}/${name}: occt's size is the file's own times its unit (${factor.toFixed(3)} against ${mm})`);
-      else if (named) console.log(`    info: ${name} has curves or surfaces, so its extent is control points; occt factor ${factor.toFixed(4)} against ${mm}`);
+      const out = Math.hypot(...[0, 1, 2].map((k) => (oh[k] as number) - (oo[k] as number)));
+      // any curve or surface: its control points reach past the geometry, and an arc or ruled surface has no exact corners
+      const curvedTypes = new Set([100, 102, 104, 108, 112, 114, 118, 120, 122, 124, 126, 128, 130, 140, 141, 142, 143, 144]);
+      const curved = [...f.entities.values()].some((e) => curvedTypes.has(e.type));
+      const ratio = out / (raw ?? NaN);
+      console.log(`  ${sub}/${name}: version ${f.global.version}, unit flag ${f.global.unitFlag} "${f.global.unitName}" (${expected} mm), entities ${f.entities.size}: ${types}; read at ${out.toFixed(3)} mm against the file's own ${raw?.toFixed(3)} x ${expected} = ${((raw ?? 0) * expected).toFixed(3)}`);
+      if (raw !== null && !curved && Number.isFinite(out)) check(Math.abs(out / (raw * expected) - 1) < 0.03, `${sub}/${name}: the read size is the file's own times its unit (ratio ${ratio.toFixed(4)})`);
+      else console.log(`    info: ${name} has curves or surfaces, or no exact extent; not checked against its unit`);
+      if (name === "f100x.igs") {
+        const notes = notesOf(f);
+        check(notes.map((n) => n.text).join("|") === "A|B|XT|EXAMPLE 1|EXAMPLE 2|YT", `${sub}/${name}: six general notes (212 form 0) read: ${notes.map((n) => n.text).join(", ")}`);
+        const a = notes.find((n) => n.text === "A");
+        check(a !== undefined && Math.abs(a.at[0] - 4.254) < 1e-9 && Math.abs(a.at[1] - 1.3875) < 1e-9 && Math.abs(a.height - 0.125) < 1e-9, `${sub}/${name}: note "A" at (4.254, 1.3875) with height 0.125 (its origin is the block's ninth value)`);
+        const paths = polylinesOf(f).filter((p) => p.points.length === 5);
+        check(paths.length === 2 && paths.every((p) => p.points.every((q) => q[2] === 0)), `${sub}/${name}: two copious-data paths (106 form 11) of five points, Z 0`);
+      }
+      if (name === "f408x.igs") {
+        const notes = notesOf(f);
+        check(notes.length === 6 && notes.find((n) => n.text === "Twice")?.at[0] === 12, `${sub}/${name}: six notes of form 6 strings (212 form 6), "Twice" at x 12`);
+      }
+      if (name === "f126x.igs") {
+        const paths = polylinesOf(f);
+        check(paths.length === 1 && paths[0]?.points.length === 6 && paths[0]?.points[0]?.join() === "-178,109,0", `${sub}/${name}: one copious-data path of six points (106 form 12), first at (-178, 109, 0)`);
+      }
+      if (name === "testfile.igs") check(Math.abs(oo[0] as number + 17.471) < 0.01 && Math.abs((oh[0] as number) - 22.269) < 0.01, `${sub}/${name}: Rhino's testfile.igs (flag 2 MM, Hollerith count 38 for a 32-character path) reads at its own millimetres (x ${(oo[0] as number).toFixed(3)}..${(oh[0] as number).toFixed(3)})`);
     }
   }
 } else {
