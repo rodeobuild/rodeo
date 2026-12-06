@@ -212,6 +212,7 @@ Code: `web/src/import/rvt.ts`, `web/src/app/revitFile.ts`
 
 ## Open questions
 
+- **A public 2022 project reads with no objects and no note.** `ModelCreation.rvt` (ADN-DevTech RevitTrainingMaterial, `Sample Drawing/`, MIT) opens with 0 objects and says nothing, while `LittleHouse.rvt` from the same folder reads 35. It is the start file of the API course's model-creation lab, so it may really be empty; check its element table before counting it as a reader gap, and say "no model elements" when a project has none. Revit 2014's public `rac_basic_sample_project.rvt` reads 811 objects, 351 of them as see-through bounding boxes, and `rst_basic_sample_project.rvt` 249 (found 2026-12-06 by the public-file hunt).
 - **BasicFileInfo stream version.** The comment in `rvt.ts` says 9 in Revit 2015 and 14 from 2021. The survey (phi-ag's reader) says 10 for 2017 and 2018, 13 for 2019 and 2020, 14 for 2021 to 2025, and does not give 2016. A file of each release would settle it.
 - **Wall layers.** The guide (`docs/guide/import-export.md`, Revit projects) says "Walls come in without their layers yet", but `rvtBuilding.ts` (`componentsOf`) and `rvtBuilding.check.ts` keep a wall's layers when they add up to its thickness. The code and its check are probably current; the guide is not.
 - **The CFB header's unread fields.** Byte order (+0x1C), the minor and major version (+0x18, +0x1A) and the sector counts are not read. The reader accepts sector shift 12 (version 4), but no Revit file of that version has been seen, so whether any Revit release writes one is unknown.

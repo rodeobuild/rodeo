@@ -168,6 +168,7 @@ Code: `web/src/import/skp.ts` (`fill`, `count`), `web/src/export/skp.ts` (the 2D
 
 ## Open questions
 
+- **A SketchUp 2021 Live Component file is refused.** SketchUp's own test file `LiveComponent.skp` (testup-2, `tests/SketchUp Ruby API/misc test files`, header `{21.0.0}`, MIT) fails in openskp 1.8.0's classic-format path with "implausible definition count": after the definition list's `CLayer` anchor the next u32 is past a million, and neither of openskp's SketchUp 2020 filler retries finds the list. A Live Component (2021 on) likely adds a block there that the parser does not expect. The fix belongs in openskp (report it upstream with the public file); 29 of the 33 other testup-2 files read. Found 2026-12-06 by the public-file hunt.
 - **openskp's source was not in this worktree on the first pass.** The 1.8.0 package in the adoring-sammet worktree was read for this version of the page. Its typings and code are the authority here; the other worktrees' copies should be the same 1.8.0 package, but that was not compared.
 - **Face tags are dropped on import.** Export writes a face on its own tag when it differs from its object's class, but openskp's Face.layer is never read, so a round trip loses those tags.
 - **Guide points come back on Guides.** Export calls addConstructionPoint with no options, so a point's tag never survives. openskp's writer takes a layer (GuideOptions.layer).
