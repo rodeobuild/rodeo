@@ -115,10 +115,10 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 | Vectorworks 2020 | VW25 | 2019 | ❔ | ⬜ |  | no file seen |
 | Vectorworks 2021 | VW26, format 210 | 2020 | ✅ | ⬜ |  | a public file saved by Vectorworks 2021 reads |
 | Vectorworks 2022 | VW27, format 214 | 2021 | ✅ | ⬜ |  |  |
-| Vectorworks 2023 | VW28, format 217 | 2022 | ✅ | 🟡 | `2023` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
-| Vectorworks 2024 | VW29, format 220 | 2023 | ✅ | 🟡 | `2024` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
-| Vectorworks 2025 | VW30, format 223 | 2024 | ✅ | 🟡 | `2025` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
-| Vectorworks 2026 | VW31, format 228 | 2025 | ✅ | 🟡 | `2026` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
+| Vectorworks 2023 | VW28, format 217 | 2022 | ✅ | 🟡 | `2023` | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |
+| Vectorworks 2024 | VW29, format 220 | 2023 | ✅ | 🟡 | `2024` | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |
+| Vectorworks 2025 | VW30, format 223 | 2024 | ✅ | 🟡 | `2025` | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |
+| Vectorworks 2026 | VW31, format 228 | 2025 | ✅ | 🟡 | `2026` | matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself |
 | Vectorworks 2027 | VW32, format 232 | 2026 | ✅ | ⬜ |  |  |
 
 ### AutoCAD DWG (.dwg)

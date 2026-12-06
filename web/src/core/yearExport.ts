@@ -277,6 +277,21 @@ function fieldsFor2023(body: Uint8Array, at: number): Uint8Array | null {
 
 const SYMBOL_FIELDS = 0x112;
 
+// ---- materials (19) ------------------------------------------------------------------------------
+//
+// A material's body is 225 bytes in 2027 and 223 in 2023 (resource.material.simple, a 2027 source
+// and its 2023 save): the 2027 one holds a u16 2 at +0xd2 that the 2023 one lacks, and the rest of
+// the body is the same. The corpus has one material save (2023), so the step's year is the one the
+// ledger gave for materials: a 2026 material is taken as the 2027 layout, and 2025 down as the 2023
+// one. Only a body of that exact size with that u16 is changed; any other is left as it is and counted
+// in the notes.
+
+const MATERIAL_EXTRA = 0xd2;
+const MATERIAL_2027 = 225;
+
+const materialFor2025: YearRule = (body) =>
+  body.length === MATERIAL_2027 && u16At(body, MATERIAL_EXTRA) === 2 ? without(body, MATERIAL_EXTRA, 2) : null;
+
 const symbolFor2026: YearRule = (body) => (body.length === 292 ? fieldsFor2026(body, SYMBOL_FIELDS) : null);
 const symbolFor2025: YearRule = (body) => (body.length === 292 ? fieldsFor2025(body, SYMBOL_FIELDS) : null);
 const symbolFor2023: YearRule = (body) => (body.length === 294 ? fieldsFor2023(body, SYMBOL_FIELDS) : null);
@@ -312,6 +327,7 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
   2026: new Map<number, YearRule>([[16, symbolFor2026], [86, pluginFor2026], ...forTypes(STYLES, styleFor2026)]),
   2025: new Map<number, YearRule>([
     [16, symbolFor2025],
+    [19, materialFor2025],
     [31, layerFor2025],
     [43, viewFor2025],
     [69, componentsFor2025],
@@ -330,11 +346,10 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
 /**
  * Types whose layout changes on the way down but whose rule isn't worked out, with the steps (by
  * the year they lead to) in which they change: walls (68) hold a style's settings, which change in
- * 2026, 2025 and 2023, and blocks of their own; materials (19) lose a u16 before a text in 2025.
+ * 2026, 2025 and 2023, and blocks of their own. (Materials, 19, are in STEPS.)
  */
 const UNDETERMINED: ReadonlyMap<number, { steps: readonly number[]; name: string }> = new Map([
   [68, { steps: [2026, 2025, 2023], name: "wall" }],
-  [19, { steps: [2025], name: "material" }],
 ]);
 
 /** What a conversion left as it found it, to say in the notes. */

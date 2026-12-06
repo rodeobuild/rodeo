@@ -60,7 +60,7 @@ const row = (id: string, name: string, year: number | undefined, marker: string 
 });
 
 /** What every Vectorworks year Rodeo writes is checked by, and not checked by. */
-const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself";
+const VW_WRITTEN = "matches Vectorworks' own save for this year record for record, but for walls, which keep the newer layout (the export says so); materials take the older layout by a rule checked on one material; not yet opened in Vectorworks itself";
 
 /** A Vectorworks year from 2018 on: written when yearExport.ts writes it. */
 const vw = (year: number, released: number, marker: string, read: Support, note?: string): VersionRow => {

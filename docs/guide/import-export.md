@@ -46,7 +46,7 @@ The file's coordinates are always millimetres, whatever units the drawing shows,
 
 **File › Export › Export Vectorworks…** asks which Vectorworks the file is for: the drawing's own year (a new drawing's is 2026), written as it is, or an older one down to 2023. The file is named as Vectorworks names its own, "plan v2024.vwx", and the drawing you have open stays as it is. A file for an older year opens in every newer Vectorworks too. **Save As…** and **Save a Copy As…** a `.vwx` ask the same.
 
-**Limits:** walls and materials are written as the drawing's own year keeps them, and the export says how many; an older Vectorworks may not read those. Each export has been compared record by record with Vectorworks' own save for that year, and has not yet been opened in Vectorworks itself, so check an exported file before relying on it. Vectorworks 2022 and older aren't written yet.
+**Limits:** walls are written as the drawing's own year keeps them, and the export says how many; an older Vectorworks may not read those. Each export has been compared record by record with Vectorworks' own save for that year, and has not yet been opened in Vectorworks itself, so check an exported file before relying on it. Vectorworks 2022 and older aren't written yet.
 
 ### Versions of the files Rodeo writes
 

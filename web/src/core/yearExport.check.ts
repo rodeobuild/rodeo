@@ -5,6 +5,7 @@
 // public rosetta corpus), which this check doesn't hold.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { blankDrawing } from "./blank.ts";
 import { concat, encodeUtf16, setU16, setU32, u32be } from "./bytes.ts";
 import { readContainer, writeContainer } from "./container.ts";
@@ -329,13 +330,38 @@ console.log("ok  symbol definitions and plug-in objects: their last fields move 
   assert.equal(out[0], rect, "a type with no rule is the same record");
   assert.equal(out[1], wall);
   assert.equal(out[2], material);
-  assert.deepEqual([...report.undetermined], [[68, 1], [19, 1]], "walls and materials are counted");
+  assert.deepEqual([...report.undetermined], [[68, 1]], "walls are counted as undetermined");
+  assert.deepEqual([...report.unfit], [[19, 1]], "a material without the 2027 u16 is left as it is");
   const near = newReport();
   recordsForYear([wall, material], 2027, 2026, near);
   assert.deepEqual([...near.undetermined], [[68, 1]], "a material is 2026's as it is");
   const late = newReport();
   recordsForYear([wall, material], 2025, 2024, late);
   assert.deepEqual([...late.undetermined], [], "neither changes between 2025 and 2024");
+
+  // a 2027 material (225 bytes, u16 2 at +0xd2) goes to 2023 as the 2023 save of resource.material.simple
+  // has it: 223 bytes without that u16, every other byte the same. Built here, not read from the corpus.
+  const body27 = new Uint8Array(225);
+  for (const p of [0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x11, 0x12]) body27[p] = 1;
+  body27[0x14] = 0x80;
+  body27[0x15] = 0x02;
+  body27[0xd2] = 0x02;
+  const body23 = new Uint8Array(223);
+  body23.set(body27.subarray(0, 0xd2), 0);
+  body23.set(body27.subarray(0xd4), 0xd2);
+  const m27 = recordsForYear([record(19, body27)], 2027, 2023, newReport());
+  assert.deepEqual(m27[0].subarray(HEAD), body23, "the 2027 material's u16 goes in the 2025 step");
+  assert.equal(m27[0][0x19], 19);
+  assert.equal(new DataView(m27[0].buffer, m27[0].byteOffset).getUint32(0, true), m27[0].length, "the record's size is its own");
+  const m25 = recordsForYear([record(19, body27)], 2027, 2025, newReport());
+  assert.equal(m25[0].length, HEAD + 223, "2025 is laid out as 2023 for a material");
+  const m26 = recordsForYear([record(19, body27)], 2027, 2026, newReport());
+  assert.equal(m26[0].length, HEAD + 225, "2026 keeps the 2027 layout");
+  const zeroAt = body27.slice();
+  zeroAt[0xd2] = 0;
+  const left = newReport();
+  recordsForYear([record(19, zeroAt)], 2027, 2023, left);
+  assert.deepEqual([...left.unfit], [[19, 1]], "a material whose u16 is not 2 is left");
 
   // through a whole file: the notes say what was left
   const c = readContainer(blank);
@@ -344,4 +370,30 @@ console.log("ok  symbol definitions and plug-in objects: their last fields move 
   assert.deepEqual(notes, ["2 walls keep their Vectorworks 2026 layout, which Vectorworks 2023 may not read"]);
   assert.equal(fileYear(bytes), 2023);
 }
-console.log("ok  other records pass through; walls and materials are left and said so");
+console.log("ok  other records pass through; walls are left and said so, materials take the 2027 u16 out");
+
+// With the public rosetta corpus (ROSETTA_DIR names its folder), the 2027 source of
+// resource.material.simple exported to 2023 has its material body byte for byte as the 2023 save has
+// it. Only that record is compared: walls (68) have no rule yet, so their bodies don't match.
+const rosettaDir = process.env.ROSETTA_DIR;
+if (rosettaDir) {
+  const bodiesOf = (bytes: Uint8Array, type: number): Uint8Array[] => {
+    const raw = readContainer(bytes).raw;
+    const out: Uint8Array[] = [];
+    for (let p = 0; p + 0x50 <= raw.length; ) {
+      const size = new DataView(raw.buffer, raw.byteOffset + p, 4).getUint32(0, true);
+      if (size < HEAD || p + size > raw.length) throw new Error(`a record at +0x${p.toString(16)} doesn't fit`);
+      if (raw[p + 0x19] === type) out.push(raw.slice(p + HEAD, p + size));
+      p += size;
+    }
+    return out;
+  };
+  const source = new Uint8Array(readFileSync(`${rosettaDir}/sources/resource.material.simple.vwx`));
+  const save = new Uint8Array(readFileSync(`${rosettaDir}/files/resource.material.simple/resource.material.simple.v2023.vwx`));
+  const { bytes } = exportForYear(source, 2023);
+  const got = bodiesOf(bytes, 19);
+  const want = bodiesOf(save, 19);
+  assert.equal(got.length, 1, "one material in the export");
+  assert.deepEqual(got[0], want[0], "the 2027 material, exported to 2023, is the 2023 save's material");
+  console.log("ok  rosetta resource.material.simple: 2027 source exported to 2023 has the save's material body");
+}

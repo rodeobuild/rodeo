@@ -438,6 +438,15 @@ open in Rodeo with the layers, classes, objects per layer and 3D triangles of
 the source. That shows the files are whole, not that the layouts are right:
 Rodeo reads these types in every year's shape.
 
+**Materials and walls, 2027 against 2023 (measured 2026-12-06).** A material (19) in the 2027
+source of resource.material.simple is 225 bytes, its 2023 save 223: the 2027 body has a u16 2 at
++0xd2 (body offset) that the 2023 one lacks, and the rest is the same. yearExport.ts takes it out on
+the way to 2025, checked on that one material. A wall (68) is 79 bytes longer in 2027 than in its
+2023 save in three cases (143 in one with a door and window): two "Wall Closure-1" name blocks,
+two 00 00 00 01 words, a 5-byte run and four flag bytes that are 01 in 2027 and 00 in 2023. The
+corpus has no 2024 to 2026 wall to split those into steps, so walls stay in the 2027 layout on
+export. The header bytes 0x8f and the record-header bytes are tabled in docs/formats/vwx.md.
+
 **A rule checks before it moves bytes.** A record that isn't laid out as the
 year above lays it out (a layer Rodeo made from an older template, a style
 with no closure name) is left as it is and counted in the notes, so a drawing

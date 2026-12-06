@@ -15,7 +15,7 @@ The body is Snappy chunks of records from the 2021 layout on (2020 by FORMAT.md 
 | Checks | `web/src/core/container.check.ts`, `legacy.check.ts`, `legacyDoc.check.ts`, `legacyMid.check.ts`, `legacyLate.check.ts`, `legacyEarly.check.ts`, `blank.check.ts`, `yearExport.check.ts`, `held.check.ts`, `layerRead.check.ts`, `newResources.check.ts`, `textureShaders.check.ts` |
 | References | [lkraider/vwx-export](https://github.com/lkraider/vwx-export) (Apache-2.0 code, CC-BY-4.0 docs): an independent `.vwx` container and 2027-layout reader, with its docs/format/versions.md. [OpenAEC-Foundation/vectorworks-dll](https://github.com/OpenAEC-Foundation/vectorworks-dll) (its docs/FORMAT.md): pre-alpha, licence not stated, the maintainers ask that it be read for facts only. [lkraider/vwx-rosetta](https://github.com/lkraider/vwx-rosetta) (Apache-2.0): 2027 sources with each saved back for 2022 to 2026, plus Vectorworks' own exports. PRONOM signatures fmt/450, 451, 686 and 1136 to 1141 (MiniCAD and VectorWorks 6 to 12.5), as cited by vwx-export. Vectorworks' scripting reference ([Vectorworks/developer-scripting](https://github.com/Vectorworks/developer-scripting)) gives the object type numbers |
 | Test files | vwx-rosetta cases (public; the 2027 sources and their 2022 to 2026 saves and exports). FORMAT.md describes its 2016, 2017 and 2018/2019 files as public (not named here); the 2013 file, the 2022 reference and the 2023 to 2026 demo saves are a private sample |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Last swept | 2026-12-06 against `6736d769` |
 
 ## Versions
 
@@ -66,8 +66,9 @@ Code: `web/src/core/container.ts`, `web/src/core/settings.ts`, `web/src/core/bla
 - [ ] 🟠 **0x45: major version byte** — 2013 to 2026 — keeps — seen as 13, 21, 26 and 29 in files of those versions (FORMAT §1.2); not read
 - [x] ✅ **0x50: build number (u32 BE)** — 2013 on — Rodeo: reads, keeps — readHead; blank drawings write 885363, the build of the Vectorworks 2027 (32.1.0) that saved rosetta's blank (834101, VW31.2.0, before 2026-12-06); exports keep their exporter's build
 - [x] ✅ **0x54: total file size (u32 BE)** — all — Rodeo: reads, writes — readHead refuses a file cut short or longer than this says; writeContainer rewrites it; a file of 4 GB or more keeps the low 32 bits
-- [ ] 🟠 **0x58 and 0x5c: u32 BE each** — all — keeps — differ in every file, saved or exported; not understood; preserved as they are (FORMAT §1, §8)
-- [ ] 🟡 **0x62: `BUILD: <n>` text** — 2008 on — Rodeo: writes — `BUILD: ` and the build number in ASCII, zero-padded to 0x8e, after a zero u16 at 0x60. At 0x62 in every save seen, from 2008 (VW13) to 2027 (VW32), public files and rosetta's alike, so FORMAT §1's 0x60 was wrong and is fixed. Blank drawings, as exports, now leave 0x60 to 0x8f zero (they wrote `BUILD: 834101` there before 2026-12-06). Exports zero 0x60 to 0x8f. The byte at 0x8f differs between files and is not known
+- [ ] 🟠 **0x58 and 0x5c: u32 BE each** — all — keeps — differ in every file, saved or exported; not understood; preserved as they are (FORMAT §1, §8). Swept 2026-12-06 over 348 files (table under Header words below): 0x58 is a different value in nearly every file; for six files, neither word equals the file's length (0x54), its stream length or its record count
+- [ ] 🟡 **0x62: `BUILD: <n>` text** — 2008 on — Rodeo: writes — `BUILD: ` and the build number in ASCII, zero-padded to 0x8e, after a zero u16 at 0x60. At 0x62 in every save seen, from 2008 (VW13) to 2027 (VW32), public files and rosetta's alike, so FORMAT §1's 0x60 was wrong and is fixed. Blank drawings, as exports, now leave 0x60 to 0x8f zero (they wrote `BUILD: 834101` there before 2026-12-06). Exports zero 0x60 to 0x8f. The byte at 0x8f is on its own line below
+- [ ] 🟠 **0x8f: one byte, zero in every save before 2027** — 2022 to 2027 — keeps, exports write 0 — swept 2026-12-06: 0 in all 139 rosetta 2023 saves and in the 2024, 2025 and 2026 saves of four cases each; 0x23 in 133 of 187 rosetta 2027 sources, 0x28 in 27, 0x26 in 13, 0x27 in 11, 0x24 in 2, 0x29 in 1 (their value differs by case, not by year). The two 2022 Ladybug drawings hold 0x95 and 0x02 (`version-samples/vwx`, not rosetta). It is the byte before the settings block's count (`yearExport.ts`), so the count is the likely thing it follows; not checked
 - [ ] 🟡 **Settings block length by layout** — 2013 0x880; 2016 0x8a8; 2017 0x8b8; 2018 on 0x9e0 — all — Rodeo: reads (the length is in the first u32 of the block) — FORMAT §1.1 to §1.3; the block is the header's, copied whole
 - [x] ✅ **Length unit in an inch (f64 at 0x1ac)** — 2018 on — Rodeo: reads, writes — 25.4 for millimetres, 1 for feet and inches (counted in inches); `unitsName` checks it against the unit's table entry
 - [x] ✅ **Area and volume units per square and cubic inch (f64 at 0x1b4, 0x1bc)** — 2018 on — Rodeo: writes (reads for pre-2018 sizes, `unitsBySize`) — 0.0254² and 0.0254³ for metres, 1/144 and 1/1728 for feet
@@ -164,20 +165,44 @@ Code: `web/src/core/records.ts`, `web/src/core/container.ts`, `web/src/core/lega
 - [x] ✅ **+0x00 u64: record size, including the header** — §2 — Rodeo: reads, writes — the stream is records end to end with no gaps (56,923 in the sample); `joinRecords` sets it
 - [x] ✅ **+0x08 u64: next-sibling mark** — §2 — Rodeo: reads, writes — 0 for the last of a list, otherwise 0x05792ca4; a terminator carries 0 and the item before it keeps the mark
 - [ ] 🟡 **+0x10 u64: aux-list pointer** — §2 — Rodeo: reads, writes — non-zero exactly when the record has aux records, and unique; clones take a fresh value; what the value points to is not known (FORMAT says likely)
-- [ ] 🟠 **+0x18 u8 and +0x1c 3 bytes** — §2 — keeps — zero in nearly every 2013 record (`legacy.ts`: the 3 bytes at +0x1c are non-zero in 2 of 8,602); not named in FORMAT §2 and not checked on 2018 on
+- [ ] 🟠 **+0x18 u8 and +0x1c 3 bytes** — §2 — keeps — zero in nearly every 2013 record (`legacy.ts`: the 3 bytes at +0x1c are non-zero in 2 of 8,602). Swept 2026-12-06: no record of the 348 files (2018 on, 2027 included) has a non-zero +0x1c, so the 2013 three bytes do not carry over. +0x18 is non-zero only on type 0 terminators (values such as 0x22, 0x50, 0x6c, 0x74, 0xe0 in every year), so it is not a per-object value; what it counts is not known
 - [x] ✅ **+0x19 u8: object type** — §2 — Rodeo: reads — `TYPE_NAMES` names the types Rodeo meets (the names are on the objects page); unknown values read as `type-n`
 - [x] ✅ **+0x1a u16: name index** — §2 — Rodeo: reads, writes — into the name table (§3); 0 for unnamed
-- [ ] 🟡 **+0x1f u8: flags** — §2 — Rodeo: reads, copies on clone — 0x40 on nearly every record; 0x41 and 0x48 and 0xc0 also seen; 0x80 on every rectangle and text of one container; 0x01 on about a quarter of lines and polygons in some containers; 0x08 on lines and polygons inside groups. None tracks object locking yet
+- [ ] 🟡 **+0x1f u8: flags** — §2 — Rodeo: reads, copies on clone — mostly one value per type, in every file: 0x00 on type 0 terminators (and on type 116 in four files), 0x40 on the containers and the style and class records (69, 76, 43, 44, 57, 65, 77, 79, 102, 119, 124, 127, 19 and others), 0x41 on the drawn objects and their lists (11, 2, 31, 33, 47, 48, 54, 55, 74, 78, 94, 112), 0xc0 on the palette (80, in 189 records), 0xc1 on 29 and 47 in a few records, 0x48 on 11, 2, 24, 5, 84 and 21 in a few. Swept 2026-12-06 over the 348 files. The bits' meaning is not known, and none tracks object locking (the earlier 0x80 and 0x01 readings were one container each)
 - [x] ✅ **+0x20 u32: class index** — §2 — Rodeo: reads, writes — into the name table (classes are in the name table, §3)
 - [ ] 🟡 **+0x24 u16: by-class flags** — §2 — Rodeo: reads — which attributes come from the class (§6); the bits in use are on the Classes line below. Bits 2, 7, 8 and 10 are not drawn; 0xffff sets all (confirmed on 2023 and 2026)
 - [x] ✅ **+0x26 u64: owner pointer** — §2 — Rodeo: reads, writes — the address of the parent at save time, shared by siblings; the tree is rebuilt from it (`buildTree`)
 - [x] ✅ **+0x38: 16-byte GUID** — §2 — Rodeo: reads, writes — little-endian first three groups; new records take a version-4 GUID. Records from 2013 to 2016 have none and get one made in the reader
-- [ ] 🟠 **+0x2e: 10 bytes copied from the 2013 header** — 2013 on — keeps — meaning not known (`legacy.ts`)
-- [ ] 🟡 **+0x48: 8 bytes** — §2 — keeps — zero in the 2018 header (`legacy.ts`); not checked across every file
+- [ ] 🟠 **+0x2e: 10 bytes copied from the 2013 header** — 2013 on — keeps — meaning not known (`legacy.ts`). Swept 2026-12-06: the byte at +0x2e is zero in every record of 2022 to 2026 saves and in most of the 2023 and 2027 ones; the non-zero ones are on types 84, 24, 5 and 40 only. The other nine bytes are not looked at
+- [ ] 🟡 **+0x48: 8 bytes** — §2 — keeps — zero in the 2018 header (`legacy.ts`). Swept 2026-12-06: zero in every record of the 2023 to 2026 rosetta saves (139 and 4 each), nonzero in the rosetta 2027 sources on most types (values 0x10 to 0xf0 in steps of 0x10, on types 2, 5, 11, 21, 24, 31, 34, 86 and others, walls included), and in the 2022 Ladybug drawings on types 2, 5, 6, 10, 21, 31 and 86. Its meaning is not known; the 2027 sources are the first year where it changes what is in the record
 - [x] ✅ **Tree rebuild from owner pointers (`buildTree`)** — §2 — Rodeo: reads — pre-order: a parent, its aux records, its children, then a type-0 terminator. Reproduces the 56,923-record sample's tree
 - [ ] 🟡 **Writing a new record by cloning a template** — §2 — Rodeo: writes — copy a same-type record with its aux children, a new GUID, fresh +0x10 values, the parent's child-list owner, and a fresh owner for each container inside. Works in openvwx and the TypeScript reader; not opened in Vectorworks
 - [ ] 🟡 **Terminator (type 0)** — §2 — Rodeo: reads, writes — 0x58 bytes in new drawings (`blank.ts`); the u64 at +0x50 is not understood and is written as zero (FORMAT §8: close to but not equal to a stream offset)
 - [ ] 🟡 **Top-level order: document data, then the layer list** — §2 — Rodeo: reads, writes — root data: aux 76, header 33, name table 55, symbol library 54, class list 57, the rest, palette 80 last; then layers 31 in stacking order, each with its records, and a terminator
+
+### Header words and record-header bytes by year (swept 2026-12-06)
+
+Read from the bytes of each file (the header from the file itself, the records from the decompressed stream). The 2018 Ladybug drawings are left out of the record columns: the reader converts a 2018 file to the 2018+ layout, so its records are not the file's own. Per-file rows are in `openvwx-scratch/format-teams/batch7/scratch/fields.tsv`.
+
+| group (files) | format at 0x36 | 0x8f | +0x1c | +0x2e non-zero on | +0x48 non-zero on | +0x18 non-zero on |
+|---|---:|---|---|---|---|---|
+| rosetta 2027 sources, `VW32.1.0` (187) | 232 | 0x23 in 133, 0x28 in 27, 0x26 in 13, 0x27 in 11, 0x24 in 2, 0x29 in 1 | 0 | types 84, 24, 5, 40 | most types (0x10 to 0xf0 in steps of 0x10): 31, 11, 2, 5, 21, 86, 24, 84, 17, walls (68), 69 and others | type 0 only |
+| rosetta 2023 saves, `VectorWorks 217` (139) | 217 | 0 in all | 0 | types 84, 24, 5 | none | type 0 only |
+| rosetta 2026 saves (4 cases) | 228 | 0 | 0 | none | none | type 0 only |
+| rosetta 2025 saves (4 cases) | 223 | 0 | 0 | none | none | type 0 only |
+| rosetta 2024 saves (4 cases) | 220 | 0 | 0 | none | none | type 0 only |
+| rosetta 2022 saves (4 cases) | 214 | 0 | 0 | none | none | type 0 only |
+| Ladybug 2022 drawings (3) | 214 | 0x95 in 2, 0x02 in 1 | 0 | none | types 2, 5, 6, 10, 21, 31, 86 | type 0 only |
+
+Per-value notes:
+
+- **+0x58 and +0x5c** differ in nearly every file (the 2027 sources alone have about 90 distinct values of each). For six files neither equals the file's length (0x54), its stream length or its record count. Still unknown.
+- **0x8f** is zero in every save from 2018 to 2026 and in the rosetta 2022 saves; the 2027 sources, and the 2022 Ladybug drawings, have it set. It is the byte before the settings block's count, so it is probably tied to the settings, not the year.
+- **+0x1c** is zero in every record of the 348 files, so the 2013 three bytes don't carry over.
+- **+0x18** is a per-record value only on type 0 terminators, and it differs between terminators of one file.
+- **+0x2e** is zero except on the listed types; the 10 bytes the 2013 header copied are not looked at beyond this byte.
+- **+0x48** is zero in every 2023 to 2026 save and set on many types in the 2027 sources, so it is the first field here that changes with the 2027 layout. Its bits are unknown.
+- **+0x1f** flags, by type (the same in every file, with a few exceptions): 0x00 on type 0 (and on type 116 in four files); 0x40 on containers and style and class records (69, 76, 43, 44, 57, 65, 77, 79, 102, 119, 124, 127, 19 and others); 0x41 on drawn objects and their lists (11, 2, 31, 33, 47, 48, 54, 55, 74, 78, 94, 112); 0xc0 on the palette (80, in 189 records); 0xc1 on types 29 and 47 in a few records; 0x48 on types 11, 2, 24, 5, 84 and 21 in a few. The bits' meanings are not known.
 
 ### Name table (type 55)
 
@@ -279,7 +304,7 @@ Code: `web/src/core/resources.ts`, `web/src/core/builtins.ts`, `web/src/core/par
 
 ## Open questions
 
-- **Header bytes 0x58 and 0x5c.** u32 BE each, differ between every pair of files, kept as they are. Nothing says what they count.
+- **Header bytes 0x58 and 0x5c.** u32 BE each, differ between every pair of files, kept as they are. Nothing says what they count (the 2026-12-06 table above rules out the file length, the stream length and the record count for six files).
 - **0x45 and 0x0c.** The major byte is 13, 21, 26 or 29 in the files named; the `VW<created> VW<saved>` field's u16 length is kept as it is. Neither is checked against files outside those years.
 - **Settings block beyond the units and the page.** Rounding and display fields at 0x264 to 0x276 and the rest to 0xa74 are not understood; 0xa58 is 7 in 2026 and 2027 and 0 before.
 - **Page or units at 0x190.** In 2016 files the same offset holds the units (the three f64 and style); in 2018 on it holds the page. Confirm which a 2017 or 2018 file means at 0x190.
@@ -295,13 +320,13 @@ Code: `web/src/core/resources.ts`, `web/src/core/builtins.ts`, `web/src/core/par
 - **Line type bytes after the dashes.** 168 bytes from +0xba are zero in the template; some sample line types repeat their first dash there (FORMAT §4.2), so a later edit of the dashes would leave it stale.
 - **Layer fields.** +0x14c (3 f64), +0x1ca values 6 and 7, projection values other than 0, 1 and 6, and sheet pages on design layers (none seen).
 - **Story level fields [4] and [5].** Not decoded (1, 209, 1, 0, 0, 0 in the samples); what makes a level get 209 is not known.
-- **Record header bytes.** +0x18 (one byte), +0x1c (three bytes), +0x2e (ten bytes, copied from 2013) and +0x48 (eight zero bytes) are not named in FORMAT §2. The flags at +0x1f (0x80, 0x01, 0x08) are not tied to any object state.
+- **Record header bytes.** +0x18 (type 0 only, per terminator), +0x1c (zero everywhere), +0x2e (types 84, 24, 5 and 40 only) and +0x48 (zero to 2026, set on many types in the 2027 sources) are measured in the table above but not named in FORMAT §2. The flags at +0x1f are one value per type (table above) and are not tied to any object state.
 - **A 2008 save exists.** A public file saved by Vectorworks 2008 (`VW13.0.1` at 0x0e) was seen in the 2026-12-06 version sweep; its header matches the later ones (the 0x0c length 0x0020, `BUILD:` at 0x62). Its body was not tried, so VERSIONS.md's 2008 row stays ⬜.
 - **2020 has no file, and its format number is unseen.** FORMAT §1.5 assumes 2020 uses the §2 layout; nothing confirms it.
 - **2013 and 2016 coverage.** One 2013 file, three 2016 files, and no 2014 or 2015 file. A 2016 name table's 8-bit encoding is unconfirmed (no byte past 0x7f). Whether the 2013 layout has hatches, textures and worksheets in files that were not read.
 - **2016 class visibility.** Two candidate places (+0x46 and +0x4a); neither class in the file was hidden or grey, so which one a hidden class uses is not shown.
 - **Record data (48) in 2017.** Its values are laid out differently from 2018 on (the 2017 file's offsets count into a record data layout that is not worked out), so 2017 record data is left out.
-- **Export walls and materials.** The 2023 to 2026 exports leave walls (68) and materials (19) in the 2027 layout. Whether Vectorworks reads those walls is not known.
+- **Export walls and materials.** Materials (19): the 2027 u16 2 at +0xd2 is taken out on the way to 2025 (`yearExport.ts`), checked on one material (resource.material.simple, 2027 source against its 2023 save). Walls (68) are still left in the 2027 layout: the 2027 wall is 79 bytes longer than its 2023 save in three cases (143 bytes in the wall with a door and a window; see vwx-objects, Walls), and the corpus has no 2024, 2025 or 2026 wall save to split that into steps. Whether Vectorworks reads those walls is not known.
 - **Export records Vectorworks adds.** The `[HVAC]`, `[Security]`, `[Privacy]` and `[Preservation]` record formats, their records and the tagged dictionaries are data Rodeo does not write. Whether a file without them differs for Vectorworks is not known.
 - **Session bytes.** The pointers at +0x3c and +0x44, the state byte at +0x05, a layer's cached box and state bits, and 3D body +0x0a differ between Vectorworks' own saves of the same drawing. Whether any of them is checked on read is not known.
 - **Saved views.** Session bytes in type 43 (+0x04, +0x2c) and the window's view are not checked against Vectorworks' own window state.
@@ -312,11 +337,11 @@ Code: `web/src/core/resources.ts`, `web/src/core/builtins.ts`, `web/src/core/par
 
 1. **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 2026 user found Rodeo's old blank drawings refused (format 0 at 0x36); new drawings now start from rosetta's 2026 blank, untried in Vectorworks. Blank drawings, exports for 2023 to 2026 and a file with a layer, a class and a story. Moves the export lines and the blank-drawing lines (`blank.ts`, the layer, class and story areas) from 🟡 toward ✅, and settles the Open question on edited files.
 2. **Find a 2018 save and a 2020 save.** 2018 is the only year ticked ✅ in VERSIONS.md with no save by that year. A 2020 file gives the format number (0x36) and whether the §2 layout holds. Moves the 2018, 2020 and 2021 rows and the 0x36 line.
-3. **Settle the 0x58 and 0x5c header words and the byte at 0x8f on a 2018 to 2027 corpus (`BUILD` is settled at 0x62).** A quick scan across vwx-rosetta's sources and their exports. Moves the header lines and the `blank.ts` write.
-4. **Decode walls (68) and materials (19) for the year exports.** The exports stay in the 2027 layout for them; this is the ⬜ line that blocks a clean 2023 to 2026 export. Moves the walls and materials line and the export header line.
+3. **Settle the 0x58 and 0x5c header words (`BUILD` is settled at 0x62; 0x8f is measured, see the table).** 0x8f is zero in every save but the 2027 sources and two 2022 Ladybug drawings; what 0x58, 0x5c and 0x8f count is still open. Needs a source that says what they count, or a 2024 to 2026 corpus with the same case in several years.
+4. **Decode walls (68) and materials (19) for the year exports.** Materials: a rule for 2025 is in `yearExport.ts` (one sample). Walls: the 2027 and 2023 saves of three cases differ by 79 bytes (two "Wall Closure-1" name blocks of 34 and 32 bytes, two 4-byte words, one 5-byte run and four flag bytes that are 01 in 2027 and 00 in 2023; see vwx-objects); no 2024 to 2026 wall save exists in the corpus, so the rule for the wall steps can't be checked yet. Moves the walls and materials line and the export header line.
 5. **Read the colour table's section 6 and sections 7 to 10, and the palette's difference between 2018 and 2022.** Moves the colour table and palette lines to ✅.
 6. **Decode the font list entry (u16 and last u8) and the text style's four unknown bytes.** Moves the font list and text style lines; the text style's four unknown bytes are not read anywhere.
-7. **Measure the record header bytes +0x18, +0x1c, +0x2e and +0x48, and the flags at +0x1f, across the rosetta sources.** Moves the four 🟠 header lines and the flags line.
+7. **Name the record header bytes +0x18, +0x2e and +0x48 and the flags at +0x1f.** Measured 2026-12-06 across the 348 files (the table above): +0x1c is zero everywhere, +0x18 is type 0 only, +0x2e is on four types, +0x48 is 2027-only, and the flags are one value per type. What each one means is still open; the next step is to pair a flag with an object state in a 2027 source and its save.
 8. **Find one more 2013 file and one 2014 or 2015 file.** Moves the 2013 hatch, texture and worksheet ⬜ lines and the 2014 and 2015 rows (currently ⬜ no file seen).
 9. **Decode the story level fields [4] and [5], and the layer fields +0x14c and +0x1ca's values 6 and 7.** Moves the story and layer 🟠 and 🟡 lines.
 10. **Look at the MiniCAD 7 and VectorWorks 8 to 12.5 preambles against the PRONOM signatures.** No reader exists; this only moves the ⬜ rows from "no reader" to "signature seen" and needs a file from those years.
