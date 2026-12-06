@@ -178,8 +178,17 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
     for (const k of new Set([lower(f.fileName), lower(stripGsm(f.fileName))])) byName.set(k, [...(byName.get(k) ?? []), lf]);
   }
   // The catalogue gives each part file's content object, which is how a placed element finds its file.
-  const contentOf = new Map<string, string>();
-  for (const lp of read.libparts.libraryParts) if (lp.content) contentOf.set(lower(lp.fileName), lower(lp.content));
+  // Several packed libraries can each list a file of the same name: the one of the placed part's main GUID is it.
+  const contentsOf = new Map<string, { main: string; content: string }[]>();
+  for (const lp of read.libparts.libraryParts) {
+    if (!lp.content) continue;
+    const k = lower(lp.fileName);
+    contentsOf.set(k, [...(contentsOf.get(k) ?? []), { main: lower(lp.mainGuid ?? ""), content: lower(lp.content) }]);
+  }
+  const contentOf = (fileName: string, main: string): string | undefined => {
+    const all = contentsOf.get(lower(fileName));
+    return all ? (all.find((c) => c.main && c.main === lower(main)) ?? all[all.length - 1]).content : undefined;
+  };
 
   const macros = new Map<string, MacroPart | null>();
   const macroOf = (name: string, from?: string | null): MacroPart | null => {
@@ -233,7 +242,7 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
     find(part) {
       const use: LibPartUse | null = part.libPart;
       if (!use) return null;
-      const content = contentOf.get(lower(use.fileName));
+      const content = contentOf(use.fileName, use.mainGuid);
       const byC = content ? byContent.get(content) : undefined;
       if (byC) return { file: byC, via: "content" };
       const byM = byMain.get(lower(use.mainGuid)) ?? byRevision.get(lower(use.revisionGuid));
