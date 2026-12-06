@@ -24,7 +24,7 @@ import { fbxRecords, HIDDEN_TAG, parseFbx, uvReader } from "./fbx.ts";
 import { tessellateNurbsCurve, tessellateNurbsSurface } from "./fbxNurbs.ts";
 import { readdirSync, statSync } from "node:fs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
-import { unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
+import { treeLines, unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -346,6 +346,72 @@ try {
 check(refused === "it isn't a binary or ASCII FBX file", "other files are refused");
 
 
+// InheritType 1 (Normal), 0 (RrSs, componentwise scale) and 2 (Rrs, ignore the parent's scale) on a chain: Root (normal,
+// scale 2, 1, 1, moved 1 along x) holds Scaled (componentwise, moved 1 along x, scale 1, 3, 1), which holds Probe22 (Rrs,
+// moved 1 along y, scale 1, 1, 2) with a triangle (0,0,0), (1,0,0), (0,1,0). Its corners are at (3,3,0), (5,3,0), (3,4,0),
+// as ufbx places them with its default inherit handling. Scaled moves by Root's scale; Probe22 takes the scale of the
+// model Scaled takes its scale from (Root, not Scaled), and its own translation moves by Scaled's scale.
+{
+  const chain = parseFbx(new TextEncoder().encode(`; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UpAxisSign", "int", "Integer", "",1
+		P: "FrontAxis", "int", "Integer", "",2
+		P: "FrontAxisSign", "int", "Integer", "",1
+		P: "CoordAxis", "int", "Integer", "",0
+		P: "CoordAxisSign", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+	}
+}
+Objects:  {
+	Geometry: 10, "Geometry::Tri", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,1,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+	}
+	Model: 20, "Model::Root", "Null" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",1,0,0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A",2,1,1
+			P: "InheritType", "enum", "", "",1
+		}
+	}
+	Model: 21, "Model::Scaled", "Null" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",1,0,0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A",1,3,1
+			P: "InheritType", "enum", "", "",0
+		}
+	}
+	Model: 22, "Model::Probe22", "Mesh" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",0,1,0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A",1,1,2
+			P: "InheritType", "enum", "", "",2
+		}
+	}
+}
+Connections:  {
+	C: "OO",10,22
+	C: "OO",22,21
+	C: "OO",21,20
+	C: "OO",20,0
+}
+`));
+  const probe = chain.parts.find((p) => p.name === "Probe22");
+  const want = [3, 3, 0, 5, 3, 0, 3, 4, 0];
+  check(!!probe && probe.faces[0].length === 9 && want.every((v, i) => near(probe.faces[0][i], v, 1e-9)), `InheritType 1, 0 and 2 on a chain: the triangle's corners at (3,3,0), (5,3,0), (3,4,0) as ufbx places them`);
+}
+
 // ---- binary and FBX 6 files built here ---------------------------------------------------
 
 // ---- built in code: binary FBX written by hand --------------------------------------------
@@ -588,8 +654,9 @@ check(!!cube && colourOk(cube.color, PURE_GREEN) && cube.opacity === 0.5, "FBX 6
 check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6.1 text: a model with Hidden True is tagged hidden");
 
 // NURBS surfaces, tessellated by fbxNurbs.ts. A bilinear unit square (order 2, knots 0 0 1 1) is one span in each
-// direction: its triangles cover area 1 and stay in the square. A rational arc (order 3 in U, weights from the
-// homogeneous points, a straight line in V) must sit on its radius, which only a rational evaluation gets right.
+// direction: its triangles cover area 1 and stay in the square. A rational arc (order 3 in U, its weights as the
+// fourth number of each point, a straight line in V) must sit on its radius, which only a rational evaluation gets
+// right. FBX stores each point's x, y, z as they are and its weight apart (ufbx evaluates the same way).
 {
   const w = Math.SQRT1_2;
   const bilinear = tessellateNurbsSurface({ order: [2, 2], dimensions: [2, 2], form: ["Open", "Open"], knots: [[0, 0, 1, 1], [0, 0, 1, 1]], points: [0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1], step: [2, 2] });
@@ -605,8 +672,8 @@ check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6
 
   const arcPoints: number[] = [];
   for (const row of [0, 1]) {
-    // the arc's three weighted control points: (1,0), (1,1) with weight √2/2, (0,1), each as x*w, y*w, z*w, w
-    arcPoints.push(1, 0, row, 1, w, w, row * w, w, 0, 1, row, 1);
+    // the arc's three weighted control points: (1,0), (1,1) with weight √2/2, (0,1), each as x, y, z, then its weight w
+    arcPoints.push(1, 0, row, 1, 1, 1, row, w, 0, 1, row, 1);
   }
   const arc = tessellateNurbsSurface({ order: [3, 2], dimensions: [3, 2], form: ["Open", "Open"], knots: [[0, 0, 0, 1, 1, 1], [0, 0, 1, 1]], points: arcPoints, step: [4, 2] });
   let radiusErr = 0;
@@ -618,7 +685,7 @@ check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6
   check(radiusErr < 1e-9 && zOk, `NURBS rational arc: every sample on radius 1 (worst ${radiusErr.toExponential(2)}), z from 0 to 1`);
 
   // a rational NURBS curve (the same arc, one curve) samples on its radius and ends at its end points
-  const arcCurve = tessellateNurbsCurve({ order: 3, form: "Open", knots: [0, 0, 0, 1, 1, 1], points: [1, 0, 0, 1, w, w, 0, w, 0, 1, 0, 1], step: 4 });
+  const arcCurve = tessellateNurbsCurve({ order: 3, form: "Open", knots: [0, 0, 0, 1, 1, 1], points: [1, 0, 0, 1, 1, 1, 0, w, 0, 1, 0, 1], step: 4 });
   const arcRadius = Math.max(...Array.from({ length: arcCurve.points.length / 3 }, (_, i) => Math.abs(Math.hypot(arcCurve.points[3 * i], arcCurve.points[3 * i + 1]) - 1)));
   const last = arcCurve.points.length - 3;
   check(arcRadius < 1e-9 && near(arcCurve.points[0], 1) && near(arcCurve.points[last], 0) && near(arcCurve.points[last + 1], 1) && !arcCurve.closed, `NURBS rational curve: samples on radius 1 (worst ${arcRadius.toExponential(2)}), from (1,0) to (0,1), open`);
@@ -667,6 +734,75 @@ Connections:  {
   check(closed.skipped["surface not read"] === 1 && closed.parts.length === 0, "NURBS surface with a Closed form is counted as not read");
 }
 
+// NURBS curves and Line geometry of a model come in as the tree's lines, placed by the model's transform. A linear
+// closed curve (order 2, knots 0 to 5, three points) runs through its points and back to the first, as ufbx's
+// Closed form does: its last point is the first point again, so only the three points are samples.
+{
+  const closedTri = tessellateNurbsCurve({ order: 2, form: "Closed", knots: [0, 1, 2, 3, 4, 5], points: [0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1], step: 1 });
+  check(closedTri.closed && closedTri.points.length === 9 && near(closedTri.points[3], 1) && near(closedTri.points[7], 1), "NURBS Closed curve: its three points, closed, wrapping back to the first");
+
+  // a y-up file: a model moved 5 along x holds a straight curve (0,0,0) to (0,1,0), a Line (0,0,0), (2,0,0), (2,2,0) as one
+  // segment, and a rational arc of radius 1 in the plane z = 0 from (1,0) to (0,1), with weights as the fourth number
+  const tracks = parseFbx(new TextEncoder().encode(`; FBX 7.4.0 project file
+Objects:  {
+	Geometry: 10, "Geometry::Curve", "NurbsCurve" {
+		Order: 2
+		Dimension: 3
+		Form: "Open"
+		Rational: 0
+		Points: *8 {
+			a: 0,0,0,1,0,1,0,1
+		}
+		KnotVector: *4 {
+			a: 0,0,1,1
+		}
+	}
+	Geometry: 11, "Geometry::Line", "Line" {
+		Points: *9 {
+			a: 0,0,0,2,0,0,2,2,0
+		}
+		PointsIndex: *3 {
+			a: 0,1,-3
+		}
+	}
+	Geometry: 12, "Geometry::Arc", "NurbsCurve" {
+		Order: 3
+		Dimension: 3
+		Form: "Open"
+		Rational: 1
+		Points: *12 {
+			a: 1,0,0,1,1,1,0,${Math.SQRT1_2},0,1,0,1
+		}
+		KnotVector: *6 {
+			a: 0,0,0,1,1,1
+		}
+	}
+	Model: 20, "Model::Track", "Null" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",5,0,0
+		}
+	}
+}
+Connections:  {
+	C: "OO",10,20
+	C: "OO",11,20
+	C: "OO",12,20
+	C: "OO",20,0
+}
+`));
+  const lines = tracks.tree?.top.lines ?? [];
+  check(tracks.parts.length === 0 && lines.length === 3 && !Object.keys(tracks.skipped).length, `curves and a Line on a model come in as ${lines.length} tree lines, nothing skipped`);
+  // y up in the file: (x, y, z) goes to (x, -z, y) in the tree, which is z up; the model's 5 along x is added first
+  const at = (l: { points: number[] } | undefined, i: number): number[] => (l ? [l.points[3 * i], l.points[3 * i + 1], l.points[3 * i + 2]] : []);
+  const curve = lines[0];
+  check(curve && !curve.closed && fits3(at(curve, 0), [5, 0, 0]) && fits3(at(curve, curve.points.length / 3 - 1), [5, 0, 1]), "NURBS curve on a model: from (5,0,0) to (5,0,1) in the tree's z-up frame");
+  const seg = lines[1];
+  check(seg && seg.points.length === 9 && fits3(at(seg, 0), [5, 0, 0]) && fits3(at(seg, 1), [7, 0, 0]) && fits3(at(seg, 2), [7, 0, 2]), "Line segment on a model: (5,0,0), (7,0,0), (7,0,2)");
+  const arc = lines[2];
+  const arcRadius = arc ? Math.max(...Array.from({ length: arc.points.length / 3 }, (_, i) => Math.abs(Math.hypot(arc.points[3 * i] - 5, arc.points[3 * i + 2]) - 1))) : 1;
+  check(arc && !arc.closed && arcRadius < 1e-9 && fits3(at(arc, 0), [6, 0, 0]) && fits3(at(arc, arc.points.length / 3 - 1), [5, 0, 1]), `rational arc on a model: on its radius (worst ${arcRadius.toExponential(2)}), from (6,0,0) to (5,0,1)`);
+}
+
 // ---- the public sample files (FBX_SAMPLES) -------------------------------------------------
 
 // With FBX_SAMPLES set to a folder, every .fbx under it (the version-samples folders: one per version and
@@ -684,6 +820,22 @@ if (samples) {
     let worst = 0;
     for (const part of sphere.parts) for (const f of part.faces) for (let i = 0; i < f.length; i += 3) worst = Math.max(worst, Math.abs(Math.hypot(f[i], f[i + 1], f[i + 2]) - 1));
     check(sphere.parts.length === 1 && worst < tol, `${rel}: NURBS sphere, every corner within ${tol} of radius 1 (worst ${worst.toFixed(5)})`);
+  }
+  // three.js's NURBS file: five curves (open, closed, open, periodic, periodic) that come in as the tree's lines. Their
+  // points match ufbx's own evaluation, which dumped the first point of its first curve at (10, 20, 0) in the file's y-up frame
+  {
+    const three = parseFbx(new Uint8Array(readFileSync(join(samples, "7200_ascii/threejs_nurbs.fbx"))));
+    const tl = three.tree?.top.lines ?? [];
+    const closedRow = tl.map((l) => l.closed).join(",");
+    check(tl.length === 5 && closedRow === "false,true,false,true,true" && fits3([tl[0].points[0], tl[0].points[1], tl[0].points[2]], [10, 0, 20]), `7200_ascii/threejs_nurbs.fbx: ${tl.length} NURBS curves as lines, closed ${closedRow}, first at (10, 0, 20)`);
+  }
+  // Maya's three circles (Open, Closed and Periodic NURBS curves, not rational, so only roughly round): three lines with
+  // the closed flags Open, Closed, Periodic in that order; the Open one starts at the top of the circle, (0, 1, 0) here
+  // (ufbx puts its first point at (0, 0, -1) in the file's y-up frame, which the tree's z-up frame turns to (0, 1, 0))
+  {
+    const circles = parseFbx(new Uint8Array(readFileSync(join(samples, "7700_ascii/ufbx_maya_nurbs_curve_form_7700_ascii.fbx"))));
+    const cl = circles.tree?.top.lines ?? [];
+    check(cl.length === 3 && cl.map((l) => l.closed).join(",") === "false,true,true" && fits3([cl[0]?.points[0], cl[0]?.points[1], cl[0]?.points[2]], [0, 1, 0]), `7700_ascii/ufbx_maya_nurbs_curve_form_7700_ascii.fbx: Open, Closed and Periodic circles as 3 lines, the Open one from (0, 1, 0)`);
   }
   const blobNames = ["6100_binary/max2009_blob_6100_binary.fbx", "6100_ascii/max2009_blob_6100_ascii.fbx"];
   for (const rel of blobNames) {
@@ -740,6 +892,7 @@ if (samples) {
       const skipped = Object.entries(mesh.skipped).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
       const records = fbxRecords(bytes).find((n) => n.name === "Objects")?.children.map((c) => c.name) ?? [];
       const seeing = [
+        mesh.tree && treeLines(mesh.tree).lines && `lines ${treeLines(mesh.tree).lines}`,
         mesh.parts.filter((p) => p.opacity !== undefined).length && `transparent ${mesh.parts.filter((p) => p.opacity !== undefined).length}`,
         mesh.textures?.length && `textures ${mesh.textures.length}`,
         mesh.parts.filter((p) => p.tag === HIDDEN_TAG).length && `hidden ${mesh.parts.filter((p) => p.tag === HIDDEN_TAG).length}`,

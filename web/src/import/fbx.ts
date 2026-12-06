@@ -6,22 +6,22 @@
 // geometric offsets), one part per material, coloured by its diffuse colour. Polygons stay whole, not
 // triangulated. `frame` gives the millimetres per unit and whether y or z is up, with the axes made
 // right-handed: a file that declares a left-handed frame has its coordinates mirrored and its faces
-// turned round. Left out and counted: NURBS and patch surfaces ("curve or surface") and line geometry
-// ("line"). A polygon's material comes in with its diffuse colour and opacity, and its diffuse texture
+// turned round. NURBS curves and Line geometry come in as the tree's lines, placed as the parts of their
+// model are, and a curve or surface that does not fit is counted and left out. A polygon's material comes in with its diffuse colour and opacity, and its diffuse texture
 // comes in too when the file embeds the picture (PNG or JPEG), with the polygon's texture coordinates.
 // Cameras, lights, normals, edges, deformers and animation are ignored, a model's own Visibility (or
-// FBX 6's Hidden) hides its parts, and every model inherits its parent's whole transform (the mode
-// Blender and Maya write). FBX 6 keeps a mesh in its Model and its properties in Properties60; both read
-// here. Models that
+// FBX 6's Hidden) hides its parts, and each model inherits its parent's transform by its InheritType (Normal
+// as a whole, or the componentwise and ignore-parent-scale modes, as ufbx places them). FBX 6 keeps a mesh in
+// its Model and its properties in Properties60; both read here. Models that
 // share geometry (Blender's linked duplicates, the instances export/fbx.ts writes) come back as a
 // tree: the topmost model of each repeat (the same geometries and materials, with the same models
 // under it the same way) is an instance of one symbol, z up, of what it and the models under it
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // export/fbx.ts writes.
 
-import { placementOf, treeTop, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
+import { placementOf, treeTop, type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 import { inflate } from "../export/flate.ts";
-import { tessellateNurbsSurface } from "./fbxNurbs.ts";
+import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
 
 /**
  * A property's value: a number (Y, Z, C, I, F, D, a small ASCII number), a bigint (L, or a large ASCII
@@ -332,6 +332,58 @@ function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 }
 
+/**
+ * A Geometry record's class (Mesh, Line, NurbsCurve, NurbsSurface, …): its third property from FBX 7, where the id
+ * comes first, or its second from FBX 6, whose name comes first.
+ */
+function classOf(g: Node): string {
+  return String(typeof g.props[0] === "string" ? g.props[1] : g.props[2]);
+}
+
+/** Whether a geometry record is a Line or a NURBS curve: the kinds that come in as lines of the tree. */
+function isCurveRecord(g: Node): boolean {
+  return g.name === "Geometry" && (classOf(g) === "Line" || classOf(g) === "NurbsCurve");
+}
+
+/**
+ * A Line's polylines (its Points, x, y, z each, and PointsIndex, whose segments end at a negative index as a
+ * polygon's corners do), or a NURBS curve's polyline from its fields. Undefined when the record does not fit or
+ * a point is not a finite number, which the reader counts as not read.
+ */
+function curvesOf(g: Node): Polyline[] | undefined {
+  let out: Polyline[];
+  if (classOf(g) === "Line") {
+    const pts = listOf(g, "Points");
+    const idx = listOf(g, "PointsIndex");
+    if (!pts || !idx || pts.length % 3 !== 0) return undefined;
+    const n = pts.length / 3;
+    out = [];
+    let run: number[] = [];
+    for (const v of idx) {
+      const i = v < 0 ? -v - 1 : v;
+      if (!Number.isInteger(i) || i >= n) return undefined;
+      run.push(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);
+      if (v < 0) {
+        if (run.length >= 6) out.push({ points: run, closed: false });
+        run = [];
+      }
+    }
+    if (run.length >= 6) out.push({ points: run, closed: false });
+  } else {
+    const order = toNumber(pick(g.children, "Order")?.props[0]);
+    const form = pick(g.children, "Form")?.props[0];
+    const knots = listOf(g, "KnotVector");
+    const points = listOf(g, "Points");
+    if (order === undefined || typeof form !== "string" || !knots || !points) return undefined;
+    try {
+      out = [tessellateNurbsCurve({ order, form, knots, points })];
+    } catch {
+      return undefined;
+    }
+  }
+  return out.every((p) => p.points.every(Number.isFinite)) ? out : undefined;
+}
+
 /** A record's Properties70 entries: each P's name to its values (those after its type, label and flags). */
 function props70(n: Node | undefined): Map<string, Value[]> {
   const out = new Map<string, Value[]>();
@@ -348,7 +400,7 @@ function props70(n: Node | undefined): Map<string, Value[]> {
 /** Whether a record holds a mesh: a Geometry of class Mesh, or (FBX 6, which has no Geometry records) a Model with its Vertices in it. */
 function holdsMesh(n: Node | undefined): boolean {
   if (!n) return false;
-  return n.name === "Geometry" ? n.props[2] === "Mesh" : n.name === "Model" && n.children.some((c) => c.name === "Vertices");
+  return n.name === "Geometry" ? classOf(n) === "Mesh" : n.name === "Model" && n.children.some((c) => c.name === "Vertices");
 }
 
 /**
@@ -514,9 +566,10 @@ function transpose3(m: M4): M4 {
 /**
  * A model's own transform, as FBX composes it: T · Roff · Rp · Rpre · R · Rpost⁻¹ · Rp⁻¹ · Soff · Sp · S · Sp⁻¹,
  * where R is the rotation in its RotationOrder and the pre and post rotations are XYZ. As Blender's importer
- * does, the RotationOrder counts only when RotationActive is set; otherwise the rotation is XYZ.
+ * does, the RotationOrder counts only when RotationActive is set; otherwise the rotation is XYZ. `unscaled` leaves
+ * out S (the scale is 1), which is what a child that does not take its parent's scale hangs from.
  */
-function localOf(m: Node): M4 {
+function localOf(m: Node, unscaled = false): M4 {
   const p = props70(m);
   const zero: V3 = [0, 0, 0];
   const rp = vec(p, "RotationPivot", zero);
@@ -533,9 +586,42 @@ function localOf(m: Node): M4 {
     translate(neg(rp)),
     translate(vec(p, "ScalingOffset", zero)),
     translate(sp),
-    scaleOf(vec(p, "Lcl Scaling", [1, 1, 1])),
+    scaleOf(unscaled ? [1, 1, 1] : vec(p, "Lcl Scaling", [1, 1, 1])),
     translate(neg(sp)),
   );
+}
+
+/** A matrix's rotation and scale part, with its translation taken out. */
+function linearOf(m: M4): M4 {
+  return [m[0], m[1], m[2], 0, m[4], m[5], m[6], 0, m[8], m[9], m[10], 0, 0, 0, 0, 1];
+}
+
+/** The inverse of an affine matrix, or undefined when its 3 × 3 part is singular (a zero scale). */
+function invAffine(m: M4): M4 | undefined {
+  const d = det3(m);
+  if (!Number.isFinite(d) || Math.abs(d) < 1e-300) return undefined;
+  const e = (r: number, c: number): number => m[4 * r + c];
+  const b = [
+    (e(1, 1) * e(2, 2) - e(1, 2) * e(2, 1)) / d, (e(0, 2) * e(2, 1) - e(0, 1) * e(2, 2)) / d, (e(0, 1) * e(1, 2) - e(0, 2) * e(1, 1)) / d,
+    (e(1, 2) * e(2, 0) - e(1, 0) * e(2, 2)) / d, (e(0, 0) * e(2, 2) - e(0, 2) * e(2, 0)) / d, (e(0, 2) * e(1, 0) - e(0, 0) * e(1, 2)) / d,
+    (e(1, 0) * e(2, 1) - e(1, 1) * e(2, 0)) / d, (e(0, 1) * e(2, 0) - e(0, 0) * e(2, 1)) / d, (e(0, 0) * e(1, 1) - e(0, 1) * e(1, 0)) / d,
+  ];
+  const t = [e(0, 3), e(1, 3), e(2, 3)];
+  const bt = [0, 1, 2].map((r) => -(b[3 * r] * t[0] + b[3 * r + 1] * t[1] + b[3 * r + 2] * t[2]));
+  return [b[0], b[1], b[2], bt[0], b[3], b[4], b[5], bt[1], b[6], b[7], b[8], bt[2], 0, 0, 0, 1];
+}
+
+/**
+ * A model's frame in the scene: its world transform, its world transform without its own scale (what the models
+ * hanging from it are placed by), the scale it passes on (its local scale, or the scale it takes from its parent),
+ * and the frame whose scale it takes (FBX's InheritType: a componentwise or ignore-parent-scale model takes the
+ * parent's scale, as ufbx reads it).
+ */
+interface Frame {
+  world: M4;
+  unscaled: M4;
+  inherit: V3;
+  scaleFrom?: Frame;
 }
 
 /** A model's geometric transform, which places its geometry in the model: T · R · S, applied to the mesh only. */
@@ -620,7 +706,8 @@ function meshesOf(top: Node[]): MeshFile {
   const videoOf = new Map<string, string>();
   const diffuseOf = new Map<string, string>();
   for (const c of pick(top, "Connections")?.children ?? []) {
-    if (c.name !== "C" || c.props.length < 3) continue;
+    // FBX 7 writes a connection as C, FBX 6 as Connect; both carry the type, the child and the parent
+    if ((c.name !== "C" && c.name !== "Connect") || c.props.length < 3) continue;
     const child = String(c.props[1]);
     const parent = String(c.props[2]);
     if (c.props[0] === "OP") {
@@ -684,33 +771,72 @@ function meshesOf(top: Node[]): MeshFile {
     return index ?? undefined;
   };
 
-  /** Each model's world transform, its parents' first. */
-  const worlds = new Map<string, M4>();
-  const worldOf = (id: string, depth: number): M4 => {
-    const known = worlds.get(id);
+  /**
+   * Each model's frame, its parents' first. InheritType 1 (Normal) composes the whole transform, as the models did
+   * before. Type 0 (RrSs, componentwise) takes the parent's scale component by component, and type 2 (Rrs) takes the
+   * scale of the parent's scale source (not the parent's own), with the translation scaled by the parent's scale:
+   * the rules ufbx's node transforms follow, checked on the Maya files that carry these types.
+   */
+  const frames = new Map<string, Frame>();
+  const frameOf = (id: string, depth: number): Frame => {
+    const known = frames.get(id);
     if (known) return known;
     const parent = parents.get(id);
-    const above = parent !== undefined && depth < MAX_DEPTH ? worldOf(parent, depth + 1) : I4;
+    const above = parent !== undefined && depth < MAX_DEPTH ? frameOf(parent, depth + 1) : undefined;
     const m = byId.get(id);
-    const w = m ? mul4(above, localOf(m)) : above;
-    worlds.set(id, w);
-    return w;
+    const own = vec(props70(m), "Lcl Scaling", [1, 1, 1]);
+    const full = m ? localOf(m) : I4;
+    const flat = m ? localOf(m, true) : I4;
+    let f: Frame;
+    if (!above) {
+      f = { world: full, unscaled: flat, inherit: own };
+    } else {
+      const mode = integer(props70(m), "InheritType", 1);
+      if (mode === 0 || mode === 2) {
+        const scaleFrom = mode === 0 ? above : above.scaleFrom;
+        const ps = scaleFrom?.inherit ?? [1, 1, 1];
+        const s: V3 = [own[0] * ps[0], own[1] * ps[1], own[2] * ps[2]];
+        const t: V3 = [flat[3] * above.inherit[0], flat[7] * above.inherit[1], flat[11] * above.inherit[2]];
+        const moved = mul4(translate(t), linearOf(flat));
+        f = { world: mul4(above.unscaled, mul4(moved, scaleOf(s))), unscaled: mul4(above.unscaled, moved), inherit: s, scaleFrom };
+      } else {
+        f = { world: mul4(above.world, full), unscaled: mul4(above.world, flat), inherit: own };
+      }
+    }
+    frames.set(id, f);
+    return f;
   };
+  const worldOf = (id: string, depth: number): M4 => frameOf(id, depth).world;
 
   const parts: MeshPart[] = [];
   const skipped: Record<string, number> = {};
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
+  // a Line or NURBS curve that no model holds is counted and not read; one a model holds comes in as lines, read once here
+  const held = new Set([...geometry.values()].flat());
   for (const g of objects) {
     if (g.name !== "Geometry") continue;
-    const kind = String(g.props[2]);
-    if (kind === "Line") skip("line");
-    else if (kind === "NurbsCurve" || kind === "Nurbs" || kind === "Patch") skip("curve or surface");
+    const kind = classOf(g);
+    if (isCurveRecord(g)) {
+      if (!held.has(idOf(g))) skip(kind === "Line" ? "line" : "curve or surface");
+    } else if (kind === "Nurbs" || kind === "Patch") skip("curve or surface");
+  }
+  const curveReads = new Map<string, Polyline[] | undefined>();
+  let anyCurve = false;
+  for (const gids of geometry.values()) {
+    for (const gid of gids) {
+      const g = byId.get(gid);
+      if (!g || !isCurveRecord(g) || curveReads.has(gid)) continue;
+      const read = curvesOf(g);
+      curveReads.set(gid, read);
+      if (!read) skip(classOf(g) === "Line" ? "line not read" : "curve not read");
+      else if (read.length) anyCurve = true;
+    }
   }
 
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
-  const readModel = (m: Node, place: M4, turn: readonly V3[], name: string, out: MeshPart[]): void => {
+  const readModel = (m: Node, place: M4, turn: readonly V3[], name: string, out: MeshPart[], lineOut: MeshLine[]): void => {
     const id = idOf(m);
     const hidden = hiddenModel(m);
     // a mirrored placement (negative scale) and a left-handed frame each turn the faces round; both together cancel
@@ -719,8 +845,21 @@ function meshesOf(top: Node[]): MeshFile {
     for (const gid of geometry.get(id) ?? []) {
       const g = byId.get(gid);
       if (!g) continue;
+      // a Line or NURBS curve comes in as lines, placed by the model's transform as its parts are, and hidden with it
+      if (isCurveRecord(g)) {
+        for (const poly of curveReads.get(gid) ?? []) {
+          const at: number[] = [];
+          for (let k = 0; k < poly.points.length; k += 3) {
+            const [x, y, z] = [poly.points[k], poly.points[k + 1], poly.points[k + 2]];
+            at.push(A[0] * x + A[1] * y + A[2] * z + A[3], A[4] * x + A[5] * y + A[6] * z + A[7], A[8] * x + A[9] * y + A[10] * z + A[11]);
+          }
+          if (hidden) anyHidden = true;
+          lineOut.push({ points: at, closed: poly.closed, ...(hidden ? { tag: HIDDEN_TAG } : {}) });
+        }
+        continue;
+      }
       // a NURBS surface is tessellated into triangles, which are then read like a mesh's polygons
-      const surface = g.name === "Geometry" && g.props[2] === "NurbsSurface";
+      const surface = g.name === "Geometry" && classOf(g) === "NurbsSurface";
       let verts: Float64Array | undefined;
       let pvi: Float64Array | number[] | undefined;
       if (surface) {
@@ -862,10 +1001,11 @@ function meshesOf(top: Node[]): MeshFile {
     const sig = sigOf(m, 0);
     if (sig) repeats.set(sig, (repeats.get(sig) ?? 0) + 1);
   }
-  const tree = [...repeats.values()].some((n) => n >= 2);
+  // a file with repeated models, or with curves, comes back as a tree (z up, the curves as its top's lines)
+  const tree = anyCurve || [...repeats.values()].some((n) => n >= 2);
 
   if (!tree) {
-    for (const m of models) readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), rows, nameOf(m), parts);
+    for (const m of models) readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), rows, nameOf(m), parts, []);
     return { parts, skipped, frame, ...extras() };
   }
 
@@ -877,6 +1017,8 @@ function meshesOf(top: Node[]): MeshFile {
   const made = new Map<string, number>();
   const instances: MeshTreeInstance[] = [];
   const repeated = (sig: string): boolean => sig !== "" && (repeats.get(sig) ?? 0) >= 2;
+  // the lines of the top level, and of the symbol being made, which the parts of the same models go with
+  const topLines: MeshLine[] = [];
   // the first geometry's name in a model or under it, which names its symbol
   const geometryName = (m: Node, depth: number): string | undefined => {
     const g = (geometry.get(idOf(m)) ?? []).map((x) => byId.get(x)).find((x) => holdsMesh(x));
@@ -900,11 +1042,15 @@ function meshesOf(top: Node[]): MeshFile {
     if (known !== undefined) return known;
     const content: MeshTreeNode = { parts: [], groups: [], instances: [] };
     const name = geometryName(m, 0) || nameOf(m) || "Model";
+    const lines: MeshLine[] = [];
+    // a model in the symbol, relative to the repeated model's own world (the placement the instance gives it)
+    const base = worldOf(idOf(m), 0);
+    const baseInverse = invAffine(base);
     const fill = (n: Node, frame: M4, ownName: string, depth: number): void => {
-      readModel(n, mul4(frame, geometricOf(n)), zRows, ownName, content.parts);
+      readModel(n, mul4(frame, geometricOf(n)), zRows, ownName, content.parts, lines);
       if (depth >= MAX_DEPTH) return;
       for (const c of under.get(idOf(n)) ?? []) {
-        const at = mul4(frame, localOf(c));
+        const at = baseInverse ? mul4(baseInverse, worldOf(idOf(c), 0)) : mul4(frame, localOf(c));
         const inner = sigOf(c, 0);
         if (repeated(inner) && (repeats.get(inner) ?? 0) > (repeats.get(sig) ?? 0)) content.instances.push(instanceOf(c, symbolFor(c, inner), at));
         else fill(c, at, nameOf(c), depth + 1);
@@ -912,7 +1058,7 @@ function meshesOf(top: Node[]): MeshFile {
     };
     // its own geometry stays unnamed: named as the symbol, the drawing would make it "name 2"
     fill(m, I4, "", 0);
-    symbols.push({ name, content: { ...content, parts: content.parts.filter((p) => p.faces.length > 0) } });
+    symbols.push({ name, content: { ...content, parts: content.parts.filter((p) => p.faces.length > 0), ...(lines.length ? { lines } : {}) } });
     made.set(sig, symbols.length - 1);
     return symbols.length - 1;
   };
@@ -923,11 +1069,12 @@ function meshesOf(top: Node[]): MeshFile {
       instances.push(instanceOf(m, symbolFor(m, sig), worldOf(idOf(m), 0)));
       return;
     }
-    readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), zRows, nameOf(m), parts);
+    readModel(m, mul4(worldOf(idOf(m), 0), geometricOf(m)), zRows, nameOf(m), parts, topLines);
     if (depth < MAX_DEPTH) for (const k of under.get(idOf(m)) ?? []) visit(k, depth + 1);
   };
   for (const m of under.get("") ?? []) visit(m, 0);
-  return { parts: [], skipped, frame: { mm: frame.mm, yUp: false }, tree: { symbols, top: treeTop(parts.filter((p) => p.faces.length > 0), instances) }, ...extras() };
+  const topNode: MeshTreeNode = { ...treeTop(parts.filter((p) => p.faces.length > 0), instances), ...(topLines.length ? { lines: topLines } : {}) };
+  return { parts: [], skipped, frame: { mm: frame.mm, yUp: false }, tree: { symbols, top: topNode }, ...extras() };
 }
 
 /** A matrix as text that tells the same placements apart, to a part in a billion. */

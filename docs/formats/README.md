@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3612 parts: 301 ✅, 2149 🟡, 290 🟠, 872 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3613 parts: 304 ✅, 2149 🟡, 288 🟠, 872 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -97,7 +97,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 56 | 5 | 18 | 14% | 75% | 2026-12-06 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
-| [Autodesk FBX (.fbx)](fbx.md) | 86 | 29 | 36 | 4 | 17 | 34% | 76% | 2026-12-06 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
+| [Autodesk FBX (.fbx)](fbx.md) | 87 | 32 | 36 | 2 | 17 | 37% | 78% | 2026-12-06 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [glTF (.glb, .gltf)](glb.md) | 82 | 4 | 57 | 5 | 16 | 5% | 74% | 2026-12-06 | Apply the PNG texture alpha: give `MeshTexture` an alpha field (from `decodePng`'s `rgba[3]`) and let the ren… |
 | [Collada (.dae)](dae.md) | 56 | 0 | 42 | 2 | 12 | 0% | 75% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-06 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |

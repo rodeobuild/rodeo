@@ -128,11 +128,13 @@ export function tessellateNurbsSurface(f: NurbsFields): Tessellation {
           const g = bu[a] * bv[b];
           if (g === 0) continue;
           const q = 4 * (row * nu + col);
-          // Points hold x, y, z already multiplied by w (homogeneous), so the weighted sum is divided by the summed w
-          x += g * f.points[q];
-          y += g * f.points[q + 1];
-          z += g * f.points[q + 2];
-          w += g * f.points[q + 3];
+          // Points hold x, y, z as they are and w apart (FBX does not pre-multiply them, as ufbx reads them), so each
+          // point counts with its weight g * w, and the sum is divided by the summed weight
+          const gw = g * f.points[q + 3];
+          x += gw * f.points[q];
+          y += gw * f.points[q + 1];
+          z += gw * f.points[q + 2];
+          w += gw;
         }
       }
       const at = 3 * (jv * cols + iu);
@@ -176,7 +178,7 @@ export function tessellateNurbsSurface(f: NurbsFields): Tessellation {
 export interface NurbsCurveFields {
   /** Order: the order of the curve (degree plus one) */
   order: number;
-  /** Form: "Open" or "Periodic" */
+  /** Form: "Open", "Periodic" or "Closed" */
   form: string;
   /** KnotVector */
   knots: ArrayLike<number>;
@@ -186,26 +188,31 @@ export interface NurbsCurveFields {
   step?: number;
 }
 
-/** A tessellated curve: its points, x, y, z each, and whether it closes back on its first point (a periodic curve). */
+/** A tessellated curve: its points, x, y, z each, and whether it closes back on its first point (a periodic or closed curve). */
 export interface Polyline {
   points: number[];
   closed: boolean;
 }
 
 /**
- * Tessellates a NURBS curve into a polyline. The same evaluation as a surface, in one direction; a
- * periodic curve's last sample is left out, since it is its first again. Throws when the fields do not fit.
+ * Tessellates a NURBS curve into a polyline. The same evaluation as a surface, in one direction. FBX's
+ * Periodic form repeats its first order - 1 control points after the end, so its knot vector has n + 2p - 1
+ * knots; its Closed form repeats the first control point after the end (ufbx's topology), so it has n + p + 1.
+ * Either way the control point index wraps, and the last sample is left out, since it is the first again.
+ * Throws when the fields do not fit.
  */
 export function tessellateNurbsCurve(f: NurbsCurveFields): Polyline {
   const p = f.order;
   const n = f.points.length / 4;
   if (!(p >= 2) || !(n >= p) || !Number.isInteger(n) || f.points.length !== 4 * n) throw new Error("a curve's order or control points are out of range");
-  if (f.form !== "Open" && f.form !== "Periodic") throw new Error(`a curve's form is ${f.form}, not Open or Periodic`);
+  if (f.form !== "Open" && f.form !== "Periodic" && f.form !== "Closed") throw new Error(`a curve's form is ${f.form}, not Open, Periodic or Closed`);
   const periodic = f.form === "Periodic";
+  const closed = f.form === "Closed";
   const m = f.knots.length - p;
-  if (m !== (periodic ? n + p - 1 : n)) throw new Error("a curve's knot vector does not fit its control points");
+  if (m !== (periodic ? n + p - 1 : closed ? n + 1 : n)) throw new Error("a curve's knot vector does not fit its control points");
   const step = Math.min(MAX_STEP, Math.max(1, Math.round(f.step ?? 4)));
-  const samples = samplesOf(f.knots, p, m, step, !periodic);
+  const wraps = periodic || closed;
+  const samples = samplesOf(f.knots, p, m, step, !wraps);
   if (samples.length > MAX_TRIANGLES) throw new Error("a curve is too large to draw");
   const points: number[] = [];
   for (const [k, u] of samples) {
@@ -213,14 +220,15 @@ export function tessellateNurbsCurve(f: NurbsCurveFields): Polyline {
     let x = 0, y = 0, z = 0, w = 0;
     for (let a = 0; a < p; a++) {
       const i = k - p + 1 + a;
-      const c = 4 * (periodic ? ((i % n) + n) % n : i);
-      x += b[a] * f.points[c];
-      y += b[a] * f.points[c + 1];
-      z += b[a] * f.points[c + 2];
-      w += b[a] * f.points[c + 3];
+      const c = 4 * (wraps ? ((i % n) + n) % n : i);
+      const bw = b[a] * f.points[c + 3];
+      x += bw * f.points[c];
+      y += bw * f.points[c + 1];
+      z += bw * f.points[c + 2];
+      w += bw;
     }
     if (w === 0 || !Number.isFinite(w)) throw new Error("a curve has a point with no weight");
     points.push(x / w, y / w, z / w);
   }
-  return { points, closed: periodic };
+  return { points, closed: wraps };
 }
