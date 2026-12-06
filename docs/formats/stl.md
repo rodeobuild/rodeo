@@ -9,10 +9,10 @@ STL (stereolithography, 1987, from 3D Systems) is a list of triangles and nothin
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#stl-stl) has the import/export tick for both forms |
 | Byte notes | none; the layout below is the byte map (binary: 84 + 50 × count bytes; text: the keywords) |
 | Rodeo code | read: `web/src/import/mesh.ts` (`parseStl`), dispatched from `web/src/app/meshImport.ts` with the file's base name; write: `web/src/export/stl.ts` (`exportStlBinary`, `exportStlAscii`, `exportStlAsciiParts`, `stlMeshes`), with the dialog in `web/src/app/stlExport.ts` |
-| Checks | `web/src/export/parts.check.ts` (the ASCII export in pieces joins to the text `exportStlAscii` gives). No check of `parseStl`, and no round-trip check of the binary form, exists in the repo; VERSIONS.md records a Blender import of both forms made outside the repo |
+| Checks | `web/src/import/stl.check.ts` (the writers' binary and ASCII output read back to the same cube; a binary whose header starts `solid` read by its size; ASCII with several solids and CRLF, one empty; the VisCAM/SolidView bit-15 colour in five-bit steps; Materialise's `COLOR=` header colour and a facet's own colour over it; a degenerate and a NaN facet counted, in binary and ASCII; a stored normal against the winding said and the winding kept; a text that is refused). `STL_SAMPLES=<folder>` walks the public files: 8 of 8 read. `web/src/export/parts.check.ts` (the ASCII export in pieces joins to the text `exportStlAscii` gives) |
 | References | 3D Systems, stereolithography interface description (1987, informal, widely copied); Kaitai Struct's binary STL grammar and ImHex's STL patterns (in the open-source survey); [amandaghassaei/stl-parser](https://github.com/amandaghassaei/stl-parser) (TypeScript, binary and ASCII in one module; MIT, per the survey); [assimp](https://github.com/assimp/assimp) `code/AssetLib/STL` (BSD-3-Clause, per the survey); the VisCAM/SolidView and Materialise colour notes (informal, not read here) |
-| Test files | assimp's test models for STL (public, listed in [VERSIONS.md](../VERSIONS.md#where-to-find-test-files)); files written by `exportStlBinary` and `exportStlAscii` |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | assimp's test models for STL in `version-samples/stl/` (`ascii/`, `binary/`, `extra/`: Spider, sphereWithHole, Wuson, 3DSMaxExport, the two-solid and empty-solid files), listed in `version-samples/SOURCES.tsv`; files written by `exportStlBinary` and `exportStlAscii` in the check |
+| Last swept | 2026-12-06 against `73107ee0` |
 
 ## Versions
 
@@ -21,7 +21,7 @@ How each form is told apart and what changed. The format has one version; the tw
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
 | STL text (ASCII) | first word `solid` (case-insensitive); keywords `facet`, `endsolid` within the first 4 KB | the base 1987 text form, the same triangles as the binary form written out | ✅ read and written (import ✅, export ✅ in VERSIONS.md; the writer's ASCII was read by Blender outside the repo) |
-| STL binary | none; an 80-byte header, then a uint32 count; the file is 84 + 50 × count bytes | the 1987 binary form; the header is free text, and colour conventions (VisCAM/SolidView in the attribute bytes, Materialise in the header) are added by tools, not by the format | ✅ facets read and written; 🟡 header and attribute bytes (colour conventions not read) |
+| STL binary | none; an 80-byte header, then a uint32 count; the file is 84 + 50 × count bytes | the 1987 binary form; the header is free text, and colour conventions (VisCAM/SolidView in the attribute bytes, Materialise in the header) are added by tools, not by the format | ✅ facets read and written; 🟡 the attribute colour (VisCAM/SolidView) and Materialise's `COLOR=` header read, checked on built files only; `MATERIAL=` not read |
 
 ## Ledger
 
@@ -38,27 +38,27 @@ Code: `web/src/import/mesh.ts` (`parseStl`)
 
 Code: `web/src/import/mesh.ts` (`parseStl`)
 
-- [ ] 🟡 **Header (80 bytes, free text)** — binary — Rodeo: — — not read; the writer fills it with "Rodeo STL export, millimetres, z up" padded with spaces. Any colour or unit text a tool puts here is not read
+- [ ] 🟡 **Header (80 bytes, free text)** — binary — Rodeo: reads — only Materialise's `COLOR=` (its four bytes after it give red, green, blue and alpha, the first three read as 0..255); the rest of the text, including any units the tool puts there, is not read. The writer fills it with "Rodeo STL export, millimetres, z up" padded with spaces
 - [ ] 🟡 **Triangle count (uint32 little endian at byte 80)** — binary — Rodeo: reads — drives the walk; bytes after the last counted facet are ignored; a count past the end of a file that is not text is refused
 
 ### Binary: facets
 
 Code: `web/src/import/mesh.ts` (`parseStl`), `web/src/export/stl.ts` (`exportStlBinary`)
 
-- [ ] 🟡 **Facet normal (3 × float32 at +0)** — binary — Rodeo: — — read past, not used: the three corners give the face and its winding. The writer stores the normal computed from the corners; a file whose stored normal disagrees with its winding is not noticed
-- [x] ✅ **Corners (3 × 3 float32 little endian, at +12, +24, +36)** — binary — Rodeo: reads — nine values per facet; a facet with a value that is not a number, or two corners at the same point, is a bad face and counted in `skipped`; the rest are kept as they are
-- [ ] 🟡 **Attribute byte count (uint16 at +48)** — binary — Rodeo: — — read past; its colour conventions are the next two lines
-- [ ] ⬜ **Colour in the attribute bytes (VisCAM and SolidView convention)** — binary — Rodeo: — — not read. The usual description: bit 15 set means the colour is valid, bits 0 to 4 red, 5 to 9 green, 10 to 14 blue (5 bits each). Not checked against a file
-- [ ] ⬜ **Colour and material in the header (Materialise convention: `COLOR=` and `MATERIAL=` lines)** — binary — Rodeo: — — not read; the header is ignored. The value scale of `COLOR=` was not checked
+- [ ] 🟡 **Facet normal (3 × float32 at +0)** — binary — Rodeo: reads — compared with the corners' winding, not used for the drawing: a normal against the winding is counted in the import's warnings and the winding is kept. The public Spider files (`Spider_binary.stl`, `Spider_ascii.stl`) have all 1,312 normals against it, and their winding is outward (positive signed volume of a closed mesh), so the stored normals are the reversed ones; a NaN or zero normal says nothing
+- [x] ✅ **Corners (3 × 3 float32 little endian, at +12, +24, +36)** — binary — Rodeo: reads — nine values per facet; a facet with a value that is not a number is counted as `NaN facet`, and one with two corners at the same point as `degenerate facet`, both left out in `skipped`; the rest are kept as they are
+- [ ] 🟡 **Attribute byte count (uint16 at +48)** — binary — Rodeo: reads — bit 15 set makes the facet's colour (next line); the other bits are not read
+- [ ] 🟡 **Colour in the attribute bytes (VisCAM and SolidView convention)** — binary — Rodeo: reads — bit 15 set makes the colour from bits 0 to 4 (red), 5 to 9 (green) and 10 to 14 (blue), each over 31. A facet without bit 15 takes the header's colour, else none. Checked on built files only: no public file with these colours was found, so the five-bit scale is not checked against a program's output
+- [ ] 🟡 **Colour in the header (Materialise convention: `COLOR=` line)** — binary — Rodeo: reads — the header starts `COLOR=`, and the bytes after it are red, green, blue and alpha (0..255); the colour is the one of every facet without its own. Alpha is not used. The `MATERIAL=` line (ambient, diffuse, specular) is not read. Checked on built files only
 
 ### Text: solids, facets and loops
 
 Code: `web/src/import/mesh.ts` (`parseStl`, the text branch)
 
 - [ ] 🟡 **`solid name` line** — text — Rodeo: reads — starts a part named after the rest of the line, else the file's base name; facets before any `solid` line go to a part named after the file
-- [ ] 🟡 **`facet normal nx ny nz` line** — text — Rodeo: — — the keyword is read as the line's first word; the normal's values are not used
-- [ ] 🟡 **`outer loop` and `endloop`** — text — Rodeo: reads — a loop with three corners is a triangle; a loop with more corners is one face with all its corners (not triangulated); a loop with fewer than three corners, or whose corners sit on one point, is a bad face
-- [ ] 🟡 **`vertex x y z` (one per corner)** — text — Rodeo: reads — the first three numbers after the word; a line that does not give three numbers, or a number that is not finite, makes its face a bad face
+- [ ] 🟡 **`facet normal nx ny nz` line** — text — Rodeo: reads — the normal is compared with the winding, as in binary (counted in the warnings, winding kept)
+- [ ] 🟡 **`outer loop` and `endloop`** — text — Rodeo: reads — a loop with three corners is a triangle; a loop with more corners is one face with all its corners (not triangulated); a loop with fewer than three corners, or whose corners meet, is a degenerate facet
+- [ ] 🟡 **`vertex x y z` (one per corner)** — text — Rodeo: reads — the first three numbers after the word; a line that does not give three numbers makes its loop a degenerate facet, and a number that is not finite a NaN facet
 - [ ] 🟡 **`endfacet`** — text — Rodeo: — — ignored; a facet ends at its `endloop`
 - [ ] 🟡 **`endsolid name` line** — text — Rodeo: reads — closes the part; a facet after it starts a new part named after the file
 - [ ] ⬜ **`inner loop` (not in the 1987 form)** — text — Rodeo: — — not recognised; after the outer loop's `endloop` its vertex lines are ignored without a count, so any hole it stood for is lost. Not in any file seen
@@ -77,19 +77,18 @@ Code: `web/src/export/stl.ts` (`exportStlBinary`, `exportStlAsciiParts`, `facets
 
 ## Open questions
 
-- **History.** The text and binary forms became a choice on export in ca50a962 (2026-11-29); the reader is unchanged since the first public release (791a4a14).
+- **History.** The text and binary forms became a choice on export in ca50a962 (2026-11-29). The reader was unchanged from the first public release (791a4a14) until 2026-12-06, when the colour conventions, the NaN and degenerate counts and the normal check were added.
 - **Units are not in the format.** Rodeo writes millimetres (its header says so) and the import asks for units, defaulting to millimetres and z up (`last.stl` in meshImport.ts). A file in inches or metres comes in at the wrong size unless the user changes the setting.
-- **Colour conventions are unseen.** No VisCAM, SolidView or Materialise file was read, so the attribute-bit and header rules above are written from the descriptions, not from files. Their value scales are unchecked.
-- **Stored normals are not used.** A file whose normals point against its winding would draw inside out only where a renderer uses the normal; Rodeo uses the winding. Not checked against a file.
+- **Colour conventions are unseen in files.** No VisCAM, SolidView or Materialise file was found on the web to read, so the attribute-bit and `COLOR=` rules are written from the descriptions and checked on built files only. Their value scales (31 for five bits, 0..255 for the header) are unchecked against a program's output.
+- **Stored normals against the winding.** The Spider files have every normal reversed and a winding that is outward, so the winding is what Rodeo keeps; a file whose winding is the reversed one would come in inside out, and nothing tells the two apart except a closed-volume check (not done).
 - **Collinear facets** (corners on one line but not the same point) are kept on import and left out on export. The export test is the normal's length, the import test is the corners' equality.
 - **Binary count rule.** A binary file with a count larger than its data, or extra bytes that make the length match no count, is read as text if it has the words, else refused. Not tested with damaged files.
 - **Text with a stray `inner loop`** is not in the 1987 form; not seen in a file.
 
 ## Next
 
-1. Add a check for `parseStl`: round trip through `exportStlBinary` and `exportStlAscii`, a binary file whose header starts `solid`, a bad facet, the CRLF line ends and the count rule. Moves the binary and text reader lines from 🟡 to ✅ where they hold.
-2. Read the VisCAM/SolidView attribute colour (bit 15, 5-5-5 RGB) on import, after a file from one of those programs is checked. Moves the attribute colour line to 🟡.
-3. Read the Materialise `COLOR=` header line, after its value scale is checked on a file. Moves the header colour line to 🟡.
-4. Count facets whose stored normal disagrees with the winding in `skipped`, so a file with inside-out normals shows in the import summary.
-5. Keep the text form to ASCII in the writer's solid name (turn non-ASCII to `_`), and test a name with spaces and one with non-ASCII letters.
-6. Show the bounding box size in the STL import dialog next to the units, so a user can see that a file is in inches before it comes in (no change to the reading).
+1. Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit scale and the `COLOR=` bytes against it. Moves the attribute colour and header colour lines to ✅ when they hold.
+2. Read Materialise's `MATERIAL=` line (ambient, diffuse, specular) into a colour, once a file shows which of its four colours the viewer uses. Moves the header line to ✅.
+3. Decide whether a file whose stored normals all disagree with its winding should be flipped; the Spider files say no (their winding is outward), so the rule would need a closed-volume test. Moves the normal line to ✅ with the decision written here.
+4. Keep the text form to ASCII in the writer's solid name (turn non-ASCII to `_`), and test a name with spaces and one with non-ASCII letters. This is `export/stl.ts`, not the reader.
+5. Show the bounding box size in the STL import dialog next to the units, so a user can see that a file is in inches before it comes in (no change to the reading). In `meshImport.ts`.

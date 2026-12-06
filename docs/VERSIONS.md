@@ -569,8 +569,8 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| STL text | solid | 1987 | ✅ | ✅ | `ascii` |  |
-| STL binary |  | 1987 | ✅ | ✅ | `binary` (default) |  |
+| STL text | solid | 1987 | ✅ | ✅ | `ascii` | several solids in one file; 8 of 8 public assimp files read |
+| STL binary |  | 1987 | ✅ | ✅ | `binary` (default) | VisCAM and SolidView face colours and the Materialise COLOR= header are read; damaged and NaN facets are counted |
 
 ### PLY (.ply)
 
@@ -585,13 +585,13 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| 3DS (mesh version 3) | M3D version 3 | 1994 | ✅ | 🟡 | `3` (default) |  |
+| 3DS (mesh version 3) | M3D version 3 | 1994 | ✅ | 🟡 | `3` (default) | materials' colours, transparency and pictures (picked or dropped with the file); the master scale is reported, not applied; 9 of 9 public assimp files read |
 
 ### 3MF (.3mf)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| 3MF core 1.x |  | 2015 | ✅ | ⬜ |  |  |
+| 3MF core 1.x |  | 2015 | ✅ | ⬜ |  | colours, base materials and textures; a beam lattice is refused and sliced objects are drawn from their meshes; 21 of 23 3MF Consortium samples read |
 
 ### VRML and X3D (.wrl, .wrz, .x3d, .x3dv, .x3dz)
 

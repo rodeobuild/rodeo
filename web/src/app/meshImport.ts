@@ -138,7 +138,7 @@ const A_FORMAT: Record<Format, string> = {
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
   gltf: ".glb,.gltf,model/gltf-binary,model/gltf+json",
-  "3ds": ".3ds",
+  "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga",
   stl: ".stl,model/stl",
   ifc: ".ifc,.ifczip,.ifcxml",
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
@@ -258,12 +258,13 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
-  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them
-  const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(format === "obj" ? { multiple: "" } : {}) }, hidden: true });
+  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS with its pictures
+  const withOthers = format === "obj" || format === "3ds";
+  const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
     const all = [...(input.files ?? [])];
-    const file = (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) || all[0];
+    const file = (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) || (format === "3ds" && all.find((f) => /\.3ds$/i.test(f.name))) || all[0];
     input.remove();
     if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
   });
@@ -415,8 +416,12 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "gltf":
       return parseGltf(bytes);
-    case "3ds":
-      return parse3ds(bytes);
+    case "3ds": {
+      // the .3ds with the pictures its materials map, picked or dropped beside it, as an OBJ's are
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(png|jpe?g|gif|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
+      return parse3ds(bytes, files);
+    }
     case "stl":
       return parseStl(bytes, base);
     // the readers that are WebAssembly are let go of after each file: their memory grows to hold it, and stays that size while they live

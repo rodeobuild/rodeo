@@ -1275,22 +1275,58 @@ function determinant(m: number[]): number {
 // ---- 3DS ----------------------------------------------------------------------------
 
 const MAIN = 0x4d4d;
+const MASTER_SCALE = 0x0100;
 const EDITOR = 0x3d3d;
 const MATERIAL = 0xafff;
 const MAT_NAME = 0xa000;
 const MAT_DIFFUSE = 0xa020;
+const MAT_TRANSPARENCY = 0xa050;
+const MAT_TEXMAP = 0xa200;
+const MAT_MAPNAME = 0xa300;
 const COLOR_F = 0x0010;
 const COLOR_24 = 0x0011;
 const COLOR_24_GAMMA = 0x0012;
 const COLOR_F_GAMMA = 0x0013;
+const PCT_INT = 0x0030;
+const PCT_FLOAT = 0x0031;
 const OBJECT = 0x4000;
 const TRIMESH = 0x4100;
 const VERTICES = 0x4110;
 const FACES = 0x4120;
 const FACE_MATERIAL = 0x4130;
+const TEX_VERTS = 0x4140;
+const LIGHT = 0x4600;
+const CAMERA = 0x4700;
 
-/** A 3D Studio file: each object's triangle mesh (its vertices are already placed), a part per material it uses. */
-export function parse3ds(bytes: Uint8Array): MeshFile {
+/** A 3DS material as far as the reader takes it: its name, diffuse colour, opacity and the picture it maps. */
+interface Material3ds {
+  colour?: { r: number; g: number; b: number };
+  opacity?: number;
+  map?: string;
+}
+
+/** The image type of a file's first bytes, for the types a 3DS picture can show (a TGA is not one of them). */
+function picMime(b: Uint8Array): MeshTexture["mime"] | null {
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length >= 4 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return "image/gif";
+  if (b.length >= 2 && b[0] === 0x42 && b[1] === 0x4d) return "image/bmp";
+  return null;
+}
+
+/** A file's base name in lower case, its folder stripped from either slash (a 3DS map name may carry a Windows path). */
+function picKey(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? "").toLowerCase();
+}
+
+/**
+ * A 3D Studio file: each object's triangle mesh (its vertices are already placed in the file's own
+ * axes), a part per material it uses. A material's diffuse colour, transparency and picture (its
+ * MAT_TEXMAP file, found in `files`, keyed by path or base name, by base name without case) and the
+ * object's texture coordinates place the picture on its faces. The master scale is reported, not applied; the object's local axes
+ * (MESH_MATRIX) are not applied, because the vertices already carry them.
+ */
+export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 6 || dv.getUint16(0, true) !== MAIN) throw new Error("it isn't a 3DS file");
   /** the chunks from `start` to `end`: id, where the body starts and where the chunk ends */
@@ -1313,32 +1349,80 @@ export function parse3ds(bytes: Uint8Array): MeshFile {
   };
   const top = chunks(0, Math.min(bytes.length, dv.getUint32(2, true)))[0];
   if (!top) throw new Error("it isn't a 3DS file");
+  const warnings: string[] = [];
+  const scale = chunks(top.body, top.end).find((c) => c.id === MASTER_SCALE);
+  if (scale && scale.end - scale.body >= 4) {
+    const m = dv.getFloat32(scale.body, true);
+    if (m !== 1) warnings.push(`the file's master scale is ${m}, not applied: its vertices are read as the file has them`);
+  }
   const editor = chunks(top.body, top.end).find((c) => c.id === EDITOR);
   const parts: MeshPart[] = [];
   const skipped: Record<string, number> = {};
+  const count = (kind: string, n = 1): void => {
+    if (n > 0) skipped[kind] = (skipped[kind] ?? 0) + n;
+  };
   if (!editor) return { parts, skipped };
 
-  const colours = new Map<string, { r: number; g: number; b: number }>();
+  const materials = new Map<string, Material3ds>();
   const inEditor = chunks(editor.body, editor.end);
   for (const m of inEditor.filter((c) => c.id === MATERIAL)) {
     let name = "";
-    let colour: { r: number; g: number; b: number } | undefined;
+    const mat: Material3ds = {};
     for (const c of chunks(m.body, m.end)) {
       if (c.id === MAT_NAME) name = cstring(c.body, c.end).text;
       else if (c.id === MAT_DIFFUSE) {
         for (const v of chunks(c.body, c.end)) {
-          if ((v.id === COLOR_24 || v.id === COLOR_24_GAMMA) && v.end - v.body >= 3 && !colour) colour = { r: bytes[v.body] / 255, g: bytes[v.body + 1] / 255, b: bytes[v.body + 2] / 255 };
-          else if ((v.id === COLOR_F || v.id === COLOR_F_GAMMA) && v.end - v.body >= 12 && !colour) {
-            colour = { r: clamp01(dv.getFloat32(v.body, true)), g: clamp01(dv.getFloat32(v.body + 4, true)), b: clamp01(dv.getFloat32(v.body + 8, true)) };
+          if ((v.id === COLOR_24 || v.id === COLOR_24_GAMMA) && v.end - v.body >= 3 && !mat.colour) mat.colour = { r: bytes[v.body] / 255, g: bytes[v.body + 1] / 255, b: bytes[v.body + 2] / 255 };
+          else if ((v.id === COLOR_F || v.id === COLOR_F_GAMMA) && v.end - v.body >= 12 && !mat.colour) {
+            mat.colour = { r: clamp01(dv.getFloat32(v.body, true)), g: clamp01(dv.getFloat32(v.body + 4, true)), b: clamp01(dv.getFloat32(v.body + 8, true)) };
           }
         }
+      } else if (c.id === MAT_TRANSPARENCY) {
+        // a percentage of transparency: opacity is what it leaves
+        for (const v of chunks(c.body, c.end)) {
+          if (v.id === PCT_INT && v.end - v.body >= 2 && mat.opacity === undefined) mat.opacity = 1 - dv.getUint16(v.body, true) / 100;
+          else if (v.id === PCT_FLOAT && v.end - v.body >= 4 && mat.opacity === undefined) mat.opacity = 1 - dv.getFloat32(v.body, true) / 100;
+        }
+      } else if (c.id === MAT_TEXMAP) {
+        for (const v of chunks(c.body, c.end)) if (v.id === MAT_MAPNAME) mat.map = cstring(v.body, v.end).text;
       }
     }
-    if (colour) colours.set(name, colour);
+    if (mat.opacity !== undefined) mat.opacity = Math.min(1, Math.max(0, mat.opacity));
+    materials.set(name, mat);
   }
+
+  // the pictures by base name, as parseObj finds its images: a file's folder and the case of its name do not matter
+  const pictures = new Map<string, Uint8Array>();
+  for (const [path, b] of files ?? []) pictures.set(picKey(path), b);
+  // the pictures the materials map, made the first time a face of one asks; a picture not in `files` is said
+  const textures: MeshTexture[] = [];
+  const textureOf = new Map<string, number>();
+  const textureFor = (matName: string): number => {
+    const made = textureOf.get(matName);
+    if (made !== undefined) return made;
+    let index = -1;
+    const map = materials.get(matName)?.map;
+    if (map) {
+      const bytes2 = pictures.get(picKey(map));
+      const mime = bytes2 ? picMime(bytes2) : null;
+      if (!bytes2) warnings.push(`texture image ${picKey(map)} is not with the 3DS, so ${matName || "its material"} is drawn plain`);
+      else if (!mime) warnings.push(`texture image ${picKey(map)} is not a PNG, JPEG, GIF or BMP, so ${matName || "its material"} is drawn plain`);
+      else {
+        textures.push({ name: matName || picKey(map), image: bytes2, mime, size: 1 });
+        index = textures.length - 1;
+      }
+    }
+    textureOf.set(matName, index);
+    return index;
+  };
+  let plainFaces = 0;
 
   for (const o of inEditor.filter((c) => c.id === OBJECT)) {
     const { text: name, next } = cstring(o.body, o.end);
+    for (const c of chunks(next, o.end)) {
+      if (c.id === LIGHT) count("light");
+      else if (c.id === CAMERA) count("camera");
+    }
     for (const mesh of chunks(next, o.end).filter((c) => c.id === TRIMESH)) {
       const inMesh = chunks(mesh.body, mesh.end);
       const vc = inMesh.find((c) => c.id === VERTICES);
@@ -1347,6 +1431,11 @@ export function parse3ds(bytes: Uint8Array): MeshFile {
       const nv = Math.min(dv.getUint16(vc.body, true), Math.floor((vc.end - vc.body - 2) / 12));
       const p = new Float64Array(3 * nv);
       for (let i = 0; i < 3 * nv; i++) p[i] = dv.getFloat32(vc.body + 2 + 4 * i, true);
+      // the texture coordinates, one (u, v) per vertex, when the mesh has them
+      const tc = inMesh.find((c) => c.id === TEX_VERTS);
+      const nuv = tc && tc.end - tc.body >= 2 ? Math.min(dv.getUint16(tc.body, true), Math.floor((tc.end - tc.body - 2) / 8)) : 0;
+      const uv = new Float64Array(2 * nuv);
+      for (let i = 0; i < 2 * nuv; i++) uv[i] = dv.getFloat32(tc!.body + 2 + 4 * i, true);
       const nf = Math.min(dv.getUint16(fc.body, true), Math.floor((fc.end - fc.body - 2) / 8));
       // each face's material, where a material group names it
       const material = new Array<string | undefined>(nf);
@@ -1359,27 +1448,47 @@ export function parse3ds(bytes: Uint8Array): MeshFile {
           if (f < nf) material[f] = text;
         }
       }
-      const byMaterial = new Map<string, MeshPart>();
+      const byKey = new Map<string, MeshPart>();
       for (let f = 0; f < nf; f++) {
         const at = fc.body + 2 + 8 * f;
         const [a, b, c] = [dv.getUint16(at, true), dv.getUint16(at + 2, true), dv.getUint16(at + 4, true)];
         if (a >= nv || b >= nv || c >= nv || a === b || b === c || a === c) {
-          skipped["bad face"] = (skipped["bad face"] ?? 0) + 1;
+          count("bad face");
           continue;
         }
-        const key = material[f] ?? "";
-        let part = byMaterial.get(key);
+        const matName = material[f] ?? "";
+        const mat = materials.get(matName);
+        // the face is textured when its material maps a picture and its corners have coordinates
+        const hasUv = nuv > 0 && a < nuv && b < nuv && c < nuv;
+        let texture = -1;
+        if (mat?.map) {
+          if (hasUv) texture = textureFor(matName);
+          else plainFaces++;
+        }
+        const key = `${matName}\u0001${texture}`;
+        let part = byKey.get(key);
         if (!part) {
-          const color = colours.get(key);
-          part = { name, faces: [], ...(color ? { color } : {}) };
-          byMaterial.set(key, part);
+          part = { name, faces: [] };
+          if (texture >= 0) {
+            part.texture = texture;
+            part.uvs = [];
+          } else if (mat?.colour) part.color = mat.colour;
+          if (mat?.opacity !== undefined && mat.opacity < 1) part.opacity = mat.opacity;
+          byKey.set(key, part);
         }
         part.faces.push([p[3 * a], p[3 * a + 1], p[3 * a + 2], p[3 * b], p[3 * b + 1], p[3 * b + 2], p[3 * c], p[3 * c + 1], p[3 * c + 2]]);
+        if (part.uvs) part.uvs.push([uv[2 * a], uv[2 * a + 1], uv[2 * b], uv[2 * b + 1], uv[2 * c], uv[2 * c + 1]]);
       }
-      parts.push(...byMaterial.values());
+      parts.push(...byKey.values());
     }
   }
-  return { parts, skipped };
+  if (plainFaces) warnings.push(`${plainFaces.toLocaleString("en")} ${plainFaces === 1 ? "face of a textured material has" : "faces of textured materials have"} no texture coordinates, so drawn plain`);
+  return {
+    parts,
+    skipped,
+    ...(textures.length ? { textures } : {}),
+    ...(warnings.length ? { warnings } : {}),
+  };
 }
 
 /** True when a face's corners are all apart. */
@@ -1395,8 +1504,12 @@ function apart(f: readonly number[]): boolean {
 
 /**
  * An STL file, binary or ASCII: its triangles (an ASCII loop of more corners as one face), a part
- * per ASCII solid, the whole of a binary file one part, named after `name`. STL has no units or
- * colours; corners that meet make a "bad face", left out.
+ * per ASCII solid, the binary file's facets in parts by colour. STL has no units; a binary facet's
+ * attribute with bit 15 set is its colour (VisCAM and SolidView, five bits each of red, green and
+ * blue), and a binary header that starts "COLOR=" gives the colour of the rest (Materialise, four
+ * bytes of red, green, blue and alpha). Corners that are not numbers are left out and counted as NaN
+ * facets, corners that meet as degenerate facets. A stored normal against the winding is counted in
+ * `warnings`; the winding is kept, as the corners give it.
  */
 export function parseStl(bytes: Uint8Array, name: string): MeshFile {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -1406,27 +1519,69 @@ export function parseStl(bytes: Uint8Array, name: string): MeshFile {
   // binary when the count fits the length (some binary writers begin their header "solid" too)
   const binary = count >= 0 && 84 + 50 * count === bytes.length ? true : ascii ? false : count >= 0 && 84 + 50 * count <= bytes.length;
   const skipped: Record<string, number> = {};
-  const bad = (): void => void (skipped["bad face"] = (skipped["bad face"] ?? 0) + 1);
+  const warnings: string[] = [];
+  const skip = (kind: string): void => void (skipped[kind] = (skipped[kind] ?? 0) + 1);
+  /** whether a facet's stored normal points against its corners' winding (a zero or NaN normal says nothing) */
+  const against = (normal: readonly number[], f: readonly number[]): boolean => {
+    const len = Math.hypot(normal[0], normal[1], normal[2]);
+    if (!(len > 1e-6) || !Number.isFinite(len)) return false;
+    const ux = f[3] - f[0];
+    const uy = f[4] - f[1];
+    const uz = f[5] - f[2];
+    const vx = f[6] - f[0];
+    const vy = f[7] - f[1];
+    const vz = f[8] - f[2];
+    const dot = normal[0] * (uy * vz - uz * vy) + normal[1] * (uz * vx - ux * vz) + normal[2] * (ux * vy - uy * vx);
+    return dot < 0;
+  };
+  let reversed = 0;
+
   if (binary) {
-    const part: MeshPart = { name, faces: [] };
-    for (let f = 0, at = 84 + 12; f < count; f++, at += 50) {
+    // Materialise's header colour, when the header starts with it: four bytes after "COLOR="
+    const headerColour = head.startsWith("COLOR=") && bytes.length >= 10 ? { r: bytes[6] / 255, g: bytes[7] / 255, b: bytes[8] / 255 } : undefined;
+    const byColour = new Map<string, MeshPart>();
+    for (let f = 0, at = 84; f < count; f++, at += 50) {
       const face = new Array<number>(9);
-      for (let k = 0; k < 9; k++) face[k] = dv.getFloat32(at + 4 * k, true);
-      if (face.every(Number.isFinite) && apart(face)) part.faces.push(face);
-      else bad();
+      for (let k = 0; k < 9; k++) face[k] = dv.getFloat32(at + 12 + 4 * k, true);
+      if (!face.every(Number.isFinite)) {
+        skip("NaN facet");
+        continue;
+      }
+      if (!apart(face)) {
+        skip("degenerate facet");
+        continue;
+      }
+      if (against([dv.getFloat32(at, true), dv.getFloat32(at + 4, true), dv.getFloat32(at + 8, true)], face)) reversed++;
+      // the attribute bytes: bit 15 set makes a VisCAM or SolidView colour of the next fifteen bits
+      const attribute = dv.getUint16(at + 48, true);
+      const colour = attribute & 0x8000 ? { r: (attribute & 31) / 31, g: ((attribute >> 5) & 31) / 31, b: ((attribute >> 10) & 31) / 31 } : headerColour;
+      const key = colour ? `${Math.round(colour.r * 255)},${Math.round(colour.g * 255)},${Math.round(colour.b * 255)}` : "";
+      let part = byColour.get(key);
+      if (!part) {
+        part = { name, faces: [], ...(colour ? { color: colour } : {}) };
+        byColour.set(key, part);
+      }
+      part.faces.push(face);
     }
-    return { parts: part.faces.length ? [part] : [], skipped };
+    if (reversed) warnings.push(`${reversed.toLocaleString("en")} ${reversed === 1 ? "facet has" : "facets have"} a stored normal against its winding; the winding is kept`);
+    const parts = [...byColour.values()].filter((p) => p.faces.length > 0);
+    if (parts.length > 1) parts.forEach((p, i) => (p.name = `${name} ${i + 1}`));
+    return { parts, skipped, ...(warnings.length ? { warnings } : {}) };
   }
   if (!ascii) throw new Error("it isn't an STL file");
   const parts: MeshPart[] = [];
   let part: MeshPart | null = null;
   let loop: number[] | null = null;
+  let normal: number[] = [0, 0, 0];
   for (const raw of new TextDecoder().decode(bytes).split(/\r?\n|\r/)) {
     const line = raw.trim();
     const word = line.slice(0, line.search(/\s|$/)).toLowerCase();
     if (word === "solid") {
       part = { name: line.slice(5).trim() || name, faces: [] };
       parts.push(part);
+    } else if (word === "facet") {
+      const n = line.slice(5).trim().split(/\s+/).slice(1).map(Number);
+      normal = n.length >= 3 ? n.slice(0, 3) : [0, 0, 0];
     } else if (word === "outer") loop = [];
     else if (word === "vertex" && loop) {
       const v = line.slice(6).trim().split(/\s+/).map(Number);
@@ -1436,11 +1591,16 @@ export function parseStl(bytes: Uint8Array, name: string): MeshFile {
         part = { name, faces: [] };
         parts.push(part);
       }
-      if (loop.length >= 9 && loop.every(Number.isFinite) && apart(loop)) {
+      if (loop.length < 9) skip("degenerate facet");
+      else if (!loop.every(Number.isFinite)) skip("NaN facet");
+      else if (!apart(loop)) skip("degenerate facet");
+      else {
+        if (against(normal, loop)) reversed++;
         part.faces.push(loop);
-      } else bad();
+      }
       loop = null;
     } else if (word === "endsolid") part = null;
   }
-  return { parts: parts.filter((p) => p.faces.length > 0), skipped };
+  if (reversed) warnings.push(`${reversed.toLocaleString("en")} ${reversed === 1 ? "facet has" : "facets have"} a stored normal against its winding; the winding is kept`);
+  return { parts: parts.filter((p) => p.faces.length > 0), skipped, ...(warnings.length ? { warnings } : {}) };
 }

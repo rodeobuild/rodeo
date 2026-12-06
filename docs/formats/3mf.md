@@ -9,10 +9,10 @@
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#3mf-3mf) has the import/export tick for the core version |
 | Byte notes | the 3MF core specification (published) is the byte map for the XML; the zip is read as the ZIP format describes it |
 | Rodeo code | read: `web/src/import/threemf.ts` (`parse3mf`, `packageOf`, `readModel`), with `web/src/import/zip.ts` (the package) and `web/src/import/xml.ts` (the XML), dispatched from `web/src/app/meshImport.ts`; write: none |
-| Checks | `web/src/import/threemf.check.ts` (units, a build transform with a quarter turn, a mirrored placement, components placed twice, the production extension's `p:path`, base materials and colour groups, a support object left out, bad faces and a cycle, and the packages that must fail; each package built in memory as a stored zip) |
+| Checks | `web/src/import/threemf.check.ts` (units, an unknown unit said, a build transform with a quarter turn, a mirrored placement, components placed twice, the production extension's `p:path`, base materials and colour groups, multi-property and composite colours, a texture group with its PNG (and a mirrored one, and a missing image), beams and balls counted, a slice-stacked object counted, a beam-only file refused, the required extensions said or refused, a support object left out, bad faces and a cycle, and the packages that must fail; each package built in memory as a stored zip). `THREEMF_SAMPLES=<folder>` walks the public files: 21 of 23 read, 2 beam-lattice-only files refused with that reason |
 | References | [3MF Core specification](https://github.com/3MFConsortium/spec_core) (BSD-2-Clause, per the survey); [3MF samples and conformance files](https://github.com/3MFConsortium/3mf-samples) (BSD-2-Clause, per the survey); [lib3mf](https://github.com/3MFConsortium/lib3mf) (the consortium's reference implementation; licence not checked here); [hannobraun/3mf-rs](https://github.com/hannobraun/3mf-rs) (Rust reader and writer; the survey finds no licence it can name, so read for facts only); the three.js 3MF loader (MIT, per the survey) |
-| Test files | 3MF Consortium's sample and conformance files (public, listed in [VERSIONS.md](../VERSIONS.md#where-to-find-test-files)); the packages `threemf.check.ts` builds in memory |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | 3MF Consortium's `3mf-samples` (core, material with a textured file `multipletextures.3mf` and `sphere_logo.3mf`, production, slices, beam lattice), listed in `version-samples/SOURCES.tsv`; the packages `threemf.check.ts` builds in memory |
+| Last swept | 2026-12-06 against `73107ee0` |
 
 ## Versions
 
@@ -20,10 +20,10 @@ How each version is told apart and what changed. Rodeo reads the core as one ver
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| 3MF core 1.x (2015) | model namespace `http://schemas.microsoft.com/3dmanufacturing/core/2015/02` on the root `model` element of `3D/3dmodel.model` (from the survey; Rodeo does not check it) | the base here: resources, build, unit, metadata, objects and components | 🟡 read (import ✅ in VERSIONS.md, which names no files tried); not written (export ⬜) |
-| Materials extension (1.x) | its own namespace on `basematerials`, `colorgroup`, `texture2d`, `texture2dgroup`, `compositematerials`, `multiproperties` | adds colour and texture resources to the core's base materials | 🟡 base materials and colour groups read; textures and composite or multi-property materials not read |
+| 3MF core 1.x (2015) | model namespace `http://schemas.microsoft.com/3dmanufacturing/core/2015/02` on the root `model` element of `3D/3dmodel.model` (from the survey; Rodeo does not check it) | the base here: resources, build, unit, metadata, objects and components | 🟡 read: 21 of the 23 public files in `3mf-samples` (core, material, production, slices) come in; the 2 beam-lattice-only files are refused; not written (export ⬜) |
+| Materials extension (1.x) | its own namespace on `basematerials`, `colorgroup`, `texture2d`, `texture2dgroup`, `compositematerials`, `multiproperties` | adds colour and texture resources to the core's base materials | 🟡 base materials, colour groups, textures (PNG and JPEG, `tex2coord`) read; composite and multi-property materials read as their first colour (a mix is said); `p2`, `p3` and the tile styles not read |
 | Production extension | its namespace on `p:path`, `p:UUID` and the build item and component attributes | model parts other than the root, named by a path, and UUIDs on each element | 🟡 `p:path` read (the other part is read with its own ids); UUIDs not read |
-| Beam lattice, slice, secure content, displacement | their own namespaces and elements | beams and balls; slice stacks; encrypted model parts; displacement maps | ⬜ not read (see the lines below) |
+| Beam lattice, slice, secure content, displacement | their own namespaces and elements | beams and balls; slice stacks; encrypted model parts; displacement maps | 🟡 beams and balls counted and not drawn; slice stacks drawn from their own mesh (said); secure content refused with the reason; displacement said, not applied |
 
 ## Ledger
 
@@ -37,15 +37,16 @@ Code: `web/src/import/zip.ts` (`unzip`), `web/src/import/threemf.ts` (`packageOf
 - [ ] ⬜ **`[Content_Types].xml`** — all — Rodeo: — — not read; the model part is found through the relationships instead
 - [ ] 🟡 **`_rels/.rels` relationship of type `…/3dmodel`** — all — Rodeo: reads — its Target is the root model part; without one, `3D/3dmodel.model` is used, then any `.model` entry; a package with none is refused ("no 3D model part in the package")
 - [ ] ⬜ **Other relationships (thumbnail, texture, metadata, custom)** — all — Rodeo: — — not read
-- [ ] ⬜ **Thumbnails and other parts (`Metadata/`, `Auxiliary/`, texture images)** — all — Rodeo: — — not read; an image a texture would name is not loaded
-- [ ] ⬜ **Secure content (encrypted model parts, keystore, consumers)** — all — Rodeo: — — not read; an encrypted model part is read as if plain XML, so the file fails with a message or draws nothing (not tested on a file)
+- [ ] 🟡 **Texture images (`texture2d` `path`, the package's `/3D/Textures/…`)** — materials 1.x — Rodeo: reads — a PNG or JPEG in the package is a texture; a missing or other type is said and its faces drawn plain. Relationships to textures are not read (the path is used directly)
+- [ ] ⬜ **Thumbnails and other parts (`Metadata/`, `Auxiliary/`)** — all — Rodeo: — — not read
+- [ ] 🟡 **Secure content (encrypted model parts, keystore, consumers)** — all — Rodeo: reads — a file whose `requiredextensions` names `sc` is refused with "secure content (encrypted parts), which isn't read"; the encrypted parts themselves are not read. No public secure-content file was found, so the refusal is checked on a built package only
 
 ### Model part: root element, units and metadata
 
 Code: `web/src/import/threemf.ts` (`parse3mf`, `UNIT_MM`, `readModel`)
 
-- [ ] 🟡 **`model` element `unit` (micron, millimeter, centimeter, inch, foot, meter)** — all — Rodeo: reads — millimetres per unit from a table, millimetres when no unit is given; a unit name outside the table counts as millimetres without a message
-- [ ] ⬜ **`model` element `requiredextensions` and `recommendedextensions`** — all — Rodeo: — — not read; a file that needs an extension Rodeo does not read is read anyway, with that extension's elements ignored (see Open questions)
+- [x] ✅ **`model` element `unit` (micron, millimeter, centimeter, inch, foot, meter)** — all — Rodeo: reads — millimetres per unit from a table, millimetres when no unit is given; a unit name outside the table counts as millimetres and is said in the import's warnings
+- [ ] 🟡 **`model` element `requiredextensions`** — all — Rodeo: reads — by prefix: `sc` is refused; `b` (beam lattice), `s` (slices) and `d` (displacement) are read in part, and the import says which. `recommendedextensions` not read
 - [ ] ⬜ **`metadata` and `metadatagroup` (name, preserve, type)** — all — Rodeo: — — not read
 - [ ] ⬜ **`model` element `xml:lang`** — all — Rodeo: — — not read
 
@@ -59,9 +60,9 @@ Code: `web/src/import/threemf.ts` (`readObject`, `PRINTED`, `emit`)
 - [ ] 🟡 **`mesh` `vertices` and `vertex` (x, y, z)** — all — Rodeo: reads — each coordinate with `Number`; a value that is not a number makes each triangle using that vertex a bad face
 - [ ] 🟡 **`mesh` `triangles` and `triangle` (v1, v2, v3)** — all — Rodeo: reads — three corners; a triangle with two equal corners, an index out of range or a bad coordinate is a bad face, counted in `skipped`
 - [ ] 🟡 **Triangle colour (`pid`, `p1`, else the object's `pid` and `pindex`, else the inherited colour)** — all — Rodeo: reads — the colour resource's entry at `p1`; a triangle with no colour is drawn without one
-- [ ] ⬜ **Triangle `p2`, `p3` (per-vertex property indices, multi-properties)** — all — Rodeo: — — not read; only `p1` is used
-- [ ] ⬜ **`mesh` `beamlattice` (balls, beams, beamsets, lattice)** — all — Rodeo: — — not read; the object's triangles come in and its beams do not, and no count is kept
-- [ ] ⬜ **`mesh` `slicestack` and `slice` (slice extension)** — all — Rodeo: — — not read; an object given only as slice stacks draws nothing, and nothing is counted
+- [ ] ⬜ **Triangle `p2`, `p3` (per-vertex property indices, multi-properties)** — all — Rodeo: — — not read; only `p1` is used (a triangle's first corner colour, or a multi-property's first colour)
+- [ ] 🟡 **`mesh` `beamlattice` (balls, beams, beamsets, lattice)** — all — Rodeo: reads — the object's triangles come in; its beams and balls are counted in `skipped` (`beam`, `ball`) and not drawn; a file that is only a beam lattice is refused with that reason. Beamsets, `ballmode` and the lattice's own settings are not read
+- [ ] 🟡 **`mesh` `slicestack` and `slice` (slice extension)** — all — Rodeo: reads — an object given only as a slice stack (no mesh) is counted as `slice stack`; one with its low-resolution mesh is drawn from that mesh and the import says so. The slices (`/2D/…` parts and their polygons) are not read
 
 ### Components and build
 
@@ -82,9 +83,9 @@ Code: `web/src/import/threemf.ts` (`readModel`, `hexColour`, `colourOf`)
 - [ ] 🟡 **`colorgroup` and `color` (color)** — materials 1.x — Rodeo: reads — as base materials, indexed the same way
 - [ ] 🟡 **Alpha in colours (`#RRGGBBAA`)** — materials 1.x — Rodeo: reads — alpha below full becomes the part's opacity
 - [ ] 🟡 **Parts split by colour** — all — Rodeo: reads — each object's triangles are one part per colour and name; an object split into several colours names its parts "name 1", "name 2"
-- [ ] ⬜ **`texture2d` and `texture2dgroup` (with `tex2coord`)** — materials 1.x — Rodeo: — — not read; textures are left out
-- [ ] ⬜ **`compositematerials` and `multiproperties` (mixed materials)** — materials 1.x — Rodeo: — — not read; a triangle that names one takes no colour from it
-- [ ] ⬜ **Displacement: `displacement2d`, `normvectorgroup`, `disp2dgroup`** — displacement — Rodeo: — — not read
+- [ ] 🟡 **`texture2d` and `texture2dgroup` (with `tex2coord`)** — materials 1.x — Rodeo: reads — a triangle's three corners take their (u, v) from the group's `tex2coord` (`p1`, `p2`, `p3`), with the origin lower left, u right and v up, as the materials spec's section 3.1 says; the part takes the image as a texture, without a colour. Tile styles (`tilestyleu`, `tilestylev`) and the texture's filter are not read: 71 triangles of `multipletextures.3mf` go past the image's edge and are said
+- [ ] 🟡 **`compositematerials` and `multiproperties` (mixed materials)** — materials 1.x — Rodeo: reads — a multi-property triangle takes the first colour of its pids, a composite the colour with the largest share; a triangle that mixes colours is said in the warnings and drawn in its first. Gradients between corners are not drawn (`p2`, `p3` not read)
+- [ ] ⬜ **Displacement: `displacement2d`, `normvectorgroup`, `disp2dgroup`** — displacement — Rodeo: — — not read; a file that needs displacement says so (`d` in `requiredextensions`), and the maps are not applied
 
 ### Writer
 
@@ -95,19 +96,20 @@ Code: none
 ## Open questions
 
 - **History.** The reader came in with commit 87132a98 (2026-11-20). No writer exists.
-- **Required extensions are not checked.** A file whose `requiredextensions` names beam lattice or slices is read as if it did not, so its beams are missing and nothing says so. Not seen in a file.
-- **An unknown unit name counts as millimetres** without a message. The table covers the six names the core gives (micron through meter).
-- **Secure content** was not tested. The reader does not look for it, so an encrypted model is expected to fail or come in empty; a message that says so is not written.
+- **Texture origin.** Taken as the spec says (lower left, v up), and the public textured files come in with their pictures. Whether the picture lands the right way up in the drawing was not compared by eye against the 3MF Consortium's render (`multipletextures.png` exists in the samples and is the next check).
+- **Slice stacks** in the 3 public slice files (`box_sliced`, `sphere_sliced`, `torus_sliced`) each have a 12-face low-resolution mesh that is drawn; the slices they name are not read, so the drawing is the coarse shape, not the sliced one.
+- **Beam-only files** (`variable_voronoi.3mf` with 1,291 beams, `pyramid_beamlattice.3mf` with 391) are refused. The lattice-only print is the common case for a beam lattice, so refusing it is a gap until beams are drawn (Next 1).
+- **Secure content** was not tested on a file: no public secure-content sample was found. The refusal is checked on a built package only.
 - **`p2` and `p3`** (the per-vertex property indices of the materials extension) are not read, so a triangle whose three corners have different colours takes the colour at `p1` only.
-- **Empty objects** that hold only components or only beams are drawn as nothing and are not counted.
+- **Empty objects** that hold only components are drawn as nothing and are not counted; beams are counted (see above).
 - **Unit default.** A model with no `unit` attribute is millimetres, the core's default.
 
 ## Next
 
-1. Read `texture2d` and `texture2dgroup` with `tex2coord` and the image in the package, into a part's `texture` and `uvs` (`MeshTexture` already takes images). Moves the texture line to 🟡.
-2. Read `compositematerials` and `multiproperties` and `p2`, `p3`, so mixed-colour prints come in as they were. Moves the composite, multi-property and `p2`/`p3` lines to 🟡.
-3. Count the beams, balls and slice stacks left out, and say in the import summary which extension a file needs (`requiredextensions`). Moves the beam lattice and slices lines to 🟡 (counted, not drawn).
-4. Read beam lattice beams as lines (`MeshLine`) in the tree, so a lattice-only print comes in as edges. Moves the beam lattice line to 🟡.
-5. Check `requiredextensions` against the extensions Rodeo reads, and refuse a file that needs secure content with the reason, not a zero-part import. Moves the secure content line to 🟡.
-6. Write a 3MF exporter for the core (build items with transforms, base materials for colours, the unit in millimetres). Moves the writer line from ⬜ and VERSIONS' export tick for 3MF core 1.x.
-7. Read the production UUIDs, so a file made by a slicer keeps its object identities on the way back out. Moves the UUID line to 🟡.
+1. Draw the beam lattice's beams as lines in the tree (`MeshLine`), so a lattice-only file comes in as edges instead of being refused. Moves the beam lattice line to ✅ once the public beam files draw.
+2. Read `p2` and `p3` (per-vertex colour gradients and the multi-property indices), so a gradient triangle comes in as the file gives it. Moves the `p2`/`p3` line to 🟡.
+3. Read the slices (`/2D/…` parts) and draw a sliced object from them, not from its low-resolution mesh. Moves the slice stack line to ✅.
+4. Read the tile styles (`tilestyleu`, `tilestylev`: wrap, mirror, clamp) on textures, so tiled triangles come in as tiled. Moves the texture line to ✅ once one tiled file is checked against its render.
+5. Compare one textured public file's picture with the 3MF Consortium's render (`multipletextures.png`), to settle the texture origin in Open questions.
+6. Read the production UUIDs, so a file made by a slicer keeps its object identities on the way back out. Moves the UUID line to 🟡.
+7. Write a 3MF exporter for the core (build items with transforms, base materials for colours, the unit in millimetres). Moves the writer line from ⬜ and VERSIONS' export tick for 3MF core 1.x.

@@ -2,15 +2,18 @@
 // reads the package (a zip of XML parts): the root model part named by _rels/.rels, its build items
 // placed through their transforms, and each object's components resolved recursively, in the model
 // parts the production extension names. Each object's triangles are split into parts by colour (the
-// base materials and colour groups of the core and materials specs; alpha below full becomes opacity),
-// and each build item's parts are grouped under the item's name when a file has more than one. Parts
-// keep the file's units: the frame gives millimetres per unit and z up, which the import scales by.
-// Objects other than model and surface (support and the rest) are left out and counted. Element and
-// attribute names match by local name, since namespace prefixes vary.
+// base materials and colour groups of the core and materials specs; alpha below full becomes opacity)
+// and by texture (a texture2dgroup of the materials extension, its image a JPEG or PNG in the package,
+// placed by each corner's tex2coord). Each build item's parts are grouped under the item's name when
+// a file has more than one. Parts keep the file's units: the frame gives millimetres per unit and z
+// up, which the import scales by. Objects other than model and surface (support and the rest) are
+// left out and counted, and so are the beams, balls and slice stacks of the beam lattice and slice
+// extensions, which are not drawn. Element and attribute names match by local name, since namespace
+// prefixes vary.
 
 import { unzip } from "./zip.ts";
 import { parseXml, type XmlNode } from "./xml.ts";
-import type { MeshFile, MeshPart } from "./mesh.ts";
+import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
 
 /** How many components deep an object may nest before the rest are left out. */
 const MAX_DEPTH = 16;
@@ -34,11 +37,15 @@ interface Rgba {
   a: number;
 }
 
-/** A triangle: its three vertex indices, and the colour resource and index it names (its pid and p1, else the object's). */
+/**
+ * A triangle: its three vertex indices, the resource it names (its pid: a base material or colour
+ * group, or a texture group), and the three indices into that resource (p1, p2, p3; p2 and p3 take p1
+ * when the file leaves them out).
+ */
 interface Tri {
   v: [number, number, number];
   pid: string | null;
-  index: number;
+  p: [number, number, number];
 }
 
 /** A component of an object: the object it places, its transform (a 4 × 4 row-vector matrix) and the model part it is in, if not this one. */
@@ -52,19 +59,54 @@ interface Component {
 interface ObjectDef {
   type: string;
   name: string | null;
-  /** the default colour: its pid and pindex */
+  /** the default colour or texture group: its pid and pindex */
   pid: string | null;
   pindex: number;
   /** vertex positions, x, y, z per vertex (NaN where the file's value is not a number) */
   xyz: Float64Array;
   tris: Tri[];
   components: Component[];
+  /** the beam lattice's beams and balls, which are counted and not drawn */
+  beams: number;
+  balls: number;
+  /** whether the object is built from slices (a slice stack it names) */
+  sliced: boolean;
 }
 
-/** A model part: its objects and its colour resources (base materials and colour groups) by id. */
+/**
+ * A multi-property group: the property resources it mixes (pids) and, for each multi element, the
+ * index it takes in each (pindices). Its colours are read from the first property that has one.
+ */
+interface MultiGroup {
+  pids: string[];
+  combos: number[][];
+}
+
+/**
+ * A composite material: the base materials it mixes (matid) and, for each composite element, the base
+ * index with the largest share (`dominant`) and whether more than one share is used (`mixed`).
+ */
+interface Composite {
+  matid: string;
+  dominant: number[];
+  mixed: boolean[];
+}
+
+/** A texture group: the texture2d it is on (by id), and each tex2coord's u and v in order. */
+interface TexGroup {
+  texid: string;
+  uvs: [number, number][];
+}
+
+/** A model part: its objects and its colour and texture resources by id. */
 interface ModelPart {
   objects: Map<string, ObjectDef>;
   colours: Map<string, (Rgba | null)[]>;
+  /** texture2d resources by id: the image's path in the package, in normal form */
+  images: Map<string, string>;
+  texGroups: Map<string, TexGroup>;
+  multi: Map<string, MultiGroup>;
+  composite: Map<string, Composite>;
 }
 
 /** A build item: the object it places (in the model part named by `path`, else this one), its transform and its part number. */
@@ -139,6 +181,32 @@ function colourOf(part: ModelPart, pid: string | null, index: number): Rgba | nu
   return part.colours.get(pid)?.[index] ?? null;
 }
 
+/**
+ * The colour a triangle's (pid, p1) names: a base material or colour group directly, the first
+ * property with a colour of a multi-property group, or the largest share of a composite material.
+ * `mixed` says the triangle mixes colours, which a part can't show (it takes the first).
+ */
+function resolveColour(part: ModelPart, pid: string | null, index: number): { colour: Rgba | null; mixed: boolean } {
+  if (pid === null) return { colour: null, mixed: false };
+  const multi = part.multi.get(pid);
+  if (multi) {
+    const combo = multi.combos[index] ?? [];
+    let first: Rgba | null = null;
+    let coloured = 0;
+    multi.pids.forEach((p, k) => {
+      const c = colourOf(part, p, combo[k]);
+      if (c) {
+        coloured++;
+        first ??= c;
+      }
+    });
+    return { colour: first, mixed: coloured > 1 };
+  }
+  const comp = part.composite.get(pid);
+  if (comp) return { colour: colourOf(part, comp.matid, comp.dominant[index]), mixed: comp.mixed[index] ?? false };
+  return { colour: colourOf(part, pid, index), mixed: false };
+}
+
 /** Whether vertex `v` of an object exists and has finite coordinates. */
 function usable(obj: ObjectDef, v: number): boolean {
   const nv = obj.xyz.length / 3;
@@ -155,6 +223,9 @@ function readObject(el: XmlNode): ObjectDef {
     xyz: new Float64Array(0),
     tris: [],
     components: [],
+    beams: 0,
+    balls: 0,
+    sliced: attr(el, "slicestackid") !== null,
   };
   for (const mesh of kids(el, "mesh")) {
     const verts = kids(mesh, "vertices").flatMap((v) => kids(v, "vertex"));
@@ -165,12 +236,21 @@ function readObject(el: XmlNode): ObjectDef {
       obj.xyz[3 * i + 2] = Number(attr(v, "z"));
     });
     for (const list of kids(mesh, "triangles"))
-      for (const t of kids(list, "triangle"))
+      for (const t of kids(list, "triangle")) {
+        const p1 = Number(attr(t, "p1") ?? obj.pindex);
+        const p2 = attr(t, "p2") === null ? p1 : Number(attr(t, "p2"));
+        const p3 = attr(t, "p3") === null ? p1 : Number(attr(t, "p3"));
         obj.tris.push({
           v: [Number(attr(t, "v1")), Number(attr(t, "v2")), Number(attr(t, "v3"))],
           pid: attr(t, "pid") ?? obj.pid,
-          index: Number(attr(t, "p1") ?? obj.pindex),
+          p: [p1, p2, p3],
         });
+      }
+    // a beam lattice's beams and balls, counted: the triangles of its shell are drawn as any other
+    for (const lattice of kids(mesh, "beamlattice")) {
+      obj.beams += kids(lattice, "beams").flatMap((b) => kids(b, "beam")).length;
+      obj.balls += kids(lattice, "balls").flatMap((b) => kids(b, "ball")).length;
+    }
   }
   for (const comps of kids(el, "components"))
     for (const c of kids(comps, "component")) {
@@ -180,9 +260,9 @@ function readObject(el: XmlNode): ObjectDef {
   return obj;
 }
 
-/** One model part: its objects and colour resources, and (for the root model) its build items. */
+/** One model part: its objects and colour and texture resources, and (for the root model) its build items. */
 function readModel(root: XmlNode): { part: ModelPart; build: BuildItem[] } {
-  const part: ModelPart = { objects: new Map(), colours: new Map() };
+  const part: ModelPart = { objects: new Map(), colours: new Map(), images: new Map(), texGroups: new Map(), multi: new Map(), composite: new Map() };
   for (const res of kids(root, "resources"))
     for (const el of res.children) {
       const id = attr(el, "id");
@@ -190,7 +270,32 @@ function readModel(root: XmlNode): { part: ModelPart; build: BuildItem[] } {
       const name = local(el.name);
       if (name === "basematerials") part.colours.set(id, kids(el, "base").map((b) => hexColour(attr(b, "displaycolor"))));
       else if (name === "colorgroup") part.colours.set(id, kids(el, "color").map((c) => hexColour(attr(c, "color"))));
-      else if (name === "object") part.objects.set(id, readObject(el));
+      else if (name === "texture2d") {
+        const path = attr(el, "path");
+        if (path !== null) part.images.set(id, normal(path));
+      } else if (name === "multiproperties") {
+        const pids = (attr(el, "pids") ?? "").split(/\s+/).filter((x) => x !== "");
+        part.multi.set(id, { pids, combos: kids(el, "multi").map((m) => (attr(m, "pindices") ?? "").split(/\s+/).map(Number)) });
+      } else if (name === "compositematerials") {
+        const matid = attr(el, "matid");
+        const indices = (attr(el, "matindices") ?? "").split(/\s+/).map(Number);
+        if (matid !== null)
+          part.composite.set(id, {
+            matid,
+            dominant: kids(el, "composite").map((c) => {
+              const shares = (attr(c, "values") ?? "").split(/\s+/).map(Number);
+              let best = 0;
+              shares.forEach((v, k) => {
+                if (v > (shares[best] ?? -Infinity)) best = k;
+              });
+              return indices[best] ?? NaN;
+            }),
+            mixed: kids(el, "composite").map((c) => (attr(c, "values") ?? "").split(/\s+/).filter((v) => Number(v) > 0).length > 1),
+          });
+      } else if (name === "texture2dgroup") {
+        const texid = attr(el, "texid");
+        if (texid !== null) part.texGroups.set(id, { texid, uvs: kids(el, "tex2coord").map((c) => [Number(attr(c, "u")), Number(attr(c, "v"))]) });
+      } else if (name === "object") part.objects.set(id, readObject(el));
     }
   const build: BuildItem[] = [];
   for (const b of kids(root, "build"))
@@ -233,31 +338,74 @@ function packageOf(bytes: Uint8Array): { files: Map<string, () => Uint8Array>; r
   return { files, rootName };
 }
 
+/** A PNG or JPEG's type from its first bytes, or null (3MF textures are one of the two). */
+function imageMime(b: Uint8Array): "image/png" | "image/jpeg" | null {
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  return null;
+}
+
+/** The last part of a package name: the file's own name. */
+function baseName(path: string): string {
+  return path.split("/").pop() ?? path;
+}
+
 /**
  * A 3MF file's triangles as parts. Each object's triangles are placed by its build items and their
- * components, split by colour; parts keep the file's units, with the frame giving millimetres per unit.
- * Throws when the file is not a 3MF package or holds no meshes.
+ * components, split by colour and texture; parts keep the file's units, with the frame giving
+ * millimetres per unit. Throws when the file is not a 3MF package or holds no meshes.
  */
 export function parse3mf(bytes: Uint8Array): MeshFile {
   const { files, rootName } = packageOf(bytes);
-  const cache = new Map<string, { part: ModelPart; build: BuildItem[]; unit: string | null }>();
-  const load = (key: string): { part: ModelPart; build: BuildItem[]; unit: string | null } => {
+  const cache = new Map<string, { part: ModelPart; build: BuildItem[]; unit: string | null; required: string | null }>();
+  const load = (key: string): { part: ModelPart; build: BuildItem[]; unit: string | null; required: string | null } => {
     let m = cache.get(key);
     if (!m) {
       const get = files.get(key);
       if (!get) throw new Error(`not a 3MF file (no model part named ${key})`);
       const root = parseXml(new TextDecoder().decode(get()));
       const read = readModel(root);
-      m = { part: read.part, build: read.build, unit: attr(root, "unit") };
+      m = { part: read.part, build: read.build, unit: attr(root, "unit"), required: attr(root, "requiredextensions") };
       cache.set(key, m);
     }
     return m;
   };
   const rootModel = load(rootName);
-  const mm = UNIT_MM[(rootModel.unit ?? "millimeter").toLowerCase()] ?? 1;
+  // the extensions the file needs, by their prefixes: secure content can't be read, and the others are read in part
+  const required = (rootModel.required ?? "").split(/\s+/).filter((x) => x !== "");
+  if (required.includes("sc")) throw new Error("this 3MF file is secure content (encrypted parts), which isn't read");
+  const unitName = (rootModel.unit ?? "millimeter").toLowerCase();
+  const mm = UNIT_MM[unitName] ?? 1;
+  const warnings: string[] = [];
+  if (!(unitName in UNIT_MM)) warnings.push(`the file's unit ${rootModel.unit} is not one 3MF names, so its sizes are taken as millimetres`);
 
   const skipped: Record<string, number> = {};
-  const acc = new Map<string, { group: string | undefined; name: string; color: Rgba | null; faces: number[][] }>();
+  const count = (kind: string, n = 1): void => {
+    if (n > 0) skipped[kind] = (skipped[kind] ?? 0) + n;
+  };
+  // the textures the file's images make, one per image, and the faces it could not texture
+  const textures: MeshTexture[] = [];
+  const textureIndex = new Map<string, number>();
+  const textureOf = (path: string): number => {
+    const made = textureIndex.get(path);
+    if (made !== undefined) return made;
+    let index = -1;
+    const bytes = files.get(path)?.();
+    const mime = bytes ? imageMime(bytes) : null;
+    if (!bytes) warnings.push(`texture image ${baseName(path)} is not in the package, so its faces are drawn plain`);
+    else if (!mime) warnings.push(`texture image ${baseName(path)} is not a PNG or JPEG, so its faces are drawn plain`);
+    else {
+      textures.push({ name: baseName(path), image: bytes, mime, size: 1 });
+      index = textures.length - 1;
+    }
+    textureIndex.set(path, index);
+    return index;
+  };
+  let plainCorners = 0;
+  let slicedDrawn = 0;
+  let tiled = 0;
+  let mixed = 0;
+  const acc = new Map<string, { group: string | undefined; name: string; color: Rgba | null; texture: number | undefined; faces: number[][]; uvs: number[][] }>();
 
   // the build's items; without any, the objects that no other object places
   let items = rootModel.build;
@@ -275,30 +423,62 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     const key = `${partKey}#${id}`;
     const obj = part.objects.get(id);
     if (!obj || depth > MAX_DEPTH || stack.includes(key)) {
-      skipped.component = (skipped.component ?? 0) + 1;
+      count("component");
       return;
     }
     if (!PRINTED.has(obj.type)) {
-      skipped[obj.type] = (skipped[obj.type] ?? 0) + 1;
+      count(obj.type);
       return;
+    }
+    // the lattice and slice parts of a printed object are counted, not drawn
+    count("beam", obj.beams);
+    count("ball", obj.balls);
+    if (obj.sliced) {
+      // a slice stack's own mesh is its low-resolution shape; the slices themselves are not read
+      if (obj.tris.length === 0) count("slice stack");
+      else slicedDrawn++;
     }
     const flip = det3(m) < 0;
     const own = colourOf(part, obj.pid, obj.pindex) ?? inherited;
     for (const t of obj.tris) {
       const [a, b, c] = t.v;
       if (!([a, b, c].every((v) => usable(obj, v)) && a !== b && b !== c && a !== c)) {
-        skipped["bad face"] = (skipped["bad face"] ?? 0) + 1;
+        count("bad face");
         continue;
       }
       const corners = [a, b, c].map((v) => apply(m, obj.xyz[3 * v], obj.xyz[3 * v + 1], obj.xyz[3 * v + 2]));
-      // a mirrored placement turns the triangle inside out: its winding is put back
-      const order = flip ? [corners[0], corners[2], corners[1]] : corners;
-      const colour = colourOf(part, t.pid, t.index) ?? own;
+      // a texture group names an image and a tex2coord for each corner; a texture group is not a colour
+      const tg = t.pid === null ? undefined : part.texGroups.get(t.pid);
+      let texture: number | undefined;
+      let uv: number[][] | undefined;
+      if (tg) {
+        const at = t.p.map((i) => tg.uvs[i]);
+        const image = part.images.get(tg.texid);
+        if (at.some((x) => x === undefined || !Number.isFinite(x[0]) || !Number.isFinite(x[1])) || image === undefined) {
+          plainCorners++;
+        } else {
+          const index = textureOf(image);
+          if (index >= 0) {
+            texture = index;
+            uv = at as number[][];
+            // a coordinate past the image's edge is tiled, or clamped, by the file's tile style, which is not read
+            if (uv.some((c) => c[0] < 0 || c[0] > 1 || c[1] < 0 || c[1] > 1)) tiled++;
+          } else plainCorners++;
+        }
+      }
+      const picked = resolveColour(part, t.pid, t.p[0]);
+      if (picked.mixed) mixed++;
+      const colour = texture !== undefined ? null : (picked.colour ?? own);
+      // a mirrored placement turns the triangle inside out: its winding is put back, and its corners' coordinates with it
+      const order = flip ? [0, 2, 1] : [0, 1, 2];
+      const placed = order.map((i) => corners[i]);
       const name = obj.name ?? group;
-      const k = `${group}\u0001${name}\u0001${colour ? `${colour.r},${colour.g},${colour.b},${colour.a}` : "-"}`;
+      const colourKey = colour ? `${colour.r},${colour.g},${colour.b},${colour.a}` : "-";
+      const k = `${group}\u0001${name}\u0001${texture ?? "-"}\u0001${colourKey}`;
       let entry = acc.get(k);
-      if (!entry) acc.set(k, (entry = { group: grouped ? group : undefined, name, color: colour, faces: [] }));
-      entry.faces.push(order.flat());
+      if (!entry) acc.set(k, (entry = { group: grouped ? group : undefined, name, color: colour, texture, faces: [], uvs: [] }));
+      entry.faces.push(placed.flat());
+      if (texture !== undefined && uv) entry.uvs.push(order.flatMap((i) => uv[i]));
     }
     for (const comp of obj.components) {
       const next = comp.path === null ? partKey : normal(comp.path);
@@ -313,7 +493,14 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     const group = item.label ?? obj?.name ?? `Object ${item.objectId}`;
     emit(next, part, item.objectId, item.matrix, null, group, 0, []);
   }
+  if (acc.size === 0 && (skipped.beam ?? 0) > 0) throw new Error(`this 3MF file is a beam lattice (${skipped.beam.toLocaleString("en")} beams), which isn't read yet`);
   if (acc.size === 0) throw new Error("no meshes in this 3MF file");
+  if (mixed) warnings.push(`${mixed.toLocaleString("en")} ${mixed === 1 ? "triangle mixes" : "triangles mix"} colours, which a part can't show, so ${mixed === 1 ? "it is" : "they are"} drawn in the first`);
+  if (tiled) warnings.push(`${tiled.toLocaleString("en")} ${tiled === 1 ? "triangle has" : "triangles have"} texture coordinates past the image's edge; the file's tile style is not read, so their tiling is not drawn`);
+  if (slicedDrawn) warnings.push(`${slicedDrawn.toLocaleString("en")} ${slicedDrawn === 1 ? "object is" : "objects are"} built from slices: drawn from ${slicedDrawn === 1 ? "its" : "their"} own mesh, the slices are not read`);
+  const partial: Record<string, string> = { b: "the beam lattice extension (its beams are counted, not drawn)", s: "the slice extension (a slice stack is drawn from its own mesh)", d: "the displacement extension (its maps are not applied)" };
+  for (const prefix of required) if (partial[prefix]) warnings.push(`the file needs ${partial[prefix]}`);
+  if (plainCorners) warnings.push(`${plainCorners.toLocaleString("en")} ${plainCorners === 1 ? "triangle's texture is" : "triangles' textures are"} not read, so drawn plain`);
 
   // an object split into several colours names its parts "name 1", "name 2"…
   const keyOf = (e: { group: string | undefined; name: string }): string => `${e.group ?? ""}\u0001${e.name}`;
@@ -330,11 +517,20 @@ export function parse3mf(bytes: Uint8Array): MeshFile {
     }
     const out: MeshPart = { name, faces: e.faces };
     if (e.group !== undefined) out.group = e.group;
-    if (e.color) {
+    if (e.texture !== undefined) {
+      out.texture = e.texture;
+      out.uvs = e.uvs;
+    } else if (e.color) {
       out.color = { r: e.color.r / 255, g: e.color.g / 255, b: e.color.b / 255 };
       if (e.color.a < 255) out.opacity = e.color.a / 255;
     }
     return out;
   });
-  return { parts, skipped, frame: { mm, yUp: false } };
+  return {
+    parts,
+    skipped,
+    frame: { mm, yUp: false },
+    ...(textures.length ? { textures } : {}),
+    ...(warnings.length ? { warnings } : {}),
+  };
 }

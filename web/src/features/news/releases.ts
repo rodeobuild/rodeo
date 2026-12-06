@@ -31,7 +31,7 @@ export const RELEASES: readonly Release[] = [
 - SVG drawings open and import (File › Import › Import SVG…) as lines, shapes, fills and text, each Inkscape or Illustrator layer a class.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, and CityGML city models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.
-- OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them.
+- OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them; 3DS files bring their see-through materials and pictures the same way, and 3MF files their colours and textures.
 - glTF models keep their textures, see-through materials and cameras; IFC models keep their property sets as records; Collada reads .zae packages; DXF export keeps colours and line weights, and DXF import reads drawings in Japanese, Chinese, Korean and other code pages.`,
     "filecheck",
   ),

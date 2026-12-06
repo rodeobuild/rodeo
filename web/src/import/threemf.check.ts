@@ -3,8 +3,12 @@
 // Each package is built here, in memory, as a stored zip of XML parts: units, build transforms (a
 // translation with a quarter turn), a mirrored placement (its winding put back), components placed
 // twice, the production extension's p:path into a second model part, base materials and colour groups
-// per object and per triangle, a support object left out, and the packages that must fail.
+// per object and per triangle, a texture group with its image, beams and slices counted, the units,
+// and the packages that must fail. THREEMF_SAMPLES=<folder> also walks a folder of public 3MF files,
+// one row per file (its unit, parts, faces, textures and what was left out).
 
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { parse3mf } from "./threemf.ts";
 
 let failures = 0;
@@ -25,8 +29,8 @@ function throwsWith(f: () => unknown, text: string): boolean {
   }
 }
 
-/** A stored (uncompressed) zip of the named text files. */
-function zip(files: Record<string, string>): Uint8Array {
+/** A stored (uncompressed) zip of the named files: text, or bytes for an image. */
+function zip(files: Record<string, string | Uint8Array>): Uint8Array {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
@@ -35,7 +39,7 @@ function zip(files: Record<string, string>): Uint8Array {
   const u32 = (v: number): number[] => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
   for (const [name, text] of Object.entries(files)) {
     const nameBytes = enc.encode(name);
-    const data = enc.encode(text);
+    const data = typeof text === "string" ? enc.encode(text) : text;
     const local = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(data.length), ...u32(data.length), ...u16(nameBytes.length), ...u16(0)]);
     chunks.push(local, nameBytes, data);
     central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(data.length), ...u32(data.length), ...u16(nameBytes.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(at)]), nameBytes);
@@ -69,7 +73,7 @@ const TRI = (id: number, extra = ""): string =>
   `<object id="${id}" type="model"${extra}><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>`;
 
 /** The package of one root model part, with any other parts. */
-const pack = (root: string, extra: Record<string, string> = {}): Uint8Array => zip({ "_rels/.rels": RELS("/3D/3dmodel.model"), "3D/3dmodel.model": root, ...extra });
+const pack = (root: string, extra: Record<string, string | Uint8Array> = {}): Uint8Array => zip({ "_rels/.rels": RELS("/3D/3dmodel.model"), "3D/3dmodel.model": root, ...extra });
 
 /** Every corner of a file's parts, as x, y, z triples in part order. */
 /** The z component of a triangle's normal from its corners in order (positive: it faces up). */
@@ -171,6 +175,105 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
   check((f.skipped["bad face"] ?? 0) === 2 && (f.skipped.component ?? 0) === 1, `bad faces and a self-component are counted (skipped ${JSON.stringify(f.skipped)})`);
 }
 
+
+// ---- textures: a texture group's image and tex2coord, placed on the triangle, mirrored too ----------
+
+/** A PNG's signature and a little more: enough for the reader to know the type, not a picture. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+{
+  // the image is /3D/Textures/a.png; the group gives each corner's (u, v), and p1, p2, p3 pick them
+  const resources =
+    `<resources><m:texture2d id="2" path="/3D/Textures/a.png" contenttype="image/png"/>` +
+    `<m:texture2dgroup id="3" texid="2"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>` +
+    `<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>` +
+    `<triangles><triangle v1="0" v2="1" v3="2" pid="3" p1="0" p2="1" p3="2"/></triangles></mesh></object></resources>`;
+  const f = parse3mf(pack(MODEL("millimeter", `${resources}<build><item objectid="1"/></build>`), { "3D/Textures/a.png": PNG }));
+  const part = f.parts[0];
+  check(f.textures?.length === 1 && f.textures[0].mime === "image/png", "texture: the package's PNG comes in as the one texture, typed as PNG");
+  check(part?.texture === 0 && part.uvs?.[0]?.join(",") === "0,0,1,0,0,1", `texture: the triangle takes its corners' (u, v) in order (got ${part?.uvs?.[0]?.join(",")})`);
+  check(part !== undefined && part.color === undefined, "texture: a textured part has no colour of its own");
+  check(near(part?.faces[0][3] ?? NaN, 1), "texture: the faces stay where the vertices put them");
+}
+{
+  // mirrored: the winding is put back, so the coordinates go back with their corners
+  const resources =
+    `<resources><m:texture2d id="2" path="/3D/Textures/a.png" contenttype="image/png"/>` +
+    `<m:texture2dgroup id="3" texid="2"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>` +
+    `<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>` +
+    `<triangles><triangle v1="0" v2="1" v3="2" pid="3" p1="0" p2="1" p3="2"/></triangles></mesh></object></resources>`;
+  const f = parse3mf(pack(MODEL("millimeter", `${resources}<build><item objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/></build>`), { "3D/Textures/a.png": PNG }));
+  check(f.parts[0]?.uvs?.[0]?.join(",") === "0,0,0,1,1,0", `texture: a mirrored placement keeps each corner with its (u, v) (got ${f.parts[0]?.uvs?.[0]?.join(",")})`);
+}
+{
+  // no image in the package: the faces are drawn plain, and that is said
+  const resources =
+    `<resources><m:texture2d id="2" path="/3D/Textures/missing.png" contenttype="image/png"/>` +
+    `<m:texture2dgroup id="3" texid="2"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>` +
+    `<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>` +
+    `<triangles><triangle v1="0" v2="1" v3="2" pid="3" p1="0" p2="1" p3="2"/></triangles></mesh></object></resources>`;
+  const f = parse3mf(pack(MODEL("millimeter", `${resources}<build><item objectid="1"/></build>`)));
+  check(f.parts[0]?.texture === undefined && (f.warnings ?? []).some((w) => w.includes("missing.png")), "texture: an image not in the package draws the faces plain, and the warning names it");
+}
+
+// ---- beam lattice and slices: counted, the shell's triangles drawn ---------------------------------
+
+{
+  const lattice = `<beamlattice><beams><beam v1="0" v2="1"/><beam v1="1" v2="2"/></beams><balls><ball vindex="0"/></balls></beamlattice>`;
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles>${lattice}</mesh></object>` +
+    `<object id="2" type="model" slicestackid="7"/></resources><build><item objectid="1"/><item objectid="2"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  check(f.parts.flatMap((p) => p.faces).length === 1, "beams: the lattice object's shell triangle is drawn");
+  check(f.skipped.beam === 2 && f.skipped.ball === 1, `beams: two beams and a ball are counted, not drawn (skipped ${JSON.stringify(f.skipped)})`);
+  check(f.skipped["slice stack"] === 1, `slices: an object built from a slice stack with no mesh is counted (skipped ${JSON.stringify(f.skipped)})`);
+}
+
+{
+  // a file that is only a beam lattice is refused with that reason, not as having no meshes
+  const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/></vertices><beamlattice><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
+  check(throwsWith(() => parse3mf(pack(MODEL("millimeter", body))), "is a beam lattice"), "beams only: the file is refused as a beam lattice");
+}
+
+// ---- colour groups mixed in a multi-property group and a composite; the extensions a file needs --------
+
+{
+  // multi-properties: pids (basematerials 5 and colorgroup 6); the triangle's p1 picks the multi, whose
+  // pindices pick each property's colour: the first coloured one wins, and the mix is said
+  const body =
+    `<resources><basematerials id="5"><base name="Red" displaycolor="#FF0000"/><base name="Blue" displaycolor="#0000FF"/></basematerials>` +
+    `<m:colorgroup id="6"><m:color color="#00FF00"/><m:color color="#FFFF00"/></m:colorgroup>` +
+    `<m:multiproperties id="7" pids="5 6"><m:multi pindices="1 0"/></m:multiproperties>` +
+    `<m:compositematerials id="8" matid="5" matindices="0 1"><m:composite values="0.2 0.8"/><m:composite values="0.5 0.5"/></m:compositematerials>` +
+    `<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><vertex x="1" y="1" z="0"/></vertices>` +
+    `<triangles><triangle v1="0" v2="1" v3="2" pid="7" p1="0"/><triangle v1="1" v2="3" v3="2" pid="8" p1="0"/></triangles></mesh></object></resources><build><item objectid="1"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  const blue = f.parts.find((p) => p.color && near(p.color.b, 1) && near(p.color.r, 0));
+  check(!!blue && blue.faces.length === 2, `multi-properties and composites: the largest share (blue) and the first colour of the multi (blue) are read (got ${f.parts.map((p) => JSON.stringify(p.color)).join(" ")})`);
+}
+{
+  // the multi with a green (colorgroup) first and blue second: both coloured, so the mix is said
+  const body =
+    `<resources><basematerials id="5"><base name="Red" displaycolor="#FF0000"/><base name="Blue" displaycolor="#0000FF"/></basematerials>` +
+    `<m:colorgroup id="6"><m:color color="#00FF00"/></m:colorgroup>` +
+    `<m:multiproperties id="7" pids="6 5"><m:multi pindices="0 1"/></m:multiproperties>` +
+    `<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>` +
+    `<triangles><triangle v1="0" v2="1" v3="2" pid="7" p1="0"/></triangles></mesh></object></resources><build><item objectid="1"/></build>`;
+  const f = parse3mf(pack(MODEL("millimeter", body)));
+  check(f.parts[0]?.color?.g === 1 && (f.warnings ?? []).some((w) => w.includes("mixes")), "multi-properties: a triangle that mixes two colours is drawn in its first and the mix is said");
+}
+{
+  const f = parse3mf(pack(MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`).replace("<model ", '<model requiredextensions="b s" ')));
+  check((f.warnings ?? []).some((w) => w.includes("beam lattice")) && (f.warnings ?? []).some((w) => w.includes("slice")), "required extensions: a file that needs beam lattice and slices says so");
+}
+check(throwsWith(() => parse3mf(pack(MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`).replace("<model ", '<model requiredextensions="sc" '))), "secure content"), "required extensions: secure content is refused with the reason");
+
+// ---- an unknown unit is said, and taken as millimetres ------------------------------------------------
+
+{
+  const f = parse3mf(pack(MODEL("furlong", `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`)));
+  check(f.frame?.mm === 1 && (f.warnings ?? []).some((w) => w.includes("furlong")), "unit: an unknown unit name is taken as millimetres and the warning names it");
+}
+
 // ---- failures ------------------------------------------------------------------------------------
 
 check(throwsWith(() => parse3mf(zip({ "readme.txt": "hello" })), "not a 3MF file (no 3D model part in the package)"), "no model part: the package says so");
@@ -184,6 +287,28 @@ check(throwsWith(() => parse3mf(pack(MODEL("millimeter", `<resources></resources
   // the fallback model part name when _rels/.rels is missing
   const f = parse3mf(zip({ "3D/3dmodel.model": MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`) }));
   check(f.parts.length === 1, "no _rels/.rels: the model part at 3D/3dmodel.model is read");
+}
+
+// ---- public files: THREEMF_SAMPLES=<folder> walks the .3mf files under it, one row each -----------
+
+const folder = process.env.THREEMF_SAMPLES;
+if (folder) {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.3mf$/i.test(n) ? [p] : [];
+    });
+  for (const file of walk(folder)) {
+    const name = file.slice(folder.length + 1);
+    try {
+      const f = parse3mf(new Uint8Array(readFileSync(file)));
+      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+      const textured = f.parts.filter((p) => p.texture !== undefined).length;
+      console.log(`row  ${name}: ${f.parts.length} parts, ${faces} faces, ${textured} textured parts, ${f.textures?.length ?? 0} textures, frame ${f.frame?.mm} mm, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
+    } catch (e) {
+      console.log(`row  ${name}: refused: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 }
 
 console.log(failures === 0 ? "all checks pass" : `${failures} failed`);

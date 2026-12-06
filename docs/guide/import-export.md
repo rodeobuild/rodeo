@@ -155,15 +155,15 @@ A big model (100,000 faces and objects or more) shows a card while it comes in: 
 
 OBJ and 3DS files' units and up axis are asked for (metres, y up for OBJ and z up for 3DS at first); glTF is metres, y up.
 
-A part's colour (an OBJ vertex colour or material colour, a glTF material's base colour, a 3DS material's diffuse colour) becomes its fill, in the drawing's nearest colour. An OBJ reads its materials from the `.mtl` files it names: pick or drop them with the `.obj`, with the pictures they name, or a zip of them all. Then each material's colour, opacity and picture come in, the picture as a texture mapped by the file's texture coordinates, and an object of several materials is one mesh each. An OBJ's lines and points come in as 3D polygons and loci. A glTF material's base colour texture comes in as a texture on its meshes, mapped by the file's texture coordinates, and a see-through material (`BLEND` or `MASK` with an alpha below 1) keeps its opacity. A glTF opened on its own keeps its cameras as saved views.
+A part's colour (an OBJ vertex colour or material colour, a glTF material's base colour, a 3DS material's diffuse colour) becomes its fill, in the drawing's nearest colour. An OBJ reads its materials from the `.mtl` files it names: pick or drop them with the `.obj`, with the pictures they name, or a zip of them all. Then each material's colour, opacity and picture come in, the picture as a texture mapped by the file's texture coordinates, and an object of several materials is one mesh each. An OBJ's lines and points come in as 3D polygons and loci. A glTF material's base colour texture comes in as a texture on its meshes, mapped by the file's texture coordinates, and a see-through material (`BLEND` or `MASK` with an alpha below 1) keeps its opacity. A glTF opened on its own keeps its cameras as saved views. A 3DS material's transparency comes in as its opacity, and its picture as a texture when the picture is picked or dropped with the `.3ds`.
 
 New meshes copy their settings from a mesh in the drawing, or, in a drawing that has none (a new one), a built-in mesh.
 
-**Limits:** 3DS textures, OBJ normals and smoothing groups (faces are flat), OBJ curves and surfaces (counted), a Targa (`.tga`) picture (its material's colour is used), Draco- and meshopt-compressed glTF (refused, naming the extension) and a `.gltf` whose buffers or images are in separate files are left out. A model brought in as a symbol leaves its textures out.
+**Limits:** 3DS cameras and lights (counted), OBJ normals and smoothing groups (faces are flat), OBJ curves and surfaces (counted), a Targa (`.tga`) picture (its material's colour is used), Draco- and meshopt-compressed glTF (refused, naming the extension) and a `.gltf` whose buffers or images are in separate files are left out. A model brought in as a symbol leaves its textures out.
 
 ### STL
 
-**File › Import › Import STL…** (or dropping a `.stl`) reads binary and ASCII STL the same way, a mesh per ASCII solid, in millimetres with z up at first.
+**File › Import › Import STL…** (or dropping a `.stl`) reads binary and ASCII STL the same way, a mesh per ASCII solid, in millimetres with z up at first. A binary STL's face colours (as VisCAM, SolidView and Materialise write them) come in as a mesh per colour.
 
 Import as symbol makes a symbol named after the file holding the meshes, its instance at the origin showing them where they were (the drawing needs a symbol to copy settings from too).
 
@@ -283,7 +283,9 @@ Blender gets a Rodeo collection with a collection per design layer and an object
 
 **Import 3MF…** reads 3MF files from slicers (Bambu Studio, PrusaSlicer, OrcaSlicer) and other 3D printing tools, at the units and up axis the file says: each object placed where the build puts it, split by its colours, and grouped by build item when there are several.
 
-**Limits:** supports and other non-printing objects are left out and counted; textures and beam lattices are left out.
+Colours, base materials and textures come in (a texture mapped by the file's texture coordinates); a triangle of several colours takes its first one.
+
+**Limits:** supports and other non-printing objects are left out and counted. A file that is only a beam lattice is refused, and an object built from slices comes in as its own mesh.
 
 ### SketchUp
 
