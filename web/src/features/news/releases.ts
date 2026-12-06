@@ -52,6 +52,7 @@ export const RELEASES: readonly Release[] = [
 - PDF import reads text in OpenType and named CFF fonts, converts CMYK colours through the file's ICC profile, fills shapes a gradient is clipped to, and opens files whose page list is broken.
 - 3DS files bring Targa pictures, their textures' tiling and offset, and their cameras as saved views.
 - Blender files bring packed textures on their UV maps, see-through materials, shape keys at their current values, and Bézier and poly curves.
+- STEP parts come in on a class for each of the file's layers.
 - Export IFC gives walls and slabs a material layer as thick as they are, walls their lengths, areas and volumes, and IFC 4 files whole flat faces instead of triangles.
 - MicroStation cells come in whole, scaled and turned as placed, and a 3D DGN's arcs, ellipses and turned texts come in too.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines; Rhino curves and points off the ground keep their height, and point clouds come in.

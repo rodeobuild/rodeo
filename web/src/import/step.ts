@@ -12,12 +12,16 @@
 // 25 MB of STEP text it runs out while meshing and returns every mesh empty. So a STEP file over BATCH_BYTES
 // is cut into batches of its solids (stepSplit.ts), each read by a fresh instance, and the batches' trees are
 // merged by name: a part split across batches lands in one group.
+//
+// A STEP part takes the name of its file's presentation layer as its tag (stepLayers.ts reads the layers from the
+// text, as occt gives none), so the layers come in as classes.
 
 import { type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
 import { readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type UnitCorrection } from "./igesRead.ts";
 import { srgbEncode } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
+import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box. */
 const DEFLECTION = 0.001;
@@ -104,10 +108,11 @@ function pieces(bytes: Uint8Array, batch: number): Uint8Array[] {
   return splitStepBytes(bytes, batch) ?? [bytes];
 }
 
-/** The meshes of the piece being read, and what was left out. */
+/** The meshes of the piece being read, what was left out, and the piece's layers (a STEP piece's; null for IGES). */
 interface Walk {
   meshes: readonly OcctMesh[];
   readonly skipped: Record<string, number>;
+  layers: StepLayers | null;
 }
 
 type Rgb = NonNullable<MeshPart["color"]>;
@@ -118,7 +123,7 @@ type Rgb = NonNullable<MeshPart["color"]>;
  */
 async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void): Promise<MeshFile> {
   const refusal = new Error(`no shapes could be read from this ${format} file`);
-  const walk: Walk = { meshes: [], skipped: {} };
+  const walk: Walk = { meshes: [], skipped: {}, layers: null };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
@@ -137,6 +142,10 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
       continue;
     }
     walk.meshes = r.meshes;
+    // occt gives no layers: a STEP piece's are read from its own text (stepLayers.ts)
+    // (only when the piece has a layer at all: most files have none, and reading every entity costs a parse)
+    const text = format === "STEP" ? new TextDecoder("latin1").decode(bytes) : "";
+    walk.layers = text.includes("PRESENTATION_LAYER_ASSIGNMENT") ? layersOfStep(text) : null;
     meshCount += r.meshes.length;
     const piece: MeshTreeNode = { parts: [], groups: [], instances: [] };
     collect(r.root, piece, walk);
@@ -167,7 +176,11 @@ function mergeInto(into: MeshTreeNode, from: MeshTreeNode): void {
 function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
   for (const i of node.meshes) {
     const mesh = walk.meshes[i];
-    if (mesh) into.parts.push(...partsOf(mesh, node.name || mesh.name, walk));
+    if (!mesh) continue;
+    const name = node.name || mesh.name;
+    // the layer the file puts the mesh's solid on becomes its tag, the class it comes in
+    const layer = walk.layers ? layerOfMesh(walk.layers, name, boxOfPositions(mesh.attributes.position.array)) : undefined;
+    for (const part of partsOf(mesh, name, walk)) into.parts.push(typeof layer === "string" ? { ...part, tag: layer } : part);
   }
   for (const child of node.children) {
     if (child.children.length === 0) {

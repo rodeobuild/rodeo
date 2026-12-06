@@ -1,0 +1,227 @@
+// The layers of a STEP file, read from its text (no OpenCascade). occt-import-js (0.0.23) gives each mesh a name,
+// a colour and its faces, but no layer: its WebAssembly holds OpenCascade's XCAF layer tool, and the JavaScript it
+// exposes returns none of it (the result has only name, meshes, colours, faces and the assembly tree). So the
+// file's own PRESENTATION_LAYER_ASSIGNMENT entities are read: each one's name, and the solids it holds. A solid
+// is matched to its product through its shape representation, PRODUCT_DEFINITION_SHAPE, PRODUCT_DEFINITION,
+// PRODUCT_DEFINITION_FORMATION and PRODUCT, and the product's name is the name occt gives the mesh of that solid.
+//
+// A product with one layer for all its solids gives each mesh that layer. One with solids on several layers (a
+// Rodeo writer's file holds every body under one product) is matched by bounding box: the mesh's box against each
+// solid's vertices, in millimetres. A file whose length unit Rodeo can't read as a metric one gives no boxes, so
+// such a product's meshes stay untagged rather than guessed.
+
+/** A box in millimetres: its lowest and highest corner. */
+export interface Box {
+  readonly lo: readonly [number, number, number];
+  readonly hi: readonly [number, number, number];
+}
+
+/** A shape's entity (a solid or surface model) of one product: its number in the file, and the layer it is on (null for none). */
+interface LayeredShape {
+  readonly product: string;
+  readonly shape: number;
+  readonly layer: string | null;
+}
+
+/** A file's layers: the shapes each product holds, the entities they are read from, and the length of the file's unit in millimetres. */
+export interface StepLayers {
+  readonly shapes: readonly LayeredShape[];
+  readonly ents: ReadonlyMap<number, Statement>;
+  /** millimetres per unit of the file's length (null when the file names no metre unit with an SI prefix) */
+  readonly mmPerUnit: number | null;
+  /** each shape's box, computed once when a product's meshes need it */
+  readonly boxes: Map<number, Box | null>;
+}
+
+/** One entity of the DATA section: its type ("" for a complex instance) and the text between its outer parentheses, strings kept. */
+interface Statement {
+  readonly type: string;
+  readonly args: string;
+}
+
+/** Entities that are solids or surface models in a shape representation: the ones a layer or a product holds. */
+const SHAPE_TYPES = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL", "FACETED_BREP"]);
+
+/** Each SI prefix's millimetres per metre-unit: the name `SI_UNIT(prefix, .METRE.)` gives, with $ for none (a metre). */
+const MM_PER_PREFIX: Record<string, number> = { $: 1000, ".MILLI.": 1, ".CENTI.": 10, ".DECI.": 100, ".KILO.": 1e6, ".MICRO.": 0.001, ".NANO.": 1e-6 };
+
+/** The statements of the DATA section, by their numbers. A comment is skipped, and ENDSEC ends the section. */
+export function statementsOf(text: string): Map<number, Statement> {
+  const out = new Map<number, Statement>();
+  const dataAt = text.search(/^\s*DATA\s*;/m);
+  let i = dataAt < 0 ? 0 : text.indexOf(";", dataAt) + 1;
+  const skip = /\s*(?:\/\*[\s\S]*?\*\/\s*)*/y;
+  const head = /#(\d+)\s*=\s*/y;
+  while (i < text.length) {
+    skip.lastIndex = i;
+    skip.exec(text);
+    i = skip.lastIndex;
+    if (i >= text.length || text.startsWith("ENDSEC", i)) break;
+    head.lastIndex = i;
+    const m = head.exec(text);
+    if (!m) {
+      // not an instance (a stray token): step over it to its end
+      const semi = text.indexOf(";", i);
+      if (semi < 0) break;
+      i = semi + 1;
+      continue;
+    }
+    const body = head.lastIndex;
+    let j = body;
+    while (j < text.length && text.charCodeAt(j) !== 59 /* ; */) {
+      if (text.charCodeAt(j) === 39 /* ' */) {
+        // a string: its quotes are doubled where they are inside it
+        for (j++; j < text.length; j++) {
+          if (text.charCodeAt(j) !== 39) continue;
+          if (text.charCodeAt(j + 1) === 39) j++;
+          else break;
+        }
+      }
+      j++;
+    }
+    const s = text.slice(body, j).trim();
+    const typed = /^([A-Z][A-Z0-9_]*)\s*\(/.exec(s);
+    if (typed) out.set(Number(m[1]), { type: typed[1] as string, args: s.slice(typed[0].length, -1) });
+    else if (s.startsWith("(") && s.endsWith(")")) out.set(Number(m[1]), { type: "", args: s.slice(1, -1) });
+    i = j + 1;
+  }
+  return out;
+}
+
+/** The string literals of an argument list, with doubled quotes undone. */
+export function stringsOf(args: string): string[] {
+  return [...args.matchAll(/'((?:[^']|'')*)'/g)].map((m) => (m[1] ?? "").replace(/''/g, "'"));
+}
+
+/** The entity numbers an argument list refers to, in order. */
+export function refsOf(args: string): number[] {
+  return [...args.replace(/'(?:[^']|'')*'/g, "''").matchAll(/#(\d+)/g)].map((m) => Number(m[1]));
+}
+
+/** The layers of a STEP file's text: which product each solid of it is, and the layer each is on. */
+export function layersOfStep(text: string): StepLayers {
+  const ents = statementsOf(text);
+  const layerOf = new Map<number, string>();
+  for (const e of ents.values()) {
+    if (e.type !== "PRESENTATION_LAYER_ASSIGNMENT") continue;
+    const name = stringsOf(e.args)[0] ?? "";
+    for (const r of refsOf(e.args)) if (!layerOf.has(r)) layerOf.set(r, name);
+  }
+  // the product of each shape representation: its representation is the one a SHAPE_DEFINITION_REPRESENTATION names
+  const productOfRep = new Map<number, string>();
+  for (const e of ents.values()) {
+    if (e.type !== "SHAPE_DEFINITION_REPRESENTATION") continue;
+    const [shape, rep] = refsOf(e.args);
+    const product = shape === undefined ? null : productOf(ents, shape);
+    if (rep !== undefined && product !== null) productOfRep.set(rep, product);
+  }
+  // a representation related to another by SHAPE_REPRESENTATION_RELATIONSHIP (a Rodeo file's solids sit in one) is of the same product
+  for (const e of ents.values()) {
+    if (e.type !== "SHAPE_REPRESENTATION_RELATIONSHIP") continue;
+    const [a, b] = refsOf(e.args);
+    const pa = a === undefined ? undefined : productOfRep.get(a);
+    const pb = b === undefined ? undefined : productOfRep.get(b);
+    if (b !== undefined && pa !== undefined && pb === undefined) productOfRep.set(b, pa);
+    if (a !== undefined && pb !== undefined && pa === undefined) productOfRep.set(a, pb);
+  }
+  const shapes: LayeredShape[] = [];
+  for (const [rep, product] of productOfRep) {
+    const e = ents.get(rep);
+    if (!e || !/SHAPE_REPRESENTATION$/.test(e.type)) continue;
+    // a shape representation's last reference is its context; the ones before it are the items
+    const items = refsOf(e.args).slice(0, -1);
+    for (const item of items) {
+      const it = ents.get(item);
+      if (it && SHAPE_TYPES.has(it.type)) shapes.push({ product, shape: item, layer: layerOf.get(item) ?? null });
+    }
+  }
+  const unit = /SI_UNIT\((\$|\.[A-Z]+\.),\s*\.METRE\.\)/.exec(text);
+  const mmPerUnit = unit ? (MM_PER_PREFIX[unit[1] ?? ""] ?? null) : null;
+  return { shapes, ents, mmPerUnit, boxes: new Map() };
+}
+
+/** The product a shape definition belongs to: PRODUCT_DEFINITION_SHAPE, PRODUCT_DEFINITION, PRODUCT_DEFINITION_FORMATION, PRODUCT. */
+function productOf(ents: ReadonlyMap<number, Statement>, definitionShape: number): string | null {
+  const firstRef = (id: number | undefined, type: string): number | undefined => {
+    const e = id === undefined ? undefined : ents.get(id);
+    return e?.type === type ? refsOf(e.args)[0] : undefined;
+  };
+  const definition = firstRef(definitionShape, "PRODUCT_DEFINITION_SHAPE");
+  const formation = firstRef(definition, "PRODUCT_DEFINITION");
+  const product = firstRef(formation, "PRODUCT_DEFINITION_FORMATION");
+  const e = product === undefined ? undefined : ents.get(product);
+  if (e?.type !== "PRODUCT") return null;
+  // PRODUCT(id, name, description, context): the name is the second string
+  return stringsOf(e.args)[1] ?? null;
+}
+
+/**
+ * The layer a mesh of the product `name` is on, given its box in millimetres: undefined when no layer settles it,
+ * null when the solid is on none. A product with one solid, or with all its solids on one layer, settles it by
+ * name; otherwise the box must match exactly one of its solids.
+ */
+export function layerOfMesh(layers: StepLayers, name: string, box: Box): string | null | undefined {
+  const cands = layers.shapes.filter((s) => s.product === name);
+  const first = cands[0];
+  if (!first) return undefined;
+  if (cands.every((c) => c.layer === first.layer)) return first.layer;
+  const hits = cands.filter((c) => {
+    const b = boxOfShape(layers, c.shape);
+    return b !== null && boxesMatch(b, box);
+  });
+  return hits.length === 1 ? hits[0]?.layer : undefined;
+}
+
+/** A shape's box in millimetres from the vertices it reaches (null when the file's unit is unknown or it has none). */
+export function boxOfShape(layers: StepLayers, shape: number): Box | null {
+  if (layers.boxes.has(shape)) return layers.boxes.get(shape) ?? null;
+  const scale = layers.mmPerUnit;
+  let box: Box | null = null;
+  if (scale !== null) {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    const seen = new Set<number>();
+    const stack = [shape];
+    while (stack.length > 0) {
+      const id = stack.pop() as number;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const e = layers.ents.get(id);
+      if (!e) continue;
+      if (e.type === "VERTEX_POINT") {
+        const point = layers.ents.get(refsOf(e.args)[0] ?? -1);
+        const xyz = point?.type === "CARTESIAN_POINT" ? /\(([^()]*)\)\s*$/.exec(point.args)?.[1]?.split(",").map(Number) : undefined;
+        if (xyz && xyz.length === 3 && xyz.every(Number.isFinite)) {
+          for (let k = 0; k < 3; k++) {
+            lo[k] = Math.min(lo[k] as number, (xyz[k] as number) * scale);
+            hi[k] = Math.max(hi[k] as number, (xyz[k] as number) * scale);
+          }
+        }
+        continue;
+      }
+      for (const r of refsOf(e.args)) stack.push(r);
+    }
+    if (Number.isFinite(lo[0])) box = { lo: lo as [number, number, number], hi: hi as [number, number, number] };
+  }
+  layers.boxes.set(shape, box);
+  return box;
+}
+
+/** Whether two boxes agree to within 1% of the first's diagonal, and 0.1 mm. */
+function boxesMatch(a: Box, b: Box): boolean {
+  const diag = Math.hypot(...[0, 1, 2].map((k) => (a.hi[k] as number) - (a.lo[k] as number)));
+  const tol = 0.01 * diag + 0.1;
+  return [0, 1, 2].every((k) => Math.abs((a.lo[k] as number) - (b.lo[k] as number)) <= tol && Math.abs((a.hi[k] as number) - (b.hi[k] as number)) <= tol);
+}
+
+/** A mesh's box from its vertices, given as x, y, z triples. */
+export function boxOfPositions(pos: readonly number[]): Box {
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < pos.length; i += 3)
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], pos[i + k] as number);
+      hi[k] = Math.max(hi[k], pos[i + k] as number);
+    }
+  return { lo, hi };
+}

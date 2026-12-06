@@ -22,8 +22,13 @@ import { exportStep } from "../export/step.ts";
 import type { MeshFile, MeshPart, MeshTreeNode } from "./mesh.ts";
 import { occtLib } from "./occt.ts";
 import { readIges, readStep } from "./step.ts";
+import { placedSolidBoxes } from "./stepAssembly.ts";
+import { boxOfPositions, layersOfStep } from "./stepLayers.ts";
 
 let failures = 0;
+
+/** A file under occt-import-js's test folder, or undefined when the package has none. */
+const fileOf = (dir: string, rel: string): Uint8Array | undefined => (existsSync(join(dir, rel)) ? new Uint8Array(readFileSync(join(dir, rel))) : undefined);
 function check(ok: boolean, what: string): void {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
   if (!ok) failures++;
@@ -268,6 +273,86 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     const turned = await readStep(bytesOf(set(set(r.text, zDir!, "0.,1.,0."), xDir!, "1.,0.,0.")), load);
     const e2 = extentOf(partsOf(topOf(turned)));
     check(sameExtent(e2.lo, [0, 0, -2000]) && sameExtent(e2.hi, [1000, 3000, 0]), `frame: occt applies a turned root frame (${e2.lo.map((v) => v.toFixed(0)).join(", ")} to ${e2.hi.map((v) => v.toFixed(0)).join(", ")})`);
+  }
+}
+
+// layers. occt-import-js gives no layers, so Rodeo reads each STEP part's presentation layer from the file's text
+// (stepLayers.ts): a part takes its layer's name as its tag, the class it comes in. Rodeo's own writer puts both
+// bodies under one product, so its two bodies are matched to their layers by their boxes; a file with no layers, or
+// one written as AP203 (which has none), gives no tags.
+{
+  const layered = (name: string, color: string, x0: number): { name: string; pieces: { color: string; triangles: number[] }[]; layer: string } => ({
+    name,
+    pieces: [{ color, triangles: box(x0, 0, 0, x0 + 1000, 1000, 1000) }],
+    layer: name,
+  });
+  const two = (): Model3D => ({
+    layers: [layered("Walls", "#ff0000", 0), layered("Roof", "#0000ff", 3000)].map((o) => ({
+      id: o.layer,
+      name: o.layer,
+      elevation: 0,
+      objects: [{ id: `o-${o.layer}`, name: o.name, className: "None", pieces: o.pieces.map((p) => ({ color: p.color, opacity: 1, triangles: new Float32Array(p.triangles) })) }],
+    })),
+  });
+  const r = exportStep(two(), false, "Layers.vwx", new Date("2026-12-06T12:00:00Z"));
+  const parts = partsOf(topOf(await readStep(bytesOf(r.text), load)));
+  const tagOf = (p: MeshPart): string => p.tag ?? "";
+  const byX = (p: MeshPart): number => Math.min(...p.faces.flatMap((f) => [f[0] ?? 0]));
+  const tagged = parts.map((p) => `${byX(p) < 1500 ? "left" : "right"}=${tagOf(p)}`).sort();
+  check(tagged.join(",") === "left=Walls,right=Roof", `layers: Rodeo's two bodies take their layers as tags (${tagged.join(", ")})`);
+  const ap203 = exportStep(two(), false, "Layers.vwx", new Date("2026-12-06T12:00:00Z"), "ap203");
+  check(!ap203.text.includes("PRESENTATION_LAYER_ASSIGNMENT") && partsOf(topOf(await readStep(bytesOf(ap203.text), load))).every((p) => p.tag === undefined), "layers: AP203 has no layers, so no tags");
+  // a hand-written file: a quoted layer name with a semicolon and a doubled quote in it, the solid on it, and a
+  // second solid on no layer
+  const hand = layersOfStep(r.text.replace("PRESENTATION_LAYER_ASSIGNMENT('Walls'", "PRESENTATION_LAYER_ASSIGNMENT('Wa;l''ls'"));
+  const walls = hand.shapes.filter((s) => s.layer?.startsWith("Wa;l")).length;
+  check(walls === 1 && hand.shapes.length === 2, `layers: a layer name with ';' and a quote is read whole (${walls} shape on it of ${hand.shapes.length})`);
+}
+{
+  // occt-import-js's own test files: a headback of an AP203 edition 2 assembly on layer 030 (one part, tagged), and
+  // the AS1 assembly's plate on layer 256 (tagged; the other parts are occurrences occt names by their usage, untagged)
+  const dir = join(dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json")), "test/testfiles");
+  const headback = join(dir, "cax-if/s1-tu-203/headback.stp");
+  if (existsSync(headback)) {
+    const parts = partsOf(topOf(await readStep(new Uint8Array(readFileSync(headback)), load)));
+    check(parts.length === 1 && parts[0]?.tag === "030", `layers: headback.stp's part is on layer 030 (${parts.map((p) => p.tag ?? "none").join(", ")})`);
+  } else console.log("  skipped headback.stp: occt-import-js has no test files here");
+  const as1 = join(dir, "cax-if/as1-oc-214/as1-oc-214.stp");
+  if (existsSync(as1)) {
+    const parts = partsOf(topOf(await readStep(new Uint8Array(readFileSync(as1)), load)));
+    const tagged = parts.filter((p) => p.tag !== undefined);
+    const e = extentOf(tagged);
+    check(tagged.length === 1 && tagged[0]?.tag === "256" && sameExtent(e.hi, [180, 150, 20]), `layers: as1-oc-214's plate is on layer 256 (${tagged.length} tagged, ${e.hi.map((v) => v.toFixed(0)).join(" x ")})`);
+  }
+}
+
+// assembly placements. stepAssembly.ts reads each usage's ITEM_DEFINED_TRANSFORMATION from the text and walks the
+// assembly down to every solid's box; occt-import-js applies the same placements itself. The check compares the
+// centres of the two (the boxes themselves differ for a curved solid, whose vertices don't reach its surface) and
+// needs every part matched on the three CAx-IF assemblies below. Other files do not agree yet (the screw, the s1
+// parts, AS1 written in inches and dm1-id/dm1-pe), and the ledger lists them.
+{
+  const dir = join(dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json")), "test/testfiles");
+  const centre = (b: { lo: readonly number[]; hi: readonly number[] }): number[] => [0, 1, 2].map((k) => ((b.lo[k] as number) + (b.hi[k] as number)) / 2);
+  for (const rel of ["cax-if/as1-oc-214/as1-oc-214.stp", "cax-if/as1-tu-203.stp", "cax-if/dm1-oc-214.stp"]) {
+    const bytes = fileOf(dir, rel);
+    if (!bytes) {
+      console.log(`  skipped ${rel}: occt-import-js has no test files here`);
+      continue;
+    }
+    const expected = placedSolidBoxes(new TextDecoder("latin1").decode(bytes)) ?? [];
+    const parts = partsOf(topOf(await readStep(bytes, load)));
+    const left = parts.map((p) => centre(boxOfPositions(p.faces.flat())));
+    let matched = 0;
+    for (const e of expected) {
+      const c = centre(e);
+      const j = left.findIndex((o) => o.every((v, k) => Math.abs(v - (c[k] as number)) < 0.5));
+      if (j >= 0) {
+        matched++;
+        left.splice(j, 1);
+      }
+    }
+    check(expected.length > 0 && expected.length === parts.length && matched === parts.length, `placements: ${rel}'s ${parts.length} parts sit where the file's usages put their ${expected.length} solids (${matched} centres agree)`);
   }
 }
 
