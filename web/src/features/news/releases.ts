@@ -121,6 +121,7 @@ export const RELEASES: readonly Release[] = [
 - Library parts written in feet and inches (1'-6") come in at their sizes, where before the inches were taken off the feet: an iMac's stand reached down through its desk.
 - Library parts drawn with arcs around a centre turn the short way round, as Archicad draws them: a pendant lamp's barrel shade no longer reaches past its ends, and a basin's bowl no longer swings back up over its rim.
 - Library parts swept along a path that starts above their profile stand where Archicad puts them: office chairs' backrests sit on their seats, where before they rose 8 cm too high.
+- Library parts whose 3D model is stored as binary data rather than written as a script (the Designer Chairs in Graphisoft's sample projects) come in as that model, where before only their scripted legs or stems were drawn.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

@@ -5,6 +5,7 @@
 // no module knows is counted as a warning and skipped, so one unknown word never stops a part.
 
 import type { Access, BinOp, Expr, Ins, LValue, Program } from "./ast.ts";
+import type { Binary3d } from "./binary.ts";
 import { callFunction, copyValue, truthy, type FnEnv, type RequestHost } from "./functions.ts";
 import {
   IDENTITY,
@@ -42,6 +43,8 @@ export interface MacroPart {
   readonly script3d: Program | null;
   /** its parameters in order with their default values (from the part's PARD section) */
   readonly params: readonly { readonly name: string; readonly value: Value }[];
+  /** the binary 3D model its file holds (BINARY draws it), read on first call; null when it has none */
+  readonly binary?: () => Binary3d | null;
 }
 
 export interface RunOptions {
@@ -54,6 +57,8 @@ export interface RunOptions {
   readonly state: DrawState;
   readonly buffer: Value[];
   readonly macro?: (name: string) => MacroPart | null;
+  /** the part's binary 3D model (BINARY draws it); a macro's run uses the macro's own */
+  readonly binary?: () => Binary3d | null;
   /** the host's REQUEST answers first: return the function's value and fill outs, or null to fall back to the built-in table */
   readonly request?: RequestHost;
   readonly attributeIndex?: Runtime["attributeIndex"];
@@ -83,6 +88,8 @@ interface Ctx {
   readonly warnings: Map<string, number>;
   /** macro lookups by the name the script gave, shared by every call of the part */
   readonly macros: Map<string, MacroPart | null>;
+  /** the binary 3D model of the part whose script is running (the caller's part, or a macro's own) */
+  readonly binary?: () => Binary3d | null;
 }
 
 interface Env {
@@ -349,6 +356,7 @@ function makeRuntime(env: Env): Runtime {
       return o.attributeIndex ? o.attributeIndex(kind, name) : 0;
     },
     warn: (what) => warn(ctx, what),
+    binary: () => ctx.binary?.() ?? null,
   };
 }
 
@@ -400,7 +408,7 @@ function callMacro(c: Extract<Ins, { op: "call" }>, env: Env): void {
     if (p) vars.set(p.name.toUpperCase(), copyValue(evalExpr(e, env)));
   });
 
-  const sub: Ctx = { ...ctx, depth: ctx.depth + 1 };
+  const sub: Ctx = { ...ctx, depth: ctx.depth + 1, binary: part.binary };
   const state = ctx.opts.state;
   const savedState = { ...state };
   const space = ctx.opts.space;
@@ -586,9 +594,6 @@ function isSilent(name: string): boolean {
 const at = (n: readonly number[], i: number, dflt = 0): number => n[i] ?? dflt;
 const noop = (): void => {};
 
-/** BINARY (binary file data) is not read; the run says so once per space. */
-const binaryWarned = new WeakSet<object>();
-
 registerCommands({
   ADD: (rt, args) => {
     const n = rt.numbers(args);
@@ -714,12 +719,6 @@ registerCommands({
       else rt.buffer.push(copyValue(v));
     }
   },
-  BINARY: (rt) => {
-    if (!binaryWarned.has(rt.space)) {
-      binaryWarned.add(rt.space);
-      rt.warn("BINARY");
-    }
-  },
   // Commands that record nothing here: the host has no use for them yet, and they must not stop a part.
   // The 2D attribute, text and hotspot commands are prims2d.ts's.
   PRINT: noop,
@@ -747,6 +746,7 @@ export function run(program: Program, given: RunOptions): { readonly returned: V
     depth: opts.depth ?? 0,
     warnings: opts.warnings ?? new Map(),
     macros: new Map(),
+    binary: opts.binary,
   };
   const env = makeEnv(opts.vars, ctx, opts.script);
   return { returned: exec(program, env) };

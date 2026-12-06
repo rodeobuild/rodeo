@@ -6,6 +6,7 @@
 // and angles degrees, as in GDL; the host (host.ts) turns a part's output into the drawing's units.
 
 import type { Expr, LValue } from "./ast.ts";
+import type { Binary3d } from "./binary.ts";
 
 // ---- values ------------------------------------------------------------------------------------
 
@@ -399,6 +400,8 @@ export interface Runtime {
   attributeIndex(kind: "material" | "texture" | "fill" | "lineType" | "pen" | "style" | "profile" | "buildingMaterial" | "buildingMaterialSurface", name: string): number;
   /** something the interpreter didn't do (an unknown command, a bad argument): counted, not thrown */
   warn(what: string): void;
+  /** the running part's binary 3D model, for BINARY (absent or null when it has none) */
+  readonly binary?: () => Binary3d | null;
 }
 
 /** A command: reads its arguments through the runtime and draws or changes state. */

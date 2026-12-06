@@ -71,7 +71,7 @@ function invert(m: Mat): Mat {
  * loop and opening the next. The first loop is the outline; the rest are holes. Null when an edge or
  * corner index is out of range.
  */
-function loopsOf(prim: Prim, signed: readonly number[]): Vec3[][] | null {
+function loopsOf(prim: { readonly verts: readonly Vec3[]; readonly edges: readonly { a: number; b: number }[] }, signed: readonly number[]): Vec3[][] | null {
   const loops: Vec3[][] = [];
   let cur: Vec3[] = [];
   for (const s of signed) {
@@ -133,26 +133,36 @@ const body: Command = (rt) =>
     // Each corner taken from where its VERT put it into the frame of the body now being made.
     const back = invert(rt.space.current);
     const local = prim.verts.map((p): Vec3 => apply(back, p));
-    const useCount = new Map<number, number>();
-    const faces: { pts: Vec3[]; material: number }[] = [];
-    let broken = 0;
-    for (const signed of prim.pgons) {
-      for (const s of signed) if (s !== 0) useCount.set(Math.abs(s), (useCount.get(Math.abs(s)) ?? 0) + 1);
-      const loops = loopsOf({ ...prim, verts: local }, signed);
-      if (!loops || !loops.length) {
-        broken++;
-        continue;
-      }
-      for (const tri of faceTriangles(loops)) faces.push({ pts: tri, material: rt.state.material });
-    }
-    if (broken) rt.warn(`BODY: ${broken} polygons refer to missing edges or corners`);
-    if (!faces.length) return;
-    // A closed body is one in which every edge is used by exactly two polygons.
-    let closed = useCount.size > 0;
-    for (const c of useCount.values()) if (c !== 2) closed = false;
-    if (closed && signedVolume(faces) < 0) for (const f of faces) f.pts.reverse();
-    rt.model.body(faces, closed);
+    const made = brepFaces({ ...prim, verts: local }, rt.state.material);
+    if (made.broken) rt.warn(`BODY: ${made.broken} polygons refer to missing edges or corners`);
+    if (!made.faces.length) return;
+    rt.model.body(made.faces, made.closed);
   });
+
+/**
+ * The faces of a B-rep: each polygon's loops (its outline, then its holes) triangulated in its plane,
+ * closed when every edge is used by exactly two polygons, and then turned outward if its volume comes
+ * out negative. `broken` counts the polygons that name a missing edge or corner. BODY and BINARY share it.
+ */
+export function brepFaces(prim: { readonly verts: readonly Vec3[]; readonly edges: readonly { a: number; b: number }[]; readonly pgons: readonly (readonly number[])[] }, material: number): { faces: { pts: Vec3[]; material: number }[]; closed: boolean; broken: number } {
+  const useCount = new Map<number, number>();
+  const faces: { pts: Vec3[]; material: number }[] = [];
+  let broken = 0;
+  for (const signed of prim.pgons) {
+    for (const s of signed) if (s !== 0) useCount.set(Math.abs(s), (useCount.get(Math.abs(s)) ?? 0) + 1);
+    const loops = loopsOf(prim, signed);
+    if (!loops || !loops.length) {
+      broken++;
+      continue;
+    }
+    for (const tri of faceTriangles(loops)) faces.push({ pts: tri, material });
+  }
+  // A closed body is one in which every edge is used by exactly two polygons.
+  let closed = useCount.size > 0;
+  for (const c of useCount.values()) if (c !== 2) closed = false;
+  if (closed && faces.length && signedVolume(faces) < 0) for (const f of faces) f.pts.reverse();
+  return { faces, closed, broken };
+}
 
 /** A corner: its place in the frame the stack had when the statement was given. */
 const vert: Command = (rt, args) =>

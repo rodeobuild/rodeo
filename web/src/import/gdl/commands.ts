@@ -7,6 +7,7 @@ import "./prisms.ts";
 import "./prims3d.ts";
 import "./sweeps.ts";
 import "./primitives.ts";
+import "./binary.ts";
 import "./cuts.ts";
 import "./prims2d.ts";
 

@@ -24,6 +24,7 @@ import { builtinComponent, railingGlobals } from "../archicad/railingGlobals.ts"
 import { attributeRequests } from "./attributeRequests.ts";
 import { copyValue, seedRandom, type RequestHost } from "./functions.ts";
 import { run, type MacroPart, type RunOptions } from "./interp.ts";
+import { readBinary3d, type Binary3d } from "./binary.ts";
 import { parse } from "./parser.ts";
 import { setProjectSource } from "./prims2d.ts";
 import { Model3, PartMaterials, Plan2, Space, defaultState, mul, rotationZ, scaling, translation, type Body, type GdlArray, type Mat, type PlanItem, type Value, type Vec3 } from "./runtime.ts";
@@ -85,6 +86,8 @@ export interface LibFile {
   readonly params: readonly PardParam[];
   /** the scripts, parsed on first call and kept */
   scripts(): PartScripts;
+  /** its binary 3D model (the 3DBN section BINARY draws), read on first call and kept; null when it has none */
+  binary(): Binary3d | null;
 }
 
 /** The project's library: every packed .gsm, indexed for finding a placed part's file. */
@@ -129,6 +132,7 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
   for (const f of files) {
     if (!f.gsm) continue;
     let cache: PartScripts | null = null;
+    let bin: Binary3d | null | undefined;
     const lf: LibFile = {
       fileName: f.fileName,
       guid: f.guid,
@@ -139,6 +143,12 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
         if (cache) return cache;
         cache = scriptsOf(f.bytes, f.gsm!);
         return cache;
+      },
+      binary: () => {
+        if (bin !== undefined) return bin;
+        const sec = f.gsm!.sections.find((x) => x.name === "3DBN");
+        bin = sec ? readBinary3d(f.bytes.subarray(sec.offset, sec.offset + sec.length)) : null;
+        return bin;
       },
     };
     libFiles.push(lf);
@@ -166,7 +176,7 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
       return null;
     }
     const s = f.scripts();
-    const m: MacroPart = { name: stripGsm(f.fileName), master: s.master, script2d: s.script2d, script3d: s.script3d, params: f.params.map((p) => ({ name: p.name, value: p.value })) };
+    const m: MacroPart = { name: stripGsm(f.fileName), master: s.master, script2d: s.script2d, script3d: s.script3d, params: f.params.map((p) => ({ name: p.name, value: p.value })), binary: f.binary };
     macros.set(key, m);
     return m;
   };
@@ -505,6 +515,7 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
         state: defaultState(),
         buffer: [] as Value[],
         macro: (name: string) => lib.macro(name),
+        binary: file.binary,
         attributeIndex: lib.attribute,
         materials,
         request: ((name, arg, outs, input) => answerRequest(file, partName, name, outs) ?? lib.attributeRequest(name, arg, outs, input)) satisfies RequestHost,
