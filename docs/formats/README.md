@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3553 parts: 268 ✅, 2069 🟡, 285 🟠, 931 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3553 parts: 269 ✅, 2068 🟡, 285 🟠, 931 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -106,13 +106,13 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [3D Studio (.3ds)](3ds.md) | 32 | 1 | 20 | 2 | 9 | 3% | 66% | 2026-12-06 | Find a public 3DS with a master scale other than 1.0 (a 3ds Max or lib3ds test file), and settle the directio… |
 | [PLY (.ply)](ply.md) | 30 | 7 | 13 | 3 | 7 | 23% | 67% | 2026-12-06 | Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Move… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
-| [STL (.stl)](stl.md) | 23 | 4 | 17 | 0 | 2 | 17% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
+| [STL (.stl)](stl.md) | 23 | 5 | 16 | 0 | 2 | 22% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
 
 ### Pages and pictures
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 121 | 2 | 80 | 13 | 26 | 2% | 68% | 2026-12-06 | Apply `/UserUnit` on import (`openPdf`'s page size and the content matrix). Moves the "UserUnit" line to 🟡 a… |
+| [PDF (.pdf)](pdf.md) | 121 | 2 | 80 | 13 | 26 | 2% | 68% | 2026-12-06 | pdfImport.ts (not this team's file; diff in the report): one class per `layer` name, the `dashes` as a line t… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 57 | 0 | 43 | 5 | 9 | 0% | 75% | 2026-12-06 | Read LOGFONTW's weight, italic and face name, and map them to a regular, bold or italic face of the drawing's… |
 | [SVG (.svg)](svg.md) | 48 | 1 | 36 | 0 | 11 | 2% | 77% | 2026-12-06 | Pictures inside an SVG (`image` with a data URL or a sibling file) placed as image objects, the way DWG IMAGE… |

@@ -12,7 +12,7 @@ STL (stereolithography, 1987, from 3D Systems) is a list of triangles and nothin
 | Checks | `web/src/import/stl.check.ts` (the writers' binary and ASCII output read back to the same cube; a binary whose header starts `solid` read by its size; ASCII with several solids and CRLF, one empty; the VisCAM/SolidView bit-15 colour in five-bit steps; Materialise's `COLOR=` header colour and a facet's own colour over it; a degenerate and a NaN facet counted, in binary and ASCII; a stored normal against the winding said and the winding kept; a text that is refused). `STL_SAMPLES=<folder>` walks the public files: 8 of 8 read. `web/src/export/parts.check.ts` (the ASCII export in pieces joins to the text `exportStlAscii` gives) |
 | References | 3D Systems, stereolithography interface description (1987, informal, widely copied); Kaitai Struct's binary STL grammar and ImHex's STL patterns (in the open-source survey); [amandaghassaei/stl-parser](https://github.com/amandaghassaei/stl-parser) (TypeScript, binary and ASCII in one module; MIT, per the survey); [assimp](https://github.com/assimp/assimp) `code/AssetLib/STL` (BSD-3-Clause, per the survey); the VisCAM/SolidView and Materialise colour notes (informal, not read here) |
 | Test files | assimp's test models for STL in `version-samples/stl/` (`ascii/`, `binary/`, `extra/`: Spider, sphereWithHole, Wuson, 3DSMaxExport, the two-solid and empty-solid files), listed in `version-samples/SOURCES.tsv`; files written by `exportStlBinary` and `exportStlAscii` in the check |
-| Last swept | 2026-12-06 against `73107ee0` |
+| Last swept | 2026-12-06 against `3c0b0d20` |
 
 ## Versions
 
@@ -72,7 +72,7 @@ Code: `web/src/export/stl.ts` (`exportStlBinary`, `exportStlAsciiParts`, `facets
 - [x] ✅ **Binary: 80-byte header, uint32 count, 50-byte facets (normal, three corners in millimetres, attribute 0)** — binary — writes — the header text is padded with spaces; a triangle with no area (its normal has no length) is left out of the count; checked by a Blender import outside the repo (VERSIONS.md)
 - [x] ✅ **Binary: facet normal** — binary — writes — the unit normal of the corners (cross product, normalised), as float32
 - [x] ✅ **ASCII: `solid name`, `facet normal`, `outer loop`, three `vertex` lines, `endloop`, `endfacet`, `endsolid name`** — text — writes — numbers to a ten-thousandth of a millimetre (0 for values under 5 × 10⁻¹⁰); the solid name has its spaces turned to underscores and is `Rodeo` when empty
-- [ ] 🟡 **Name in the `solid` line** — text — writes — the drawing's name, with any non-ASCII characters left as they are; the text form is meant to be ASCII (not checked for non-ASCII names)
+- [x] ✅ **Name in the `solid` line** — text — writes — the drawing's name as one ASCII word: accents are dropped (Café → Cafe), and spaces and letters outside printable ASCII become `_` (checked in `stl.check.ts`), so the text form stays ASCII; `endsolid` repeats it
 - [ ] ⬜ **Colour (either convention), units in the header, names of objects or layers** — both — writes — none written; the 3D view's colours are not in an STL file the writer makes
 
 ## Open questions
@@ -90,5 +90,4 @@ Code: `web/src/export/stl.ts` (`exportStlBinary`, `exportStlAsciiParts`, `facets
 1. Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit scale and the `COLOR=` bytes against it. Moves the attribute colour and header colour lines to ✅ when they hold.
 2. Read Materialise's `MATERIAL=` line (ambient, diffuse, specular) into a colour, once a file shows which of its four colours the viewer uses. Moves the header line to ✅.
 3. Decide whether a file whose stored normals all disagree with its winding should be flipped; the Spider files say no (their winding is outward), so the rule would need a closed-volume test. Moves the normal line to ✅ with the decision written here.
-4. Keep the text form to ASCII in the writer's solid name (turn non-ASCII to `_`), and test a name with spaces and one with non-ASCII letters. This is `export/stl.ts`, not the reader.
-5. Show the bounding box size in the STL import dialog next to the units, so a user can see that a file is in inches before it comes in (no change to the reading). In `meshImport.ts`.
+4. Show the bounding box size in the STL import dialog next to the units, so a user can see that a file is in inches before it comes in (no change to the reading). In `meshImport.ts`.

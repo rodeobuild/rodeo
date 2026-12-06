@@ -94,6 +94,10 @@ const NORMAL_Z = [0, 0, 1];
   const text = exportStlAscii([mesh(CUBE)], "My part");
   const f = parseStl(bytesOf(text), "cube");
   check(f.parts.length === 1 && f.parts[0].name === "My_part" && f.parts[0].faces.length === 12, `ASCII round trip: one solid named as the writer names it, 12 facets (got ${f.parts[0]?.name}, ${f.parts[0]?.faces.length})`);
+  // a name with accents and letters outside ASCII is written as one ASCII word
+  const named = exportStlAscii([mesh(CUBE)], "Café Wand 墙").split("\n")[0];
+  check(named === "solid Cafe_Wand_", `the solid name is kept to ASCII: accents dropped, other letters and spaces as _ (got ${named})`);
+  check(exportStlAscii([mesh(CUBE)], "墙").startsWith("solid _\n"), "a name of only non-ASCII letters is still one word");
 }
 {
   // the writer's header says millimetres and does not start "solid": a binary file whose header does is still binary, by its size

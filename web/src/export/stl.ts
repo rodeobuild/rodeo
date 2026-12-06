@@ -70,7 +70,8 @@ export function exportStlAscii(meshes: readonly Mesh3D[], name: string): string 
 
 /** ASCII STL: one solid named `name`, a facet per triangle, corners to a ten-thousandth of a millimetre; in pieces. */
 export function exportStlAsciiParts(meshes: readonly Mesh3D[], name: string): string[] {
-  const solid = name.replace(/\s+/g, "_") || "Rodeo";
+  // the solid's name is one ASCII word: spaces and letters outside ASCII (which many readers choke on) become _
+  const solid = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x21-\x7e]+/g, "_") || "Rodeo";
   const out: string[] = [`solid ${solid}`];
   for (const [nx, ny, nz, t, i] of facets(meshes)) {
     out.push(`  facet normal ${num(nx)} ${num(ny)} ${num(nz)}`, "    outer loop");
