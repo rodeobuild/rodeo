@@ -51,7 +51,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -86,7 +86,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml", "gbxml"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -110,6 +110,7 @@ const FORMAT_NAME: Record<Format, string> = {
   amf: "AMF",
   landxml: "LandXML",
   citygml: "CityGML",
+  gbxml: "gbXML",
 };
 /** "a glTF", "an OBJ": the article each name takes as it is said */
 const A_FORMAT: Record<Format, string> = {
@@ -134,6 +135,7 @@ const A_FORMAT: Record<Format, string> = {
   amf: "an AMF",
   landxml: "a LandXML",
   citygml: "a CityGML",
+  gbxml: "a gbXML",
 };
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
@@ -158,6 +160,7 @@ const ACCEPT: Record<Format, string> = {
   // LandXML and CityGML files are most often plain .xml, told apart by their root element
   landxml: ".xml,.landxml",
   citygml: ".gml,.xml,.citygml",
+  gbxml: ".xml,.gbxml",
 };
 /** each format's file names */
 const EXTENSIONS: readonly [Format, RegExp][] = [
@@ -186,6 +189,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["amf", /\.amf$/i],
   ["landxml", /\.landxml$/i],
   ["citygml", /\.(gml|citygml)$/i],
+  ["gbxml", /\.gbxml$/i],
 ];
 
 /** "; moved to the origin from 366,970 m, 5,807,975 m" for a map's model moved near the origin (nearOrigin), else "". */
@@ -407,6 +411,11 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
+    // an energy model's surfaces and openings; Revit writes it in UTF-16
+    case "gbxml": {
+      const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
+      return nearOrigin(parseGbXml(decodeGbXml(bytes)));
+    }
     case "obj": {
       // a zip of the .obj with its .mtl and pictures, or the .obj with those picked or dropped beside it
       if (/\.zip$/i.test(name)) return parseObjZip(bytes);

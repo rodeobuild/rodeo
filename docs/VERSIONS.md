@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 259 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 264 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -53,7 +53,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [GeoJSON](#geojson-geojson) | 2 | 2 🟡❔ | ⬜ |
 | [LandXML](#landxml-xml-landxml) | 4 | 4 🟡❔ | ⬜ |
 | [CityGML](#citygml-gml) | 3 | 3 🟡❔ | ⬜ |
-| [gbXML](#gbxml-gbxml) | 1 | ⬜ | ⬜ |
+| [gbXML](#gbxml-gbxml) | 6 | 6 🟡❔ | ⬜ |
 | [DWF](#dwf-dwf-dwfx) | 2 | ⬜ | ⬜ |
 | [Autodesk FBX](#autodesk-fbx-fbx) | 8 | 7 ✅ | 5 ✅ |
 | [Collada](#collada-dae-zae-kmz) | 3 | 1 ✅ 2 🟡❔ | 1 ✅ 1 🟡❔ |
@@ -493,7 +493,12 @@ Checked without the program by: GDAL's ogrinfo.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| gbXML |  |  | ⬜ | ⬜ |  |  |
+| gbXML before 0.37 |  |  | 🟡 | ⬜ |  | spaces' shell surfaces and openings; 5 public files read |
+| gbXML 0.37 | version="0.37" |  | 🟡 | ⬜ |  | surfaces, openings, constructions and window types; 33 public files read |
+| gbXML 5.10 to 5.12 | version="5.1x" |  | ❔ | ⬜ |  | no file found |
+| gbXML 6.00 and 6.01 | version="6.01" |  | 🟡 | ⬜ |  | 6.01: 4 public files read; no 6.00 file found |
+| gbXML 7.02 to 7.04 | version="7.03" |  | 🟡 | ⬜ |  | 7.03: 3 public files read; no 7.02 or 7.04 file found |
+| gbXML 8.01 | version="8.01" |  | ❔ | ⬜ |  | no file found |
 
 ### DWF (.dwf, .dwfx)
 

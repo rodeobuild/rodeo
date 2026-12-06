@@ -259,6 +259,12 @@ A model in a map's coordinates, kilometres from 0, is moved so its middle is at 
 
 **Limits:** LandXML spirals are drawn as straight lines, profiles, cross-sections and surveys are counted and left out. CityGML textures and attributes are left out, windows and doors don't cut their walls, and CityJSON is refused.
 
+### gbXML energy models
+
+**File › Import › Import gbXML…**, or dropping a `.gbxml` or a `.xml` whose root is `gbXML` (as Revit, OpenStudio and most energy programs write it, UTF-16 too), brings the energy model in as 3D: each surface (walls, roofs, floors, slabs, shading) a mesh with its openings cut out, each opening (windows, doors, skylights) a mesh of its own, grouped by space and building, in the file's length unit. Each surface and opening keeps its type, space, construction, window type, area, U-value and solar heat gain as a record. A model far from 0 is moved to the origin, and the message says from where.
+
+**Limits:** zones, schedules, HVAC systems and results are not drawn. The location is shown, not used to place the model on the map. An opening that fills its whole surface is drawn over the surface rather than cut from it.
+
 ### Blender
 
 **Import Blender…** reads `.blend` files as Blender saves them, compressed or not: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection.

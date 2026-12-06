@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3557 parts: 228 ✅, 2015 🟡, 269 🟠, 1045 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3558 parts: 228 ✅, 2046 🟡, 269 🟠, 1015 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -79,7 +79,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 69 | 1 | 31 | 3% | 69% | 2026-12-06 | Read the binary DXF form (its sentinel, then binary group codes and values), from the reference's binary sect… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 70 | 1 | 30 | 3% | 70% | 2026-12-06 | IMAGE with its IMAGEDEF path and clip boundary (IMAGE line; the picture file is not in the DXF, so this needs… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 74 | 0 | 49 | 3 | 22 | 0% | 66% | 2026-12-06 | Read the psets of a type (IfcRelDefinesByType) onto its elements, so they come in as records with the element… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
@@ -116,7 +116,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 57 | 0 | 43 | 5 | 9 | 0% | 75% | 2026-12-06 | Read LOGFONTW's weight, italic and face name, and map them to a regular, bold or italic face of the drawing's… |
 | [SVG (.svg)](svg.md) | 48 | 1 | 36 | 0 | 11 | 2% | 77% | 2026-12-06 | Pictures inside an SVG (`image` with a data URL or a sibling file) placed as image objects, the way DWG IMAGE… |
-| [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 35 | 0 | 0 | 0 | 35 | 0% | 0% | 2026-12-06 | Read the HP-GL core commands (lines `Command terminator`, `IN`, `SP`, `PU`, `PD`, `PA`, `PR`) into polylines… |
+| [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
 | [Encapsulated PostScript (.eps)](eps.md) | 33 | 0 | 22 | 0 | 11 | 0% | 67% | 2026-12-06 | Run the output through Ghostscript (or another PostScript interpreter) on a set of outputs in the repo, to co… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read a PDF's 3D annotation and its stream's subtype and length (ties to the 3D annotation line in pdf.md), wi… |
 | [DWF (.dwf, .dwfx)](dwf.md) | 21 | 0 | 0 | 0 | 21 | 0% | 0% | 2026-12-06 | Read flyfish-dev/dwf-viewer (AGPL-3.0, so Rodeo can read and port with its licence terms) for the `manifest.x… |

@@ -310,6 +310,10 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return nearOrigin((await import("../import/landxml.ts")).parseLandXml(new TextDecoder().decode(bytes)));
     case "citygml":
       return nearOrigin((await import("../import/citygml.ts")).parseCityGml(new TextDecoder().decode(bytes)));
+    case "gbxml": {
+      const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
+      return nearOrigin(parseGbXml(decodeGbXml(bytes)));
+    }
     case "cad": {
       progress("Loading the CAD reader");
       const { readNative } = await import("../import/native.ts");

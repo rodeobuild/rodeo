@@ -1,113 +1,131 @@
 # gbXML (.gbxml, .xml)
 
-gbXML is the XML exchange format for building energy models: a campus of buildings, their spaces and zones, the surfaces that enclose each space with their constructions, openings, materials and window types, and the location and schedules the energy analysis needs. It was set up by the Green Building XML (gbXML) group, is published as XSD schemas per version, and is read and written by most building energy and BIM programs. The schema is free to download; the repository holding it carries no licence file, so the XSDs need asking about before being bundled.
+gbXML is the Green Building XML energy model: an XML exchange file written by Revit, Archicad, OpenStudio and most building energy programs. A file holds a campus of buildings, their spaces and zones, the surfaces and openings that enclose each space, the constructions, layers, materials and window types they use, the location, and the schedules and systems the energy analysis runs on. The schemas are published per version as XSD by the Green Building XML group; the repository carries no licence file, so the XSDs are read for names only and not bundled.
 
 | | |
 |---|---|
 | Kind | exchange |
-| Extensions | `.gbxml` (also `.xml`) |
-| Versions | [docs/VERSIONS.md](../VERSIONS.md#gbxml-gbxml) has one row, `gbXML`, with no version split; the versions below come from the survey's schema list and the rest is open |
-| Byte notes | none yet. The XSD schemas are the byte source |
-| Rodeo code | none yet |
-| Checks | none yet |
-| References | GreenBuildingXML/gbXML_Schemas (XSD for 5.10, 5.11, 5.12, 6.00, 6.01, 7.02, 7.03, 7.04 and 8.01; no licence stated). Open source from the survey: gbxml/gbXMLReadWrite (C#, a writer for 5.11; no licence in the API result), ladybug-tools/spider-gbxml-tools (MIT, Python reader), ladybug-tools/spider (a Three.js viewer that reads gbXML; licence not checked), NatLabRockies/gbxml-to-openstudio (no licence in the API result), weilixu/gbEplus (no licence) |
-| Test files | GreenBuildingXML/Sample_gbXML_Files: sample files from many vendors. The repository has no licence file, so ask before any file is used |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Extensions | `.gbxml`, and `.xml` whose root element is `gbXML` |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#gbxml-gbxml) has one row per version found in the samples (see Versions below) |
+| Byte notes | none: it is XML, so the XSD of each version is the byte source. Element and value names here are checked against sample files, not yet against the XSDs |
+| Rodeo code | read: `web/src/import/gbxml.ts` (`parseGbXml`, `decodeGbXml`); routed by `web/src/app/meshImport.ts` (format `gbxml`, File › Import › Import gbXML…, moved near the origin by `nearOrigin`), `web/src/import/mesh.ts` (`xmlModelFormat` knows a `.xml` by its `gbXML` root, UTF-16 too), `web/src/app/app.ts` (drops of `.xml` and `.gbxml`) and `web/src/convert/read.ts` (the converter); write: none |
+| Checks | `web/src/import/gbxml.check.ts` (in-code model; `GBXML_SAMPLES=<folder>` walks public files and prints one row per file) |
+| References | GreenBuildingXML/gbXML_Schemas (XSDs 5.10 to 8.01; no licence file). stevenkfirth/xgbxml (MIT; test files). KeithSloan/OpenStudioWorkBench (GPL-2.0; sample exports). ladybug-tools/spider-gbxml-tools (MIT). NREL/OpenStudio (test models; licence NOASSERTION) |
+| Test files | `openvwx-scratch/version-samples/gbxml/` (outside the repo): 45 files in `pre-0.37` (5), `0.37` (33), `6.01` (4) and `7.03` (3). Each has a row in `openvwx-scratch/version-samples/SOURCES.tsv` with its licence. Plus the GreenBuildingXML sample set's 8 files not already there (`gbxml/greenbuildingxml/`, all 0.37, three of them UTF-16 from Revit; the repository states no licence, so they are used for local checks only and never committed): all 8 read through the converter, 91 to 2,906 objects each (2026-12-06). Two 0.37 files opened in the dev server (ChapelHillOffice, UTF-16, 2,679 meshes; Single Family Residential, 312 meshes) |
+| Last swept | 2026-12-06 against `468149c1` |
 
 ## Versions
 
-The root `gbXML` element carries a `version` attribute and the XSD file names the schema version. The survey found the schema files below in GreenBuildingXML/gbXML_Schemas. The brief for this sweep gave a range of 0.37 to 7.03 and the survey's files stop at 5.10 and run to 8.01; the two do not agree, so the list below is the one that a file was checked against and the early versions are open (see Open questions).
+The root `gbXML` element carries a `version` attribute in the 0.37, 6.01 and 7.03 files. The pre-0.37 files have none. Versions with no sample file here are listed with ⬜.
 
-| Version | Marker in the file | What changes from the version before | Ledger |
+| Version | Marker in the file | What the reader meets | Ledger |
 |---|---|---|---|
-| 5.10 | `version` on `gbXML`; schema file `GreenBuildingXML_Ver5.10.xsd` | the first schema in the survey's list; the changes from older (0.x) schemas are not read here | ⬜ not read |
-| 5.11 | `GreenBuildingXML_Ver5.11.xsd` | the schema gbXMLReadWrite writes against | ⬜ not read |
-| 5.12 | `GreenBuildingXML_Ver5.12.xsd` | change list not read here | ⬜ not read |
-| 6.00 | `GreenBuildingXML_Ver6.00.xsd` | change list not read here | ⬜ not read |
-| 6.01 | `GreenBuildingXML_Ver6.01.xsd` | change list not read here | ⬜ not read |
-| 7.02 | `GreenBuildingXML_Ver7.02.xsd` | change list not read here | ⬜ not read |
-| 7.03 | `GreenBuildingXML_Ver7.03.xsd` | change list not read here; the brief's upper bound for the range | ⬜ not read |
-| 7.04 | `GreenBuildingXML_Ver7.04.xsd` | change list not read here | ⬜ not read |
-| 8.01 | `GreenBuildingXML_Ver8.01.xsd`; the schema repository's README calls it the current version | change list not read here | ⬜ not read |
+| pre-0.37 | no `version` attribute on `gbXML`; spaces hold `ShellGeometry` › `AnalyticalShell` › `ShellSurface` and `ShellOpening` (104 `AnalyticalShell`, 1,186 `ShellSurface`, 1,439 `ShellOpening`, all in 3 files) | 5 files (ZNETH, OfficeBuilding, ConferenceCenter, ExerciseFacility, a KeithSloan CutDown export). Surfaces come from the shells, not from `Surface` elements | 🟡 read: shells as the fallback; openings in shells counted, not drawn |
+| 0.37 | `version="0.37"` | 33 files (OpenStudio, xgbxml, KeithSloan). `Surface` under `Campus`, with `RectangularGeometry` or `PlanarGeometry`; `Opening` with `openingType`; `Construction` with `LayerId`; `Material`; `WindowType` | 🟡 read: surfaces, openings, constructions, window types |
+| 5.10, 5.11, 5.12 | not in any file found | schema only | ⬜ no sample |
+| 6.00, 7.02, 7.04, 8.01 | not in any file found | schema only | ⬜ no sample |
+| 6.01 | `version="6.01"` | 4 files (OpenStudio). The element names read are the same as 0.37's | 🟡 read: same as 0.37 |
+| 7.03 | `version="7.03"` | 3 files (OpenStudio). The element names read are the same as 0.37's | 🟡 read: same as 0.37 |
+
+Across all 45 files the root carries a `lengthUnit` in 44 of them: Feet 30, Meters 12, Yards 1, Inches 1. The one file with Yards (TestCubeAlternateUnits) is contradicted by its own coordinates (see Open questions). Any difference between versions beyond these is not established from the files; the XSD comparison is in Next.
 
 ## Ledger
 
-The structure follows the gbXML schema's element names as recalled from the public XSD; each name must be checked against the XSD of the version a file names before a reader trusts it.
+Counts are occurrences of the start tag across the 45 sample files (the file count in brackets).
 
 ### Root and units
 
-Code: none yet
+Code: `web/src/import/gbxml.ts` (`parseGbXml`, `MM_PER_UNIT`, `decodeGbXml`)
 
-- [ ] ⬜ **`gbXML` root with `version` and unit attributes** — all — Rodeo: — — `lengthUnit`, `areaUnit`, `volumeUnit`, `temperatureUnit` and `useSIUnitsForResults` set the units the model's numbers are in; the defaults differ by version and are not checked
-- [ ] ⬜ **`DocumentHistory`** — all — Rodeo: — — the program that wrote the file, its version and when; kept as text
-- [ ] ⬜ **Namespace `xmlns` on the root** — all — Rodeo: — — the default namespace names the gbXML schema; the version is also in the file name of the schema
+- [x] ✅ **Text encoding: UTF-8, UTF-8 with byte order mark, UTF-16 either byte order** — all — Rodeo: reads. `decodeGbXml` picks the encoding from the byte order mark or the `<` NUL pattern (Revit writes UTF-16). Checked by `gbxml.check.ts`: both byte orders decode to the same model
+- [ ] 🟡 **`gbXML` root with `lengthUnit`** — 44 of 45 files — Rodeo: reads. Values seen: Feet (30 files), Meters (12), Yards (1), Inches (1). Kilometers, Centimeters, Millimeters and Miles are in the table but no sample. A missing or unknown unit is read as metres with a warning. The frame is `{ mm, yUp: false }`
+- [ ] 🟠 **`areaUnit`, `volumeUnit`, `temperatureUnit`, `useSIUnitsForResults`** — all — Rodeo: not read. Areas are computed from the geometry
+- [ ] 🟡 **Root name `gbXML`, with a namespace prefix if any** — all — Rodeo: reads. The prefix is stripped; any other root is refused with "it isn't a gbXML file". `xmlns` is not read
+- [ ] 🟠 **`DocumentHistory`** — 26 occurrences, 26 files — Rodeo: counted in the warnings only; ProgramInfo and dates are not shown
 
 ### Campus, location and building
 
-Code: none yet
+Code: `web/src/import/gbxml.ts`
 
-- [ ] ⬜ **`Campus` with `id`** — all — Rodeo: — — the top element; holds the buildings and their surfaces
-- [ ] ⬜ **`Location`** — all — Rodeo: — — `ZipcodeOrPostalCode`, `CityName`, `StateProvince`, `Country`, `Latitude`, `Longitude`, `Elevation`; the site's place for the energy analysis (weather file lookup)
-- [ ] ⬜ **`Building` with `id`, `buildingType`, `Area`, `Volume`** — all — Rodeo: — — one building, with its type (office, school and others) and its totals
-- [ ] ⬜ **`Building` with `Space` references (`spaceIdRef`)** — all — Rodeo: — — the building's spaces by id, not their geometry
+- [ ] 🟡 **`Campus` with `id` and `Name`** — all — Rodeo: reads. The campus name is the model's title. `Surface` elements may sit under `Campus` or the root; both are read
+- [ ] 🟡 **`Location` (`Name`, `ZipcodeOrPostalCode`, `Latitude`, `Longitude`, `Elevation`)** — all — Rodeo: warnings only. The model is not placed on the map
+- [ ] 🟡 **`Building` with `buildingType` and `Area`** — all — Rodeo: warnings only. Values seen: Office (13), MultiFamily (10), SingleFamily (5), Unknown (5), Retail (2), SchoolOrUniversity (2), Library (1). `Building` `Space` references are not followed
+- [ ] 🟠 **`BuildingStorey` (`Level`, `PlanarGeometry`)** — 74 occurrences, 28 files — Rodeo: not read. Floors are not used for grouping
+- [ ] 🟠 **`SpaceBoundary`** — 18,980 occurrences, 28 files — Rodeo: not read. One polygon per surface as seen from a space, so they repeat the surfaces. A cross-check candidate
 
 ### Space and zone
 
-Code: none yet
+Code: `web/src/import/gbxml.ts`
 
-- [ ] ⬜ **`Space` with `id`, `Name`, `zoneIdRef`, `Area`, `Volume`** — all — Rodeo: — — a room or volume; its zone is the group of spaces it belongs to for the energy analysis
-- [ ] ⬜ **`Space` `ShellGeometry` with `ClosedShell`** — all — Rodeo: — — the space's enclosing shell: a closed set of polygons, one per surface
-- [ ] ⬜ **`ClosedShell` and `PolyLoop` with `CartesianPoint`** — all — Rodeo: — — each polygon is a loop of points, each point `Coordinate` x, y, z in the model's length unit
-- [ ] ⬜ **`Zone` with `id`, `Name`, `zoneType`** — all — Rodeo: — — the group of spaces that share one thermal control; `zoneType` names its kind; the zone links back to spaces by `zoneIdRef`
-- [ ] ⬜ **`Schedule` (occupancy, lighting, equipment, HVAC)** — all — Rodeo: — — the hourly or daily patterns of use; the schedule's element names and their values are not read here
+- [ ] 🟡 **`Space` with `id`, `Name`** — 1,043 occurrences, 40 files — Rodeo: reads `id` and `Name`. A surface's group is the name of its first `AdjacentSpaceId`'s space, else its id, else "Building" (or "Shading" for `Shade`). `zoneIdRef` and `buildingStoreyIdRef` are not read
+- [ ] 🟡 **`Space` `Area` and `Volume`** — all — Rodeo: not read into parts. The check compares Area with the floor of the shell (median ratio 1.000 in most files; outliers in Open questions)
+- [ ] 🟡 **`Space` `ShellGeometry` › `ClosedShell` › `PolyLoop`** — 0.37 and later — Rodeo: reads, only when a file has no `Surface` elements. Each polygon becomes a part tagged `ShellSurface`, grouped by its space
+- [ ] 🟡 **Pre-0.37 `ShellSurface` (`surfaceType`) with `PolyLoop`** — 1,186 occurrences, 3 files — Rodeo: reads, as the shell fallback, tagged by `surfaceType`. `ShellOpening` (1,439 occurrences, 3 files) is counted, not drawn, when there is no `Surface`
+- [ ] 🟠 **`Zone`** — 624 occurrences, 27 files — Rodeo: counted in the warnings only. No sample zone carries a `zoneType` attribute; `zoneIdRef` on spaces is not followed
+- [ ] 🟠 **`Schedule`, `DaySchedule`, `WeekSchedule`, `YearSchedule`** — `Schedule` 118 occurrences, 22 files — Rodeo: counted in the warnings only; values not read
+- [ ] 🟠 **`AirLoop`, `HydronicLoop`, `LightingSystem`** — AirLoop 69 (9 files), HydronicLoop 31 (10), LightingSystem 4 (2) — Rodeo: counted in the warnings only
+- [ ] 🟠 **`Results`** — 2,864 occurrences, 9 files — Rodeo: counted in the warnings only; energy results the program wrote, not read
 
 ### Surface
 
-Code: none yet
+Code: `web/src/import/gbxml.ts` (`surfaces`, `triangulate`, `normalOf`, `frameOf`, `cornersOf`)
 
-- [ ] ⬜ **`Surface` with `id`, `surfaceType`, `Name`** — all — Rodeo: — — one enclosing surface of a space; `surfaceType` gives its kind (the list below)
-- [ ] ⬜ **`surfaceType` values** — all — Rodeo: — — `ExteriorWall`, `InteriorWall`, `Roof`, `Ceiling`, `InteriorFloor`, `ExposedFloor`, `SlabOnGrade`, `UndergroundSlab`, `UndergroundWall`, `RaisedFloor`, `Shade` and `Air` (from memory of the schema; check the XSD for each version)
-- [ ] ⬜ **`AdjacentSpaceId`** — all — Rodeo: — — the space on the other side of an interior surface, by id; this makes a shared wall one surface seen from two spaces
-- [ ] ⬜ **`PlanarGeometry` with `PolyLoop`** — all — Rodeo: — — the surface's outline as a polygon loop of points
-- [ ] ⬜ **`RectangularGeometry` (`Azimuth`, `CartesianPoint`, `Height`, `Width`, `Tilt`)** — all — Rodeo: — — a rectangular surface given by its corner, width, height, tilt and azimuth instead of a polygon
-- [ ] ⬜ **`constructionIdRef` on a surface** — all — Rodeo: — — the surface's construction (line below), by id
+- [x] ✅ **`PlanarGeometry` › `PolyLoop` › `CartesianPoint` › `Coordinate`** — 40,973 occurrences, 36 files — Rodeo: reads each surface's outline. Repeated closing or repeated points are cleaned; a point without three numbers drops the polygon. Triangulated in its own plane by earcut, wound by its Newell normal
+- [x] ✅ **`Surface` with `id`, `surfaceType`, `constructionIdRef`, `Name`** — 16,691 occurrences, 32 files — Rodeo: reads. One part per surface, named by `Name` (or the `Name` attribute, or the id), tagged by `surfaceType`, with a `gbXML Surface` property set (id, surfaceType, space, construction, tilt, azimuth, area in mm²)
+- [ ] 🟡 **`surfaceType` values** — seen: ExteriorWall (5,065 occurrences), InteriorWall (4,986), InteriorFloor (1,976), Shade (1,753), Roof (1,001), Air (780), SlabOnGrade (676), RaisedFloor (308), Ceiling (67), UndergroundWall (45), UndergroundSlab (30), UndergroundCeiling (2). Any value is read as a class. Pre-0.37 shells use their own values (not yet tabulated)
+- [ ] 🟡 **`AdjacentSpaceId` (`spaceIdRef`, `surfaceType`)** — Rodeo: reads the first only, to name the group. A shared wall is one surface, so it draws once
+- [ ] 🟡 **`RectangularGeometry` (`Azimuth`, `Tilt`, `CartesianPoint`, `Width`, `Height`)** — 21,210 occurrences, 30 files — Rodeo: reads, as the outline only when a surface has no polygon. The azimuth and tilt give the outward normal: 11,683 of 11,788 planar polygons with tilt and azimuth agree with it. A flat rectangle (tilt 0 or 180) is not drawn, because its direction across is not given. The corner is read as lower left, but some exporters write the centre (see Open questions)
+- [ ] 🟡 **`constructionIdRef`** — Rodeo: reads; links the surface to its `Construction` for the property sets below
+- [ ] ⬜ **`exposedToSun`** — 0 occurrences in the samples — Rodeo: the surface property set has an optional entry for it; not checked against any file
 
 ### Opening
 
-Code: none yet
+Code: `web/src/import/gbxml.ts` (openings in surfaces)
 
-- [ ] ⬜ **`Opening` with `id`, `openingType`, `Name`** — all — Rodeo: — — a window, door or skylight in a `Surface`; `openingType` is one of `FixedWindow`, `OperableWindow`, `NonSlidingDoor`, `SlidingDoor`, `Skylight` and the other types the XSD lists (from memory)
-- [ ] ⬜ **`Opening` `RectangularGeometry` or `PlanarGeometry`** — all — Rodeo: — — the opening's place in its surface's plane
-- [ ] ⬜ **`windowTypeIdRef` on an opening** — all — Rodeo: — — the window type (the `WindowType` line below) by id
+- [x] ✅ **`Opening` `PlanarGeometry` › `PolyLoop`** — 4,724 openings, 28 files — Rodeo: reads. Each opening is its own part, tagged by `openingType`, with a `gbXML Opening` set; unless its type is `Air`, it is also a hole in its surface. Holes are moved onto the surface's plane; a hole whose centre is outside the surface is dropped and counted
+- [ ] 🟡 **`Opening` `RectangularGeometry`** — Rodeo: reads only when there is no polygon. The corner is in the surface's own axes, from its lower-left corner (checked in TwoStoryOffice only)
+- [ ] 🟡 **`openingType` values** — FixedWindow (3,512), NonSlidingDoor (552), OperableWindow (503), Air (100), OperableSkylight (4). 53 of 4,724 openings have no `openingType`; they are read as `Opening`. Any value is read as a class
+- [ ] 🟡 **`Air` openings** — 100 occurrences — Rodeo: a part, cuts nothing. In ChapelHill they lie over whole ceilings; cutting them would leave no face
+- [ ] 🟡 **Opening covering its whole surface** — Rodeo: the surface is drawn whole and the opening is a part on top of it, and a note counts them ("surface(s) filled by their openings"); they are not counted as left out. In ChapelHill, 769 openings cover their whole surface (curtain-wall style). Whether to draw only the opening there is open
+- [x] ✅ **`windowTypeIdRef` on an opening** — Rodeo: reads; links the opening to its `WindowType` for the `gbXML Window Type` set
+- [ ] 🟠 **`Opening` `ShadeControl`, `Setback`, `NaturalVentOccDep`, `NaturalVentHiTemp`, `NaturalVentLoTemp`, `Reflectance`, `GlazeConductivity`, `Emittance`** — Rodeo: not read; not checked against the XSD
 
 ### Construction, layer and material
 
-Code: none yet
+Code: `web/src/import/gbxml.ts` (`constructionSets`)
 
-- [ ] ⬜ **`Construction` with `id`, `Name`, `layerIdRef`** — all — Rodeo: — — a wall, roof or floor build-up: the ordered layers (`layerIdRef` lists them)
-- [ ] ⬜ **`Layer` with `id`, `materialIdRefs`** — all — Rodeo: — — one layer, with the materials it is made of, by id
-- [ ] ⬜ **`Material` with `id`, `Name`, `Thickness`, `Conductivity`, `Density`, `SpecificHeat`, `Roughness`** — all — Rodeo: — — the layer's material and its thermal properties (the element names are from memory; check the XSD)
-- [ ] ⬜ **`Material` `Color` and `Transmittance`** — all — Rodeo: — — the colour and see-through share of a material, where the file gives them
+- [x] ✅ **`Construction` with `id`, `Name`, `LayerId` (`layerIdRef`)** — 188 occurrences, 23 files — Rodeo: reads. The `gbXML Construction` set has Name, id, Layers (material names in order joined " / "), Layer count, total Thickness in mm, and U-value when the file has one. A `Name` attribute is read as well as a `Name` element
+- [x] ✅ **`Layer` with `id` and `MaterialId` (`materialIdRef`)** — Rodeo: reads. Each layer gives a `gbXML Layer n` set: Material, Thickness in mm, Conductivity, Density, SpecificHeat, R-value
+- [ ] 🟡 **`Material` (`Name`, `Thickness`, `Conductivity`, `Density`, `SpecificHeat`, `R-value`)** — 280 occurrences, 23 files — Rodeo: reads. Thickness is converted to mm. The others are kept as the numbers the file gives, in the file's own units (Density and SpecificHeat are not converted)
+- [ ] 🟠 **`Material` `Roughness`, `Absorptance`, `Reflectance`, `Permeance`, `Porosity`, `ImageTexture`, `Fire`, `Cost`, `IndoorAirQuality`, `CADMaterialId`** — Rodeo: not read
+- [ ] 🟠 **`Construction` `Roughness`, `Absorptance`, `Reflectance`, `Emittance`, `Transmittance`, `Albedo`, `FireFace`, `LoadCalcInputParameters`** — Rodeo: not read
 
 ### Window type
 
-Code: none yet
+Code: `web/src/import/gbxml.ts` (openings, `windowTypeIdRef`)
 
-- [ ] ⬜ **`WindowType` with `id`, `Name`, `Glazing` and `Frame`** — all — Rodeo: — — a window's glazing and frame, with its own layers and material ids
-- [ ] ⬜ **`Glazing` layers and `Frame` (`FrameConductance`, `FrameProperties`)** — all — Rodeo: — — the glass and frame properties the analysis uses; not read
+- [ ] 🟡 **`WindowType` (`Name`, `U-value`, `SolarHeatGainCoeff`, `Transmittance`)** — 80 occurrences, 21 files — Rodeo: reads, on the openings that use it, in the `gbXML Window Type` set. `SolarHeatGainCoeff` is the element's name in the files
+- [ ] 🟡 **`WindowType` `Glaze`** — 46 occurrences, 6 files — Rodeo: counts the glazing layers in the set; the glaze's own fields are not read
+- [ ] ⬜ **`WindowType` `Frame`** — 12 occurrences, 1 file — Rodeo: not read
+- [ ] ⬜ **`WindowType` `Gap`, `Blind`, `ShadingCoeff`, `Reflectance`, `Emittance`, `Cost`** — Rodeo: not read
 
 ## Open questions
 
-- The brief's gbXML range is 0.37 to 7.03; the survey's schema files are 5.10 to 8.01 and none earlier. Which versions files in the wild use, and what the 0.x schemas look like, are not confirmed by any file here.
-- VERSIONS.md has one `gbXML` row with no version split. Whether Rodeo should add one row per schema version, and which versions it means to read first, is not decided.
-- The element names above are from memory of the schema, not from a read of the XSD; `surfaceType` and `openingType` values in particular differ by version.
-- The sample repository has no licence file. Whether any file from it can be used for a test is not decided.
+- **`RectangularGeometry` corner.** The reader takes the CartesianPoint as the lower-left corner. Five files (ChapelHillOffice and simpleBox_vasari in 0.37; Building_Central_Conceptual_Model, 11_Jay_St and A00 in 7.03) match their rectangles to their planar polygons only if the point is the centre. Other files checked (TestCube, TwoStoryOffice, TropicBird, ZNETH, gbXMLStandard, ARCH, Revit 2017) match with the lower-left corner. The schema documentation has not been read for this, and the rule matters only where a surface has no polygon.
+- **Flat rectangles.** A rectangle with tilt 0 or 180 is not drawn when it has no polygon, because its direction across is not given by the azimuth.
+- **TestCubeAlternateUnits.** `lengthUnit="Yards"`, but its coordinates and `Area` values are the same numbers as its metre twin TestCube. The reader follows `lengthUnit`, so the model is 0.9144 times the size its Area values say (a floor-to-Area ratio of 0.836). The file contradicts itself.
+- **Space Area cross-check.** The check takes the lowest horizontal shell polygon per space. The median ratio is 1.000 in most files, but outliers run from 0.004 (ChapelHill) to about 25,000 in a few spaces. Split shells, partial shells and unit mismatches are not yet separated.
+- **Openings over whole surfaces.** ChapelHill's openings include 769 that cover their whole surface. The reader draws the surface whole and the opening on top. Whether a viewer should hide the duplicate is not decided.
+- **No 5.x, 6.00, 7.02, 7.04 or 8.01 sample.** The GreenBuildingXML sample set (not downloaded; licence not settled) is the likely source. Asked of Cal before downloading.
+- **Element names against the XSDs.** Names were checked against sample files, not against the XSD of each version. The 6.01 and 7.03 XSDs have not been read.
+- **Numbered element names.** Some exporters write `PlanarGeometry004`, `ShellGeometry002`, `RectangularGeometry002` and `CADOjectId` (a typo). The reader strips trailing digits. Whether any real element name ends in a digit is not known.
 
 ## Next
 
-1. Read the campus, building and space tree with their ids and names, and no geometry (lines `Campus`, `Building`, `Space`), to list spaces and zones.
-2. Read the `ShellGeometry` of each space, the `ClosedShell` and `PolyLoop` points, into the model's units (lines `ClosedShell and PolyLoop`, `Root and units`), so a file's rooms draw.
-3. Read `Surface` with `surfaceType`, `AdjacentSpaceId` and its planar or rectangular geometry (lines `Surface`, `surfaceType values`, `AdjacentSpaceId`).
-4. Read `Opening` and its `windowTypeIdRef` (line `Opening`), then the `Construction`, `Layer` and `Material` chain (lines `Construction`, `Layer`, `Material`).
-5. Read `Location` for the site's latitude and longitude (line `Location`), so the model is placed on the map.
-6. Pick the schema version to target first (5.11 has a writer in the survey), and check every name above against its XSD before implementing.
+1. Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceType` and `openingType` lists above) against them.
+2. Settle the `RectangularGeometry` corner rule from the schema documentation of CartesianPoint for each version, and set the reader's rule per version or per exporter.
+3. Find files of 5.10 to 5.12, 6.00, 7.02, 7.04 and 8.01 (energy programs' own test suites: EnergyPlus, IES, DesignBuilder exports) and add their rows. The GreenBuildingXML sample set is all 0.37.
+4. Read `WindowType` `Frame` and `Glaze` fields so a window's frame and glass can show.
+5. Use `SpaceBoundary` (18,980 occurrences) to check each surface's triangles against its space's boundary and report any surface whose area differs.
+6. Use `Location` latitude and longitude to place the model, once the importer can place a model on the map.
+7. Draw a space's own `PlanarGeometry` (its floor outline) when the file has no surfaces: `kc_Sample_gbxml_files_PointListTest.xml` (KeithSloan) has one Space with a PolyLoop and no Surface, and is refused as having nothing to draw. Eight other KeithSloan test files (schedules, air loops, materials, window types) have no geometry at all and are refused rightly.

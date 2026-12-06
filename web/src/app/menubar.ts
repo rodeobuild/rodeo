@@ -633,6 +633,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import AMF…", enabled: hasLayer, run: () => actions.importMesh("amf") },
             { label: "Import LandXML…", enabled: hasLayer, run: () => actions.importMesh("landxml") },
             { label: "Import CityGML…", enabled: hasLayer, run: () => actions.importMesh("citygml") },
+            { label: "Import gbXML…", enabled: hasLayer, run: () => actions.importMesh("gbxml") },
             { label: "Import Shapefile…", enabled: hasDoc, run: () => actions.importShapefile() },
             { label: "Import Worksheet…", enabled: hasDoc, run: () => importWorksheetFile() },
             { label: "Import Lighting Device Data…", enabled: hasDoc, run: () => void import("../features/theatre/patch/deviceDataDialogs.ts").then((m) => m.importDeviceDataDialog()) },

@@ -165,9 +165,11 @@ export interface MeshTree {
 }
 
 /** A LandXML or CityGML file named .xml (or anything else), by the root element in its first bytes. */
-export function xmlModelFormat(head: string): "landxml" | "citygml" | null {
-  const root = /^\uFEFF?\s*(?:<\?[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:[\w.-]+:)?(LandXML|CityModel)[\s/>]/.exec(head)?.[1];
-  return root === "LandXML" ? "landxml" : root === "CityModel" ? "citygml" : null;
+export function xmlModelFormat(head: string): "landxml" | "citygml" | "gbxml" | null {
+  // a UTF-16 file (gbXML from Revit) decoded as UTF-8: its NULs dropped and its byte order mark replaced
+  const text = head.replace(/\0/g, "").replace(/^[\uFFFD\uFEFF]+/, "");
+  const root = /^\s*(?:<\?[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:[\w.-]+:)?(LandXML|CityModel|gbXML)[\s/>]/.exec(text)?.[1];
+  return root === "LandXML" ? "landxml" : root === "CityModel" ? "citygml" : root === "gbXML" ? "gbxml" : null;
 }
 
 /** How far from the origin a model's x or y may lie before nearOrigin moves it (mm): 10 km, past which float precision in 3D shows. */
@@ -358,6 +360,10 @@ export function placementOf(m: readonly number[]): number[] {
 /** The kinds `skipped` names whose plural isn't the kind with an "s" on the end. */
 const PLURALS: Record<string, string> = {
   "curve or surface": "curves and surfaces",
+  "opening with no planar geometry": "openings with no planar geometry",
+  "opening not inside its surface": "openings not inside their surfaces",
+  "surface with no geometry": "surfaces with no geometry",
+  "shell opening with no surface to cut": "shell openings with no surface to cut",
   "surface without a render mesh": "surfaces without a render mesh",
   "texture image not in PNG or JPEG": "texture images not in PNG or JPEG",
   "texture image the browser couldn't open": "texture images the browser couldn't open",

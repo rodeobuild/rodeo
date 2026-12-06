@@ -19069,6 +19069,7 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} trống (0 byte). Nếu tệp nằm trong thư mục đám mây như OneDrive, Dropbox hoặc iCloud, hãy đợi đến khi tải xong về máy tính này, rồi mở lại.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} quá nhỏ để là một bản vẽ ({1} byte). Có thể tệp chưa tải hoặc sao chép xong.",
   "Import DGN…": "Nhập DGN…",
+  "Import gbXML…": "Nhập gbXML…",
   "Import SVG…": "Nhập SVG…",
   "Import VRML or X3D…": "Nhập VRML hoặc X3D…",
   "Import AMF…": "Nhập AMF…",

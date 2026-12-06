@@ -37,9 +37,10 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "iges", name: "IGES", long: "IGES", readExtensions: ["igs", "iges"], writeExtensions: ["igs", "iges"], kind: "3d", mime: "model/iges" },
   { id: "wrl", name: "VRML", long: "VRML and X3D", readExtensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], writeExtensions: [], kind: "3d", mime: "model/vrml" },
   { id: "amf", name: "AMF", long: "Additive Manufacturing File", readExtensions: ["amf"], writeExtensions: [], kind: "3d", mime: "application/x-amf" },
-  // LandXML and CityGML files named .xml are known by their root element (read.ts sniff)
+  // LandXML, CityGML and gbXML files named .xml are known by their root element (read.ts sniff)
   { id: "landxml", name: "LandXML", long: "LandXML (surfaces, alignments, parcels)", readExtensions: ["landxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
   { id: "citygml", name: "CityGML", long: "CityGML city model", readExtensions: ["gml", "citygml"], writeExtensions: [], kind: "3d", mime: "application/gml+xml" },
+  { id: "gbxml", name: "gbXML", long: "gbXML energy model", readExtensions: ["gbxml"], writeExtensions: [], kind: "3d", mime: "application/xml" },
   { id: "cad", name: "CAD", long: "CAD part (SolidWorks, Inventor, FreeCAD, Fusion 360, NX or Creo)", readExtensions: ["sldprt", "ipt", "fcstd", "f3d", "prt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
 ];
 
