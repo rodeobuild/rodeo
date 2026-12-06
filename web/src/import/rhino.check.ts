@@ -25,7 +25,7 @@
 
 import rhino3dm from "rhino3dm";
 import type { File3dm, GeometryBase, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
-import { HIDDEN_TAG, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
+import { enumValue, HIDDEN_TAG, linkedSourceOf, linkedWarnings, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
 import { bodyMesher } from "./brepStep.ts";
 import { loadOcct } from "./occt.ts";
 import { readHatchRecords } from "./rhinoHatch.ts";
@@ -37,7 +37,8 @@ import { treeFaces, unfoldTree, type MeshFile, type MeshTreeNode } from "./mesh.
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "../export/rhino.ts";
 import type { FlatObject, Model3D } from "../export/scene3d.ts";
-import type { BBox, Pt, Shape, ShapeKind } from "../core/types.ts";
+import type { BBox, NewShape, Pt, Shape, ShapeKind } from "../core/types.ts";
+import { angularShapes, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoints } from "./rhinoAnnotation.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -149,6 +150,9 @@ function shapesOf(out: MeshFile): NonNullable<MeshFile["shapes"]> {
 
 /** Counts of what was left out, with zero for kinds not counted. */
 const skipped = (out: MeshFile, kind: string): number => out.skipped[kind] ?? 0;
+
+/** Every 3D point in a tree node, its groups included (a Rhino group holds its points as a group does its parts). */
+const pointsIn = (node: MeshTreeNode): NonNullable<MeshTreeNode["points"]> => [...(node.points ?? []), ...node.groups.flatMap(pointsIn)];
 
 // ---- round trip -------------------------------------------------------------------------------------------
 
@@ -309,9 +313,15 @@ check(
   "Wall B: blue and yellow pieces",
 );
 
+// the objects at a height (the upper layer's line and point, the roof's line) come back as the tree's lines and points
 const sh = shapesOf(out);
-check(sh.length === flat.length, `round trip: ${flat.length} flat objects read back as ${sh.length} shapes`);
-const [line, poly, circle, quarter, ellipse, label, upperLine, locus, roofLine, note] = sh;
+const raisedOnes = flat.filter((o) => o.z !== 0).length;
+check(sh.length === flat.length - raisedOnes, `round trip: ${flat.length} flat objects, ${raisedOnes} of them raised, read back as ${sh.length} shapes`);
+const [line, poly, circle, quarter, ellipse, label, note] = sh;
+const raisedLines = out.tree?.top.lines ?? [];
+const upperLine = raisedLines.find((l) => l.points[2] === 3000);
+const roofLine = raisedLines.find((l) => l.points[2] === 6000);
+const locus = out.tree?.top.points?.find((p) => p.at[2] === 3000);
 check(Object.keys(out.skipped).length === 0, "round trip: nothing left out");
 check(line?.shape.kind === "line" && line.shape.kind === "line" && nearPt(line.shape.a, 0, 0) && nearPt(line.shape.b, 1000, 0), "line: its ends in mm");
 check(
@@ -346,10 +356,10 @@ check(
   "text: at its anchor, its text, 12 points (its 211.7 mm at 1:50) and the 1:1 height of 12 points",
 );
 check(
-  upperLine?.shape.kind === "line" && upperLine.shape.kind === "line" && nearPt(upperLine.shape.b, 0, 1000) && upperLine.tag === "Upper::Walls",
-  "upper line: plan only (z dropped), tag Upper::Walls",
+  !!upperLine && samePts(upperLine.points, [0, 0, 3000, 0, 1000, 3000]) && upperLine.tag === "Upper::Walls",
+  "upper line: a 3D line at its layer's height 3000, tag Upper::Walls",
 );
-check(locus?.shape.kind === "locus" && locus.shape.kind === "locus" && nearPt(locus.shape.at, 50, 50), "point: a locus at its place");
+check(!!locus && samePts(locus.at, [50, 50, 3000]), "point: a 3D point at its place and height");
 check(roofLine?.tag === "Roof::None", "flat-only layer: named from layerNames, sublayer None");
 check(
   note?.shape.kind === "text" && note.points === 3,
@@ -1192,6 +1202,88 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     check(!hole.outer && near(Math.min(...hx), 103, 0.01) && near(Math.max(...hx), 107, 0.01) && near(Math.min(...hy), 203, 0.01) && near(Math.max(...hy), 207, 0.01), "the arc hole is radius 2 about (105, 205), sampled every 5 degrees");
   }
 
+  // Linked blocks: rhino3dm 8.35 can't create one, and no public file of the 180 in version-samples/3dm has one, so
+  // the decision is checked on the update types rhino3dm names, with the file's own enum values (0 to 3).
+  {
+    const t = rhino.InstanceDefinitionUpdateType;
+    const v = enumValue;
+    const linkedTypes = [v(t.LinkedAndEmbedded), v(t.Linked)];
+    check(v(t.Static) === 0 && v(t.Embedded) === 1 && v(t.LinkedAndEmbedded) === 2 && v(t.Linked) === 3, "rhino3dm's update types are 0 static, 1 embedded, 2 linked and embedded, 3 linked");
+    check(linkedSourceOf(v(t.Linked), linkedTypes, "Doors/std door.3dm", 0) === "Doors/std door.3dm", "a linked block with no objects names its source file");
+    check(linkedSourceOf(v(t.LinkedAndEmbedded), linkedTypes, "Doors/std door.3dm", 0) === "Doors/std door.3dm", "a linked and embedded block with no objects here names its file too");
+    check(linkedSourceOf(v(t.Linked), linkedTypes, "Doors/std door.3dm", 4) === null, "a linked block whose objects are in the file is read from them, not named");
+    check(linkedSourceOf(v(t.Embedded), linkedTypes, "Doors/std door.3dm", 0) === null, "an embedded block with no objects is not a linked one");
+    check(linkedSourceOf(v(t.Static), linkedTypes, "", 0) === null, "a static block with no objects and no source is left out");
+    check(linkedSourceOf(v(t.Linked), linkedTypes, "   ", 0) === null, "a linked block with a blank source name names no file");
+    const warned = linkedWarnings(new Map([["Doors/std door.3dm", ["Door", "Door", "Window"]]]));
+    check(warned.length === 1 && warned[0].includes('"Doors/std door.3dm", which is not in this file') && warned[0].includes("Door, Window") && warned[0].endsWith("they come in empty"), "two linked blocks needing one file give one warning that names the file and the blocks");
+    check(linkedWarnings(new Map([["a.3dm", ["Door"]]]))[0].endsWith("so it comes in empty"), "a single linked block's warning says it comes in empty");
+  }
+
+  // Curves and points off the plane z = 0 come in as the tree's lines and points, with their heights in the file's units;
+  // flat ones stay 2D shapes in plan. The inches file checks that its heights stay in its own units, as its shapes do not.
+  {
+    const f = new rhino.File3dm();
+    f.settings().modelUnitSystem = rhino.UnitSystem.Millimeters;
+    f.objects().addLine([0, 0, 5], [10, 0, 5], attrs({ name: "Raised" }));
+    f.objects().addLine([0, 0, 0], [1, 0, 0], attrs({ name: "Flat" }));
+    f.objects().addPolyline([[0, 0, 0], [4, 0, 0], [4, 3, 2]], attrs({ name: "Bent" }));
+    f.objects().addPoint([1, 2, 3], attrs({ name: "Up" }));
+    f.objects().addPoint([1, 2, 0], attrs({ name: "Ground" }));
+    const out = parse3dm(f.toByteArray(), rhino);
+    const top = out.tree!.top;
+    const lines = top.lines ?? [];
+    check(lines.length === 2 && samePts(lines[0].points, [0, 0, 5, 10, 0, 5]) && samePts(lines[1].points, [0, 0, 0, 4, 0, 0, 4, 3, 2]), "a 3D line and a bent polyline come in as lines with their heights kept");
+    check(lines.every((l) => l.closed === false), "an open 3D line and polyline are open lines");
+    const flatShapes = shapesOf(out);
+    check(flatShapes.some((x) => x.shape.kind === "line" && nearPt(x.shape.a, 0, 0) && nearPt(x.shape.b, 1, 0)), "the flat line is a 1 mm line in plan");
+    check(!flatShapes.some((x) => x.shape.kind === "polyline" && x.shape.points.length === 3), "the bent polyline is not a shape in plan");
+    const pts = top.points ?? [];
+    check(pts.length === 1 && samePts(pts[0].at, [1, 2, 3]), "a point 3 mm up comes in as a 3D point");
+    check(flatShapes.some((x) => x.shape.kind === "locus" && nearPt(x.shape.at, 1, 2)), "a point on the ground stays a locus in plan");
+    const cloud = new rhino.PointCloud();
+    cloud.addRangePoints([[0, 0, 0], [1, 2, 3], [-4, 5, 6]]);
+    const cf = new rhino.File3dm();
+    cf.settings().modelUnitSystem = rhino.UnitSystem.Millimeters;
+    cf.objects().add(cloud, attrs({ name: "Cloud" }));
+    const cloudOut = parse3dm(cf.toByteArray(), rhino);
+    check(cloudOut.tree!.top.points?.length === 3 && samePts(cloudOut.tree!.top.points![2].at, [-4, 5, 6]) && skipped(cloudOut, "point cloud") === 0, "a point cloud of three points comes in as three 3D points, none left out");
+    const big = new rhino.PointCloud();
+    big.addRangePoints(Array.from({ length: 250_000 }, (_, i) => [i, 0, 1]));
+    const bf = new rhino.File3dm();
+    bf.settings().modelUnitSystem = rhino.UnitSystem.Millimeters;
+    bf.objects().add(big, attrs({ name: "Scan" }));
+    const bigOut = parse3dm(bf.toByteArray(), rhino);
+    const kept = bigOut.tree!.top.points ?? [];
+    check(kept.length === 83_334 && samePts(kept[1].at, [3, 0, 1]) && (bigOut.warnings ?? []).some((w) => w.includes("kept 1 in 3 of a point cloud's 250,000 points")), "a 250,000-point cloud keeps every third point, at most 100,000, and says so");
+
+    const inch = new rhino.File3dm();
+    inch.settings().modelUnitSystem = rhino.UnitSystem.Inches;
+    inch.objects().addLine([0, 0, 1], [10, 0, 1], attrs({ name: "Raised" }));
+    const inchOut = parse3dm(inch.toByteArray(), rhino);
+    check(inchOut.frame !== undefined && near(inchOut.frame.mm, 25.4, 1e-9) && samePts(inchOut.tree!.top.lines?.[0]?.points ?? [], [0, 0, 1, 10, 0, 1]), "an inch file's raised line keeps its heights in inches, the tree's units");
+  }
+
+  // Dimensions and leaders, built from known points (no file needed): a 8.81 linear dimension, a 12.98 ordinate, an R4.29
+  // radius, a 90° angle and a two-line leader. Each must read its own number, with two arrowheads on a dimension line
+  // and the text placed; the public V4 file (RHINO_SAMPLES, below) has the same four dimensions and must read the same.
+  {
+    const style = { arrow: 0.5, extensionOffset: 0.5, extensionExtension: 1, textHeight: 2, textGap: 0.5, leaderArrow: 0.5, landing: 2, hasLanding: true, fileMm: 1, displayMm: null, lengthFactor: 1 };
+    const xy = { x: [1, 0] as [number, number], y: [0, 1] as [number, number] };
+    const texts = (shapes: NewShape[]): string[] => shapes.flatMap((s) => (s.kind === "text" ? [s.text] : []));
+    const arrows = (shapes: NewShape[]): number => shapes.filter((s) => s.kind === "polygon" && s.closed).length;
+    const lin = linearShapes({ defpt1: { X: 0, Y: 0 }, defpt2: { X: 8.81, Y: 0 }, dimline: { X: 0, Y: -3 } }, xy, style, 1);
+    check(texts(lin).join("|") === "8.81" && arrows(lin) === 2, "a linear dimension of 8.81 reads 8.81 with an arrowhead at each end");
+    const ord = ordinateShapes({ basept: { X: 0, Y: 0 }, defpt: { X: 3, Y: 12.98 }, leaderpt: { X: 5, Y: 14 } } as AnnotationPoints, style, 1);
+    check(texts(ord).join("|") === "12.98", "an ordinate dimension of 12.98 reads 12.98");
+    const rad = radialShapes({ centerpt: { X: 0, Y: 0 }, radiuspt: { X: 4.29, Y: 0 }, textpt: { X: 6, Y: 2 } } as AnnotationPoints, style, 1);
+    check(texts(rad).join("|") === "R4.29" && arrows(rad) === 1, "a radius of 4.29 reads R4.29 with one arrowhead on the circle");
+    const ang = angularShapes({ centerpt: { X: 0, Y: 0 }, arrowpt1: { X: 10, Y: 0 }, arrowpt2: { X: 0, Y: 10 }, dimline: { X: 7, Y: 7 } } as AnnotationPoints, style, 1);
+    check(texts(ang).join("|") === "90°", "a right angle reads 90°");
+    const ld = leaderShapes([{ X: 0, Y: 0 }, { X: 5, Y: 5 }, { X: 10, Y: 5 }], "Note", style, 1);
+    check(texts(ld).join("|") === "Note" && ld.some((s) => s.kind === "polyline" || s.kind === "line"), "a leader of two segments reads its text and has its line");
+  }
+
   // Public files, when RHINO_SAMPLES names the folder of openNURBS examples (version-samples/3dm): V4's hatch is a
   // polyline, so its loops must match rhino3dm's bounding box exactly; V7's hatches are NURBS loops, which must lie
   // inside rhino3dm's box (its box is the control hull, which holds the curve).
@@ -1233,6 +1325,29 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
       r.loops.flatMap((l) => l.points).every((p) => p[0] >= v7box[i].bb[0] - 0.05 && p[0] <= v7box[i].bb[1] + 0.05 && p[1] >= v7box[i].bb[4] - 0.05 && p[1] <= v7box[i].bb[5] + 0.05),
     );
     check(inside, "V7: every hatch loop lies in rhino3dm's box (x and z)");
+
+    // V4's example file has a linear 8.81, an ordinate 12.98, a radius R4.29 and a 90° angle; the whole reader must
+    // put each of those texts in plan (counted from the tree's top and its groups, not from any symbol).
+    const v4file = parse3dm(v4, rhino);
+    const planTexts = (node: MeshTreeNode): string[] => [
+      ...(node.shapes ?? []).flatMap((x) => (x.shape.kind === "text" ? [x.shape.text] : [])),
+      ...node.groups.flatMap(planTexts),
+    ];
+    const got = planTexts(v4file.tree!.top);
+    const want = ["8.81", "12.98", "R4.29", "90°"];
+    check(want.every((w) => got.includes(w)), `V4: its dimensions read ${want.join(", ")} (got ${got.join(", ") || "none"})`);
+    check(v4file.tree!.top.shapes?.some((x) => x.shape.kind === "polygon" && x.shape.closed) === true, "V4: dimension arrowheads come in as closed shapes");
+
+    // Public files with raised geometry: V6's my_curves has four lines off z = 0 and V7's my_points two points off it.
+    const v6 = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V6/my_curves.3dm`)), rhino);
+    const v6lines = v6.tree!.top.lines ?? [];
+    check(v6lines.length === 4 && v6lines.every((l) => l.points.some((z, i) => i % 3 === 2 && Math.abs(z) > 1e-9)), "V6 my_curves: its four 3D lines come in as lines with heights");
+    const v7pt = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V7/v7_my_points.3dm`)), rhino);
+    const v7pts = pointsIn(v7pt.tree!.top);
+    check(v7pts.length === 5 && v7pts.every((p) => Math.abs(p.at[2]) > 1e-9), "V7 my_points: its two raised points and a cloud of three raised points come in as five 3D points");
+    // V8's selective clipping file has three point clouds of 92 points each, and three raised points; none are hidden
+    const v8 = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V8/v8_selective_clipping.3dm`)), rhino);
+    check(pointsIn(v8.tree!.top).length === 3 * 92 + 3 && skipped(v8, "point cloud") === 0, "V8 selective clipping: its three point clouds (92 points each) and three points all come in");
   }
 }
 

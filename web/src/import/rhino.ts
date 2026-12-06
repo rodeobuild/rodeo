@@ -23,11 +23,11 @@
 
 import type {
   Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
-  DimensionStyle, Hatch, Material, Mesh, ObjectAttributes, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
+  DimensionStyle, Hatch, Material, Mesh, ObjectAttributes, Point, PointCloud, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
-import { placementOf, type MeshFile, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { placementOf, type MeshFile, type MeshLine, type MeshPage, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import type { BrepBody } from "./brep.ts";
 import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
@@ -138,6 +138,9 @@ interface Sink {
   parts: MeshPart[];
   shapes: NonNullable<MeshFile["shapes"]>;
   instances: MeshTreeInstance[];
+  /** curves and points off the plane z = 0, in the file's units (a flat one stays a shape) */
+  lines?: MeshLine[];
+  points?: NonNullable<MeshTreeNode["points"]>;
 }
 
 /** The file's state while it is read. */
@@ -146,6 +149,8 @@ interface Scan {
   readonly file: File3dm;
   /** millimetres per file unit */
   readonly mm: number;
+  /** set on a layout's objects, which are drawn flat on the page whatever their height */
+  readonly flatPlan: boolean;
   readonly layers: LayerRow[];
   readonly objects: ReturnType<File3dm["objects"]>;
   readonly definitions: ReturnType<File3dm["instanceDefinitions"]>;
@@ -159,6 +164,10 @@ interface Scan {
   /** whether a block's objects take colour or material from their instance, by its id */
   readonly fromParent: Map<string, boolean>;
   readonly skipped: Record<string, number>;
+  /** the external files linked blocks take their objects from (not in this file), with the blocks that need each */
+  readonly linked: Map<string, string[]>;
+  /** what the reader thinned or left out that the counts don't say (a point cloud thinned) */
+  readonly notes: string[];
   /** each render material's look, by its index */
   readonly looks: Map<number, Look>;
   /** the images parts show */
@@ -281,6 +290,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     rhino,
     file,
     mm,
+    flatPlan: false,
     layers: layerRows(file),
     objects,
     definitions,
@@ -290,6 +300,8 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     made: new Map(),
     fromParent: new Map(),
     skipped: {},
+    linked: new Map(),
+    notes: [],
     looks: new Map(),
     textures: [],
     images: new Map(),
@@ -342,7 +354,16 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     tags: tagsOf(s),
     ...(pages.length ? { pages } : {}),
     ...(named.length || model.length ? { views: { named, model } } : {}),
+    ...(s.linked.size || s.notes.length ? { warnings: [...linkedWarnings(s.linked), ...s.notes] } : {}),
   };
+}
+
+/** One warning per external file a linked block needs: its blocks come in empty without it. */
+export function linkedWarnings(linked: Map<string, string[]>): string[] {
+  return [...linked].map(([file, names]) => {
+    const list = [...new Set(names)].join(", ");
+    return `linked ${names.length === 1 ? "block" : "blocks"} ${list} take${names.length === 1 ? "s" : ""} their objects from "${file}", which is not in this file, so ${names.length === 1 ? "it comes" : "they come"} in empty`;
+  });
 }
 
 /**
@@ -468,7 +489,7 @@ function readPageObject(s: Scan, attrs: ObjectAttributes, geo: GeometryBase, ite
     return;
   }
   // the page's objects are read as the model's are, in the page's units and into the page
-  const ps: Scan = { ...s, mm: s.pageMm, out: page.sink };
+  const ps: Scan = { ...s, mm: s.pageMm, out: page.sink, flatPlan: true };
   const pageItem: Item = { ...item, groups: NO_GROUPS };
   delete pageItem.source;
   if (geo instanceof s.rhino.InstanceReference) readBlock(ps, geo, ctx, item.colour, material);
@@ -504,7 +525,12 @@ function groupNames(file: File3dm): string[] {
 }
 
 /** A top-level item: a part, a 2D shape or a block placed. */
-type Entry = { kind: "part"; v: MeshPart } | { kind: "shape"; v: NonNullable<MeshFile["shapes"]>[number] } | { kind: "instance"; v: MeshTreeInstance };
+type Entry =
+  | { kind: "part"; v: MeshPart }
+  | { kind: "shape"; v: NonNullable<MeshFile["shapes"]>[number] }
+  | { kind: "instance"; v: MeshTreeInstance }
+  | { kind: "line"; v: MeshLine }
+  | { kind: "point"; v: NonNullable<MeshTreeNode["points"]>[number] };
 
 /** One of the file's groups while the top level is made: what it holds, in the order it comes. */
 interface Holder {
@@ -524,6 +550,8 @@ function groupedTop(s: Scan, sink: Sink, names: readonly string[]): MeshTreeNode
     ...sink.parts.map((v): Entry => ({ kind: "part", v })),
     ...sink.shapes.map((v): Entry => ({ kind: "shape", v })),
     ...sink.instances.map((v): Entry => ({ kind: "instance", v })),
+    ...(sink.lines ?? []).map((v): Entry => ({ kind: "line", v })),
+    ...(sink.points ?? []).map((v): Entry => ({ kind: "point", v })),
   ];
   // each group's members, and one group for each set of members
   const members = new Map<number, number[]>();
@@ -566,6 +594,8 @@ function groupedTop(s: Scan, sink: Sink, names: readonly string[]): MeshTreeNode
       if ("kind" in x) {
         if (x.kind === "part") into.parts.push(x.v);
         else if (x.kind === "shape") (into.shapes ??= []).push(x.v);
+        else if (x.kind === "line") (into.lines ??= []).push(x.v);
+        else if (x.kind === "point") (into.points ??= []).push(x.v);
         else into.instances.push(x.v);
         continue;
       }
@@ -789,6 +819,22 @@ function placeBlock(
   }
 }
 
+/** A rhino3dm enum value as its number: its embind enum object carries it as `value`. */
+export function enumValue(e: unknown): number {
+  const v = (e as { value?: unknown } | null)?.value;
+  return typeof v === "number" ? v : Number(e);
+}
+
+/**
+ * The external file a block definition takes its objects from, when this file doesn't keep them: the
+ * definition's source archive, for a linked update type (`linkedTypes`) with no objects in the file; null for
+ * any other definition, or one with a blank source name.
+ */
+export function linkedSourceOf(updateType: number, linkedTypes: readonly number[], sourceArchive: string, objectCount: number): string | null {
+  if (objectCount > 0 || !linkedTypes.includes(updateType)) return null;
+  return sourceArchive.trim() || null;
+}
+
 /**
  * A block definition's symbol, its objects read in its own frame the first time an instance at `depth`
  * places it (a symbol per colour and material its instances give it when its objects take them); -1 when
@@ -818,11 +864,22 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   } finally {
     s.out = outer;
   }
-  if (!content.parts.length && !content.shapes.length && !content.instances.length) return -1;
+  // a linked definition with no objects here comes in as an empty symbol, and the file it needs is named
+  const external = linkedSourceOf(enumValue(def.updateType), [enumValue(s.rhino.InstanceDefinitionUpdateType.LinkedAndEmbedded), enumValue(s.rhino.InstanceDefinitionUpdateType.Linked)], def.sourceArchive, ids.length);
+  const held = content.parts.length || content.shapes.length || content.instances.length || content.lines?.length || content.points?.length;
+  if (!held && external === null) return -1;
   const name = def.name || "Block";
+  if (external !== null) s.linked.set(external, [...(s.linked.get(external) ?? []), name]);
   s.symbols!.push({
     name: fromParent && colour ? `${name} (${hexOf(colour)})` : name,
-    content: { parts: content.parts, groups: [], instances: content.instances, ...(content.shapes.length ? { shapes: content.shapes } : {}) },
+    content: {
+      parts: content.parts,
+      groups: [],
+      instances: content.instances,
+      ...(content.shapes.length ? { shapes: content.shapes } : {}),
+      ...(content.lines?.length ? { lines: content.lines } : {}),
+      ...(content.points?.length ? { points: content.points } : {}),
+    },
     source: def.id,
   });
   s.made.set(key, s.symbols!.length - 1);
@@ -875,17 +932,98 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   if (g instanceof r.Brep) return readBrep(s, g, item);
   if (g instanceof r.Extrusion) return readExtrusion(s, g, item);
   if (g instanceof r.SubD) return readSubD(s, g, item);
-  if (g instanceof r.Curve) return pushShape(s, curveShape(s, g), item);
+  if (g instanceof r.Curve) return readCurve(s, g, item);
   if (g instanceof r.TextDot) return readDot(s, g, item);
-  if (g instanceof r.Point) return pushShape(s, { kind: "locus", at: plan(s, g.location) }, item);
+  if (g instanceof r.Point) return readPoint(s, g, item);
   if (g instanceof r.Text) return readText(s, g, item);
   if (g instanceof r.Surface) return readSurface(s, g, item);
   if (g instanceof r.Hatch) return readHatch(s, g, item);
   if (g instanceof r.Light) return count(s, "light");
-  if (g instanceof r.PointCloud) return count(s, "point cloud");
+  if (g instanceof r.PointCloud) return readPointCloud(s, g, item);
   if (readAnnotated(s, g, item)) return;
   if (g instanceof r.AnnotationBase) return count(s, "annotation");
   count(s, "other object");
+}
+
+/** The most points one point cloud brings in; a bigger one keeps every n-th point. */
+export const MAX_CLOUD_POINTS = 100_000;
+
+/** A height below this, in the file's units, counts as lying in the plane z = 0. */
+const FLAT_UNITS = 1e-9;
+
+/**
+ * A curve in plan, or, when any of its points is off the plane z = 0, a line in 3D (the tree's lines, in the
+ * file's units, so the curve keeps its height). A layout's objects are always flat.
+ */
+function readCurve(s: Scan, c: Curve, item: Item): void {
+  if (!s.flatPlan) {
+    const pts = spatialPoints(s, c);
+    if (pts.some((p) => Math.abs(p[2] ?? 0) > FLAT_UNITS)) {
+      const closed = c.isClosed && pts.length > 1 && pts[0].every((v, i) => Math.abs(v - pts[pts.length - 1][i]) < FLAT_UNITS);
+      const line: MeshLine = { points: (closed ? pts.slice(0, -1) : pts).flat(), closed: c.isClosed, ...(item.tag ? { tag: item.tag } : {}) };
+      (s.out.lines ??= []).push(line);
+      if (item.groups.length) s.grouped.set(line, item.groups);
+      return;
+    }
+  }
+  pushShape(s, curveShape(s, c), item);
+}
+
+/** A curve's points as x, y, z in the file's units: its ends or vertices, or its samples when it is no polyline. */
+function spatialPoints(s: Scan, c: Curve): number[][] {
+  const r = s.rhino;
+  if (c instanceof r.LineCurve) return [c.pointAtStart, c.pointAtEnd];
+  if (c instanceof r.PolylineCurve) {
+    const pts: number[][] = [];
+    for (let i = 0; i < c.pointCount; i++) pts.push(c.point(i));
+    return pts;
+  }
+  if (c.isPolyline()) {
+    const pl = c.tryGetPolyline() as Polyline | null;
+    if (pl) {
+      try {
+        const pts: number[][] = [];
+        for (let i = 0; i < pl.count; i++) pts.push(pl.get(i));
+        return pts;
+      } finally {
+        free(pl);
+      }
+    }
+  }
+  const [t0, t1] = c.domain;
+  const pts: number[][] = [];
+  for (let i = 0; i <= CURVE_SAMPLES; i++) pts.push(c.pointAt(t0 + ((t1 - t0) * i) / CURVE_SAMPLES));
+  return pts;
+}
+
+/**
+ * A point cloud's points as the tree's points, in the file's units, each on its layer's class. rhino3dm gives
+ * no per-point hidden flags here, so a cloud with any hidden point is left out and counted, not read whole.
+ */
+function readPointCloud(s: Scan, pc: PointCloud, item: Item): void {
+  if (pc.containsHiddenFlags && pc.hiddenPointCount > 0) return count(s, "point cloud");
+  const pts = pc.getPoints() as unknown as number[][];
+  // each point is an object in the drawing, so a scan is thinned as PLY's clouds are
+  const stride = Math.max(1, Math.ceil(pts.length / MAX_CLOUD_POINTS));
+  if (stride > 1) s.notes.push(`kept 1 in ${stride} of a point cloud's ${pts.length.toLocaleString("en")} points`);
+  for (let i = 0; i < pts.length; i += stride) {
+    const p = pts[i];
+    const point = { at: [p[0], p[1], p[2] ?? 0], ...(item.tag ? { tag: item.tag } : {}) };
+    (s.out.points ??= []).push(point);
+    if (item.groups.length) s.grouped.set(point, item.groups);
+  }
+}
+
+/** A point in plan, or as a point in 3D when it lies off the plane z = 0 (the tree's points, in the file's units). */
+function readPoint(s: Scan, p: Point, item: Item): void {
+  const at = p.location;
+  if (!s.flatPlan && Math.abs(at[2] ?? 0) > FLAT_UNITS) {
+    const point = { at: [at[0], at[1], at[2]], ...(item.tag ? { tag: item.tag } : {}) };
+    (s.out.points ??= []).push(point);
+    if (item.groups.length) s.grouped.set(point, item.groups);
+    return;
+  }
+  pushShape(s, { kind: "locus", at: plan(s, at) }, item);
 }
 
 /** Faces (each corner's x, y, z) and, where the part shows an image, each corner's (u, v) on it. */
