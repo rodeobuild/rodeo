@@ -51,7 +51,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "skp" | "ndw" | "step" | "iges" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "gbxml" | "las" | "e57";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -86,7 +86,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml", "gbxml"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "skp", "step", "iges", "native", "landxml", "citygml", "gbxml", "las", "e57"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -111,6 +111,8 @@ const FORMAT_NAME: Record<Format, string> = {
   landxml: "LandXML",
   citygml: "CityGML",
   gbxml: "gbXML",
+  las: "LAS",
+  e57: "E57",
 };
 /** "a glTF", "an OBJ": the article each name takes as it is said */
 const A_FORMAT: Record<Format, string> = {
@@ -136,6 +138,8 @@ const A_FORMAT: Record<Format, string> = {
   landxml: "a LandXML",
   citygml: "a CityGML",
   gbxml: "a gbXML",
+  las: "a LAS",
+  e57: "an E57",
 };
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
@@ -161,6 +165,9 @@ const ACCEPT: Record<Format, string> = {
   landxml: ".xml,.landxml",
   citygml: ".gml,.xml,.citygml",
   gbxml: ".xml,.gbxml",
+  // a .laz is refused by the reader with how to unpack it
+  las: ".las,.laz",
+  e57: ".e57",
 };
 /** each format's file names */
 const EXTENSIONS: readonly [Format, RegExp][] = [
@@ -190,6 +197,8 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["landxml", /\.landxml$/i],
   ["citygml", /\.(gml|citygml)$/i],
   ["gbxml", /\.gbxml$/i],
+  ["las", /\.(las|laz)$/i],
+  ["e57", /\.e57$/i],
 ];
 
 /** "; moved to the origin from 366,970 m, 5,807,975 m" for a map's model moved near the origin (nearOrigin), else "". */
@@ -415,6 +424,15 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "gbxml": {
       const { decodeGbXml, parseGbXml } = await import("../import/gbxml.ts");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));
+    }
+    // a scan's points, as 3D loci (at most 100,000, evenly through the file), a class per LAS classification
+    case "las": {
+      const [{ parseLas }, { cloudToMeshFile }] = await Promise.all([import("../import/las.ts"), import("../import/pointcloud.ts")]);
+      return nearOrigin(cloudToMeshFile(parseLas(bytes)));
+    }
+    case "e57": {
+      const [{ parseE57 }, { cloudToMeshFile }] = await Promise.all([import("../import/e57.ts"), import("../import/pointcloud.ts")]);
+      return nearOrigin(cloudToMeshFile(parseE57(bytes)));
     }
     case "obj": {
       // a zip of the .obj with its .mtl and pictures, or the .obj with those picked or dropped beside it

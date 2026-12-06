@@ -67,8 +67,8 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [VRML and X3D](#vrml-and-x3d-wrl-wrz-x3d-x3dv-x3dz) | 4 | 4 🟡❔ | ⬜ |
 | [AMF](#amf-amf) | 1 | 1 🟡❔ | ⬜ |
 | [3D PDF](#3d-pdf-u3d-prc) | 2 | ⬜ | ⬜ |
-| [E57 point cloud](#e57-point-cloud-e57) | 1 | ⬜ | ⬜ |
-| [LAS point cloud](#las-point-cloud-las-laz) | 5 | ⬜ | ⬜ |
+| [E57 point cloud](#e57-point-cloud-e57) | 1 | 1 ✅ | ⬜ |
+| [LAS point cloud](#las-point-cloud-las-laz) | 5 | 5 ✅ | ⬜ |
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
@@ -624,17 +624,17 @@ Checked without the program by: Blender imports it from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| E57 1.0 |  | 2011 | ⬜ | ⬜ |  |  |
+| E57 1.0 |  | 2011 | ✅ | ⬜ |  | points, colour and intensity of every scan, placed by its pose; 31 public files match pye57, pictures are not read; the plan keeps at most 100,000 points |
 
 ### LAS point cloud (.las, .laz)
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| LAS 1.0 |  | 2003 | ⬜ | ⬜ |  |  |
-| LAS 1.1 |  | 2005 | ⬜ | ⬜ |  |  |
-| LAS 1.2 |  | 2008 | ⬜ | ⬜ |  |  |
-| LAS 1.3 |  | 2010 | ⬜ | ⬜ |  |  |
-| LAS 1.4 |  | 2011 | ⬜ | ⬜ |  |  |
+| LAS 1.0 | LASF 1.0 | 2003 | ✅ | ⬜ |  | every public file matches laspy |
+| LAS 1.1 | LASF 1.1 | 2005 | ✅ | ⬜ |  | every public file matches laspy |
+| LAS 1.2 | LASF 1.2 | 2008 | ✅ | ⬜ |  | colour formats 2 and 3 too; every public file matches laspy |
+| LAS 1.3 | LASF 1.3 | 2010 | ✅ | ⬜ |  | waveform packets are not read; checked on laspy-made files |
+| LAS 1.4 | LASF 1.4 | 2011 | ✅ | ⬜ |  | formats 6 to 10 and extra bytes; a compressed .laz or COPC file is refused with how to unpack it |
 
 ## Page formats
 

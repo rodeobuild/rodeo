@@ -19006,6 +19006,8 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} 파일이 비어 있습니다(0바이트). OneDrive, Dropbox 또는 iCloud 같은 클라우드 폴더에 있다면 이 컴퓨터로 다운로드가 끝날 때까지 기다린 후 다시 여세요.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0}은(는) 도면으로 보기에는 너무 작습니다({1}바이트). 다운로드나 복사가 아직 끝나지 않았을 수 있습니다.",
   "Import DGN…": "DGN 가져오기…",
+  "Import LAS…": "LAS 가져오기…",
+  "Import E57…": "E57 가져오기…",
   "Import HPGL…": "HPGL 가져오기…",
   "Import gbXML…": "gbXML 가져오기…",
   "Import SVG…": "SVG 가져오기…",

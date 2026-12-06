@@ -271,6 +271,12 @@ A model in a map's coordinates, kilometres from 0, is moved so its middle is at 
 
 **Limits:** zones, schedules, HVAC systems and results are not drawn. The location is shown, not used to place the model on the map. An opening that fills its whole surface is drawn over the surface rather than cut from it.
 
+### Point clouds (LAS and E57)
+
+**File › Import › Import LAS…** and **Import E57…**, or dropping a `.las` or `.e57`, bring a laser scan in as 3D loci: up to 100,000 points taken evenly through the file, each LAS classification (ground, vegetation, buildings…) a class of its own. LAS 1.0 to 1.4 (every point format) and E57 1.0 (every scan, placed by its pose) are read, in the unit the file's coordinate system gives (US state plane files in feet come in at the right size). A scan far from 0 is moved to the origin, and the message says from where.
+
+**Limits:** a compressed `.laz` or COPC file is refused with how to unpack it (LAStools `las2las` or `pdal translate`). Point colours and intensities are read but not shown, E57 pictures are counted, and a scan of more than 100,000 points keeps every second, third… point.
+
 ### Blender
 
 **Import Blender…** reads `.blend` files as Blender saves them, compressed or not: each mesh object at its place in the scene, split by material slot (the Principled base colour, else the viewport colour), grouped by collection.
@@ -564,7 +570,7 @@ Like Create Report, the worksheet copies its settings and font from one the draw
 
 **File › Convert Files…** opens the converter, rodeo.build/convert, in a new tab; the start hub links to it too. Drop one or more files on it, or choose them, pick the format to write, and download what comes back; with several, **Download all (.zip)** zips them.
 
-It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DGN, DXF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML and CityGML files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES.
+It reads Vectorworks, Revit projects, Archicad, Allplan, DWG, DGN, DXF, PDF, SVG, EMF, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3MF, 3DS, USD, Blender, STEP, IGES, VRML, X3D, AMF, LandXML, CityGML, gbXML, HPGL, LAS and E57 files, and writes Vectorworks, PDF, SVG, DXF, EPS, EMF, PNG, IFC, SketchUp, Rhino, glTF, OBJ, FBX, Collada, STL, PLY, 3DS, USDZ, STEP and IGES.
 
 The conversion runs in your browser, so the file is never uploaded. A preview shows what came in, in 3D or in plan, with its units, layers, objects, size and what was left out.
 

@@ -19026,6 +19026,8 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0}は空です（0バイト）。OneDrive、Dropbox、iCloudなどのクラウドフォルダにある場合は、このコンピュータへのダウンロードが終わるまで待ってから、もう一度開いてください。",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0}は図面にしては小さすぎます（{1}バイト）。ダウンロードやコピーがまだ終わっていない可能性があります。",
   "Import DGN…": "DGNを読み込み…",
+  "Import LAS…": "LASを読み込み…",
+  "Import E57…": "E57を読み込み…",
   "Import HPGL…": "HPGLを読み込み…",
   "Import gbXML…": "gbXMLを読み込み…",
   "Import SVG…": "SVGを読み込み…",

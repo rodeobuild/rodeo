@@ -19008,6 +19008,8 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} est vide (0 octet). Si le fichier se trouve dans un dossier cloud comme OneDrive, Dropbox ou iCloud, attendez qu'il soit entièrement téléchargé sur cet ordinateur, puis ouvrez-le à nouveau.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} est trop petit pour être un dessin ({1} octets). Le téléchargement ou la copie n'est peut-être pas terminé.",
   "Import DGN…": "Importer un DGN…",
+  "Import LAS…": "Importer un LAS…",
+  "Import E57…": "Importer un E57…",
   "Import HPGL…": "Importer un HPGL…",
   "Import gbXML…": "Importer un gbXML…",
   "Import SVG…": "Importer un SVG…",

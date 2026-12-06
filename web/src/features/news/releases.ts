@@ -25,11 +25,12 @@ export const RELEASES: readonly Release[] = [
     "2026-12-06T12:18:00Z",
     "more-formats-open",
     "Many more kinds of file open",
-    `Rodeo now opens MicroStation, SVG, HPGL plot files, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to Release 9, and reads much more of the formats it already knew.
+    `Rodeo now opens MicroStation, SVG, HPGL plot files, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to Release 9, and reads much more of the formats it already knew.
 - MicroStation V7 DGN files open and import with their lines, shapes, arcs and text; a V8 file says what to do instead.
 - AutoCAD Release 9, 10, 11 and 12 DWG files open, as well as R13 to 2018.
 - SVG drawings open and import (File › Import › Import SVG…) as lines, shapes, fills and text, each Inkscape or Illustrator layer a class.
 - HP-GL and HP-GL/2 plot files (.plt, .hpgl) open and import with each pen a class.
+- LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.
 - OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them; 3DS files bring their see-through materials and pictures the same way, and 3MF files their colours and textures.

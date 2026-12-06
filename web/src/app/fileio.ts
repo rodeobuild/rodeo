@@ -64,6 +64,9 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "FBX, Collada or Google Earth model", accept: { "application/octet-stream": [".fbx", ".dae", ".kmz"] } },
   { description: "OBJ, glTF, 3DS, STL, PLY or 3MF model", accept: { "application/octet-stream": [".obj", ".glb", ".gltf", ".3ds", ".stl", ".ply", ".3mf"] } },
   { description: "USD or Blender model", accept: { "application/octet-stream": [".usd", ".usda", ".usdc", ".usdz", ".blend"] } },
+  { description: "VRML, X3D or AMF model", accept: { "application/octet-stream": [".wrl", ".wrz", ".x3d", ".x3dv", ".x3dz", ".amf"] } },
+  { description: "LandXML, CityGML or gbXML model", accept: { "application/xml": [".xml", ".landxml", ".gml", ".citygml", ".gbxml"] } },
+  { description: "LAS or E57 point cloud", accept: { "application/octet-stream": [".las", ".laz", ".e57"] } },
 ];
 /** File > Open also takes what a drop imports into a drawing: each comes into a new one (app.ts openPicked). */
 const IMPORT_TYPES: FilePickerType[] = [

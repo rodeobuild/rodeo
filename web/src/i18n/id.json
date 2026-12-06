@@ -19074,6 +19074,8 @@
   "{0} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.": "{0} kosong (0 byte). Jika berada di folder awan seperti OneDrive, Dropbox, atau iCloud, tunggu sampai selesai diunduh ke komputer ini, lalu buka lagi.",
   "{0} is too small to be a drawing ({1} bytes). It may not have finished downloading or copying.": "{0} terlalu kecil untuk menjadi gambar ({1} byte). Mungkin belum selesai diunduh atau disalin.",
   "Import DGN…": "Impor DGN…",
+  "Import LAS…": "Impor LAS…",
+  "Import E57…": "Impor E57…",
   "Import HPGL…": "Impor HPGL…",
   "Import gbXML…": "Impor gbXML…",
   "Import SVG…": "Impor SVG…",
