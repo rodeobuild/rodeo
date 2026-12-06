@@ -118,6 +118,8 @@ export type DxfShape =
   | { readonly kind: "line"; readonly a: Pt; readonly b: Pt; readonly z?: readonly [number, number] }
   /** z: each point's height, kept for a 3D polyline (flag 8); the plan is what is drawn */
   | { readonly kind: "polyline"; readonly points: readonly Pt[]; readonly closed: boolean; readonly z?: readonly number[] }
+  /** an IMAGE whose file was given beside the drawing: its four corners in world order (the picture's own rectangle), and its clip boundary when it has one (null for none) */
+  | { readonly kind: "picture"; readonly corners: readonly [Pt, Pt, Pt, Pt]; readonly clip: readonly Pt[] | null; readonly file: string; readonly bytes: Uint8Array }
   | {
       readonly kind: "arc";
       readonly center: Pt;
@@ -138,6 +140,12 @@ export type DxfShape =
       /** openvwx alignment, see H_ALIGN and V_ALIGN */
       readonly hAlign: number;
       readonly vAlign: number;
+      /** the text style's font file as the file names it ("txt", "arial.ttf"); absent when the text has none */
+      readonly font?: string;
+      /** the style's width factor: the text is stretched this much along its baseline (absent is 1, normal) */
+      readonly widthFactor?: number;
+      /** the style's oblique angle in degrees: the text leans this far from upright (absent is 0, upright) */
+      readonly oblique?: number;
     }
   /** an area filled in the entity's colour: its loops, even-odd (a hole is a loop inside another) */
   | { readonly kind: "fill"; readonly rings: readonly (readonly Pt[])[] }
@@ -148,6 +156,18 @@ export type DxfShape =
 export interface DxfLineType {
   readonly name: string;
   readonly dashes: readonly number[];
+}
+
+/** A text style from a drawing's STYLE table, by its name (upper case). */
+export interface DxfTextStyle {
+  /** the primary font file as the file names it ("txt", "arial.ttf"); empty for none */
+  readonly font: string;
+  /** the width factor (group 41), 1 when not given */
+  readonly widthFactor: number;
+  /** the oblique angle in degrees (group 50, which the file gives in degrees), 0 for upright */
+  readonly oblique: number;
+  /** the fixed text height (group 40); 0 when each text gives its own height */
+  readonly height: number;
 }
 
 /** How an entity draws, from its own settings, its layer's and the insert's it is in. */
@@ -210,6 +230,8 @@ export interface DxfDrawing {
   readonly hiddenLayers: ReadonlySet<string>;
   /** the external references the drawing defines, each with whether its file was given */
   readonly xrefs: readonly DxfXref[];
+  /** the file names of IMAGEs whose picture was not given beside the drawing (their outlines are drawn instead) */
+  readonly missingImages?: readonly string[];
 }
 
 /** An external reference (xref) a drawing attaches: the name its inserts give, the file it came from and whether it overlays. */
@@ -263,11 +285,13 @@ export interface DxfLayer {
 export interface DxfTables {
   readonly layers: ReadonlyMap<string, DxfLayer>;
   readonly lineTypes: ReadonlyMap<string, DxfLineType>;
+  /** the text styles by upper-case name (the STYLE table, or the DWG STYLE objects) */
+  readonly styles: ReadonlyMap<string, DxfTextStyle>;
   /** the drawing's line type scale */
   readonly ltscale: number;
 }
 
-const NO_TABLES: DxfTables = { layers: new Map(), lineTypes: new Map(), ltscale: 1 };
+const NO_TABLES: DxfTables = { layers: new Map(), lineTypes: new Map(), styles: new Map(), ltscale: 1 };
 /** How an entity draws when nothing says otherwise, and what by block means outside any insert. */
 const PLAIN: DxfStyle = { color: BLACK, weight: null, lineType: null };
 
@@ -330,6 +354,10 @@ export interface Walk {
   xrefs: ReadonlyMap<string, XrefDef>;
   /** the files given to external references, by upper-case name */
   readonly sources: ReadonlyMap<string, XrefSource>;
+  /** the picture files given beside the drawing, by upper-case base name (see imageKey) */
+  readonly images: ReadonlyMap<string, Uint8Array>;
+  /** the IMAGE file names that were not given */
+  readonly missing: Set<string>;
   /** the xrefs being drawn, outermost first: an xref is not drawn inside itself */
   readonly open: string[];
   /** the layers of xrefs that are off or frozen, by upper-case name */
@@ -340,6 +368,8 @@ export interface Walk {
   copies: number;
   readonly meshes: DxfMesh[];
   readonly solids: DxfSolid[];
+  /** rays and construction lines (RAY, XLINE), which have no end: drawn to the drawing's extents once the walk is done */
+  readonly rays: { readonly type: string; readonly layer: string; readonly style: DxfStyle; readonly a: Pt; readonly d: Pt }[];
   /** faces held by the meshes so far */
   /** the last mesh when it is a run of 3DFACEs, which the next 3DFACE on its layer in its colour joins */
   faceRun: { readonly layer: string; readonly color: number; readonly index: number | undefined; readonly faces: number[][]; readonly mesh: DxfMesh } | null;
@@ -354,16 +384,20 @@ const IDENTITY3: Affine3 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
  * Reads an ASCII DXF drawing. Throws when the text is not a DXF drawing at all. `xrefs` gives the
  * files of its external references by upper-case name (see dxfSource); one not given is left out.
  */
-export function parseDxf(text: string | Iterable<string>, xrefs: ReadonlyMap<string, XrefSource> = new Map()): DxfDrawing {
+export function parseDxf(
+  text: string | Iterable<string> | Uint8Array,
+  xrefs: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+): DxfDrawing {
   const file = dxfSource(text);
-  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs);
+  return drawingOf(file.entities, file.blocks, file.insunits, file.tables, file.xrefs, xrefs, images);
 }
 
 /**
  * Reads a DXF file as a drawing of its own or as the file of an external reference: its model space,
  * blocks, tables, units and the xrefs it defines. Throws when the text is not a DXF drawing at all.
  */
-export function dxfSource(text: string | Iterable<string>): XrefSource {
+export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSource {
   const sections = sectionsOf(readPairs(text));
   if (sections.size === 0) throw new Error("no SECTION found, so this is not a DXF drawing");
   const header = sections.get("HEADER");
@@ -372,7 +406,7 @@ export function dxfSource(text: string | Iterable<string>): XrefSource {
   const { blocks, xrefs } = blocksOf(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
   return {
-    entities: leadersNamed(withClips(withAcis(entriesOf(sections.get("ENTITIES") ?? []), acds), objects), tables),
+    entities: leadersNamed(withClips(withAcis(withImages(entriesOf(sections.get("ENTITIES") ?? []), objects), acds), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
@@ -426,9 +460,11 @@ export function drawingOf(
   tables: DxfTables = NO_TABLES,
   xrefs: readonly XrefDef[] = [],
   sources: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
 ): DxfDrawing {
-  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], faceRun: null };
+  const w: Walk = { blocks, tables, insunits, xrefs: xrefsByName(xrefs), sources, images, missing: new Set(), open: [], hidden: new Set(), entities: [], skipped: {}, copies: 0, meshes: [], solids: [], rays: [], faceRun: null };
   readEntries(entities, w, { m: IDENTITY, m3: IDENTITY3, layer: null, prefix: "", depth: 0, byBlock: PLAIN });
+  drawRays(w);
   const hiddenLayers = new Set([...tables.layers].filter(([, l]) => !l.shown).map(([name]) => name));
   for (const name of w.hidden) hiddenLayers.add(name);
   return {
@@ -439,6 +475,7 @@ export function drawingOf(
     mmPerUnit: MM_PER_INSUNITS[insunits] ?? 1,
     hiddenLayers,
     xrefs: xrefs.map((x) => ({ name: x.name, path: x.path, overlay: x.overlay, found: sources.has(x.name.toUpperCase()) })),
+    missingImages: [...w.missing],
   };
 }
 
@@ -447,12 +484,205 @@ function xrefsByName(defs: readonly XrefDef[]): Map<string, XrefDef> {
   return new Map(defs.map((x): [string, XrefDef] => [x.name.toUpperCase(), x]));
 }
 
-/** Group code / value pairs: the lines alternate, a code line then its value. */
-function readPairs(text: string | Iterable<string>): Pair[] {
+/** The first bytes of every binary DXF file: AutoCAD's sentinel, which no ASCII DXF file starts with. */
+const BINARY_SENTINEL = "AutoCAD Binary DXF\r\n\x1a\0";
+
+/** How much of a file's start is searched for the header variables a binary file needs first. */
+const BINARY_HEADER_SCAN = 64 * 1024;
+
+/** True when the bytes start with AutoCAD's binary DXF sentinel, which the binary reader reads from there on. */
+export function isBinaryDxf(head: Uint8Array): boolean {
+  if (head.length < BINARY_SENTINEL.length) return false;
+  for (let i = 0; i < BINARY_SENTINEL.length; i++) if (head[i] !== BINARY_SENTINEL.charCodeAt(i)) return false;
+  return true;
+}
+
+/**
+ * The group code and value pairs of a DXF file, the same pairs whatever it is given: its bytes (binary or
+ * ASCII), its text, or its text in pieces. A binary file given as pieces must be decoded as Windows-1252,
+ * which maps each byte to one character; windows1252Bytes takes the bytes back.
+ */
+function readPairs(input: string | Iterable<string> | Uint8Array): Pair[] {
+  if (input instanceof Uint8Array) return isBinaryDxf(input) ? binaryPairs(input) : textPairs([textOf(input)]);
+  const pieces = typeof input === "string" ? [input] : input;
+  const rest = pieces[Symbol.iterator]();
+  const first = rest.next();
+  if (!first.done && first.value.startsWith(BINARY_SENTINEL.slice(0, 18))) {
+    const chunks: Uint8Array[] = [];
+    if (!first.done) chunks.push(windows1252Bytes(first.value));
+    for (let r = rest.next(); !r.done; r = rest.next()) chunks.push(windows1252Bytes(r.value));
+    const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of chunks) {
+      bytes.set(c, at);
+      at += c.length;
+    }
+    return binaryPairs(bytes);
+  }
+  // a byte order mark at the start of the text is not part of the first group code
+  return textPairs(first.done ? [] : prepend(first.value.replace(/^\uFEFF/, ""), rest));
+}
+
+/** A string that starts with its first piece, then the rest of the pieces. */
+function* prepend(first: string, rest: Iterator<string>): Generator<string> {
+  yield first;
+  for (let r = rest.next(); !r.done; r = rest.next()) yield r.value;
+}
+
+/** An ASCII or UTF-8 DXF file's text: UTF-8 when its bytes are valid, else the code page its header names. */
+function textOf(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder(dxfCodePage(bytes) ?? "windows-1252").decode(bytes);
+  }
+}
+
+/** The byte each character of a Windows-1252 decoding came from (the decoder maps every byte to one character). */
+let windows1252Map: Map<number, number> | null = null;
+
+/** The bytes of text that was decoded as Windows-1252, one byte per character. */
+function windows1252Bytes(text: string): Uint8Array {
+  if (windows1252Map === null) {
+    const map = new Map<number, number>();
+    const decoder = new TextDecoder("windows-1252");
+    for (let b = 0; b < 256; b++) map.set(decoder.decode(Uint8Array.of(b)).charCodeAt(0), b);
+    windows1252Map = map;
+  }
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = windows1252Map.get(text.charCodeAt(i)) ?? text.charCodeAt(i) & 0xff;
+  return out;
+}
+
+/**
+ * The pairs of a binary DXF file (AutoCAD Binary DXF, Release 10 on): after the sentinel, each pair is a
+ * group code then its value. Up to AC1009 the code is one byte, and 255 means the code is the two bytes
+ * after it; from AC1012 on it is always two bytes. A value's type is set by its code: 16-bit, 32-bit and
+ * 64-bit integers, 8-byte doubles, one byte for a flag (290 to 299), a length byte and that many bytes
+ * for a binary chunk (310 to 319 and 1004), and otherwise a string ending in a zero byte. Numbers come
+ * out as text, as the ASCII lexer leaves them, so the rest of the reader is the same.
+ */
+function binaryPairs(bytes: Uint8Array): Pair[] {
+  const version = binaryVar(bytes, "$ACADVER") ?? "AC1009";
+  // the same rules as ezdxf's binary tagger: AC1021 on is UTF-8, else the header's code page
+  // a file before AC1021 with no code page named is Windows-1252, as the ASCII reader takes it
+  const page = version >= "AC1021" ? null : binaryVar(bytes, "$DWGCODEPAGE");
+  const decoder = new TextDecoder(version >= "AC1021" ? "utf-8" : (page ? CODE_PAGES[page.toUpperCase()] : undefined) ?? "windows-1252");
+  const r12 = version <= "AC1009";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const pairs: Pair[] = [];
+  let i = BINARY_SENTINEL.length;
+  const need = (n: number): void => {
+    if (i + n > bytes.length) throw new Error("binary DXF file ends in the middle of a group (damaged file)");
+  };
+  while (i < bytes.length) {
+    let code: number;
+    need(1);
+    if (r12 && bytes[i] !== 255) {
+      code = bytes[i];
+      i += 1;
+    } else if (r12) {
+      need(3);
+      code = bytes[i + 1] | (bytes[i + 2] << 8);
+      i += 3;
+    } else {
+      need(2);
+      code = bytes[i] | (bytes[i + 1] << 8);
+      i += 2;
+    }
+    let value: string;
+    if (isChunkCode(code)) {
+      need(1);
+      const len = bytes[i];
+      i += 1;
+      need(len);
+      value = Array.from(bytes.subarray(i, i + len), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+      i += len;
+    } else if (isInt16Code(code)) {
+      need(2);
+      value = String(view.getInt16(i, true));
+      i += 2;
+    } else if (isInt32Code(code)) {
+      need(4);
+      value = String(view.getInt32(i, true));
+      i += 4;
+    } else if (isInt64Code(code)) {
+      need(8);
+      value = String(view.getBigInt64(i, true));
+      i += 8;
+    } else if (isDoubleCode(code)) {
+      need(8);
+      value = String(view.getFloat64(i, true));
+      i += 8;
+    } else if (code >= 290 && code <= 299) {
+      need(1);
+      value = String(bytes[i]);
+      i += 1;
+    } else {
+      const end = bytes.indexOf(0, i);
+      if (end < 0) throw new Error("binary DXF file has a string with no end (damaged file)");
+      value = decoder.decode(bytes.subarray(i, end));
+      i = end + 1;
+      // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX, as the ASCII lexer reads them
+      if (NAME_CODES.has(code) && /\\[UM]\+/.test(value)) value = unicodeEscapes(value);
+    }
+    pairs.push({ code, value });
+    // the file ends at its EOF, as the ASCII lexer stops there
+    if (code === 0 && value.trim().toUpperCase() === "EOF") break;
+  }
+  return pairs;
+}
+
+/** Binary chunk group codes: 310 to 319 and 1004, each a length byte then that many bytes. */
+function isChunkCode(code: number): boolean {
+  return (code >= 310 && code <= 319) || code === 1004;
+}
+
+/** Group codes whose value is a 16-bit integer, by the reference's type table. */
+function isInt16Code(code: number): boolean {
+  return (code >= 60 && code < 80) || (code >= 170 && code < 180) || (code >= 270 && code < 290) || (code >= 370 && code < 390) || (code >= 400 && code < 410) || (code >= 1060 && code < 1071);
+}
+
+/** Group codes whose value is a 32-bit integer. */
+function isInt32Code(code: number): boolean {
+  return (code >= 90 && code < 100) || (code >= 420 && code < 430) || (code >= 440 && code < 460) || code === 1071;
+}
+
+/** Group codes whose value is a 64-bit integer. */
+function isInt64Code(code: number): boolean {
+  return code >= 160 && code < 170;
+}
+
+/** Group codes whose value is an 8-byte double. */
+function isDoubleCode(code: number): boolean {
+  return (code >= 10 && code < 60) || (code >= 110 && code < 150) || (code >= 210 && code < 240) || (code >= 460 && code < 470) || (code >= 1010 && code < 1060);
+}
+
+/**
+ * A header variable's value in a binary file: the string after its name (code 9) in the first part of the
+ * file, with the group code (one byte, or two when the file has two-byte codes) skipped. Null when the
+ * variable is not there.
+ */
+function binaryVar(bytes: Uint8Array, name: string): string | null {
+  const needle = Array.from(`${name}\0`, (c) => c.charCodeAt(0));
+  const end = Math.min(bytes.length, BINARY_HEADER_SCAN) - needle.length;
+  for (let i = BINARY_SENTINEL.length; i <= end; i++) {
+    if (!needle.every((b, k) => bytes[i + k] === b)) continue;
+    let at = i + needle.length + 1; // past the code 1 or 3 that follows the name
+    if (bytes[at] === 0) at++; // the high byte of a two-byte code
+    let out = "";
+    while (at < bytes.length && bytes[at] !== 0) out += String.fromCharCode(bytes[at++]);
+    return out;
+  }
+  return null;
+}
+
+/** Group code / value pairs from ASCII text: the lines alternate, a code line then its value. */
+function textPairs(text: Iterable<string>): Pair[] {
   const pairs: Pair[] = [];
   let code = "";
   let index = 0;
-  for (const line of linesOf(typeof text === "string" ? [text.replace(/^﻿/, "")] : text)) {
+  for (const line of linesOf(text)) {
     if (index % 2 === 0) {
       code = line;
     } else {
@@ -609,6 +839,24 @@ function entryHandle(dict: Entry | undefined, name: string): string {
  * in its extension dictionary. An inverted clip (which shows what is outside) is left unclipped, as
  * its boundaries are kept in a form not read here.
  */
+/**
+ * Gives each IMAGE the file name its IMAGEDEF names (group 1 of the object its 340 points at), as a group 1
+ * of its own, so the walk can find the picture by name. An IMAGE with no IMAGEDEF keeps no name.
+ */
+function withImages(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+  return list.map((e) => {
+    if (e.type !== "IMAGE") return e;
+    const def = objects.get((rawOf(e, 340) ?? "").trim().toUpperCase());
+    const path = def?.type === "IMAGEDEF" ? (rawOf(def, 1) ?? "").trim() : "";
+    return path ? { ...e, pairs: [...e.pairs, { code: 1, value: path }] } : e;
+  });
+}
+
+/** The key a picture file is found by: its base name in upper case, so a path from another machine still matches. */
+function imageKey(path: string): string {
+  return (path.split(/[\\/]/).pop() ?? "").trim().toUpperCase();
+}
+
 function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
   if (objects.size === 0) return list as Entry[];
   return list.map((e) => {
@@ -714,6 +962,7 @@ function headerNum(header: readonly Pair[] | undefined, name: string, code: numb
 function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
   const layers = new Map<string, DxfLayer>();
   const lineTypes = new Map<string, DxfLineType>();
+  const styles = new Map<string, DxfTextStyle>();
   for (const e of list) {
     const name = (rawOf(e, 2) ?? "").trim();
     if (!name) continue;
@@ -729,9 +978,18 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
       });
     } else if (e.type === "LTYPE") {
       lineTypes.set(name.toUpperCase(), { name, dashes: e.pairs.filter((p) => p.code === 49).map((p) => parseNum(p.value)).filter(Number.isFinite) });
+    } else if (e.type === "STYLE") {
+      // a text style's fixed height, width factor, oblique angle and primary font file
+      const width = numOf(e, 41, 1);
+      styles.set(name.toUpperCase(), {
+        font: (rawOf(e, 3) ?? "").trim(),
+        widthFactor: width > 0 ? width : 1,
+        oblique: numOf(e, 50),
+        height: Math.max(0, numOf(e, 40)),
+      });
     }
   }
-  return { layers, lineTypes, ltscale: ltscale > 0 ? ltscale : 1 };
+  return { layers, lineTypes, styles, ltscale: ltscale > 0 ? ltscale : 1 };
 }
 
 // ---- entry access -----------------------------------------------------------------
@@ -862,7 +1120,10 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     }
     case "LWPOLYLINE": {
       const closed = (numOf(e, 70) & 1) === 1;
-      push(w, e.type, layer, polylineShape(m, tracePoints(lwVertices(e), closed), closed), style);
+      // a constant width (43) is kept as the pen weight unless the entity has a weight (370) of its own
+      const width = numOf(e, 43, 0);
+      const kept = numOf(e, 370, -1) < 0 && width > 0 ? { ...style, weight: width } : style;
+      push(w, e.type, layer, polylineShape(m, tracePoints(lwVertices(e), closed), closed), kept);
       return;
     }
     case "POLYLINE": {
@@ -926,6 +1187,32 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     case "SPLINE":
       push(w, e.type, layer, splineShape(m, e), style);
       return;
+    case "RAY":
+    case "XLINE": {
+      // a ray or construction line: its start (10) and direction (11); drawn to the drawing's extents once the walk is done
+      const at = pointOf(e, 10);
+      const dir = pointOf(e, 11);
+      if (!at || !dir || (dir.x === 0 && dir.y === 0)) {
+        skip(w, e.type);
+        return;
+      }
+      w.rays.push({ type: e.type, layer, style, a: applyPt(m, at), d: applyVec(m, dir) });
+      return;
+    }
+    case "MLINE": {
+      // a multiline: each of its elements is a line through the vertices (see mlineShapes)
+      const shapes = mlineShapes(m, e);
+      if (shapes.length === 0) skip(w, e.type);
+      for (const shape of shapes) push(w, e.type, layer, shape, style);
+      return;
+    }
+    case "TOLERANCE": {
+      // a feature control frame: its text in a box about it (see toleranceShapes)
+      const shapes = toleranceShapes(m, e);
+      if (shapes.length === 0) skip(w, e.type);
+      for (const shape of shapes) push(w, e.type, layer, shape, style);
+      return;
+    }
     case "LEADER": {
       // the leader's line; its arrowhead and annotation are objects of their own or left out
       const pts = e.pairs.filter((p) => p.code === 10).length;
@@ -977,6 +1264,9 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       return;
     case "WIPEOUT":
       wipeout(w, m, e, layer, style);
+      return;
+    case "IMAGE":
+      imageEntity(w, m, e, layer, style);
       return;
     case "INSERT":
       insert(w, place, m, e, layer, kids, style);
@@ -1204,7 +1494,7 @@ function xrefTables(outer: DxfTables, own: DxfTables, prefix: string, hidden: Se
     layers.set(key, layer);
     if (!layer.shown) hidden.add(key);
   }
-  return { layers, lineTypes: new Map([...outer.lineTypes, ...own.lineTypes]), ltscale: own.ltscale };
+  return { layers, lineTypes: new Map([...outer.lineTypes, ...own.lineTypes]), styles: new Map([...outer.styles, ...own.styles]), ltscale: own.ltscale };
 }
 
 /**
@@ -1522,7 +1812,10 @@ function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
     hAlign = H_ALIGN[h] ?? 1;
     vAlign = V_ALIGN[v] ?? 2;
   }
-  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), numOf(e, 40), rotation, hAlign, vAlign) : null, e.type === "MTEXT" ? mtextStyle(e, style) : style);
+  // the text's style (group 7, "STANDARD" when none): a fixed height in the style replaces the text's own height, as AutoCAD draws it
+  const face = w.tables.styles.get((rawOf(e, 7) ?? "STANDARD").trim().toUpperCase()) ?? null;
+  const size = face && face.height > 0 ? face.height : numOf(e, 40);
+  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, e.type === "MTEXT" ? mtextStyle(e, style) : style);
 }
 
 /**
@@ -1533,6 +1826,38 @@ function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
   if (hasCode(e, 421)) return { ...style, color: numOf(e, 421) & 0xffffff, index: undefined };
   const index = Math.round(numOf(e, 63, 0));
   return index >= 1 && index <= 255 ? { ...style, color: aciColor(index), index } : style;
+}
+
+/**
+ * An IMAGE: a raster picture on the rectangle of its pixels, from its insertion point (10) along the pixel
+ * vectors (11 across, 12 up) to its size in pixels (13). Its clip boundary (14, in pixels) cuts it when it
+ * has one. A picture is drawn as a picture when its file was given beside the drawing, found by the file
+ * name its IMAGEDEF gives. Otherwise its outline (the boundary, or the rectangle) is drawn and the file name
+ * is listed in missingImages, and the IMAGE counts as skipped. An image that is switched off (70 bit 1 clear) is skipped.
+ */
+function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+  const at = pointOf(e, 10);
+  const u = pointOf(e, 11);
+  const v = pointOf(e, 12);
+  const size = pointOf(e, 13);
+  if (!at || !u || !v || !size || (numOf(e, 70, 1) & 1) === 0) {
+    push(w, e.type, layer, null, style);
+    return;
+  }
+  const pixel = (x: number, y: number): Pt => ({ x: at.x + u.x * x + v.x * y, y: at.y + u.y * x + v.y * y });
+  const corners = [pixel(0, 0), pixel(size.x, 0), pixel(size.x, size.y), pixel(0, size.y)];
+  const boundary = repeatedPoints(e, 14);
+  const clipped = boundary.length >= 3 ? boundary.map((p) => pixel(p.x, p.y)) : null;
+  const file = (rawOf(e, 1) ?? "").trim();
+  const picture = file !== "" ? w.images.get(imageKey(file)) : undefined;
+  if (file !== "" && picture) {
+    const pts = corners.map((p) => applyPt(m, p)) as [Pt, Pt, Pt, Pt];
+    push(w, e.type, layer, { kind: "picture", corners: pts, clip: clipped ? clipped.map((p) => applyPt(m, p)) : null, file, bytes: picture }, style);
+    return;
+  }
+  if (file !== "") w.missing.add(file);
+  skip(w, e.type);
+  push(w, e.type, layer, polylineShape(m, clipped ?? corners, true), style);
 }
 
 /**
@@ -2179,7 +2504,201 @@ function curveShape(c: Pt, u: Pt, v: Pt, t0: number, span: number): DxfShape | n
 }
 
 /** A text object's shape in file units: its anchor, height and turn move with m. */
-function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number): DxfShape | null {
+/** The box round everything drawn so far, as bounds in world file units. */
+interface Bounds {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/**
+ * The bounds of every shape drawn so far, grown by a tenth of their size on each side so a line drawn to them
+ * reaches past the drawing's edges; null when nothing is drawn yet.
+ */
+function extentsOf(list: readonly DxfEntity[]): Bounds | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const take = (p: Pt): void => {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  };
+  for (const e of list) {
+    const s = e.shape;
+    switch (s.kind) {
+      case "point":
+      case "text":
+        take(s.at);
+        break;
+      case "line":
+        take(s.a);
+        take(s.b);
+        break;
+      case "polyline":
+        s.points.forEach(take);
+        break;
+      case "arc":
+        take({ x: s.center.x - s.radius, y: s.center.y - (s.radiusY ?? s.radius) });
+        take({ x: s.center.x + s.radius, y: s.center.y + (s.radiusY ?? s.radius) });
+        break;
+      case "fill":
+        s.rings.forEach((r) => r.forEach(take));
+        break;
+      case "strokes":
+        s.segments.forEach(([a, b]) => {
+          take(a);
+          take(b);
+        });
+        break;
+    }
+  }
+  if (!(x0 <= x1)) return null;
+  const pad = Math.max(x1 - x0, y1 - y0) / 10 || 1;
+  return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+}
+
+/**
+ * The part of a line from `a` along `d` inside `box`: from `a` on for a ray (`ray`), both ways for a
+ * construction line. Null when the line misses the box (or, for a ray, the box lies behind its start).
+ */
+function clipLine(a: Pt, d: Pt, box: Bounds, ray: boolean): [Pt, Pt] | null {
+  let t0 = ray ? 0 : -Infinity;
+  let t1 = Infinity;
+  for (const [p, v, lo, hi] of [
+    [a.x, d.x, box.x0, box.x1],
+    [a.y, d.y, box.y0, box.y1],
+  ] as const) {
+    if (v === 0) {
+      if (p < lo || p > hi) return null;
+      continue;
+    }
+    let ta = (lo - p) / v;
+    let tb = (hi - p) / v;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+  }
+  if (!(t0 <= t1)) return null;
+  return [
+    { x: a.x + d.x * t0, y: a.y + d.y * t0 },
+    { x: a.x + d.x * t1, y: a.y + d.y * t1 },
+  ];
+}
+
+/**
+ * Draws the rays and construction lines (RAY, XLINE), which have no end, as lines to the drawing's extents:
+ * a ray runs from its start in its direction, a construction line both ways, each stopped at the bounds of
+ * everything else drawn (grown by a tenth of its size, see extentsOf). One that misses those bounds is
+ * counted as skipped. Their true length is infinite, so the drawing has to bound them.
+ */
+function drawRays(w: Walk): void {
+  if (w.rays.length === 0) return;
+  const box = extentsOf(w.entities);
+  for (const r of w.rays) {
+    const seg = box ? clipLine(r.a, r.d, box, r.type === "RAY") : null;
+    if (!seg) {
+      skip(w, r.type);
+      continue;
+    }
+    w.entities.push({ type: r.type, layer: r.layer, shape: { kind: "line", a: seg[0], b: seg[1] }, style: r.style });
+  }
+}
+
+/**
+ * The element lines of a multiline (MLINE): each vertex has its position (11), the direction of its segment
+ * (12) and its miter direction (13), then for each element a 74 with its parameters in 41: the first is the
+ * distance from the vertex along the miter direction (the element's offset, already scaled) and the second
+ * the distance along the segment's direction to where the element starts. An element is a polyline through
+ * its points at the vertices, closed when the multiline is (flag 2). Dashes and caps are not drawn.
+ */
+function mlineShapes(m: Affine, e: Entry): DxfShape[] {
+  interface MVertex {
+    p: Pt;
+    dir: Pt;
+    miter: Pt;
+    elements: number[][];
+  }
+  const verts: MVertex[] = [];
+  let params: number[] | null = null;
+  let left = 0;
+  for (const p of e.pairs) {
+    const v = parseNum(p.value);
+    const last = verts[verts.length - 1];
+    if (p.code === 11) {
+      verts.push({ p: { x: v, y: 0 }, dir: { x: 0, y: 0 }, miter: { x: 0, y: 0 }, elements: [] });
+      params = null;
+    } else if (!last) {
+      continue;
+    } else if (p.code === 21) last.p.y = v;
+    else if (p.code === 12) last.dir.x = v;
+    else if (p.code === 22) last.dir.y = v;
+    else if (p.code === 13) last.miter.x = v;
+    else if (p.code === 23) last.miter.y = v;
+    else if (p.code === 74) {
+      params = [];
+      last.elements.push(params);
+      left = Math.max(0, Math.round(v));
+    } else if (p.code === 75) {
+      // fill parameters (42) are not drawn
+      params = null;
+      left = 0;
+    } else if (p.code === 41 && params !== null && left > 0) {
+      params.push(v);
+      left--;
+    }
+  }
+  if (verts.length < 2) return [];
+  const closed = (numOf(e, 71) & 2) !== 0;
+  const count = Math.max(0, ...verts.map((vt) => vt.elements.length));
+  const shapes: DxfShape[] = [];
+  for (let j = 0; j < count; j++) {
+    const pts = verts.map((vt) => {
+      const [miterOffset = 0, startOffset = 0] = vt.elements[j] ?? [];
+      return {
+        x: vt.p.x + vt.miter.x * miterOffset + vt.dir.x * startOffset,
+        y: vt.p.y + vt.miter.y * miterOffset + vt.dir.y * startOffset,
+      };
+    });
+    const shape = polylineShape(m, pts, closed);
+    if (shape) shapes.push(shape);
+  }
+  return shapes;
+}
+
+/**
+ * A TOLERANCE (feature control frame): its text in a box about it. The frame's cells and symbols are the
+ * drawing's own font's, so the text shows its codes as the file has them (font codes dropped). Its height
+ * is 2.5 file units, the usual DIMTXT, since the file gives none on the entity; the box is estimated from
+ * the text's length, so the cells are not drawn one by one.
+ */
+function toleranceShapes(m: Affine, e: Entry): DxfShape[] {
+  const at = pointOf(e, 10);
+  if (!at) return [];
+  const raw = textCodes(rawOf(e, 1) ?? "")
+    .replace(/\\[A-Za-z][^;]*;/g, "")
+    .replace(/[{}]/g, "")
+    .replace(/\^J|\r?\n/g, " ")
+    .trim();
+  const height = 2.5;
+  const dx = numOf(e, 11, 1);
+  const dy = numOf(e, 21, 0);
+  const len = Math.hypot(dx, dy) || 1;
+  const u = { x: dx / len, y: dy / len };
+  const v = { x: -u.y, y: u.x };
+  const pad = height * 0.25;
+  const width = raw.length * height * 0.6 + 2 * pad;
+  const corner = (i: number, j: number): Pt => ({ x: at.x + u.x * i + v.x * j, y: at.y + u.y * i + v.y * j });
+  const box = polylineShape(m, [corner(0, 0), corner(width, 0), corner(width, height * 1.6), corner(0, height * 1.6)], true);
+  const text = raw === "" ? null : textShape(m, corner(pad, pad * 1.4), raw, height, Math.atan2(dy, dx) / DEG, 1, 2, null);
+  return [box, text].filter((s): s is DxfShape => s !== null);
+}
+
+function textShape(m: Affine, at: Pt, text: string, height: number, rotation: number, hAlign: number, vAlign: number, face: DxfTextStyle | null): DxfShape | null {
   if (!(height > 0) || text.trim() === "") return null;
   const dir = applyVec(m, { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) });
   const turn = Math.atan2(dir.y, dir.x) / DEG;
@@ -2191,6 +2710,9 @@ function textShape(m: Affine, at: Pt, text: string, height: number, rotation: nu
     rotation: ((turn % 360) + 360) % 360,
     hAlign,
     vAlign,
+    ...(face?.font ? { font: face.font } : {}),
+    widthFactor: face?.widthFactor ?? 1,
+    oblique: face?.oblique ?? 0,
   };
 }
 
@@ -2447,6 +2969,46 @@ export interface TextTurn {
   readonly vAlign: number;
   /** degrees, counter-clockwise from +x */
   readonly angle: number;
+  /** the font family its text style's font file names ("Arial" for arial.ttf); absent for an SHX font or none */
+  readonly font?: string;
+}
+
+/** Families of the TrueType files AutoCAD drawings name most, by file name without its extension. */
+const FONT_FILES: Readonly<Record<string, string>> = {
+  arial: "Arial",
+  arialbd: "Arial",
+  arialn: "Arial Narrow",
+  times: "Times New Roman",
+  timesbd: "Times New Roman",
+  cour: "Courier New",
+  calibri: "Calibri",
+  cambria: "Cambria",
+  verdana: "Verdana",
+  tahoma: "Tahoma",
+  segoeui: "Segoe UI",
+  georgia: "Georgia",
+  isocpeur: "ISOCPEUR",
+  isocp: "ISOCPEUR",
+  simsun: "SimSun",
+  msgothic: "MS Gothic",
+};
+
+/**
+ * The family a text style's font file is drawn in: a TrueType file (.ttf, .ttc, .otf, or a name with no
+ * extension that isn't an SHX font) by its family; an SHX font (txt, simplex, romans and the rest) has
+ * no family Rodeo can draw, so it is left to the drawing's default.
+ */
+export function dxfFontFamily(file: string | undefined): string | undefined {
+  if (!file) return undefined;
+  const base = (file.split(/[\\/]/).pop() ?? "").trim();
+  const m = /^(.*?)(\.(ttf|ttc|otf|shx))?$/i.exec(base);
+  const stem = m?.[1] ?? "";
+  const ext = (m?.[3] ?? "").toLowerCase();
+  if (!stem || ext === "shx" || (!ext && /^(txt|simplex|romans|romand|romant|romanc|complex|italic|isocp\d?|iso|gdt|monotxt|scriptc|scripts|greeks|greekc|syastro|symap|symath|symeteo|symusic|bigfont|extfont\d?|gbcbig|gbenor|gbeitc|chineset|whgtxt|whgdtxt|whtgtxt|whtmtxt|hztxt)$/i.test(stem))) return undefined;
+  const known = FONT_FILES[stem.toLowerCase()];
+  if (known) return known;
+  // a family name as written ("Arial Unicode MS"), else the file's name in title case
+  return /\s/.test(stem) ? stem : stem.charAt(0).toUpperCase() + stem.slice(1).toLowerCase();
 }
 
 /** One object to create: its DXF type and layer, its geometry and how it draws, and for text its justification and turn. */
@@ -2456,6 +3018,8 @@ export interface DxfPlacement {
   readonly shape: NewShape;
   readonly style: DxfStyle;
   readonly text?: TextTurn;
+  /** an IMAGE's picture, its corners and clip in world units: `shape` is then its outline, for when it can't be placed */
+  readonly picture?: { readonly corners: readonly Pt[]; readonly clip: readonly Pt[] | null; readonly bytes: Uint8Array; readonly file: string };
   /** filled in its colour, with no pen: a solid hatch, a SOLID or a TRACE */
   readonly filled?: boolean;
   /** a fill's loops (even-odd), when it has holes or more than one loop; `shape` is then its first */
@@ -2498,11 +3062,20 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
         return {
           ...base,
           shape: { kind: "text", at: sc(s.at), text: s.text, height: (s.height * scale) / CAP_HEIGHT },
-          text: { hAlign: s.hAlign, vAlign: s.vAlign, angle: s.rotation },
+          text: { hAlign: s.hAlign, vAlign: s.vAlign, angle: s.rotation, ...(dxfFontFamily(s.font) ? { font: dxfFontFamily(s.font) } : {}) },
         };
       case "fill": {
         const rings = s.rings.map((r) => r.map(sc));
         return { ...base, filled: true, shape: { kind: "polygon", points: rings[0], closed: true }, ...(rings.length > 1 ? { rings } : {}) };
+      }
+      case "picture": {
+        // the outline (its clip boundary when it has one) stands in when the picture can't be placed
+        const outline = (s.clip ?? s.corners).map(sc);
+        return {
+          ...base,
+          shape: { kind: "polygon", points: outline, closed: true },
+          picture: { corners: s.corners.map(sc), clip: s.clip ? s.clip.map(sc) : null, bytes: s.bytes, file: s.file },
+        };
       }
       case "strokes": {
         // one polyline through every dash, the edges between dashes hidden, as Vectorworks keeps hatch strokes

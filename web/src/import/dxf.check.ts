@@ -8,7 +8,8 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { dxfCodePage, dxfPlacements, parseDxf, type DxfDrawing, type DxfShape } from "./dxf.ts";
+import type { Pt } from "../core/types.ts";
+import { dxfCodePage, dxfFontFamily, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfShape } from "./dxf.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -247,6 +248,236 @@ function zOf(s: DxfShape): unknown {
     "a WIPEOUT is a white fill over its boundary, the boundary scaled by its pixel vectors");
 }
 
+const near = (a: number, b: number, tol = 1e-9): boolean => Math.abs(a - b) <= tol;
+
+// ---- text styles: a STYLE table's width factor, oblique angle, font and fixed height reach its TEXT ----
+
+{
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "TABLES"],
+    [0, "TABLE"], [2, "STYLE"],
+    [0, "STYLE"], [2, "Wide"], [70, "0"], [40, "0"], [41, "0.75"], [50, "30"], [71, "0"], [42, "2.5"], [3, "txt"], [4, ""],
+    [0, "STYLE"], [2, "Fixed"], [70, "0"], [40, "3"], [41, "1"], [50, "0"], [71, "0"], [42, "2.5"], [3, "arial.ttf"], [4, ""],
+    [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "TEXT"], [8, "0"], [7, "Wide"], [10, "0"], [20, "0"], [40, "2"], [1, "Wide DXF"],
+    [0, "TEXT"], [8, "0"], [7, "Fixed"], [10, "0"], [20, "5"], [40, "2"], [1, "Fixed DXF"],
+    [0, "TEXT"], [8, "0"], [7, "Missing"], [10, "0"], [20, "10"], [40, "2"], [1, "Missing style"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const shape = (value: string): DxfShape | undefined => d.entities.find((e) => e.shape.kind === "text" && e.shape.text === value)?.shape;
+  const wide = shape("Wide DXF");
+  check(wide?.kind === "text" && near(wide.widthFactor ?? NaN, 0.75) && near(wide.oblique ?? NaN, 30) && wide.font === "txt" && near(wide.height, 2), "a TEXT in a STYLE of width 0.75 and oblique 30 degrees takes both and its font");
+  const fixed = shape("Fixed DXF");
+  check(fixed?.kind === "text" && near(fixed.height, 3) && fixed.font === "arial.ttf", "a TEXT in a STYLE with a fixed height is drawn at that height, whatever its own (2)");
+  const missing = shape("Missing style");
+  check(missing?.kind === "text" && missing.widthFactor === 1 && missing.oblique === 0 && missing.font === undefined && near(missing.height, 2), "a TEXT whose style is not in the table is drawn at normal width, upright, with no font named");
+}
+
+// ---- rays, construction lines, multilines and feature control frames -------------------------------
+
+{
+  // The drawn things span x 0 to 20 and y 0 to 5, so the extents are x -2 to 22 and y -2 to 7 (a tenth
+  // of the larger side on each side). The TOLERANCE sits inside them so it does not move the bounds.
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "20"], [21, "0"],
+    [0, "LINE"], [8, "0"], [10, "0"], [20, "5"], [11, "20"], [21, "5"],
+    [0, "RAY"], [8, "Rays"], [10, "5"], [20, "0"], [30, "0"], [11, "0"], [21, "1"], [31, "0"],
+    [0, "XLINE"], [8, "Rays"], [10, "5"], [20, "2"], [30, "0"], [11, "1"], [21, "0"], [31, "0"],
+    [0, "RAY"], [8, "Rays"], [10, "30"], [20, "0"], [30, "0"], [11, "1"], [21, "0"], [31, "0"],
+    [0, "MLINE"], [8, "Walls"], [2, "STANDARD"], [40, "1"], [70, "0"], [71, "0"], [72, "2"], [73, "2"],
+    [11, "0"], [21, "0"], [31, "0"], [12, "1"], [22, "0"], [32, "0"], [13, "0"], [23, "1"], [33, "0"],
+    [74, "2"], [41, "0"], [41, "0"], [75, "0"], [74, "2"], [41, "2"], [41, "0"], [75, "0"],
+    [11, "10"], [21, "0"], [31, "0"], [12, "1"], [22, "0"], [32, "0"], [13, "0"], [23, "1"], [33, "0"],
+    [74, "2"], [41, "0"], [41, "0"], [75, "0"], [74, "2"], [41, "2"], [41, "0"], [75, "0"],
+    [0, "TOLERANCE"], [8, "Notes"], [1, "AB"], [10, "8"], [20, "1"], [30, "0"], [11, "1"], [21, "0"], [31, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const ends = (s: DxfShape): [Pt, Pt] | null => (s.kind === "line" ? [s.a, s.b] : null);
+  const within = (p: Pt, x: number, y: number): boolean => near(p.x, x) && near(p.y, y);
+  const rays = d.entities.filter((e) => e.type === "RAY" || e.type === "XLINE");
+  const ray = d.entities.find((e) => e.type === "RAY" && e.shape.kind === "line" && near(e.shape.a.x, 5));
+  const up = ray ? ends(ray.shape) : null;
+  check(up !== null && within(up[0], 5, 0) && within(up[1], 5, 7), "a RAY runs from its start up to the top of the extents (y 7)");
+  const xl = rays.find((e) => e.type === "XLINE");
+  const xs = xl && xl.shape.kind === "line" ? [xl.shape.a, xl.shape.b] : [];
+  check(xs.length === 2 && xs.some((p) => within(p, -2, 2)) && xs.some((p) => within(p, 22, 2)), "an XLINE runs both ways to the extents: x -2 to 22, at its own y 2");
+  check(rays.length === 2 && d.skipped.RAY === 1, `a RAY that starts past the extents and points away is left out and counted (${JSON.stringify(d.skipped)})`);
+  const walls = d.entities.filter((e) => e.type === "MLINE");
+  const elementAt = (y: number): DxfShape | undefined => walls.map((e) => e.shape).find((s) => s.kind === "polyline" && s.points.every((p) => near(p.y, y)));
+  check(walls.length === 2 && elementAt(0) !== undefined && elementAt(2) !== undefined, "a two-element multiline is two polylines, at its element offsets 0 and 2 from its path");
+  const zero = elementAt(0);
+  check(zero?.kind === "polyline" && zero.points.length === 2 && near(zero.points[1].x, 10) && !zero.closed, "the zero-offset element runs (0,0) to (10,0), open");
+  const frame = d.entities.filter((e) => e.type === "TOLERANCE");
+  const text = frame.map((e) => e.shape).find((s) => s.kind === "text");
+  check(text?.kind === "text" && text.text === "AB", "a TOLERANCE draws its text");
+  check(frame.some((e) => e.shape.kind === "polyline" && e.shape.closed), "a TOLERANCE draws a closed box about its text");
+}
+
+// ---- polyline widths: a constant width is the pen weight, per-vertex widths are read and not drawn -----
+
+{
+  const lw = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [43, "0.5"], [40, "0.2"], [41, "0.4"], [10, "0"], [20, "0"], [10, "5"], [20, "0"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [43, "0.5"], [370, "25"], [10, "0"], [20, "0"], [10, "5"], [20, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const [plain, own] = lw.entities.filter((e) => e.type === "LWPOLYLINE");
+  check(plain?.style.weight === 0.5 && plain.shape.kind === "polyline" && plain.shape.points.length === 2, "a constant width of 0.5 is the pen weight of a polyline with none of its own");
+  check(own?.style.weight === 0.25, "a polyline's own weight (370, 25) beats its constant width");
+}
+
+// ---- IMAGE: its picture when the file is given beside the drawing, its outline and the file name when not
+
+{
+  const image = (clip: [number, number][] = []): [number, string][] => [
+    [0, "IMAGE"], [8, "0"], [340, "A1"], [10, "0"], [20, "0"], [11, "1"], [21, "0"], [12, "0"], [22, "1"],
+    [13, "4"], [23, "2"], [70, "1"],
+    ...(clip.length ? clip.flatMap(([x, y]): [number, string][] => [[14, String(x)], [24, String(y)]]) : []),
+  ];
+  const doc = (...entities: [number, string][]): string => dxf([
+    [0, "SECTION"], [2, "ENTITIES"], ...entities, [0, "ENDSEC"],
+    [0, "SECTION"], [2, "OBJECTS"], [0, "IMAGEDEF"], [5, "A1"], [1, "photo.png"], [0, "ENDSEC"], [0, "EOF"],
+  ].map(([c, v]) => [c, v] as [number, string]));
+  const bytes = Uint8Array.from([137, 80, 78, 71]);
+
+  // no picture file given: the outline (its four corners, 4 by 2 pixels at a unit each) and the name, counted
+  const bare = parseDxf(doc(...image()));
+  const outline = bare.entities.find((e) => e.type === "IMAGE")?.shape;
+  check(outline?.kind === "polyline" && outline.closed && outline.points.length === 4 && near(outline.points[2].x, 4) && near(outline.points[2].y, 2), "an IMAGE with no picture file is drawn as its outline, 4 by 2 pixels");
+  check(bare.skipped.IMAGE === 1 && bare.missingImages?.length === 1 && bare.missingImages[0] === "photo.png", "the IMAGE is counted as skipped and its file name, photo.png, is listed as missing");
+
+  // the file given beside the drawing, found by its base name whatever folder the drawing names
+  const given = parseDxf(doc(...image()), new Map(), new Map([["PHOTO.PNG", bytes]]));
+  const pic = given.entities.find((e) => e.type === "IMAGE")?.shape;
+  check(pic?.kind === "picture" && pic.file === "photo.png" && pic.bytes === bytes && pic.corners.length === 4 && near(pic.corners[1].x, 4), "an IMAGE whose file is given comes in as a picture on its rectangle");
+  check(given.skipped.IMAGE === undefined && (given.missingImages?.length ?? 0) === 0, "a given picture is not counted as skipped or missing");
+
+  // a clip boundary (a triangle in pixels) comes with the picture, for the import to cut it
+  const clipped = parseDxf(doc(...image([[0, 0], [4, 0], [0, 2]])), new Map(), new Map([["PHOTO.PNG", bytes]]));
+  const cut = clipped.entities.find((e) => e.type === "IMAGE")?.shape;
+  check(cut?.kind === "picture" && cut.clip !== null && cut.clip.length === 3, "a picture's clip boundary comes with it, three points");
+}
+
+// ---- binary DXF: the same drawing as bytes (one-byte or two-byte group codes) reads as its ASCII twin ---
+
+/**
+ * A binary DXF file from pairs, typed by group code as AutoCAD types them: 16-bit, 32-bit and 64-bit
+ * integers, 8-byte doubles, a flag byte, a length byte and chunk for 310 to 319, and otherwise a string
+ * ending in a zero byte. Release 12 (`r12`) writes one-byte group codes, with 255 then two bytes for a code
+ * past 254; later releases write two bytes. Written here from the reference's type table, which is the
+ * one the reader follows, so the twin check below proves the two agree on the same drawing.
+ */
+function binaryDxf(pairs: readonly (readonly [number, string])[], r12: boolean, encoding: BufferEncoding = "utf8"): Uint8Array {
+  const parts: Buffer[] = [Buffer.from("AutoCAD Binary DXF\r\n\x1a\0", "latin1")];
+  for (const [code, value] of pairs) {
+    const head = r12 && code < 255 ? Buffer.from([code]) : r12 ? Buffer.from([255, code & 0xff, code >> 8]) : Buffer.from([code & 0xff, code >> 8]);
+    parts.push(head);
+    if ((code >= 310 && code <= 319) || code === 1004) {
+      const bytes = Buffer.from(value, "hex");
+      parts.push(Buffer.from([bytes.length]), bytes);
+    } else if ((code >= 60 && code < 80) || (code >= 170 && code < 180) || (code >= 270 && code < 290) || (code >= 370 && code < 390) || (code >= 400 && code < 410) || (code >= 1060 && code < 1071)) {
+      const b = Buffer.alloc(2);
+      b.writeInt16LE(Number(value));
+      parts.push(b);
+    } else if ((code >= 90 && code < 100) || (code >= 420 && code < 460) || code === 1071) {
+      const b = Buffer.alloc(4);
+      b.writeInt32LE(Number(value));
+      parts.push(b);
+    } else if (code >= 160 && code < 170) {
+      const b = Buffer.alloc(8);
+      b.writeBigInt64LE(BigInt(value));
+      parts.push(b);
+    } else if ((code >= 10 && code < 60) || (code >= 110 && code < 150) || (code >= 210 && code < 240) || (code >= 460 && code < 470) || (code >= 1010 && code < 1060)) {
+      const b = Buffer.alloc(8);
+      b.writeDoubleLE(Number(value));
+      parts.push(b);
+    } else if (code >= 290 && code < 300) {
+      parts.push(Buffer.from([Number(value)]));
+    } else {
+      parts.push(Buffer.from(value, encoding), Buffer.from([0]));
+    }
+  }
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A drawing's pairs: a header with its version, the entities of the test drawing, and EOF. */
+function drawingPairs(version: string, entities: (readonly [number, string])[]): (readonly [number, string])[] {
+  return [
+    [0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, version], [9, "$INSUNITS"], [70, "4"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "TABLES"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"], [0, "BLOCK"], [8, "0"], [2, "DOT"], [10, "0"], [20, "0"], [30, "0"], [0, "LINE"], [8, "0"], [10, "0"], [20, "0"], [11, "2"], [21, "0"], [0, "ENDBLK"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"], ...entities, [0, "ENDSEC"],
+    [0, "EOF"],
+  ];
+}
+
+/** Entities that use the codes each release's binary types differently: doubles, integers, flags, strings, an app code past 254. */
+const TWIN_ENTITIES: (readonly [number, string])[] = [
+  [0, "LINE"], [8, "0"], [62, "1"], [10, "0.1"], [20, "0.30000000000000004"], [30, "0"], [11, "100.5"], [21, "-7.25"], [31, "0"],
+  [0, "CIRCLE"], [8, "Walls"], [62, "3"], [10, "10"], [20, "20"], [30, "0"], [40, "5"],
+  [0, "TEXT"], [8, "Walls"], [10, "1"], [20, "2"], [40, "2.5"], [1, "caf\u00e9 %%c5"], [50, "0"], [72, "1"], [11, "1"], [21, "2"],
+  [0, "LWPOLYLINE"], [8, "0"], [90, "3"], [70, "1"], [10, "0"], [20, "0"], [10, "4"], [20, "0"], [42, "0.5"], [10, "4"], [20, "3"],
+  [0, "INSERT"], [8, "0"], [2, "DOT"], [10, "50"], [20, "50"], [41, "2"], [42, "2"], [43, "1"], [50, "30"], [70, "2"], [71, "2"], [44, "10"], [45, "10"],
+  [0, "POINT"], [8, "0"], [10, "3"], [20, "4"], [30, "2.5"],
+  [0, "LINE"], [8, "0"], [10, "1"], [20, "1"], [11, "1"], [21, "1"], [1001, "APPNAME"],
+];
+
+/** The same drawing read from its ASCII text, and from its binary bytes in each release's form. */
+function twinCheck(version: string, r12: boolean, encoding: BufferEncoding, what: string): void {
+  const pairs = drawingPairs(version, TWIN_ENTITIES);
+  const ascii = parseDxf(dxf(pairs));
+  const bytes = binaryDxf(pairs, r12, encoding);
+  check(isBinaryDxf(bytes), `${what}: the bytes start with the binary sentinel`);
+  const binary = parseDxf(bytes);
+  check(binary.entities.length === ascii.entities.length && binary.entities.length > 0, `${what}: ${binary.entities.length} entities read, as the ASCII twin has ${ascii.entities.length}`);
+  check(JSON.stringify(binary.entities) === JSON.stringify(ascii.entities), `${what}: entities, colours, heights and text the same as the ASCII twin`);
+  check(JSON.stringify(binary.skipped) === JSON.stringify(ascii.skipped), `${what}: the same entities skipped`);
+  const line = binary.entities.find((e) => e.type === "LINE");
+  check(line?.shape.kind === "line" && line.shape.b.x === 100.5 && line.shape.a.y === 0.30000000000000004, `${what}: a double comes back exact (0.30000000000000004)`);
+  const text = binary.entities.find((e) => e.type === "TEXT");
+  check(text?.shape.kind === "text" && text.shape.text.startsWith("café"), `${what}: a string's non-ASCII text is decoded (${text?.shape.kind === "text" ? JSON.stringify(text.shape.text) : "no text"})`);
+}
+
+twinCheck("AC1009", true, "latin1", "binary R12 (one-byte codes, 255 escape, Windows-1252 text) reads as its ASCII twin");
+twinCheck("AC1015", false, "latin1", "binary R2000 (two-byte codes, Windows-1252 text, as before AC1021) reads as its ASCII twin");
+twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) reads as its ASCII twin");
+
+// the same binary bytes given as Windows-1252 pieces (the app's way when a file is not UTF-8) read as the bytes do
+{
+  const bytes = binaryDxf(drawingPairs("AC1032", TWIN_ENTITIES), false);
+  const pieces: string[] = [];
+  for (let i = 0; i < bytes.length; i += 97) pieces.push(new TextDecoder("windows-1252").decode(bytes.subarray(i, i + 97)));
+  check(JSON.stringify(parseDxf(pieces).entities) === JSON.stringify(parseDxf(bytes).entities), "binary bytes given as Windows-1252 pieces, cut anywhere, read the same as the bytes");
+}
+
+// a binary file stops at its EOF, and a file cut in the middle of a value is refused, not read past its end
+{
+  const bytes = binaryDxf(drawingPairs("AC1032", TWIN_ENTITIES), false);
+  const withJunk = new Uint8Array([...bytes, 0x00, 0x05, 0x01, 0x02]);
+  check(parseDxf(withJunk).entities.length === parseDxf(bytes).entities.length, "bytes after the binary file's EOF are not read");
+  let refused = "";
+  try {
+    parseDxf(bytes.subarray(0, bytes.length - 3));
+  } catch (e) {
+    refused = e instanceof Error ? e.message : String(e);
+  }
+  check(refused.includes("damaged") || refused.includes("ends"), `a binary file cut in the middle of a value is refused (${refused.slice(0, 70)})`);
+}
+
+// the data after the sentinel is needed: a bare sentinel is not a drawing
+{
+  let msg = "";
+  try {
+    parseDxf(new Uint8Array(Buffer.from("AutoCAD Binary DXF\r\n\x1a\0", "latin1")));
+  } catch (e) {
+    msg = e instanceof Error ? e.message : String(e);
+  }
+  check(msg.includes("no SECTION"), "a binary file with no SECTION is refused as not a DXF drawing");
+}
+
 // ---- DXF_SAMPLES: every file read and printed, one row each ------------------------------------------
 
 const samples = process.env.DXF_SAMPLES;
@@ -267,17 +498,23 @@ if (samples) {
     const name = relative(samples, path).slice(0, 47);
     let text: string;
     let codepage = "-";
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      codepage = dxfCodePage(bytes.subarray(0, 64 * 1024)) ?? "windows-1252";
-      text = new TextDecoder(codepage).decode(bytes);
+    // a binary file is read from its bytes; an ASCII one as text, in UTF-8 when valid, else its code page
+    if (isBinaryDxf(bytes)) {
+      text = "";
+      codepage = "binary";
+    } else {
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        codepage = dxfCodePage(bytes.subarray(0, 64 * 1024)) ?? "windows-1252";
+        text = new TextDecoder(codepage).decode(bytes);
+      }
     }
     const marker = /\$ACADVER\r?\n\s*1\r?\n\s*(\S+)/.exec(text.slice(0, 200000));
     const cp = /\$DWGCODEPAGE\r?\n\s*3\r?\n\s*(\S+)/.exec(text.slice(0, 200000));
     if (cp && codepage === "-") codepage = `${cp[1]}*`;
     try {
-      const d = parseDxf(text);
+      const d = parseDxf(codepage === "binary" ? bytes : text);
       const skipped = Object.values(d.skipped).reduce((a, b) => a + b, 0);
       const heights = d.entities.filter((e) => zOf(e.shape) !== undefined).length;
       const threeD = d.meshes.length + d.solids.length + heights;
@@ -289,6 +526,11 @@ if (samples) {
   }
   console.log(`${files.length} files, ${refused} refused`);
 }
+
+// ---- a text style's font file as the family the text is drawn in ----
+check(dxfFontFamily("arial.ttf") === "Arial" && dxfFontFamily("TIMES.TTF") === "Times New Roman" && dxfFontFamily("C:\\Windows\\Fonts\\cour.ttf") === "Courier New", "TrueType files name their families (arial.ttf is Arial, TIMES.TTF Times New Roman, a path's cour.ttf Courier New)");
+check(dxfFontFamily("txt") === undefined && dxfFontFamily("romans.shx") === undefined && dxfFontFamily("") === undefined && dxfFontFamily(undefined) === undefined, "SHX fonts (txt, romans.shx) and none leave the drawing's default");
+check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily("bahnschrift.ttf") === "Bahnschrift", "a family written out stays as it is; an unknown file is its name in title case");
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

@@ -10,7 +10,7 @@ import { blankDrawing } from "../core/blank.ts";
 import { bytesSource } from "../core/container.ts";
 import { type EditSession, openVwx } from "../core/index.ts";
 import { isCompoundFile } from "../import/cfb.ts";
-import { dxfCodePage, type DxfDrawing, parseDxf } from "../import/dxf.ts";
+import { dxfCodePage, type DxfDrawing, isBinaryDxf, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { gunzip } from "../import/gzip.ts";
@@ -194,7 +194,8 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl", bytes: Uint8Array
     // a .svgz is gzipped
     drawing = parseSvg(new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes));
   } else {
-    drawing = parseDxf(dxfPieces(bytes));
+    // a binary DXF is read from its bytes
+    drawing = parseDxf(isBinaryDxf(bytes) ? bytes : dxfPieces(bytes));
   }
   if (drawing.solids.length > 0) {
     progress("Meshing the 3D solids");

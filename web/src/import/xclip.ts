@@ -196,6 +196,10 @@ function clipShape(s: DxfShape, clip: Boundary): DxfShape[] {
     }
     case "fill":
       return clipFill(s, clip);
+    case "picture":
+      // a picture is kept whole when any corner is inside the boundary; its own clip boundary is kept with it
+      // for the import to cut (a picture that only partly meets the boundary is not cut here)
+      return s.corners.some((p) => clip.inside(p)) ? [s] : [];
   }
 }
 

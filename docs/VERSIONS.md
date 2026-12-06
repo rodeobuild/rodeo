@@ -40,7 +40,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
 | [Maya](#maya-ma-mb) | 1 | ⬜ | ⬜ |
-| [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 12 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
+| [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
 | [IFC](#ifc-ifc) | 9 | 3 ✅ 2 🟡❔ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
@@ -380,7 +380,7 @@ Checked without the program by: ezdxf's audit, LibreDWG, GDAL's ogrinfo.
 | AutoCAD 2010 to 2012 | AC1024 | 2009 | ✅ | ✅ | `2010` |  |
 | AutoCAD 2013 to 2017 | AC1027 | 2012 | ✅ | ✅ | `2013` |  |
 | AutoCAD 2018 and newer | AC1032 | 2017 | ✅ | ✅ | `2018` |  |
-| Binary DXF (Release 10 on) | AutoCAD Binary DXF |  | ⬜ | ⬜ |  |  |
+| Binary DXF (Release 10 on) | AutoCAD Binary DXF |  | ✅ | ⬜ |  | read as its ASCII twin reads; Rodeo writes ASCII |
 
 ### IFC (.ifc)
 

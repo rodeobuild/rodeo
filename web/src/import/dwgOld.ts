@@ -245,7 +245,7 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
       shown: color >= 0 && (flag & 1) === 0,
     });
   }
-  const tables: DxfTables = { layers, lineTypes, ltscale: 1 };
+  const tables: DxfTables = { layers, lineTypes, styles: new Map(), ltscale: 1 };
 
   const ctx: Ctx = { bytes, gen, layerNames, ltypeNames, skipped: {}, unreadable: {} };
   const model: Entry[] = [];

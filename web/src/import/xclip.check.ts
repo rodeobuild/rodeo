@@ -127,6 +127,8 @@ function pointsOf(e: DxfEntity): Pt[] {
       return [s.a, s.b];
     case "polyline":
       return [...s.points];
+    case "picture":
+      return [...s.corners];
     case "fill":
       return s.rings.flat();
     case "strokes":

@@ -301,7 +301,7 @@ export const LEDGER: readonly FormatVersions[] = [
   // exchange formats
   { format: "dxf", name: "AutoCAD DXF", extensions: ["dxf"], group: "exchange", writes: "r12", check: "ezdxf's audit, LibreDWG, GDAL's ogrinfo", versions: [
       ...acad((code) => DXF_READ[code] ?? "no", (id) => (DXF_WRITE.has(id) ? "yes" : id === "r12" ? "part" : "no"), (id) => DXF_NOTE[id]),
-      row("binary", "Binary DXF (Release 10 on)", undefined, "AutoCAD Binary DXF", "no", "no"),
+      row("binary", "Binary DXF (Release 10 on)", undefined, "AutoCAD Binary DXF", "yes", "no", "read as its ASCII twin reads; Rodeo writes ASCII"),
     ],
   },
   { format: "ifc", name: "IFC", extensions: ["ifc"], group: "exchange", writes: "4", check: "IfcOpenShell's validate; the buildingSMART validation service", versions: IFC },

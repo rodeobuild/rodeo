@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3558 parts: 269 ✅, 2088 🟡, 281 🟠, 920 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3564 parts: 271 ✅, 2092 🟡, 282 🟠, 919 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -55,7 +55,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 153 | 29 | 96 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 144 | 8 | 96 | 21 | 19 | 6% | 72% | 2026-12-06 | Proxy graphics: apply the colour (14), layer (16) and line type attributes inside a graphic; draw TEXT (10, 1… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Read BasicFileInfo's stream version from Autodesk's `rst_basic` sample of each year (2015 to 2027, all public… |
-| [Rhino (.3dm)](3dm.md) | 96 | 1 | 56 | 10 | 29 | 1% | 59% | 2026-12-06 | Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as… |
+| [Rhino (.3dm)](3dm.md) | 96 | 1 | 59 | 11 | 25 | 1% | 63% | 2026-12-06 | Keep the z of 2D curves and points on import, so 3D lines and polylines come in at their height. Blocked: the… |
 | [Blender (.blend)](blend.md) | 76 | 3 | 42 | 5 | 26 | 4% | 59% | 2026-12-06 | Find why the two public 5.x files come in empty (the scene walk in 5.x), with a Blender 5 to compare; moves t… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Warn when `unreadRootEntities` is above zero on a classic import, so a model that lost geometry says so (move… |
 | [Allplan (.ndw)](ndw.md) | 50 | 0 | 29 | 12 | 9 | 0% | 58% | 2026-12-06 | Find the class numbers of arcs, texts and hatchings in the 2027 public template files (starting from the 2D l… |
@@ -79,7 +79,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 74 | 1 | 26 | 3% | 74% | 2026-12-06 | Open binary DXF from the app and the converter: the diffs in `app/fileio.ts` (`readDxfText` returns binary by… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 4 | 73 | 1 | 26 | 4% | 74% | 2026-12-06 | Check a placed IMAGE in the browser with a public DXF and its picture, then apply the clip (crop the picture… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 77 | 0 | 53 | 3 | 21 | 0% | 69% | 2026-12-06 | Find why Infra-Road.ifc (IFC4X3_ADD2) reads no property sets and leaves 20 of its 65 parts with no group. |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
@@ -96,7 +96,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 83 | 12 | 51 | 5 | 15 | 14% | 76% | 2026-12-06 | Read `normals` and `primvars:st` on import (with their interpolation), so shading and texture coordinates com… |
+| [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 89 | 13 | 53 | 5 | 18 | 15% | 74% | 2026-12-06 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
 | [Autodesk FBX (.fbx)](fbx.md) | 80 | 23 | 34 | 4 | 19 | 29% | 71% | 2026-12-06 | Read a public FBX of each of 7.1, 7.2, 7.3, 7.5 and 7.7 that another program wrote (ufbx's and assimp's test… |
 | [glTF (.glb, .gltf)](glb.md) | 77 | 0 | 51 | 1 | 25 | 0% | 66% | 2026-12-06 | Read the base colour texture's alpha for MASK and BLEND (needs an image decode outside Node, or a PNG decoder… |
 | [Collada (.dae)](dae.md) | 55 | 0 | 39 | 2 | 14 | 0% | 71% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |

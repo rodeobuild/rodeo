@@ -6,6 +6,7 @@
 // the Open Design Alliance's freely published "Open Design Specification for .dwg files"; ACadSharp
 // (MIT licence) was the cross-check where the specification is unclear.
 
+import { proxyGraphic } from "./dwgProxy.ts";
 import type { Pt } from "../core/types.ts";
 import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
@@ -20,6 +21,7 @@ import {
   type DxfLayer,
   type DxfLineType,
   type DxfTables,
+  type DxfTextStyle,
   type Entry,
   type Pair,
   type XrefDef,
@@ -81,6 +83,7 @@ const XRECORD = 79;
 const BLOCK_HEADER = 49;
 const LAYER = 51;
 const LTYPE = 57;
+const STYLE = 53;
 /** Line weights in hundredths of a millimetre by the index a DWG keeps; 28 and 29 are by layer, 30 by block and 31 the default. */
 const LINE_WEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 /** Class-defined entities that are dimensions, drawn through their block like the fixed ones. */
@@ -1069,6 +1072,8 @@ interface Rec {
   readonly data?: Uint8Array;
   /** its extension dictionary's handle; 0 for none */
   readonly xdic: number;
+  /** a text's style, by the STYLE's handle; 0 for none */
+  readonly style?: number;
 }
 
 const BY_LAYER = -1;
@@ -1087,6 +1092,15 @@ interface DwgLayer {
   readonly shown: boolean;
   /** the index colour it was given, absent for a true colour */
   readonly index?: number;
+}
+
+/** A STYLE record: a text style's name, font file, width factor, oblique angle (degrees) and fixed height (0 when none). */
+interface DwgStyle {
+  readonly name: string;
+  readonly font: string;
+  readonly widthFactor: number;
+  readonly oblique: number;
+  readonly height: number;
 }
 
 interface BlockHeader {
@@ -1111,6 +1125,8 @@ interface Db {
   readonly unreadable: Record<string, number>;
   /** each DICTIONARY's entries: name to handle */
   readonly dicts: Map<number, Map<string, number>>;
+  /** each STYLE (text style) by handle */
+  readonly styles: Map<number, DwgStyle>;
   /** each SPATIAL_FILTER as DXF groups, and its own extension dictionary's handle */
   readonly filters: Map<number, { readonly pairs: Pair[]; readonly xdic: number }>;
   /** the XRECORDs that say a clip is inverted (they hold ACAD_INVERTEDCLIP_ROUNDTRIP) */
@@ -1135,7 +1151,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set() };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1157,6 +1173,16 @@ function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number]
  * anything else is passed over. `named` hears an entity's DXF name before its data is decoded, so
  * a failure can be counted against it.
  */
+/**
+ * Whether a proxy's own graphic is drawn for an object of this class name. Classes this reader draws by
+ * their own decoding, or leaves out on purpose (WIPEOUT, IMAGE, the underlays, lights, AEC objects and
+ * section objects), keep their skip: their graphic is a fill, a picture or a model, not an outline.
+ */
+const PROXY_NOT_DRAWN = new Set(["WIPEOUT", "IMAGE", "PDFUNDERLAY", "DWFUNDERLAY", "DGNUNDERLAY", "LIGHT", "SECTIONOBJECT"]);
+function proxyClassDrawn(name: string): boolean {
+  return !PROXY_NOT_DRAWN.has(name) && !name.startsWith("AEC_");
+}
+
 function readObject(
   f: DwgFile,
   buf: Uint8Array,
@@ -1176,7 +1202,7 @@ function readObject(
   const cls = type >= 500 ? classes.get(type) : undefined;
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== DICTIONARY && type !== XRECORD && !filter) return;
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== DICTIONARY && type !== XRECORD && !filter) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1189,11 +1215,13 @@ function readObject(
     r.room(eed * 8);
     r.pos += eed * 8;
   }
+  let graphic: Uint8Array | null = null;
   if (entity && r.bit()) {
-    // a proxy graphic image
+    // a proxy graphic image: the drawing the proxy's own program made, read for the shapes it holds
     const bytes = v >= 1024 ? r.bll() : r.rl();
     r.room(bytes * 8);
-    r.pos += bytes * 8;
+    graphic = new Uint8Array(bytes);
+    for (let i = 0; i < bytes; i++) graphic[i] = r.byte();
   }
   if (v <= 1014) hpos = start + r.rl();
   if (hpos < start || hpos > end) throw new Error("an object's handles are out of place");
@@ -1219,6 +1247,7 @@ function readObject(
     }
     if (type === LAYER) db.layers.set(handle, layerRecord(c, title));
     else if (type === LTYPE) db.lineTypes.set(handle, { name: title, dashes: lineTypeDashes(c) });
+    else if (type === STYLE) db.styles.set(handle, styleRecord(c, title));
     else db.blocks.set(handle, blockHeader(c, title));
     return;
   }
@@ -1227,9 +1256,23 @@ function readObject(
   // invisible entities are not drawn
   if ((head.invisible & 1) !== 0) return;
   const body = decodeEntity(c, type, cls?.name ?? "", name);
+  // an entity this reader does not draw comes back with no codes; a proxy with a graphic draws it instead
+  // a proxy's graphic draws it, each shape an entity of its own on the proxy's layer and in its space, for
+  // classes this reader does not draw (a WIPEOUT's or an IMAGE's graphic is its fill or picture, not an outline)
+  const proxy = graphic && body !== null && body.pairs.length === 0 && proxyClassDrawn(name) ? proxyGraphic(graphic) : null;
+  if (proxy?.refused) {
+    db.unreadable[name || `type ${type}`] = (db.unreadable[name || `type ${type}`] ?? 0) + 1;
+    return;
+  }
+  if (proxy && proxy.shapes.length > 0) {
+    for (const shape of proxy.shapes) {
+      db.recs.push({ handle, type: shape.type, pairs: [...shape.pairs, ...head.style], mode: head.mode, owner: head.owner, layer: head.layer, ref: 0, lineType: head.lineType, data: undefined, xdic: head.xdic, style: 0 });
+    }
+    return;
+  }
   if (body) {
     const pairs = [...body.pairs, ...head.style];
-    db.recs.push({ handle, type: body.type, pairs, mode: head.mode, owner: head.owner, layer: head.layer, ref: body.ref ?? 0, lineType: head.lineType, data: body.data, xdic: head.xdic });
+    db.recs.push({ handle, type: body.type, pairs, mode: head.mode, owner: head.owner, layer: head.layer, ref: body.ref ?? 0, lineType: head.lineType, data: body.data, xdic: head.xdic, style: body.style ?? 0 });
   }
 }
 
@@ -1281,6 +1324,25 @@ function layerRecord(c: Ctx, name: string): DwgLayer {
   if (v >= 1021) h.handle(c.handle); // material
   const lineType = h.handle(c.handle);
   return { name, color: rgb ?? aciColor(Math.abs(index) || 7), lineType, weight, shown, ...(rgb === null ? { index: Math.abs(index) || 7 } : {}) };
+}
+
+/**
+ * A STYLE record after its name: two flags (a shape file, and vertical text, as DXF's 70 bits 1 and 4 say), its
+ * fixed height, width factor, oblique angle (radians here), generation flags, last height, then its font file
+ * and big font. The width factor is 1 for normal text and the oblique angle is turned to degrees, as DXF gives it.
+ */
+function styleRecord(c: Ctx, name: string): DwgStyle {
+  const m = c.m;
+  m.bit(); // a shape file
+  m.bit(); // vertical text
+  const height = m.bd();
+  const width = m.bd();
+  const oblique = m.bd();
+  m.byte(); // text generation flags
+  m.bd(); // last height used
+  const font = text(c);
+  text(c); // big font
+  return { name, font, widthFactor: width > 0 ? width : 1, oblique: oblique / DEG, height: Math.max(0, height) };
 }
 
 /** A weight index as hundredths of a millimetre; negative (by layer, by block, the default) for the others. */
@@ -1475,6 +1537,8 @@ interface Body {
   readonly ref?: number;
   /** a solid, region or body's ACIS data, when the entity holds it (before R2013) */
   readonly data?: Uint8Array;
+  /** a text's style, by the STYLE's handle */
+  readonly style?: number;
 }
 
 const DEG = Math.PI / 180;
@@ -1651,6 +1715,13 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       const corners = [m.bs(), m.bs(), m.bs(), m.bs()];
       return { type: "VERTEX", pairs: [pair(70, 128), ...corners.map((v, k) => pair(71 + k, v))] };
     }
+    case 40: // RAY
+    case 41: // XLINE
+      return rayEntity(c, type === 40 ? "RAY" : "XLINE");
+    case 46: // TOLERANCE
+      return toleranceEntity(c);
+    case 47: // MLINE
+      return mlineEntity(c);
     case 3: // ATTDEF
     case 4: // BLOCK
     case 5: // ENDBLK
@@ -1860,6 +1931,8 @@ function lineEntity(c: Ctx): Body {
 function textEntity(c: Ctx, attrib: boolean): Body {
   const m = c.m;
   const v = c.f.v;
+  // the text style's handle is the first handle a text has after its common ones
+  const style = c.h.handle(c.handle);
   let ins: Pt;
   let align: Pt | null = null;
   let n: { x: number; y: number; z: number };
@@ -1911,7 +1984,7 @@ function textEntity(c: Ctx, attrib: boolean): Body {
       pairs.push(pair(70, m.byte()));
     }
   }
-  return { type: attrib ? "ATTRIB" : "TEXT", pairs };
+  return { type: attrib ? "ATTRIB" : "TEXT", pairs, style };
 }
 
 /** MTEXT: its anchor, direction, height, attachment and text, in world coordinates. */
@@ -1928,7 +2001,9 @@ function mtextEntity(c: Ctx): Body {
   m.bd();
   m.bd(); // extents
   const value = text(c);
-  return { type: "MTEXT", pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(71, attach), pair(1, value)] };
+  // its style's handle comes after the common handles, as in a TEXT
+  const style = c.h.handle(c.handle);
+  return { type: "MTEXT", pairs: [...at(10, ins), ...at(11, dir), pair(40, height), pair(71, attach), pair(1, value)], style };
 }
 
 /** INSERT and MINSERT: the block, where, how scaled and turned, and for MINSERT the array. */
@@ -2001,17 +2076,78 @@ function dimensionEntity(c: Ctx): Body {
   return { type: "DIMENSION", pairs: [...at(12, clone), ...extrusion(n)], ref: c.h.handle(c.handle) };
 }
 
+/** RAY and XLINE: the point they start from and the direction they run in (a unit vector). */
+function rayEntity(c: Ctx, type: "RAY" | "XLINE"): Body {
+  const m = c.m;
+  const start = m.bd3();
+  const dir = m.bd3();
+  return { type, pairs: [...at(10, start), ...at(11, dir)] };
+}
+
+/**
+ * TOLERANCE (a feature control frame): before R2004 a short the file does not use, then the height and
+ * the dimension gap (both skipped, the box is drawn from the text). Then its insertion point, the x
+ * direction of its text, its normal, the text itself, and the dimension style handle.
+ */
+function toleranceEntity(c: Ctx): Body {
+  const m = c.m;
+  if (c.f.v <= 1014) {
+    m.bs();
+    m.bd(); // height
+    m.bd(); // dimension gap
+  }
+  const ins = m.bd3();
+  const dir = m.bd3();
+  const n = m.bd3();
+  const value = text(c);
+  c.h.handle(c.handle); // dimension style
+  return { type: "TOLERANCE", pairs: [...at(10, ins), ...at(11, dir), pair(1, value), ...extrusion(n)] };
+}
+
+/**
+ * MLINE: its scale and justification, base point and extrusion, flags (closed is bit 2) and how many
+ * lines its style has. Then each vertex: its position, the direction of its segment, its miter direction,
+ * and for each style line its segment parameters and its area fill parameters. Then the style handle.
+ */
+function mlineEntity(c: Ctx): Body {
+  const m = c.m;
+  const scale = m.bd();
+  const justification = m.byte();
+  const base = m.bd3();
+  const n = m.bd3();
+  const flags = m.bs();
+  const lines = m.byte();
+  const count = m.bs();
+  const pairs: Pair[] = [pair(40, scale), pair(70, justification), ...at(10, base), pair(71, flags), pair(73, lines), pair(72, count), ...extrusion(n)];
+  for (let k = 0; k < count; k++) {
+    const p = m.bd3();
+    const dir = m.bd3();
+    const miter = m.bd3();
+    pairs.push(...at(11, p), ...at(12, dir), ...at(13, miter));
+    for (let j = 0; j < lines; j++) {
+      const segs = m.bs();
+      pairs.push(pair(74, segs));
+      for (let s = 0; s < segs; s++) pairs.push(pair(41, m.bd()));
+      const fills = m.bs();
+      pairs.push(pair(75, fills));
+      for (let f = 0; f < fills; f++) m.bd();
+    }
+  }
+  c.h.handle(c.handle); // style
+  return { type: "MLINE", pairs };
+}
+
 function lwPolyline(c: Ctx): Body {
   const m = c.m;
   const flags = m.bs();
-  if ((flags & 4) !== 0) m.bd(); // constant width
+  const width = (flags & 4) !== 0 ? m.bd() : null; // constant width, kept as the pen weight
   if ((flags & 8) !== 0) m.bd(); // elevation
   if ((flags & 2) !== 0) m.bd(); // thickness
   const n = (flags & 1) !== 0 ? m.bd3() : { x: 0, y: 0, z: 1 };
   const count = m.bl();
   const bulges = (flags & 0x10) !== 0 ? m.bl() : 0;
-  if ((flags & 0x400) !== 0) m.bl(); // vertex ids
-  if ((flags & 0x20) !== 0) m.bl(); // widths
+  const ids = (flags & 0x400) !== 0 ? m.bl() : 0;
+  const widths = (flags & 0x20) !== 0 ? m.bl() : 0;
   m.room(count * 2 + bulges * 2);
   const pts: Pt[] = [];
   if (c.f.v <= 1014) {
@@ -2027,8 +2163,17 @@ function lwPolyline(c: Ctx): Body {
   }
   const bulge: number[] = [];
   for (let k = 0; k < bulges; k++) bulge.push(m.bd());
+  for (let k = 0; k < ids; k++) m.bl(); // vertex ids: not used by the drawing
+  // per-vertex start and end widths, read but not drawn as a taper
+  const taper: [number, number][] = [];
+  for (let k = 0; k < widths; k++) taper.push([m.bd(), m.bd()]);
   const pairs: Pair[] = [pair(70, (flags & 0x200) !== 0 ? 1 : 0)];
-  pts.forEach((p, k) => pairs.push(...at(10, p), pair(42, bulge[k] ?? 0)));
+  if (width !== null) pairs.push(pair(43, width));
+  pts.forEach((p, k) => {
+    pairs.push(...at(10, p), pair(42, bulge[k] ?? 0));
+    const t = taper[k];
+    if (t) pairs.push(pair(40, t[0]), pair(41, t[1]));
+  });
   return { type: "LWPOLYLINE", pairs: [...pairs, ...extrusion(n)] };
 }
 
@@ -2359,6 +2504,9 @@ function partsOf(db: Db, header: Header): DwgParts {
     // a multileader's arrowheads name their blocks, as its DXF does once read (leaderArrows)
     const own = r.type === "MULTILEADER" ? leaderArrows(r.pairs, arrowOf) : r.pairs;
     const pairs = [...own, pair(8, db.layers.get(r.layer)?.name ?? "0")];
+    // a text's style is named by group 7, which the walk looks up in the tables (as the DXF's own is)
+    const style = r.style ? db.styles.get(r.style) : undefined;
+    if (style && (r.type === "TEXT" || r.type === "ATTRIB" || r.type === "MTEXT")) pairs.push(pair(7, style.name));
     const lt = lineTypeName(r.lineType);
     if (lt !== null) pairs.push(pair(6, lt));
     // an external reference is named by its own block name, which the walk finds among the xrefs
@@ -2401,7 +2549,9 @@ function partsOf(db: Db, header: Header): DwgParts {
     layers.set(l.name.toUpperCase(), { color: l.color, lineType: lineTypeName(l.lineType) ?? "", weight: l.weight, shown: l.shown, ...(l.index !== undefined ? { index: l.index } : {}) });
   }
   const lineTypes = new Map([...db.lineTypes.values()].map((lt): [string, DxfLineType] => [lt.name.toUpperCase(), lt]));
-  const tables: DxfTables = { layers, lineTypes, ltscale: header.ltscale };
+  const styles = new Map<string, DxfTextStyle>();
+  for (const st of db.styles.values()) styles.set(st.name.toUpperCase(), { font: st.font, widthFactor: st.widthFactor, oblique: st.oblique, height: st.height });
+  const tables: DxfTables = { layers, lineTypes, styles, ltscale: header.ltscale };
   return { model: emit(model), paper, emit, blocks, tables, xrefs };
 }
 

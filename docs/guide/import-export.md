@@ -72,11 +72,15 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 **File › Import › Import DXF…** (or dropping a `.dxf` on the window) brings a DXF drawing into the active layer. It reads the same objects as [DWG files](#dwg-files), polylines with their bulges and points as 2D loci, curve-fit and spline-fit polylines as their curves, closed splines closed, wipeouts as white fills and the arrays of the oldest DXF files (AutoCAD 2.10) repeated. A drawing from before AutoCAD 2007 that isn't UTF-8 is read in the code page its header names, so Japanese, Chinese, Korean, Cyrillic and other texts come in right. Each DXF layer becomes a class, and the import is one undo step. Binary DXF files are refused with a message.
 
+Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) comes in as a picture when you drop the DXF together with its picture file; a turned image, or one whose picture isn't there, comes in as its outline, and the message names the picture to drop with it.
+
 ### DWG files
 
 **File › Open** (or dropping a `.dwg` on the start screen) opens an AutoCAD DWG file as a new drawing, and **File › Import › Import DWG…** (or dropping one on the window) brings one into the drawing you have open. It reads every release from R13 to the 2018 format AutoCAD still saves, and the older Release 9, 10, 11 and 12 drawings, with no need to save it as DXF first. A drawing from before Release 9 is refused with what to do.
 
 - Lines, arcs, circles, ellipses, polylines, splines, points, text, blocks (dynamic blocks too), dimensions, leaders, multileaders, tables and hatches come in at the drawing's own size, each DWG layer becoming a class.
+- Rays and construction lines come in drawn across the drawing, multilines as their lines, tolerance frames as a box with their text, and the graphics a custom object keeps for programs that don't know it (proxy graphics) as lines and circles.
+- Text takes its text style's TrueType font (Arial, Times New Roman…); AutoCAD's own SHX fonts come in in your drawing's font.
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
 - Objects keep their colour (the nearest in your palette) and line weight. Solid and gradient hatches come in filled, patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across when your drawing already has a line type to copy.

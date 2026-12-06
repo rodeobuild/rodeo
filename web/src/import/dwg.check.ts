@@ -165,6 +165,7 @@ function le(n: number, bytes: number): Uint8Array {
 const ascii = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
 const LAYER = 51;
+const STYLE = 53;
 const BLOCK_HEADER = 49;
 const TEXT = 1;
 const INSERT = 7;
@@ -254,6 +255,20 @@ const xrefBlock = (v: number, handle: number, name: string, base: Pt, path: stri
     d.tv(path);
   });
 
+/** A text style: its font file, width factor, oblique angle (radians) and fixed height (0 when none). */
+const styleObj = (v: number, handle: number, name: string, font: string, width: number, oblique = 0, height = 0): Obj =>
+  tableObject(v, handle, STYLE, name, (d) => {
+    d.bit(0); // not a shape file
+    d.bit(0); // not vertical
+    d.bd(height);
+    d.bd(width);
+    d.bd(oblique);
+    d.rc(0); // generation flags
+    d.bd(0); // last height used
+    d.tv(font);
+    d.tv(""); // big font
+  });
+
 interface Place {
   /** 0 in a block (`owner` says which), 1 paper space, 2 model space */
   readonly mode: number;
@@ -267,10 +282,15 @@ interface Place {
 }
 
 /** An entity: the common head every one starts with, then `body` writes its own data and handles. */
-function entity(v: number, handle: number, type: number, p: Place, body: (d: BitWriter, h: BitWriter) => void): Obj {
+function entity(v: number, handle: number, type: number, p: Place, body: (d: BitWriter, h: BitWriter) => void, graphic?: Uint8Array): Obj {
   const data = new BitWriter();
   const handles = new BitWriter();
-  data.bit(0); // no proxy graphics
+  // a proxy graphic image: its flag, its size as a raw long, then its bytes
+  data.bit(graphic ? 1 : 0);
+  if (graphic) {
+    data.rl(graphic.length);
+    for (const b of graphic) data.num(b, 8);
+  }
   data.bb(p.mode);
   if (p.mode === 0) handles.handle(p.owner ?? 0);
   data.bl(0);
@@ -305,9 +325,9 @@ const circle = (v: number, handle: number, p: Place, c: Pt, r: number): Obj =>
     d.bit(1); // extrusion +z
   });
 
-/** TEXT with every value at its default but the turn (radians) and height. */
-const text = (v: number, handle: number, p: Place, at: Pt, height: number, turn: number, value: string): Obj =>
-  entity(v, handle, TEXT, p, (d) => {
+/** TEXT with every value at its default but the turn (radians) and height, and its style's handle (0 for none). */
+const text = (v: number, handle: number, p: Place, at: Pt, height: number, turn: number, value: string, style = 0): Obj =>
+  entity(v, handle, TEXT, p, (d, h) => {
     d.rc(0xf7);
     d.rd(at.x);
     d.rd(at.y);
@@ -316,6 +336,7 @@ const text = (v: number, handle: number, p: Place, at: Pt, height: number, turn:
     d.rd(turn);
     d.rd(height);
     d.tv(value);
+    h.handle(style, 5); // the text style, after the common handles
   });
 
 /** An INSERT scaled the same on every axis and turned `turn` radians. */
@@ -370,6 +391,18 @@ function objects(v: number): Obj[] {
     insert(v, 0x42, { mode: 2, layer: 0x10, colour: { rgb: 0x123456 }, weight: 7 }, 0x20, { x: 100, y: 50 }, 2, Math.PI / 2),
     line(v, 0x43, { mode: 2, layer: 0x10, invisible: true }, { x: 0, y: 0 }, { x: -5, y: -5 }),
     line(v, 0x44, { mode: 1, layer: 0x10 }, { x: 0, y: 0 }, { x: 5, y: 5 }),
+  ];
+}
+
+/** The drawing above, with three text styles and three texts in them: a wide one, a fixed height, and one with none. */
+function styledObjects(v: number): Obj[] {
+  return [
+    ...objects(v),
+    styleObj(v, 0x50, "Wide", "txt", 0.75, 0.5),
+    styleObj(v, 0x51, "Fixed", "arial.ttf", 1, 0, 3),
+    text(v, 0x52, { mode: 2, layer: 0x11, colour: 5, weight: 31 }, { x: 10, y: 60 }, 2.5, 0, "Wide text", 0x50),
+    text(v, 0x53, { mode: 2, layer: 0x11, colour: 5, weight: 31 }, { x: 10, y: 80 }, 2, 0, "Fixed text", 0x51),
+    text(v, 0x54, { mode: 2, layer: 0x11, colour: 5, weight: 31 }, { x: 10, y: 100 }, 2.5, 0, "Plain text"),
   ];
 }
 
@@ -507,6 +540,23 @@ for (const [label, bytes, release] of [
   const insertColour = release === "2000" ? 0x000000 : 0x123456;
   check(ci?.style.color === insertColour && ci.style.weight === 0.25, `${label}: the circle by block takes the insert's colour and weight`);
   check([...d.hiddenLayers].join() === "NOTES", `${label}: the layer that is off is hidden`);
+}
+
+// ---- text styles: a STYLE's width factor, oblique angle, font and fixed height reach its TEXT ---------
+
+{
+  const d = parseDwg(r2000(styledObjects(1015)));
+  const find = (value: string): DxfShape | undefined => {
+    const e = d.entities.find((x) => x.type === "TEXT" && x.shape.kind === "text" && x.shape.text === value);
+    return e?.shape;
+  };
+  const wide = find("Wide text");
+  check(wide?.kind === "text" && near(wide.widthFactor ?? NaN, 0.75) && near(wide.oblique ?? NaN, 0.5 * 180 / Math.PI, 1e-9) && wide.font === "txt", `a TEXT in a style with width 0.75 and oblique 0.5 radians takes both, and its font "txt" (${JSON.stringify(wide)})`);
+  const fixed = find("Fixed text");
+  check(fixed?.kind === "text" && near(fixed.height, 3) && fixed.font === "arial.ttf", "a TEXT in a style with a fixed height of 3 is drawn at 3, whatever its own height (2)");
+  const plain = find("Plain text");
+  check(plain?.kind === "text" && plain.widthFactor === 1 && plain.oblique === 0 && plain.font === undefined && near(plain.height, 2.5), "a TEXT with no style is drawn at normal width, upright, with no font named");
+  check(d.skipped.TEXT === undefined && d.unreadable.TEXT === undefined, "the styled texts are read, none skipped");
 }
 
 // ---- files it does not read --------------------------------------------------------------
@@ -1077,6 +1127,141 @@ const sabBytes = concat(
 }
 
 // ---- public sample files, when there are some ---------------------------------------------------
+
+// ---- rays, construction lines, multilines and feature control frames (R2000 bytes) -----------------------
+
+const RAY_T = 40;
+const XLINE_T = 41;
+const TOLERANCE_T = 46;
+const MLINE_T = 47;
+
+const ray = (v: number, handle: number, p: Place, type: number, start: Pt, dir: Pt): Obj =>
+  entity(v, handle, type, p, (d) => {
+    d.bd3(start.x, start.y);
+    d.bd3(dir.x, dir.y);
+  });
+
+/** Two vertices, at (0,0) and (10,0), each with two elements: the first at the path, the second 2 along its miter. Open (flags 1). */
+const mline = (v: number, handle: number, p: Place): Obj =>
+  entity(v, handle, MLINE_T, p, (d, h) => {
+    d.bd(20); // scale
+    d.rc(0); // justification
+    d.bd3(0, 0);
+    d.bd3(0, 0, 1);
+    d.bs(1); // open
+    d.rc(2); // lines in the style
+    d.bs(2); // vertices
+    for (const x of [0, 10]) {
+      d.bd3(x, 0);
+      d.bd3(1, 0);
+      d.bd3(0, 1);
+      for (const offset of [0, 2]) {
+        d.bs(2); // segment parameters
+        d.bd(offset);
+        d.bd(0);
+        d.bs(0); // area fill parameters
+      }
+    }
+    h.handle(0); // style
+  });
+
+/** A feature control frame at `at`, its text along the x axis. */
+const tolerance = (v: number, handle: number, p: Place, at: Pt, value: string): Obj =>
+  entity(v, handle, TOLERANCE_T, p, (d, h) => {
+    d.bd3(at.x, at.y);
+    d.bd3(1, 0);
+    d.bd3(0, 0, 1);
+    d.tv(value);
+    h.handle(0); // dimension style
+  });
+
+{
+  const at = { mode: 2, layer: 0x11, colour: 5, weight: 31 };
+  const d = parseDwg(r2000([
+    ...objects(1015),
+    ray(1015, 0x60, at, RAY_T, { x: 5, y: 0 }, { x: 0, y: 1 }),
+    ray(1015, 0x61, at, XLINE_T, { x: 5, y: 2 }, { x: 1, y: 0 }),
+    mline(1015, 0x62, at),
+    tolerance(1015, 0x63, at, { x: 8, y: 1 }, "AB"),
+  ]));
+  const shapes = (type: string): DxfShape[] => d.entities.filter((e) => e.type === type).map((e) => e.shape);
+  const rays = shapes("RAY");
+  const up = rays.find((s) => s.kind === "line" && near(s.a.x, 5) && near(s.a.y, 0));
+  check(up?.kind === "line" && near(up.b.x, 5) && up.b.y > 0, "a RAY starts at its point and runs up to the extents of the drawing");
+  const xl = shapes("XLINE").find((s) => s.kind === "line");
+  check(xl?.kind === "line" && near(xl.a.y, 2) && near(xl.b.y, 2) && Math.min(xl.a.x, xl.b.x) < 5 && Math.max(xl.a.x, xl.b.x) > 5, "an XLINE runs both ways through its point, at its own height");
+  const els = shapes("MLINE");
+  check(els.length === 2 && els.some((s) => s.kind === "polyline" && s.points.every((p) => near(p.y, 0))) && els.some((s) => s.kind === "polyline" && s.points.every((p) => near(p.y, 2))), "a two-element MLINE is two polylines, at offsets 0 and 2 from its path");
+  const frame = shapes("TOLERANCE");
+  check(frame.some((s) => s.kind === "text" && s.text === "AB") && frame.some((s) => s.kind === "polyline" && s.closed), "a TOLERANCE is its text in a closed box");
+  check(["RAY", "XLINE", "MLINE", "TOLERANCE"].every((t) => d.skipped[t] === undefined && d.unreadable[t] === undefined), "none of the four is skipped or unreadable");
+}
+
+// ---- LWPOLYLINE with a constant width, vertex ids and per-vertex widths (R2000 bytes) ---------------------
+
+{
+  const at = { mode: 2, layer: 0x11, colour: 5, weight: 31 };
+  const poly = entity(1015, 0x64, 77, at, (d) => {
+    d.bs(4 | 0x20 | 0x400); // constant width, widths, vertex ids
+    d.bd(0.5); // constant width
+    d.bl(2); // vertices
+    d.bl(2); // vertex ids
+    d.bl(2); // widths
+    d.rd(10);
+    d.rd(20);
+    d.dd(30, 10);
+    d.dd(20, 20);
+    d.bl(7); // vertex id
+    d.bl(8); // vertex id
+    d.bd(0.2);
+    d.bd(0.2);
+    d.bd(0.4);
+    d.bd(0.1);
+  });
+  const d = parseDwg(r2000([...objects(1015), poly]));
+  const e = d.entities.find((x) => x.type === "LWPOLYLINE");
+  check(e?.shape.kind === "polyline" && e.shape.points.length === 2 && nearPt(e.shape.points[0], { x: 10, y: 20 }) && nearPt(e.shape.points[1], { x: 30, y: 20 }), "an LWPOLYLINE with vertex ids and widths reads its two vertices, past the ids and widths");
+  check(e !== undefined && near(e.style.weight ?? NaN, 0.5), "its constant width (0.5) is its pen weight");
+  check(d.unreadable.LWPOLYLINE === undefined && d.skipped.LWPOLYLINE === undefined, "the polyline is read, none skipped");
+}
+
+// ---- proxy graphics: the shapes of a proxy's drawing (R2000 bytes) -------------------------------------
+
+/** One proxy graphic record: its size (counting the 8 header bytes), its command, an optional count, then doubles. */
+function proxyRecord(type: number, count: number | null, values: number[]): Uint8Array {
+  const head = count === null ? 0 : 4;
+  const out = new Uint8Array(8 + head + values.length * 8);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, out.length, true);
+  view.setUint32(4, type, true);
+  if (count !== null) view.setUint32(8, count, true);
+  values.forEach((x, i) => view.setFloat64(8 + head + i * 8, x, true));
+  return out;
+}
+
+{
+  const at = { mode: 2, layer: 0x11, colour: 5, weight: 31 };
+  const body = (): void => {};
+  const shapes = parseDwg(r2000([
+    ...objects(1015),
+    entity(1015, 0x70, 498, at, body, concat(
+      proxyRecord(2, null, [1, 2, 0, 3, 0, 0, 1]), // a circle: centre, radius, normal
+      proxyRecord(6, 3, [0, 0, 0, 10, 0, 0, 10, 5, 0]), // a polyline of three vertices
+      proxyRecord(10, null, [1, 2]), // text: not drawn, left out
+    )),
+  ]));
+  const base = parseDwg(r2000(objects(1015))).entities.filter((e) => e.type === "CIRCLE").length;
+  check(shapes.entities.filter((e) => e.type === "CIRCLE").length === base + 1, "a proxy's circle comes in as a circle");
+  const poly = shapes.entities.find((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline");
+  check(poly?.shape.kind === "polyline" && poly.shape.points.length === 3 && nearPt(poly.shape.points[2], { x: 10, y: 5 }), "a proxy's polyline comes in with its three vertices");
+  check(shapes.skipped.ACAD_PROXY_ENTITY === undefined, "a proxy whose shapes are read is not counted as skipped");
+
+  const moved = parseDwg(r2000([
+    ...objects(1015),
+    entity(1015, 0x71, 498, at, body, concat(proxyRecord(2, null, [1, 2, 0, 3, 0, 0, 1]), proxyRecord(29, null, [0, 0, 0, 0, 0, 0, 0, 0]))),
+  ]));
+  check(moved.entities.filter((e) => e.type === "CIRCLE").length === base && moved.skipped.ACAD_PROXY_ENTITY === 1, "a proxy whose graphic moves its shapes with a matrix is refused whole and counted as skipped");
+}
 
 const samples = process.env.DWG_SAMPLES;
 if (samples) {

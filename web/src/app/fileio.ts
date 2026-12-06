@@ -1,7 +1,7 @@
 // File access: File System Access API when available, otherwise <input> and
 // download fallbacks. Also installs window-wide drag and drop.
 
-import { dxfCodePage } from "../import/dxf.ts";
+import { dxfCodePage, isBinaryDxf } from "../import/dxf.ts";
 import { h } from "./dom.ts";
 import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
@@ -210,6 +210,8 @@ const DXF_PIECE = 8 * 1024 * 1024;
  * still opens: the DXF reader takes the pieces one after another (parseDxf, dxfSource).
  */
 export async function readDxfText(file: Blob): Promise<string[]> {
+  // a binary DXF goes through as Windows-1252, a character a byte, which the reader turns back into its bytes
+  if (isBinaryDxf(new Uint8Array(await file.slice(0, 32).arrayBuffer()))) return decodeDxfPieces(file, "windows-1252");
   try {
     return await decodeDxfPieces(file, "utf-8");
   } catch {

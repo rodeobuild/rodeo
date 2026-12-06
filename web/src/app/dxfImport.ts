@@ -11,7 +11,7 @@
 // (xrefs) are drawn from the files given for them: when one is not found, the user is asked for the
 // files first (withXrefs).
 
-import type { Attributes, EditSession, NewShape } from "../core/index.ts";
+import type { Attributes, EditSession, NewShape, Pt } from "../core/index.ts";
 import { parseDgn } from "../import/dgn.ts";
 import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
@@ -34,6 +34,7 @@ import {
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
+import { pictureOf, type Picture } from "./images.ts";
 import { pickDgn, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showLoading } from "./loading.ts";
@@ -246,18 +247,59 @@ function readyToImport(kind: "DXF" | "DWG" | "DGN" | "SVG" | "HPGL"): boolean {
 
 /** Imports DXF text (read from `file`) into the active layer, with the external references it needs; the outcome is shown in the selection and a toast. */
 async function importDxfText(file: Blob, text: string[], name: string, scene: Scene, view: View, options: ImportOptions): Promise<void> {
+  // the pictures its IMAGEs show, picked or dropped with it, by upper-case file name
+  const images = await siblingImages(options.siblings);
   let drawing: DxfDrawing;
   try {
-    drawing = await whileShown(name, file.size, () => parseDxf(text));
+    drawing = await whileShown(name, file.size, () => parseDxf(text, new Map(), images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
     fileIn(file, name, errorMessage(err));
     return;
   }
-  const read = await withXrefs(drawing, name, (xrefs) => parseDxf(text, xrefs), options);
+  const read = await withXrefs(drawing, name, (xrefs) => parseDxf(text, xrefs, images), options);
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
-  if (await whileShown(name, file.size, () => placeDrawing(meshed, name, "Import DXF", scene, view, "", read.missing))) fileIn(file, name);
+  const pictures = await decodePictures(meshed);
+  if (await whileShown(name, file.size, () => placeDrawing(meshed, name, "Import DXF", scene, view, "", read.missing, pictures))) fileIn(file, name);
+  if (meshed.missingImages?.length) {
+    const n = meshed.missingImages.length;
+    toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF together with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
+  }
+}
+
+/** The pictures among `files`, by upper-case base name, as the DXF reader looks an IMAGE's file up. */
+async function siblingImages(files: readonly File[] | undefined): Promise<Map<string, Uint8Array>> {
+  const out = new Map<string, Uint8Array>();
+  for (const f of files ?? []) if (/\.(png|jpe?g|gif|bmp|webp|tiff?)$/i.test(f.name)) out.set(f.name.toUpperCase(), new Uint8Array(await f.arrayBuffer()));
+  return out;
+}
+
+/** Each IMAGE's picture as the drawing keeps it (PNG or JPEG, with its size in pixels); one the browser can't open is left out. */
+async function decodePictures(drawing: DxfDrawing): Promise<Map<Uint8Array, Picture>> {
+  const out = new Map<Uint8Array, Picture>();
+  for (const e of drawing.entities) {
+    if (e.shape.kind !== "picture" || out.has(e.shape.bytes)) continue;
+    try {
+      out.set(e.shape.bytes, await pictureOf(new Blob([new Uint8Array(e.shape.bytes)])));
+    } catch {
+      // drawn as its outline
+    }
+  }
+  return out;
+}
+
+/** The box of four corners when its sides run along the axes, else null (a turned picture). */
+function axisBox(corners: readonly Pt[]): { x0: number; y0: number; x1: number; y1: number } | null {
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const y0 = Math.min(...ys);
+  const y1 = Math.max(...ys);
+  const tol = 1e-6 * Math.max(1, x1 - x0, y1 - y0);
+  const onEdge = corners.every((p) => (Math.abs(p.x - x0) <= tol || Math.abs(p.x - x1) <= tol) && (Math.abs(p.y - y0) <= tol || Math.abs(p.y - y1) <= tol));
+  return onEdge && x1 - x0 > tol && y1 - y0 > tol ? { x0, y0, x1, y1 } : null;
 }
 
 /**
@@ -285,7 +327,16 @@ async function withSolids<T extends DxfDrawing>(drawing: T, name: string): Promi
  * the toast's first words, and `missing` names the external references not found. False when there
  * was nowhere to place them or the step failed.
  */
-function placeDrawing(drawing: DxfDrawing, name: string, undo: string, scene: Scene, view: View, from: string, missing: readonly string[] = []): boolean {
+function placeDrawing(
+  drawing: DxfDrawing,
+  name: string,
+  undo: string,
+  scene: Scene,
+  view: View,
+  from: string,
+  missing: readonly string[] = [],
+  pictures: ReadonlyMap<Uint8Array, Picture> = new Map(),
+): boolean {
   const session = store.session;
   // the picker is open while the user chooses, so the layer is read again here
   const layerId = store.activeLayerId;
@@ -338,7 +389,7 @@ function placeDrawing(drawing: DxfDrawing, name: string, undo: string, scene: Sc
       const leftOut = (p: DxfPlacement): void => {
         skipped[p.type] = (skipped[p.type] ?? 0) + 1;
       };
-      type Item = { p: DxfPlacement; shape: NewShape; cls: number; attrs: Partial<Attributes> };
+      type Item = { p: DxfPlacement; shape: NewShape; cls: number; attrs: Partial<Attributes>; id?: string };
       // each add rebuilds the document, so the objects go in as one add, each with its class and
       // attributes, in the file's order; when the document refuses an add, its two halves go in
       // apart, down to the one object it cannot hold, which is left out
@@ -346,7 +397,10 @@ function placeDrawing(drawing: DxfDrawing, name: string, undo: string, scene: Sc
         if (items.length === 0) return;
         try {
           // one at a time: a drawing's ids can be too many arguments for a spread
-          for (const id of s.addObjects(layerId, items.map((it) => it.shape), items.map((it) => it.cls), items.map((it) => it.attrs))) ids.push(id);
+          for (const [k, id] of s.addObjects(layerId, items.map((it) => it.shape), items.map((it) => it.cls), items.map((it) => it.attrs)).entries()) {
+            ids.push(id);
+            items[k].id = id;
+          }
           for (const it of items) added(it.p, 1);
         } catch {
           if (items.length === 1) {
@@ -369,6 +423,19 @@ function placeDrawing(drawing: DxfDrawing, name: string, undo: string, scene: Sc
           leftOut(p);
           continue;
         }
+        // an IMAGE whose picture came with the file and lies square to the axes is the picture; a turned
+        // one, or one the browser can't open, stays its outline and is counted
+        if (p.picture) {
+          const pic = pictures.get(p.picture.bytes);
+          const box = axisBox(p.picture.corners);
+          if (pic && box && s.canAdd("image")) {
+            items.push({ p, shape: { kind: "image", ...box, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
+            if (p.picture.clip) skipped["IMAGE clip (picture placed whole)"] = (skipped["IMAGE clip (picture placed whole)"] ?? 0) + 1;
+            continue;
+          }
+          const why = pic && box ? "IMAGE (drawing has no picture to copy)" : pic ? "turned IMAGE (drawn as its outline)" : "IMAGE picture unreadable (drawn as its outline)";
+          skipped[why] = (skipped[why] ?? 0) + 1;
+        }
         // a text is made turned and justified about its anchor
         if (p.shape.kind === "text" && p.text) {
           items.push({ p, shape: { ...p.shape, hAlign: p.text.hAlign, vAlign: p.text.vAlign, angle: p.text.angle }, cls, attrs });
@@ -379,6 +446,16 @@ function placeDrawing(drawing: DxfDrawing, name: string, undo: string, scene: Sc
         for (const shape of shapes) items.push({ p, shape, cls, attrs });
       }
       place(items);
+      // texts take their style's font, one call a font
+      const byFont = new Map<string, string[]>();
+      for (const it of items) if (it.id && it.p.text?.font) byFont.set(it.p.text.font, [...(byFont.get(it.p.text.font) ?? []), it.id]);
+      for (const [font, textIds] of byFont) {
+        try {
+          s.setTextStyle(textIds, { font });
+        } catch {
+          // a font the drawing can't take leaves the texts in its default
+        }
+      }
       // the 3D surfaces (3DFACE, polyface and polygon meshes, MESH, solids) are meshes, one per entity, filled in
       // their colour; they go in as one add, as the objects do, and a surface the document cannot hold
       // is left out
