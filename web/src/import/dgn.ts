@@ -97,6 +97,39 @@ function vaxDouble(b: Uint8Array, o: number): number {
   return sign * (0.5 + fraction / 2 ** 56) * 2 ** (exponent - 128);
 }
 
+/** A 3D orientation as the four values the file stores (w, x, y, z), each a VAX integer over 2^31. */
+type Quat = readonly [number, number, number, number];
+
+function quatAt(b: Uint8Array, o: number): Quat {
+  const q = [0, 1, 2, 3].map((i) => vax32(b, o + 4 * i) / 2147483648);
+  const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
+}
+
+/**
+ * The turn a stored quaternion gives a 3D element's points, as a row-major 3x3 matrix. It is the
+ * transpose of the rotation the four values make, which is what DGNLib's writer and reader agree on
+ * (its text "30 degrees" is stored with cos 15 and -sin 15 about z, and turns 30 degrees counter-clockwise).
+ */
+function quatMatrix(q: Quat): number[] {
+  const [w, x, y, z] = q;
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y),
+    2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x),
+    2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y),
+  ];
+}
+
+/**
+ * The counter-clockwise turn in degrees when the quaternion only turns about z (the usual case, for
+ * text and circles in plan), or null when it tilts the element out of plan.
+ */
+function planarTurn(q: Quat): number | null {
+  if (Math.abs(q[1]) > 1e-6 || Math.abs(q[2]) > 1e-6) return null;
+  const degrees = (-2 * Math.atan2(q[3], q[0]) * 180) / Math.PI;
+  return ((degrees % 360) + 360) % 360;
+}
+
 /** One element of the stream: its place in the file and the bits its header carries. */
 interface Element {
   /** byte offset of the element's first byte */
@@ -403,7 +436,8 @@ function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Fram
       // a line string, shape, curve or B-spline pole list: a count at byte 36, then the points at 38
       const count = u16(b, el.at + 36);
       const pts = readPoints(b, el, 38, count, dimension);
-      if (pts.length < 2) return d.skip(`type ${el.type} (short)`);
+      // a point string may hold a single point (ISFF: the count of vertices, from one)
+      if (pts.length < (el.type === 22 ? 1 : 2)) return d.skip(`type ${el.type} (short)`);
       applyDeltas(b, el, pts, deltaArea(b, el));
       const world = through(pts);
       const names: Record<number, string> = { 4: "LINE STRING", 6: "SHAPE", 11: "CURVE", 21: "BSPLINE POLE", 22: "POINT STRING" };
@@ -433,13 +467,14 @@ function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Fram
     }
     case 15:
     case 16: {
-      // an ellipse (15) or arc (16): 2D only; the 3D orientation (a quaternion) is not read
-      if (dimension === 3) return d.skip(`type ${el.type} (3D)`);
+      // an ellipse (15) or arc (16). In 2D the orientation is an angle; in 3D it is a quaternion,
+      // and an element that only turns about z is a plan curve, any other tilt is stroked and
+      // carried into plan with its z dropped (as lines are)
       const isArc = el.type === 16;
-      const need = isArc ? 80 : 72;
+      const need = dimension === 3 ? (isArc ? 100 : 92) : isArc ? 80 : 72;
       if (el.end - el.at < need) return d.skip(`type ${el.type} (short)`);
       // an arc starts at its own angle; an ellipse runs all the way round from 0
-      const startDeg = el.type === 16 ? vax32(b, el.at + 36) / 360000 : 0;
+      const startDeg = isArc ? vax32(b, el.at + 36) / 360000 : 0;
       let sweepDeg = 360;
       if (isArc) {
         const negative = (b[el.at + 41] & 0x80) !== 0;
@@ -449,16 +484,30 @@ function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Fram
       }
       const primaryAt = isArc ? 44 : 36;
       const secondaryAt = isArc ? 52 : 44;
-      const rotAt = isArc ? 60 : 52;
-      const originAt = isArc ? 64 : 56;
       const rxU = vaxDouble(b, el.at + primaryAt);
       const ryU = vaxDouble(b, el.at + secondaryAt);
-      const rotDeg = vax32(b, el.at + rotAt) / 360000;
-      const cx = vaxDouble(b, el.at + originAt);
-      const cy = vaxDouble(b, el.at + originAt + 8);
-      const plain = frame.length === 0 && rotDeg === 0;
-      if (plain) {
-        const c = d.master(frame, cx, cy, 0);
+      let cx: number;
+      let cy: number;
+      let cz: number;
+      let planar: number | null;
+      let tilt: number[] | null = null;
+      if (dimension === 2) {
+        planar = vax32(b, el.at + (isArc ? 60 : 52)) / 360000;
+        const originAt = isArc ? 64 : 56;
+        cx = vaxDouble(b, el.at + originAt);
+        cy = vaxDouble(b, el.at + originAt + 8);
+        cz = 0;
+      } else {
+        const q = quatAt(b, el.at + (isArc ? 60 : 52));
+        planar = planarTurn(q);
+        if (planar === null) tilt = quatMatrix(q);
+        const originAt = isArc ? 76 : 68;
+        cx = vaxDouble(b, el.at + originAt);
+        cy = vaxDouble(b, el.at + originAt + 8);
+        cz = vaxDouble(b, el.at + originAt + 16);
+      }
+      if (planar === 0 && frame.length === 0 && tilt === null) {
+        const c = d.master(frame, cx, cy, cz);
         const r = rxU / d.ctx.tcb.uorPerMaster;
         const rY = ryU / d.ctx.tcb.uorPerMaster;
         const sweep = sweepDeg < 0 ? -sweepDeg : sweepDeg;
@@ -474,18 +523,28 @@ function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Fram
         d.push(el, shape, isArc ? "ARC" : "ELLIPSE");
         return;
       }
-      // a rotated or cell-placed curve is stroked into points through its transform
+      // a turned or tilted or cell-placed curve is stroked into points through its transform
       const turns = Math.abs(sweepDeg) / 360;
       const steps = Math.max(8, Math.ceil(turns * SEGMENTS_PER_TURN));
-      const rot = (rotDeg * Math.PI) / 180;
+      const rot = ((planar ?? 0) * Math.PI) / 180;
       const pts: Pt[] = [];
       for (let i = 0; i <= steps; i++) {
         const t = ((startDeg + (sweepDeg * i) / steps) * Math.PI) / 180;
         const ex = rxU * Math.cos(t);
         const ey = ryU * Math.sin(t);
-        const x = cx + ex * Math.cos(rot) - ey * Math.sin(rot);
-        const y = cy + ex * Math.sin(rot) + ey * Math.cos(rot);
-        pts.push(dropZ(d.master(frame, x, y, 0)));
+        let x: number;
+        let y: number;
+        let z = cz;
+        if (tilt) {
+          // the primary axis is the local x, the secondary the local y, in the element's own plane
+          x = cx + tilt[0] * ex + tilt[1] * ey;
+          y = cy + tilt[3] * ex + tilt[4] * ey;
+          z = cz + tilt[6] * ex + tilt[7] * ey;
+        } else {
+          x = cx + ex * Math.cos(rot) - ey * Math.sin(rot);
+          y = cy + ex * Math.sin(rot) + ey * Math.cos(rot);
+        }
+        pts.push(dropZ(d.master(frame, x, y, z)));
       }
       if (!isArc) pts.pop();
       d.push(el, { kind: "polyline", points: pts, closed: !isArc }, isArc ? "ARC" : "ELLIPSE");
@@ -497,7 +556,9 @@ function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Fram
         // the 3D origin and string sit 16 bytes on; the quaternion for the text's plane is not read
         const count = b[el.at + 74] ?? 0;
         if (el.end - el.at < 76 + count) return d.skip("TEXT (short)");
-        return drawText(d, b, el, frame, 62, 76, count, 0, true);
+        // the quaternion turns the text in plan when it only turns about z; a tilted text is set flat
+        const turn = planarTurn(quatAt(b, el.at + 46)) ?? 0;
+        return drawText(d, b, el, frame, 62, 76, count, turn, true);
       }
       const count = b[el.at + 58] ?? 0;
       if (el.end - el.at < 60 + count) return d.skip("TEXT (short)");
@@ -509,12 +570,12 @@ function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Fram
   }
 }
 
-/** Justification 0 to 8, left to right in the row, bottom row first (an assumption; see the ledger). */
-function alignOf(j: number): { h: number; v: number } {
-  const col = j % 3;
-  const row = Math.floor(j / 3);
-  return { h: [1, 2, 3][col] ?? 1, v: [2, 3, 1][row] ?? 2 };
-}
+/**
+ * A text element's stored origin is always its lower left (ISFF, "Text Elements (Type 17)"): the
+ * justification (0 to 14, see dgnlib.h's DGNJ_ values) only says where the user's point was, so the
+ * text is drawn from its lower left, left and bottom, whatever its justification.
+ */
+const TEXT_ANCHOR = { h: 1, v: 5 } as const;
 
 function drawText(
   d: Drawer,
@@ -527,7 +588,6 @@ function drawText(
   rotation: number,
   threeD: boolean,
 ): void {
-  const j = b[el.at + 37] ?? 0;
   const heightUor = vax32(b, el.at + 42);
   if (b[el.at + textAt] === 0xff && b[el.at + textAt + 1] === 0xfd) {
     return d.skip("TEXT (double-byte)");
@@ -544,7 +604,6 @@ function drawText(
     vax32(b, el.at + originAt + 4),
     threeD ? vax32(b, el.at + originAt + 8) : 0,
   );
-  const { h, v } = alignOf(j);
   // the character height as GDAL converts it: the raw height times the scale times 6 / 1000
   const height = d.length(frame, (heightUor * 6) / 1000);
   d.push(
@@ -555,8 +614,8 @@ function drawText(
       text,
       height: Math.abs(height),
       rotation: d.angle(frame, rotation),
-      hAlign: h,
-      vAlign: v,
+      hAlign: TEXT_ANCHOR.h,
+      vAlign: TEXT_ANCHOR.v,
     },
     "TEXT",
   );
@@ -617,24 +676,35 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
 function cellFrame(b: Uint8Array, el: Element, dimension: 2 | 3): Frame {
   const at = el.at;
   const totalWords = u16(b, at + 36);
-  // totlength counts the cell's words from its header, so its elements end that many bytes on
-  const end = totalWords > 0 ? at + 2 * totalWords : el.end;
+  // ISFF and GDAL count totlength in words from byte 38 (after the header's first 34 bytes), so the
+  // cell's elements end 38 + 2 × totlength bytes into the element (out.dgn's last part ends exactly there)
+  const end = totalWords > 0 ? at + 38 + 2 * totalWords : el.end;
+  // a matrix is a whole number scaled by 2^31 / 10000 (ISFF: the lower-order bit is 10000 / 2^31)
   const k = 214748.3648;
+  let m: number[];
+  let o: number[];
   if (dimension === 3) {
-    const m = Array.from({ length: 9 }, (_, i) => vax32(b, at + 76 + 4 * i) / k);
-    const o = [vax32(b, at + 112), vax32(b, at + 116), vax32(b, at + 120)];
-    return { m, o, scale: Math.sqrt(Math.abs(m[0] * m[4] - m[1] * m[3])), angle: Math.atan2(m[3], m[0]), end: Math.max(end, el.end) };
+    m = Array.from({ length: 9 }, (_, i) => vax32(b, at + 76 + 4 * i) / k);
+    o = [vax32(b, at + 112), vax32(b, at + 116), vax32(b, at + 120)];
+  } else {
+    const a = vax32(b, at + 68) / k;
+    const bb = vax32(b, at + 72) / k;
+    const c = vax32(b, at + 76) / k;
+    const dd = vax32(b, at + 80) / k;
+    m = [a, bb, 0, c, dd, 0, 0, 0, 1];
+    o = [vax32(b, at + 84), vax32(b, at + 88), 0];
   }
-  const a = vax32(b, at + 68) / k;
-  const bb = vax32(b, at + 72) / k;
-  const c = vax32(b, at + 76) / k;
-  const dd = vax32(b, at + 80) / k;
-  const m = [a, bb, 0, c, dd, 0, 0, 0, 1];
+  // a singular matrix (DGNLib's writer leaves a 3D cell's matrix at zero) would flatten every part to a
+  // point, so the cell is taken unscaled instead
+  const det2 = m[0] * m[4] - m[1] * m[3];
+  if (Math.abs(det2) < 1e-9) {
+    m = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  }
   return {
     m,
-    o: [vax32(b, at + 84), vax32(b, at + 88), 0],
-    scale: Math.sqrt(Math.abs(a * dd - bb * c)),
-    angle: Math.atan2(c, a),
+    o,
+    scale: Math.sqrt(Math.abs(m[0] * m[4] - m[1] * m[3])),
+    angle: Math.atan2(m[3], m[0]),
     end: Math.max(end, el.end),
   };
 }

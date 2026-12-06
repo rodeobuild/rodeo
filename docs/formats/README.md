@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3624 parts: 304 ✅, 2160 🟡, 292 🟠, 868 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3634 parts: 304 ✅, 2162 🟡, 298 🟠, 870 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -59,8 +59,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Blender (.blend)](blend.md) | 77 | 3 | 42 | 5 | 27 | 4% | 58% | 2026-12-06 | Compare the public 5.x files with a Blender 5 (any install; none here): object counts, face counts and extent… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-06 | Prove an arc's sweep and direction on a drawing: find a leaf line that starts at an arc's centre in a file wh… |
+| [MicroStation (.dgn)](dgn.md) | 40 | 0 | 16 | 9 | 15 | 0% | 40% | 2026-12-06 | Find a MicroStation-written V7 file (not DGNLib's) with a justified text, a rotated or scaled cell, a 3D arc… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 25 | 6 | 0 | 2 | 76% | 94% | 2026-12-06 | Check the CRC-32 of each entry when reading, and refuse a damaged one with its name (the CRC-32 line). |
-| [MicroStation (.dgn)](dgn.md) | 30 | 0 | 14 | 3 | 13 | 0% | 47% | 2026-12-06 | Find a public V7 DGN with cells, text with each justification, and a 3D file with arcs (the seeds do not have… |
 | [3ds Max (.max)](max.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read BlenderMax's `file-structure.md` (in BlenderMax's docs) (GPL-3.0, so facts and a port of any logic, not… |
 | [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |

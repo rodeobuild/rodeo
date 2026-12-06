@@ -201,6 +201,53 @@ function cellHeader(totalWords: number, a: number, c: number, ox: number, oy: nu
   });
 }
 
+/** A 3D arc (type 16): start and sweep, primary and secondary axes, the quaternion and the centre (UORs). */
+function arc3d(start: number, sweep: number, rx: number, ry: number, q: number[], c: number[], sym: Sym): Uint8Array {
+  return element(16, 100, sym, (b) => {
+    w32vax(b, 36, Math.round(start * 360000));
+    w32vax(b, 40, Math.round(Math.abs(sweep) * 360000));
+    if (sweep < 0) b[41] |= 0x80;
+    wDouble(b, 44, rx);
+    wDouble(b, 52, ry);
+    q.forEach((v, i) => w32vax(b, 60 + 4 * i, Math.round(v * 2147483647)));
+    c.forEach((v, i) => wDouble(b, 76 + 8 * i, v));
+  });
+}
+
+/** A 3D ellipse (type 15): primary and secondary axes, the quaternion and the centre (UORs). */
+function ellipse3d(rx: number, ry: number, q: number[], c: number[], sym: Sym): Uint8Array {
+  return element(15, 92, sym, (b) => {
+    wDouble(b, 36, rx);
+    wDouble(b, 44, ry);
+    q.forEach((v, i) => w32vax(b, 52 + 4 * i, Math.round(v * 2147483647)));
+    c.forEach((v, i) => wDouble(b, 68 + 8 * i, v));
+  });
+}
+
+/** A 3D text (type 17): justification, height, the quaternion, the origin (UORs) and the string. */
+function text3d(str: string, at: number[], q: number[], height: number, justification: number, sym: Sym): Uint8Array {
+  const size = 76 + str.length + ((76 + str.length) % 2);
+  return element(17, size, sym, (b) => {
+    b[37] = justification;
+    w32vax(b, 42, height);
+    q.forEach((v, i) => w32vax(b, 46 + 4 * i, Math.round(v * 2147483647)));
+    at.forEach((v, i) => w32vax(b, 62 + 4 * i, v));
+    b[74] = str.length;
+    for (let i = 0; i < str.length; i++) b[76 + i] = str.charCodeAt(i);
+  });
+}
+
+/** A 3D cell header (type 2): the words the cell takes after byte 38, and its origin (UORs); the matrix is written as given. */
+function cellHeader3d(totalWords: number, matrix: number[] | null, ox: number, oy: number, oz: number, sym: Sym): Uint8Array {
+  return element(2, 124, sym, (b) => {
+    w16(b, 36, totalWords);
+    matrix?.forEach((v, i) => w32vax(b, 76 + 4 * i, Math.round(v * 214748.3648)));
+    w32vax(b, 112, ox);
+    w32vax(b, 116, oy);
+    w32vax(b, 120, oz);
+  });
+}
+
 /** A complex chain header (type 12) with its number of parts. */
 function complexHeader(parts: number, totalWords: number, sym: Sym): Uint8Array {
   return element(12, 40, sym, (b) => {
@@ -242,14 +289,16 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   const chain = complexHeader(2, 0, { level: 6, complex: false });
   const partA = line([0, 0], [1000, 0], 2, { level: 6, complex: true });
   const partB = line([1000, 0], [1000, 1000], 2, { level: 6, complex: true });
-  const cell = cellHeader(72, 2, 0, 5000, 0, { level: 8 });
+  // the cell's totlength counts the words after byte 38: 54 bytes of header and 52 of the one line
+  const cell = cellHeader(53, 2, 0, 5000, 0, { level: 8 });
   const inCell = line([0, 0], [1000, 0], 2, { level: 8 });
+  const afterCell = line([0, 0], [1000, 0], 2, { level: 14 });
   const deleted = line([0, 0], [9000, 9000], 2, { level: 9, deleted: true });
   const pts = pointString([[1000, 1000], [2000, 2000], [3000, 0]], { level: 10 });
   const dim = element(33, 60, { level: 11 }, () => undefined);
   const tag = element(37, 40, { level: 12 }, () => undefined);
   const shared = element(34, 40, { level: 13 }, () => undefined);
-  const d = parseDgn(file(TCB_2D, colourTable(), lineEl, shape, arc1, arc2, ell, txt, chain, partA, partB, cell, inCell, deleted, pts, dim, tag, shared));
+  const d = parseDgn(file(TCB_2D, colourTable(), lineEl, shape, arc1, arc2, ell, txt, chain, partA, partB, cell, inCell, afterCell, deleted, pts, dim, tag, shared));
 
   check(d.mmPerUnit === 1000, `metres give 1000 mm per master unit (got ${d.mmPerUnit})`);
   check(d.meshes.length === 0 && d.solids.length === 0, "a 2D file has no meshes or solids");
@@ -300,7 +349,8 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   if (tEnt && tEnt.shape.kind === "text") {
     check(tEnt.shape.text === "HI" && near2(tEnt.shape.at, 3, 2), `text "HI" at (3,2) m (got ${tEnt.shape.kind === "text" ? tEnt.shape.text : ""})`);
     check(near(tEnt.shape.height, 6), `height 1000000 UOR gives 6 m with GDAL's 6/1000 (got ${tEnt.shape.height})`);
-    check(tEnt.shape.hAlign === 2 && tEnt.shape.vAlign === 3, "justification 4 is centre and centre");
+    // ISFF: the stored origin is the text's lower left, so justification 4 (left margin, centre) is drawn from the lower left
+    check(tEnt.shape.hAlign === 1 && tEnt.shape.vAlign === 5, "text is drawn from its stored lower-left corner, whatever its justification");
   } else check(false, "the text is a text entity");
 
   // complex chain: the header draws nothing, its two parts draw each as a line on Level 6
@@ -313,12 +363,17 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   const cellOk = !!inC && inC.shape.kind === "line" && near2(inC.shape.a, 4, -2) && near(inC.shape.b.x, 6, 1e-4) && near(inC.shape.b.y, -2, 1e-4);
   check(cellOk, `the cell's line is placed and scaled by 2 (got ${inC && inC.shape.kind === "line" ? JSON.stringify(inC.shape) : "none"})`);
 
+  // the cell ends at 38 + 2 x totlength bytes: the line after it is in plan, not in the cell's frame
+  const afterC = entitiesOf(d, "LINE").find((e) => e.layer === "Level 14");
+  check(!!afterC && afterC.shape.kind === "line" && near2(afterC.shape.a, -1, -2) && near2(afterC.shape.b, 0, -2), `an element after the cell's extent is not scaled by the cell (got ${afterC && afterC.shape.kind === "line" ? JSON.stringify(afterC.shape) : "none"})`);
+
   // deleted: the line on Level 9 is not drawn at all
   check(!d.entities.some((e) => e.layer === "Level 9"), "a deleted element is not drawn");
 
-  // point string: three points
+  // point string: three points, the first at (1000,1000) UOR -> (0,-1) m, not in the cell's frame
   const pEnts = entitiesOf(d, "POINT STRING");
   check(pEnts.length === 3 && pEnts[2].shape.kind === "point", "a point string gives one point per point");
+  check(pEnts.length === 3 && pEnts[0].shape.kind === "point" && near2(pEnts[0].shape.at, 0, -1), "a point after the cell is drawn without the cell's frame");
 
   // skipped: the dimension, the tag is ignored, the shared cell defn counted
   check(d.skipped["type 33"] === 1 && d.skipped["type 34"] === 1, `dimension and shared cell counted by type (got ${JSON.stringify(d.skipped)})`);
@@ -338,7 +393,7 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   const flatShape = pointList(6, [[0, 0, 3000], [1000, 0, 3000], [0, 1000, 3000]], 3, { level: 2 });
   const tilted = pointList(6, [[0, 0, 0], [1000, 0, 0], [1000, 0, 2000], [0, 0, 2000]], 3, { level: 3 });
   const l3 = line([0, 0, 5000], [1000, 0, 7000], 3, { level: 4 });
-  const arc3 = arc(0, 90, 1000, 1000, 0, 0, { level: 5 });
+  const arc3 = arc3d(0, 90, 1000, 1000, [1, 0, 0, 0], [0, 0, 0], { level: 5 });
   const d = parseDgn(file(TCB_3D, flatShape, tilted, l3, arc3));
   check(d.meshes.length === 1, `one closed 3D shape with corners at different heights goes to meshes (got ${d.meshes.length})`);
   const face = d.meshes[0]?.faces[0] ?? [];
@@ -350,8 +405,49 @@ const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", o
   if (flat && flat.shape.kind === "polyline") check(near2(flat.shape.points[0], -1, -2) && near2(flat.shape.points[2], -1, -1), "the flat shape is in plan with z dropped");
   const l3e = entitiesOf(d, "LINE")[0];
   check(!!l3e && l3e.shape.kind === "line" && near2(l3e.shape.a, -1, -2) && near2(l3e.shape.b, 0, -2), "a 3D line is drawn in plan, z dropped");
-  check(d.skipped["type 16 (3D)"] === 1, "a 3D arc is counted as skipped (its orientation is not read)");
+  check(d.skipped["type 16 (3D)"] === undefined, "a 3D arc is read, not skipped");
   check(d.mmPerUnit === 1000, "3D file in metres: 1000 mm per master unit");
+}
+
+{
+  // 3D arcs, ellipses, text and cells with the origin at zero, so the numbers are the UOR ones over 1000
+  const TCB0 = tcb({ dim: 3, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [0, 0, 0] });
+  const I = [1, 0, 0, 0];
+  // a circle of radius 1 m in plan at (2,3) m: the identity quaternion, so no tilt and no turn
+  const flatArc = arc3d(0, 90, 1000, 1000, I, [2000, 3000, 500], { level: 1 });
+  // the same circle turned 30 degrees counter-clockwise: stored as cos 15 and -sin 15 about z (DGNLib's writer)
+  const c15 = Math.cos((15 * Math.PI) / 180);
+  const s15 = Math.sin((15 * Math.PI) / 180);
+  const turnedArc = arc3d(0, 90, 1000, 1000, [c15, 0, 0, -s15], [2000, 3000, 0], { level: 2 });
+  // a tilt about x (the x axis is kept): the first point stays at x = centre + radius
+  const c45 = Math.SQRT1_2;
+  const tiltedArc = arc3d(0, 90, 1000, 1000, [c45, c45, 0, 0], [2000, 3000, 0], { level: 3 });
+  const flatEll = ellipse3d(2000, 1000, I, [4000, 3000, 0], { level: 4 });
+  const turnedText = text3d("TURNED", [2000, 3000, 0], [c15, 0, 0, -s15], 200, 6, { level: 5 });
+  // a 3D cell with no matrix (DGNLib's writer): the line after it is drawn with the origin only, not flattened
+  const cellNoMatrix = cellHeader3d(73, null, 5000, 0, 0, { level: 6 });
+  const inCellNoMatrix = line([0, 0, 0], [1000, 0, 0], 3, { level: 6 });
+  const d = parseDgn(file(TCB0, flatArc, turnedArc, tiltedArc, flatEll, turnedText, cellNoMatrix, inCellNoMatrix));
+
+  const fa = d.entities.find((e) => e.layer === "Level 1");
+  check(!!fa && fa.type === "ARC" && fa.shape.kind === "arc", "a 3D arc in plan (identity) is an arc");
+  if (fa && fa.shape.kind === "arc") {
+    check(near2(fa.shape.center, 2, 3) && near(fa.shape.radius, 1) && near(fa.shape.startAngle, 0) && near(fa.shape.sweepAngle, 90) && fa.shape.radiusY === undefined, `identity arc is centre (2,3), r 1, 0 to 90 (got ${JSON.stringify(fa.shape)})`);
+  }
+  const ta = d.entities.find((e) => e.layer === "Level 2");
+  check(!!ta && ta.shape.kind === "polyline" && ta.shape.points.length >= 9, "a 3D arc turned about z is stroked in plan");
+  if (ta && ta.shape.kind === "polyline") {
+    // the first point is the centre plus the radius turned 30 degrees: (2 + cos 30, 3 + sin 30)
+    check(near2(ta.shape.points[0], 2 + Math.cos(Math.PI / 6), 3 + Math.sin(Math.PI / 6)), `a turn of 30 degrees counter-clockwise moves the arc's start (got ${JSON.stringify(ta.shape.points[0])})`);
+  }
+  const tiA = d.entities.find((e) => e.layer === "Level 3");
+  check(!!tiA && tiA.shape.kind === "polyline" && tiA.shape.points.length > 0 && near2(tiA.shape.points[0], 3, 3), "a tilted 3D arc keeps its x and is projected to plan");
+  const ea = d.entities.find((e) => e.layer === "Level 4");
+  check(!!ea && ea.type === "ELLIPSE" && ea.shape.kind === "arc" && near2(ea.shape.center, 4, 3) && near(ea.shape.radius, 2) && near(ea.shape.radiusY ?? -1, 1) && near(ea.shape.sweepAngle, 360), "a 3D ellipse in plan is an ellipse with radii 2 and 1");
+  const tx = d.entities.find((e) => e.layer === "Level 5");
+  check(!!tx && tx.shape.kind === "text" && near(tx.shape.rotation, 30) && near2(tx.shape.at, 2, 3) && tx.shape.hAlign === 1 && tx.shape.vAlign === 5, `a 3D text turned 30 degrees is drawn from its origin (got ${tx && tx.shape.kind === "text" ? tx.shape.rotation : "none"})`);
+  const cl = d.entities.find((e) => e.layer === "Level 6");
+  check(!!cl && cl.shape.kind === "line" && near2(cl.shape.a, 5, 0) && near2(cl.shape.b, 6, 0), `a zero matrix cell is taken unscaled: its line sits at the origin (got ${cl && cl.shape.kind === "line" ? JSON.stringify(cl.shape) : "none"})`);
 }
 
 {
