@@ -7,6 +7,8 @@
 
 import type { Affine, NewShape, Pt } from "../core/types.ts";
 import { clipEntities, clipOf } from "./xclip.ts";
+import { TEXT_ASCENT, TEXT_LINE_HEIGHT } from "../core/geometry.ts";
+import { helveticaWidth } from "../core/helvetica.ts";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
@@ -330,6 +332,9 @@ export interface Block {
 interface Vertex {
   readonly p: Pt;
   readonly bulge: number;
+  /** the width (40) at the start and (41) at the end of the segment this vertex starts, when the file gives one */
+  readonly start?: number;
+  readonly end?: number;
 }
 
 /** Where the entities being read sit: the transform into file units, the layer they inherit and the block depth. */
@@ -1123,7 +1128,7 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
       // a constant width (43) is kept as the pen weight unless the entity has a weight (370) of its own
       const width = numOf(e, 43, 0);
       const kept = numOf(e, 370, -1) < 0 && width > 0 ? { ...style, weight: width } : style;
-      push(w, e.type, layer, polylineShape(m, tracePoints(lwVertices(e), closed), closed), kept);
+      pushPolyline(w, e, layer, polylineParts(m, lwVertices(e, true), closed), kept);
       return;
     }
     case "POLYLINE": {
@@ -1149,12 +1154,16 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
         if ((numOf(v, 70) & 16) !== 0) continue;
         const p = pointOf(v, 10);
         if (!p) continue;
-        verts.push({ p, bulge: numOf(v, 42) });
+        // a vertex's own width (40, 41) wins over the polyline's default (its header's 40, 41)
+        verts.push({ p, bulge: numOf(v, 42), start: hasCode(v, 40) ? numOf(v, 40) : numOf(e, 40), end: hasCode(v, 41) ? numOf(v, 41) : numOf(e, 41) });
         heights.push(zIn(place.m3, point3Of(v, 10)));
       }
-      const shape = polylineShape(m, tracePoints(verts, closed), closed);
-      // only a 3D polyline (flag 8) keeps its heights; a 2D one's vertices are in its plane
-      push(w, e.type, layer, (numOf(e, 70) & 8) !== 0 ? withZ(shape, heights) : shape, style);
+      // only a 3D polyline (flag 8) keeps its heights; a 2D one's vertices are in its plane, and its widths are drawn
+      if ((numOf(e, 70) & 8) !== 0) {
+        push(w, e.type, layer, withZ(polylineShape(m, tracePoints(verts, closed), closed), heights), style);
+        return;
+      }
+      pushPolyline(w, e, layer, polylineParts(m, verts, closed), style);
       return;
     }
     case "SOLID":
@@ -1781,41 +1790,95 @@ export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLi
   return out;
 }
 
-/** TEXT, ATTRIB and MTEXT as one text object: its anchor, justification and turn. */
+/** TEXT and ATTRIB as one text object: its anchor, justification and turn. MTEXT goes to mtextEntity. */
 function addText(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
-  let text: string;
-  let at: Pt | null;
-  let rotation: number;
-  let hAlign: number;
-  let vAlign: number;
   if (e.type === "MTEXT") {
-    // the text is group 3 pieces (each up to 250 characters) followed by group 1
-    const pieces = e.pairs.filter((p) => p.code === 3).map((p) => p.value);
-    text = mtextPlain(pieces.join("") + (rawOf(e, 1) ?? ""));
-    at = pointOf(e, 10);
-    // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians
-    const dx = numOf(e, 11);
-    const dy = numOf(e, 21);
-    rotation = dx !== 0 || dy !== 0 ? Math.atan2(dy, dx) / DEG : numOf(e, 50) / DEG;
-    // attachment point 1 to 9: top, middle or bottom row, left, centre or right column
-    const attach = Math.min(9, Math.max(1, Math.round(numOf(e, 71, 1))));
-    hAlign = 1 + ((attach - 1) % 3);
-    vAlign = attach <= 3 ? 1 : attach <= 6 ? 3 : 5;
-  } else {
-    text = textCodes(rawOf(e, 1) ?? "");
-    const h = numOf(e, 72);
-    // an attribute's vertical justification is group 74, as its 73 is the field length
-    const v = numOf(e, e.type === "ATTRIB" ? 74 : 73);
-    // justified text is placed by its alignment point (11/21), otherwise by the insertion point (10/20)
-    at = h !== 0 || v !== 0 ? (pointOf(e, 11) ?? pointOf(e, 10)) : pointOf(e, 10);
-    rotation = numOf(e, 50);
-    hAlign = H_ALIGN[h] ?? 1;
-    vAlign = V_ALIGN[v] ?? 2;
+    mtextEntity(w, m, e, layer, style);
+    return;
   }
+  const text = textCodes(rawOf(e, 1) ?? "");
+  const h = numOf(e, 72);
+  // an attribute's vertical justification is group 74, as its 73 is the field length
+  const v = numOf(e, e.type === "ATTRIB" ? 74 : 73);
+  // justified text is placed by its alignment point (11/21), otherwise by the insertion point (10/20)
+  const at = h !== 0 || v !== 0 ? (pointOf(e, 11) ?? pointOf(e, 10)) : pointOf(e, 10);
+  const rotation = numOf(e, 50);
+  const hAlign = H_ALIGN[h] ?? 1;
+  const vAlign = V_ALIGN[v] ?? 2;
   // the text's style (group 7, "STANDARD" when none): a fixed height in the style replaces the text's own height, as AutoCAD draws it
-  const face = w.tables.styles.get((rawOf(e, 7) ?? "STANDARD").trim().toUpperCase()) ?? null;
+  const face = styleFace(w, e);
   const size = face && face.height > 0 ? face.height : numOf(e, 40);
-  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, e.type === "MTEXT" ? mtextStyle(e, style) : style);
+  push(w, e.type, layer, at ? textShape(m, at, text.replace(/\s+$/, ""), size, rotation, hAlign, vAlign, face) : null, style);
+}
+
+/** The text style a TEXT or MTEXT names (group 7, STANDARD when none), or null when the drawing has no such style. */
+function styleFace(w: Walk, e: Entry): DxfTextStyle | null {
+  return w.tables.styles.get((rawOf(e, 7) ?? "STANDARD").trim().toUpperCase()) ?? null;
+}
+
+
+/**
+ * An MTEXT. When every run has the same height and colour it is one text object, as a TEXT is. Otherwise each run is a
+ * text object of its own colour and height: the runs of a line follow each other from the line's start (left), its
+ * middle or its end, as the attachment says, each run as wide as Helvetica sets it (`helveticaWidth`); the lines stack
+ * at the renderer's line pitch from the attachment's top, middle or bottom row. Only the runs' positions along a line
+ * are estimates; their colour and height are as the file gives them.
+ */
+function mtextEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
+  const at = pointOf(e, 10);
+  if (!at) {
+    skip(w, e.type);
+    return;
+  }
+  // the text is group 3 pieces (each up to 250 characters) followed by group 1
+  const raw = e.pairs.filter((p) => p.code === 3).map((p) => p.value).join("") + (rawOf(e, 1) ?? "");
+  // 11/21 give the direction of the text's x axis; without them, group 50 turns it, in radians
+  const dx = numOf(e, 11);
+  const dy = numOf(e, 21);
+  const rotation = dx !== 0 || dy !== 0 ? Math.atan2(dy, dx) / DEG : numOf(e, 50) / DEG;
+  // attachment point 1 to 9: top, middle or bottom row, left, centre or right column
+  const attach = Math.min(9, Math.max(1, Math.round(numOf(e, 71, 1))));
+  const hAlign = 1 + ((attach - 1) % 3);
+  const vAlign = attach <= 3 ? 1 : attach <= 6 ? 3 : 5;
+  const face = styleFace(w, e);
+  const own = mtextStyle(e, style);
+  const lines = mtextRuns(raw, { height: numOf(e, 40), color: own.color, index: own.index });
+  const sizeOf = (r: MRun): number => (face && face.height > 0 ? face.height : r.height);
+  const runs = lines.flat();
+  const first = runs[0];
+  const uniform = runs.every((r) => sizeOf(r) === sizeOf(first) && r.color === first.color && r.index === first.index);
+  if (!first || uniform) {
+    const text = lines.map((line) => line.map((r) => r.text).join("")).join("\n").replace(/\s+$/, "");
+    const shapeStyle = first ? { ...style, color: first.color, index: first.index } : own;
+    push(w, e.type, layer, textShape(m, at, text, first ? sizeOf(first) : numOf(e, 40), rotation, hAlign, vAlign, face), shapeStyle);
+    return;
+  }
+  // the attachment's row: the block's top lies at the anchor (top row), half a block above it (middle) or a block above it (bottom)
+  const ownSize = face && face.height > 0 ? face.height : numOf(e, 40);
+  const lineSizes = lines.map((line) => (line.length > 0 ? Math.max(...line.map(sizeOf)) : ownSize));
+  // sizes here are cap heights (DXF's), and a line's pitch and a run's width go by the em, which is CAP_HEIGHT larger
+  const block = lineSizes.reduce((sum, s) => sum + (TEXT_LINE_HEIGHT * s) / CAP_HEIGHT, 0);
+  let up = attach <= 3 ? 0 : attach <= 6 ? block / 2 : block;
+  // the text's own x axis and the axis above it, in the entity's frame
+  const u = { x: Math.cos(rotation * DEG), y: Math.sin(rotation * DEG) };
+  const above = { x: -u.y, y: u.x };
+  lines.forEach((line, k) => {
+    // each run as wide as Helvetica sets it (the reader has no font to measure with; Rodeo's sans serif is near it)
+    const widths = line.map((r) => (helveticaWidth(r.text) * sizeOf(r)) / CAP_HEIGHT);
+    const total = widths.reduce((sum, x) => sum + x, 0);
+    let along = hAlign === 1 ? 0 : hAlign === 2 ? -total / 2 : -total;
+    // the runs of a line share its baseline, an ascent of its largest em below the line's top
+    const base = up - (TEXT_ASCENT * lineSizes[k]) / CAP_HEIGHT;
+    line.forEach((r, j) => {
+      if (r.text.trim() !== "") {
+        const p = { x: at.x + u.x * along + above.x * base, y: at.y + u.y * along + above.y * base };
+        const runStyle = { ...style, color: r.color, index: r.index };
+        push(w, e.type, layer, textShape(m, p, r.text, sizeOf(r), rotation, 1, 2, face), runStyle);
+      }
+      along += widths[j];
+    });
+    up -= (TEXT_LINE_HEIGHT * lineSizes[k]) / CAP_HEIGHT;
+  });
 }
 
 /**
@@ -1923,12 +1986,13 @@ function textCodes(raw: string): string {
  * character of the code page n names (1 Shift-JIS, 2 Big5, 3 Korean Wansung, 5 GB 2312; 4 Johab has no
  * decoder here, so it stays as typed). Groups: 1 the code page digit, 2 the double-byte code, 3 the code point.
  */
-const ESCAPE = /\\(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4}))/g;
+const ESCAPE = /\\(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/g;
 /** The same escapes at the position lastIndex is set to (MTEXT reads them among its codes). */
-const ESCAPE_AT = /(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4}))/y;
+const ESCAPE_AT = /(?:M\+([1-5])([0-9A-Fa-f]{4})|U\+([0-9A-Fa-f]{4,8}))/y;
 
-/** The character a multibyte escape names, or null when the code page has no decoder here. */
+/** The character a multibyte escape names, or null when the code page has no decoder here (Johab: only its Hangul syllables). */
 function multibyteChar(page: string, code: string): string | null {
+  if (page === "4") return johabHangul(parseInt(code, 16));
   const label = MULTIBYTE_PAGES[page];
   if (!label) return null;
   let decoder = decoders.get(label);
@@ -1944,74 +2008,169 @@ function multibyteChar(page: string, code: string): string | null {
 const MULTIBYTE_PAGES: Readonly<Record<string, string>> = { "1": "shift_jis", "2": "big5", "3": "euc-kr", "5": "gbk" };
 const decoders = new Map<string, TextDecoder>();
 
+/**
+ * The characters a \U+ escape's hex digits name. Four digits are a code point. Five to eight digits are one above FFFF when
+ * their value is (ezdxf writes eight, with leading zeros; AutoCAD's five-digit form is not in a public file here); any
+ * other run takes its first four digits as the character and keeps the rest as typed.
+ */
+function codePointEscape(hex: string): string {
+  const value = parseInt(hex, 16);
+  if (hex.length > 4 && value > 0xffff && value <= 0x10ffff) return String.fromCodePoint(value);
+  return String.fromCharCode(parseInt(hex.slice(0, 4), 16)) + hex.slice(4);
+}
+
+/**
+ * Johab's 5-bit codes for the initial consonants (19), the medial vowels (21) and the final consonants (28, where 1 is
+ * none), in the order of the Hangul syllables. A syllable's 2-byte code is 0x8000 with these three fields. Checked
+ * against the Python johab codec on all 11,172 syllables.
+ */
+const JOHAB_CHO = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const JOHAB_JUNG = [3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23, 26, 27, 28, 29];
+const JOHAB_JONG = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
+
+/**
+ * The Hangul syllable a 2-byte Johab code names, or null when it is a jamo, a symbol or a hanja: those need Johab's
+ * tables, which are not here, so such an escape stays as typed.
+ */
+function johabHangul(code: number): string | null {
+  if ((code & 0x8000) === 0) return null;
+  const c = JOHAB_CHO.indexOf((code >> 10) & 31);
+  const v = JOHAB_JUNG.indexOf((code >> 5) & 31);
+  const f = JOHAB_JONG.indexOf(code & 31);
+  return c < 0 || v < 0 || f < 0 ? null : String.fromCharCode(0xac00 + (c * 21 + v) * 28 + f);
+}
+
 /** \U+XXXX and \M+nXXXX escapes as the characters they name; one that names none is left as typed. */
 function unicodeEscapes(raw: string): string {
   return raw.replace(ESCAPE, (whole: string, page: string | undefined, code: string | undefined, uni: string | undefined) => {
-    if (uni !== undefined) return String.fromCharCode(parseInt(uni, 16));
+    if (uni !== undefined) return codePointEscape(uni);
     return multibyteChar(page ?? "", code ?? "") ?? whole;
   });
 }
 
+/** One run of MTEXT text: its text, its height (file units) and its colour (0xRRGGBB, with the index colour it came from). */
+interface MRun {
+  readonly text: string;
+  readonly height: number;
+  readonly color: number;
+  readonly index?: number;
+}
+
+/** The format an MTEXT run is set in: its height, colour and index colour (when the colour came from one). */
+interface MFormat {
+  readonly height: number;
+  readonly color: number;
+  readonly index?: number;
+}
+
 /**
- * MTEXT without its formatting: \P and \X start a new line, \~ is a space, \S stacks a fraction
- * (written a/b), braces group and are dropped, and the codes that take a value (font, colour,
- * height, width, tracking, obliquing, paragraph) are dropped with their value up to the ';'.
+ * An MTEXT's text as lines of runs. \P and \X start a line; \C (an index colour), \c (a true colour) and \H (a height,
+ * or a multiple of the current one when it ends in x) set the format of the text after them, to the end of the { }
+ * group they are in or the next such code. \~ is a space, \\ \{ \} are literal, \S stacks a fraction (written a/b),
+ * \U+ and \M+ are one character each (so \U+005C is a backslash), and the other codes that take a value (font,
+ * width, tracking, obliquing, paragraph) are dropped with their value up to the ';'. Braces are not text.
  */
-function mtextPlain(raw: string): string {
-  let out = "";
+function mtextRuns(raw: string, base: MFormat): MRun[][] {
+  const lines: MRun[][] = [[]];
+  const groups: MFormat[] = [];
+  let format: MFormat = base;
+  let text = "";
+  const flush = (): void => {
+    if (text !== "") lines[lines.length - 1].push({ text, ...format });
+    text = "";
+  };
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
-    if (ch === "{" || ch === "}") continue;
+    if (ch === "{") {
+      groups.push(format);
+      continue;
+    }
+    if (ch === "}") {
+      flush();
+      format = groups.pop() ?? format;
+      continue;
+    }
     if (ch !== "\\") {
-      out += ch;
+      text += ch;
       continue;
     }
     if (i + 1 >= raw.length) break;
     const code = raw[++i];
-    // \U+XXXX and \M+nXXXX are one character each (a backslash is \U+005C), so they are taken whole before any other code
     ESCAPE_AT.lastIndex = i;
     const esc = ESCAPE_AT.exec(raw);
-    const escChar = esc ? (esc[3] !== undefined ? String.fromCharCode(parseInt(esc[3], 16)) : multibyteChar(esc[1], esc[2] ?? "")) : null;
-    if (esc && escChar !== null) {
-      out += escChar;
+    if (esc) {
+      // an escape is taken whole; one with no decoder here stays as typed
+      const chars = esc[3] !== undefined ? codePointEscape(esc[3]) : multibyteChar(esc[1], esc[2] ?? "");
+      text += chars ?? `\\${esc[0]}`;
       i += esc[0].length - 1;
     } else if (code === "P" || code === "X") {
-      out += "\n";
+      flush();
+      lines.push([]);
     } else if (code === "~") {
-      out += " ";
+      text += " ";
     } else if (code === "\\" || code === "{" || code === "}") {
-      out += code;
+      text += code;
     } else if (code === "S") {
       const end = raw.indexOf(";", i);
-      out += raw.slice(i + 1, end < 0 ? undefined : end).replace(/[\^#]/, "/");
+      text += raw.slice(i + 1, end < 0 ? undefined : end).replace(/[\^#]/, "/");
       i = end < 0 ? raw.length : end;
-    } else if ("fFHCcATWQp".includes(code)) {
+    } else if (code === "H" || code === "C" || code === "c") {
+      const end = raw.indexOf(";", i);
+      flush();
+      format = formatWith(format, code, raw.slice(i + 1, end < 0 ? undefined : end));
+      i = end < 0 ? raw.length : end;
+    } else if (code === "M" && raw[i + 1] === "+") {
+      // a multibyte escape without a digit it knows is kept as typed
+      text += "\\M";
+    } else if ("fFATWQp".includes(code)) {
       const end = raw.indexOf(";", i);
       i = end < 0 ? raw.length : end;
     }
     // any other code switches a decoration (underline, overline, strike-through), which is dropped
   }
-  return out;
+  flush();
+  return lines;
+}
+
+/** The format after an MTEXT height (\H, a multiple of the current one when it ends in x), index colour (\C) or true colour (\c) code. */
+function formatWith(format: MFormat, code: string, value: string): MFormat {
+  if (code === "H") {
+    const n = parseFloat(value);
+    if (!Number.isFinite(n)) return format;
+    return { ...format, height: value.trim().endsWith("x") ? format.height * n : n };
+  }
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n)) return format;
+  if (code === "C") return n >= 1 && n <= 255 ? { ...format, color: aciColor(n), index: n } : format;
+  return { ...format, color: n & 0xffffff, index: undefined };
 }
 
 /** The vertices of an LWPOLYLINE: each group 10 starts one, with its group 20 and bulge (42). */
-function lwVertices(e: Entry): Vertex[] {
+function lwVertices(e: Entry, widths = false): Vertex[] {
   const pts: { x: number; y: number }[] = [];
   const bulges: number[] = [];
+  const starts: (number | undefined)[] = [];
+  const ends: (number | undefined)[] = [];
   for (const p of e.pairs) {
     const v = parseNum(p.value);
     if (p.code === 10) {
       pts.push({ x: v, y: 0 });
       bulges.push(0);
+      starts.push(undefined);
+      ends.push(undefined);
     } else if (p.code === 20 && pts.length > 0) {
       pts[pts.length - 1].y = v;
     } else if (p.code === 42 && bulges.length > 0) {
       bulges[bulges.length - 1] = Number.isFinite(v) ? v : 0;
+    } else if (widths && p.code === 40 && starts.length > 0) {
+      starts[starts.length - 1] = Number.isFinite(v) ? v : 0;
+    } else if (widths && p.code === 41 && ends.length > 0) {
+      ends[ends.length - 1] = Number.isFinite(v) ? v : 0;
     }
   }
   const out: Vertex[] = [];
   pts.forEach((p, i) => {
-    if (Number.isFinite(p.x) && Number.isFinite(p.y)) out.push({ p, bulge: bulges[i] });
+    if (Number.isFinite(p.x) && Number.isFinite(p.y)) out.push({ p, bulge: bulges[i], start: starts[i], end: ends[i] });
   });
   return out;
 }
@@ -2476,6 +2635,85 @@ function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
 }
 
 /** An open or closed outline in file units; a closed one needs three points to be a polygon. */
+/**
+ * A polyline as shapes. A segment whose start vertex has a width (40, or 41 at its end) is a filled outline of its own
+ * (taperOutline). The other segments are kept as polylines, one for each run of them, at the pen weight. A polyline with
+ * no widths is one polyline, as before. Empty when it has no segment.
+ */
+function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean): { parts: DxfShape[]; width?: number } {
+  const n = verts.length;
+  if (n < 2) return { parts: [] };
+  const tapered = (v: Vertex): boolean => (v.start ?? 0) > 0 || (v.end ?? 0) > 0;
+  const drawn = verts.slice(0, closed ? n : n - 1);
+  const whole = (): DxfShape[] => {
+    const shape = polylineShape(m, tracePoints(verts, closed), closed);
+    return shape ? [shape] : [];
+  };
+  if (!drawn.some(tapered)) return { parts: whole() };
+  // the same width all along, start and end, is a constant width: one polyline drawn at that weight, as group 43's
+  const w0 = drawn[0].start ?? 0;
+  if (w0 > 0 && drawn.every((v) => (v.start ?? 0) === w0 && (v.end ?? 0) === w0)) return { parts: whole(), width: w0 };
+  const out: DxfShape[] = [];
+  let run: Pt[] = [];
+  const flush = (): void => {
+    const shape = run.length >= 2 ? polylineShape(m, run, false) : null;
+    if (shape) out.push(shape);
+    run = [];
+  };
+  for (let k = 0; k < (closed ? n : n - 1); k++) {
+    const a = verts[k];
+    const pts = [a.p];
+    bulgeTo(pts, a.p, verts[(k + 1) % n].p, a.bulge);
+    if (tapered(a)) {
+      flush();
+      const outline = taperOutline(m, pts, a.start ?? 0, a.end ?? 0);
+      if (outline) out.push(outline);
+    } else {
+      run.push(...(run.length === 0 ? pts : pts.slice(1)));
+    }
+  }
+  flush();
+  return { parts: out };
+}
+
+/**
+ * A tapered segment's outline: its centre line's points (an arc's, sampled), each edge offset to half the width there. The
+ * width runs from `start` at the first point to `end` at the last, by distance along the line. Null when it has no length.
+ */
+function taperOutline(m: Affine, pts: readonly Pt[], start: number, end: number): DxfShape | null {
+  const along = [0];
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const total = along[along.length - 1];
+  if (!(total > 0)) return null;
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  pts.forEach((p, i) => {
+    // the normal is across the line where it is: from the points either side of this one
+    const before = pts[Math.max(0, i - 1)];
+    const after = pts[Math.min(pts.length - 1, i + 1)];
+    const tx = after.x - before.x;
+    const ty = after.y - before.y;
+    const len = Math.hypot(tx, ty) || 1;
+    const nx = -ty / len;
+    const ny = tx / len;
+    const half = (start + (end - start) * (along[i] / total)) / 2;
+    left.push({ x: p.x + nx * half, y: p.y + ny * half });
+    right.push({ x: p.x - nx * half, y: p.y - ny * half });
+  });
+  return { kind: "fill", rings: [[...left, ...right.reverse()].map((p) => applyPt(m, p))] };
+}
+
+/** Pushes a polyline's parts: a filled outline takes the entity's colour with no line type, a line its style. */
+function pushPolyline(w: Walk, e: Entry, layer: string, { parts, width }: { parts: readonly DxfShape[]; width?: number }, given: DxfStyle): void {
+  // a width the same all along is the pen weight, unless the entity has a weight (370) of its own
+  const style = width !== undefined && numOf(e, 370, -1) < 0 ? { ...given, weight: width } : given;
+  if (parts.length === 0) {
+    push(w, e.type, layer, null, style);
+    return;
+  }
+  for (const shape of parts) push(w, e.type, layer, shape, shape.kind === "fill" ? { ...style, lineType: null } : style);
+}
+
 function polylineShape(m: Affine, pts: readonly Pt[], closed: boolean): DxfShape | null {
   if (pts.length < 2) return null;
   return { kind: "polyline", points: pts.map((p) => applyPt(m, p)), closed: closed && pts.length >= 3 };

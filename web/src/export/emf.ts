@@ -9,7 +9,8 @@
 // Helvetica's advance and the line turned by the font's escapement. Images aren't written; the caller
 // is told how many were left out.
 
-import { helveticaWidth, type DrawnPage } from "./pdf.ts";
+import { helveticaWidth } from "../core/helvetica.ts";
+import type { DrawnPage } from "./pdf.ts";
 import { arrayNumbers, onWhite, stateAlpha, stringText, tokens, type Token } from "./pageOps.ts";
 
 /** Page units a point: hundredths of a millimetre, the unit the header's frame is given in. */

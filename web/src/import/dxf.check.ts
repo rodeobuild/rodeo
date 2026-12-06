@@ -164,6 +164,38 @@ function zOf(s: DxfShape): unknown {
   check(plain.color === 0x000000, "an MTEXT with no colour keeps its style's");
 }
 
+// ---- MTEXT colour and height runs (\C, \c, \H): each run a text object of its own colour and height ----
+
+{
+  // line 1: a red run in a group (the colour ends with the group); line 2: a 5-high run, then a true blue (\c255) run
+  const d = parseDxf(drawingOf([
+    [0, "MTEXT"], [8, "0"], [10, "0"], [20, "0"], [40, "2.5"], [1, "{\\C1;RED} x\\P\\H5;BIG\\c255;BLUE"],
+  ]));
+  const runs = d.entities.filter((e) => e.shape.kind === "text").map((e) => ({ text: (e.shape as { text: string }).text, height: (e.shape as { height: number }).height, style: e.style }));
+  check(runs.length === 4, `MTEXT runs: one text object each, four here (${runs.map((r) => JSON.stringify(r.text)).join(", ")})`);
+  const [red, space, big, blue] = runs;
+  check(red?.text === "RED" && red.style.color === 0xff0000 && red.style.index === 1, "a \\C1 run is red (index 1), and its group's colour ends with the group");
+  check(red?.height === 2.5, "a run with no \\H keeps the MTEXT's height");
+  check(big?.text === "BIG" && near(big.height, 5) && big.style.color === 0x000000, "a \\H5 run is 5 high and keeps the MTEXT's colour");
+  check(blue?.text === "BLUE" && blue.style.color === 0x0000ff && blue.style.index === undefined, "a \\c255 run is a true blue, not an index colour");
+  check(space?.text === " x" && near(space.height, 2.5), "text after the group's end is in the MTEXT's own format");
+  // one format over the whole text is one object, in that format
+  const one = parseDxf(drawingOf([[0, "MTEXT"], [8, "0"], [10, "0"], [20, "0"], [40, "2.5"], [1, "\\C2;\\H4;all same"]]));
+  const [whole] = one.entities;
+  check(one.entities.length === 1 && near((whole.shape as { height: number }).height, 4) && whole.style.color === 0xffff00, "an MTEXT whose runs all match is one text object of that height and colour");
+}
+
+// ---- MTEXT and \U+ escapes: five-digit code points, a Johab Hangul syllable (\M+4) ----------------------
+
+{
+  // \U+1F600 and \U+0001F600 are one code point above FFFF; \U+0041F is A and F (its value is not above FFFF)
+  const d = parseDxf(drawingOf([
+    [0, "TEXT"], [8, "0"], [10, "0"], [20, "0"], [40, "2.5"], [1, "\\U+1F600|\\U+0001F600|\\U+0041F|\\M+4D065\\M+4D065"],
+  ]));
+  const [t] = d.entities.map((e) => (e.shape.kind === "text" ? e.shape.text : ""));
+  check(t === "\u{1F600}|\u{1F600}|AF|한한", `\\U+ with five or eight digits is a code point above FFFF, and \\M+4 reads a Johab Hangul syllable (${JSON.stringify(t)})`);
+}
+
 // ---- closed splines and curve-fit polylines are drawn as their curves -----------------------------------
 
 {
@@ -347,6 +379,46 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   const [plain, own] = lw.entities.filter((e) => e.type === "LWPOLYLINE");
   check(plain?.style.weight === 0.5 && plain.shape.kind === "polyline" && plain.shape.points.length === 2, "a constant width of 0.5 is the pen weight of a polyline with none of its own");
   check(own?.style.weight === 0.25, "a polyline's own weight (370, 25) beats its constant width");
+}
+
+// ---- tapered polylines: a segment with a vertex width (40, 41) is a filled outline, the rest stay lines ----
+
+{
+  // one tapered segment: start width 2 at (0,0), end width 0.5 at (10,0): edges 1 and 0.25 either side of the line
+  const d = parseDxf(drawingOf([
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [10, "0"], [20, "0"], [40, "2"], [41, "0.5"], [10, "10"], [20, "0"],
+  ]));
+  const [fill] = d.entities.map((e) => e.shape);
+  const ring = fill?.kind === "fill" ? fill.rings[0] : [];
+  const ends = (p: Pt, x: number, y: number): boolean => near(p.x, x) && near(p.y, y);
+  check(d.entities.length === 1 && fill?.kind === "fill" && ring.length === 4, `a tapered LWPOLYLINE segment is one filled outline of four corners (${d.entities.length} entity)`);
+  check(ring.length === 4 && ends(ring[0], 0, 1) && ends(ring[1], 10, 0.25) && ends(ring[2], 10, -0.25) && ends(ring[3], 0, -1), `its edges are half the start and end widths either side of the line (${JSON.stringify(ring)})`);
+  // a mixed polyline: the tapered first segment is an outline, the plain second one is a line of the pen weight
+  const mixed = parseDxf(drawingOf([
+    [0, "LWPOLYLINE"], [8, "0"], [90, "3"], [70, "0"], [43, "0.5"], [10, "0"], [20, "0"], [40, "1"], [41, "1"], [10, "10"], [20, "0"], [10, "10"], [20, "10"],
+  ]));
+  const kinds = mixed.entities.map((e) => e.shape.kind);
+  check(kinds.length === 2 && kinds[0] === "fill" && kinds[1] === "polyline", `a mixed polyline is an outline and a line (${kinds.join(", ")})`);
+  check(mixed.entities[1]?.style.weight === 0.5, "the plain part keeps the constant width as its pen weight");
+  // a 2D POLYLINE takes its vertices' widths, and its header's default when a vertex has none
+  const poly = parseDxf(drawingOf([
+    [0, "POLYLINE"], [8, "0"], [66, "1"], [70, "0"], [40, "0.6"], [41, "0.6"],
+    [0, "VERTEX"], [8, "0"], [10, "0"], [20, "0"], [0, "VERTEX"], [8, "0"], [10, "4"], [20, "0"], [41, "0"], [0, "SEQEND"],
+  ]));
+  const polyKinds = poly.entities.map((e) => e.shape.kind);
+  // its one segment is 0.6 wide at both ends (the header's default), the same all along: a polyline at that pen weight, as group 43's
+  check(polyKinds.length === 1 && polyKinds[0] === "polyline" && poly.entities[0]?.style.weight === 0.6, `a 2D POLYLINE with the header's 0.6 width all along is a polyline at that weight (${polyKinds.join(", ")})`);
+  const polyTaper = parseDxf(drawingOf([
+    [0, "POLYLINE"], [8, "0"], [66, "1"], [70, "0"], [40, "0.6"], [41, "0.6"],
+    [0, "VERTEX"], [8, "0"], [10, "0"], [20, "0"], [41, "0.2"], [0, "VERTEX"], [8, "0"], [10, "4"], [20, "0"], [0, "SEQEND"],
+  ]));
+  check(polyTaper.entities.map((e) => e.shape.kind).join(",") === "fill", "a 2D POLYLINE vertex's own end width (0.2) over the header's 0.6 tapers it: an outline");
+  // an arc segment's outline follows the arc: more than the two end points on each edge
+  const arc = parseDxf(drawingOf([
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [10, "0"], [20, "0"], [40, "1"], [41, "0.5"], [42, "1"], [10, "10"], [20, "0"],
+  ]));
+  const arcFill = arc.entities[0]?.shape;
+  check(arcFill?.kind === "fill" && arcFill.rings[0].length > 40, "a tapered arc segment's outline follows the arc (many points on its edges)");
 }
 
 // ---- IMAGE: its picture when the file is given beside the drawing, its outline and the file name when not

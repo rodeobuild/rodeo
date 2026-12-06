@@ -36,6 +36,7 @@ export const RELEASES: readonly Release[] = [
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.
 - FBX 6.1 files open, and FBX models bring their embedded textures, see-through materials, hidden objects and NURBS surfaces; USDZ packages bring their textures and see-through materials, and USD files their selected variants, first animation frame and references inside the package.
 - glTF models come in with their morph targets' shapes, and meshopt-compressed normals and rotations; a glTF's cameras become saved views.
+- DXF and DWG polylines that taper come in as filled shapes, and multiline text that changes colour or size part way comes in run by run.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines; Rhino curves and points off the ground keep their height, and point clouds come in.
 - SketchUp models bring their texts with their leaders, flat arcs as arcs, scenes as saved views, faces on their own tags and the model's face colour; SketchUp export writes circles and arcs as true arcs and guide points on their tags.
 - IFC models bring the property sets of their types, colours given face by face, spaces on a hidden class, and grids and annotations as 2D lines; IFC 4.1 and 4.2 files open too, and IFC 4.3 terrain and road alignments come in.

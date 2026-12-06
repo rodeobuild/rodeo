@@ -38,6 +38,7 @@ import type {
 import { childrenByParent, holesOf, isHoleOf } from "../app/holes.ts";
 import { type PdfImage, pdfImage } from "./pdfImage.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "./svg.ts";
+import { helveticaWidth } from "../core/helvetica.ts";
 
 const MM_PER_INCH = 25.4;
 const PT_PER_MM = 72 / MM_PER_INCH;
@@ -922,35 +923,6 @@ function rgbOperands(css: string): string {
   if (!m) return BLACK;
   const v = parseInt(m[1], 16);
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255].map((c) => num(c / 255)).join(" ");
-}
-
-/** Helvetica advance widths (1/1000 em) for ASCII 32-126, from the standard AFM. */
-const HELVETICA_WIDTHS = [
-  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556,
-  556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833,
-  722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556,
-  556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334,
-  260, 334, 584,
-];
-
-/** Helvetica-Bold advance widths (1/1000 em) for ASCII 32-126, from the standard AFM. */
-const HELVETICA_BOLD_WIDTHS = [
-  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556,
-  556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833,
-  722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611,
-  556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389,
-  280, 389, 584,
-];
-
-/** Width of a line set in Helvetica (or Helvetica-Bold), in ems. */
-export function helveticaWidth(text: string, bold = false): number {
-  const widths = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
-  let w = 0;
-  for (const ch of text) {
-    const c = ch.charCodeAt(0);
-    w += c >= 32 && c <= 126 ? widths[c - 32] : 556;
-  }
-  return w / 1000;
 }
 
 /**

@@ -1221,7 +1221,8 @@ const tolerance = (v: number, handle: number, p: Place, at: Pt, value: string): 
   const d = parseDwg(r2000([...objects(1015), poly]));
   const e = d.entities.find((x) => x.type === "LWPOLYLINE");
   check(e?.shape.kind === "polyline" && e.shape.points.length === 2 && nearPt(e.shape.points[0], { x: 10, y: 20 }) && nearPt(e.shape.points[1], { x: 30, y: 20 }), "an LWPOLYLINE with vertex ids and widths reads its two vertices, past the ids and widths");
-  check(e !== undefined && near(e.style.weight ?? NaN, 0.5), "its constant width (0.5) is its pen weight");
+  // its one segment is 0.2 wide at both ends (the last vertex's widths start no segment), which wins over the constant 0.5
+  check(e !== undefined && near(e.style.weight ?? NaN, 0.2), "a segment as wide at both ends is a polyline at that pen weight, its vertex widths winning over the constant width");
   check(d.unreadable.LWPOLYLINE === undefined && d.skipped.LWPOLYLINE === undefined, "the polyline is read, none skipped");
 }
 
@@ -1333,9 +1334,12 @@ function lwProxy(flags: number, points: [number, number][], o: { constWidth?: nu
 
   // a bit-packed LWPOLYLINE with a constant width, bulges and a width per vertex
   const poly = proxied(lwProxy(1 | 4 | 16 | 32, [[0, 0], [10, 0], [10, 5]], { constWidth: 0.5, bulges: [0, 0.5, 0], widths: [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]] }));
-  const lw = poly.entities.find((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline");
-  check(lw?.shape.kind === "polyline" && lw.shape.points.length > 3 && nearPt(lw.shape.points[0], { x: 0, y: 0 }) && nearPt(lw.shape.points[lw.shape.points.length - 1], { x: 10, y: 5 }), "a proxy LWPOLYLINE (33) comes in from its first vertex to its last, bulge arcs drawn between");
-  check(lw?.style.weight === 0.5, "a proxy LWPOLYLINE's constant width (43) is kept as its weight");
+  // tapered (each vertex's start and end widths differ), so each segment is a filled outline, the bulged one following its arc
+  const tapers = poly.entities.filter((e) => e.type === "LWPOLYLINE" && e.shape.kind === "fill");
+  const ring = (i: number): readonly Pt[] => (tapers[i]?.shape.kind === "fill" ? tapers[i].shape.rings[0] : []);
+  check(tapers.length === 2 && ring(1).length > 4 && ring(0).some((p) => near(p.x, 0, 0.2) && near(p.y, 0, 0.2)) && ring(1).some((p) => near(p.x, 10, 0.4) && near(p.y, 5, 0.4)), "a proxy LWPOLYLINE (33) with widths comes in from its first vertex to its last as tapered fills, the bulged one along its arc");
+  const constant = proxied(lwProxy(4, [[0, 0], [10, 0], [10, 5]], { constWidth: 0.5 }));
+  check(constant.entities.find((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline")?.style.weight === 0.5, "a proxy LWPOLYLINE's constant width (43) is kept as its weight");
   const open = proxied(lwProxy(0, [[1, 1], [2, 2]]));
   check(open.entities.some((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline" && e.shape.points.length === 2), "a proxy LWPOLYLINE with no flags reads its two vertices");
 

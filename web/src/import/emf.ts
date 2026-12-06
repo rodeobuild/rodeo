@@ -9,7 +9,7 @@
 // out as Import PDF leaves it.
 
 import type { Pt } from "../core/types.ts";
-import { helveticaWidth } from "../export/pdf.ts";
+import { helveticaWidth } from "../core/helvetica.ts";
 import type { PdfColor, PdfPage, PdfPath, PdfSubpath, PdfText } from "./pdf.ts";
 
 const PT_PER_MM = 72 / 25.4;

@@ -80,7 +80,8 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 
 - Lines, arcs, circles, ellipses, polylines, splines, points, text, blocks (dynamic blocks too), dimensions, leaders, multileaders, tables and hatches come in at the drawing's own size, each DWG layer becoming a class.
 - Rays and construction lines come in drawn across the drawing, multilines as their lines, tolerance frames as a box with their text, and the graphics a custom object keeps for programs that don't know it (proxy graphics) as lines and circles.
-- Text takes its text style's TrueType font (Arial, Times New Roman…); AutoCAD's own SHX fonts come in in your drawing's font.
+- Text takes its text style's TrueType font (Arial, Times New Roman…); AutoCAD's own SHX fonts come in in your drawing's font. Multiline text whose colour or size changes part way comes in as one text per run, in its own colour and size, the runs set along their line.
+- A polyline that tapers (its width changing from one end of a segment to the other) comes in as filled shapes; one the same width all along keeps that width as its line weight.
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
 - Objects keep their colour (the nearest in your palette) and line weight. Solid and gradient hatches come in filled, patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across when your drawing already has a line type to copy.
