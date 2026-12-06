@@ -300,7 +300,8 @@ const libparts = {
       marker: null,
     } as WallOpening,
   ],
-  windows: [],
+  // a window in the same wall that Archicad keeps on the story below, its sill measured from that story
+  windows: [{ ...placed, guid: "low", floor: F0, layer: 0, id: "W0", wall: "wall", width: 0.6, height: 1, along: 1, sill: 3.5, head: 4.5, sillFrom: "story", mirrored: false, otherSide: false, refSide: false, anchor: 0, reveal: false, revealDepthFromSide: 0, revealDepthOffset: 0, jambDepthHead: 0, jambDepthSill: 0, jambDepth: 0, jambDepth2: 0, marker: null } as WallOpening],
   skylights: [],
   objects: [
     { ...placed, guid: "chair", floor: F0, layer: 2, id: "C1", position: { x: 1, y: 1, z: 0 }, angle: 0, mirrored: false, a: 0.5, b: 0.6, height: 0.9, owner: null } as PlacedObject,
@@ -401,6 +402,10 @@ check(!model.walls.some((x) => x.name === "MODULE") && !Object.keys(model.skippe
 const door = model.openings[0];
 check(door?.kind === "door" && door.wall === model.walls.indexOf(w!) && near(door.at.x, 2500) && near(door.at.y, -150), "a door sits in its wall at its distance along it, on the centreline");
 check(near(door?.sill, 3000) && near(door?.width, 900) && near(door?.height, 2100) && door?.category === w?.category, "the door's sill is above its story, and it takes its wall's layer when it has none");
+{
+  const low = model.openings.find((o) => o.name === "W0");
+  check(near(low?.sill, 3500), `an opening kept on another story than its wall's stands above its own story (sill ${low?.sill})`);
+}
 check(door?.properties["Door 1"]?.some((p) => p.name === "gs_frame" && p.kind === "length" && near(p.value as number, 50)) ?? false, "its GDL parameters are its records, lengths in mm");
 
 const slab = model.slabs[0];
@@ -508,7 +513,7 @@ const written = writeBuilding(s, model);
 const again = openVwx(s.doc.toBytes(), "again.vwx");
 const designs = again.doc.layers().filter((l) => l.kind === "design");
 const count = designs.reduce((n, l) => n + again.doc.objects(l.id).length, 0);
-check(written.walls === 4 && written.slabs === 1 && written.openings === 1 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
+check(written.walls === 4 && written.slabs === 1 && written.openings === 2 && designs.length >= 2 && count > 0, `written and opened again (${written.walls} walls, ${written.objects} other, ${written.drawing} 2D; ${count} objects)`);
 {
   const wire = model.objects.find((o) => o.name === "WIRE");
   const loop = wire?.lines?.find((l) => l.closed);

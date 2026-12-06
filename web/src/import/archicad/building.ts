@@ -848,7 +848,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const { p, dir } = host.along(openingCentre(o) * M);
       const n = { x: -dir.y, y: dir.x };
       const at = { x: p.x + n.x * host.centre, y: p.y + n.y * host.centre };
-      const sill = elevation(host.storey) + o.sill * M;
+      // the sill is measured from the opening's own story (read.ts turns ones set from the wall's base into that), which can differ from its wall's
+      const own = o.floor ? byFloor.get(o.floor) : undefined;
+      const sill = elevation(own ?? host.storey) + o.sill * M;
       if (host.body) {
         const c = openingCentre(o) * M;
         (bodyCuts.get(host.body.object) ?? bodyCuts.set(host.body.object, { ...host.body, cuts: [] }).get(host.body.object)!).cuts.push({ a0: c - width / 2, a1: c + width / 2, z0: sill, z1: sill + height });
