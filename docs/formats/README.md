@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3650 parts: 306 ✅, 2184 🟡, 296 🟠, 864 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3652 parts: 306 ✅, 2186 🟡, 296 🟠, 864 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -53,7 +53,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 251 | 2 | 212 | 20 | 17 | 1% | 85% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 146 | 8 | 102 | 18 | 18 | 5% | 75% | 2026-12-06 | Read the pre-R13 DIMENSION's anonymous block (`*D2`), so the dimension line is drawn as the twins draw it. Th… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 148 | 8 | 104 | 18 | 18 | 5% | 76% | 2026-12-06 | Find the R13 and R2000 draw-order rule (example_r13 entity 1521, example_2000 entity 225: LINE drawn against… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-06 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 98 | 5 | 59 | 9 | 25 | 5% | 65% | 2026-12-06 | Linetypes on curves (Linetype table, Object linetype). Blocked on the unit question in Open questions: the sh… |
 | [Blender (.blend)](blend.md) | 80 | 3 | 47 | 5 | 25 | 4% | 63% | 2026-12-06 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |

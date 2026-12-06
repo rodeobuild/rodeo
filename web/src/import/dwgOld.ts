@@ -546,10 +546,14 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       // A pre-R13 dimension of the aligned kind (the kind byte is 1). The defining points sit at fixed
       // offsets: R9 points are 2D, and the kind byte follows the text point; R10 and R11 give the defining
       // point, the extension origins and the text point z as well, and the kind byte follows the text point.
-      // The anonymous block that draws the dimension line is not read yet; other kinds are counted as skipped.
+      // The block index sits at byte 8 of the record, in the same place in R9, R10 and R11 (the anonymous "*D" block
+      // of each drawing is index 2 in its BLOCK table, the name the DXF twin gives as "*D2"). That block holds the
+      // dimension line, the extension lines and the arrowheads, and the DXF walker draws it at the origin, as it does
+      // the DXF's own. Other kinds are counted as skipped.
       const threeD = ctx.gen > 9;
       const gap = at + (threeD ? 50 : 42);
       if (ctx.bytes[gap] !== 1) return null;
+      const block = new Rd(ctx.bytes, at + 8).u16();
       const point = (o: number, withZ: boolean): { p: Pt; z: number } => {
         const d = new Rd(ctx.bytes, o);
         const p = { x: d.f64(), y: d.f64() };
@@ -560,6 +564,7 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       const d13 = point(gap + 4, threeD);
       const d14 = point(gap + 4 + (threeD ? 24 : 16), threeD);
       return one("DIMENSION", [
+        { code: 2, value: oldBlockKey(block) },
         ...xyz(d10.p, d10.z, 10),
         ...xyz(d11.p, 0, 11),
         ...xyz(d13.p, d13.z, 13),

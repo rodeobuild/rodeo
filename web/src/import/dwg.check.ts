@@ -23,6 +23,7 @@ import { basename, dirname, join } from "node:path";
 import type { Pt } from "../core/types.ts";
 import { aciColor, dxfAcisObjects, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfShape } from "./dxf.ts";
 import { dwgAcisObjects, dwgSource, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
+import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -171,6 +172,7 @@ const TEXT = 1;
 const INSERT = 7;
 const CIRCLE = 18;
 const LINE = 19;
+const VIEW = 61;
 
 interface Obj {
   readonly handle: number;
@@ -236,16 +238,19 @@ const layer = (v: number, handle: number, name: string, aci = 7, weight = 31, of
     h.handle(0, 5); // line type
   });
 
-const block = (v: number, handle: number, name: string, base: Pt): Obj =>
-  tableObject(v, handle, BLOCK_HEADER, name, (d) => {
+const block = (v: number, handle: number, name: string, base: Pt, owned: readonly number[] = []): Obj =>
+  tableObject(v, handle, BLOCK_HEADER, name, (d, h) => {
     for (let k = 0; k < (v >= 1015 ? 5 : 4); k++) d.bit(0); // anonymous, attributes, xref, overlaid, loaded
-    if (v >= 1018) d.bl(0);
+    if (v >= 1018) d.bl(owned.length);
     d.bd3(base.x, base.y);
+    h.handle(0, 3); // the block's own entity (none)
+    // from R2004 the block lists its owned objects, in the order it draws them
+    if (v >= 1018) for (const o of owned) h.handle(o, 4);
   });
 
 /** An xref block: flagged as one, with no owned objects, its base point and then its file's path. */
 const xrefBlock = (v: number, handle: number, name: string, base: Pt, path: string): Obj =>
-  tableObject(v, handle, BLOCK_HEADER, name, (d) => {
+  tableObject(v, handle, BLOCK_HEADER, name, (d, h) => {
     d.bit(0); // anonymous
     d.bit(0); // has attributes
     d.bit(1); // xref
@@ -253,6 +258,7 @@ const xrefBlock = (v: number, handle: number, name: string, base: Pt, path: stri
     d.bit(0); // loaded
     d.bd3(base.x, base.y);
     d.tv(path);
+    h.handle(0, 3); // the block's own entity (none)
   });
 
 /** A text style: its font file, width factor, oblique angle (radians) and fixed height (0 when none). */
@@ -406,15 +412,22 @@ function styledObjects(v: number): Obj[] {
   ];
 }
 
-/** An R2000 file: a few header bytes, one section locator (the object map), the objects, the map. */
-function r2000(list: readonly Obj[]): Uint8Array {
+/**
+ * An R2000 file: a few header bytes, the section locators (the classes, when given, then the object map), the
+ * classes section, the objects, the map.
+ */
+function r2000(list: readonly Obj[], classes?: Uint8Array): Uint8Array {
   const head = new Uint8Array(0x40);
   head.set(ascii("AC1015"));
   head[0x13] = 30; // code page: ANSI 1252
-  head.set(le(1, 4), 0x15);
   const parts: Uint8Array[] = [];
   const places: [number, number][] = [];
   let at = head.length;
+  const classesAt = at;
+  if (classes) {
+    parts.push(classes);
+    at += classes.length;
+  }
   for (const o of list) {
     const b = objectBytes(o);
     places.push([o.handle, at]);
@@ -422,8 +435,31 @@ function r2000(list: readonly Obj[]): Uint8Array {
     at += b.length;
   }
   const map = objectMap(places);
-  head.set([2, ...le(at, 4), ...le(map.length, 4)], 0x19);
+  if (classes) {
+    head.set(le(2, 4), 0x15);
+    head.set([1, ...le(classesAt, 4), ...le(classes.length, 4)], 0x19);
+    head.set([2, ...le(at, 4), ...le(map.length, 4)], 0x19 + 9);
+  } else {
+    head.set(le(1, 4), 0x15);
+    head.set([2, ...le(at, 4), ...le(map.length, 4)], 0x19);
+  }
   return concat(head, ...parts, map);
+}
+
+/** The classes section of an R2000 file: 16 bytes of sentinel, the size, then a record for each class. */
+function classesSection(classes: readonly { number: number; dxf: string; entity: boolean }[]): Uint8Array {
+  const body = new BitWriter();
+  for (const c of classes) {
+    body.bs(c.number);
+    body.bs(0); // proxy flags
+    body.tv("ObjectDBX Classes");
+    body.tv(c.dxf);
+    body.tv(c.dxf);
+    body.bit(0); // not a zombie
+    body.bs(c.entity ? 0x1f2 : 0x1f3);
+  }
+  const bytes = body.bytes();
+  return concat(new Uint8Array(16), le(bytes.length, 4), bytes);
 }
 
 /** The R2004 compression with no back references: one run of literal bytes, then the end mark. */
@@ -1367,6 +1403,14 @@ const VIEWPORT_CODES = [10, 20, 30, 40, 41, 12, 22, 16, 26, 36, 17, 27, 37, 42, 
 const DIMENSION_CODES = [10, 20, 30, 11, 21, 31, 12, 22, 32, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 40, 50, 52];
 
 /** One object's values in `codes` order, a missing code (30 in a flat drawing) as 0, each to 1e-6. */
+/** A JSON key for numbers and nested arrays, rounded to six decimals, so the two readers' floats compare as equal. */
+function roundedJson(p: unknown): unknown {
+  if (typeof p === "number") return Number(p.toFixed(6));
+  if (Array.isArray(p)) return p.map(roundedJson);
+  if (p && typeof p === "object") return Object.fromEntries(Object.entries(p).map(([k, v]) => [k, roundedJson(v)]));
+  return p;
+}
+
 function viewportKey(pairs: readonly { code: number; value: string }[], codes: readonly number[] = VIEWPORT_CODES): string {
   return codes.map((code) => {
     const p = pairs.find((q) => q.code === code);
@@ -1387,6 +1431,84 @@ function entityPairsOf(text: string, type: string): { code: number; value: strin
     out.push(body);
   }
   return out;
+}
+
+// ---- named views, draw order (SORTENTSTABLE) and owned order: built files ----
+
+/** A VIEW table entry: its height and width, centre, target, direction, twist, lens, clips and view mode (BS). */
+const viewObj = (
+  v: number,
+  handle: number,
+  name: string,
+  o: { height: number; width: number; centre: Pt; target: [number, number, number]; direction: [number, number, number]; twist: number; lens: number; perspective: boolean },
+): Obj =>
+  tableObject(v, handle, VIEW, name, (d) => {
+    d.bd(o.height);
+    d.bd(o.width);
+    d.rd(o.centre.x);
+    d.rd(o.centre.y);
+    d.bd3(...o.target);
+    d.bd3(...o.direction);
+    d.bd(o.twist);
+    d.bd(o.lens);
+    d.bd(0); // front clip
+    d.bd(0); // back clip
+    d.bs(o.perspective ? 1 : 0);
+  });
+
+/**
+ * A SORTENTSTABLE of class 500 (R2000 files): no reactors or dictionary, the block it sorts, the count and the sort
+ * handles in the data, then the entity handles in the handle stream, as AutoCAD writes them.
+ */
+function sortTableObj(v: number, handle: number, block: number, pairs: readonly [number, number][]): Obj {
+  const data = new BitWriter();
+  const handles = new BitWriter();
+  handles.handle(1); // its owner
+  data.bl(0); // reactors
+  if (v >= 1018) data.bit(1);
+  else handles.handle(0, 3); // no extension dictionary
+  handles.handle(block, 3); // the block it sorts
+  data.bl(pairs.length);
+  for (const [, sort] of pairs) data.handle(sort, 0);
+  for (const [entity] of pairs) handles.handle(entity, 4);
+  return { handle, type: 500, data, handles };
+}
+
+const SORT_CLASS = [{ number: 500, dxf: "SORTENTSTABLE", entity: false }];
+{
+  // named views: a parallel one and a perspective one, from R2000 and from R2004 (the VIEW table layout is the same)
+  for (const v of [1015, 1018]) {
+    const bytes = (v === 1015 ? r2000 : r2004)([
+      layer(v, 0x10, "Walls"),
+      viewObj(v, 0x60, "TOP", { height: 40, width: 30, centre: { x: 1, y: 2 }, target: [5, 6, 0], direction: [0, 0, 1], twist: 0.25, lens: 50, perspective: false }),
+      viewObj(v, 0x61, "EYE", { height: 100, width: 60, centre: { x: 0, y: 0 }, target: [0, 0, 0], direction: [1, -1, 1], twist: 0, lens: 35, perspective: true }),
+    ]);
+    const d = parseDwg(bytes);
+    const views = (d.views ?? []).map((x) => `${x.name}:${x.projection}`).join(",");
+    check(views === "TOP:parallel,EYE:perspective", `R${v === 1015 ? "2000" : "2004"} VIEW table: two named views, parallel and perspective (${views})`);
+    const top = d.views?.[0];
+    const target = top?.target ?? null;
+    check(target !== null && near(target[0], 5) && near(target[1], 6) && near(target[2], 0), `R${v === 1015 ? "2000" : "2004"} VIEW table: the target of TOP is (5, 6, 0)`);
+  }
+
+  // draw order: two lines drawn in file order, and a SORTENTSTABLE that puts the line at y = 5 first
+  const lines = (v: number): Obj[] => [line(v, 0x40, { mode: 2, layer: 0x10 }, { x: 0, y: 0 }, { x: 10, y: 0 }), line(v, 0x41, { mode: 2, layer: 0x10 }, { x: 0, y: 5 }, { x: 10, y: 5 })];
+  const ys = (d: DxfDrawing): number[] => d.entities.map((e) => (e.shape.kind === "line" ? e.shape.a.y : NaN));
+  const plain = parseDwg(r2000([layer(1015, 0x10, "Walls"), block(1015, 0x1f, "*Model_Space", { x: 0, y: 0 }), ...lines(1015)], classesSection(SORT_CLASS)));
+  check(JSON.stringify(ys(plain)) === "[0,5]", `without a sort table a model space draws in file order (${ys(plain)})`);
+  const sorted = parseDwg(
+    r2000([layer(1015, 0x10, "Walls"), block(1015, 0x1f, "*Model_Space", { x: 0, y: 0 }), ...lines(1015), sortTableObj(1015, 0x50, 0x1f, [[0x40, 0x20], [0x41, 0x10]])], classesSection(SORT_CLASS)),
+  );
+  check(JSON.stringify(ys(sorted)) === "[5,0]", `a SORTENTSTABLE draws the lower sort handle first (${ys(sorted)})`);
+  // a sort table whose entity is 0 (a deleted one) is left out, and the rest keep their order
+  const deleted = parseDwg(
+    r2000([layer(1015, 0x10, "Walls"), block(1015, 0x1f, "*Model_Space", { x: 0, y: 0 }), ...lines(1015), sortTableObj(1015, 0x50, 0x1f, [[0, 0x99], [0x40, 0x20], [0x41, 0x10]])], classesSection(SORT_CLASS)),
+  );
+  check(JSON.stringify(ys(deleted)) === "[5,0]", `a deleted entity (handle 0) in a sort table is left out (${ys(deleted)})`);
+
+  // R2004: a block lists its owned objects; they draw in that order, whatever order the file puts them in
+  const owned = parseDwg(r2004([layer(1018, 0x10, "Walls"), block(1018, 0x1f, "*Model_Space", { x: 0, y: 0 }, [0x41, 0x40]), ...lines(1018)]));
+  check(JSON.stringify(ys(owned)) === "[5,0]", `from R2004 a block's owned list gives the draw order (${ys(owned)})`);
 }
 
 const samples = process.env.DWG_SAMPLES;
@@ -1622,6 +1744,24 @@ if (samples) {
         }
       }
       if (d.mmPerUnit !== x.mmPerUnit) meshDifferences.push(`units ${d.mmPerUnit} vs ${x.mmPerUnit}`);
+      // the named views, as the VIEW table gives them to the reader (name, projection, location, direction, frustum, target), sorted
+      const viewKey = (v: MeshView): string => JSON.stringify([v.name, v.projection, v.location, v.direction, v.up, v.right, v.frustum, v.target].map((p) => (Array.isArray(p) || typeof p === "object" ? roundedJson(p) : p)));
+      const viewsDwg = (d.views ?? []).map(viewKey).sort();
+      const viewsDxf = (x.views ?? []).map(viewKey).sort();
+      if (viewsDwg.length > 0 || viewsDxf.length > 0) console.log(`info  ${name} vs ${twin.split("/").pop()}: ${viewsDwg.length} named views in the DWG, ${viewsDxf.length} in the DXF`);
+      if (viewsDwg.join("\n") !== viewsDxf.join("\n")) differences.push(`views ${viewsDwg.length} vs ${viewsDxf.length}: ${viewsDwg.join(" ; ")} vs ${viewsDxf.join(" ; ")}`);
+      // the draw order: the entities in the order the file gives them, by type and layer. A DWG from R2004 on draws in its
+      // block's owned order (SORTENTSTABLE applied), so it must match its twin here; before R2004 it is noted, not failed
+      if (sameCounts(a, b)) {
+        const orderDwg = d.entities.map((e) => `${e.type}|${e.layer}`);
+        const orderDxf = x.entities.map((e) => `${e.type}|${e.layer}`);
+        if (orderDwg.join("\n") !== orderDxf.join("\n")) {
+          const at = orderDwg.findIndex((k, i) => k !== orderDxf[i]);
+          const message = `draw order differs from entity ${at} (${orderDwg[at] ?? "end"} vs ${orderDxf[at] ?? "end"})`;
+          if (Number(d.release) >= 2004) differences.push(message);
+          else console.log(`note  ${name} vs ${twin.split("/").pop()}: ${message} (before R2004 the draw order is a known gap)`);
+        }
+      }
       const label = `${name} matches ${twin.split("/").pop()}`;
       if (meshDifferences.length > 0) check(false, `${label}: ${meshDifferences.join("; ")}`);
       // the 2D differences in the _ascii.dxf twins are the readers' known gaps, the same on the baseline commit

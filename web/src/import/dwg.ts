@@ -22,6 +22,7 @@ import {
   type DxfLineType,
   type DxfTables,
   type DxfTextStyle,
+  type DxfView,
   type Entry,
   type Pair,
   type XrefDef,
@@ -84,6 +85,7 @@ const BLOCK_HEADER = 49;
 const LAYER = 51;
 const LTYPE = 57;
 const STYLE = 53;
+const VIEW = 61;
 /** Line weights in hundredths of a millimetre by the index a DWG keeps; 28 and 29 are by layer, 30 by block and 31 the default. */
 const LINE_WEIGHTS: readonly number[] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 /** Class-defined entities that are dimensions, drawn through their block like the fixed ones. */
@@ -1247,6 +1249,8 @@ interface DwgStyle {
 
 interface BlockHeader {
   readonly name: string;
+  /** from R2004: the handles of the objects it owns, in the order the file lists them */
+  readonly owned: readonly number[];
   readonly base: Pt;
   /** the base point's z */
   readonly baseZ: number;
@@ -1273,6 +1277,10 @@ interface Db {
   readonly filters: Map<number, { readonly pairs: Pair[]; readonly xdic: number }>;
   /** the XRECORDs that say a clip is inverted (they hold ACAD_INVERTEDCLIP_ROUNDTRIP) */
   readonly inverted: Set<number>;
+  /** each SORTENTSTABLE's draw order by the block it sorts (model or paper space): entity handle to sort handle */
+  readonly sorts: Map<number, Map<number, number>>;
+  /** each VIEW table entry (a named view) by handle */
+  readonly views: Map<number, DxfView>;
 }
 
 /** What one object's decoder reads from: its data, handle and string streams. */
@@ -1293,7 +1301,7 @@ function text(c: Ctx): string {
 }
 
 function readObjects(f: DwgFile, buf: Uint8Array, map: readonly [number, number][], classes: ReadonlyMap<number, DwgClass>, acis: ReadonlyMap<number, Uint8Array>): Db {
-  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set() };
+  const db: Db = { recs: [], blocks: new Map(), layers: new Map(), lineTypes: new Map(), styles: new Map(), unreadable: {}, dicts: new Map(), filters: new Map(), inverted: new Set(), sorts: new Map(), views: new Map() };
   for (const [, at] of map) {
     let name = "";
     try {
@@ -1349,7 +1357,8 @@ function readObject(
   const cls = type >= 500 ? classes.get(type) : undefined;
   const entity = cls ? cls.entity : ENTITY_NAMES[type] !== undefined;
   const filter = cls?.name === "SPATIAL_FILTER";
-  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== DICTIONARY && type !== XRECORD && !filter) return;
+  const sort = cls?.name === "SORTENTSTABLE";
+  if (!entity && type !== LAYER && type !== BLOCK_HEADER && type !== LTYPE && type !== STYLE && type !== VIEW && type !== DICTIONARY && type !== XRECORD && !filter && !sort) return;
   const name = cls ? cls.name : (ENTITY_NAMES[type] ?? "");
   if (entity) named(name);
 
@@ -1385,6 +1394,12 @@ function readObject(
   }
   if (!entity) {
     objectHead(c);
+    if (sort) {
+      // the block it sorts comes next in the handle stream, then the (entity, sort) pairs
+      const block = c.h.handle(handle);
+      db.sorts.set(block, sortTableOf(c));
+      return;
+    }
     const title = text(c);
     if (v >= 1021) r.bs();
     else {
@@ -1395,6 +1410,7 @@ function readObject(
     if (type === LAYER) db.layers.set(handle, layerRecord(c, title));
     else if (type === LTYPE) db.lineTypes.set(handle, { name: title, dashes: lineTypeDashes(c) });
     else if (type === STYLE) db.styles.set(handle, styleRecord(c, title));
+    else if (type === VIEW) db.views.set(handle, viewRecord(c, title));
     else db.blocks.set(handle, blockHeader(c, title));
     return;
   }
@@ -1581,6 +1597,91 @@ function spatialFilter(c: Ctx): Pair[] {
   return pairs;
 }
 
+/**
+ * A SORTENTSTABLE's pairs: a BL count, then the sort handles, which sit in the data stream, and then the entity
+ * handles, which sit in the handle stream after the block the table sorts (the owner, the reactors and the block
+ * come first). An entity handle of 0 is a deleted entity and is left out, as the DXF leaves it. AutoCAD draws a
+ * space's entities in ascending sort handle order (see inDrawOrder).
+ */
+function sortTableOf(c: Ctx): Map<number, number> {
+  const count = c.m.bl();
+  if (count > 1 << 20) throw new Error("a sort table is out of range");
+  const sorts: number[] = [];
+  for (let k = 0; k < count; k++) sorts.push(c.m.handle(0));
+  const out = new Map<number, number>();
+  for (let k = 0; k < count; k++) {
+    const entity = c.h.handle(c.handle);
+    if (entity !== 0) out.set(entity, sorts[k]);
+  }
+  return out;
+}
+
+/**
+ * A VIEW table entry, a named view, after its name: the height and width (BD), the centre (2RD), the target and
+ * the direction (3BD each), the twist, lens length and front and back clips (BD), then the view mode (BS), whose
+ * bit 0 is a perspective view (71 in the DXF).
+ */
+function viewRecord(c: Ctx, name: string): DxfView {
+  const m = c.m;
+  const height = m.bd();
+  const width = m.bd();
+  const centre = m.rd2();
+  const target = m.bd3();
+  const direction = m.bd3();
+  const twist = m.bd();
+  const lens = m.bd();
+  m.bd(); // front clip
+  m.bd(); // back clip
+  // the view mode: read as a BS, which matches the twins (LibreDWG's spec gives four bits here, and that reads example_2000 as perspective)
+  const mode = m.bs();
+  return {
+    name,
+    height,
+    width,
+    centre: { x: centre.x, y: centre.y },
+    direction: [direction.x, direction.y, direction.z],
+    target: [target.x, target.y, target.z],
+    lens,
+    twist,
+    perspective: (mode & 1) === 1,
+  };
+}
+
+/**
+ * The records of one block in the order its block header lists them (from R2004, its owned objects). Records the
+ * list leaves out, and every record of a block that has no list (before R2004), follow in file order. A proxy's
+ * graphic is several records under one handle, so each handle holds all of its records, in file order.
+ */
+function blockOrder(list: readonly Rec[], block: BlockHeader | undefined): Rec[] {
+  if (!block || block.owned.length === 0) return [...list];
+  const byHandle = new Map<number, Rec[]>();
+  for (const r of list) byHandle.set(r.handle, [...(byHandle.get(r.handle) ?? []), r]);
+  const out: Rec[] = [];
+  const seen = new Set<number>();
+  for (const handle of block.owned) {
+    const rs = byHandle.get(handle);
+    if (rs && !seen.has(handle)) {
+      seen.add(handle);
+      out.push(...rs);
+    }
+  }
+  for (const r of list) if (!seen.has(r.handle)) out.push(r);
+  return out;
+}
+
+/**
+ * The records of one space in AutoCAD's draw order: ascending sort handle, where its SORTENTSTABLE gives one; an
+ * entity with no pair keeps its own handle as its sort handle. The sort is stable, so equal keys keep file order
+ * (the same rule dxf.ts applies to a DXF file's entities).
+ */
+function inDrawOrder(list: readonly Rec[], table: ReadonlyMap<number, number> | undefined): Rec[] {
+  if (!table || table.size === 0) return [...list];
+  return list
+    .map((r, index) => ({ r, index, key: table.get(r.handle) ?? r.handle }))
+    .sort((a, b) => a.key - b.key || a.index - b.index)
+    .map((x) => x.r);
+}
+
 function blockHeader(c: Ctx, name: string): BlockHeader {
   const m = c.m;
   const v = c.f.v;
@@ -1589,11 +1690,18 @@ function blockHeader(c: Ctx, name: string): BlockHeader {
   const xref = m.bit() === 1;
   const overlaid = m.bit() === 1;
   if (v >= 1015) m.bit(); // loaded
-  if (v >= 1018 && !xref && !overlaid) m.bl(); // owned objects
+  const owning = !xref && !overlaid;
+  const ownedCount = v >= 1018 && owning ? m.bl() : 0; // owned objects
   const base = m.bd3();
   // the file name follows the base point; it is read only for an xref, as nothing after it is needed
   const path = xref || overlaid ? text(c) : "";
-  return { name, base: { x: base.x, y: base.y }, baseZ: base.z, xref: xref || overlaid, overlay: overlaid, path };
+  // the handle stream: the block's own entity, then from R2004 the list of its owned objects in the order the file
+  // gives them (not for an xref, nor when the count is huge). Before R2004 the order is the entities' own links, which
+  // the reader does not follow: the order is the file's (see dwg.md)
+  c.h.handle(c.handle); // block_entity
+  const owned: number[] = [];
+  if (v >= 1018 && owning && ownedCount < 0xf00000) for (let k = 0; k < ownedCount; k++) owned.push(c.h.handle(c.handle));
+  return { name, owned, base: { x: base.x, y: base.y }, baseZ: base.z, xref: xref || overlaid, overlay: overlaid, path };
 }
 
 interface Head {
@@ -2834,7 +2942,7 @@ function partsOf(db: Db, header: Header): DwgParts {
   for (const [handle, b] of db.blocks) {
     if (b.xref) xrefs.push({ name: b.name, path: b.path, overlay: b.overlay, base: b.base });
     if (b.xref || /^\*(MODEL|PAPER)_SPACE/i.test(b.name)) continue;
-    blocks.set(key(handle), { base: b.base, baseZ: b.baseZ, entries: emit(kids.get(handle) ?? []) });
+    blocks.set(key(handle), { base: b.base, baseZ: b.baseZ, entries: emit(blockOrder(kids.get(handle) ?? [], b)) });
   }
 
   const layers = new Map<string, DxfLayer>();
@@ -2844,8 +2952,12 @@ function partsOf(db: Db, header: Header): DwgParts {
   const lineTypes = new Map([...db.lineTypes.values()].map((lt): [string, DxfLineType] => [lt.name.toUpperCase(), lt]));
   const styles = new Map<string, DxfTextStyle>();
   for (const st of db.styles.values()) styles.set(st.name.toUpperCase(), { font: st.font, widthFactor: st.widthFactor, oblique: st.oblique, height: st.height });
-  const tables: DxfTables = { layers, lineTypes, styles, ltscale: header.ltscale };
-  return { model: emit(model), paper, emit, blocks, tables, xrefs };
+  const views = [...db.views.values()];
+  const tables: DxfTables = { layers, lineTypes, styles, ltscale: header.ltscale, views };
+  // each space is walked in its SORTENTSTABLE's draw order; a DXF file gets the same from dxf.ts
+  const modelOrder = inDrawOrder(blockOrder(model, db.blocks.get(modelSpace)), db.sorts.get(modelSpace));
+  const paperOrder = inDrawOrder(blockOrder(paper, db.blocks.get(paperSpace)), db.sorts.get(paperSpace));
+  return { model: emit(modelOrder), paper: paperOrder, emit, blocks, tables, xrefs };
 }
 
 /**

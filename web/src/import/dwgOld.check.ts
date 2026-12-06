@@ -10,6 +10,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { oldBlockKey, parseDwgOld, readOldDwg, type OldParts } from "./dwgOld.ts";
 import { parseDwg } from "./dwg.ts";
+import { parseDxf } from "./dxf.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -351,6 +352,15 @@ function compareToTwin(parts: OldParts, dxfText: string): string[] {
       if (!near(xn, yn)) diffs.push(`DIMENSION ${i} code ${c}: ${xv} against ${yv}`);
     }
   });
+  // each DIMENSION names its anonymous block, which must be the block the twin names (the same place in the table)
+  const twinNames = [...dxf.blocks.keys()];
+  dimsOurs.forEach((x, i) => {
+    const y = dimsTheirs[i];
+    if (!y) return;
+    const ours = Number((val(x.pairs, 2) ?? "").replace(/^\*OLD/, ""));
+    const theirs = twinNames.indexOf(val(y.pairs, 2) ?? "");
+    if (ours !== theirs) diffs.push(`DIMENSION ${i} block: ${val(x.pairs, 2)} (table ${ours}) against ${val(y.pairs, 2)} (block ${theirs})`);
+  });
   const twinBlocks = [...dxf.blocks.values()];
   parts.blockNames.forEach((name, i) => {
     const ours = parts.blocks.get(oldBlockKey(i))?.entries ?? [];
@@ -404,6 +414,16 @@ if (!samples) {
     // AC1004 and AC1006 entities.dwg hold the second polyline as a JUMP record, read as its header
     const diffs = compareToTwin(readOldDwg(bytes, folder), readFileSync(twin, "latin1"));
     check(diffs.length === 0, `${rel} matches ${basename(twin)} (${diffs.length === 0 ? "same objects, coordinates, layers" : diffs.slice(0, 3).join("; ")})`);
+    // what is drawn, after the blocks are expanded (a DIMENSION draws its anonymous block's lines, arrowheads and points as the twin does)
+    const tally = (list: readonly { type: string }[]): string => {
+      const n: Record<string, number> = {};
+      for (const e of list) n[e.type] = (n[e.type] ?? 0) + 1;
+      return JSON.stringify(Object.fromEntries(Object.entries(n).sort()));
+    };
+    const drawnOurs = tally(parseDwgOld(bytes, folder).entities);
+    // the twin's ATTRIB (an insert's attribute value) is left out: the pre-R13 INSERT's attributes are not read (a known gap)
+    const drawnTwin = tally(parseDxf(readFileSync(twin, "latin1")).entities.filter((e) => e.type !== "ATTRIB"));
+    check(drawnOurs === drawnTwin, `${rel} draws what its twin draws, by type (${drawnOurs} against ${drawnTwin})`);
   }
   check(read > 0 && compared > 0, `${read} pre-R13 samples read, ${compared} compared with a DXF twin`);
 }

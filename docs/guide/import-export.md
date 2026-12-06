@@ -86,15 +86,15 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - Objects keep their colour (the nearest in your palette) and line weight. Solid and gradient hatches come in filled, patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across when your drawing already has a line type to copy.
 - A drawing with nothing in model space comes in from its paper space.
-- Wipeouts come in as white fills that hide what is under them, and a DXF's objects are drawn in AutoCAD's draw order (Draworder).
-- A DXF's named views become saved views, each opening in 3D through its camera.
+- Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
+- A DXF's or DWG's named views become saved views, each opening in 3D through its camera.
 - An arc so shallow it looks straight (it bulges less than a ten-thousandth of its length) comes in as a line, so its circle, which can be kilometres across, doesn't pull the view away from the drawing.
 - A big drawing shows a bar while it is read, and one of 300,000 objects comes in within a few seconds.
 - 3D faces, polyface and polygon meshes, MESH objects, and 3D solids, regions and bodies come in as meshes in their colour, and Top/Plan shows them from above. One in colour 7 (white on AutoCAD's screen, black on paper) is filled light grey so its shape shows in 3D, its edges black. They go in a group of their own beside the 2D objects'. The solids are meshed through [OpenCascade](#step-and-iges), which loads the first time a drawing has one.
 - A block or xref clipped with XCLIP shows only what is inside its boundary, as in AutoCAD: lines, arcs and outlines are cut where they cross it, fills are cut to it, and a text or point stays when its insertion point is inside. An inverted clip (one that hides what is inside) is drawn whole.
 - External references (xrefs) are drawn from their own files, their layers coming in as classes named like AutoCAD's, `SITEPLAN|WALLS`. Drop the files with the drawing to use them straight away; otherwise the import lists the ones it needs and asks for them, and **Import Without Them** leaves them out. An overlay isn't drawn inside another xref, as in AutoCAD.
 
-**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. In a Release 9 to 12 drawing, dimensions come in without their blocks. A DWG's draw order and named views aren't read yet. Images, underlays and objects of AutoCAD's vertical apps with no proxy graphics are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
+**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. A DWG from AutoCAD 2000 or earlier keeps the order its objects are saved in, which can differ from AutoCAD's draw order. Images, underlays and objects of AutoCAD's vertical apps with no proxy graphics are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
 
 ### MicroStation DGN files
 
