@@ -212,9 +212,9 @@ const IFC: readonly VersionRow[] = [
   row("2x2", "IFC 2x2", 2003, "IFC2X2_FINAL", "no", "no"),
   row("2x3", "IFC 2x3 TC1", 2007, "IFC2X3", "yes", "yes", "meshes go as face-based surface models, which this schema has"),
   row("4", "IFC 4 ADD2 TC1", 2017, "IFC4", "yes", "yes"),
-  row("4x1", "IFC 4.1", 2018, "IFC4X1", "no", "no", "withdrawn"),
-  row("4x2", "IFC 4.2", 2019, "IFC4X2", "no", "no", "withdrawn"),
-  row("4x3", "IFC 4.3 ADD2", 2024, "IFC4X3_ADD2", "yes", "yes"),
+  row("4x1", "IFC 4.1", 2018, "IFC4X1", "part", "no", "withdrawn; 6 public files read through web-ifc; alignments aren't meshed"),
+  row("4x2", "IFC 4.2", 2019, "IFC4X2", "part", "no", "withdrawn; 5 of 6 public files read through web-ifc; one web-ifc refuses"),
+  row("4x3", "IFC 4.3 ADD2", 2024, "IFC4X3_ADD2", "yes", "yes", "bridges and roads read; alignments and TIN terrain aren't meshed"),
 ];
 
 const STEP: readonly VersionRow[] = [

@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3553 parts: 269 ✅, 2068 🟡, 285 🟠, 931 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3556 parts: 269 ✅, 2072 🟡, 285 🟠, 930 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -81,7 +81,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 70 | 1 | 30 | 3% | 70% | 2026-12-06 | IMAGE with its IMAGEDEF path and clip boundary (IMAGE line; the picture file is not in the DXF, so this needs… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
-| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 74 | 0 | 49 | 3 | 22 | 0% | 66% | 2026-12-06 | Read the psets of a type (IfcRelDefinesByType) onto its elements, so they come in as records with the element… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 77 | 0 | 53 | 3 | 21 | 0% | 69% | 2026-12-06 | Find why Infra-Road.ifc (IFC4X3_ADD2) reads no property sets and leaves 20 of its 65 parts with no group. |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |

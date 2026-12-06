@@ -121,7 +121,7 @@ async function main(): Promise<void> {
 
   // ---- the inch wall: a conversion-based unit -------------------------------
   const inch = enc(wallFile({ units: "inch", box: [120, 8, 96], thickness: 2, length: 120, area: 6 }));
-  const lu = ifcUnit(reader, api.OpenModel(inch, { COORDINATE_TO_ORIGIN: false }), "LENGTHUNIT", 1);
+  const lu = ifcUnit(reader, api.OpenModel(inch, { COORDINATE_TO_ORIGIN: false }), "LENGTHUNIT");
   check(lu?.name === "inch" && near(lu.scale, 25.4, 1e-9), `an inch file's length unit is a conversion of a metre: 25.4 mm (${lu?.name}, ${lu?.scale})`);
   const mi = parseIfc(inch, reader);
   const ei = extents(mi);
@@ -162,6 +162,219 @@ async function main(): Promise<void> {
   }
   check(otherRefused !== "", `a STEP file of another schema is refused (${otherRefused.replace("Error: ", "")})`);
 
+  // ---- a scene built here: placements, types, colours, groups, units, spaces, grids, annotations ----
+  // The preamble below is a project, a site, a building and a storey, with a unit block and a geometry context (ids
+  // #1-#17 and #50-#51); a scene's own lines take ids from #100 up. Every value is in millimetres unless a unit says.
+  const sceneText = (body: string, angle: "radian" | "degree" = "radian", mass: "kg" | "pound" = "kg"): string => `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('scene.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('0YvctVUKr0kugbFTf53O9L',$,'Check',$,$,$,$,(#7),#8);
+#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);
+#4=IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.);
+#31=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);
+#32=IFCCONVERSIONBASEDUNIT(#33,.MASSUNIT.,'pound',#34);
+#33=IFCDIMENSIONALEXPONENTS(0,0,1,0,0,0,0);
+#34=IFCMEASUREWITHUNIT(IFCMASSMEASURE(0.45359237),#31);
+#35=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+#36=IFCCONVERSIONBASEDUNIT(#37,.PLANEANGLEUNIT.,'DEGREE',#38);
+#37=IFCDIMENSIONALEXPONENTS(0,0,0,0,0,0,0);
+#38=IFCMEASUREWITHUNIT(IFCPLANEANGLEMEASURE(0.0174532925199433),#35);
+#8=IFCUNITASSIGNMENT((#2,#3,#4,${angle === "degree" ? "#36" : "#35"},${mass === "pound" ? "#32" : "#31"}));
+#5=IFCCARTESIANPOINT((0.,0.,0.));
+#6=IFCAXIS2PLACEMENT3D(#5,$,$);
+#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);
+#9=IFCLOCALPLACEMENT($,#6);
+#10=IFCSITE('GS',$,'Yard',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);
+#11=IFCBUILDING('GB',$,'Hall',$,$,#9,$,$,.ELEMENT.,$,$,$);
+#12=IFCBUILDINGSTOREY('GST',$,'Ground',$,$,#9,$,$,.ELEMENT.,0.);
+#13=IFCRELAGGREGATES('GR1',$,$,$,#1,(#10));
+#14=IFCRELAGGREGATES('GR2',$,$,$,#10,(#11));
+#15=IFCRELAGGREGATES('GR3',$,$,$,#11,(#12));
+#16=IFCDIRECTION((0.,0.,1.));
+#17=IFCAXIS2PLACEMENT3D(#5,$,$);
+#50=IFCCARTESIANPOINT((0.,0.));
+#51=IFCAXIS2PLACEMENT2D(#50,$);
+${body}
+ENDSEC;
+END-ISO-10303-21;
+`;
+  /** A box's product shape (an extruded rectangle, x by y by z) under the context, as its IfcProductDefinitionShape id. */
+  const boxShape = (id: number, x: number, y: number, z: number): { lines: string; shape: number } =>
+    ({
+      lines: `#${id}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,${x},${y});\n#${id + 1}=IFCEXTRUDEDAREASOLID(#${id},#17,#16,${z});\n#${id + 2}=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#${id + 1}));\n#${id + 3}=IFCPRODUCTDEFINITIONSHAPE($,$,(#${id + 2}));\n`,
+      shape: id + 3,
+    });
+  const readScene = (text: string): MeshFile => parseIfc(enc(text), reader);
+  const ifcProp = (m: MeshFile, i: number): Record<string, Array<{ name: string; kind: string; value: unknown }>> => (m.parts[i]?.extras as { ifc: IfcExtras } | undefined)?.ifc.psets ?? {};
+
+  // type property sets: the type's sets come with its elements, under the type's name, beside the element's own
+  {
+    const box = boxShape(200, 3000, 300, 2000);
+    const m = readScene(sceneText(`#100=IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('1HR'),$);
+#101=IFCPROPERTYSET('GPT',$,'Pset_WallCommon',$,(#100));
+#102=IFCWALLTYPE('GWT',$,'Wall type A',$,$,(#101),$,$,$,.STANDARD.);
+#103=IFCLOCALPLACEMENT(#9,#6);
+${box.lines}#104=IFCWALL('GW2',$,'Typed wall',$,$,#103,#${box.shape},$,$);
+#105=IFCRELDEFINESBYTYPE('GRT',$,$,$,(#104),#102);
+#106=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC2',$,$,$,(#104),#12);
+#107=IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.T.),$);
+#108=IFCPROPERTYSET('GPS2',$,'Pset_WallOwn',$,(#107));
+#109=IFCRELDEFINESBYPROPERTIES('GRP2',$,$,$,(#104),#108);`));
+    const ps = ifcProp(m, 0);
+    check(m.parts.length === 1 && m.parts[0].name === "Typed wall", `the typed wall reads as one part (${m.parts.length})`);
+    check(ps["Wall type A"]?.some((p) => p.name === "FireRating" && p.value === "1HR") === true, `the type's Pset_WallCommon comes with the element under the type's name ("Wall type A": ${Object.keys(ps).join(", ")})`);
+    check(ps["Pset_WallOwn"]?.some((p) => p.name === "IsExternal" && p.value === true) === true, "the element's own property set is kept beside the type's");
+  }
+
+  // an IfcIndexedColourMap: two triangles of a quad, one red and one blue, each its own part (web-ifc gives both white)
+  {
+    const body = `#100=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1000.,0.,0.),(1000.,1000.,0.),(0.,1000.,0.)));
+#101=IFCTRIANGULATEDFACESET(#100,$,.T.,((1,2,3),(1,3,4)),$);
+#102=IFCCOLOURRGBLIST(((1.,0.,0.),(0.,0.,1.)));
+#103=IFCINDEXEDCOLOURMAP(#101,$,#102,(2,1));
+#104=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#101));
+#105=IFCPRODUCTDEFINITIONSHAPE($,$,(#104));
+#106=IFCLOCALPLACEMENT(#9,#6);
+#107=IFCBUILDINGELEMENTPROXY('GBP',$,'Quad',$,$,#106,#105,$,.NOTDEFINED.);
+#108=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC3',$,$,$,(#107),#12);`;
+    const m = readScene(sceneText(body));
+    const colours = m.parts.map((p) => `${p.color?.r},${p.color?.g},${p.color?.b}:${p.faces.length}`).sort();
+    check(m.parts.length === 2 && colours.join(" ") === "0,0,1:1 1,0,0:1", `an IfcIndexedColourMap gives each triangle its colour: a part a colour (${colours.join(" ")})`);
+    check(m.parts.every((p) => p.name === "Quad" && p.tag === "IfcBuildingElementProxy"), "the coloured parts are the element, one per colour");
+  }
+
+  // groups: an element held by the building with no storey is grouped under the building's name; one held by the site under the site's
+  {
+    const box = boxShape(200, 3000, 300, 2000);
+    const m = readScene(sceneText(`#103=IFCLOCALPLACEMENT(#9,#6);
+${box.lines}#104=IFCWALL('GW3',$,'In the hall',$,$,#103,#${box.shape},$,$);
+#105=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC4',$,$,$,(#104),#11);
+#110=IFCWALL('GW4',$,'In the yard',$,$,#103,#${box.shape},$,$);
+#111=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC5',$,$,$,(#110),#10);`));
+    const g = Object.fromEntries(m.parts.map((p) => [p.name, p.group]));
+    check(g["In the hall"] === "Hall" && g["In the yard"] === "Yard", `an element held by the building or the site is grouped under its name (${g["In the hall"]}, ${g["In the yard"]})`);
+  }
+
+  // units: a plane angle (radians, or degrees by a conversion unit) and a mass (kilograms, or pounds) read in Rodeo's kinds
+  {
+    const body = (): string => {
+      const box = boxShape(200, 3000, 300, 2000);
+      return `#100=IFCPROPERTYSINGLEVALUE('Slope',$,IFCPLANEANGLEMEASURE(0.5),$);
+#101=IFCPROPERTYSET('GPA',$,'Pset_Angles',$,(#100));
+#102=IFCQUANTITYWEIGHT('Weight',$,$,10.,$);
+#103=IFCELEMENTQUANTITY('GEQW',$,'Qto_Mass',$,$,(#102));
+#104=IFCLOCALPLACEMENT(#9,#6);
+${box.lines}#105=IFCWALL('GW5',$,'Heavy',$,$,#104,#${box.shape},$,$);
+#106=IFCRELDEFINESBYPROPERTIES('GRA',$,$,$,(#105),#101);
+#107=IFCRELDEFINESBYPROPERTIES('GRQ2',$,$,$,(#105),#103);
+#108=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC6',$,$,$,(#105),#12);`;
+    };
+    const radian = readScene(sceneText(body(), "radian", "kg")).parts[0];
+    const rs = (radian.extras as { ifc: IfcExtras }).ifc.psets;
+    const slope = rs["Pset_Angles"]?.find((p) => p.name === "Slope");
+    check(slope?.kind === "angle" && Math.abs((slope.value as number) - 28.6479) < 1e-3, `a plane angle of 0.5 rad reads as ${slope?.value} degrees (kind ${slope?.kind})`);
+    const weight = rs["Qto_Mass"]?.find((p) => p.name === "Weight");
+    check(weight?.kind === "number" && weight.value === 10, `a mass of 10 kg reads as ${weight?.value} kg`);
+    const pounds = readScene(sceneText(body(), "degree", "pound")).parts[0];
+    const ps = (pounds.extras as { ifc: IfcExtras }).ifc.psets;
+    const deg = ps["Pset_Angles"]?.find((p) => p.name === "Slope");
+    check(deg?.kind === "angle" && Math.abs((deg.value as number) - 0.5) < 1e-9, `a DEGREE unit's value is degrees: 0.5 read as ${deg?.value}`);
+    const lb = ps["Qto_Mass"]?.find((p) => p.name === "Weight");
+    check(lb?.kind === "number" && Math.abs((lb.value as number) - 10 * 0.45359237) < 1e-9, `a pound mass of 10 is ${lb?.value} kg`);
+  }
+
+  // spaces: a space with geometry comes in as its own class with its name, group and quantities; one with none is counted
+  {
+    const box = boxShape(200, 4000, 3000, 2500);
+    const m = readScene(sceneText(`#100=IFCLOCALPLACEMENT(#9,#6);
+${box.lines}#101=IFCSPACE('GSP',$,'Room A',$,$,#100,#${box.shape},$,.ELEMENT.,$,$);
+#102=IFCQUANTITYAREA('NetFloorArea',$,$,12.,$);
+#103=IFCELEMENTQUANTITY('GSQ',$,'Qto_SpaceBaseQuantities',$,$,(#102));
+#104=IFCRELDEFINESBYPROPERTIES('GRSQ',$,$,$,(#101),#103);
+#105=IFCRELAGGREGATES('GRS',$,$,$,#12,(#101));
+#106=IFCSPACE('GSN',$,'Room B',$,$,#100,$,$,.ELEMENT.,$,$);
+#107=IFCRELAGGREGATES('GRS2',$,$,$,#12,(#106));
+#108=IFCZONE('GZ',$,'Zone one',$,$);
+#109=IFCRELASSIGNSTOGROUP('GZR',$,$,$,(#101),$,#108);`));
+    const sp = m.parts.find((p) => p.tag === "IfcSpace");
+    check(m.parts.length === 1 && sp?.name === "Room A" && sp?.group === "Ground", `a space with geometry is one IfcSpace part, named and grouped under its storey (${m.parts.length} part(s), ${sp?.name}, ${sp?.group})`);
+    const q = (sp?.extras as { ifc: IfcExtras } | undefined)?.ifc.psets["Qto_SpaceBaseQuantities"]?.find((p) => p.name === "NetFloorArea");
+    check(q?.kind === "area" && q.value === 12e6, `its NetFloorArea of 12 m² reads as ${q?.value} mm² (kind ${q?.kind})`);
+    check(((sp?.extras as { ifc: IfcExtras }).ifc.groups ?? []).includes("Zone one"), "a zone the space is assigned to is named in its groups");
+    check(m.skipped.space === 1, `a space with no geometry is counted, not drawn (skipped.space ${m.skipped.space})`);
+  }
+
+  // grids: each axis is drawn in plan through its placement chain (a translation, a rotation about z, a parent placement),
+  // with its tag; an untrimmed axis is clipped to the grid's finite axes
+  {
+    const body = `#120=IFCAXIS2PLACEMENT3D(#122,$,$);
+#122=IFCCARTESIANPOINT((100.,0.,0.));
+#121=IFCLOCALPLACEMENT($,#120);
+#124=IFCAXIS2PLACEMENT3D(#125,#126,#127);
+#125=IFCCARTESIANPOINT((1000.,2000.,0.));
+#126=IFCDIRECTION((0.,0.,1.));
+#127=IFCDIRECTION((0.,1.,0.));
+#123=IFCLOCALPLACEMENT(#121,#124);
+#130=IFCCARTESIANPOINT((0.,0.));
+#131=IFCCARTESIANPOINT((0.,5000.));
+#132=IFCPOLYLINE((#130,#131));
+#133=IFCGRIDAXIS('A',#132,.T.);
+#134=IFCCARTESIANPOINT((0.,0.));
+#135=IFCDIRECTION((1.,0.));
+#136=IFCVECTOR(#135,1000.);
+#137=IFCLINE(#134,#136);
+#138=IFCGRIDAXIS('B',#137,.T.);
+#139=IFCGRID('GG',$,'Test grid',$,$,#123,$,(#133,#138),$,$,$);`;
+    const m = readScene(sceneText(body));
+    const lines = (m.shapes ?? []).filter((s) => s.shape.kind === "polyline" && s.tag === "IfcGridAxis");
+    const first = lines[0]?.shape;
+    const pts = first?.kind === "polyline" ? first.points : [];
+    check(lines.length === 2, `a grid draws its two axes (${lines.length})`);
+    check(pts.length === 2 && Math.abs(pts[0].x - 1100) < 1e-6 && Math.abs(pts[0].y - 2000) < 1e-6 && Math.abs(pts[1].x + 3900) < 1e-6 && Math.abs(pts[1].y - 2000) < 1e-6, `the axis A runs from (1100, 2000) to (-3900, 2000) through the placements (${JSON.stringify(pts)})`);
+    const b = lines[1]?.shape;
+    const bp = b?.kind === "polyline" ? b.points : [];
+    check(bp.length === 2 && bp[0].x === 1100 && bp[0].y === 1000 && bp[1].y === 3000, `the untrimmed axis B is clipped to the grid's finite extent (${JSON.stringify(bp)})`);
+    const tags = (m.shapes ?? []).filter((s) => s.shape.kind === "text").map((s) => (s.shape.kind === "text" ? s.shape.text : ""));
+    check(tags.sort().join(",") === "A,B", `each axis carries its tag (${tags.join(",")})`);
+  }
+
+  // annotation curves: a trimmed circle (a quarter), a trimmed line and a polyline, in the annotation's placement
+  {
+    const body = `#150=IFCCARTESIANPOINT((5000.,0.));
+#151=IFCAXIS2PLACEMENT2D(#50,$);
+#152=IFCAXIS2PLACEMENT3D(#150,$,$);
+#153=IFCLOCALPLACEMENT(#9,#152);
+#154=IFCCIRCLE(#151,1000.);
+#155=IFCTRIMMEDCURVE(#154,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(1.5707963267949)),.T.,.PARAMETER.);
+#156=IFCCARTESIANPOINT((0.,3000.,0.));
+#157=IFCDIRECTION((1.,0.,0.));
+#158=IFCVECTOR(#157,1000.);
+#159=IFCLINE(#156,#158);
+#160=IFCTRIMMEDCURVE(#159,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(2000.)),.T.,.PARAMETER.);
+#161=IFCCARTESIANPOINT((0.,0.,0.));
+#162=IFCCARTESIANPOINT((0.,500.,0.));
+#163=IFCPOLYLINE((#161,#162));
+#164=IFCSHAPEREPRESENTATION(#7,'Annotation','Curve3D',(#155,#160,#163));
+#165=IFCPRODUCTDEFINITIONSHAPE($,$,(#164));
+#166=IFCANNOTATION('GAN',$,'Note',$,$,#153,#165);
+#167=IFCRELCONTAINEDINSPATIALSTRUCTURE('GCA',$,$,$,(#166),#12);`;
+    const m = readScene(sceneText(body));
+    const ann = (m.shapes ?? []).filter((s) => s.tag === "IfcAnnotation" && s.shape.kind === "polyline");
+    check(ann.length === 3, `an annotation's three curves come in as lines (${ann.length})`);
+    const arc = ann[0]?.shape;
+    const ap = arc?.kind === "polyline" ? arc.points : [];
+    check(ap.length > 4 && Math.abs(ap[0].x - 6000) < 1e-6 && Math.abs(ap[0].y) < 1e-6 && Math.abs(ap[ap.length - 1].x - 5000) < 1e-6 && Math.abs(ap[ap.length - 1].y - 1000) < 1e-6, `a quarter of a 1 m circle at (5, 0) runs from (6000, 0) to (5000, 1000) (${ap.length} points)`);
+    const line2 = ann[1]?.shape;
+    const lp = line2?.kind === "polyline" ? line2.points : [];
+    check(lp.length === 2 && lp[0].x === 5000 && lp[0].y === 3000 && lp[1].x === 7000, `a line trimmed to 0..2000 mm runs from (5000, 3000) to (7000, 3000) (${JSON.stringify(lp)})`);
+    check(ann.every((s) => s.group === "Ground"), "each annotation line is grouped under the storey that holds its annotation");
+  }
+
   // ---- public files, when a folder is named -------------------------------
   const folder = process.env.IFC_SAMPLES;
   if (folder) {
@@ -175,7 +388,7 @@ async function main(): Promise<void> {
     };
     walk(folder);
     console.log(`\nIFC_SAMPLES ${folder}: ${files.length} file(s)`);
-    console.log("file | schema | length unit | storeys | parts | triangles | parts with psets | openings | skipped | result, grouped");
+    console.log("file | schema | length unit | storeys | parts | triangles | parts with psets | spaces | shapes | openings | skipped | result, grouped");
     for (const path of files.sort()) {
       const bytes = new Uint8Array(readFileSync(path));
       const name = path.slice(folder.length + 1);
@@ -183,19 +396,24 @@ async function main(): Promise<void> {
       let unit = "";
       let storeys = 0;
       let openings = 0;
-      let storeyNames = new Set<string>();
+      const groupNames = new Set<string>();
       try {
         const m = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
         schema = api.GetModelSchema(m) ?? "";
-        unit = ifcUnit(reader, m, "LENGTHUNIT", 1)?.name ?? "none";
+        unit = ifcUnit(reader, m, "LENGTHUNIT")?.name ?? "none";
         storeys = api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).size();
         for (let i = 0; i < api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).size(); i++) {
-          storeyNames.add(String(api.GetLine(m, api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).get(i)).Name?.value ?? ""));
+          groupNames.add(String(api.GetLine(m, api.GetLineIDsWithType(m, lib.IFCBUILDINGSTOREY).get(i)).Name?.value ?? ""));
+        }
+        for (const cls of [lib.IFCSITE, lib.IFCBUILDING]) {
+          for (let i = 0; i < api.GetLineIDsWithType(m, cls).size(); i++) {
+            groupNames.add(String(api.GetLine(m, api.GetLineIDsWithType(m, cls).get(i)).Name?.value ?? ""));
+          }
         }
         openings = api.GetLineIDsWithType(m, lib.IFCOPENINGELEMENT).size();
         api.CloseModel(m);
       } catch (err) {
-        console.log(`${name} | ${schema} | ${unit} | ${storeys} | - | - | - | ${openings} | - | refused by web-ifc: ${String(err)}`);
+        console.log(`${name} | ${schema} | ${unit} | ${storeys} | - | - | - | - | - | ${openings} | - | refused by web-ifc: ${String(err)}`);
         continue;
       }
       try {
@@ -204,14 +422,16 @@ async function main(): Promise<void> {
         const withSets = sm.parts.filter((p) => Object.keys((p.extras as { ifc?: IfcExtras } | undefined)?.ifc?.psets ?? {}).length).length;
         const bad = sm.parts.filter((p) => p.tag === "IfcOpeningElement" || p.faces.length === 0).length;
         check(bad === 0, `${name}: no opening or empty part among ${sm.parts.length}`);
-        // every part is its IFC class, and each one that is grouped is grouped under a storey of the file
+        const spaces = sm.parts.filter((p) => p.tag === "IfcSpace").length;
+        const shapes = (sm.shapes ?? []).length;
+        // every part is its IFC class, and each one that is grouped is grouped under a storey, site or building of the file
         const classed = sm.parts.every((p) => /^Ifc/.test(p.tag ?? ""));
         const grouped = sm.parts.filter((p) => p.group !== undefined);
-        const storeyed = grouped.every((p) => storeyNames.has(p.group ?? "") || p.group?.startsWith("Storey "));
-        check(classed && storeyed, `${name}: every part has its IFC class, and each group is one of the file's storeys (${grouped.length} grouped)`);
-        console.log(`${name} | ${schema} | ${unit} | ${storeys} | ${sm.parts.length} | ${tris} | ${withSets} | ${openings} | ${JSON.stringify(sm.skipped)} | read, ${grouped.length} grouped`);
+        const groupOk = grouped.every((p) => groupNames.has(p.group ?? "") || p.group?.startsWith("Storey "));
+        check(classed && groupOk, `${name}: every part has its IFC class, and each group is a storey, site or building of the file (${grouped.length} grouped)`);
+        console.log(`${name} | ${schema} | ${unit} | ${storeys} | ${sm.parts.length} | ${tris} | ${withSets} | ${spaces} | ${shapes} | ${openings} | ${JSON.stringify(sm.skipped)} | read, ${grouped.length} grouped`);
       } catch (err) {
-        console.log(`${name} | ${schema} | ${unit} | ${storeys} | - | - | - | ${openings} | - | refused: ${String(err)}`);
+        console.log(`${name} | ${schema} | ${unit} | ${storeys} | - | - | - | - | - | ${openings} | - | refused: ${String(err)}`);
       }
     }
   }

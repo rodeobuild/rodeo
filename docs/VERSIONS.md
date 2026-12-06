@@ -41,7 +41,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
 | [Maya](#maya-ma-mb) | 1 | ⬜ | ⬜ |
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 12 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
-| [IFC](#ifc-ifc) | 9 | 3 ✅ | 3 ✅ |
+| [IFC](#ifc-ifc) | 9 | 3 ✅ 2 🟡❔ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
 | [Parasolid](#parasolid-x_t-x_b) | 1 | 1 🟡❔ | ⬜ |
@@ -394,9 +394,9 @@ Checked without the program by: IfcOpenShell's validate; the buildingSMART valid
 | IFC 2x2 | IFC2X2_FINAL | 2003 | ⬜ | ⬜ |  |  |
 | IFC 2x3 TC1 | IFC2X3 | 2007 | ✅ | ✅ | `2x3` | meshes go as face-based surface models, which this schema has |
 | IFC 4 ADD2 TC1 | IFC4 | 2017 | ✅ | ✅ | `4` (default) |  |
-| IFC 4.1 | IFC4X1 | 2018 | ⬜ | ⬜ |  | withdrawn |
-| IFC 4.2 | IFC4X2 | 2019 | ⬜ | ⬜ |  | withdrawn |
-| IFC 4.3 ADD2 | IFC4X3_ADD2 | 2024 | ✅ | ✅ | `4x3` |  |
+| IFC 4.1 | IFC4X1 | 2018 | 🟡 | ⬜ |  | withdrawn; 6 public files read through web-ifc; alignments aren't meshed |
+| IFC 4.2 | IFC4X2 | 2019 | 🟡 | ⬜ |  | withdrawn; 5 of 6 public files read through web-ifc; one web-ifc refuses |
+| IFC 4.3 ADD2 | IFC4X3_ADD2 | 2024 | ✅ | ✅ | `4x3` | bridges and roads read; alignments and TIN terrain aren't meshed |
 
 ### STEP (.stp, .step)
 

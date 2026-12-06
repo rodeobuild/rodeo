@@ -2,15 +2,21 @@
 // (MPL-2.0; its script and WebAssembly load only when a file is imported). Each element with
 // geometry becomes a part, split by colour (and opacity) where its pieces differ, named as the element
 // (or its IFC class when it has none), tagged with its IFC class, and grouped under the building storey
-// that holds it, directly, through the element it is a part of, or through a space. web-ifc places the
-// geometry in metres, y up, with the file's own length unit already applied (a millimetre file, an inch
-// file). Spaces and openings are left out and counted; openings are voids already cut from what they
-// open. Each element's property sets come with it as `extras.ifc`. An IFC-ZIP file is unzipped first;
+// that holds it, directly, through the element it is a part of, or through a space; an element held by
+// the site or the building (no storey) is grouped under that site's or building's name. web-ifc places
+// the geometry in metres, y up, with the file's own length unit already applied (a millimetre file, an
+// inch file). Spaces (which web-ifc doesn't stream) come in through their flat meshes. An
+// IfcIndexedColourMap gives each triangle of its face set its colour, which web-ifc doesn't apply.
+// Openings are voids already cut from what they open, so they are left out and counted. Grid axes and
+// annotation curves, which web-ifc doesn't mesh, come in as 2D lines (`shapes`), in plan. Each element's
+// property sets (its own and its type's) come with it as `extras.ifc`. An IFC-ZIP file is unzipped first;
 // IFC-XML is refused, as web-ifc does not read it. It reads what export/ifc.ts writes.
 
-import type { IfcAPI } from "web-ifc";
+import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
+import type { NewShape } from "../core/types.ts";
 import type { PropertySets, Property } from "./building.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
+import { applyFrame, CHORDS, curveReader, IDENTITY, numberOf, refId, type Curve, type CurveReader, type Frame } from "./ifcCurves.ts";
 import { unzip } from "./zip.ts";
 
 type WebIfc = typeof import("web-ifc");
@@ -30,8 +36,10 @@ export interface IfcExtras {
   type: string;
   globalId: string;
   name: string;
-  /** its property sets, by name, in Rodeo's property kinds (lengths mm, areas mm², volumes mm³) */
+  /** its property sets, by name, in Rodeo's property kinds (lengths mm, areas mm², volumes mm³, angles degrees) */
   psets: PropertySets;
+  /** the names of the groups and zones it is assigned to (an IfcZone of spaces, an IfcGroup or IfcSystem) */
+  groups?: string[];
 }
 
 let loading: Promise<IfcReader> | null = null;
@@ -63,8 +71,17 @@ export function releaseIfc(): void {
 
 /** A STEP reference's line id, or null. */
 function ref(v: unknown): number | null {
-  const id = (v as { value?: unknown } | null)?.value;
-  return typeof id === "number" ? id : null;
+  return refId(v);
+}
+
+/** A list of references' line ids (the ones that are references). */
+function refs(v: unknown): number[] {
+  const out: number[] = [];
+  for (const x of Array.isArray(v) ? v : []) {
+    const id = refId(x);
+    if (id !== null) out.push(id);
+  }
+  return out;
 }
 
 function text(v: unknown): string {
@@ -80,65 +97,90 @@ function flat(f: readonly number[]): boolean {
   return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) === 0;
 }
 
-/** The factor of each SI prefix a length unit may carry. */
+/** The factor of each SI prefix a unit may carry. */
 const PREFIX: Record<string, number> = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10, DECI: 0.1, CENTI: 0.01, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9 };
 
-/** What a file's unit of one kind is in millimetres: `scale` multiplies a value in that unit into mm, mm² or mm³ (power 1, 2 or 3). */
+/** The kinds of unit the reader reads: a length, an area, a volume, a plane angle and a mass. */
+export type IfcUnitKind = "LENGTHUNIT" | "AREAUNIT" | "VOLUMEUNIT" | "PLANEANGLEUNIT" | "MASSUNIT";
+
+/**
+ * What a file's unit of one kind is, as its scale into Rodeo's units: millimetres for a length, mm² for an
+ * area, mm³ for a volume, degrees for a plane angle, kilograms for a mass (`scale` multiplies a value in
+ * that unit). `name` is the unit's name ("MILLI METRE", "inch", "DEGREE").
+ */
 export interface IfcUnit {
   scale: number;
   name: string;
 }
 
+/** A unit's factor to the SI base of its kind (metre, square metre, cubic metre, radian or kilogram), and its name. */
+interface BaseUnit {
+  factor: number;
+  name: string;
+}
+
 /**
- * The file's unit of one kind (LENGTHUNIT, AREAUNIT or VOLUMEUNIT) from its unit assignment, as its
- * scale into mm to the power given: a metre with its prefix (a millimetre file: 1, "MILLI METRE"), or a
- * conversion-based unit (an inch: 25.4, "inch"). Null when the assignment has no unit of that kind.
+ * A unit line's factor to the SI base of a kind with `power` (the length exponent of the kind: 1 for a
+ * length or an angle, 2 an area, 3 a volume). An SI unit is its prefix to that power (a gram is a
+ * thousandth of the kilogram base); a conversion-based unit is its factor times its base unit's.
  */
-export function ifcUnit(reader: IfcReader, model: number, kind: "LENGTHUNIT" | "AREAUNIT" | "VOLUMEUNIT", power: 1 | 2 | 3): IfcUnit | null {
+function baseUnit(api: IfcAPI, model: number, id: number, power: number, depth: number): BaseUnit | null {
+  if (depth > 4) return null;
+  const type = api.GetNameFromTypeCode(api.GetLineType(model, id));
+  const l = api.GetLine(model, id) as Line;
+  if (/^IfcSIUnit$/i.test(type)) {
+    const prefix = text(l.Prefix);
+    const name = text(l.Name);
+    const gram = power === 1 && name.toUpperCase() === "GRAM" ? 1e-3 : 1;
+    return { factor: (PREFIX[prefix.toUpperCase()] ?? 1) ** power * gram, name: prefix ? `${prefix} ${name}` : name };
+  }
+  if (/^IfcConversionBasedUnit$/i.test(type)) {
+    // the factor is a measure with its base unit: its value, in that unit, times the base unit's factor
+    const measureId = ref(l.ConversionFactor);
+    if (measureId === null) return null;
+    const measure = api.GetLine(model, measureId) as Line;
+    const base = ref(measure.UnitComponent);
+    const value = numberOf(measure.ValueComponent);
+    if (base === null || value === null) return null;
+    const inner = baseUnit(api, model, base, power, depth + 1);
+    return inner ? { factor: value * inner.factor, name: text(l.Name) } : null;
+  }
+  return null;
+}
+
+/**
+ * The file's unit of one kind from its unit assignment, as its scale into Rodeo's units (see IfcUnit).
+ * Null when the assignment has no unit of that kind.
+ */
+export function ifcUnit(reader: IfcReader, model: number, kind: IfcUnitKind): IfcUnit | null {
   const { lib, api } = reader;
-  const line = (id: number): Line => api.GetLine(model, id) as Line;
-  // a unit line's scale into mm to the power: an SI unit is its metre prefix, to the power; a conversion-based unit is its factor times its base unit
-  const scaleOf = (id: number, depth: number): number | null => {
-    if (depth > 4) return null;
-    const type = api.GetNameFromTypeCode(api.GetLineType(model, id));
-    const l = line(id);
-    if (/^IfcSIUnit$/i.test(type)) return (1000 * (PREFIX[text(l.Prefix).toUpperCase()] ?? 1)) ** power;
-    if (/^IfcConversionBasedUnit$/i.test(type)) {
-      // the factor is a measure with the base unit: its value in that unit, to the power
-      const measureId = ref(l.ConversionFactor);
-      if (measureId === null) return null;
-      const measure = line(measureId);
-      const base = ref(measure.UnitComponent);
-      const value = (measure.ValueComponent as { value?: unknown } | null)?.value;
-      if (base === null || typeof value !== "number") return null;
-      const inner = scaleOf(base, depth + 1);
-      return inner === null ? null : value ** power * inner;
-    }
-    return null;
-  };
   const assignments = api.GetLineIDsWithType(model, lib.IFCUNITASSIGNMENT);
+  const power = kind === "AREAUNIT" ? 2 : kind === "VOLUMEUNIT" ? 3 : 1;
   for (let i = 0; i < assignments.size(); i++) {
-    const units = (line(assignments.get(i)).Units ?? []) as unknown[];
+    const units = ((api.GetLine(model, assignments.get(i)) as Line).Units ?? []) as unknown[];
     for (const u of units) {
       const id = ref(u);
       if (id === null) continue;
-      const l = line(id);
+      const l = api.GetLine(model, id) as Line;
       if (text(l.UnitType).toUpperCase() !== kind) continue;
-      const scale = scaleOf(id, 0);
-      if (scale === null) continue;
-      const prefix = text(l.Prefix);
-      const name = text(l.Name);
-      return { scale, name: prefix ? `${prefix} ${name}` : name };
+      const base = baseUnit(api, model, id, power, 0);
+      if (!base) continue;
+      // a length's metre is 1000 mm; an area and a volume are powers of that; an angle's radian is 180/π degrees
+      const scale =
+        kind === "PLANEANGLEUNIT" ? base.factor * (180 / Math.PI) : kind === "MASSUNIT" ? base.factor : base.factor * 1000 ** power;
+      return { scale, name: base.name };
     }
   }
   return null;
 }
 
-/** Each kind of measure's scale into Rodeo's property units (mm, mm², mm³). */
+/** Each kind of measure's scale into Rodeo's property units (mm, mm², mm³, degrees, kg). */
 interface Scales {
   length: number;
   area: number;
   volume: number;
+  angle: number;
+  mass: number;
 }
 
 /** A typed value's plain value: web-ifc gives a number as `_representationValue` (its `value` only for a string or a boolean). */
@@ -148,7 +190,7 @@ function plain(v: unknown): unknown {
   return t.value !== undefined ? t.value : t._representationValue;
 }
 
-/** An IFC typed value (a property's NominalValue, an enumeration item) as Rodeo's property value and kind, in the file's units converted to mm, m² or m³. */
+/** An IFC typed value (a property's NominalValue, an enumeration item) as Rodeo's property value and kind, in the file's units converted to Rodeo's. */
 function typedValue(v: unknown, scales: Scales): { kind: Property["kind"]; value: string | number | boolean } | null {
   const t = v as { name?: unknown; _internalValue?: unknown } | null;
   if (!t || typeof t !== "object") return null;
@@ -161,11 +203,13 @@ function typedValue(v: unknown, scales: Scales): { kind: Property["kind"]; value
   if (/LENGTHMEASURE$/.test(type)) return { kind: "length", value: raw * scales.length };
   if (/AREAMEASURE$/.test(type)) return { kind: "area", value: raw * scales.area };
   if (/VOLUMEMEASURE$/.test(type)) return { kind: "volume", value: raw * scales.volume };
+  if (/PLANEANGLEMEASURE$/.test(type)) return { kind: "angle", value: raw * scales.angle };
+  if (/MASSMEASURE$/.test(type)) return { kind: "number", value: raw * scales.mass };
   if (/^IFC(INTEGER|COUNTMEASURE)$/.test(type)) return { kind: "integer", value: Math.round(raw) };
   return { kind: "number", value: raw };
 }
 
-/** A quantity's value (QuantityLength's LengthValue and the like) as Rodeo's kind, from the file's length unit. */
+/** A quantity's value (QuantityLength's LengthValue and the like) as Rodeo's kind, from the file's units. */
 function quantityValue(q: Line, scales: Scales): { kind: Property["kind"]; value: number } | null {
   const key = Object.keys(q).find((k) => /Value$/.test(k) && k !== "Name");
   const raw = key ? plain(q[key]) : undefined;
@@ -173,8 +217,40 @@ function quantityValue(q: Line, scales: Scales): { kind: Property["kind"]; value
   if (key === "LengthValue") return { kind: "length", value: raw * scales.length };
   if (key === "AreaValue") return { kind: "area", value: raw * scales.area };
   if (key === "VolumeValue") return { kind: "volume", value: raw * scales.volume };
+  if (key === "WeightValue") return { kind: "number", value: raw * scales.mass };
   if (key === "CountValue") return { kind: "integer", value: Math.round(raw) };
   return { kind: "number", value: raw };
+}
+
+/** An IfcIndexedColourMap's colours (as 0..1 channels), its index for each face (1-based, into the colours) and its opacity. */
+interface ColourMap {
+  colours: number[][];
+  index: number[];
+  opacity: number | null;
+}
+
+/** The curve items an IfcAnnotation's representation can hold as lines (the curves curveReader reads). */
+const CURVE_ITEMS = new Set(["IFCPOLYLINE", "IFCINDEXEDPOLYCURVE", "IFCCOMPOSITECURVE", "IFCTRIMMEDCURVE", "IFCCIRCLE", "IFCLINE", "IFCGEOMETRICCURVESET", "IFCGEOMETRICSET"]);
+
+/** The colour map of each face set it maps, by the face set's id. */
+function colourMapsOf(api: IfcAPI, lib: WebIfc, model: number): Map<number, ColourMap> {
+  const maps = new Map<number, ColourMap>();
+  const v = api.GetLineIDsWithType(model, lib.IFCINDEXEDCOLOURMAP);
+  for (let i = 0; i < v.size(); i++) {
+    const l = api.GetLine(model, v.get(i)) as Line;
+    const mapped = ref(l.MappedTo);
+    const cid = ref(l.Colours);
+    if (mapped === null || cid === null) continue;
+    const list = (api.GetLine(model, cid) as Line).ColourList;
+    const colours: number[][] = [];
+    for (const row of Array.isArray(list) ? list : []) {
+      const c = (Array.isArray(row) ? row : []).map(numberOf);
+      if (c.length >= 3 && c.slice(0, 3).every((n) => n !== null)) colours.push(c.slice(0, 3) as number[]);
+    }
+    const index = (Array.isArray(l.ColourIndex) ? l.ColourIndex : []).map(numberOf).map((n) => (n === null ? 0 : n));
+    maps.set(mapped, { colours, index, opacity: numberOf(l.Opacity) });
+  }
+  return maps;
 }
 
 /**
@@ -185,9 +261,10 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
   const { lib, api } = reader;
   // an IFC-ZIP holds one .ifc (STEP) file: unzip it and read that
   if (/^PK/.test(String.fromCharCode(...bytes.subarray(0, 2)))) {
-    const members = [...unzip(bytes).keys()].filter((name) => /\.ifc$/i.test(name));
+    const zip = unzip(bytes);
+    const members = [...zip.keys()].filter((name) => /\.ifc$/i.test(name));
     if (members.length !== 1) throw new Error("the zip holds no single .ifc file");
-    return parseIfc(unzip(bytes).get(members[0])!(), reader);
+    return parseIfc(zip.get(members[0])!(), reader);
   }
   // IFC-XML (.ifcxml) is the same schema in XML; web-ifc doesn't read it, so it is refused here
   if (/^(﻿)?\s*(<\?xml|<ifcXML)/i.test(new TextDecoder().decode(bytes.subarray(0, 256)))) {
@@ -209,13 +286,22 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       for (let i = 0; i < v.size(); i++) out.push(v.get(i));
       return out;
     };
-    // what each kind of measure is in: the file's unit of it, else SI metres, square and cubic
+    // what each kind of measure is in: the file's unit of it, else SI (metres, square and cubic metres, radians, kilograms)
     const units = {
-      length: ifcUnit(reader, model, "LENGTHUNIT", 1) ?? { scale: 1000, name: "METRE" },
-      area: ifcUnit(reader, model, "AREAUNIT", 2) ?? { scale: 1e6, name: "SQUARE_METRE" },
-      volume: ifcUnit(reader, model, "VOLUMEUNIT", 3) ?? { scale: 1e9, name: "CUBIC_METRE" },
+      length: ifcUnit(reader, model, "LENGTHUNIT") ?? { scale: 1000, name: "METRE" },
+      area: ifcUnit(reader, model, "AREAUNIT") ?? { scale: 1e6, name: "SQUARE_METRE" },
+      volume: ifcUnit(reader, model, "VOLUMEUNIT") ?? { scale: 1e9, name: "CUBIC_METRE" },
+      angle: ifcUnit(reader, model, "PLANEANGLEUNIT") ?? { scale: 180 / Math.PI, name: "RADIAN" },
+      mass: ifcUnit(reader, model, "MASSUNIT") ?? { scale: 1, name: "KILOGRAM" },
     };
-    const scales: Scales = { length: units.length.scale, area: units.area.scale, volume: units.volume.scale };
+    const scales: Scales = {
+      length: units.length.scale,
+      area: units.area.scale,
+      volume: units.volume.scale,
+      angle: units.angle.scale,
+      mass: units.mass.scale,
+    };
+    const curves: CurveReader = curveReader(api, model, { mmPerLength: scales.length, radPerAngle: (scales.angle * Math.PI) / 180 });
 
     // what holds what: an element's spatial container, and a part's whole
     const container = new Map<number, number>();
@@ -223,31 +309,32 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       const rel = line(id);
       const at = ref(rel.RelatingStructure);
       if (at === null) continue;
-      for (const e of (rel.RelatedElements ?? []) as unknown[]) {
-        const k = ref(e);
-        if (k !== null) container.set(k, at);
-      }
+      for (const k of refs(rel.RelatedElements)) container.set(k, at);
     }
     const whole = new Map<number, number>();
     for (const id of ids(lib.IFCRELAGGREGATES)) {
       const rel = line(id);
       const at = ref(rel.RelatingObject);
       if (at === null) continue;
-      for (const e of (rel.RelatedObjects ?? []) as unknown[]) {
-        const k = ref(e);
-        if (k !== null) whole.set(k, at);
-      }
+      for (const k of refs(rel.RelatedObjects)) whole.set(k, at);
     }
     const storeys = new Map<number, string>();
     for (const id of ids(lib.IFCBUILDINGSTOREY)) storeys.set(id, text(line(id).Name) || `Storey ${storeys.size + 1}`);
-    const storeyOf = (id: number): string | undefined => {
+    // the site and the building an element can be held by with no storey, under their own names
+    const spatial = new Map<number, string>();
+    for (const id of ids(lib.IFCSITE)) spatial.set(id, text(line(id).Name) || "Site");
+    for (const id of ids(lib.IFCBUILDING)) spatial.set(id, text(line(id).Name) || "Building");
+    // an element's group: its storey, or else the nearest site or building that holds it
+    const groupOf = (id: number): string | undefined => {
       const seen = new Set<number>();
+      let held: string | undefined;
       for (let at: number | undefined = id; at !== undefined && !seen.has(at); at = container.get(at) ?? whole.get(at)) {
         seen.add(at);
         const name = storeys.get(at);
         if (name !== undefined) return name;
+        held ??= spatial.get(at);
       }
-      return undefined;
+      return held;
     };
 
     // each element's property sets, read once: a definition (IfcPropertySet, IfcElementQuantity) relates to
@@ -261,18 +348,14 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       const name = text(d.Name);
       const props: Record<string, Property> = {};
       if (type === "ifcpropertyset") {
-        for (const p of (d.HasProperties ?? []) as unknown[]) {
-          const pid = ref(p);
-          if (pid === null) continue;
+        for (const pid of refs(d.HasProperties)) {
           const single = line(pid);
           const pname = text(single.Name);
           const nominal = typedValue(single.NominalValue, scales);
           if (pname && nominal) props[pname] = { name: pname, ...nominal };
         }
       } else if (type === "ifcelementquantity") {
-        for (const q of (d.Quantities ?? []) as unknown[]) {
-          const qid = ref(q);
-          if (qid === null) continue;
+        for (const qid of refs(d.Quantities)) {
           const quantity = line(qid);
           const qname = text(quantity.Name);
           const v = quantityValue(quantity, scales);
@@ -284,56 +367,63 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       return out;
     };
     const setsOf = new Map<number, PropertySets>();
+    const addSet = (k: number, key: string, props: Property[]): void => {
+      const cur = setsOf.get(k) ?? {};
+      cur[key] = [...(cur[key] ?? []), ...props];
+      setsOf.set(k, cur);
+    };
     for (const id of ids(lib.IFCRELDEFINESBYPROPERTIES)) {
       const rel = line(id);
       const def = ref(rel.RelatingPropertyDefinition);
       if (def === null) continue;
       const set = setOf(def);
       if (!set || !Object.keys(set.props).length) continue;
-      for (const o of (rel.RelatedObjects ?? []) as unknown[]) {
-        const k = ref(o);
-        if (k === null) continue;
-        const cur = setsOf.get(k) ?? {};
-        cur[set.name] = [...(cur[set.name] ?? []), ...Object.values(set.props)];
-        setsOf.set(k, cur);
+      for (const k of refs(rel.RelatedObjects)) addSet(k, set.name, Object.values(set.props));
+    }
+    // a type's property sets come with each element of that type, under the type's name, beside the element's own
+    for (const id of ids(lib.IFCRELDEFINESBYTYPE)) {
+      const rel = line(id);
+      const tid = ref(rel.RelatingType);
+      if (tid === null) continue;
+      const tl = line(tid);
+      const key = text(tl.Name) || api.GetNameFromTypeCode(api.GetLineType(model, tid));
+      for (const def of refs(tl.HasPropertySets)) {
+        const set = setOf(def);
+        if (!set || !Object.keys(set.props).length) continue;
+        for (const k of refs(rel.RelatedObjects)) addSet(k, key, Object.values(set.props));
       }
     }
+    // the groups and zones an element is assigned to, by name
+    const groupsOf = new Map<number, string[]>();
+    for (const id of ids(lib.IFCRELASSIGNSTOGROUP)) {
+      const rel = line(id);
+      const gid = ref(rel.RelatingGroup);
+      if (gid === null) continue;
+      const gname = text(line(gid).Name) || api.GetNameFromTypeCode(api.GetLineType(model, gid)).replace(/^Ifc/, "");
+      for (const k of refs(rel.RelatedObjects)) groupsOf.set(k, [...(groupsOf.get(k) ?? []), gname]);
+    }
+    const colourMaps = colourMapsOf(api, lib, model);
 
     const parts: MeshPart[] = [];
-    api.StreamAllMeshes(model, (mesh) => {
-      const type = api.GetNameFromTypeCode(api.GetLineType(model, mesh.expressID));
-      // an opening is a void cut from what it opens, so its own mesh is left out
-      if (/^IfcOpening/.test(type)) return;
-      const element = line(mesh.expressID);
+    // an element's parts: its pieces split by colour (an IfcIndexedColourMap's colour for each triangle,
+    // else the colour web-ifc gives the piece), one part a colour
+    const addParts = (id: number, type: string, placed: Vector<PlacedGeometry>, element: Line): number => {
       const name = text(element.Name) || type;
-      const group = storeyOf(mesh.expressID);
-      const psets = setsOf.get(mesh.expressID) ?? {};
-      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets };
+      const group = groupOf(id);
+      const psets = setsOf.get(id) ?? {};
+      const groups = groupsOf.get(id);
+      const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}) };
       const byColour = new Map<string, MeshPart>();
-      const placed = mesh.geometries;
+      let added = 0;
       for (let i = 0; i < placed.size(); i++) {
         const pg = placed.get(i);
+        const map = colourMaps.get(pg.geometryExpressID);
         const geo = api.GetGeometry(model, pg.geometryExpressID);
         try {
           const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize());
           const index = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
           if (index.length < 3) continue;
           const c = pg.color;
-          const key = [c.x, c.y, c.z, c.w].map((n) => Math.round(n * 255)).join(",");
-          let part = byColour.get(key);
-          if (!part) {
-            part = {
-              name,
-              faces: [],
-              color: { r: c.x, g: c.y, b: c.z },
-              tag: type,
-              extras: { ifc: extras },
-              ...(c.w < 1 ? { opacity: c.w } : {}),
-              ...(group !== undefined ? { group } : {}),
-            };
-            byColour.set(key, part);
-            parts.push(part);
-          }
           // column-major 4×4, vertices x, y, z then the normal
           const m = pg.flatTransformation;
           const at = (k: number, out: number[]): void => {
@@ -343,28 +433,159 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
             out.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
           };
           for (let t = 0; t + 2 < index.length; t += 3) {
+            // the face set's triangles come in the order of its CoordIndex, so triangle k is face k
+            let rgba = [c.x, c.y, c.z, c.w];
+            if (map) {
+              const idx = map.index[t / 3];
+              const rgb = idx !== undefined && Number.isInteger(idx) && idx >= 1 ? map.colours[idx - 1] : undefined;
+              if (rgb) rgba = [rgb[0], rgb[1], rgb[2], map.opacity ?? c.w];
+            }
+            const key = rgba.map((n) => Math.round(n * 255)).join(",");
+            let part = byColour.get(key);
+            if (!part) {
+              part = {
+                name,
+                faces: [],
+                color: { r: rgba[0], g: rgba[1], b: rgba[2] },
+                tag: type,
+                extras: { ifc: extras },
+                ...(rgba[3] < 1 ? { opacity: rgba[3] } : {}),
+                ...(group !== undefined ? { group } : {}),
+              };
+              byColour.set(key, part);
+              parts.push(part);
+            }
             const f: number[] = [];
             at(index[t], f);
             at(index[t + 1], f);
             at(index[t + 2], f);
-            if (!flat(f)) part.faces.push(f);
+            if (!flat(f)) {
+              part.faces.push(f);
+              added++;
+            }
           }
         } finally {
           geo.delete();
         }
       }
+      return added;
+    };
+
+    api.StreamAllMeshes(model, (mesh) => {
+      const type = api.GetNameFromTypeCode(api.GetLineType(model, mesh.expressID));
+      // an opening is a void cut from what it opens, and a space comes in below from its flat mesh
+      if (/^IfcOpening/.test(type) || type === "IfcSpace") return;
+      addParts(mesh.expressID, type, mesh.geometries, line(mesh.expressID));
     });
+    // spaces: web-ifc doesn't stream them, but their flat meshes have their geometry
+    let spacesWithout = 0;
+    for (const id of ids(lib.IFCSPACE)) {
+      if (addParts(id, "IfcSpace", api.GetFlatMesh(model, id).geometries, line(id)) === 0) spacesWithout++;
+    }
+
+    // 2D lines: grid axes and annotation curves, in plan (x and y of the file, in millimetres)
+    const shapes: NonNullable<MeshFile["shapes"]> = [];
+    const pt = (p: number[]): { x: number; y: number } => ({ x: p[0], y: p[1] });
+    const world = (f: Frame, p: number[]): number[] => applyFrame(f, p);
+    const polyShape = (points: number[][], group: string | undefined, tag: string): void => {
+      if (points.length < 2) return;
+      const shape: NewShape = { kind: "polyline", points: points.map(pt), closed: false };
+      shapes.push({ shape, tag, ...(group !== undefined ? { group } : {}) });
+    };
+    const gridAxes = new Set<number>();
+    let gridLines = 0;
+    let grid = 0;
+    for (const g of ids(lib.IFCGRID)) {
+      const gl = line(g);
+      grid++;
+      const gname = text(gl.Name) || `Grid ${grid}`;
+      const pid = ref(gl.ObjectPlacement);
+      const frame: Frame | null = pid === null ? IDENTITY : curves.frame(pid);
+      if (!frame) continue;
+      const axes = [...refs(gl.UAxes), ...refs(gl.VAxes), ...refs(gl.WAxes)].filter((a) => !gridAxes.has(a));
+      for (const a of axes) gridAxes.add(a);
+      const finite: number[][] = [];
+      const infinite: { p: number[]; d: number[]; tag: string }[] = [];
+      for (const a of axes) {
+        const al = line(a);
+        const tag = text(al.AxisTag);
+        const cid = ref(al.AxisCurve);
+        if (cid === null) continue;
+        const cs: Curve[] = curves.curves(cid);
+        for (const c of cs) {
+          if (c.kind === "poly") {
+            const w = c.points.map((p) => world(frame, p));
+            finite.push(...w);
+            polyShape(w, gname, "IfcGridAxis");
+            if (tag && w.length) shapes.push({ shape: { kind: "text", at: pt(w[0]), text: tag, height: 300 }, tag: "IfcGridAxis", group: gname });
+          } else {
+            infinite.push({ p: world(frame, c.p), d: applyFrame({ r: frame.r, t: [0, 0, 0] }, c.d), tag });
+          }
+        }
+      }
+      // an untrimmed axis runs on for ever: it is drawn across the grid's finite axes, with a margin
+      for (const l of infinite) {
+        const along = finite.map((q) => (q[0] - l.p[0]) * l.d[0] + (q[1] - l.p[1]) * l.d[1] + (q[2] - l.p[2]) * l.d[2]);
+        if (!along.length) {
+          gridLines++;
+          continue;
+        }
+        const lo = Math.min(...along) - 1000;
+        const hi = Math.max(...along) + 1000;
+        const a = [0, 1, 2].map((i) => l.p[i] + lo * l.d[i]);
+        const b = [0, 1, 2].map((i) => l.p[i] + hi * l.d[i]);
+        polyShape([a, b], gname, "IfcGridAxis");
+        if (l.tag) shapes.push({ shape: { kind: "text", at: pt(a), text: l.tag, height: 300 }, tag: "IfcGridAxis", group: gname });
+      }
+    }
+    // an IfcAnnotation's curves: its representation's curve items, in its placement
+    for (const a of ids(lib.IFCANNOTATION)) {
+      const al = line(a);
+      const pid = ref(al.ObjectPlacement);
+      const frame: Frame | null = pid === null ? IDENTITY : curves.frame(pid);
+      const rep = ref(al.Representation);
+      if (!frame || rep === null) continue;
+      const group = groupOf(a);
+      for (const sr of refs(line(rep).Representations)) {
+        for (const item of refs(line(sr).Items)) {
+          // only curve items: a surface or a text is web-ifc's (or nobody's), not a line
+          if (!CURVE_ITEMS.has(api.GetNameFromTypeCode(api.GetLineType(model, item)).toUpperCase())) continue;
+          for (const c of curves.curves(item)) {
+            if (c.kind === "poly") {
+              polyShape(c.points.map((p) => world(frame, p)), group, "IfcAnnotation");
+            }
+          }
+        }
+      }
+    }
+    // what was left out: the spaces with no geometry, the openings, the grid lines that span nothing, and the curves the reader gave up on
+    const skipped: Record<string, number> = {};
+    if (spacesWithout) skipped.space = spacesWithout;
+    const openings = ids(lib.IFCOPENINGELEMENT).length;
+    if (openings) skipped.opening = openings;
+    if (gridLines) skipped["grid axis with no finite axis to span"] = gridLines;
+    // arcs of an indexed polyline are drawn as chords: drawn, so said, not left out
+    const warnings: string[] = [];
+    for (const [why, n] of Object.entries(curves.skipped)) {
+      if (why === CHORDS) warnings.push(`${n} indexed ${n === 1 ? "polyline's" : "polylines'"} arc segments drawn as straight chords`);
+      else skipped[why] = (skipped[why] ?? 0) + n;
+    }
+
     // storey by storey as the file lists them (web-ifc streams by kind), then the rest; a part
     // whose triangles were all slivers goes
     const rank = new Map([...storeys.values()].map((name, i) => [name, i]));
     const kept = parts.filter((p) => p.faces.length).sort((a, b) => (rank.get(a.group ?? "") ?? rank.size) - (rank.get(b.group ?? "") ?? rank.size));
-    const skipped: Record<string, number> = {};
-    const spaces = ids(lib.IFCSPACE).length;
-    if (spaces) skipped.space = spaces;
-    const openings = ids(lib.IFCOPENINGELEMENT).length;
-    if (openings) skipped.opening = openings;
     // web-ifc's geometry is metres and y up; its own length unit (the file's) is already applied
-    return { parts: kept, skipped, frame: { mm: 1000, yUp: true } };
+    // spaces are the rooms' volumes: they come in on a hidden class, so they don't hide the building
+    const hasSpaces = kept.some((p) => p.tag === "IfcSpace");
+    return {
+      parts: kept,
+      skipped,
+      frame: { mm: 1000, yUp: true },
+      ...(shapes.length ? { shapes } : {}),
+      ...(hasSpaces ? { hiddenTags: ["IfcSpace"] } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    };
   } finally {
     api.CloseModel(model);
   }

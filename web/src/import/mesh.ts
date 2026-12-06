@@ -375,6 +375,20 @@ const PLURALS: Record<string, string> = {
   "macro placement without 3D": "macro placements without 3D",
   "placement of an unknown macro": "placements of unknown macros",
   "macro placement over the triangle limit": "macro placements over the triangle limit",
+  "grid axis with no finite axis to span": "grid axes with no finite axis to span",
+  "curve nested too deep": "curves nested too deep",
+  "polyline with no points": "polylines with no points",
+  "indexed polyline with no points": "indexed polylines with no points",
+  "composite curve with no polyline segments": "composite curves with no polyline segments",
+  "circle with no placement": "circles with no placement",
+  "line with no point or direction": "lines with no point or direction",
+  "trimmed curve with no basis": "trimmed curves with no basis",
+  "trimmed circle with no placement": "trimmed circles with no placement",
+  "trimmed circle with a trim it can't read": "trimmed circles with a trim it can't read",
+  "trimmed line with no point or direction": "trimmed lines with no point or direction",
+  "trimmed line with a trim it can't read": "trimmed lines with a trim it can't read",
+  "trimmed curve of a kind Rodeo doesn't read": "trimmed curves of a kind Rodeo doesn't read",
+  "curve of a kind Rodeo doesn't read": "curves of a kind Rodeo doesn't read",
 };
 
 /** "3 lines", "1 curve or surface": a count of a kind `skipped` names. */

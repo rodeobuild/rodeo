@@ -571,14 +571,17 @@ for (const version of IFC_VERSIONS) {
 
   // ---- read back with Rodeo's own reader ---------------------------------
   // the parts: one per element (each drawn in one colour), with 12 triangles per box and the colour
-  // of the 3D view; spaces are read elsewhere, so they are not among the parts
+  // of the 3D view; the spaces come in as parts of their own, on the IfcSpace class, which is hidden
   const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
-  const faces = mf.parts.reduce((n, p) => n + p.faces.length, 0);
-  const tinted = mf.parts.every((p) => !!p.color && Math.abs(p.color.r - 0x8a / 255) < 1e-3 && Math.abs(p.color.g - 0x6a / 255) < 1e-3 && Math.abs(p.color.b - 0x4a / 255) < 1e-3);
-  const onUpper = mf.parts.filter((p) => p.group === "Upper").length;
-  check(mf.parts.length === 11 && faces === 11 * 12, `Rodeo reads ${mf.parts.length} parts with ${faces} triangles (11 boxes of 12)`);
+  const spaces = mf.parts.filter((p) => p.tag === "IfcSpace");
+  check(spaces.length > 0 && (mf.hiddenTags ?? []).includes("IfcSpace"), `the spaces read back on a hidden IfcSpace class (${spaces.length} parts; hidden ${(mf.hiddenTags ?? []).join(", ") || "none"})`);
+  const parts = mf.parts.filter((p) => p.tag !== "IfcSpace");
+  const faces = parts.reduce((n, p) => n + p.faces.length, 0);
+  const tinted = parts.every((p) => !!p.color && Math.abs(p.color.r - 0x8a / 255) < 1e-3 && Math.abs(p.color.g - 0x6a / 255) < 1e-3 && Math.abs(p.color.b - 0x4a / 255) < 1e-3);
+  const onUpper = parts.filter((p) => p.group === "Upper").length;
+  check(parts.length === 11 && faces === 11 * 12, `Rodeo reads ${parts.length} parts with ${faces} triangles (11 boxes of 12)`);
   check(tinted, "every part keeps the 3D view's colour (#8a6a4a)");
-  check(onUpper === 4 && mf.parts.length - onUpper === 7, `parts by storey: 4 on Upper (door, panel, window, beam), 7 on Design Layer-1 (${onUpper} on Upper)`);
+  check(onUpper === 4 && parts.length - onUpper === 7, `parts by storey: 4 on Upper (door, panel, window, beam), 7 on Design Layer-1 (${onUpper} on Upper)`);
 }
 
 if (failures > 0) {
