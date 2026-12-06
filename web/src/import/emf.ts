@@ -13,10 +13,11 @@
 import type { Pt } from "../core/types.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
 import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from "./pdf.ts";
-import { type Rgb, type SrcRect, pngRgb, readDib } from "./emfBitmap.ts";
+import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "./emfBitmap.ts";
+import { PlusPlayer, plusOnlyFile } from "./emfPlus.ts";
 import { type ClipOp, type Region, clipFill, clipStroke, combine, moveRegion, pathRegion, rectRegion, rectsRegion, regionBox } from "./emfClip.ts";
 
-const PT_PER_MM = 72 / 25.4;
+export const PT_PER_MM = 72 / 25.4;
 /** straight pieces a Bézier curve becomes */
 const BEZIER_STEPS = 12;
 /** straight pieces a whole ellipse becomes */
@@ -182,19 +183,22 @@ const ETO_OPAQUE = 2;
 const ETO_CLIPPED = 4;
 const ETO_PDY = 0x2000;
 const AD_CLOCKWISE = 2;
-const STOCK = 0x80000000;
+export const STOCK = 0x80000000;
 // raster operations and clip modes
-const SRCCOPY = 0xcc0020;
+export const SRCCOPY = 0xcc0020;
+/** the raster operations that AND a mask into the destination, then OR the picture in over it */
+const SRCAND = 0x8800c6;
+const SRCPAINT = 0xee0086;
 /** the raster operations that fill a rectangle without a bitmap: the current brush (PATCOPY), black and white */
-const PATCOPY = 0xf00021;
-const BLACKNESS = 0x000042;
-const WHITENESS = 0xff0062;
+export const PATCOPY = 0xf00021;
+export const BLACKNESS = 0x000042;
+export const WHITENESS = 0xff0062;
 /** a raster operation that copies nothing: a bitmap-less BITBLT with it draws nothing */
-const DSTNOP = 0x00aa0029;
-const RGN_AND = 1;
+export const DSTNOP = 0x00aa0029;
+export const RGN_AND = 1;
 const RGN_OR = 2;
 const RGN_XOR = 3;
-const RGN_DIFF = 4;
+export const RGN_DIFF = 4;
 const RGN_COPY = 5;
 
 /** A text the file draws, with the face and style its font asks for (the reader's own fields; PdfText has the rest). */
@@ -210,7 +214,7 @@ export interface EmfPage extends PdfPage {
   readonly texts: EmfText[];
 }
 
-interface Pen {
+export interface Pen {
   /** null for no line */
   readonly color: PdfColor | null;
   /** logical units, or null for a cosmetic pen (the thinnest line) */
@@ -222,14 +226,14 @@ interface Pen {
   readonly join: number;
 }
 
-interface Brush {
+export interface Brush {
   /** null for no fill */
   readonly color: PdfColor | null;
   /** a hatch style (HS_HORIZONTAL 0 to HS_DIAGCROSS 5) for a hatched brush; absent for a solid one */
   readonly hatch?: number;
 }
 
-interface Font {
+export interface Font {
   /** logical units: negative an em, positive a cell */
   readonly height: number;
   /** tenths of a degree, anticlockwise */
@@ -240,7 +244,7 @@ interface Font {
   readonly italic: boolean;
 }
 
-type GdiObject = { readonly pen: Pen } | { readonly brush: Brush } | { readonly font: Font } | { readonly other: true };
+export type GdiObject = { readonly pen: Pen } | { readonly brush: Brush } | { readonly font: Font } | { readonly other: true };
 
 /** eM11, eM12, eM21, eM22, eDx, eDy: x' = x·eM11 + y·eM21 + eDx, y' = x·eM12 + y·eM22 + eDy */
 type Xform = readonly [number, number, number, number, number, number];
@@ -303,8 +307,27 @@ const STOCK_OBJECTS: Readonly<Record<number, GdiObject>> = {
   19: { pen: plainPen(BLACK) },
 };
 
-function colorRef(v: number): PdfColor {
+export function colorRef(v: number): PdfColor {
   return rgb(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff);
+}
+
+/** A pen made by CreatePen or CreatePenIndirect: its style, its width (0 is the thinnest line) and its COLORREF. */
+export function penOf(style: number, width: number, colour: number): GdiObject {
+  const s = style & PS_STYLE_MASK;
+  const dashes = s === PS_NULL ? [] : (PREDEFINED_DASHES[s] ?? []);
+  return { pen: { color: s === PS_NULL ? null : colorRef(colour), width: width > 0 ? width : null, dashes, cap: 1, join: 1 } };
+}
+
+/** A brush made by CreateBrushIndirect: solid, hatched (with its hatch style) or null; other styles are read as null. */
+export function brushOf(style: number, colour: number, hatch: number): GdiObject {
+  if (style === BS_SOLID) return { brush: { color: colorRef(colour) } };
+  if (style === BS_HATCHED) return { brush: { color: colorRef(colour), hatch } };
+  return { brush: { color: null } };
+}
+
+/** A font made by CreateFontIndirect or ExtCreateFontIndirect: its height, escapement, weight (bold from 600), italic and face. */
+export function fontOf(height: number, escapement: number, weight: number, italic: boolean, face: string): GdiObject {
+  return { font: { height: height || -12, escapement, face, bold: weight >= 600, italic } };
 }
 
 /** The line cap of a pen style, in PdfPath's numbers: round unless the style says flat or square. */
@@ -402,14 +425,14 @@ class Figures {
 }
 
 /** The bitmap a record names: its header and bits in the file, and what to cut from them. */
-interface Dib {
+export interface Dib {
   readonly bmi: number;
   readonly bmiSize: number;
   readonly bits: number;
   readonly bitsSize: number;
 }
 
-class Player {
+export class Player {
   readonly paths: PdfPath[] = [];
   readonly texts: EmfText[] = [];
   readonly pictures: PdfPicture[] = [];
@@ -423,6 +446,8 @@ class Player {
   private inBracket = false;
   /** EMF+ comments seen */
   plus = 0;
+  /** a SRCAND bitmap waiting for the SRCPAINT that completes a masked picture */
+  private pendingMask: { dest: SrcRect; px: Rgb } | null = null;
 
   constructor(
     /** device pixel to page millimetre, per axis, and the frame's top-left corner in millimetres */
@@ -816,6 +841,26 @@ class Player {
     if (subs.length > 0) this.paths.push({ subpaths: subs, stroke: null, fill: this.dc.background, width: 0, dashes: [], cap: 0, join: 0, miter: 10 });
   }
 
+  /** Paints figures with the given brush and pen (an EMF+ object's, not the device context's), cut to the clip. */
+  drawWith(subpaths: PdfSubpath[], brush: Brush | null, pen: Pen | null): void {
+    const before = { pen: this.dc.pen, brush: this.dc.brush };
+    this.dc.pen = pen ?? plainPen(null);
+    this.dc.brush = brush ?? { color: null };
+    this.paint(subpaths, brush !== null && brush.color !== null, pen !== null && pen.color !== null);
+    this.dc.pen = before.pen;
+    this.dc.brush = before.brush;
+  }
+
+  /** Text in the given colour and font (an EMF+ string), at the logical point `ref` as the text alignment places it. */
+  textWith(ref: Pt, text: string, colour: PdfColor, font: Font): void {
+    const before = { font: this.dc.font, colour: this.dc.textColor };
+    this.dc.font = font;
+    this.dc.textColor = colour;
+    this.text(ref, text, null, null);
+    this.dc.font = before.font;
+    this.dc.textColor = before.colour;
+  }
+
   moveTo(p: Pt): void {
     this.dc.at = p;
     if (this.inBracket) this.path?.move(this.pt(p.x, p.y));
@@ -1059,12 +1104,98 @@ class Player {
     this.texts.push({ at: start, angle: (Math.atan2(u.y, u.x) * 180) / Math.PI, size: em, text, color: dc.textColor, face: dc.font.face, bold: dc.font.bold, italic: dc.font.italic });
   }
 
+  /** Whether two logical rectangles are the same box. */
+  private static sameBox(a: SrcRect, b: SrcRect): boolean {
+    return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+  }
+
+  /**
+   * A bitmap record that copies its DIB (`dib`, null when the record has none in the file) into `dest`
+   * from `src`. A plain copy (SRCCOPY) draws the picture. SRCAND puts its bitmap aside as a mask, and
+   * the SRCPAINT that comes next over the same box draws the picture cut by that mask: a logo's mask
+   * is dark where the picture shows, so the dark pixels are opaque. Other raster operations are counted.
+   */
+  bitmap(bytes: Uint8Array, dest: SrcRect, src: SrcRect, dib: Dib | null, rop: number, usage: number): void {
+    if (!dib) {
+      this.skip("pictures");
+      return;
+    }
+    const px = readDib(bytes, dib.bmi, dib.bmiSize, dib.bits, dib.bitsSize, src, usage);
+    if (typeof px === "string") {
+      this.pendingMask = null;
+      this.skip(`bitmaps not read: ${px}`);
+      return;
+    }
+    const mask = this.pendingMask;
+    this.pendingMask = null;
+    if (rop === SRCAND) {
+      this.pendingMask = { dest, px };
+      return;
+    }
+    if (rop === SRCPAINT) {
+      if (mask && Player.sameBox(mask.dest, dest)) this.placePicture(dest, px, maskAlpha(mask.px, px.width, px.height, dark));
+      else this.skip("bitmap raster operations");
+      return;
+    }
+    if (rop === SRCCOPY) this.placePicture(dest, px);
+    else this.skip("bitmap raster operations");
+  }
+
+  /**
+   * MaskBlt: the colour bitmap `colour` drawn into `dest` where the monochrome mask `mask` (read from
+   * `maskSrc`) is dark, the way a mask's dark pixels make a picture's opaque parts.
+   */
+  maskedBitmap(bytes: Uint8Array, dest: SrcRect, src: SrcRect, colour: Dib | null, maskSrc: SrcRect, mask: Dib | null, usage: number): void {
+    if (!colour) {
+      this.skip("pictures");
+      return;
+    }
+    const px = readDib(bytes, colour.bmi, colour.bmiSize, colour.bits, colour.bitsSize, src, usage);
+    if (typeof px === "string") {
+      this.skip(`bitmaps not read: ${px}`);
+      return;
+    }
+    // a MaskBlt with no mask copies its colour bitmap, as BitBlt does
+    if (!mask) {
+      this.placePicture(dest, px);
+      return;
+    }
+    const m = readDib(bytes, mask.bmi, mask.bmiSize, mask.bits, mask.bitsSize, maskSrc, 0);
+    if (typeof m === "string") {
+      this.skip(`bitmaps not read: ${m}`);
+      return;
+    }
+    this.placePicture(dest, px, maskAlpha(m, px.width, px.height, dark));
+  }
+
+  /** TransparentBlt: the picture drawn into `dest`, with the pixels of the colour `key` (a COLORREF) see-through. */
+  keyedBitmap(bytes: Uint8Array, dest: SrcRect, src: SrcRect, dib: Dib | null, usage: number, key: number): void {
+    if (!dib) {
+      this.skip("pictures");
+      return;
+    }
+    const px = readDib(bytes, dib.bmi, dib.bmiSize, dib.bits, dib.bitsSize, src, usage);
+    if (typeof px === "string") {
+      this.skip(`bitmaps not read: ${px}`);
+      return;
+    }
+    const [kr, kg, kb] = [key & 0xff, (key >>> 8) & 0xff, (key >>> 16) & 0xff];
+    this.placePicture(dest, px, maskAlpha(px, px.width, px.height, (r, g, b) => r !== kr || g !== kg || b !== kb));
+  }
+
+  /** OffsetWindowOrg and OffsetViewportOrg: the origin moved by a logical offset. */
+  offsetOrg(viewport: boolean, dx: number, dy: number): void {
+    const o = viewport ? this.dc.viewportOrg : this.dc.windowOrg;
+    if (viewport) this.dc.viewportOrg = { x: o.x + dx, y: o.y + dy };
+    else this.dc.windowOrg = { x: o.x + dx, y: o.y + dy };
+  }
+
   /**
    * A bitmap drawn into the logical rectangle `dest` (a negative width or height mirrors it), from the
    * source rectangle `src` of the DIB `dib` (read as top-down pixels). The picture is placed in page
    * points, cut to the clip, with its pixels turned to match.
    */
-  placePicture(dest: SrcRect, px: Rgb): void {
+  placePicture(dest: SrcRect, px: Rgb, alpha?: Uint8Array): void {
     if (!this.axisAligned()) {
       this.skip("rotated pictures");
       return;
@@ -1095,19 +1226,37 @@ class Player {
     const h = r1 - r0;
     if (w <= 0 || h <= 0) return;
     const out = new Uint8Array(w * h * 3);
+    const cut = alpha ? new Uint8Array(w * h) : null;
     for (let r = 0; r < h; r++) {
       const sr = flipY ? px.height - 1 - (r0 + r) : r0 + r;
       for (let c = 0; c < w; c++) {
         const sc = flipX ? px.width - 1 - (c0 + c) : c0 + c;
-        const from = (sr * px.width + sc) * 3;
+        const pixel = sr * px.width + sc;
         const to = (r * w + c) * 3;
-        out[to] = px.rgb[from];
-        out[to + 1] = px.rgb[from + 1];
-        out[to + 2] = px.rgb[from + 2];
+        out[to] = px.rgb[pixel * 3];
+        out[to + 1] = px.rgb[pixel * 3 + 1];
+        out[to + 2] = px.rgb[pixel * 3 + 2];
+        if (cut && alpha) cut[r * w + c] = alpha[pixel];
       }
     }
-    this.pictures.push({ x0: vis.x0, y0: vis.y0, x1: vis.x1, y1: vis.y1, mime: "image/png", bytes: pngRgb(w, h, out), width: w, height: h, over: this.paths.length });
+    this.pictures.push({
+      x0: vis.x0,
+      y0: vis.y0,
+      x1: vis.x1,
+      y1: vis.y1,
+      mime: "image/png",
+      bytes: pngRgb(w, h, out),
+      width: w,
+      height: h,
+      over: this.paths.length,
+      ...(cut ? { alpha: { width: w, height: h, bytes: cut } } : {}),
+    });
   }
+}
+
+/** A pixel is dark (opaque in a mask): its channels' mean is under half. */
+function dark(r: number, g: number, b: number): boolean {
+  return r + g + b < 384;
 }
 
 /** A gradient's vertex: a logical point and its colour. */
@@ -1168,19 +1317,7 @@ export function readEmf(bytes: Uint8Array): EmfPage {
     return { bmi: r + offBmi, bmiSize: cbBmi, bits: r + offBits, bitsSize: cbBits };
   };
   /** A bitmap record: copied from the file's bitmap when its raster operation is a plain copy, and read as pixels. */
-  const bitmap = (dest: SrcRect, src: SrcRect, dib: Dib | null, rop: number, usage: number): void => {
-    if (!dib) {
-      p.skip("pictures");
-      return;
-    }
-    if (rop !== SRCCOPY) {
-      p.skip("bitmap raster operations");
-      return;
-    }
-    const px = readDib(bytes, dib.bmi, dib.bmiSize, dib.bits, dib.bitsSize, src, usage);
-    if (typeof px === "string") p.skip(`bitmaps not read: ${px}`);
-    else p.placePicture(dest, px);
-  };
+  const bitmap = (dest: SrcRect, src: SrcRect, dib: Dib | null, rop: number, usage: number): void => p.bitmap(bytes, dest, src, dib, rop, usage);
 
   /** A rectangle in a record, `o` bytes from its start. */
   const rectIn = (r: number, o: number): { l: number; t: number; r: number; btm: number } => ({ l: i32(r + o), t: i32(r + o + 4), r: i32(r + o + 8), btm: i32(r + o + 12) });
@@ -1207,6 +1344,9 @@ export function readEmf(bytes: Uint8Array): EmfPage {
     p.text({ x: t.x, y: t.y }, text.replace(/\0+$/, ""), advance, clipTo);
   };
 
+  // an EMF+ only file is drawn from its EMF+ records alone; a dual file is drawn from its GDI records
+  const plusOnly = plusOnlyFile(bytes);
+  const plus = plusOnly ? new PlusPlayer(p, (mmPerPx.x + mmPerPx.y) / 2) : null;
   let at = 0;
   while (at + 8 <= bytes.length) {
     const type = u32(at);
@@ -1215,6 +1355,7 @@ export function readEmf(bytes: Uint8Array): EmfPage {
     const r = at;
     at += size;
     if (type === EOF) break;
+    if (plusOnly && type !== GDICOMMENT) continue;
     const pts32 = (o: number, n: number): Pt[] => Array.from({ length: n }, (_, k) => ({ x: i32(r + o + k * 8), y: i32(r + o + k * 8 + 4) }));
     const pts16 = (o: number, n: number): Pt[] => Array.from({ length: n }, (_, k) => ({ x: v.getInt16(r + o + k * 4, true), y: v.getInt16(r + o + k * 4 + 2, true) }));
     const box = (o: number): { l: number; t: number; r: number; btm: number } => ({ l: i32(r + o), t: i32(r + o + 4), r: i32(r + o + 8), btm: i32(r + o + 12) });
@@ -1389,13 +1530,9 @@ export function readEmf(bytes: Uint8Array): EmfPage {
       case RESTOREDC:
         p.restore(i32(r + 8));
         break;
-      case CREATEPEN: {
-        const style = u32(r + 12) & PS_STYLE_MASK;
-        const width = i32(r + 16);
-        const dashes = style === PS_NULL ? [] : (PREDEFINED_DASHES[style] ?? []);
-        p.create(u32(r + 8), { pen: { color: style === PS_NULL ? null : colorRef(u32(r + 24)), width: width > 0 ? width : null, dashes, cap: 1, join: 1 } });
+      case CREATEPEN:
+        p.create(u32(r + 8), penOf(u32(r + 12), i32(r + 16), u32(r + 24)));
         break;
-      }
       case EXTCREATEPEN: {
         // the EXTLOGPEN at 28: style, width, brush style, colour, hatch, then the style entries
         const entries = Array.from({ length: Math.max(0, Math.min(u32(r + 48), (size - 52) / 4)) }, (_, k) => u32(r + 52 + k * 4));
@@ -1404,13 +1541,8 @@ export function readEmf(bytes: Uint8Array): EmfPage {
       }
       case CREATEBRUSHINDIRECT: {
         const style = u32(r + 12);
-        const colour = colorRef(u32(r + 16));
-        if (style === BS_SOLID) p.create(u32(r + 8), { brush: { color: colour } });
-        else if (style === BS_HATCHED) p.create(u32(r + 8), { brush: { color: colour, hatch: u32(r + 20) } });
-        else {
-          if (style !== BS_NULL) p.skip("hatched or patterned fills");
-          p.create(u32(r + 8), { brush: { color: null } });
-        }
+        if (style !== BS_SOLID && style !== BS_HATCHED && style !== BS_NULL) p.skip("hatched or patterned fills");
+        p.create(u32(r + 8), brushOf(style, u32(r + 16), u32(r + 20)));
         break;
       }
       case GRADIENTFILL: {
@@ -1444,20 +1576,10 @@ export function readEmf(bytes: Uint8Array): EmfPage {
         p.skip("hatched or patterned fills");
         p.create(u32(r + 8), { brush: { color: null } });
         break;
-      case EXTCREATEFONTINDIRECTW: {
+      case EXTCREATEFONTINDIRECTW:
         // the LOGFONTW at 12: height, width, escapement (28 weight, 32 italic, 40 the face name)
-        const weight = i32(r + 28);
-        p.create(u32(r + 8), {
-          font: {
-            height: i32(r + 12) || -12,
-            escapement: i32(r + 20),
-            face: size >= 104 ? faceOf(bytes, r + 40, r + size) : "",
-            bold: weight >= 600,
-            italic: bytes[r + 32] !== 0,
-          },
-        });
+        p.create(u32(r + 8), fontOf(i32(r + 12), i32(r + 20), i32(r + 28), bytes[r + 32] !== 0, size >= 104 ? faceOf(bytes, r + 40, r + size) : ""));
         break;
-      }
       case SELECTOBJECT:
         p.select(u32(r + 8));
         break;
@@ -1499,10 +1621,32 @@ export function readEmf(bytes: Uint8Array): EmfPage {
       case SETDIBITSTODEVICE:
         bitmap({ x: i32(r + 24), y: i32(r + 28), w: i32(r + 40), h: i32(r + 44) }, { x: i32(r + 32), y: i32(r + 36), w: i32(r + 40), h: i32(r + 44) }, dibAt(r, u32(r + 48), u32(r + 52), u32(r + 56), u32(r + 60)), SRCCOPY, u32(r + 64));
         break;
-      case MASKBLT:
+      case MASKBLT: {
+        // the layout follows BITBLT up to 80: the colour bitmap's usage at 80 and its DIB at 84 to 96 (the
+        // source rectangle at 44 and 48, the size of the destination); the mask's position at 100 and 104,
+        // its usage at 108 and its DIB at 112 to 124
+        const dest = { x: i32(r + 24), y: i32(r + 28), w: i32(r + 32), h: i32(r + 36) };
+        p.maskedBitmap(
+          bytes,
+          dest,
+          { x: i32(r + 44), y: i32(r + 48), w: dest.w, h: dest.h },
+          dibAt(r, u32(r + 84), u32(r + 88), u32(r + 92), u32(r + 96)),
+          { x: i32(r + 100), y: i32(r + 104), w: dest.w, h: dest.h },
+          dibAt(r, u32(r + 112), u32(r + 116), u32(r + 120), u32(r + 124)),
+          u32(r + 80),
+        );
+        break;
+      }
+      case TRANSPARENTBLT: {
+        // the layout follows BITBLT, with the key colour (a COLORREF) where BITBLT keeps its raster operation, at
+        // 40 (Wine's EMRTRANSPARENTBLT dwRop, which its player passes to GdiTransparentBlt as the colour); 76 is the
+        // source's background colour; the usage at 80, the DIB at 84 to 96, the source's width and height at 100 and 104
+        const dest = { x: i32(r + 24), y: i32(r + 28), w: i32(r + 32), h: i32(r + 36) };
+        p.keyedBitmap(bytes, dest, { x: i32(r + 44), y: i32(r + 48), w: i32(r + 100), h: i32(r + 104) }, dibAt(r, u32(r + 84), u32(r + 88), u32(r + 92), u32(r + 96)), u32(r + 80), u32(r + 40));
+        break;
+      }
       case PLGBLT:
       case ALPHABLEND:
-      case TRANSPARENTBLT:
         p.skip("pictures");
         break;
       case FILLRGN:
@@ -1512,7 +1656,11 @@ export function readEmf(bytes: Uint8Array): EmfPage {
         p.skip("regions");
         break;
       case GDICOMMENT:
-        if (size >= 16 && u32(r + 12) === EMF_PLUS) p.plus++;
+        if (size >= 16 && u32(r + 12) === EMF_PLUS) {
+          p.plus++;
+          // the EMF+ records run from after the identifier to the end of the comment's data
+          if (plus) plus.play(bytes, r + 16, Math.min(r + size, r + 12 + u32(r + 8)));
+        }
         break;
       default:
         break;
@@ -1520,5 +1668,10 @@ export function readEmf(bytes: Uint8Array): EmfPage {
   }
   // a picture drawn only in EMF+ records (no GDI fallback) shows nothing here
   if (p.plus > 0 && p.paths.length === 0 && p.texts.length === 0 && p.pictures.length === 0) p.skip("EMF+ drawing", p.plus);
+  return emfPage(p, widthMm, heightMm);
+}
+
+/** The page a player drew, `widthMm` by `heightMm` millimetres. */
+export function emfPage(p: Player, widthMm: number, heightMm: number): EmfPage {
   return { width: widthMm * PT_PER_MM, height: heightMm * PT_PER_MM, paths: p.paths, texts: p.texts, pictures: p.pictures, skipped: p.skipped, layers: [], notes: p.notes };
 }

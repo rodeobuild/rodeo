@@ -154,9 +154,9 @@ A rectangular clip cuts the lines, fills and pictures it crosses; a line of text
 
 ### Import Metafile…
 
-**File › Import › Import Metafile…** (or dropping a `.emf`) does the same with a Windows enhanced metafile, playing its drawing records as Windows would: its pictures, dashed and wide pens, hatch brushes as their lines, gradients, and clipping, and its text in the file's font, bold and italic as the file has it.
+**File › Import › Import Metafile…** (or dropping a `.emf` or an older `.wmf`) does the same with a Windows metafile, playing its drawing records as Windows would: its pictures (with their masks and see-through colours), dashed and wide pens, hatch brushes as their lines, gradients, and clipping, and its text in the file's font, bold and italic as the file has it. A metafile written only in EMF+ (as some newer programs save) plays its EMF+ lines, fills and paths.
 
-**Limits:** text that a clip crosses is drawn whole, a picture's mask is not applied, gradient triangles are filled flat, and the EMF+ records some programs add are left out (their plain EMF drawing comes in). A `.wmf` is refused with a word on saving it as EMF.
+**Limits:** text that a clip crosses is drawn whole and gradient triangles are filled flat. In an EMF+ file, text, pictures, closed curves, gradient brushes and clipping are left out and counted; a file that has both kinds of records draws its plain EMF ones. Export Metafile writes no pictures.
 
 ## Importing 3D models
 

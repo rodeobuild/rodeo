@@ -72,7 +72,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [PDF](#pdf-pdf) | 9 | 5 ✅ 4 🟡❔ | 4 ✅ |
 | [SVG](#svg-svg-svgz) | 2 | 2 🟡❔ | 1 🟡❔ |
 | [Encapsulated PostScript](#encapsulated-postscript-eps) | 1 | ⬜ | 1 🟡❔ |
-| [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ | 1 🟡❔ |
+| [Windows metafile](#windows-metafile-emf) | 3 | 1 ✅ 2 🟡❔ | 1 🟡❔ |
 | [HPGL plot file](#hpgl-plot-file-plt-hpgl-hpg-hgl) | 2 | 2 🟡❔ | ⬜ |
 | [KML](#kml-kml-kmz) | 2 | 2 🟡❔ | 1 🟡❔ |
 
@@ -681,9 +681,9 @@ Checked without the program by: Ghostscript.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| WMF |  | 1990 | ⬜ | ⬜ |  |  |
+| WMF |  | 1990 | 🟡 | ⬜ |  | 26 of 27 public files read through the EMF player (placeable and bare headers); the 27th is not a WMF |
 | EMF |  | 1993 | ✅ | 🟡 | `emf` (default) |  |
-| EMF+ |  | 2001 | ⬜ | ⬜ |  |  |
+| EMF+ |  | 2001 | 🟡 | ⬜ |  | an EMF+ only file plays its EMF+ fills, lines and paths; a dual file draws its GDI records; text, images, closed curves and gradient brushes are counted and left out |
 
 ### HPGL plot file (.plt, .hpgl, .hpg, .hgl)
 

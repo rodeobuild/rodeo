@@ -440,6 +440,124 @@ const pixel = (img: { width: number; rgba: Uint8Array }, x: number, y: number): 
   check(pixel(i16, 0, 0).join() === "255,0,0" && pixel(i16, 1, 0).join() === "0,0,255", "a 16-bit bitmap with 565 masks reads its channels");
 }
 
+// MASKBLT: the colour bitmap as BITBLT lays it out (usage at 80, its DIB at 84 to 96), then the mask's
+// position at 100 and 104, its usage at 108 and its DIB at 112 to 124. Its bitmaps follow the record head.
+function maskBlt(dest: [number, number, number, number], src: [number, number], colour: { head: number[]; bits: number[] }, maskSrc: [number, number], mask: { head: number[]; bits: number[] }): number[] {
+  const cOff = 128;
+  const cBits = cOff + colour.head.length;
+  const mOff = cBits + colour.bits.length;
+  const mBits = mOff + mask.head.length;
+  return rec(78, [
+    ...zeros(16),
+    ...le32(dest[0]),
+    ...le32(dest[1]),
+    ...le32(dest[2]),
+    ...le32(dest[3]),
+    ...le32(0xcc0020),
+    ...le32(src[0]),
+    ...le32(src[1]),
+    ...zeros(24),
+    ...le32(0),
+    ...le32(0),
+    ...le32(cOff),
+    ...le32(colour.head.length),
+    ...le32(cBits),
+    ...le32(colour.bits.length),
+    ...le32(maskSrc[0]),
+    ...le32(maskSrc[1]),
+    ...le32(0),
+    ...le32(mOff),
+    ...le32(mask.head.length),
+    ...le32(mBits),
+    ...le32(mask.bits.length),
+    ...colour.head,
+    ...colour.bits,
+    ...mask.head,
+    ...mask.bits,
+  ]);
+}
+
+// TRANSPARENTBLT: the key colour (a COLORREF) at 40, where BITBLT keeps its raster operation; a background colour
+// at 76 (set to the key's opposite here, so reading the wrong field fails), the usage at 80, the DIB at 84 to 96,
+// the source rectangle's width and height at 100 and 104; the bitmap follows at 108.
+function transparentBlt(dest: [number, number, number, number], src: [number, number], d: { head: number[]; bits: number[] }, key: number): number[] {
+  const off = 108;
+  return rec(116, [
+    ...zeros(16),
+    ...le32(dest[0]),
+    ...le32(dest[1]),
+    ...le32(dest[2]),
+    ...le32(dest[3]),
+    ...le32(key),
+    ...le32(src[0]),
+    ...le32(src[1]),
+    ...zeros(24),
+    ...le32(~key & 0xffffff),
+    ...le32(0),
+    ...le32(off),
+    ...le32(d.head.length),
+    ...le32(off + d.head.length),
+    ...le32(d.bits.length),
+    ...le32(dest[2]),
+    ...le32(dest[3]),
+    ...d.head,
+    ...d.bits,
+  ]);
+}
+
+// An EMF+ header record: its dual bit is the low bit of its flags (0 means EMF+ only).
+const plusHeader = (flags: number): number[] => [...le16(0x4001), ...le16(flags), ...le32(20), ...le32(8), ...le32(0xdbc0), ...le32(0)];
+// EMF+ FillRects with an inline ARGB colour (flag 0x8000): one red rectangle, 50 by 50 at the origin.
+const plusFill: number[] = [...le16(0x400a), ...le16(0x8000), ...le32(36), ...le32(24), ...le32(0xffff0000), ...le32(1), ...f32(0), ...f32(0), ...f32(50), ...f32(50)];
+// The EMF+ records in a GDI comment: its data is the 'EMF+' identifier, then the records.
+const plusComment = (records: number[]): number[] => rec(70, [...le32(4 + records.length), 0x45, 0x4d, 0x46, 0x2b, ...records]);
+
+{
+  // MASKBLT: a 2 by 2 red picture, opaque in the column where the mask is dark
+  const mask = dib(2, 2, 24, (x) => (x === 0 ? [0, 0, 0] : [255, 255, 255]));
+  const colour = dib(2, 2, 24, () => [255, 0, 0]);
+  const masked = readEmf(emf([maskBlt([0, 0, 2, 2], [0, 0], colour, [0, 0], mask)]));
+  check(masked.pictures.length === 1, "a MASKBLT picture is read");
+  const a = masked.pictures[0]?.alpha;
+  check(!!a && a.width === 2 && a.height === 2 && a.bytes.join() === "255,0,255,0", `a MASKBLT mask's dark column is opaque, the light one see-through (got ${a?.bytes.join()})`);
+}
+
+{
+  // TRANSPARENTBLT: the key colour (red as a COLORREF is 0x0000ff) is see-through, the green column is not
+  const d = dib(2, 2, 24, (x) => (x === 0 ? [255, 0, 0] : [0, 255, 0]));
+  const keyed = readEmf(emf([transparentBlt([0, 0, 2, 2], [0, 0], d, 0x0000ff)]));
+  check(keyed.pictures.length === 1, "a TRANSPARENTBLT picture is read");
+  const pic = keyed.pictures[0];
+  check(!!pic && near(pic.x1 - pic.x0, 1.44), `TRANSPARENTBLT draws its 2 by 2 destination (got ${pic && pic.x1 - pic.x0} pt wide)`);
+  check(pic?.alpha?.bytes.join() === "0,255,0,255", `the key colour is see-through, the rest opaque (got ${pic?.alpha?.bytes.join()})`);
+}
+
+{
+  // SRCAND then SRCPAINT over the same box: the logo's dark mask pixels are the opaque ones
+  const mask = dib(2, 2, 24, (x) => (x === 0 ? [0, 0, 0] : [255, 255, 255]));
+  const colour = dib(2, 2, 24, () => [255, 0, 0]);
+  const pair = readEmf(emf([bitBlt([0, 0, 2, 2], [0, 0], mask, 0x8800c6), bitBlt([0, 0, 2, 2], [0, 0], colour, 0xee0086)]));
+  check(pair.pictures.length === 1, "an SRCAND and SRCPAINT pair over one box draws one picture");
+  check(pair.pictures[0]?.alpha?.bytes.join() === "255,0,255,0", `the pair's mask makes the dark column opaque (got ${pair.pictures[0]?.alpha?.bytes.join()})`);
+  const lone = readEmf(emf([bitBlt([0, 0, 2, 2], [0, 0], mask, 0x8800c6)]));
+  check(lone.pictures.length === 0, "an SRCAND with no SRCPAINT after it draws nothing");
+}
+
+{
+  // EMF+ only (the header's dual bit is off): the GDI records are left out and the EMF+ fill is drawn
+  const page = readEmf(emf([plusComment([...plusHeader(0), ...plusFill])]));
+  const p = page.paths[0];
+  check(page.paths.length === 1 && p?.fill?.r === 1 && p?.fill?.g === 0, `an EMF+ only file draws its EMF+ fill in red (got ${page.paths.length} paths)`);
+}
+
+{
+  // dual (the header's dual bit is on): the EMF+ records are ignored and the GDI fallback is drawn
+  const gdi = [brush(1, BLUE), select(1), rect(0, 0, 50, 50)];
+  const page = readEmf(emf([plusComment([...plusHeader(1), ...plusFill]), ...gdi]));
+  const p = page.paths[0];
+  check(page.paths.length === 1 && p?.fill?.b === 1 && p?.fill?.r === 0, `a dual file draws its GDI blue rectangle, not the EMF+ red one (got ${page.paths.length} paths)`);
+}
+
 // ---- public files (EMF_SAMPLES) ---------------------------------------------------------------
 
 const samples = process.env.EMF_SAMPLES;

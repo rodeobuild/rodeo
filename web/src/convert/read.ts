@@ -17,6 +17,7 @@ import { gunzip } from "../import/gzip.ts";
 import { parseSvg } from "../import/svg.ts";
 import { parseHpgl } from "../import/hpgl.ts";
 import { readEmf } from "../import/emf.ts";
+import { readWmf } from "../import/wmf.ts";
 import { parseIfc } from "../import/ifc.ts";
 import { type MeshFile, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
@@ -225,10 +226,10 @@ async function pdf(bytes: Uint8Array, name: string, options: ReadOptions, progre
   return fromPage(page, name, "pdf", options.scale ?? 1, file.pages > 1 ? [`page ${n} of ${file.pages}`] : [], progress);
 }
 
-/** An enhanced metafile's page, placed at its scale on a blank millimetre drawing. */
+/** A metafile's page (an enhanced metafile, or an older .wmf), placed at its scale on a blank millimetre drawing. */
 function metafile(bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): HeadlessDrawing {
   progress("Reading the drawing");
-  return fromPage(readEmf(bytes), name, "emf", options.scale ?? 1, [], progress);
+  return fromPage(/\.wmf$/i.test(name) ? readWmf(bytes) : readEmf(bytes), name, "emf", options.scale ?? 1, [], progress);
 }
 
 /** A page of lines, fills and text placed on a blank millimetre drawing, or refused when nothing in it can be drawn. */

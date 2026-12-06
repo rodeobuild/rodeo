@@ -158,6 +158,52 @@ export function readDib(bytes: Uint8Array, bmi: number, bmiSize: number, bits: n
   return { width: cw, height: ch, rgb: out };
 }
 
+/**
+ * Where the bits of the DIB at `bmi` start, for a DIB whose bits follow its header, colour table and
+ * bit masks in one block (WMF's DIBs; EMF names the bits' offset in the record). -1 when the header
+ * doesn't read.
+ */
+export function dibBitsOffset(bytes: Uint8Array, bmi: number): number {
+  if (bmi + 16 > bytes.length) return -1;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const headerSize = v.getUint32(bmi, true);
+  if (headerSize < 12 || bmi + headerSize > bytes.length) return -1;
+  const core = headerSize === 12;
+  let bpp: number;
+  let compression = BI_RGB;
+  let clrUsed = 0;
+  if (core) bpp = v.getUint16(bmi + 10, true);
+  else {
+    if (bmi + 40 > bytes.length) return -1;
+    bpp = v.getUint16(bmi + 14, true);
+    compression = v.getUint32(bmi + 16, true);
+    clrUsed = v.getUint32(bmi + 32, true);
+  }
+  // a 40-byte header with bit masks is followed by the three masks (12 bytes) before the colour table
+  const masks = bpp >= 16 && compression === BI_BITFIELDS && headerSize === 40 ? 12 : 0;
+  const colours = bpp <= 8 ? clrUsed || 1 << bpp : 0;
+  return bmi + headerSize + masks + colours * (core ? 3 : 4);
+}
+
+/**
+ * The alpha of a picture `width` by `height` pixels, from a mask bitmap read at the same size (sampled
+ * nearest when the sizes differ). A pixel is opaque when `opaque` says so of its colour: a dark mask
+ * pixel is opaque (a logo's AND mask, and a monochrome MASKBLT mask, where 0 is the picture), and a
+ * transparent colour key makes the pixels that differ from it opaque (TRANSPARENTBLT).
+ */
+export function maskAlpha(mask: Rgb, width: number, height: number, opaque: (r: number, g: number, b: number) => boolean): Uint8Array {
+  const out = new Uint8Array(width * height);
+  for (let r = 0; r < height; r++) {
+    const mr = Math.min(mask.height - 1, Math.floor((r * mask.height) / height));
+    for (let c = 0; c < width; c++) {
+      const mc = Math.min(mask.width - 1, Math.floor((c * mask.width) / width));
+      const q = (mr * mask.width + mc) * 3;
+      out[r * width + c] = opaque(mask.rgb[q], mask.rgb[q + 1], mask.rgb[q + 2]) ? 255 : 0;
+    }
+  }
+  return out;
+}
+
 // ---- PNG -----------------------------------------------------------------------------------
 
 const CRC_TABLE = (() => {

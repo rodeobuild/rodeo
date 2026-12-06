@@ -17,7 +17,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "svg", name: "SVG", long: "SVG image", readExtensions: ["svg", "svgz"], writeExtensions: ["svg"], kind: "2d", mime: "image/svg+xml" },
   { id: "hpgl", name: "HPGL", long: "HP-GL plot file", readExtensions: ["plt", "hpgl", "hpg", "hgl"], writeExtensions: [], kind: "2d", mime: "application/vnd.hp-hpgl" },
   { id: "eps", name: "EPS", long: "Encapsulated PostScript", readExtensions: [], writeExtensions: ["eps"], kind: "2d", mime: "application/postscript" },
-  { id: "emf", name: "EMF", long: "Windows metafile", readExtensions: ["emf"], writeExtensions: ["emf"], kind: "2d", mime: "image/emf" },
+  { id: "emf", name: "EMF", long: "Windows metafile", readExtensions: ["emf", "wmf"], writeExtensions: ["emf"], kind: "2d", mime: "image/emf" },
   { id: "rvt", name: "Revit", long: "Revit project", readExtensions: ["rvt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "pln", name: "Archicad", long: "Archicad project", readExtensions: ["pln", "pla", "tpl"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "ndw", name: "Allplan", long: "Allplan drawing file", readExtensions: ["ndw"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },

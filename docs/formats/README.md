@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3656 parts: 306 ✅, 2195 🟡, 304 🟠, 851 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3656 parts: 306 ✅, 2196 🟡, 304 🟠, 850 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -114,7 +114,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [PDF (.pdf)](pdf.md) | 121 | 2 | 84 | 12 | 23 | 2% | 71% | 2026-12-06 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
-| [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 49 | 3 | 6 | 0% | 84% | 2026-12-06 | WMF (MS-WMF): the placeable header and its 16-bit records through the same player, so old pictures import. Mo… |
+| [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 50 | 3 | 5 | 0% | 86% | 2026-12-06 | EMF+ records still counted as "EMF+ drawing": DrawString, DrawImage, the closed curves (DrawCurve, FillClosed… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-06 | See-through fills and strokes as the shapes' opacity: `DxfStyle` (`web/src/import/dxf.ts`) needs `readonly op… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
 | [Encapsulated PostScript (.eps)](eps.md) | 33 | 0 | 22 | 0 | 11 | 0% | 67% | 2026-12-06 | Run the output through Ghostscript (or another PostScript interpreter) on a set of outputs in the repo, to co… |
