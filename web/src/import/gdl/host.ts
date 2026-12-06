@@ -85,6 +85,8 @@ export interface LibFile {
   readonly guid: string;
   readonly gsm: GsmFile;
   readonly bytes: Uint8Array;
+  /** the packed library it came from (libparts.ts libraryOf), null when not known */
+  readonly library: string | null;
   /** the PARD defaults in their order */
   readonly params: readonly PardParam[];
   /** the scripts, parsed on first call and kept */
@@ -99,8 +101,12 @@ export interface Library {
   readonly files: readonly LibFile[];
   /** the file a placed part uses, by the order content GUID → main GUID → ancestry → name */
   find(part: Placeable): { file: LibFile; via: PartRun["via"] } | null;
-  /** a macro by its file name, case-insensitive, with or without .gsm */
-  macro(name: string): MacroPart | null;
+  /**
+   * a macro by its file name, case-insensitive, with or without .gsm. A project can pack several
+   * libraries with their own copies of the same macro (a library and an older migration library): the
+   * copy in `from`, the calling part's library, is taken when there is one.
+   */
+  macro(name: string, from?: string | null): MacroPart | null;
   /** an attribute's index by its name (the project's surfaces, building materials, fills, line types, profiles) */
   attribute: NonNullable<RunOptions["attributeIndex"]>;
   /** the REQUESTs answered from the project's attributes (a profile's outline, a building material's surface) */
@@ -131,7 +137,13 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
   const byMain = new Map<string, LibFile>();
   const byRevision = new Map<string, LibFile>();
   const byAncestor = new Map<string, LibFile[]>();
-  const byName = new Map<string, LibFile>();
+  // every file of a name, in the library's order (several libraries can each pack one)
+  const byName = new Map<string, LibFile[]>();
+  const named = (name: string, from?: string | null): LibFile | undefined => {
+    const all = byName.get(lower(name)) ?? byName.get(lower(stripGsm(name)));
+    if (!all) return undefined;
+    return (from ? all.find((f) => f.library === from) : undefined) ?? all[all.length - 1];
+  };
   for (const f of files) {
     if (!f.gsm) continue;
     let cache: PartScripts | null = null;
@@ -141,6 +153,7 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
       guid: f.guid,
       gsm: f.gsm,
       bytes: f.bytes,
+      library: f.library ?? null,
       params: readPard(f.bytes, f.gsm),
       scripts: () => {
         if (cache) return cache;
@@ -162,18 +175,17 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
       const k = lower(a);
       byAncestor.set(k, [...(byAncestor.get(k) ?? []), lf]);
     }
-    byName.set(lower(f.fileName), lf);
-    byName.set(lower(stripGsm(f.fileName)), lf);
+    for (const k of new Set([lower(f.fileName), lower(stripGsm(f.fileName))])) byName.set(k, [...(byName.get(k) ?? []), lf]);
   }
   // The catalogue gives each part file's content object, which is how a placed element finds its file.
   const contentOf = new Map<string, string>();
   for (const lp of read.libparts.libraryParts) if (lp.content) contentOf.set(lower(lp.fileName), lower(lp.content));
 
   const macros = new Map<string, MacroPart | null>();
-  const macroOf = (name: string): MacroPart | null => {
-    const key = lower(name);
+  const macroOf = (name: string, from?: string | null): MacroPart | null => {
+    const key = `${from ?? ""}|${lower(name)}`;
     if (macros.has(key)) return macros.get(key) ?? null;
-    const f = byName.get(key) ?? byName.get(lower(stripGsm(name)));
+    const f = named(name, from);
     if (!f) {
       macros.set(key, null);
       return null;
@@ -230,7 +242,7 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
       // ancestors is a part of that kind, and the subtype's own file is the parent to fall back on.
       const anc = (byAncestor.get(lower(use.mainGuid)) ?? [])[0] ?? byMain.get(lower(use.subtype));
       if (anc) return { file: anc, via: "ancestry" };
-      const byN = byName.get(lower(use.fileName)) ?? byName.get(lower(stripGsm(use.fileName)));
+      const byN = named(use.fileName);
       if (byN) return { file: byN, via: "name" };
       return null;
     },
@@ -530,7 +542,8 @@ export function runPart(lib: Library, part: Placeable, extra?: PartExtra): PartR
         plan: planOut,
         state: defaultState(),
         buffer: [] as Value[],
-        macro: (name: string) => lib.macro(name),
+        // the macros it calls, and theirs, come from its own library where that packs them
+        macro: (name: string) => lib.macro(name, file.library),
         binary: file.binary,
         attributeIndex: lib.attribute,
         materials,

@@ -108,6 +108,7 @@ const CLASS = {
   symbolHeader: "5db0c05c1ca1624db29da3897814a203",
   embedded: "93a4ef5691439649a0561f18c2e4efdf",
   content: "2cf8aa6f31c18b4fb1d99706144935dd",
+  folder: "447de985bf0dc64298c86a15dc4eda93",
 } as const;
 
 const CLASS_NAME: Readonly<Record<string, string>> = {
@@ -125,6 +126,7 @@ const CLASS_NAME: Readonly<Record<string, string>> = {
   [CLASS.symbolHeader]: "DatabaseLibraryContainerSymbolHeader",
   [CLASS.embedded]: "LM::EmbeddedLibItem",
   [CLASS.content]: "DatabaseLibraryContainerLibPartContent",
+  [CLASS.folder]: "DatabaseLibraryContainerFolder",
 };
 
 /** The classes readLibParts reads (all but the packed library's file contents, which are large). */
@@ -702,6 +704,8 @@ export function gsmScript(file: Uint8Array, gsm: GsmFile, name: string): string 
 export interface LibraryFile {
   readonly guid: string;
   readonly fileName: string;
+  /** the packed library it came from (libraryOf), when its header and folders say */
+  readonly library?: string | null;
   readonly mime: string;
   readonly bytes: Uint8Array;
   /** set for library parts */
@@ -726,14 +730,72 @@ function readContent(o: ArchicadObject): LibraryFile {
 export function readLibraryFiles(objects: ObjectsByClass): { files: LibraryFile[]; problems: Record<string, number> } {
   const files: LibraryFile[] = [];
   const problems: Record<string, number> = {};
+  const folders = readLibraryFolders(objects);
+  const libraryOfContent = new Map<string, string>();
+  for (const h of readLibraryHeaders(objects).headers) {
+    const lib = h.content ? libraryOf(h.folder, folders) : null;
+    if (h.content && lib) libraryOfContent.set(h.content, lib);
+  }
   for (const o of objects.get(CLASS.content) ?? []) {
     try {
-      files.push(readContent(o));
+      const f = readContent(o);
+      files.push({ ...f, library: libraryOfContent.get(f.guid) ?? null });
     } catch {
       problems[CLASS_NAME[CLASS.content]] = (problems[CLASS_NAME[CLASS.content]] ?? 0) + 1;
     }
   }
   return { files, problems };
+}
+
+/** A folder of the packed library (DatabaseLibraryContainerFolder). */
+export interface LibraryFolder {
+  readonly name: string;
+  /** the folder it is in; null at a library's root */
+  readonly parent: string | null;
+}
+
+/**
+ * The packed library's folders, by GUID. Laid out as a non-GDL file's header: 01 00 01 00 03 00 00, the
+ * folder's name; then the references, all of the folder type (LINK.headerFolder): what it holds (a
+ * list, tag 01, or tag 11 when it holds one thing) and, but at a root, one (tag 12) naming the folder it
+ * is in. A project keeps the
+ * libraries it packed side by side this way: "ARCHICAD Library 24 / ARCHICAD Library 24.lcf / Object
+ * Library 24 / 3. MACROS 24 / …" next to "ARCHICAD Migration Libraries / ARCHICAD 18 Migration
+ * Library / ARCHICAD 18 Migration Library.lcf / …", each with its own copies of the same macros.
+ */
+export function readLibraryFolders(objects: ObjectsByClass): Map<string, LibraryFolder> {
+  const out = new Map<string, LibraryFolder>();
+  for (const o of objects.get(CLASS.folder) ?? []) {
+    try {
+      const c = new Cursor(o.data, OBJECT_DATA);
+      if (c.u16() !== 1 || c.u16() !== 1 || c.u16() !== 3 || c.u8() !== 0) continue;
+      const name = c.utf16();
+      const links = linksOf(o.data);
+      const up = links?.entries.find((e) => e.key === LINK.headerFolder && e.tag === 0x12);
+      out.set(o.guid, { name, parent: up?.refs[0] ?? null });
+    } catch {
+      // a folder that doesn't read leaves its files without a library
+    }
+  }
+  return out;
+}
+
+/**
+ * The packed library a file in `folder` belongs to: the folder names from the root down to the first
+ * one that is a library container (.lcf), joined by " / "; the top folder's name when none is. Null
+ * when the folder isn't known.
+ */
+export function libraryOf(folder: string | null, folders: ReadonlyMap<string, LibraryFolder>): string | null {
+  const path: string[] = [];
+  const seen = new Set<string>();
+  for (let f = folder; f && folders.has(f) && !seen.has(f); f = folders.get(f)!.parent) {
+    seen.add(f);
+    const name = folders.get(f)!.name.trim();
+    if (name) path.unshift(name); // the project's own root has no name
+  }
+  if (!path.length) return null;
+  const lcf = path.findIndex((n) => /\.lcf$/i.test(n));
+  return (lcf >= 0 ? path.slice(0, lcf + 1) : path.slice(0, 1)).join(" / ");
 }
 
 /** A file of the packed library as its header lists it; `content` is its DatabaseLibraryContainerLibPartContent object. */

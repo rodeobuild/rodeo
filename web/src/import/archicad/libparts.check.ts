@@ -26,6 +26,8 @@ import {
   readLibraryHeaders,
   readLibParts,
   readLibraryFiles,
+  readLibraryFolders,
+  libraryOf,
   SUBTYPE,
   type GdlParam,
 } from "./libparts.ts";
@@ -517,6 +519,44 @@ for (const version of [25, 27, 29] as const) {
   check(headers.length === 2 && headers.filter((h) => h.gdl).length === 1 && headers.find((h) => h.gdl)?.content === contentGuid, `${v} the packed library's headers list a GDL file and another file`);
   const files = readLibraryFiles(objects).files;
   check(files.length === 1 && files[0].mime === "model/vnd.gs-gdl" && files[0].gsm?.mainGuid === GUID_TEXT, `${v} the packed library's file reads`);
+  check(files[0]?.library === null, `${v} a packed file whose header names no folder has no library`);
+
+  // the same file in a folder of a packed library (.lcf) under a migration library's folder, the
+  // project's unnamed root above them all; a folder holding one thing lists it with tag 11
+  const FOLDER = "447de985bf0dc64298c86a15dc4eda93";
+  const LINK_FOLDER = "7321ff8ec53d944c8deaca68fe12b2dd";
+  const folder = (name: string, holds: readonly string[], parent: string | null): Uint8Array => {
+    const w = new Out().hex(FOLDER).u8(2, 0, 0).u32(7).zeros(4).u32(99).zeros(4).u32(0);
+    w.u16(1).u16(1).u8(3, 0, 0).str(name);
+    const t = new Out().u16(1);
+    if (holds.length === 1) t.u8(0x11).hex(LINK_FOLDER).hex(holds[0]);
+    else {
+      t.u8(0x01).hex(LINK_FOLDER).u32(holds.length);
+      for (const h of holds) t.hex(h);
+    }
+    if (parent) t.u8(0x12).hex(LINK_FOLDER).hex(parent);
+    const table = t.u8(0).done();
+    return w.u32(table.length).bytes(table).done();
+  };
+  const [root, migration, lib, lcf, macros, headerId] = [id(), id(), id(), id(), id(), id()];
+  const filed = payload(CLS.symbolHeader, (w) => w.u16(1).u16(1).u16(1).u8(3, 0, 0).str("Made Up Door.gsm"), [
+    [LINK.headerContent, contentGuid],
+    [LINK_FOLDER, macros],
+  ]);
+  const inFolders = new Map(objects);
+  inFolders.set(CLS.symbolHeader, [{ guid: headerId, data: filed }]);
+  inFolders.set(FOLDER, [
+    { guid: root, data: folder("", [migration, id()], null) },
+    { guid: migration, data: folder("Made Up Migration Libraries", [lib], root) },
+    { guid: lib, data: folder("Made Up 18 Migration Library", [lcf], migration) },
+    { guid: lcf, data: folder("Made Up 18 Migration Library.lcf", [macros], lib) },
+    { guid: macros, data: folder("Base Macros 18", [headerId], lcf) },
+  ]);
+  const folders = readLibraryFolders(inFolders);
+  check(folders.get(macros)?.name === "Base Macros 18" && folders.get(macros)?.parent === lcf && folders.get(lcf)?.parent === lib && folders.get(root)?.parent === null, `${v} the packed library's folders read with the folder each is in, one holding a single thing too`);
+  const filedFiles = readLibraryFiles(inFolders).files;
+  check(filedFiles[0]?.library === "Made Up Migration Libraries / Made Up 18 Migration Library / Made Up 18 Migration Library.lcf", `${v} a packed file belongs to the library container (.lcf) its folders lead up to (${filedFiles[0]?.library})`);
+  check(libraryOf(macros, new Map([...folders].filter(([k]) => k !== lcf))) === "Base Macros 18", `${v} with no container above it, a file belongs to the top folder it is in`);
 }
 
 // ---- the sample files -----------------------------------------------------------------------------
