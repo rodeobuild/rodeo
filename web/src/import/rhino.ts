@@ -15,14 +15,15 @@
 // render mesh for (Rhino saves one only for what has been shaded, none with "Save Small", and a Rhino 9 file often none rhino3dm can read) are
 // meshed by the caller's mesher (OpenCascade, through rhinoBrep.ts), which read3dm asks for once it has read
 // the objects, only when there are such; without one they are left out and counted. A SubD comes in smooth,
-// its control net subdivided here (subd.ts), since rhino3dm can't. Left out and counted: hatches, lights,
+// its control net subdivided here (subd.ts), since rhino3dm can't. A hatch comes in as its boundary loops, unfilled
+// (rhinoHatch.ts reads them from the file's own record). Left out and counted: lights,
 // dimensions, point clouds, and text entities whose height can't be had. read3dm reads the same a step at a time, saying how many of the file's objects it has read
 // and then how many of those breps it has meshed, for a caller that shows it.
 // It reads what export/rhino.ts writes.
 
 import type {
   Arc, Brep, Curve, Extrusion, File3dm, File3dmObject, GeometryBase, InstanceDefinition, InstanceReference,
-  Material, Mesh, ObjectAttributes, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
+  DimensionStyle, Hatch, Material, Mesh, ObjectAttributes, Polyline, RenderContent, SubD, Surface, Text, TextDot, Texture, Transform, UnitSystem,
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "../core/types.ts";
@@ -32,6 +33,8 @@ import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
+import { readHatchRecords, type HatchRecord } from "./rhinoHatch.ts";
+import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
 export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
@@ -177,6 +180,11 @@ interface Scan {
   details: number;
   /** the parts whose faces, or some of them, wait for the caller's mesher */
   readonly unmeshed: Unmeshed[];
+  /** the file's bytes, which the hatch records are read from (rhinoHatch.ts) */
+  readonly bytes: Uint8Array;
+  /** the hatch records (null until a hatch is met), and those a hatch object has already taken */
+  hatches: HatchRecord[] | null;
+  readonly hatchUsed: Set<HatchRecord>;
 }
 
 /** A part made of a brep's faces the file keeps no render mesh for, as `body`, which go in once meshed; `parts` holds it. */
@@ -293,6 +301,9 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     pages: new Map(),
     details: 0,
     unmeshed: [],
+    bytes,
+    hatches: null,
+    hatchUsed: new Set(),
   };
   const of = objects.count;
   try {
@@ -869,9 +880,10 @@ function readGeometry(s: Scan, g: GeometryBase, item: Item): void {
   if (g instanceof r.Point) return pushShape(s, { kind: "locus", at: plan(s, g.location) }, item);
   if (g instanceof r.Text) return readText(s, g, item);
   if (g instanceof r.Surface) return readSurface(s, g, item);
-  if (g instanceof r.Hatch) return count(s, "hatch pattern");
+  if (g instanceof r.Hatch) return readHatch(s, g, item);
   if (g instanceof r.Light) return count(s, "light");
   if (g instanceof r.PointCloud) return count(s, "point cloud");
+  if (readAnnotated(s, g, item)) return;
   if (g instanceof r.AnnotationBase) return count(s, "annotation");
   count(s, "other object");
 }
@@ -1149,6 +1161,139 @@ function readText(s: Scan, t: Text, item: Item): void {
   } finally {
     free(plane);
   }
+}
+
+/** The parts of a dimension or leader this reads: its text, its style, its points and its plane (rhino3dm types them loosely). */
+interface Annotated {
+  readonly plainText: string;
+  readonly dimensionStyleId: string;
+  readonly points: unknown;
+  readonly plane: PlaneAxes;
+  getDimensionStyle(parent: DimensionStyle): DimensionStyle;
+  getDimensionLengthDisplay(parent: DimensionStyle): { value: number };
+}
+
+/** The style values a dimension or leader draws with, as rhino3dm's DimensionStyle gives them (file units). */
+interface StyleValues {
+  readonly arrowLength: number;
+  readonly extensionLineOffset: number;
+  readonly extensionLineExtension: number;
+  readonly textHeight: number;
+  readonly textGap: number;
+  readonly leaderArrowLength: number;
+  readonly leaderLandingLength: number;
+  readonly leaderHasLanding: boolean;
+  readonly dimensionScale: number;
+  readonly lengthFactor: number;
+}
+
+/**
+ * A dimension or leader's style for drawing: its own effective style (with its overrides), its sizes
+ * scaled by the dimension scale, and its length display (an index into rhino3dm's LengthDisplay).
+ */
+function annotationStyle(eff: DimensionStyle, display: number, mm: number): AnnotationStyle {
+  const e = eff as unknown as StyleValues;
+  const k = e.dimensionScale;
+  return {
+    arrow: e.arrowLength * k,
+    extensionOffset: e.extensionLineOffset * k,
+    extensionExtension: e.extensionLineExtension * k,
+    textHeight: e.textHeight * k,
+    textGap: e.textGap * k,
+    leaderArrow: e.leaderArrowLength * k,
+    landing: e.leaderLandingLength * k,
+    hasLanding: e.leaderHasLanding,
+    fileMm: mm,
+    displayMm: displayMmOf(display),
+    lengthFactor: e.lengthFactor,
+  };
+}
+
+/** The axes of a plan: a dimension laid in plan has its x along plan x and its y along plan y. */
+const IDENTITY_AXES = { x: [1, 0] as [number, number], y: [0, 1] as [number, number] };
+
+/**
+ * An annotation's points laid flat: each point's place along its plane's x and y from the plane's origin,
+ * added to the origin's place in plan. A dimension in plan keeps its points as they are; one in a vertical
+ * plane comes in as Rhino draws it in that plane, not as a sliver of zero length.
+ */
+function planeLayout(plane: PlaneAxes, points: unknown): { points: AnnotationPoints; leader: AnnotationPoint[] } {
+  const o = plane.origin;
+  const x = plane.xAxis;
+  const y = plane.yAxis;
+  const lay = (q: AnnotationPoint): AnnotationPoint => {
+    const d = [q.X - o[0], q.Y - o[1], (q.Z ?? 0) - o[2]];
+    const u = d[0] * x[0] + d[1] * x[1] + d[2] * x[2];
+    const v = d[0] * y[0] + d[1] * y[1] + d[2] * y[2];
+    return { X: o[0] + u, Y: o[1] + v };
+  };
+  if (Array.isArray(points)) return { points: {}, leader: (points as AnnotationPoint[]).map(lay) };
+  const named: Record<string, AnnotationPoint> = {};
+  for (const [k, v] of Object.entries((points ?? {}) as Record<string, AnnotationPoint | undefined>)) if (v) named[k] = lay(v);
+  return { points: named, leader: [] };
+}
+
+/**
+ * A linear, aligned, radial, angular or ordinate dimension, or a leader, as linework and text in plan
+ * (rhinoAnnotation.ts): false for any other object, which the caller goes on to. A centermark is not
+ * drawn (rhino3dm gives its lines only with the style, and no file here has one to test).
+ */
+function readAnnotated(s: Scan, g: GeometryBase, item: Item): boolean {
+  const r = s.rhino;
+  const kind = g instanceof r.DimLinear ? "linear" : g instanceof r.DimRadial ? "radial" : g instanceof r.DimAngular ? "angular" : g instanceof r.DimOrdinate ? "ordinate" : g instanceof r.Leader ? "leader" : null;
+  if (!kind) return false;
+  const a = g as unknown as Annotated;
+  const parent = s.file.dimstyles().get(styleIndex(s.file, a.dimensionStyleId));
+  let eff: DimensionStyle | null = null;
+  let ld: { value: number } | null = null;
+  let plane: PlaneAxes | null = null;
+  try {
+    eff = a.getDimensionStyle(parent);
+    ld = a.getDimensionLengthDisplay(parent);
+    const style = annotationStyle(eff, ld.value, s.mm);
+    const own = a.plainText ?? "";
+    // a dimension in a vertical plane is laid flat in its own plane, its origin kept in plan
+    plane = a.plane;
+    const lay = planeLayout(plane, a.points);
+    let shapes: NewShape[] = [];
+    if (kind === "leader") shapes = leaderShapes(lay.leader, own, style, s.mm);
+    else if (kind === "linear") shapes = linearShapes(lay.points, IDENTITY_AXES, style, s.mm, own);
+    else if (kind === "radial") shapes = radialShapes(lay.points, style, s.mm, own);
+    else if (kind === "angular") shapes = angularShapes(lay.points, style, s.mm, own);
+    else shapes = ordinateShapes(lay.points, style, s.mm, own);
+    for (const shape of shapes) pushShape(s, shape, item);
+  } finally {
+    free(plane);
+    free(ld);
+    free(eff);
+    free(parent);
+  }
+  return true;
+}
+
+/**
+ * A hatch's boundary loops as closed 2D shapes in plan, from the file's own record of the hatch (rhinoHatch.ts). The
+ * record is matched to the hatch object by its pattern, scale, rotation and plane origin, each record once. The fill
+ * and the pattern are not kept (a shape has no fill yet). A hatch with no record to match is counted.
+ */
+function readHatch(s: Scan, h: Hatch, item: Item): void {
+  s.hatches ??= readHatchRecords(s.bytes);
+  const plane = h.plane as unknown as PlaneAxes;
+  const o = plane.origin;
+  const same = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+  const rec = s.hatches.find(
+    (x) =>
+      !s.hatchUsed.has(x) &&
+      x.pattern === h.patternIndex &&
+      same(x.scale, h.patternScale) &&
+      same(x.rotation, h.patternRotation) &&
+      o.every((v, i) => same(v, x.origin[i])),
+  );
+  free(plane);
+  if (!rec) return count(s, "hatch pattern");
+  s.hatchUsed.add(rec);
+  for (let i = 0; i < rec.skippedLoops; i++) count(s, "hatch loop");
+  for (const loop of rec.loops) pushShape(s, polylineShape(s, loop.points.map((p) => [p[0], p[1]]), true), item);
 }
 
 /** A curve as a 2D shape: a line, a polyline, an arc (a circle, or an arc in a plane parallel to XY), or a sampled polyline. */

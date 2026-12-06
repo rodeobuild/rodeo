@@ -9,10 +9,10 @@ McNeel's Rhino file, written by openNURBS, the C++ library behind Rhino. A file 
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#rhino-3dm) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; the ledger below is the byte map. Reference: openNURBS `opennurbs_3dm.h`, `opennurbs_archive.cpp` |
 | Rodeo code | read: `web/src/import/rhino.ts` (with `rhino3dm.ts`, `rhinoBrep.ts`, `rhinoFields.ts`, `rhinoPages.ts`, `subd.ts`); write: `web/src/export/rhino.ts`, `web/src/export/rhinoTrip.ts` (writing back over an opened file); the Rhino source is kept by `web/src/app/rhinoSource.ts` |
-| Checks | `web/src/import/rhino.check.ts` (reader, writer and the archive numbers of Rhino 2 to 8), `web/src/export/rhinoTrip.check.ts` (round trip over an opened file). `rhinoPages.ts`, `rhinoFields.ts` and `subd.ts` have no check of their own |
+| Checks | `web/src/import/rhino.check.ts` (reader, writer and the archive numbers of Rhino 2 to 8), `web/src/export/rhinoTrip.check.ts` (round trip over an opened file). The hatch records (`rhinoHatch.ts`) are checked on a hand-built record and, with `RHINO_SAMPLES` set, against rhino3dm's boxes on V4 and V7. Dimensions and leaders have no check file: they were checked by hand against V4's numbers (linear 8.81, ordinate 12.98, radial R4.29, angular 90°). `rhinoPages.ts`, `rhinoFields.ts` and `subd.ts` have no check of their own |
 | References | [mcneel/opennurbs](https://github.com/mcneel/opennurbs) (reference implementation, McNeel licence); [mcneel/rhino3dm](https://github.com/mcneel/rhino3dm) (MIT, the binding Rodeo loads); [cadmpeg](https://github.com/cadmpeg/cadmpeg), its Rhino page (docs/formats/rhino_3dm.md) with the layout tables (licence not checked); the mitcad/Mitcad and getcadcraft/modelcraft readers (not read here) |
-| Test files | `docs/learn/files/small-shed.3dm` (in the repo's docs); openNURBS `example_files/V1` to `V8` (not in the repo, from the open-source survey) |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Test files | `docs/learn/files/small-shed.3dm` (in the repo's docs); openNURBS examples V1 to V8 and rhino3dm's test models (not in the repo; the survey's `version-samples/3dm/`, 180 files, logged in `version-samples/SOURCES.tsv`). The hatch check reads V4, V7 and V8 through `RHINO_SAMPLES` |
+| Last swept | 2026-12-06 against `74fab8d7` |
 
 ## Versions
 
@@ -93,14 +93,14 @@ Code: `web/src/import/rhino.ts` (each table through rhino3dm: `layers`, `materia
 - [ ] ⬜ **Font table** — all — Rodeo: — — not read; text comes in as Rodeo's own text, sized from the dimension style
 - [ ] 🟡 **Text style and dimension style table** — all — Rodeo: reads — read only for a text's height (`getTextHeight` with the text's own style, else the file's first); the other dimension style fields are not read; export writes none
 - [ ] ⬜ **Light table** — all — Rodeo: — — lights in the object table are counted as skipped ("light")
-- [ ] ⬜ **Hatch pattern table** — all — Rodeo: — — not read; hatch objects counted as skipped ("hatch pattern")
+- [ ] 🟠 **Hatch pattern table** — all — Rodeo: — — the pattern index, scale and rotation are on each hatch record (read through `rhinoHatch.ts`); the pattern's lines are not read
 - [ ] 🟡 **Instance definition table (blocks, linked blocks)** — all — Rodeo: reads, writes — each definition's objects read once and placed by each instance's transform (up to 8 levels, `MAX_NEST`); as symbols on import when the file places blocks. Export writes each symbol as a definition (`instanceDefinitions.add`) and each placed symbol as an instance (`addInstanceObject`). Linked (external file) definitions: not read; their update settings not read
 - [ ] 🟡 **Object table (one record per object)** — all — Rodeo: reads, writes — read through rhino3dm (`objects`); export writes new objects into it, and rhinoTrip.ts writes over an opened file (deleted objects removed by id, the rest kept). Rodeo's own walk reads it only for detail views (below)
 - [ ] ⬜ **History record table (construction history)** — 5+ — Rodeo: — — not read; export writes none
 - [ ] ⬜ **User data and plug-in table (user data on objects, the document and layers)** — all — Rodeo: — — not read on import; not written; kept only as Rhino writes the file back over it
-- [ ] ⬜ **Section style table** — 9 — Rodeo: — — openNURBS 9.x branch (May 2025), per the survey; not read
-- [ ] ⬜ **Markup table** — 9 — Rodeo: — — openNURBS 9.x branch (Jan 2026), per the survey; not read
-- [ ] ⬜ **Pageview group table** — 9 — Rodeo: — — openNURBS 9.x branch (Jan 2026), per the survey; not read
+- [ ] 🟠 **Section style table** — 9 — Rodeo: — — openNURBS 9.x branch (May 2025), per the survey; not read; the walk passes over it, and object counts match the 9.2 beta on the public files tried (see Open questions)
+- [ ] 🟠 **Markup table** — 9 — Rodeo: — — openNURBS 9.x branch (Jan 2026), per the survey; not read; the walk passes over it, and object counts match the 9.2 beta on the public files tried (see Open questions)
+- [ ] 🟠 **Pageview group table** — 9 — Rodeo: — — openNURBS 9.x branch (Jan 2026), per the survey; not read; the walk passes over it, and object counts match the 9.2 beta on the public files tried (see Open questions)
 - [ ] 🟡 **Layouts (page views)** — all — Rodeo: reads — each layout from the view list (`kind` page, its id and paper), in Rhino's page order; its page-space objects as sheet layers, its title block and notes; page number and paper (rhinoPages.ts, rhino.ts `pagesOf`). A layout with no paper is as big as what is on it
 - [ ] 🟡 **Layout text fields** — all — Rodeo: reads — rhinoFields.ts fills `DocumentText("key")`, `Date("format")`, `PageName()`, `PageNumber()`, `NumPages()`, `PageWidth()`, `PageHeight()` and `FileName(…)`; any other field shows `####` as Rhino does
 
@@ -134,10 +134,10 @@ Code: `web/src/import/rhino.ts` (`readGeometry`, `curveShape`, `arcShape`, `read
 - [ ] 🟡 **Ellipse and other curves (NURBS, poly curves, any other)** — all — Rodeo: reads — sampled into 128 points (`CURVE_SAMPLES`), so the curve is approximate; export writes an ellipse as 64 sampled segments (`ELLIPSE_SEGMENTS`)
 - [ ] 🟡 **Text (ON_Text, annotation type Text)** — all — Rodeo: reads — plain text only (`plainText`), its plane origin and angle (plus `textRotationDegrees`), height from its dimension style in millimetres (default 2.5 mm); rich text formatting, alignment and frames not read; export writes a text dot (see Text dot)
 - [ ] 🟡 **Text dot (ON_TextDot)** — all — Rodeo: reads, writes — text, point, and `fontHeight` in points (default 14 when 0); a dot with no text is ignored; export writes a dot with its size in points (at least 3)
-- [ ] 🟠 **Dimensions (linear, aligned, angular, radial, diameter, ordinate)** — all — Rodeo: — — counted as "annotation"; not read
-- [ ] 🟠 **Leader** — all — Rodeo: — — counted as "annotation"
-- [ ] 🟠 **Centermark** — all — Rodeo: — — counted as "annotation"
-- [ ] 🟠 **Hatch (ON_Hatch)** — all — Rodeo: — — counted as "hatch pattern"; boundaries and pattern not read
+- [ ] 🟡 **Dimensions (linear, aligned, angular, radial, diameter, ordinate)** — all — Rodeo: reads — linear, aligned, angular, radial and ordinate dimensions come in as 2D linework and text in plan (`rhinoAnnotation.ts`): extension lines, the dimension line, closed triangle arrows, the text at the text point, numbers to 2 decimals (the document's display precision is not in rhino3dm 8.35's API). A dimension in a vertical plane is laid flat in its own plane. Diameter is read as radial but no file with one has been checked; no fill; not written
+- [ ] 🟡 **Leader** — all — Rodeo: reads — the leader's points as a polyline, an arrowhead at the first point and the landing line to its text (`leaderShapes`); text plain
+- [ ] 🟠 **Centermark** — all — Rodeo: — — counted as "annotation"; no public file has one and rhino3dm 8.35 has no creation call for one, so it is untested
+- [ ] 🟡 **Hatch (ON_Hatch)** — all — Rodeo: reads — boundary loops decoded from the file's own record (`rhinoHatch.ts`: polyline, line, arc and NURBS loops, sampled; a loop of another class counted as "hatch loop"). Each loop is a closed 2D shape in plan, outer and hole alike. The record is matched to its object by pattern index, scale, rotation and plane origin, each record once; a hatch with no match is counted as "hatch pattern". The fill colour and the pattern are not kept (a shape has no fill). Hatches inside blocks are not in the object table, so they are counted
 - [ ] 🟠 **Light (ON_Light)** — all — Rodeo: — — counted as "light"; the light's type and position not read
 - [ ] 🟠 **Clipping plane (ON_ClippingPlane)** — not checked — Rodeo: — — counted as "other object"
 - [ ] 🟠 **Morph control** — not checked — Rodeo: — — counted as "other object"
@@ -193,17 +193,22 @@ Things seen in the code, commits or the survey that nobody has explained yet.
 - **`.3dmbak`.** The survey says the content is presumed .3dm and not verified. Rodeo does not list it as an extension.
 - **Linetypes.** No file has been checked for dash patterns; every line is drawn solid.
 
+- **Hatch loop curve class.** Every hatch loop in the public samples (V4, V7, V8) is written under class id `5eaf1119-0b51-11d4-bffe-0010830122f0`, with a NURBS layout (order, control points, weights when rational, knots). The openNURBS copy kept for this work does not name that id, so the loops are read by their layout. They are checked against rhino3dm's boxes: V4 exactly, V7 inside its box, and V8's control points (weighted) give rhino3dm's box exactly, so the curve lies inside it.
+- **Hatch pattern index.** Read as a 4-byte int. The copy of openNURBS kept here lacks `Write3dmReferencedComponentIndex`, so the int is assumed from the archives tried; the indices agree with rhino3dm's on V4, V7 and V8. Not tried on archive 90 or on a file whose pattern table differs.
+- **Rhino 9 write-back.** In the batch-3 round trip, a Rhino 9 file written back through rhino3dm 8.35 loses tables 0x27, 0x28 and 0x29 and is written as archive 80, where rhino3dm 9.2 beta keeps the tables. This is an export-side risk (`web/src/export/rhinoTrip.ts`), not changed by the reader work.
+- **Dimension display precision.** Dimension text uses 2 decimals. rhino3dm 8.35 does not expose the document's length display precision, so a file set to another precision shows a different number.
+
 ## Next
 
-The most useful work left on this format, best first. Each names the ledger lines it would move.
+The most useful work left on this format, best first. Each names the ledger lines it would move. Items 1, 2 and 6 are blocked on shared types or files outside this team's ownership; the diffs are in the team report.
 
-1. Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as skipped today. Moves the Dimensions, Leader and Centermark lines to 🟡.
-2. Read hatches (boundaries and fill colour) as 2D shapes. Moves Hatch pattern table and Hatch (ON_Hatch) to 🟡.
-3. Keep the z of 2D curves and points on import, so 3D lines and polylines come in at their height. Moves Point, Line curve and Polyline curve to ✅ for their geometry.
-4. Read object-level texture mapping (box, cylinder, sphere set on an object). Moves Texture mapping's object-level part and Mesh texture coordinates.
-5. Read linetypes and object plot weights, so dashed and weighted lines come in as Rhino draws them. Moves Linetype table, Object linetype, plot colour and weight.
-6. Read the Rhino 9 tables (section style, markup, pageview group) so Rhino 9 files open whole. Moves the three Rhino 9 table lines and Rhino 9 in the Versions table.
-7. Read linked (external file) block definitions as symbols, with their file. Moves Instance definition table.
-8. Read the properties table (notes, application, preview) and settings tolerances, for the file's own information. Moves the properties and tolerance lines.
-9. Check the chunk CRC and the archive 5 framing against real files. Moves CRC chunk, Chunk header for archive 5, and the archive 5 row.
-10. Read mesh normals and vertex colours, which Rhino uses for shading. Moves Mesh normals and vertex colours.
+1. Keep the z of 2D curves and points on import, so 3D lines and polylines come in at their height. Blocked: the shape entries (`NewShape` and `MeshFile.shapes`) are plan-only; needs an optional z on each entry and its placement in `web/src/app/meshImport.ts`. Moves Point, Line curve and Polyline curve.
+2. Keep a hatch's fill colour and pattern name. Blocked: a shape has no fill; needs a fill field on shape entries (a rings or fill option like DxfPlacement's). Moves Hatch (ON_Hatch) to ✅.
+3. Read object-level texture mapping (box, cylinder, sphere, planar set on an object), via `getTextureMapping(channel)` and the mapping's `tryGetMappingCylinder`/`Sphere` calls. Moves Texture mapping's object-level part.
+4. Read linetypes and object plot weights so dashed and weighted lines come in as Rhino draws them. Blocked: needs linetype and weight fields on shape entries and linetype creation (shared types). Moves Linetype table and Object linetype, plot colour and weight.
+5. Read linked (external file) block definitions as symbols, with their file. Moves Instance definition table.
+6. Read the Rhino 9 tables into the file's own model so Rhino 9 files open whole, and keep them through the write-back (Open questions). Moves the three Rhino 9 table lines.
+7. Read the properties table (notes, application, preview) and the tolerances. Blocked: no MeshFile field for them. Moves the properties and tolerance lines.
+8. Check the chunk CRC on public files (CRC32 of each body against its stored checksum) and find an archive 5 file. Moves CRC chunk and the archive 5 rows.
+9. Read mesh normals and vertex colours, which Rhino uses for shading. Blocked: `MeshPart` has no normals field. Moves Mesh normals and vertex colours.
+10. Add a dimension check file, so the annotation reading is checked in the repo rather than by hand.

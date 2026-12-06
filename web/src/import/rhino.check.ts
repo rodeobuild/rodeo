@@ -24,10 +24,12 @@
 // colour is an object of 0..255 channels.
 
 import rhino3dm from "rhino3dm";
-import type { File3dm, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
+import type { File3dm, GeometryBase, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
 import { HIDDEN_TAG, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
 import { bodyMesher } from "./brepStep.ts";
 import { loadOcct } from "./occt.ts";
+import { readHatchRecords } from "./rhinoHatch.ts";
+import fs from "node:fs";
 import { RHINO_MESHING } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { SUBD_BLOB } from "./subd.fixture.ts";
@@ -1125,6 +1127,113 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     refusedVersion = e instanceof Error ? e.message : String(e);
   }
   check(refusedVersion === "Rodeo doesn't write Rhino 1 (it writes 2, 3, 4, 5, 6, 7, 8)", "a version Rhino can't be written in is refused");
+}
+
+// Hatch loops. A hatch record is built by hand, byte by byte, as openNURBS writes it: a plane at (100, 200), pattern 3,
+// an outer polyline (a 10 mm square), an arc hole (radius 2 at (5, 5)) and a loop of a class the reader leaves out.
+// readHatchRecords reads it back with the loops in plan.
+{
+  const enc = (bytes: ArrayBuffer): number[] => [...new Uint8Array(bytes)];
+  const u32 = (n: number): number[] => {
+    const d = new DataView(new ArrayBuffer(4));
+    d.setUint32(0, n, true);
+    return enc(d.buffer);
+  };
+  const i32 = (n: number): number[] => {
+    const d = new DataView(new ArrayBuffer(4));
+    d.setInt32(0, n, true);
+    return enc(d.buffer);
+  };
+  const f64s = (ns: number[]): number[] => {
+    const d = new DataView(new ArrayBuffer(8 * ns.length));
+    ns.forEach((n, i) => d.setFloat64(8 * i, n, true));
+    return enc(d.buffer);
+  };
+  const chunkOf = (code: number, body: number[]): number[] => [...u32(code), ...i32(body.length), ...body];
+  // a class's data chunk carries the CRC bit (0x0002fffc), so its body ends in four checksum bytes
+  const dataChunk = (body: number[]): number[] => chunkOf(0x2fffc, [...body, 0, 0, 0, 0]);
+  const uuidBytes = (id: string): number[] => {
+    const hex = id.replace(/-/g, "");
+    const d = new DataView(new ArrayBuffer(16));
+    d.setUint32(0, parseInt(hex.slice(0, 8), 16), true);
+    d.setUint16(4, parseInt(hex.slice(8, 12), 16), true);
+    d.setUint16(6, parseInt(hex.slice(12, 16), 16), true);
+    for (let i = 0; i < 8; i++) d.setUint8(8 + i, parseInt(hex.slice(16 + 2 * i, 18 + 2 * i), 16));
+    return enc(d.buffer);
+  };
+  const classRecord = (id: string, data: number[]): number[] => chunkOf(0x27ffa, [...chunkOf(0x27ffb, uuidBytes(id)), ...dataChunk(data)]);
+  const HATCH = "0559733b-5332-49d1-a936-0532ac76ade5";
+  const POLY = "4ed7d4e6-e947-11d3-bfe5-0010830122f0";
+  const ARC = "cf33be2a-09b4-11d4-bffb-0010830122f0";
+  const UNKNOWN = "00000000-0000-0000-0000-000000000000";
+  const plane = (o: number[]): number[] => [...o, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0];
+  const square = [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0];
+  const polyData = [0x10, ...i32(4), ...f64s(square), ...i32(4), ...f64s([0, 1, 2, 3]), ...i32(2)];
+  const arcData = [0x10, ...f64s([...plane([5, 5, 0]), 2, 0, 2 * Math.PI, 0, 2 * Math.PI]), ...i32(2)];
+  const loops = [
+    [0x11, ...i32(0), ...classRecord(POLY, polyData)],
+    [0x11, ...i32(1), ...classRecord(ARC, arcData)],
+    [0x11, ...i32(1), ...classRecord(UNKNOWN, [1, 2, 3, 4])],
+  ];
+  const hatchData = [0x12, ...f64s(plane([100, 200, 0])), ...f64s([1, 0]), ...i32(3), ...i32(loops.length), ...loops.flat(), ...f64s([0, 0])];
+  const header = [...new TextEncoder().encode("3D Geometry File Format "), ...new TextEncoder().encode("4       ")];
+  const file = Uint8Array.from([...header, ...chunkOf(0x10000013, chunkOf(0x20000070, classRecord(HATCH, hatchData)))]);
+  const recs = readHatchRecords(file);
+  check(recs.length === 1, "a hand-built hatch record reads back as one hatch");
+  const rec = recs[0];
+  check(rec !== undefined && rec.pattern === 3 && rec.skippedLoops === 1 && rec.loops.length === 2, "the hatch's pattern is 3, one loop of an unknown class is left out and two loops read");
+  if (rec) {
+    const [outer, hole] = rec.loops;
+    const xs = outer.points.map((p) => p[0]);
+    const ys = outer.points.map((p) => p[1]);
+    check(outer.outer && near(Math.min(...xs), 100) && near(Math.max(...xs), 110) && near(Math.min(...ys), 200) && near(Math.max(...ys), 210), "the outer loop is the 10 mm square at the plane's origin (100, 200) in plan");
+    const hx = hole.points.map((p) => p[0]);
+    const hy = hole.points.map((p) => p[1]);
+    check(!hole.outer && near(Math.min(...hx), 103, 0.01) && near(Math.max(...hx), 107, 0.01) && near(Math.min(...hy), 203, 0.01) && near(Math.max(...hy), 207, 0.01), "the arc hole is radius 2 about (105, 205), sampled every 5 degrees");
+  }
+
+  // Public files, when RHINO_SAMPLES names the folder of openNURBS examples (version-samples/3dm): V4's hatch is a
+  // polyline, so its loops must match rhino3dm's bounding box exactly; V7's hatches are NURBS loops, which must lie
+  // inside rhino3dm's box (its box is the control hull, which holds the curve).
+  const dir = process.env.RHINO_SAMPLES;
+  if (dir) {
+    const boxesOf = (bytes: Uint8Array): { pattern: number; bb: number[] }[] => {
+      const f3 = rhino.File3dm.fromByteArray(bytes);
+      const objs = f3.objects();
+      const out: { pattern: number; bb: number[] }[] = [];
+      for (let i = 0; i < objs.count; i++) {
+        const g = objs.get(i).geometry() as unknown as GeometryBase;
+        if (g instanceof rhino.Hatch) {
+          const bb = g.getBoundingBox(true);
+          out.push({ pattern: g.patternIndex, bb: [bb.min[0], bb.max[0], bb.min[1], bb.max[1], bb.min[2], bb.max[2]] });
+        }
+      }
+      return out;
+    };
+    const v4 = new Uint8Array(fs.readFileSync(`${dir}/V4/v4_example_file.3dm`));
+    const v4box = boxesOf(v4);
+    const v4rec = readHatchRecords(v4);
+    check(v4box.length === 1 && v4rec.length === 1 && v4rec[0].pattern === v4box[0].pattern, "V4: its one hatch reads back with rhino3dm's pattern");
+    const v4pts = v4rec[0].loops.flatMap((l) => l.points);
+    const b4 = v4box[0].bb;
+    check(
+      v4pts.length > 0 &&
+        near(Math.min(...v4pts.map((p) => p[0])), b4[0], 0.01) &&
+        near(Math.max(...v4pts.map((p) => p[0])), b4[1], 0.01) &&
+        near(Math.min(...v4pts.map((p) => p[1])), b4[2], 0.01) &&
+        near(Math.max(...v4pts.map((p) => p[1])), b4[3], 0.01),
+      "V4: the hatch loops' box is rhino3dm's box",
+    );
+    const v7 = new Uint8Array(fs.readFileSync(`${dir}/V7/v7_rhino_logo_annotations.3dm`));
+    const v7box = boxesOf(v7);
+    const v7rec = readHatchRecords(v7);
+    check(v7box.length === 7 && v7rec.length === 7, "V7: all seven hatches read back, in the file's order");
+    // the plane runs x along world x and y along world z, so a loop's (x, y) is rhino3dm's (x, z)
+    const inside = v7rec.every((r, i) =>
+      r.loops.flatMap((l) => l.points).every((p) => p[0] >= v7box[i].bb[0] - 0.05 && p[0] <= v7box[i].bb[1] + 0.05 && p[1] >= v7box[i].bb[4] - 0.05 && p[1] <= v7box[i].bb[5] + 0.05),
+    );
+    check(inside, "V7: every hatch loop lies in rhino3dm's box (x and z)");
+  }
 }
 
 if (failures > 0) {

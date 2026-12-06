@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3564 parts: 271 ✅, 2092 🟡, 282 🟠, 919 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3569 parts: 277 ✅, 2093 🟡, 282 🟠, 917 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -97,7 +97,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 89 | 13 | 53 | 5 | 18 | 15% | 74% | 2026-12-06 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
-| [Autodesk FBX (.fbx)](fbx.md) | 80 | 23 | 34 | 4 | 19 | 29% | 71% | 2026-12-06 | Read a public FBX of each of 7.1, 7.2, 7.3, 7.5 and 7.7 that another program wrote (ufbx's and assimp's test… |
+| [Autodesk FBX (.fbx)](fbx.md) | 85 | 29 | 35 | 4 | 17 | 34% | 75% | 2026-12-06 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [glTF (.glb, .gltf)](glb.md) | 77 | 0 | 51 | 1 | 25 | 0% | 66% | 2026-12-06 | Read the base colour texture's alpha for MASK and BLEND (needs an image decode outside Node, or a PNG decoder… |
 | [Collada (.dae)](dae.md) | 55 | 0 | 39 | 2 | 14 | 0% | 71% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
