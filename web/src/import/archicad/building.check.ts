@@ -483,11 +483,11 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   check(near(whole, 4000 * 200 * 3000, 1) && near(whole - left, 1000 * 1200 * 200, 1000), `a window is cut through a leaning wall, as through an upright one (${(whole / 1e9).toFixed(3)} → ${(left / 1e9).toFixed(3)} m³)`);
 }
 {
-  // a railing's post kept at the plan's origin with a storey's height (Grow's top floors) goes onto its railing's line;
-  // one with a place of its own, and a stair's part, keep their heights
+  // a railing's post kept with a storey's height (Grow's top floors, a hotlinked module's storey) goes onto its railing's
+  // line, at the plan's origin or placed; a stair's part keeps its height
   const at = (kind: string, x: number, z: number) => ({ guid: kind + x, owner: { kind, guid: "c" + kind + x }, position: { x, y: 0, z } }) as unknown as PlacedObject;
   const out = railingPartsOnTheirLine({ objects: [at("railing post", 0, 3.2), at("railing post", 5, 3.2), at("tread", 0, 3.2)] } as unknown as LibParts).objects;
-  check(out[0].position.z === 0 && out[1].position.z === 3.2 && out[2].position.z === 3.2, "a railing part at the plan's origin loses its stale height; placed parts and stair parts keep theirs");
+  check(out[0].position.z === 0 && out[1].position.z === 0 && out[2].position.z === 3.2, "a railing part loses its stored height, at the plan's origin or placed; a stair's part keeps its");
 }
 check(model.skipped["story markers"] === 1 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (${JSON.stringify(model.skipped)})`);
 {

@@ -117,7 +117,7 @@ export const RELEASES: readonly Release[] = [
 - Doors and windows in leaning, profiled or two-thickness walls are cut through them, where before they were hidden inside the wall.
 - Railings raised off their posts' feet (set on a floor finish) stand at that height, as Archicad has them, where before they stood a little low.
 - Glass railings' bottom gutters sit at the floor with the glass standing in them, where before they hung at the top of the railing, and profiled parts no longer turn upside down when they run one way across the plan.
-- Railings on upper floors whose posts and rails stood a storey above them stand on their floor.
+- Railings whose posts and rails stood a storey above them, on upper floors and on hotlinked modules' storeys, stand on their floor.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

@@ -53,13 +53,14 @@ export async function readArchicad(read: ReadRange, size: number, progress?: (fr
 }
 
 /**
- * A railing's part stored at the plan's origin keeps no place of its own: its railing places it (railingParts.ts,
- * railingGlobals.ts). Its height there is stale too: Grow's top-floor railings keep parts at 0, 0, 3.2 (a storey's
- * height), which lifted their posts and rails 3.2 m off the railing, where Archicad's sections show them on it. Such
- * a part's height is cleared, as the parts stored at 0, 0, 0 have it.
+ * A railing's part stands on its railing's line: its railing gives its height (railingParts.ts, railingGlobals.ts),
+ * not the height stored with it, which is the line's own height again or a stale one. Grow's top-floor railings keep
+ * parts at 0, 0, 3.2 (a storey's height), and a railing on a hotlinked module's storey keeps its placed posts at its
+ * nodes' 3.2 m, so both stood 3.2 m above the railing, where Archicad's sections show them on it. Clearing it changes no other
+ * sample's railings (each checked against Archicad's section boxes).
  */
 export function railingPartsOnTheirLine(lp: LibParts): LibParts {
-  const stale = (o: LibParts["objects"][number]): boolean => !!o.owner && /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !/curtain|stair/.test(o.owner.kind) && !o.position.x && !o.position.y && !!o.position.z;
+  const stale = (o: LibParts["objects"][number]): boolean => !!o.owner && /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !/curtain|stair/.test(o.owner.kind) && !!o.position.z;
   if (!lp.objects.some(stale)) return lp;
   return { ...lp, objects: lp.objects.map((o) => (stale(o) ? { ...o, position: { ...o.position, z: 0 } } : o)) };
 }
