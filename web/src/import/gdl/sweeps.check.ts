@@ -84,6 +84,14 @@ const near = (a: number, b: number, rel: number): boolean => Math.abs(a - b) <= 
   check(r.out.length === 1 && r.out[0].closed && near(volume(r.out), 1, 1e-9), `SWEEP along a straight path is the cube (got ${volume(r.out).toFixed(6)})`);
 }
 
+// SWEEP's path starts in the profile's plane: one given from z 0.2 to 1.2 is moved down to 0..1 (the reference: it
+// "is moved along the z axis to start on the x-y plane"), as an office chair's backrest relies on.
+{
+  const r = bodiesOf("SWEEP 4, 2, 0, 1, 7, 0,0,15, 1,0,15, 1,1,15, 0,1,15, 0,0,0.2, 0,0,1.2");
+  const zs = r.out.flatMap((b) => b.faces.flatMap((f) => f.pts.map((p) => p[2])));
+  check(near(Math.min(...zs), 0, 1e-9) && near(Math.max(...zs), 1, 1e-9), `SWEEP's path is moved to start at z 0 (got ${Math.min(...zs)}..${Math.max(...zs)})`);
+}
+
 // TUBE of a regular octagon of circumradius 1 round a straight path of 4 nodes: the two inner
 // sections at z 1 and z 2 make a tube one metre long, of volume 2*sqrt(2) (the octagon's area).
 {

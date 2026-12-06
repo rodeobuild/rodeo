@@ -370,7 +370,10 @@ const sweep: Command = (rt, args) =>
       }
       raw.push([v[k] ?? 0, v[k + 1] ?? 0, v[k + 2] ?? 0]);
     }
-    const path = dedupe(raw.map((p) => ({ p }))).map((x) => x.p);
+    // the path starts in the profile's x-y plane: one that doesn't is moved along z until it does (the reference's
+    // words), so an office chair's backrest, swept up from z = 0.2, stands on its seat and its cap on its top
+    const z0 = raw[0]?.[2] ?? 0;
+    const path = dedupe(raw.map((p) => ({ p: [p[0], p[1], p[2] - z0] as Vec3 }))).map((x) => x.p);
     if (!rings.length || path.length < 2) return;
     const T = tangentsOf(path);
     const sections = sectionsAlong(
