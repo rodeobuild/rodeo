@@ -179,7 +179,14 @@ export function makeLibrary(read: ArchicadRead, files: readonly LibraryFile[]): 
       return null;
     }
     const s = f.scripts();
-    const m: MacroPart = { name: stripGsm(f.fileName), master: s.master, script2d: s.script2d, script3d: s.script3d, params: f.params.map((p) => ({ name: p.name, value: p.value })), binary: f.binary };
+    // A library-global part answers LIBRARYGLOBAL with the project's Model View Options where it keeps a value.
+    const stored = read.modelViewOptions?.get(lower(stripGsm(f.fileName)));
+    const params = f.params.map((p) => {
+      const kept = stored?.find((x) => lower(x.name) === lower(p.name));
+      const value = kept ? placedValue(kept) : p.value;
+      return { name: p.name, value: sameShape(value, p.value) ? value : p.value };
+    });
+    const m: MacroPart = { name: stripGsm(f.fileName), master: s.master, script2d: s.script2d, script3d: s.script3d, params, binary: f.binary };
     macros.set(key, m);
     return m;
   };
@@ -254,6 +261,12 @@ function scriptsOf(bytes: Uint8Array, gsm: GsmFile): PartScripts {
     return own === null ? null : compile(section, master === null ? own : `${master}\n${own}`);
   };
   return { master: compile("1DSC", master), script2d: withMaster("2DSC"), script3d: withMaster("3DSC"), errors };
+}
+
+/** Whether a stored value can stand for a default: a number for a number, a string for a string, an array for an array. */
+function sameShape(v: Value, d: Value): boolean {
+  if (typeof d === "number" || typeof d === "string") return typeof v === typeof d;
+  return typeof v === "object" && typeof d === "object" && v.kind === d.kind;
 }
 
 /** A GDL value from a placed parameter (booleans as 0 or 1, arrays with their dims). */

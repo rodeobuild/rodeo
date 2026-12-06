@@ -125,6 +125,7 @@ export const RELEASES: readonly Release[] = [
 - Library parts whose extruded, swept or ruled surfaces are drawn without end caps come in whole: desk lamps' shades, toilet bowls, bathtubs, corner basins and plant pots, where before their sides were left out.
 - Trees and house plants from Archicad's library each grow their own way, as they do in Archicad, instead of every tree of a size being the same copy.
 - Library parts built from solid groups whose definitions leave a move behind come in where Archicad puts them: urinals stand at their height on the wall and toilet cubicles keep their partitions, where before they were shifted and cut away.
+- Archicad projects bring their own Model View Options: doors, windows and furniture set to follow them are built at the detail the project chose (full doors and windows where it says so, instead of the library's simplified ones), and opening lines show in 3D only where the project shows them.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

@@ -57,8 +57,9 @@ imported.
   subroutines in the master are reached from the others (host.ts `scriptsOf`).
 - A part's own materials (DEFINE MATERIAL, DEFINE TEXTURE) are numbered from `PartMaterials.BASE`;
   `PartRun.materials` says how they look. Pictures aren't brought in.
-- Library globals (LIBRARYGLOBAL, Archicad's Model View Options) are the library-global part's
-  defaults; door and window macros turn their 3D off when there is no answer.
+- Library globals (LIBRARYGLOBAL, Archicad's Model View Options) are the project's current
+  combination where it keeps a value (../archicad/modelViewOptions.ts), else the library-global
+  part's defaults; door and window macros turn their 3D off when there is no answer.
 
 ## Checking on real projects (Graphisoft's public sample projects; never commit them)
 

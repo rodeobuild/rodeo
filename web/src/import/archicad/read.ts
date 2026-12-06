@@ -12,11 +12,12 @@ import { ATTRIBUTE_CLASSES, readAttributes, type ArchicadAttributes } from "./at
 import { CONSTRUCTION_CLASSES, readConstruction, type Construction } from "./construction.ts";
 import { DRAFTING_CLASSES, readDrafting, type Drafting } from "./drafting.ts";
 import { LIBPART_CLASSES, LIBPART_CONTENT_CLASS, readLibParts, readLibraryFiles, type LibParts, type LibraryFile } from "./libparts.ts";
+import { MODEL_VIEW_OPTIONS_CLASSES, readModelViewOptions, type ModelViewOptions } from "./modelViewOptions.ts";
 import { readObjects, type ObjectsByClass } from "./objects.ts";
 import { STRUCTURE_CLASSES, placeAttachedNodes, readStructure, withFlightSteps, withRailingNodePoints, withWalkSteps, type Structure } from "./structure.ts";
 
 /** Every class a decoder reads. */
-export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES]);
+export const ARCHICAD_CLASSES: ReadonlySet<string> = new Set([...ATTRIBUTE_CLASSES, ...CONSTRUCTION_CLASSES, ...STRUCTURE_CLASSES, ...DRAFTING_CLASSES, ...LIBPART_CLASSES, ...MODEL_VIEW_OPTIONS_CLASSES]);
 
 /** What the decoders read of a file. */
 export interface ArchicadRead {
@@ -27,6 +28,8 @@ export interface ArchicadRead {
   readonly libparts: LibParts;
   /** the project's packed library files (each library part's .gsm), when they were gathered */
   readonly library?: readonly LibraryFile[];
+  /** the Model View Options the project uses: what LIBRARYGLOBAL answers the library parts (modelViewOptions.ts) */
+  readonly modelViewOptions?: ModelViewOptions;
 }
 
 /** Each decoder's reading of the gathered objects; `step` hears each one start. */
@@ -43,7 +46,8 @@ export function decodeArchicad(objects: ObjectsByClass, step?: (what: string) =>
   step?.("Reading the drafting");
   const drafting = readDrafting(objects);
   const library = objects.has(LIBPART_CONTENT_CLASS) ? readLibraryFiles(objects).files : undefined;
-  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}) };
+  const modelViewOptions = readModelViewOptions(objects);
+  return { attributes, construction, structure, drafting, libparts, ...(library ? { library } : {}), ...(modelViewOptions.size ? { modelViewOptions } : {}) };
 }
 
 /** Reads a file of `size` bytes by ranges; `progress` hears how far the walk is (0..1), `step` each decoder. */

@@ -526,6 +526,16 @@ export function readGdlParams(d: Uint8Array): GdlParam[] {
   if (u16(d, OBJECT_DATA) !== 1 || OBJECT_DATA + 18 + 4 > d.length) throw new Error("not a parameter list");
   const B = OBJECT_DATA + 18;
   if (B + u32(d, B - 4) > d.length) throw new Error("parameter list runs past the object");
+  return readGdlParamsAt(d, B);
+}
+
+/**
+ * A parameter list at `B` in `d`: its byte length is the u32 before `B`, the count the u32 at `B`, and the
+ * 72-byte records start 16 bytes on. A placed element's list and each library-global part's block in the
+ * project's Model View Options (modelViewOptions.ts) keep their parameters this way.
+ */
+export function readGdlParamsAt(d: Uint8Array, B: number): GdlParam[] {
+  if (B < 4 || B + 4 > d.length || B - 4 + u32(d, B - 4) > d.length) throw new Error("parameter list runs past the object");
   const n = u32(d, B);
   if (B + 16 + 72 * n > d.length) throw new Error("parameter records run past the object");
   const out: GdlParam[] = [];

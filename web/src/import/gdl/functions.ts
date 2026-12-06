@@ -328,9 +328,9 @@ def(["IND"], (rt, args) => {
 });
 
 def(["REQUEST", "REQUEST{2}"], request);
-// LIBRARYGLOBAL(object, parameter, out): a Library Global object's setting. The project's own Model
-// View Options aren't read, so the setting is the object's default, which is what a project that
-// never changed it has (the door and window macros turn 3D off when there is no answer).
+// LIBRARYGLOBAL(object, parameter, out): a Library Global object's setting: the project's Model View
+// Options where it keeps one (the host puts them in the part's parameters, archicad/modelViewOptions.ts),
+// else the part's default (the door and window macros turn 3D off when there is no answer).
 def(["LIBRARYGLOBAL"], (rt, args, env) => {
   const params = env.params?.(argStr(rt, args, 0));
   const name = argStr(rt, args, 1).toLowerCase();
