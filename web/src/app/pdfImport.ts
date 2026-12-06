@@ -446,8 +446,10 @@ async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => 
   for (const p of pictures) {
     try {
       const picture = await pictureOf(p);
-      const a = world({ x: p.x0, y: p.y0 });
-      const b = world({ x: p.x1, y: p.y1 });
+      // a JPEG a clip crosses fills only the box of the part that shows
+      const box = p.cut?.box ?? p;
+      const a = world({ x: box.x0, y: box.y0 });
+      const b = world({ x: box.x1, y: box.y1 });
       const shape: NewShape = {
         kind: "image",
         x0: Math.min(a.x, b.x),
@@ -467,26 +469,37 @@ async function pictureShapes(pictures: readonly PdfPicture[], world: (p: Pt) => 
   return out;
 }
 
-/** A page picture as the drawing keeps it: a PNG or a JPEG as it is, or a JPEG with transparency composited here as a PNG. */
+/**
+ * A page picture as the drawing keeps it: a PNG or a JPEG as it is; a JPEG with transparency composited here as a
+ * PNG; a JPEG a clip crosses cut here to the pixels that show (`cut`, which the reader can't do without decoding it),
+ * as a JPEG again, or as a PNG when it has transparency too.
+ */
 async function pictureOf(p: PdfPicture): Promise<Picture> {
-  if (!p.alpha) return { bytes: p.bytes, mime: p.mime, width: p.width, height: p.height };
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(p.bytes)], { type: "image/jpeg" }), { imageOrientation: "none" });
+  if (!p.alpha && !p.cut) return { bytes: p.bytes, mime: p.mime, width: p.width, height: p.height };
+  const bitmap = await createImageBitmap(new Blob([new Uint8Array(p.bytes)], { type: p.mime }), { imageOrientation: "none" });
   try {
     const { width, height } = bitmap;
-    const { width: aw, height: ah, bytes: alpha } = p.alpha;
-    // the transparency as the alpha channel of a mask the size of the mask
-    const mask = new OffscreenCanvas(aw, ah);
-    const maskPixels = new Uint8ClampedArray(aw * ah * 4);
-    for (let i = 0; i < alpha.length; i++) maskPixels[i * 4 + 3] = alpha[i];
-    context(mask).putImageData(new ImageData(maskPixels, aw, ah), 0, 0);
-    const canvas = new OffscreenCanvas(width, height);
+    // the cut is in the picture's own pixels; the decoded bitmap is the same size, scaled here should it not be
+    const sx = width / (p.width || width);
+    const sy = height / (p.height || height);
+    const cut = p.cut ? { x: p.cut.x * sx, y: p.cut.y * sy, width: Math.max(1, Math.round(p.cut.width * sx)), height: Math.max(1, Math.round(p.cut.height * sy)) } : { x: 0, y: 0, width, height };
+    const canvas = new OffscreenCanvas(cut.width, cut.height);
     const ctx = context(canvas);
-    ctx.drawImage(bitmap, 0, 0);
-    // destination-in keeps the picture where the mask is opaque, scaling the mask to the picture
-    ctx.globalCompositeOperation = "destination-in";
-    ctx.drawImage(mask, 0, 0, width, height);
-    const png = await canvas.convertToBlob({ type: "image/png" });
-    return { bytes: new Uint8Array(await png.arrayBuffer()), mime: "image/png", width, height };
+    ctx.drawImage(bitmap, -cut.x, -cut.y);
+    if (p.alpha) {
+      const { width: aw, height: ah, bytes: alpha } = p.alpha;
+      // the transparency as the alpha channel of a mask the size of the mask
+      const mask = new OffscreenCanvas(aw, ah);
+      const maskPixels = new Uint8ClampedArray(aw * ah * 4);
+      for (let i = 0; i < alpha.length; i++) maskPixels[i * 4 + 3] = alpha[i];
+      context(mask).putImageData(new ImageData(maskPixels, aw, ah), 0, 0);
+      // destination-in keeps the picture where the mask is opaque, scaling the mask to the whole picture
+      ctx.globalCompositeOperation = "destination-in";
+      ctx.drawImage(mask, -cut.x, -cut.y, width, height);
+    }
+    const mime = p.alpha ? "image/png" : "image/jpeg";
+    const out = await canvas.convertToBlob(p.alpha ? { type: mime } : { type: mime, quality: 0.92 });
+    return { bytes: new Uint8Array(await out.arrayBuffer()), mime, width: cut.width, height: cut.height };
   } finally {
     bitmap.close();
   }

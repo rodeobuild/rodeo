@@ -39,7 +39,7 @@ export const RELEASES: readonly Release[] = [
 - SketchUp models bring their texts with their leaders, flat arcs as arcs, scenes as saved views, faces on their own tags and the model's face colour; SketchUp export writes circles and arcs as true arcs and guide points on their tags.
 - IFC models bring the property sets of their types, colours given face by face, spaces on a hidden class, and grids and annotations as 2D lines; IFC 4.1 and 4.2 files open too, and IFC 4.3 terrain and road alignments come in.
 - PLY files bring their face colours, see-through parts, textures (picked with the file) and edges, and a PLY scan of points alone comes in as points.
-- PDF import puts each PDF layer on its own class, keeps dashed lines dashed, cuts line work to rectangular clips, draws stamps and gradients, and spaces text in the standard fonts by their real widths.
+- PDF import puts each PDF layer on its own class, keeps dashed lines dashed, cuts line work, pictures and text to rectangular clips, draws stamps, gradients and patterns, converts ICC colours, spaces text in the standard fonts by their real widths, and reads text in embedded fonts and ZapfDingbats symbols.
 - OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them; 3DS files bring their see-through materials and pictures the same way, and 3MF files their colours and textures.
 - Blender files open from Blender 2.48 up to 5.0, the newest releases included.
 - GDTF lighting fixtures open as their 3D models (File › Import › Import GDTF…), and an MVR import gives each instrument its DMX footprint, power and beam from the GDTF files inside it. MVR export now puts a GDTF for each instrument type inside the file.

@@ -6,10 +6,11 @@
 // one string. A picture is read when its edges run along the page's axes and its format is one read
 // here: a JPEG as it is, other samples as PNG, an 8-bit soft mask as transparency. Rectangular clips
 // cut what they cover; a clip that isn't a rectangle is noted and not applied. Optional content (PDF
-// layers) hides its off groups and names what it draws. Dashes, caps, joins and mitres come through as
-// line styles. A gradient (axial or radial shading with type 2 functions) comes in as its middle
-// colour. Annotations are drawn from their normal appearances. Turned pictures, other formats and
-// other shadings are left out (and counted).
+// layers) hides its off groups and names what it draws. Dashes come through as line styles; caps,
+// joins and mitre limits are read onto each path and noted when they aren't the defaults, since
+// Rodeo's lines have no field for them. A gradient (axial or radial shading with type 2 functions)
+// comes in as its middle colour. Annotations are drawn from their normal appearances. Turned
+// pictures, other formats and other shadings are left out (and counted).
 //
 // Objects are found by scanning the file for "n g obj" and inside object streams, so a damaged
 // cross-reference table doesn't matter; the last definition of an object wins, as an incremental
@@ -19,6 +20,8 @@
 import { crc32, setU32be } from "../core/bytes.ts";
 import type { BBox, Pt } from "../core/types.ts";
 import { STANDARD_ENCODINGS, STANDARD_WIDTHS } from "./pdfStandard.ts";
+import { aglCodePoint, dingbatCodePoint, parseFontProgram, type FontProgram, type TrueTypeProgram } from "./pdfFont.ts";
+import { iccColor, type IccColor } from "./pdfIcc.ts";
 
 /** 0 to 1 each */
 export interface PdfColor {
@@ -85,6 +88,22 @@ export interface PdfPicture {
   over: number;
   /** the optional content group (PDF layer) the picture is drawn in, when the file names one */
   layer?: string;
+  /**
+   * A JPEG that a rectangular clip crosses: the part of it that shows. The reader can't decode a JPEG,
+   * so `box` is then the whole picture's box and the app cuts the picture to these pixels (its
+   * columns from `x`, its rows from `y` down from the top) and to `cut.box` on the page. Absent when
+   * the whole picture shows; a PNG is cut here and never has this.
+   */
+  cut?: PictureCut;
+}
+
+/** The part of a picture a clip lets through: pixels from the top left of the picture, and the box they fill on the page. */
+export interface PictureCut {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  box: BBox;
 }
 
 export interface PdfPage {
@@ -568,6 +587,8 @@ function scanObjects(b: Uint8Array): [number, number][] {
 
 class Reader {
   private readonly at = new Map<number, number>();
+  /** objects an update's cross-reference section frees, by number: the offset of the newest section that frees each */
+  private readonly freed = new Map<number, number>();
   private readonly packed = new Map<number, { data: Uint8Array; pos: number }>();
   private readonly cache = new Map<number, Obj>();
   private readonly decoded = new WeakMap<Stream, Promise<Uint8Array>>();
@@ -604,6 +625,9 @@ class Reader {
       }
     }
 
+    // the cross-reference sections, newest first, say which objects were deleted since the file was made
+    await this.readFreed();
+
     let trailer: Dict | null = null;
     const t = lastIndexOf(b, TRAILER);
     if (t >= 0) {
@@ -637,6 +661,82 @@ class Reader {
     return root;
   }
 
+  /**
+   * Follows the /Prev chain of cross-reference sections from the last startxref, a classic table or a
+   * cross-reference stream each, and records every object a section frees. Only the newest section
+   * that mentions an object counts, and a free entry only deletes an object defined before that
+   * section (a later definition brings it back). A damaged chain stops where it breaks.
+   */
+  private async readFreed(): Promise<void> {
+    const b = this.bytes;
+    const sx = lastIndexOf(b, ascii("startxref"));
+    if (sx < 0) return;
+    const start = new Lexer(b, sx + 9).token();
+    let at = typeof start === "number" ? start : -1;
+    const mentioned = new Set<number>();
+    const seen = new Set<number>();
+    for (let depth = 0; depth < 1000 && at >= 0 && at < b.length && !seen.has(at); depth++) {
+      seen.add(at);
+      const section = at;
+      let prev: number | null = null;
+      const entries: { num: number; free: boolean }[] = [];
+      try {
+        if (String.fromCharCode(...b.subarray(section, section + 4)) === "xref") {
+          const lex = new Lexer(b, section + 4);
+          for (;;) {
+            const first = lex.token();
+            if (typeof first !== "number") break;
+            const count = lex.token();
+            if (typeof count !== "number") break;
+            for (let i = 0; i < count; i++) {
+              const off = lex.token();
+              const gen = lex.token();
+              const kind = lex.token();
+              if (typeof off !== "number" || typeof gen !== "number" || !(kind instanceof Op)) break;
+              entries.push({ num: first + i, free: kind.v === "f" });
+            }
+          }
+          const trailer = lex.object();
+          const pv = isDict(trailer) ? trailer.get("Prev") : undefined;
+          if (typeof pv === "number") prev = pv;
+        } else {
+          const x = this.parseAt(section);
+          if (!(x instanceof Stream) || nameOf(x.dict.get("Type")) !== "XRef") break;
+          const w = numbersOf(this, x.dict.get("W")) ?? [];
+          const index = numbersOf(this, x.dict.get("Index")) ?? [0, num(this.get(x.dict.get("Size")))];
+          const data = await this.decode(x);
+          const width = w.reduce((a, v) => a + v, 0);
+          if (w.length !== 3 || width === 0) break;
+          const field = (pos: number, n: number): number => {
+            let v = 0;
+            for (let k = 0; k < n; k++) v = v * 256 + (data[pos + k] ?? 0);
+            return v;
+          };
+          let row = 0;
+          for (let i = 0; i + 1 < index.length; i += 2) {
+            for (let k = 0; k < index[i + 1]; k++, row++) {
+              const at2 = row * width;
+              if (at2 + width > data.length) break;
+              const type = w[0] === 0 ? 1 : field(at2, w[0]);
+              entries.push({ num: index[i] + k, free: type === 0 });
+            }
+          }
+          const prevNum = num(this.get(x.dict.get("Prev")), -1);
+          prev = prevNum >= 0 ? prevNum : null;
+        }
+      } catch {
+        break;
+      }
+      for (const e of entries) {
+        if (mentioned.has(e.num)) continue;
+        mentioned.add(e.num);
+        if (e.free) this.freed.set(e.num, section);
+      }
+      if (prev === null) break;
+      at = prev;
+    }
+  }
+
   /** `o` with references followed. */
   get(o: Obj | undefined): Obj {
     if (o === undefined) return null;
@@ -645,6 +745,12 @@ class Reader {
     if (hit !== undefined) return hit;
     this.cache.set(o.num, null);
     let v: Obj = null;
+    // a deleted object is no object, even where an older copy of it is still in the file
+    const freedAt = this.freed.get(o.num);
+    if (freedAt !== undefined) {
+      const defAt = this.at.get(o.num);
+      if (defAt === undefined || defAt < freedAt) return null;
+    }
     const pos = this.at.get(o.num);
     if (pos !== undefined) v = this.parseAt(pos);
     else {
@@ -783,9 +889,25 @@ function glyphChar(name: string): string | null {
   if (greek >= 0) return name === name.toLowerCase() ? GREEK_LOWER[greek] : GREEK_UPPER[greek];
   const g = GLYPHS[name];
   if (g) return g;
+  // the Adobe Glyph List, then ZapfDingbats' a1 to a191 (their names are in no other list)
+  const listed = aglCodePoint(name) ?? dingbatCodePoint(name);
+  if (listed !== undefined) return String.fromCodePoint(listed);
   const uni = /^uni([0-9A-Fa-f]{4,6})$/.exec(name) ?? /^u([0-9A-Fa-f]{4,6})$/.exec(name);
   if (uni) return String.fromCodePoint(parseInt(uni[1], 16));
   return null;
+}
+
+/** The box a text run covers on the page: from its start to its end along the baseline, and one font size up. */
+function runBox(start: Pt, end: Pt, angle: number, size: number): BBox {
+  const th = (angle * Math.PI) / 180;
+  const up = { x: -Math.sin(th) * size, y: Math.cos(th) * size };
+  const pts = [start, end, { x: start.x + up.x, y: start.y + up.y }, { x: end.x + up.x, y: end.y + up.y }];
+  return {
+    x0: Math.min(...pts.map((p) => p.x)),
+    y0: Math.min(...pts.map((p) => p.y)),
+    x1: Math.max(...pts.map((p) => p.x)),
+    y1: Math.max(...pts.map((p) => p.y)),
+  };
 }
 
 /** A WinAnsi character, the encoding a simple font without its own falls back on here. */
@@ -863,6 +985,13 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     const dw = isDict(cid) ? num(r.get(cid.get("DW")), 1000) : 1000;
     const widths = new Map<number, number>();
     const w = isDict(cid) ? r.get(cid.get("W")) : null;
+    // a CIDFontType2's own TrueType program: its cmap gives the text of a CID with no ToUnicode, and its hmtx the widths of a font with no /W
+    const program = isDict(cid) ? await fontProgram(r, cid) : null;
+    const tt = program?.kind === "truetype" ? program.font : null;
+    // the glyph a CID draws: the CIDToGIDMap (two bytes a CID), or the CID itself under Identity
+    const map = isDict(cid) ? r.get(cid.get("CIDToGIDMap")) : null;
+    const gidMap = map instanceof Stream ? await r.decode(map).catch(() => null) : null;
+    const gidOf = (c: number): number => (gidMap ? (c * 2 + 1 < gidMap.length ? (gidMap[c * 2] << 8) | gidMap[c * 2 + 1] : 0) : c);
     if (Array.isArray(w)) {
       for (let i = 0; i < w.length; ) {
         const first = num(r.get(w[i]));
@@ -880,9 +1009,17 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
     }
     return {
       twoByte: true,
-      width: (code) => widths.get(code) ?? dw,
-      // without a character map the codes are glyph numbers, which say nothing
-      text: (code) => toUnicode?.get(code) ?? "",
+      width: (code) => {
+        if (widths.has(code) || !tt || Array.isArray(w)) return widths.get(code) ?? dw;
+        const adv = tt.advance(gidOf(code));
+        return adv === null ? dw : (adv * 1000) / tt.unitsPerEm;
+      },
+      // with no ToUnicode, a TrueType CID's text is its glyph's character in the font's own Unicode cmap
+      text: (code) => {
+        if (toUnicode?.has(code)) return toUnicode.get(code) ?? "";
+        const cp = tt?.hasUnicode ? tt.unicode(gidOf(code)) : null;
+        return cp === null || cp === undefined ? "" : String.fromCodePoint(cp);
+      },
     };
   }
   // a simple font: one byte a code
@@ -896,8 +1033,22 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
   const k = subtype === "Type3" && Array.isArray(fm) ? num(r.get(fm[0]), 0.001) * 1000 : 1;
   // the glyph each code stands for: the base encoding (named, or the font's own), then /Differences
   const face = standardFace(nameOf(r.get(font.get("BaseFont"))));
-  const names = encodingNames(r, r.get(font.get("Encoding")), face?.family ?? null, subtype === "TrueType" ? "WinAnsiEncoding" : "StandardEncoding");
+  // the embedded font program, when there is one: its encoding names the codes of a font with none of its own, and a TrueType's cmap gives the text of a symbolic one
+  const program = await fontProgram(r, font);
+  const tt = program?.kind === "truetype" ? program.font : null;
+  const enc = r.get(font.get("Encoding"));
+  const flags = num(r.get(desc && isDict(desc) ? desc.get("Flags") : null));
+  const symbolic = (flags & 4) !== 0;
+  const names = encodingNames(
+    r,
+    enc,
+    face?.family ?? null,
+    subtype === "TrueType" ? "WinAnsiEncoding" : "StandardEncoding",
+    program && program.kind !== "truetype" ? program.names : null,
+  );
   const chars: string[] = names.map((n) => (n === null ? "" : (WIN_NAME_CHARS.get(n) ?? glyphChar(n) ?? "")));
+  // a symbolic TrueType with no encoding of its own is read through its Unicode cmap, not the WinAnsi names
+  const byCmap = tt !== null && tt.hasUnicode && symbolic && enc === null;
   const avg = widths.length ? widths.reduce((s, v) => s + v, 0) / widths.length : 500;
   // without /Widths, a standard font takes its Core 14 widths by glyph name (Courier is 600 throughout)
   const table = face && face.family !== "Courier" ? standardWidthTable(face.key) : null;
@@ -909,12 +1060,40 @@ async function loadFont(r: Reader, font: Dict): Promise<Font> {
         const v = standard.family === "Courier" ? 600 : (table?.get(names[code] ?? "") ?? 0);
         return v * k;
       }
+      // with no /Widths, a TrueType's advances from its hmtx table
+      if (widths.length === 0 && tt) {
+        const adv = tt.advance(tt.glyph(code));
+        if (adv !== null) return (adv * 1000 * k) / tt.unitsPerEm;
+      }
       const i = code - first;
       const v = i >= 0 && i < widths.length ? widths[i] : missing || avg;
       return v * k;
     },
-    text: (code) => toUnicode?.get(code) ?? chars[code] ?? "",
+    text: (code) => toUnicode?.get(code) ?? (byCmap ? cmapText(tt, code) : chars[code]) ?? "",
   };
+}
+
+/** A character code's text through a TrueType font's Unicode cmap: the character its glyph stands for, "" when none. */
+function cmapText(tt: TrueTypeProgram | null, code: number): string {
+  const cp = tt?.unicode(tt.glyph(code)) ?? null;
+  return cp === null ? "" : String.fromCodePoint(cp);
+}
+
+/** The embedded font program of a simple font's FontDescriptor (FontFile, FontFile2 or FontFile3), or null when it has none or it doesn't parse. */
+async function fontProgram(r: Reader, font: Dict): Promise<FontProgram | null> {
+  const desc = r.get(font.get("FontDescriptor"));
+  if (!isDict(desc)) return null;
+  for (const key of ["FontFile", "FontFile2", "FontFile3"]) {
+    const s = r.get(desc.get(key));
+    if (s instanceof Stream) {
+      try {
+        return parseFontProgram(await r.decode(s));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
 }
 
 /** The Core 14 face a font's BaseFont names, by family and style (a subset tag is ignored); null for any other font. */
@@ -954,7 +1133,7 @@ type BaseEncoding = keyof typeof STANDARD_ENCODINGS;
  * or inherits (`/Encoding` as a name, or `/BaseEncoding` in a dictionary), else the font's own built-in
  * one for Symbol and ZapfDingbats, else `fallback`; then its /Differences on top.
  */
-function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding): (string | null)[] {
+function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: BaseEncoding, builtIn: readonly (string | null)[] | null): (string | null)[] {
   const named = (n: string | null): BaseEncoding | null => {
     if (n === "StandardEncoding" || n === "MacExpertEncoding") return "StandardEncoding";
     if (n === "MacRomanEncoding" || n === "WinAnsiEncoding") return n;
@@ -962,9 +1141,18 @@ function encodingNames(r: Reader, enc: Obj, family: string | null, fallback: Bas
   };
   let base: BaseEncoding | null = named(nameOf(enc));
   if (!base && isDict(enc)) base = named(nameOf(r.get(enc.get("BaseEncoding"))));
-  if (!base) base = family === "Symbol" ? "SymbolEncoding" : family === "ZapfDingbats" ? "ZapfDingbatsEncoding" : fallback;
-  const table = STANDARD_ENCODINGS[base].join(" ").split(" ");
-  const names: (string | null)[] = Array.from({ length: 256 }, (_, c) => (table[c] === "-" || table[c] === undefined ? null : table[c]));
+  if (!base && family === "Symbol") base = "SymbolEncoding";
+  if (!base && family === "ZapfDingbats") base = "ZapfDingbatsEncoding";
+  // with no encoding named, the font program's own encoding (Type 1, CFF) is the base, else the fallback
+  let names: (string | null)[];
+  if (base) {
+    const table = STANDARD_ENCODINGS[base].join(" ").split(" ");
+    names = Array.from({ length: 256 }, (_, c) => (table[c] === "-" || table[c] === undefined ? null : table[c]));
+  } else if (builtIn) names = builtIn.slice();
+  else {
+    const table = STANDARD_ENCODINGS[fallback].join(" ").split(" ");
+    names = Array.from({ length: 256 }, (_, c) => (table[c] === "-" || table[c] === undefined ? null : table[c]));
+  }
   if (isDict(enc)) {
     const diffs = r.get(enc.get("Differences"));
     if (Array.isArray(diffs)) {
@@ -987,6 +1175,368 @@ STANDARD_ENCODINGS.WinAnsiEncoding.join(" ")
     if (n !== "-") WIN_NAME_CHARS.set(n, winAnsi(c));
   });
 
+
+// ---- shadings and tiling patterns, as one colour each ---------------------------------------
+
+/** The numbers of a PDF array (through references), or null when it isn't an array. */
+function numbersOf(r: Reader, o: Obj | undefined): number[] | null {
+  const v = r.get(o);
+  return Array.isArray(v) ? v.map((x) => num(r.get(x))) : null;
+}
+
+/** Reads `bits` bits at bit position `at` of `b`, first bit most significant; null past the end. */
+function bitsAt(b: Uint8Array, at: number, bits: number): number | null {
+  if (at + bits > b.length * 8) return null;
+  let v = 0;
+  for (let i = 0; i < bits; i++) {
+    const p = at + i;
+    v = v * 2 + ((b[p >> 3] >> (7 - (p & 7))) & 1);
+  }
+  return v;
+}
+
+/** A PostScript calculator program: numbers, operator names and procedures in braces. */
+type PsTok = number | string | PsTok[];
+
+const psCache = new WeakMap<Stream, PsTok[] | null>();
+
+/** A type 4 function's program, parsed once from its stream; null when it doesn't parse. */
+function psProgram(f: Stream, data: Uint8Array): PsTok[] | null {
+  const cached = psCache.get(f);
+  if (cached !== undefined) return cached;
+  let prog: PsTok[] | null = null;
+  const toks = String.fromCharCode(...data.subarray(0, 1 << 16)).match(/[{}]|[^\s{}]+/g) ?? [];
+  const stack: PsTok[][] = [[]];
+  let ok = true;
+  for (const t of toks) {
+    if (t === "{") stack.push([]);
+    else if (t === "}") {
+      const body = stack.pop();
+      if (!body || stack.length === 0) {
+        ok = false;
+        break;
+      }
+      stack[stack.length - 1].push(body);
+    } else {
+      const n = Number(t);
+      stack[stack.length - 1].push(Number.isFinite(n) && /^[-+]?(\d|\.)/.test(t) ? n : t);
+    }
+  }
+  if (ok && stack.length === 1 && stack[0].length === 1 && Array.isArray(stack[0][0])) prog = stack[0][0] as PsTok[];
+  psCache.set(f, prog);
+  return prog;
+}
+
+/**
+ * Runs a PostScript calculator program on `inputs`: the operators of the PDF's type 4 functions
+ * (arithmetic, relations, booleans and bit shifts, the stack operators, and if and ifelse). The
+ * outputs are the `outs` values left on top of the stack, or null when the program fails.
+ */
+function runPs(prog: PsTok[], inputs: readonly number[], outs: number): number[] | null {
+  type V = number | boolean | PsTok[];
+  const st: V[] = [...inputs];
+  let steps = 0;
+  const pop = (): V | undefined => st.pop();
+  const num = (v: V | undefined): number | null => (typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : null);
+  const run = (body: PsTok[]): boolean => {
+    for (const t of body) {
+      if (++steps > 100_000) return false;
+      if (typeof t === "number") {
+        st.push(t);
+        continue;
+      }
+      if (Array.isArray(t)) {
+        st.push(t);
+        continue;
+      }
+      const un = (f: (a: number) => number): boolean => {
+        const a = num(pop());
+        if (a === null) return false;
+        st.push(f(a));
+        return true;
+      };
+      const bin = (f: (a: number, b: number) => number | boolean): boolean => {
+        const b = num(pop());
+        const a = num(pop());
+        if (a === null || b === null) return false;
+        st.push(f(a, b));
+        return true;
+      };
+      let ok = true;
+      switch (t) {
+        case "add": ok = bin((a, b) => a + b); break;
+        case "sub": ok = bin((a, b) => a - b); break;
+        case "mul": ok = bin((a, b) => a * b); break;
+        case "div": ok = bin((a, b) => (b === 0 ? 0 : a / b)); break;
+        case "idiv": ok = bin((a, b) => (b === 0 ? 0 : Math.trunc(a / b))); break;
+        case "mod": ok = bin((a, b) => (b === 0 ? 0 : a % b)); break;
+        case "neg": ok = un((a) => -a); break;
+        case "abs": ok = un((a) => Math.abs(a)); break;
+        case "ceiling": ok = un((a) => Math.ceil(a)); break;
+        case "floor": ok = un((a) => Math.floor(a)); break;
+        case "round": ok = un((a) => Math.floor(a + 0.5)); break;
+        case "truncate": ok = un((a) => Math.trunc(a)); break;
+        case "sqrt": ok = un((a) => Math.sqrt(Math.max(0, a))); break;
+        case "sin": ok = un((a) => Math.sin((a * Math.PI) / 180)); break;
+        case "cos": ok = un((a) => Math.cos((a * Math.PI) / 180)); break;
+        case "atan": ok = bin((a, b) => {
+          const deg = (Math.atan2(a, b) * 180) / Math.PI;
+          return deg < 0 ? deg + 360 : deg;
+        }); break;
+        case "exp": ok = bin((a, b) => Math.pow(a, b)); break;
+        case "ln": ok = un((a) => Math.log(a)); break;
+        case "log": ok = un((a) => Math.log10(a)); break;
+        case "cvi": ok = un((a) => Math.trunc(a)); break;
+        case "cvr": break;
+        case "eq": ok = bin((a, b) => a === b); break;
+        case "ne": ok = bin((a, b) => a !== b); break;
+        case "gt": ok = bin((a, b) => a > b); break;
+        case "ge": ok = bin((a, b) => a >= b); break;
+        case "lt": ok = bin((a, b) => a < b); break;
+        case "le": ok = bin((a, b) => a <= b); break;
+        case "and": ok = bin((a, b) => a & b); break;
+        case "or": ok = bin((a, b) => a | b); break;
+        case "xor": ok = bin((a, b) => a ^ b); break;
+        case "not": {
+          const v = pop();
+          if (typeof v === "boolean") st.push(!v);
+          else {
+            const a = num(v);
+            if (a === null) return false;
+            st.push(~a);
+          }
+          break;
+        }
+        case "bitshift": ok = bin((a, b) => (b >= 0 ? a << b : a >> -b)); break;
+        case "true": st.push(true); break;
+        case "false": st.push(false); break;
+        case "pop": ok = pop() !== undefined; break;
+        case "exch": {
+          const b = pop();
+          const a = pop();
+          if (a === undefined || b === undefined) return false;
+          st.push(b, a);
+          break;
+        }
+        case "dup": {
+          const a = st[st.length - 1];
+          if (a === undefined) return false;
+          st.push(a);
+          break;
+        }
+        case "copy": {
+          const n = num(pop());
+          if (n === null || n < 0 || n > st.length) return false;
+          st.push(...st.slice(st.length - n));
+          break;
+        }
+        case "index": {
+          const n = num(pop());
+          if (n === null || n < 0 || n >= st.length) return false;
+          st.push(st[st.length - 1 - n]);
+          break;
+        }
+        case "roll": {
+          const j = num(pop());
+          const n = num(pop());
+          if (n === null || j === null || n < 0 || n > st.length) return false;
+          if (n > 0) {
+            const top = st.splice(st.length - n, n);
+            const k = ((j % n) + n) % n;
+            st.push(...top.slice(n - k), ...top.slice(0, n - k));
+          }
+          break;
+        }
+        case "if": {
+          const proc = pop();
+          const c = pop();
+          if (!Array.isArray(proc) || typeof c !== "boolean" && num(c) === null) return false;
+          if ((typeof c === "boolean" ? c : c !== 0) && !run(proc)) return false;
+          break;
+        }
+        case "ifelse": {
+          const f = pop();
+          const p = pop();
+          const c = pop();
+          if (!Array.isArray(p) || !Array.isArray(f)) return false;
+          if (!run((typeof c === "boolean" ? c : c !== 0) ? p : f)) return false;
+          break;
+        }
+        default:
+          return false;
+      }
+      if (!ok) return false;
+    }
+    return true;
+  };
+  if (!run(prog) || st.length < outs) return null;
+  const result = st.slice(st.length - outs).map((v) => num(v));
+  return result.every((v): v is number => v !== null) ? result : null;
+}
+
+/**
+ * A function's value at `x` (one value per input): types 0 (sampled, one or two inputs), 2
+ * (exponential) and 3 (stitching). Null for any other type (PostScript calculator) or a damaged one.
+ */
+async function evalFunction(r: Reader, o: Obj, x: readonly number[], depth = 0): Promise<number[] | null> {
+  if (depth > 8) return null;
+  const f = r.get(o);
+  const dict = f instanceof Stream ? f.dict : f;
+  if (!isDict(dict)) return null;
+  const type = num(r.get(dict.get("FunctionType")), -1);
+  const domain = numbersOf(r, dict.get("Domain")) ?? [0, 1];
+  const range = numbersOf(r, dict.get("Range"));
+  const clampOut = (ys: number[]): number[] =>
+    range ? ys.map((y, i) => Math.max(range[2 * i] ?? -Infinity, Math.min(range[2 * i + 1] ?? Infinity, y))) : ys;
+  if (domain.length < 2 || x.length < domain.length / 2) return null;
+  const inputs = domain.length / 2;
+  const t0 = Math.max(domain[0], Math.min(domain[1], x[0]));
+  if (type === 2) {
+    const c0 = numbersOf(r, dict.get("C0")) ?? [0];
+    const c1 = numbersOf(r, dict.get("C1")) ?? [1];
+    const p = Math.pow(t0, num(r.get(dict.get("N")), 1));
+    return clampOut(c0.map((v, i) => v + p * ((c1[i] ?? 1) - v)));
+  }
+  if (type === 3) {
+    const fns = r.get(dict.get("Functions"));
+    const bounds = numbersOf(r, dict.get("Bounds")) ?? [];
+    const encode = numbersOf(r, dict.get("Encode")) ?? [];
+    if (!Array.isArray(fns) || fns.length === 0) return null;
+    let i = 0;
+    while (i < bounds.length && t0 >= bounds[i]) i++;
+    const lo = i === 0 ? domain[0] : bounds[i - 1];
+    const hi = i >= bounds.length ? domain[1] : bounds[i];
+    const e0 = encode[2 * i] ?? 0;
+    const e1 = encode[2 * i + 1] ?? 1;
+    const t = hi === lo ? e0 : e0 + ((t0 - lo) * (e1 - e0)) / (hi - lo);
+    return evalFunction(r, fns[Math.min(i, fns.length - 1)], [t], depth + 1);
+  }
+  if (type === 4 && f instanceof Stream && range) {
+    // a PostScript calculator: its outputs are the top of the stack, clamped to the range
+    const prog = psProgram(f, await r.decode(f));
+    const ins = x.slice(0, inputs).map((v, k) => Math.max(domain[2 * k], Math.min(domain[2 * k + 1], v)));
+    const outv = prog ? runPs(prog, ins, range.length / 2) : null;
+    return outv ? clampOut(outv) : null;
+  }
+  if (type === 0 && inputs <= 2) {
+    // a sampled function: the samples at the corners of the cell around the input, interpolated
+    const size = numbersOf(r, dict.get("Size")) ?? [];
+    const bps = num(r.get(dict.get("BitsPerSample")));
+    const outs = range ? range.length / 2 : 0;
+    if (!(f instanceof Stream) || !range || size.length < inputs || outs < 1 || ![1, 2, 4, 8, 12, 16, 24, 32].includes(bps)) return null;
+    const decode = numbersOf(r, dict.get("Decode")) ?? range;
+    const encode = numbersOf(r, dict.get("Encode")) ?? size.flatMap((n) => [0, n - 1]);
+    const data = await r.decode(f);
+    // each input's position in the sample grid, and the samples of the cell's corners
+    const pos: number[] = [];
+    const lo: number[] = [];
+    const frac: number[] = [];
+    for (let k = 0; k < inputs; k++) {
+      const d0 = domain[2 * k];
+      const d1 = domain[2 * k + 1];
+      const x0 = Math.max(d0, Math.min(d1, x[k] ?? d0));
+      const e = (d1 === d0 ? 0 : (x0 - d0) / (d1 - d0)) * ((encode[2 * k + 1] ?? size[k] - 1) - (encode[2 * k] ?? 0)) + (encode[2 * k] ?? 0);
+      const p = Math.max(0, Math.min(size[k] - 1, e));
+      pos.push(p);
+      lo.push(Math.min(size[k] - 2, Math.floor(p)));
+      frac.push(p - Math.floor(p));
+    }
+    const out = new Array<number>(outs).fill(0);
+    const corners = 1 << inputs;
+    for (let c = 0; c < corners; c++) {
+      let weight = 1;
+      let index = 0;
+      let stride = 1;
+      for (let k = 0; k < inputs; k++) {
+        const up = (c >> k) & 1;
+        weight *= up ? frac[k] : 1 - frac[k];
+        index += (lo[k] + up) * stride;
+        stride *= size[k];
+      }
+      if (weight === 0) continue;
+      for (let j = 0; j < outs; j++) {
+        const raw = bitsAt(data, (index * outs + j) * bps, bps);
+        if (raw === null) return null;
+        const d = decode[2 * j] ?? 0;
+        const e = decode[2 * j + 1] ?? 1;
+        out[j] += weight * (d + (raw * (e - d)) / (2 ** bps - 1));
+      }
+    }
+    return clampOut(out);
+  }
+  return null;
+}
+
+/**
+ * The average colour of a mesh shading (types 4 to 7): every vertex's colour, or every patch corner's,
+ * averaged over the components of its colour space. A function gives each colour as its output at the
+ * vertex's parameter. Vertices are byte-aligned in type 4 and patches in types 6 and 7; a lattice (type 5)
+ * is read as it comes. Null when the mesh has no colour to read.
+ */
+async function meshAverage(r: Reader, sh: Stream, type: number, cs: ColorSpace, fn: Obj | null): Promise<number[] | null> {
+  const d = sh.dict;
+  const bpcoord = num(r.get(d.get("BitsPerCoordinate")));
+  const bpcomp = num(r.get(d.get("BitsPerComponent")));
+  const bpflag = num(r.get(d.get("BitsPerFlag")), 8);
+  const decode = numbersOf(r, d.get("Decode")) ?? [];
+  if (![1, 2, 4, 8, 12, 16, 24, 32].includes(bpcoord) || ![1, 2, 4, 8, 12, 16].includes(bpcomp) || ![2, 4, 8].includes(bpflag)) return null;
+  const n = fn ? 1 : cs.n;
+  if (n < 1) return null;
+  const data = await r.decode(sh);
+  let pos = 0;
+  const sum = new Array<number>(cs.n).fill(0);
+  let count = 0;
+  /** one corner colour: its components, or the function's output at its parameter */
+  const corner = async (): Promise<boolean> => {
+    const v: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const raw = bitsAt(data, pos, bpcomp);
+      if (raw === null) return false;
+      pos += bpcomp;
+      const lo = decode[4 + 2 * k] ?? 0;
+      const hi = decode[5 + 2 * k] ?? 1;
+      v.push(lo + (raw * (hi - lo)) / (2 ** bpcomp - 1));
+    }
+    const out = fn ? await evalFunction(r, fn, v) : v;
+    if (!out || out.length < cs.n) return true;
+    for (let k = 0; k < cs.n; k++) sum[k] += out[k];
+    count++;
+    return true;
+  };
+  const skipCoords = (points: number): boolean => {
+    pos += points * 2 * bpcoord;
+    return pos <= data.length * 8;
+  };
+  const align = (): void => {
+    pos = Math.ceil(pos / 8) * 8;
+  };
+  // the number of vertices or patches is not known up front: read until the data runs out
+  for (let guard = 0; guard < 1_000_000 && pos < data.length * 8; guard++) {
+    if (type === 4) {
+      if (bitsAt(data, pos, bpflag) === null) break;
+      pos += bpflag + 2 * bpcoord;
+      if (!(await corner())) break;
+      align();
+    } else if (type === 5) {
+      if (bitsAt(data, pos, 1) === null) break;
+      pos += 2 * bpcoord;
+      if (!(await corner())) break;
+    } else {
+      const flag = bitsAt(data, pos, bpflag);
+      if (flag === null) break;
+      pos += bpflag;
+      const points = flag === 0 ? (type === 6 ? 12 : 16) : type === 6 ? 8 : 12;
+      if (!skipCoords(points)) break;
+      const corners = flag === 0 ? 4 : 2;
+      let ok = true;
+      for (let c = 0; c < corners && ok; c++) ok = await corner();
+      if (!ok) break;
+      align();
+    }
+  }
+  return count > 0 ? sum.map((v) => v / count) : null;
+}
+
 // ---- pictures ------------------------------------------------------------------------------
 
 /** an image's pixels, one byte each, such as a soft mask */
@@ -1000,10 +1550,23 @@ interface Plane {
 interface ImageSpace {
   channels: 1 | 3;
   lookup: { hival: number; table: Uint8Array } | null;
+  /** an ICC profile's colours, which the picture's pixels are converted by to sRGB */
+  icc?: IccColor;
+}
+
+/** An ICC profile's colours, read once per profile stream; null when it isn't one read here. */
+const iccCache = new WeakMap<Stream, Promise<IccColor | null>>();
+function profileColor(r: Reader, s: Stream): Promise<IccColor | null> {
+  let p = iccCache.get(s);
+  if (!p) {
+    p = r.decode(s).then(iccColor, () => null);
+    iccCache.set(s, p);
+  }
+  return p;
 }
 
 /** An image's colour space as the picture reader takes it; null for one it doesn't (CMYK, Lab, separations, patterns). */
-function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): ImageSpace | null {
+async function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): Promise<ImageSpace | null> {
   const v = r.get(o);
   const name = nameOf(v);
   if (name === "DeviceGray" || name === "G" || name === "CalGray") return { channels: 1, lookup: null };
@@ -1019,8 +1582,11 @@ function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): ImageSpace
     case "ICCBased": {
       const s = r.get(v[1]);
       const n = s instanceof Stream ? num(r.get(s.dict.get("N"))) : 0;
-      if (n === 1) return { channels: 1, lookup: null };
-      return n === 3 ? { channels: 3, lookup: null } : null;
+      const icc = s instanceof Stream ? await profileColor(r, s) : null;
+      // a profile Rodeo reads is converted to sRGB; one it doesn't is taken as its /Alternate space, else as its components say
+      if (!icc && s instanceof Stream && s.dict.has("Alternate")) return imageSpace(r, s.dict.get("Alternate"), res);
+      if (n === 1) return { channels: 1, lookup: null, icc: icc ?? undefined };
+      return n === 3 ? { channels: 3, lookup: null, icc: icc ?? undefined } : null;
     }
     case "CalRGB":
       return { channels: 3, lookup: null };
@@ -1028,10 +1594,10 @@ function imageSpace(r: Reader, o: Obj | undefined, res: Dict | null): ImageSpace
       return { channels: 1, lookup: null };
     case "Indexed":
     case "I": {
-      const base = imageSpace(r, v[1], null);
+      const base = await imageSpace(r, v[1], null);
       const table = r.get(v[3]);
       if (!base || base.lookup || !(table instanceof Uint8Array)) return null;
-      return { channels: base.channels, lookup: { hival: num(r.get(v[2])), table } };
+      return { channels: base.channels, lookup: { hival: num(r.get(v[2])), table }, icc: base.icc };
     }
     default:
       return null;
@@ -1132,10 +1698,52 @@ const DEVICE_CMYK: ColorSpace = {
 /** a pattern paints with something openvwx doesn't draw; it's shown mid-grey */
 const PATTERN: ColorSpace = { n: 0, initial: [], rgb: () => gray(0.5) };
 
+/** An ICC-based space of `n` components (1 or 3) whose colours the profile converts to sRGB. */
+function iccSpace(n: 1 | 3, icc: IccColor): ColorSpace {
+  if (n === 1) {
+    return {
+      n: 1,
+      initial: [0],
+      rgb: (c) => {
+        const v = clamp01(c[0] ?? 0);
+        return gray(icc.rgb(v, v, v)[0]);
+      },
+    };
+  }
+  return {
+    n: 3,
+    initial: [0, 0, 0],
+    rgb: (c) => {
+      const [r, g, b] = icc.rgb(clamp01(c[0] ?? 0), clamp01(c[1] ?? 0), clamp01(c[2] ?? 0));
+      return { r, g, b };
+    },
+  };
+}
+
 // ---- clipping, dashes, colour and layers --------------------------------------------------
 
 const boxMeet = (a: BBox, b: BBox): BBox => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
 const boxEmpty = (b: BBox): boolean => !(b.x1 > b.x0 && b.y1 > b.y0);
+
+/**
+ * The pixels of a picture that a clip lets through: `vis` is the visible part of `box`, the box the
+ * picture fills, and the result is those pixels (row 0 at the top) and the box they fill once cut.
+ */
+function pictureCut(box: BBox, vis: BBox, width: number, height: number): PictureCut {
+  const bw = box.x1 - box.x0;
+  const bh = box.y1 - box.y0;
+  const x = Math.max(0, Math.floor(((vis.x0 - box.x0) / bw) * width + 1e-9));
+  const x1 = Math.min(width, Math.ceil(((vis.x1 - box.x0) / bw) * width - 1e-9));
+  const y = Math.max(0, Math.floor(((box.y1 - vis.y1) / bh) * height + 1e-9));
+  const y1 = Math.min(height, Math.ceil(((box.y1 - vis.y0) / bh) * height - 1e-9));
+  return {
+    x,
+    y,
+    width: x1 - x,
+    height: y1 - y,
+    box: { x0: box.x0 + (x / width) * bw, x1: box.x0 + (x1 / width) * bw, y1: box.y1 - (y / height) * bh, y0: box.y1 - (y1 / height) * bh },
+  };
+}
 const inBox = (p: Pt, b: BBox): boolean => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
 const sameAt = (a: Pt, b: Pt): boolean => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
 
@@ -1466,36 +2074,89 @@ class Painter {
   }
 
   /**
-   * The middle colour of an axial (type 2) or radial (type 3) shading whose function is one or more
-   * type 2 (exponential) functions: each function at the middle of its domain. Null for anything else.
+   * The colour a shading is painted as, one colour for the whole area: a function-based (type 1) or
+   * axial or radial (types 2 and 3) shading at the middle of its domain, a mesh (types 4 to 7) at the
+   * average of its vertex colours. Null for a shading with no colour to read.
    */
-  private midColour(sh: Dict, res: Dict | null): PdfColor | null {
+  private async shadingColour(shObj: Obj, res: Dict | null): Promise<PdfColor | null> {
     const r = this.r;
-    const type = num(r.get(sh.get("ShadingType")));
-    if (type !== 2 && type !== 3) return null;
-    const fo = r.get(sh.get("Function"));
-    const fns: Obj[] = Array.isArray(fo) ? fo : [fo];
-    if (fns.length === 0) return null;
-    const values: number[] = [];
-    for (const raw of fns) {
-      const f = r.get(raw);
-      if (!isDict(f) || num(r.get(f.get("FunctionType"))) !== 2) return null;
-      const domain = r.get(f.get("Domain"));
-      const d0 = Array.isArray(domain) ? num(r.get(domain[0]), 0) : 0;
-      const d1 = Array.isArray(domain) ? num(r.get(domain[1]), 1) : 1;
-      const c0 = r.get(f.get("C0"));
-      const c1 = r.get(f.get("C1"));
-      const a = Array.isArray(c0) ? c0.map((v) => num(r.get(v))) : [0];
-      const b = Array.isArray(c1) ? c1.map((v) => num(r.get(v))) : [1];
-      const x = (d0 + d1) / 2;
-      const t = Math.pow(x, num(r.get(f.get("N")), 1));
-      // one function gives every colour component; several give one each
-      const outs = fns.length === 1 ? a.map((v, i) => v + t * ((b[i] ?? 1) - v)) : [a[0] + t * ((b[0] ?? 1) - a[0])];
-      values.push(...outs);
+    const sh = r.get(shObj);
+    const dict = sh instanceof Stream ? sh.dict : sh;
+    if (!isDict(dict)) return null;
+    const type = num(r.get(dict.get("ShadingType")));
+    const cs = await this.colorSpace(dict.get("ColorSpace") ?? null, res);
+    if (cs.n === 0) return null;
+    let comps: number[] | null = null;
+    if (type === 1) {
+      const domain = numbersOf(r, dict.get("Domain")) ?? [0, 1, 0, 1];
+      const fo = r.get(dict.get("Function"));
+      comps = fo === null ? null : await evalFunction(r, fo, [(domain[0] + domain[1]) / 2, (domain[2] + domain[3]) / 2]);
+    } else if (type === 2 || type === 3) {
+      const domain = numbersOf(r, dict.get("Domain")) ?? [0, 1];
+      const t = (domain[0] + domain[1]) / 2;
+      const fo = r.get(dict.get("Function"));
+      if (Array.isArray(fo)) {
+        // one function for each colour component
+        comps = [];
+        for (const f of fo) {
+          const out = await evalFunction(r, f, [t]);
+          if (!out) {
+            comps = null;
+            break;
+          }
+          comps.push(out[0]);
+        }
+      } else comps = fo === null ? null : await evalFunction(r, fo, [t]);
+    } else if (type >= 4 && type <= 7 && sh instanceof Stream) {
+      comps = await meshAverage(r, sh, type, cs, r.get(dict.get("Function")));
     }
-    const cs = this.colorSpace(sh.get("ColorSpace") ?? null, res);
-    if (values.length !== cs.n) return null;
-    return cs.rgb(values);
+    if (!comps || comps.length < cs.n) return null;
+    return cs.rgb(comps.slice(0, cs.n));
+  }
+
+  /** The colour of the named pattern a Pattern colour space paints with (`scn` with a name); null for any other space. */
+  private async patternFor(space: ColorSpace, ops: readonly unknown[], res: Dict | null, depth: number): Promise<PdfColor | null> {
+    if (space !== PATTERN) return null;
+    const name = ops.find((o): o is Name => o instanceof Name);
+    if (!name) return null;
+    const pats = res ? this.r.get(res.get("Pattern")) : null;
+    if (!isDict(pats)) return null;
+    return (await this.patternColour(pats.get(name.v) ?? null, res, depth)) ?? gray(0.5);
+  }
+
+  /**
+   * The colour a tiling pattern (type 1) is painted as: its cell's paths, each filled with its own
+   * colour and weighted by its box's area (a stroke weighs 1). A shading pattern (type 2) is its
+   * shading's colour. Null when neither has a colour to read.
+   */
+  private async patternColour(pat: Obj, res: Dict | null, depth: number): Promise<PdfColor | null> {
+    const r = this.r;
+    const p = r.get(pat);
+    const dict = p instanceof Stream ? p.dict : p;
+    if (!isDict(dict)) return null;
+    const type = num(r.get(dict.get("PatternType")));
+    if (type === 2) return this.shadingColour(dict.get("Shading") ?? null, res);
+    if (type !== 1 || !(p instanceof Stream) || depth >= MAX_FORM_DEPTH) return null;
+    const sub = new Painter(r, this.oc);
+    const own = r.get(dict.get("Resources"));
+    await sub.draw(await r.decode(p), isDict(own) ? own : res, startState(IDENTITY), depth + 1);
+    let w = 0;
+    const acc = [0, 0, 0];
+    for (const path of sub.paths) {
+      const colour = path.fill ?? path.stroke;
+      if (!colour) continue;
+      let weight = 1;
+      if (path.fill) {
+        const xs = path.subpaths.flatMap((q) => q.points.map((pt) => pt.x));
+        const ys = path.subpaths.flatMap((q) => q.points.map((pt) => pt.y));
+        weight = Math.max(1e-9, (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)));
+      }
+      acc[0] += colour.r * weight;
+      acc[1] += colour.g * weight;
+      acc[2] += colour.b * weight;
+      w += weight;
+    }
+    return w > 0 ? { r: acc[0] / w, g: acc[1] / w, b: acc[2] / w } : null;
   }
 
   skip(kind: string, n = 1): void {
@@ -1543,7 +2204,7 @@ class Painter {
       return;
     }
     const bpc = num(r.get(s.dict.get("BitsPerComponent")), 8);
-    const space = imageSpace(r, s.dict.get("ColorSpace"), res);
+    const space = await imageSpace(r, s.dict.get("ColorSpace"), res);
     // the samples are taken as they are, so the Decode array must be the default one
     const dec = r.get(s.dict.get("Decode"));
     const top = space?.lookup ? (1 << bpc) - 1 : 1;
@@ -1563,11 +2224,9 @@ class Painter {
     const vis = clip.rect ? boxMeet(box, clip.rect) : box;
     if (boxEmpty(vis)) return;
     const partly = vis.x0 > box.x0 + 1e-6 || vis.y0 > box.y0 + 1e-6 || vis.x1 < box.x1 - 1e-6 || vis.y1 < box.y1 - 1e-6;
-    // a JPEG can't be cut here, so a JPEG a clip crosses is left out and counted
-    if (partly && jpeg) {
-      this.skip("pictures partly clipped");
-      return;
-    }
+    // the pixels the clip keeps; a JPEG is cut by the app (the reader can't decode it), a PNG here
+    const cut = partly ? pictureCut(box, vis, width, height) : null;
+    if (cut && (cut.width < 1 || cut.height < 1)) return;
     let data: Uint8Array;
     try {
       data = await r.decode(s);
@@ -1589,7 +2248,7 @@ class Painter {
         this.skip("unreadable streams");
         return;
       }
-      this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length, layer: this.layerNow() });
+      this.pictures.push({ ...box, mime: "image/jpeg", bytes: data, width, height, alpha: alpha ?? undefined, over: this.paths.length, layer: this.layerNow(), ...(cut ? { cut } : {}) });
       return;
     }
     const rowBytes = Math.ceil((width * comps * bpc) / 8);
@@ -1635,23 +2294,26 @@ class Painter {
         } else px[o + 3] = 255;
       }
     }
-    // cut to the clip: pixel column j lies at the box's left plus j of its width, row j at its top less j of its height
+    // an ICC profile's colours become sRGB, pixel by pixel (the alpha byte is left as it is)
+    if (space.icc) {
+      const icc = space.icc;
+      for (let o = 0; o < px.length; o += 4) {
+        const [pr, pg, pb] = icc.rgb(px[o] / 255, px[o + 1] / 255, px[o + 2] / 255);
+        px[o] = Math.round(pr * 255);
+        px[o + 1] = Math.round(pg * 255);
+        px[o + 2] = Math.round(pb * 255);
+      }
+    }
+    // cut to the clip: the pixels it keeps, row by row, and the box they fill
     let pixels = px;
     let outW = width;
     let outH = height;
-    if (partly) {
-      const bw = box.x1 - box.x0;
-      const bh = box.y1 - box.y0;
-      const jx0 = Math.max(0, Math.floor(((vis.x0 - box.x0) / bw) * width + 1e-9));
-      const jx1 = Math.min(width, Math.ceil(((vis.x1 - box.x0) / bw) * width - 1e-9));
-      const jy0 = Math.max(0, Math.floor(((box.y1 - vis.y1) / bh) * height + 1e-9));
-      const jy1 = Math.min(height, Math.ceil(((box.y1 - vis.y0) / bh) * height - 1e-9));
-      outW = jx1 - jx0;
-      outH = jy1 - jy0;
-      if (outW < 1 || outH < 1) return;
+    if (cut) {
+      outW = cut.width;
+      outH = cut.height;
       pixels = new Uint8Array(outW * outH * 4);
-      for (let y = 0; y < outH; y++) pixels.set(px.subarray(((jy0 + y) * width + jx0) * 4, ((jy0 + y) * width + jx1) * 4), y * outW * 4);
-      box = { x0: box.x0 + (jx0 / width) * bw, x1: box.x0 + (jx1 / width) * bw, y1: box.y1 - (jy0 / height) * bh, y0: box.y1 - (jy1 / height) * bh };
+      for (let y = 0; y < outH; y++) pixels.set(px.subarray(((cut.y + y) * width + cut.x) * 4, ((cut.y + y) * width + cut.x + outW) * 4), y * outW * 4);
+      box = cut.box;
     }
     this.pictures.push({ ...box, mime: "image/png", bytes: await pngOf(pixels, outW, outH, alpha !== null), width: outW, height: outH, over: this.paths.length, layer: this.layerNow() });
   }
@@ -1671,7 +2333,7 @@ class Painter {
     }
   }
 
-  private colorSpace(o: Obj, res: Dict | null): ColorSpace {
+  private async colorSpace(o: Obj, res: Dict | null): Promise<ColorSpace> {
     const r = this.r;
     let v = r.get(o);
     const n = nameOf(v);
@@ -1691,7 +2353,12 @@ class Painter {
       case "ICCBased": {
         const s = r.get(v[1]);
         const comps = s instanceof Stream ? num(r.get(s.dict.get("N")), 3) : 3;
-        return comps === 1 ? DEVICE_GRAY : comps === 4 ? DEVICE_CMYK : DEVICE_RGB;
+        const icc = s instanceof Stream ? await profileColor(r, s) : null;
+        // a profile Rodeo reads gives its own colours, converted to sRGB; one it doesn't takes its /Alternate space, else the device space of its components
+        if (!icc && s instanceof Stream && s.dict.has("Alternate")) return this.colorSpace(s.dict.get("Alternate") ?? null, res);
+        if (comps === 4) return DEVICE_CMYK;
+        if (comps === 1) return icc ? iccSpace(1, icc) : DEVICE_GRAY;
+        return icc ? iccSpace(3, icc) : DEVICE_RGB;
       }
       case "CalRGB":
         return DEVICE_RGB;
@@ -1711,7 +2378,7 @@ class Painter {
         return DEVICE_GRAY;
       case "Indexed":
       case "I": {
-        const base = this.colorSpace(v[1] ?? null, res);
+        const base = await this.colorSpace(v[1] ?? null, res);
         const hival = num(r.get(v[2]));
         const lookup = r.get(v[3]);
         const table = lookup instanceof Uint8Array ? lookup : null;
@@ -1906,14 +2573,14 @@ class Painter {
       }
       const start = apply(m0, 0, 0);
       const end = apply(m1, 0, 0);
-      // text is not cut into glyphs: it is kept when its run starts or ends inside the clip
-      if (!this.shown() || (st.clip.rect && !inBox(start, st.clip.rect) && !inBox(end, st.clip.rect))) {
+      const size = Math.hypot(m0[2], m0[3]);
+      const angle = (Math.atan2(m0[1], m0[0]) * 180) / Math.PI;
+      // text is not cut into glyphs: a run is dropped only when its box, from its start to its end and one em up, misses the clip
+      if (!this.shown() || (st.clip.rect && boxEmpty(boxMeet(runBox(start, end, angle, size), st.clip.rect)))) {
         this.run = null;
         return;
       }
       if (st.clip.shaped) this.shapedClip = true;
-      const size = Math.hypot(m0[2], m0[3]);
-      const angle = (Math.atan2(m0[1], m0[0]) * 180) / Math.PI;
       const color = (st.render === 1 || st.render === 5 ? st.stroke : st.fill) ?? gray(0);
       const last = this.run;
       if (last && Math.abs(last.text.angle - angle) < 0.5 && Math.abs(last.text.size - size) <= size * 0.02 && sameColor(last.text.color, color)) {
@@ -2062,20 +2729,20 @@ class Painter {
             paint(false, false, false);
             break;
           case "CS":
-            st.strokeSpace = this.colorSpace(ops[0] ?? null, res);
+            st.strokeSpace = await this.colorSpace(ops[0] ?? null, res);
             st.stroke = st.strokeSpace.rgb(st.strokeSpace.initial);
             break;
           case "cs":
-            st.fillSpace = this.colorSpace(ops[0] ?? null, res);
+            st.fillSpace = await this.colorSpace(ops[0] ?? null, res);
             st.fill = st.fillSpace.rgb(st.fillSpace.initial);
             break;
           case "SC":
           case "SCN":
-            st.stroke = st.strokeSpace.rgb(ops.filter((o): o is number => typeof o === "number"));
+            st.stroke = (await this.patternFor(st.strokeSpace, ops, res, depth)) ?? st.strokeSpace.rgb(ops.filter((o): o is number => typeof o === "number"));
             break;
           case "sc":
           case "scn":
-            st.fill = st.fillSpace.rgb(ops.filter((o): o is number => typeof o === "number"));
+            st.fill = (await this.patternFor(st.fillSpace, ops, res, depth)) ?? st.fillSpace.rgb(ops.filter((o): o is number => typeof o === "number"));
             break;
           case "G":
             st.strokeSpace = DEVICE_GRAY;
@@ -2224,7 +2891,7 @@ class Painter {
             const sh = isDict(shs) ? r.get(shs.get(nameOf(ops[0]) ?? "")) : null;
             if (!this.shown()) break;
             // a gradient can't be returned, so it is painted as its middle colour over the clip rectangle
-            const mid = isDict(sh) ? this.midColour(sh, res) : null;
+            const mid = sh !== null ? await this.shadingColour(sh, res) : null;
             if (!mid || !st.clip.rect || st.clip.shaped) {
               this.skip("shadings");
               break;
@@ -2386,6 +3053,9 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfFile> {
       ];
       const notes: string[] = [];
       if (painter.shapedClip) notes.push("A clip that is not a rectangle was not applied, so what it hides is drawn.");
+      // Rodeo's lines have no field for a cap, a join or a mitre limit, so the file's are read and noted, not drawn
+      const ends = paths.filter((q) => q.stroke && (q.cap !== 0 || q.join !== 0 || q.miter !== 10)).length;
+      if (ends > 0) notes.push(`${ends} line${ends === 1 ? " has" : "s have"} a cap, join or mitre limit other than the default, which Rodeo's lines do not keep, so ${ends === 1 ? "it comes" : "they come"} in with the default ends.`);
       if (painter.flatGradients > 0) notes.push(`${painter.flatGradients} gradient${painter.flatGradients === 1 ? " is" : "s are"} drawn as the middle colour of the gradient.`);
       return { width, height, paths, texts, pictures, skipped: painter.skipped, layers, notes };
     },

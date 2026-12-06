@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3596 parts: 292 ✅, 2117 🟡, 289 🟠, 898 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3596 parts: 292 ✅, 2121 🟡, 288 🟠, 895 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -112,7 +112,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 121 | 2 | 80 | 13 | 26 | 2% | 68% | 2026-12-06 | Crop a JPEG picture a rectangular clip crosses (a PNG is cropped already), and apply `cap`/`join`/`miter` onc… |
+| [PDF (.pdf)](pdf.md) | 121 | 2 | 84 | 12 | 23 | 2% | 71% | 2026-12-06 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 57 | 0 | 43 | 5 | 9 | 0% | 75% | 2026-12-06 | Read LOGFONTW's weight, italic and face name, and map them to a regular, bold or italic face of the drawing's… |
 | [SVG (.svg)](svg.md) | 48 | 1 | 36 | 0 | 11 | 2% | 77% | 2026-12-06 | Pictures inside an SVG (`image` with a data URL or a sibling file) placed as image objects, the way DWG IMAGE… |

@@ -137,17 +137,17 @@ Each copies its settings from an image the drawing already has.
 
 The PDF import brings in one page's line work and fills as lines and polygons (holes kept) in the drawing's nearest colours at their line weights, and its text as text objects on their baselines, angles and sizes.
 
-Each PDF layer (optional content) becomes a class of the same name; a layer the PDF hides by default stays out. Dashed lines come in on a line type with the same dashes (one is made, named "PDF dash …", when the drawing has none like it). A page with a `/UserUnit` comes in at its true size. Text in the standard 14 fonts is spaced by their real widths, and the Symbol font's letters come in as Greek. Stamps and other annotations with a look of their own are drawn; hidden ones aren't.
+Each PDF layer (optional content) becomes a class of the same name; a layer the PDF hides by default stays out. Dashed lines come in on a line type with the same dashes (one is made, named "PDF dash …", when the drawing has none like it). A page with a `/UserUnit` comes in at its true size. Text in the standard 14 fonts is spaced by their real widths, the Symbol font's letters come in as Greek and ZapfDingbats' symbols as their characters, and text in an embedded font with no text table of its own is read through the font's own character map. Stamps and other annotations with a look of their own are drawn; hidden ones aren't.
 
 The page comes in at its paper size at a chosen scale (the layer's by default), as one group and one undo step.
 
 Its pictures come in as image objects where they lie on the page, over or beneath the line work as the page paints them, with the text on top: a JPEG as it is, other pictures as PNG, and a JPEG with a soft mask (transparency) composited into a PNG. A picture whose edges lie along the page's axes is placed; the summary counts the ones left out. This works in a new blank drawing too.
 
-Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter.
+Form XObjects are followed. The reader (`web/src/import/pdf.ts`, no dependencies) finds objects by scanning, so damaged cross-reference tables don't matter, and an object a later edit of the file deleted stays deleted. Colours in ICC profiles are converted to the screen's.
 
-A rectangular clip cuts the lines, fills and PNG pictures it crosses; text is kept or left out whole. A gradient comes in as its middle colour, and the summary says so.
+A rectangular clip cuts the lines, fills and pictures it crosses; a line of text outside it is left out, one inside or across it is kept whole. A gradient or pattern comes in as one colour (its middle or average), and the summary says so.
 
-**Limits:** turned pictures, pictures in other formats (CMYK, JPEG 2000, stencil masks), inline pictures and JPEGs that a clip crosses are left out and counted. A clip that isn't a rectangle isn't applied (the summary says so), gradients other than plain linear and radial ones are left out, ICC colour profiles aren't read, and encrypted files are refused.
+**Limits:** turned pictures, pictures in other formats (CMYK, JPEG 2000, stencil masks) and inline pictures are left out and counted. A clip that isn't a rectangle isn't applied (the summary says so), a shading whose colour can't be worked out is left out and counted, text in a font with neither a text table nor a character map comes in blank, and encrypted files are refused.
 
 ### Import Metafile…
 

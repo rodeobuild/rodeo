@@ -3,7 +3,8 @@
 // Small PDFs are built here in code and read back with openPdf. A Flate RGB picture with an 8-bit
 // soft mask comes out as a PNG whose pixels and alpha are the file's, in the box it fills on the
 // page; a mask of another size is stretched over it. A JPEG (bytes that start FF D8) goes through
-// untouched at its dictionary's size, and its soft mask comes back as an alpha plane. A mirrored
+// untouched at its dictionary's size, and its soft mask comes back as an alpha plane; a rectangular
+// clip that crosses a JPEG keeps it whole and names the pixels the clip keeps (the app cuts it). A mirrored
 // raw picture has its rows and columns turned to match; a mirrored JPEG is left out. A turned
 // picture, CMYK, JPEG 2000, a stencil mask, an inline picture and one of more than 268 million pixels
 // are counted and not read. A picture in a Form XObject takes the form's matrix, indexed, gray and
@@ -14,6 +15,8 @@ import { join, relative } from "node:path";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../core/bytes.ts";
 import { openPdf, type PdfPage, type PdfPicture } from "./pdf.ts";
+import { parseFontProgram } from "./pdfFont.ts";
+import { iccColor as parseIcc } from "./pdfIcc.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -288,6 +291,37 @@ const FLATE = "/Filter /FlateDecode";
   check(page.paths.length === 1 && page.pictures.length === 1 && page.skipped["off the page"] === 1, "a stroked line and one picture come in, the picture off the page is counted");
 }
 
+{
+  // a JPEG a clip crosses is kept whole, and the reader names the pixels the clip keeps (the app cuts the picture)
+  const jpegUnder = (clip: string): Promise<PdfPage> =>
+    firstPage(
+      onePage(`0 0 200 100 re W n ${clip} W n q 200 0 0 100 0 0 cm /Im1 Do Q`, "/XObject << /Im1 5 0 R >>", [
+        image("/Width 37 /Height 21 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode", JPEG),
+      ]),
+    );
+  const left = await jpegUnder("0 0 100 100 re");
+  const lp: PdfPicture | undefined = left.pictures[0];
+  check(left.pictures.length === 1 && lp?.mime === "image/jpeg" && same(lp.bytes, JPEG), "a JPEG a clip crosses is kept whole, as its own bytes");
+  check(lp?.cut !== undefined && lp.cut.x === 0 && lp.cut.width === 19 && lp.cut.y === 0 && lp.cut.height === 21, `the clip keeps the first 19 of 37 columns (got ${JSON.stringify(lp?.cut)})`);
+  check(!!lp?.cut && near(lp.cut.box.x0, 0) && near(lp.cut.box.x1, (19 / 37) * 200) && near(lp.cut.box.y1, 100), "the kept part fills its box on the page, left edge to the pixel boundary");
+  check(boxIs(lp, 0, 0, 200, 100), "the picture's own box is still the whole picture");
+  check(left.skipped["pictures partly clipped"] === undefined, "nothing is counted as left out");
+  const top = await jpegUnder("0 50 200 50 re");
+  check(top.pictures[0]?.cut?.y === 0 && top.pictures[0]?.cut?.height === 11, `a clip over the top half keeps rows 0 to 10 (got ${JSON.stringify(top.pictures[0]?.cut)})`);
+  const bottom = await jpegUnder("0 0 200 50 re");
+  check(bottom.pictures[0]?.cut?.y === 10 && bottom.pictures[0]?.cut?.height === 11, `a clip over the bottom half keeps rows 10 to 20 (got ${JSON.stringify(bottom.pictures[0]?.cut)})`);
+  const whole = await firstPage(onePage("q 200 0 0 100 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [image("/Width 37 /Height 21 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode", JPEG)]));
+  check(whole.pictures[0]?.cut === undefined, "a JPEG no clip crosses has no cut");
+}
+
+{
+  // a line with a round cap is noted: Rodeo's lines have no cap, join or mitre field
+  const page = await firstPage(doc({ content: "1 J 0 0 m 10 0 l S 0 5 m 10 5 l S" }));
+  check(page.notes.length === 1 && page.notes[0].includes("cap, join or mitre"), `a line with a cap other than the default is noted (got ${JSON.stringify(page.notes)})`);
+  const plain = await firstPage(doc({ content: "0 0 m 10 0 l S" }));
+  check(plain.notes.length === 0, "lines with the default ends are not noted");
+}
+
 // ---- user units, optional content, clipping, dashes, fonts, shadings and Lab -----------------
 
 /** A one-page PDF with its own catalogue, page entries, content and extra objects from 5 on. */
@@ -424,6 +458,402 @@ const maxX = (pts: readonly { x: number }[]): number => Math.max(...pts.map((p) 
   const red = page.paths[1]?.stroke;
   check(!!white && white.r > 0.99 && white.g > 0.99 && white.b > 0.99, `Lab L 100 is white (got ${JSON.stringify(white)})`);
   check(!!red && red.r > red.g && red.r > red.b, `Lab a* 60 is red (got ${JSON.stringify(red)})`);
+}
+
+// ---- embedded font programs: TrueType cmap and hmtx, CFF names, Type 1 encodings, ZapfDingbats -----
+
+/** A TrueType font of the tables Rodeo reads: upem 1000, glyph 1 is "A" (U+0041, advance 600), glyph 2 "B" (advance 700). */
+function ttfOf(): Uint8Array {
+  const tables: [string, Uint8Array][] = [];
+  const head = new Uint8Array(54);
+  new DataView(head.buffer).setUint16(18, 1000);
+  const hhea = new Uint8Array(36);
+  new DataView(hhea.buffer).setUint16(34, 3);
+  const hmtx = new Uint8Array(12);
+  const hv = new DataView(hmtx.buffer);
+  hv.setUint16(0, 500);
+  hv.setUint16(4, 600);
+  hv.setUint16(8, 700);
+  // a format 4 cmap: 0x41 and 0x42 to glyphs 1 and 2 (idDelta -64 and -63), then the 0xFFFF end segment
+  const cmap = new Uint8Array(44);
+  const cv = new DataView(cmap.buffer);
+  cv.setUint16(2, 1);
+  cv.setUint16(4, 3);
+  cv.setUint16(6, 1);
+  cv.setUint32(8, 12);
+  cv.setUint16(12, 4);
+  cv.setUint16(14, 32);
+  cv.setUint16(18, 4);
+  cv.setUint16(26, 0x42);
+  cv.setUint16(28, 0xffff);
+  cv.setUint16(32, 0x41);
+  cv.setUint16(34, 0xffff);
+  cv.setUint16(36, (1 - 0x41) & 0xffff);
+  cv.setUint16(38, (2 - 0x42) & 0xffff);
+  cv.setUint16(40, 0);
+  cv.setUint16(42, 0);
+  tables.push(["cmap", cmap], ["head", head], ["hhea", hhea], ["hmtx", hmtx]);
+  // the sfnt header, the table records in order, then the tables padded to 4 bytes
+  const dataStart = 12 + 16 * tables.length;
+  let at = dataStart;
+  const placed = tables.map(([tag, body]) => {
+    const o = at;
+    at += (body.length + 3) & ~3;
+    return { tag, body, o };
+  });
+  const out = new Uint8Array(at);
+  const ov = new DataView(out.buffer);
+  ov.setUint32(0, 0x00010000);
+  ov.setUint16(4, tables.length);
+  placed.forEach(({ tag, body, o }, i) => {
+    out.set(enc(tag), 12 + 16 * i);
+    ov.setUint32(12 + 16 * i + 8, o);
+    ov.setUint32(12 + 16 * i + 12, body.length);
+    out.set(body, o);
+  });
+  return out;
+}
+
+/** A CFF font of one name ("F"), a custom string "custom1" (SID 391), and two glyphs: SID 34 ("A") and SID 391, with codes 65 and 66. */
+function cffOf(): Uint8Array {
+  const index = (items: Uint8Array[]): Uint8Array => {
+    const offs = [1];
+    for (const it of items) offs.push(offs[offs.length - 1] + it.length);
+    const head = Uint8Array.of(0, items.length, 1, ...offs);
+    return Buffer.concat([head, ...items]);
+  };
+  const int32 = (v: number, op: number): number[] => [29, (v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255, op];
+  const name = index([enc("F")]);
+  const strings = index([enc("custom1")]);
+  const gsubrs = Uint8Array.of(0, 0);
+  // the layout: header 4, name, top dict index (5 bytes, then 18 of DICT), strings, global subrs, charset, encoding, charstrings
+  const topAt = 4 + name.length;
+  const topDict = [...int32(0, 15), ...int32(0, 16), ...int32(0, 17)];
+  const topLen = 5 + topDict.length;
+  const stringsAt = topAt + topLen;
+  const gsubrsAt = stringsAt + strings.length;
+  const charsetAt = gsubrsAt + gsubrs.length;
+  const charset = Uint8Array.of(0, 0, 34, 1, 135);
+  const encodingAt = charsetAt + charset.length;
+  const encoding = Uint8Array.of(0, 2, 65, 66);
+  const charStringsAt = encodingAt + encoding.length;
+  const charStrings = Uint8Array.of(0, 3, 1, 1, 1, 1);
+  const dict = [...int32(charsetAt, 15), ...int32(encodingAt, 16), ...int32(charStringsAt, 17)];
+  const top = Buffer.concat([Uint8Array.of(0, 1, 1, 1, dict.length + 1), Uint8Array.from(dict)]);
+  return Buffer.concat([Uint8Array.of(1, 0, 4, 4), name, top, strings, gsubrs, charset, encoding, charStrings]);
+}
+
+/** A Type 1 font's cleartext: its encoding, 65 as /Lslash (Ł) and 66 as /a, then the binary part after eexec. */
+const TYPE1 = Buffer.concat([
+  enc("%!PS-AdobeFont-1.0: Test\n/FontName /Test def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\ndup 65 /Lslash put\ndup 66 /a put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n"),
+  Uint8Array.of(1, 2, 3, 4),
+]);
+
+{
+  const ttf = parseFontProgram(ttfOf());
+  check(ttf?.kind === "truetype", "a TrueType program is read as one");
+  if (ttf?.kind === "truetype") {
+    const f = ttf.font;
+    check(f.unitsPerEm === 1000 && f.hasUnicode, "its units per em and Unicode map are read");
+    check(f.glyph(65) === 1 && f.glyph(66) === 2 && f.glyph(67) === 0, `a code maps to its glyph through the cmap (65 to ${f.glyph(65)}, 67 to ${f.glyph(67)})`);
+    check(f.advance(1) === 600 && f.advance(2) === 700 && f.advance(9) === 700, "advances come from hmtx, the last one for glyphs past it");
+    check(f.unicode(1) === 0x41 && f.unicode(2) === 0x42 && f.unicode(5) === null, "a glyph's Unicode comes back from the cmap");
+  }
+  // a symbolic TrueType with no encoding of its own: its text is its glyph's character
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 10 Tf 0 0 Td (A) Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Sym /FontDescriptor 6 0 R >>",
+        "<< /Flags 4 /FontFile2 7 0 R >>",
+        stream("", ttfOf()),
+      ],
+    }),
+  );
+  check(page.texts.length === 1 && page.texts[0].text === "A", `a symbolic TrueType with no encoding gives its cmap's text (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+}
+
+{
+  const cff = parseFontProgram(cffOf());
+  check(cff?.kind === "cff" && cff.names?.[65] === "A" && cff.names?.[66] === "custom1", `a CFF program names its codes from its charset and encoding (got ${cff?.kind === "cff" ? [cff.names?.[65], cff.names?.[66]] : "no CFF"})`);
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 10 Tf 0 0 Td (AB) Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Cff /FontDescriptor 6 0 R >>",
+        "<< /Flags 32 /FontFile3 7 0 R >>",
+        stream("/Subtype /Type1C", cffOf()),
+      ],
+    }),
+  );
+  // "A" is a glyph name; "custom1" is no character, so code 66 gives nothing
+  check(page.texts.length === 1 && page.texts[0].text === "A", `a CFF font's code 65 is the glyph A, a custom name gives none (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+}
+
+{
+  const t1 = parseFontProgram(TYPE1);
+  check(t1?.kind === "type1" && t1.names?.[65] === "Lslash" && t1.names?.[66] === "a", "a Type 1 font's encoding in its cleartext names codes 65 and 66");
+  const page = await firstPage(
+    doc({
+      resources: "/Font << /F1 5 0 R >>",
+      content: "BT /F1 10 Tf 0 0 Td (AB) Tj ET",
+      extra: [
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Test /FontDescriptor 6 0 R >>",
+        `<< /Flags 32 /FontFile 7 0 R >>`,
+        stream(`/Length1 ${TYPE1.length}`, TYPE1),
+      ],
+    }),
+  );
+  check(page.texts.length === 1 && page.texts[0].text === "Ła", `a Type 1 font's names give Ł (Lslash) and a (got ${JSON.stringify(page.texts.map((t) => t.text))})`);
+}
+
+{
+  // ZapfDingbats: a1 is a scissors (U+2701), a191 a circled sign (U+279B); a name in no list gives nothing
+  const page = await firstPage(doc({ resources: "/Font << /F1 5 0 R >>", content: "BT /F1 10 Tf 0 0 Td (!) Tj ET", extra: [font("ZapfDingbats")] }));
+  check(page.texts[0]?.text === "✁", `ZapfDingbats code 0x21 is a1, the scissors (got ${JSON.stringify(page.texts[0]?.text)})`);
+  check(parseFontProgram(new Uint8Array(0)) === null, "an empty program is refused, not read");
+}
+
+// ---- ICC profiles: the colours of an ICCBased space converted to sRGB -------------------------
+
+/** An ICC profile of sRGB colourants (D50) with one tone curve, a gamma, or a linear curve when gamma is 0; gray when `gray`. */
+function iccOf(gamma: number, gray = false): Uint8Array {
+  const xyz = (x: number, y: number, z: number): Uint8Array => {
+    const b = new Uint8Array(20);
+    const v = new DataView(b.buffer);
+    b.set(enc("XYZ "), 0);
+    v.setInt32(8, Math.round(x * 65536));
+    v.setInt32(12, Math.round(y * 65536));
+    v.setInt32(16, Math.round(z * 65536));
+    return b;
+  };
+  const curv = (g: number): Uint8Array => {
+    const b = new Uint8Array(g === 0 ? 12 : 14);
+    b.set(enc("curv"), 0);
+    if (g !== 0) {
+      new DataView(b.buffer).setUint32(8, 1);
+      new DataView(b.buffer).setUint16(12, Math.round(g * 256));
+    }
+    return b;
+  };
+  const tags: [string, Uint8Array][] = gray
+    ? [["kTRC", curv(gamma)]]
+    : [
+        ["rXYZ", xyz(0.4361, 0.2225, 0.0139)],
+        ["gXYZ", xyz(0.3851, 0.7169, 0.0971)],
+        ["bXYZ", xyz(0.1431, 0.0606, 0.7141)],
+        ["rTRC", curv(gamma)],
+        ["gTRC", curv(gamma)],
+        ["bTRC", curv(gamma)],
+      ];
+  const dataStart = 128 + 4 + 12 * tags.length;
+  let at = dataStart;
+  const placed = tags.map(([sig, body]) => {
+    const o = at;
+    at += (body.length + 3) & ~3;
+    return { sig, body, o };
+  });
+  const out = new Uint8Array(at);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, at);
+  out.set(enc(gray ? "GRAY" : "RGB "), 16);
+  out.set(enc("XYZ "), 20);
+  v.setUint32(128, tags.length);
+  placed.forEach(({ sig, body, o }, i) => {
+    out.set(enc(sig), 132 + 12 * i);
+    v.setUint32(132 + 12 * i + 4, o);
+    v.setUint32(132 + 12 * i + 8, body.length);
+    out.set(body, o);
+  });
+  return out;
+}
+
+/** sRGB's encoding of linear light: what a linear profile's 0.5 comes out as. */
+const SRGB_HALF = 1.055 * Math.pow(0.5, 1 / 2.4) - 0.055;
+
+{
+  const linear = parseIcc(iccOf(0));
+  const mid = linear?.rgb(0.5, 0.5, 0.5) ?? [0, 0, 0];
+  check(!!linear && mid.every((v) => Math.abs(v - SRGB_HALF) < 0.005), `a linear RGB profile's 0.5 is sRGB's encoding of 0.5 (got ${mid.map((v) => v.toFixed(4))})`);
+  const white = linear?.rgb(1, 1, 1) ?? [0, 0, 0];
+  check(white.every((v) => Math.abs(v - 1) < 0.002), `a profile's white is white (got ${white.map((v) => v.toFixed(4))})`);
+  const gamma = parseIcc(iccOf(2.2));
+  const g = gamma?.rgb(0.5, 0.5, 0.5) ?? [0, 0, 0];
+  check(g.every((v) => Math.abs(v - 0.504) < 0.01), `a gamma 2.2 profile's 0.5 is 0.5 in sRGB (got ${g.map((v) => v.toFixed(4))})`);
+  const gray = parseIcc(iccOf(0, true));
+  check(!!gray && Math.abs((gray.rgb(0.5, 0.5, 0.5)[0] ?? 0) - SRGB_HALF) < 0.005, "a linear gray profile's 0.5 is sRGB's gray of 0.5");
+  check(parseIcc(enc("not a profile")) === null, "a damaged profile gives no colour");
+}
+
+{
+  // a colour space that names the profile: its 0.5 strokes as sRGB's 0.5 of linear light
+  const profile = iccOf(0);
+  const page = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS0 [/ICCBased 5 0 R] >>",
+      content: "/CS0 CS 0.5 0.5 0.5 SC 0 0 m 10 0 l S",
+      extra: [stream("/N 3", profile)],
+    }),
+  );
+  const st = page.paths[0]?.stroke;
+  check(!!st && Math.abs(st.r - SRGB_HALF) < 0.005 && Math.abs(st.g - SRGB_HALF) < 0.005, `an ICCBased colour is converted to sRGB (got ${JSON.stringify(st)})`);
+  // a profile Rodeo can't read falls back on its /Alternate space
+  const alt = await firstPage(
+    doc({
+      resources: "/ColorSpace << /CS0 [/ICCBased 5 0 R] >>",
+      content: "/CS0 CS 0.5 0.5 0.5 SC 0 0 m 10 0 l S",
+      extra: [stream("/N 3 /Alternate /DeviceGray", enc("garbage"))],
+    }),
+  );
+  const gs = alt.paths[0]?.stroke;
+  check(!!gs && Math.abs(gs.r - 0.5) < 0.001, `an unreadable profile takes its /Alternate space (got ${JSON.stringify(gs)})`);
+  // a picture in the same profile: its 128 is sRGB's encoding of 128 / 255 as linear light
+  const pic = await firstPage(
+    onePage("q 20 0 0 10 0 0 cm /Im1 Do Q", "/XObject << /Im1 5 0 R >>", [
+      image(`/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace [/ICCBased 6 0 R] ${FLATE}`, deflateSync(Uint8Array.of(128, 128, 128))),
+      stream("/N 3", profile),
+    ]),
+  );
+  const png = await pngOf(pic.pictures[0]);
+  check(!!png && png.px.length >= 3 && Math.abs(png.px[0] - Math.round(SRGB_HALF * 255)) <= 1, `a picture's pixels are converted by its profile (got ${png?.px[0]})`);
+}
+
+// ---- shadings and patterns as their middle or average colour ----------------------------------
+
+{
+  // a stitching function (type 3): green at the middle of its domain, from the second of two exponential functions
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 100 100 re W n /Sh1 sh",
+      extra: [
+        "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 3 /Domain [0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 0 1] /N 1 >>] /Bounds [0.5] /Encode [0 1 0 1] >> >>",
+      ],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(!!f && near(f.r, 0) && near(f.g, 1) && near(f.b, 0), `a stitching function's middle is the second function's start (got ${JSON.stringify(f)})`);
+}
+
+{
+  // a PostScript calculator (type 4) in a function-based shading (type 1): the programme's last three values
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 100 100 re W n /Sh1 sh",
+      extra: [
+        "<< /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 1 0 1] /Function 6 0 R >>",
+        stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]", enc("{ 0.2 0.4 0.6 }")),
+      ],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(!!f && near(f.r, 0.2) && near(f.g, 0.4) && near(f.b, 0.6), `a type 1 shading with a PostScript function is its centre colour (got ${JSON.stringify(f)})`);
+}
+
+{
+  // a sampled function (type 0): two 8-bit samples, black and white, so the middle is gray
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 100 100 re W n /Sh1 sh",
+      extra: [
+        "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] /Function 6 0 R >>",
+        stream("/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8", Uint8Array.of(0, 255)),
+      ],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(!!f && Math.abs(f.r - 0.5) < 0.01, `a sampled function's middle sample is half way (got ${JSON.stringify(f)})`);
+}
+
+{
+  // a type 4 mesh: two vertices, red and blue, average purple
+  const mesh = Uint8Array.of(0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 255);
+  const page = await firstPage(
+    doc({
+      resources: "/Shading << /Sh1 5 0 R >>",
+      content: "0 0 100 100 re W n /Sh1 sh",
+      extra: [
+        stream("/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1 0 1 0 1]", mesh),
+      ],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(!!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a mesh shading is its vertices' average colour (got ${JSON.stringify(f)})`);
+}
+
+{
+  // a tiling pattern: red and blue halves of equal area, so the fill is their average, purple
+  const page = await firstPage(
+    doc({
+      resources: "/Pattern << /P1 5 0 R >>",
+      content: "/Pattern cs /P1 scn 0 0 100 100 re f",
+      extra: [stream("/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 100 100] /XStep 100 /YStep 100 /Resources << >>", enc("1 0 0 rg 0 0 50 100 re f 0 0 1 rg 50 0 50 100 re f"))],
+    }),
+  );
+  const f = page.paths[0]?.fill;
+  check(!!f && near(f.r, 0.5) && near(f.g, 0) && near(f.b, 0.5), `a tiling pattern is its cell's average colour, not mid-grey (got ${JSON.stringify(f)})`);
+}
+
+// ---- incremental updates: a free entry deletes an object an earlier copy of it still defines -----
+
+/**
+ * A PDF with an annotation (object 5) on its page. With `deleted`, a second cross-reference section,
+ * linked by /Prev, frees object 5, as an update that deletes it would; the older copy stays in the file.
+ */
+function updatedPdf(deleted: boolean): Uint8Array {
+  const parts: string[] = [];
+  let len = 0;
+  const offs = new Map<number, number>();
+  const add = (t: string): void => {
+    parts.push(t);
+    len += Buffer.byteLength(t, "latin1");
+  };
+  const obj = (n: number, body: string): void => {
+    offs.set(n, len);
+    add(`${n} 0 obj\n${body}\nendobj\n`);
+  };
+  const content = "0 0 m 10 0 l S";
+  const form = "0 0 m 200 100 l S";
+  add("%PDF-1.7\n");
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Annots [5 0 R] >>");
+  obj(4, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  obj(5, "<< /Type /Annot /Subtype /Square /Rect [0 0 200 100] /AP << /N 6 0 R >> >>");
+  obj(6, `<< /Type /XObject /Subtype /Form /BBox [0 0 200 100] /Length ${form.length} >>\nstream\n${form}\nendstream`);
+  const xref1 = len;
+  add("xref\n0 7\n0000000000 65535 f \n");
+  for (let n = 1; n <= 6; n++) add(`${String(offs.get(n)).padStart(10, "0")} 00000 n \n`);
+  add(`trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref1}\n%%EOF\n`);
+  if (deleted) {
+    const update = len;
+    add("xref\n5 1\n0000000000 00001 f \n");
+    add(`trailer\n<< /Size 7 /Root 1 0 R /Prev ${xref1} >>\nstartxref\n${update}\n%%EOF\n`);
+  }
+  return enc(parts.join(""));
+}
+
+{
+  // the annotation's long line is drawn while its object is there; the update's free entry deletes it
+  const kept = await firstPage(updatedPdf(false));
+  check(kept.paths.length === 2 && kept.paths.some((q) => q.subpaths[0].points.some((pt) => pt.x > 150)), `an annotation the file has is drawn (${kept.paths.length} paths)`);
+  const gone = await firstPage(updatedPdf(true));
+  check(gone.paths.length === 1 && gone.paths[0].subpaths[0].points.every((pt) => pt.x < 50), `an object an update frees is gone, though its old copy is in the file (${gone.paths.length} paths)`);
+}
+
+// ---- text and a rectangular clip --------------------------------------------------------------
+
+{
+  // a run that starts and ends outside the clip but crosses it is kept; one wholly outside is dropped
+  // 30 A's of 6.67 points each run from x 10 to about 210, across the clip's 60 to 110 (the run starts on the page)
+  const crossing = await firstPage(doc({ resources: "/Font << /F1 5 0 R >>", content: "60 0 50 100 re W n BT /F1 10 Tf 10 50 Td (AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA) Tj ET", extra: [font("Helvetica")] }));
+  check(crossing.texts.length === 1 && crossing.texts[0].text.length === 30, `a run that starts and ends outside a clip but crosses it is kept (got ${JSON.stringify(crossing.texts.map((t) => t.text.length))})`);
+  const outside = await firstPage(doc({ resources: "/Font << /F1 5 0 R >>", content: "60 0 50 100 re W n BT /F1 10 Tf 10 50 Td (A) Tj ET", extra: [font("Helvetica")] }));
+  check(outside.texts.length === 0, `a run wholly outside a clip is dropped (got ${JSON.stringify(outside.texts.map((t) => t.text))})`);
 }
 
 // Real public files: PDF_SAMPLES=<folder> walks the folder and prints one row per PDF, what it reads, and anything refused.
