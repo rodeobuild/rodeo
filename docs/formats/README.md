@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3654 parts: 306 ✅, 2188 🟡, 297 🟠, 863 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3656 parts: 306 ✅, 2195 🟡, 304 🟠, 851 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -83,7 +83,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 87 | 0 | 65 | 4 | 18 | 0% | 75% | 2026-12-06 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 82 | 0 | 64 | 4 | 14 | 0% | 78% | 2026-12-06 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
-| [IGES (.igs, .iges)](iges.md) | 51 | 0 | 22 | 5 | 24 | 0% | 43% | 2026-12-06 | Find an IGES file with a 402 group (forms 1, 7, 14, 15) and a 406 name on it, and read the groups through `ig… |
+| [IGES (.igs, .iges)](iges.md) | 53 | 0 | 29 | 12 | 12 | 0% | 55% | 2026-12-06 | Find an IGES file with a 402 group (forms 1, 7, 14, 15) and a 406 name on it. None of the 55 forIGES files, t… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |

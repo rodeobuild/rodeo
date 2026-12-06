@@ -16,7 +16,7 @@ import type { Model3D } from "../export/scene3d.ts";
 import { readIges } from "./step.ts";
 import type { MeshPart, MeshTreeNode } from "./mesh.ts";
 import { occtLib } from "./occt.ts";
-import { fieldsOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "./igesRead.ts";
+import { curveSamples, fieldsOf, levelledOf, levelNamesOf, notesOf, polylinesOf, rawDiagonal, readIgesText, solidsOf, trimmedOf, unitCorrection, unitFlagMillimetres, unitMillimetresOf, type IgesFile } from "./igesRead.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -113,6 +113,59 @@ const corners = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((i) => key([i & 1 ? 1000 : 
   check(unitCorrection(100.5, 100, 1).factor === 1, "IGES units: a ratio within 3% of the file's own unit is left alone");
   check(unitCorrection(60, 100, 1).factor === 1, "IGES units: a ratio that is no unit's factor is left alone (a curved file's control points)");
   check(unitCorrection(1000 * 100, 100, 25.4).factor === 25.4 / 1000 && unitCorrection(1000 * 100, 100, 25.4).applied === 1000, "IGES units: occt at metres on an inch file is scaled to inches");
+}
+
+// levels: each layer of the writer's model is a numbered level (the directory entry's field 5), and each part of the
+// file takes its solid's level as its tag ("Level 2"), matched by name (406 name) and then by box, in millimetres
+{
+  const layered = {
+    layers: [
+      { id: "A", name: "Walls", elevation: 0, objects: [{ id: "w", name: "Wall", className: "None", pieces: [{ color: "#808080", opacity: 1, triangles: new Float32Array(box(0, 0, 0, 1000, 1000, 1000)) }] }] },
+      { id: "B", name: "Roof", elevation: 3000, objects: [{ id: "r", name: "Roof slab", className: "None", pieces: [{ color: "#a0522d", opacity: 1, triangles: new Float32Array(box(0, 0, 3000, 4000, 1000, 4000)) }] }] },
+    ],
+  } as unknown as Model3D;
+  const text = exportIges(layered, false, "Levels.vwx", when).text;
+  const f = readIgesText(text);
+  const levelled = levelledOf(f);
+  check(levelled.length === 2 && levelled.map((l) => l.level).sort().join(",") === "1,2", `IGES levels: each layer a numbered level (${levelled.map((l) => `${l.name}=${l.level}`).join(", ")})`);
+  const occt = await occtLib();
+  const read = await readIges(bytesOf(text), async () => occt);
+  const tops = (n: MeshTreeNode): MeshPart[] => [...n.parts, ...n.groups.flatMap(tops)];
+  const tags = tops(read.tree!.top).map((p) => `${p.name}:${p.tag ?? "-"}`).sort();
+  check(tags.join("|") === "Roof slab:Level 2|Wall:Level 1", `IGES levels: each part's tag is its level (${tags.join(", ")})`);
+  // a file whose parts are not solids or trimmed surfaces gives no tags: Rhino's testfile.igs has one 128 patch, which has no level match
+  const rhinoPath = join(process.env.IGES_SAMPLES ?? "", "Rhino-2022", "testfile.igs");
+  if (process.env.IGES_SAMPLES && existsSync(rhinoPath)) {
+    const r2 = await readIges(bytesOf(readFileSync(rhinoPath, "latin1")), async () => occt);
+    check(tops(r2.tree!.top).every((p) => p.tag === undefined), "IGES levels: Rhino's testfile.igs (one 128 patch, no solid or trimmed surface) gives its parts no tag");
+  }
+}
+
+// a rational B-spline curve evaluated: a quarter circle of radius 1000 (degree 2, weights 1, sqrt(2)/2, 1) gives points on
+// the circle, and its box is the arc's, not the control polygon's
+{
+  const r2 = Math.SQRT1_2;
+  // K=2, M=2, PROP1 to PROP4, the knots (K+M+2 = 6), the weights (K+1), the points (K+1 triples), then V0, V1 and the normal
+  const q = {
+    type: 126,
+    form: 0,
+    pointer: 1,
+    level: 0,
+    colour: 0,
+    status: "00000000",
+    params: [2, 2, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, r2, 1, 1000, 0, 0, 1000, 1000, 0, 0, 1000, 0, 0, 1, 0, 0, 1],
+  };
+  const pts = curveSamples(q, 16) ?? [];
+  check(pts.length === 17 && pts.every((p) => Math.abs(Math.hypot(p[0], p[1]) - 1000) < 1e-6), `IGES 126: a rational quarter circle evaluates onto its circle (${pts.length} points)`);
+  check(pts.every((p) => p[0] >= -1e-6 && p[1] >= -1e-6 && p[0] <= 1000 + 1e-6 && p[1] <= 1000 + 1e-6) && pts.every((p) => p[0] + p[1] > 1000 - 1e-6), "IGES 126: the curve stays in the arc's quarter, not the control polygon's corner");
+}
+{
+  // Pth68's Rhino sphere names its levels with LEVELDEF (406 form 3): level 1 Default, 2 to 6 Layer 01 to 05
+  const p = process.env.IGES_SAMPLES ? join(process.env.IGES_SAMPLES, "IGES-5.2", "sphere_Rhino3D_default.igs") : "";
+  if (p !== "" && existsSync(p)) {
+    const names = levelNamesOf(readIgesText(readFileSync(p, "latin1")));
+    check(names.get(1) === "Default" && names.get(2) === "Layer 01" && names.get(6) === "Layer 05", `IGES LEVELDEF: the sphere's level names (${[...names].map(([n, s]) => `${n}=${s}`).join(", ")})`);
+  }
 }
 
 // the public files, when a folder is given: version, units, the unit occt used against the file's own, and the rule's

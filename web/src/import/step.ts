@@ -18,7 +18,7 @@
 
 import { type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
-import { readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type UnitCorrection } from "./igesRead.ts";
+import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
 import { srgbEncode } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
@@ -53,15 +53,38 @@ export async function readStep(bytes: Uint8Array, load: OcctLoader, options: Rea
   return readShapes("STEP", pieces(bytes, options.batch ?? BATCH_BYTES), (occt, b, p) => occt.ReadStepFile(b, p), load, options.progress);
 }
 
-/** An IGES file's shapes as a tree of parts, as readStep reads a STEP file's (an IGES file is read whole). */
+/**
+ * An IGES file's shapes as a tree of parts, as readStep reads a STEP file's (an IGES file is read whole). A part takes
+ * the level of the solid or trimmed surface it is (igesRead.ts levelOfPart), as its tag: the level is a class, as a
+ * STEP part's layer is.
+ */
 export async function readIges(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
   let corrected: UnitCorrection | null = null;
-  const file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress);
+  const levels = levelsOfIges(bytes);
+  const file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress, levels);
   const c = corrected as UnitCorrection | null;
   if (c?.applied == null) return file;
   // the import says when Rodeo set the size right, so a model that still looks wrong can be reported
   const note = `scaled by ${+c.factor.toPrecision(4)}: OpenCascade read the file in ${unitWord(c.applied)}, its header says ${unitWord(c.applied * c.factor)}`;
   return { ...file, warnings: [...(file.warnings ?? []), note] };
+}
+
+/** An IGES file's levels: its solids and trimmed surfaces with their levels, the unit in millimetres, and the level names. */
+interface IgesLevels {
+  list: IgesLevelled[];
+  unitMm: number;
+  names: ReadonlyMap<number, string>;
+}
+
+/** The levels of an IGES file's solids and trimmed surfaces, in millimetres (null when the bytes are not a file Rodeo can read itself). */
+function levelsOfIges(bytes: Uint8Array): IgesLevels | null {
+  try {
+    const file = readIgesText(new TextDecoder("latin1").decode(bytes));
+    const list = levelledOf(file);
+    return list.some((l) => l.level !== 0) ? { list, unitMm: unitMillimetresOf(file.global), names: levelNamesOf(file) } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A unit's name for a note, from its millimetres (as unitCorrection's table gives them). */
@@ -113,6 +136,10 @@ interface Walk {
   meshes: readonly OcctMesh[];
   readonly skipped: Record<string, number>;
   layers: StepLayers | null;
+  /** an IGES file's level of a part, by its name and box in millimetres (null for other formats) */
+  levelOf: ((name: string, box: { lo: readonly number[]; hi: readonly number[] }) => number | undefined) | null;
+  /** an IGES file's level names (its 406 form 3 definitions), by level number */
+  levelNames: ReadonlyMap<number, string>;
 }
 
 type Rgb = NonNullable<MeshPart["color"]>;
@@ -121,9 +148,9 @@ type Rgb = NonNullable<MeshPart["color"]>;
  * The file's pieces read and made into one tree of parts. occt throws, rather than saying so, on bytes it can't
  * read: that is the same refusal for a file, and for a batch it is counted as left out.
  */
-async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void): Promise<MeshFile> {
+async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void, levels: IgesLevels | null = null): Promise<MeshFile> {
   const refusal = new Error(`no shapes could be read from this ${format} file`);
-  const walk: Walk = { meshes: [], skipped: {}, layers: null };
+  const walk: Walk = { meshes: [], skipped: {}, layers: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
@@ -179,7 +206,8 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     if (!mesh) continue;
     const name = node.name || mesh.name;
     // the layer the file puts the mesh's solid on becomes its tag, the class it comes in
-    const layer = walk.layers ? layerOfMesh(walk.layers, name, boxOfPositions(mesh.attributes.position.array)) : undefined;
+    const box = walk.layers || walk.levelOf ? boxOfPositions(mesh.attributes.position.array) : null;
+    const layer = walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
     for (const part of partsOf(mesh, name, walk)) into.parts.push(typeof layer === "string" ? { ...part, tag: layer } : part);
   }
   for (const child of node.children) {
@@ -191,6 +219,12 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     collect(child, group, walk);
     if (holdsParts(group)) into.groups.push(group);
   }
+}
+
+/** An IGES level as a tag: its name from the file's level definitions, else its number ("Level 3"); undefined when no entity settles it. */
+function walkLevel(level: number | undefined, names: ReadonlyMap<number, string>): string | undefined {
+  if (level === undefined) return undefined;
+  return names.get(level) ?? `Level ${level}`;
 }
 
 /** Whether a container holds a part, its own or in a group under it. */

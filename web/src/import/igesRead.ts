@@ -192,14 +192,19 @@ export function rawDiagonal(f: IgesFile): number | null {
     lo[k] = Math.min(lo[k] as number, v);
     hi[k] = Math.max(hi[k] as number, v);
   });
+  // a patch's corners are control points, which reach past it: where the file has curves (the trimming outlines of a
+  // trimmed surface, which lie on the patch) those are used instead
+  const hasCurves = [...f.entities.values()].some((e) => e.type === 126);
   for (const e of f.entities.values()) {
     if (e.type === 110) {
       take(point(e.params, 0));
       take(point(e.params, 3));
     } else if (e.type === 116) take(point(e.params, 0));
     else if (e.type === 502) vertexList(e).forEach(take);
-    else if (e.type === 126) curvePoints(e)?.forEach(take);
-    else if (e.type === 128) patchCorners(e)?.forEach(take);
+    else if (e.type === 126) (curveSamples(e) ?? curvePoints(e))?.forEach(take);
+    else if (e.type === 100) arcSamples(e).forEach(take);
+    else if (e.type === 104) conicSamples(e).forEach(take);
+    else if (e.type === 128 && !hasCurves) patchCorners(e)?.forEach(take);
   }
   if (!Number.isFinite(lo[0])) return null;
   return Math.hypot(...[0, 1, 2].map((k) => (hi[k] as number) - (lo[k] as number)));
@@ -253,6 +258,109 @@ export function curvePoints(e: IgesEntity): [number, number, number][] | null {
   const pointsAt = 6 + (k + m + 2) + (k + 1);
   const out: [number, number, number][] = [];
   for (let i = 0; i <= k; i++) out.push(point(e.params, pointsAt + 3 * i));
+  return out;
+}
+
+/**
+ * A rational B-spline curve (126) evaluated at `steps` + 1 parameter values across its domain, in the file's units:
+ * the curve itself, not its control polygon (which reaches past it). Null for a curve it cannot read.
+ */
+/**
+ * Points along a circular arc (100), in its own plane (ZT, the centre, the start and the end, anticlockwise from
+ * the start; a start at its end is a whole circle), so a file of arcs alone has an extent to compare occt's with.
+ * The directory entry's transform is not applied, as for the other entities here.
+ */
+export function arcSamples(e: IgesEntity, steps = 64): [number, number, number][] {
+  const [zt, cx, cy, sx, sy, ex, ey] = [0, 1, 2, 3, 4, 5, 6].map((i) => num(e.params[i]));
+  const r = Math.hypot(sx - cx, sy - cy);
+  if (!(r > 0)) return [[cx, cy, zt]];
+  const a0 = Math.atan2(sy - cy, sx - cx);
+  let sweep = Math.atan2(ey - cy, ex - cx) - a0;
+  if (sweep <= 1e-9) sweep += 2 * Math.PI;
+  const out: [number, number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + (sweep * i) / steps;
+    out.push([cx + r * Math.cos(a), cy + r * Math.sin(a), zt]);
+  }
+  return out;
+}
+
+/**
+ * Points along a conic arc (104: A x² + B xy + C y² + D x + E y + F = 0 in its plane at ZT, from its start to its end
+ * anticlockwise; a start at its end is the whole curve). An ellipse is followed round through its centre and axes;
+ * a parabola or hyperbola gives its start and end only. The directory entry's transform is not applied.
+ */
+export function conicSamples(e: IgesEntity, steps = 64): [number, number, number][] {
+  const [A, B, C, D, E, F, zt, sx, sy, ex, ey] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => num(e.params[i]));
+  const ends: [number, number, number][] = [[sx, sy, zt], [ex, ey, zt]];
+  const det = 4 * A * C - B * B;
+  if (!(det > 0)) return ends;
+  // the centre, where the gradient is zero, and the constant about it
+  const x0 = (B * E - 2 * C * D) / det;
+  const y0 = (B * D - 2 * A * E) / det;
+  const f = F + (D * x0 + E * y0) / 2;
+  const turn = 0.5 * Math.atan2(B, A - C);
+  const [c, s1] = [Math.cos(turn), Math.sin(turn)];
+  const l1 = A * c * c + B * s1 * c + C * s1 * s1;
+  const l2 = A * s1 * s1 - B * s1 * c + C * c * c;
+  if (!(-f / l1 > 0 && -f / l2 > 0)) return ends;
+  const [a, b] = [Math.sqrt(-f / l1), Math.sqrt(-f / l2)];
+  const angleOf = (x: number, y: number): number => {
+    const dx = x - x0;
+    const dy = y - y0;
+    return Math.atan2((-dx * s1 + dy * c) / b, (dx * c + dy * s1) / a);
+  };
+  const t0 = angleOf(sx, sy);
+  let sweep = angleOf(ex, ey) - t0;
+  if (sweep <= 1e-9) sweep += 2 * Math.PI;
+  const out: [number, number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = t0 + (sweep * i) / steps;
+    const [u, v] = [a * Math.cos(t), b * Math.sin(t)];
+    out.push([x0 + u * c - v * s1, y0 + u * s1 + v * c, zt]);
+  }
+  return out;
+}
+
+export function curveSamples(e: IgesEntity, steps = 64): [number, number, number][] | null {
+  const pts = curvePoints(e);
+  if (!pts || e.type !== 126) return null;
+  const k = num(e.params[0]);
+  const deg = num(e.params[1]);
+  const knots: number[] = [];
+  for (let i = 0; i < k + deg + 2; i++) knots.push(num(e.params[6 + i]));
+  const weightsAt = 6 + knots.length;
+  const weights = pts.map((_, i) => num(e.params[weightsAt + i]));
+  const lo = knots[deg] as number;
+  const hi = knots[k + 1] as number;
+  if (!(hi > lo)) return null;
+  const out: [number, number, number][] = [];
+  for (let s = 0; s <= steps; s++) {
+    const t = s === steps ? hi - 1e-12 : lo + ((hi - lo) * s) / steps;
+    // the span: the knot interval t falls in, from the degree's knot up to the last control point's
+    let span = deg;
+    while (span < k && (knots[span + 1] as number) <= t) span++;
+    // de Boor on homogeneous coordinates (weight times point, and the weight)
+    const d: number[][] = [];
+    for (let j = 0; j <= deg; j++) {
+      const i = span - deg + j;
+      const w = weights[i] as number;
+      const p = pts[i] as [number, number, number];
+      d.push([p[0] * w, p[1] * w, p[2] * w, w]);
+    }
+    for (let r = 1; r <= deg; r++) for (let j = deg; j >= r; j--) {
+      const i = span - deg + j;
+      const den = (knots[i + deg - r + 1] as number) - (knots[i] as number);
+      const a = den === 0 ? 0 : (t - (knots[i] as number)) / den;
+      const dj = d[j] as number[];
+      const dp = d[j - 1] as number[];
+      for (let c = 0; c < 4; c++) dj[c] = (1 - a) * (dp[c] as number) + a * (dj[c] as number);
+    }
+    const h = d[deg] as number[];
+    const wt = h[3] as number;
+    if (wt === 0) continue;
+    out.push([(h[0] as number) / wt, (h[1] as number) / wt, (h[2] as number) / wt]);
+  }
   return out;
 }
 
@@ -490,4 +598,75 @@ export function polylinesOf(f: IgesFile): IgesPolyline[] {
     out.push({ pointer: e.pointer, level: e.level, points });
   }
   return out;
+}
+
+/** A solid or trimmed surface of the file with its level and its box in the file's own units: the parts it is matched to. */
+export interface IgesLevelled {
+  /** the 406 name the entity carries ("" for none) */
+  readonly name: string;
+  /** the directory entry's level (field 5); 0 when the file names none */
+  readonly level: number;
+  readonly lo: [number, number, number];
+  readonly hi: [number, number, number];
+}
+
+/**
+ * The file's solids (186) and trimmed surfaces (144) with their names, levels and boxes in the file's units. A
+ * curved surface's box is its outline's; a solid's is its faces' corners.
+ */
+export function levelledOf(f: IgesFile): IgesLevelled[] {
+  const out: IgesLevelled[] = [];
+  const boxed = (pts: readonly [number, number, number][]): { lo: [number, number, number]; hi: [number, number, number] } | null => {
+    if (pts.length === 0) return null;
+    const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+    const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (const p of pts) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], p[k] as number);
+      hi[k] = Math.max(hi[k], p[k] as number);
+    }
+    return { lo, hi };
+  };
+  for (const s of solidsOf(f)) {
+    const b = boxed(s.faces.flatMap((fc) => fc.loop));
+    if (b) out.push({ name: s.name, level: s.level, ...b });
+  }
+  for (const t of trimmedOf(f)) {
+    const b = boxed(t.outline);
+    if (b) out.push({ name: t.name, level: t.level, ...b });
+  }
+  return out;
+}
+
+/**
+ * The level of a part read from the file: the one of the entity it is named after (when one such entity has it), else
+ * the one whose box, in millimetres (the file's unit applied), is the part's. Undefined when no entity settles it, or when
+ * the entities it could be disagree.
+ */
+export function levelOfPart(levels: readonly IgesLevelled[], unitMm: number, name: string, box: { lo: readonly number[]; hi: readonly number[] }): number | undefined {
+  const named = name === "" ? [] : levels.filter((l) => l.name === name);
+  const pool = named.length > 0 ? named : levels.filter((l) => l.name === "");
+  if (pool.length === 0) return undefined;
+  if (named.length > 0 && named.every((l) => l.level === named[0]?.level)) return named[0]?.level;
+  const diag = Math.hypot(...[0, 1, 2].map((k) => ((box.hi[k] as number) - (box.lo[k] as number))));
+  const tol = 0.01 * diag + 0.1;
+  const hits = pool.filter((l) => [0, 1, 2].every((k) => Math.abs(l.lo[k] * unitMm - (box.lo[k] as number)) <= tol && Math.abs(l.hi[k] * unitMm - (box.hi[k] as number)) <= tol));
+  const levels2 = new Set(hits.map((h) => h.level));
+  return hits.length > 0 && levels2.size === 1 ? hits[0]?.level : undefined;
+}
+
+/**
+ * The names of the file's levels, from its 406 form 3 entities (the level definitions some programs write as LEVELDEF):
+ * each's parameters are a count of two, then the level's number and its name. Read from pth68's Rhino sphere, Zetison's
+ * BeTSSi (`Standard`, `Ebene 01`...) and the ConceptFORGE and WaterLily kite files; the count's meaning is inferred
+ * from those (it is always 2 there), not from the spec.
+ */
+export function levelNamesOf(f: IgesFile): Map<number, string> {
+  const names = new Map<number, string>();
+  for (const e of f.entities.values()) {
+    if (e.type !== 406 || e.form !== 3) continue;
+    const n = num(e.params[1]);
+    const name = str(e.params[2]);
+    if (name !== "" && num(e.params[0]) === 2) names.set(n, name);
+  }
+  return names;
 }

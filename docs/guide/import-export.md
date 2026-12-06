@@ -241,11 +241,12 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Each assembly comes in as a group named after its node, and each part as a mesh named after it.
 - A part's faces keep the colour the file gives them, the same numbers the file writes, so a part with coloured faces comes in as one mesh per colour.
 - A STEP part on one of the file's layers comes in on a class of that layer's name. A part placed several times in an assembly comes in without one.
+- An IGES solid comes in on a class for its level, named as the file's level definitions name it (else Level 3, say). A trimmed surface's level isn't matched yet, so a model of surfaces comes in on one class.
 - Curves are triangulated to within 0.1% of a part's size and 14° of its surface, so a large or finely curved part makes many triangles.
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
 - A big STEP file, a whole building's of a gigabyte or more included, is read in batches of its solids, each by a fresh OpenCascade, with the card saying which part of the file it is on. OpenCascade's memory stops at 2 GB and runs out past about 25 MB of STEP at once, so each batch is kept to about 12 MB.
 
-**Limits:** a file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing.
+**Limits:** a file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing. OpenCascade reads some IGES files at the wrong unit; Rodeo puts them back to their own size by measuring the file's lines, points, arcs, ellipses and curves, so a file of untrimmed surfaces of revolution alone can still come in at the wrong size.
 
 ### SolidWorks, Inventor, FreeCAD, Fusion 360, NX and Creo parts
 
