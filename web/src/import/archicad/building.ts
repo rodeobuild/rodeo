@@ -29,7 +29,8 @@
 
 import type { Attributes, NewShape, Pt } from "../../core/types.ts";
 import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Slab, Storey, Wall } from "../building.ts";
-import type { ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import { patternStrokes, type PatternLine } from "../dxf.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
@@ -1136,18 +1137,23 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const contours = draftRings(f.shape, false).filter((ring) => ring.length >= 3);
     if (!contours.length) continue;
     const category = categoryOf(f.layer);
-    const kind = fills.get(f.fill)?.kind ?? "solid";
-    // a hatch is drawn as its background (Rodeo has no Archicad hatches); a solid fill in its pen
+    const def = fills.get(f.fill);
+    const kind = def?.kind ?? "solid";
+    // a solid fill in its pen; a vectorial fill's hatch lines in its pen over its background; a symbol,
+    // gradient or image fill as its background
     const fillColor = kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
-    if (kind !== "solid" && kind !== "empty") hatched++;
+    const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, M * (def.scaled ? 1 : out.scale)) : null;
+    if (kind !== "solid" && kind !== "empty" && !strokes) hatched++;
     const contour = f.contourShown ? penOf(f.contourPen) : null;
     if (fillColor !== undefined) {
       const shape = contours.length > 1 ? keyhole(contours[0], contours.slice(1)) : contours[0];
       out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) });
       if (contour && contours.length > 1) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
     } else if (contour) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
+    // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
+    if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
   }
-  if (hatched) approx("hatched fills are their background colour");
+  if (hatched) approx("symbol, gradient and image fills are their background colour");
   for (const t of d.texts) {
     const out = sinkOf(t);
     if (!out || !t.content.trim()) continue;
@@ -1396,6 +1402,43 @@ function rings(poly: ConstructionPolygon): Pt[][] {
 }
 
 /** A drafting polygon's contours (or an open polyline's one run), arcs made points, in mm. */
+/**
+ * A vectorial fill's hatch lines over contours (millimetres, even-odd), its pattern placed as the drawn
+ * fill places it: a pattern unit is the fill's spacing times `unit` millimetres, turned by the fill's
+ * angle, then mapped by the drawn fill's matrix (its x and y axes) from its origin (the project origin
+ * for most fills). Each hatch line family runs from its origin at its angle, the next line one spacing
+ * across and one offset along, its dashes and gaps repeating along it.
+ */
+function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number): [Pt, Pt][] | null {
+  const [m00, m10, m01, m11] = placed.matrix;
+  const c = Math.cos(def.angle);
+  const s = Math.sin(def.angle);
+  const map = (x: number, y: number): Pt => {
+    const px = x * def.spacing.x * unit;
+    const py = y * def.spacing.y * unit;
+    const rx = px * c - py * s;
+    const ry = px * s + py * c;
+    return { x: m00 * rx + m01 * ry, y: m10 * rx + m11 * ry };
+  };
+  const families: PatternLine[] = [];
+  for (const l of def.lines) {
+    const u = { x: Math.cos(l.angle), y: Math.sin(l.angle) };
+    const along = map(u.x, u.y);
+    const len = Math.hypot(along.x, along.y);
+    if (!(len > 0) || !(l.spacing > 0)) continue;
+    const from = map(l.origin.x, l.origin.y);
+    families.push({
+      angle: (Math.atan2(along.y, along.x) * 180) / Math.PI,
+      base: { x: placed.origin.x * M + from.x, y: placed.origin.y * M + from.y },
+      offset: map(-u.y * l.spacing + u.x * l.offset, u.x * l.spacing + u.y * l.offset),
+      // dash, gap, dash… as dashes positive (a 0 a dot) and gaps negative
+      dashes: l.dashes.flatMap((d, i) => (i % 2 === 0 ? [d * len] : d > 0 ? [-d * len] : [])),
+    });
+  }
+  // a dash cut to nothing where a line meets the outline (rounding) isn't drawn
+  return families.length ? (patternStrokes(rings, families)?.filter(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) > 1e-3) ?? null) : null;
+}
+
 function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
   const out: Pt[][] = [];
   const arcs = new Map<number, number>();

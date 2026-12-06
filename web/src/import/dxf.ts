@@ -1117,7 +1117,7 @@ function dimension(w: Walk, place: Place, m: Affine, e: Entry, layer: string, st
 }
 
 /** One line family of a hatch pattern: its angle (degrees), a point it passes through, the step to the next line and its dashes. */
-interface PatternLine {
+export interface PatternLine {
   readonly angle: number;
   readonly base: Pt;
   readonly offset: Pt;
@@ -1317,7 +1317,7 @@ function chain(pieces: readonly Pt[][]): Pt[] {
  * through its base point at its angle, the next line one offset on, and its dashes repeat from
  * where each line starts. A dot (a 0 dash) is a short dash. Null when there would be more than `max`.
  */
-function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[]): [Pt, Pt][] | null {
+export function patternStrokes(rings: readonly Pt[][], lines: readonly PatternLine[]): [Pt, Pt][] | null {
   const out: [Pt, Pt][] = [];
   for (const fam of lines) {
     const u = { x: Math.cos(fam.angle * DEG), y: Math.sin(fam.angle * DEG) };

@@ -41,7 +41,12 @@ const db = {
   buildingMaterials: [],
   composites: [],
   profiles: [],
-  fills: [{ guid: "fill", index: 2, name: "Solid", kind: "solid", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 1, lines: [], image: null }],
+  fills: [
+    { guid: "fill", index: 2, name: "Solid", kind: "solid", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 1, lines: [], image: null },
+    // lines 0.1 m apart with the model; and, turned upright, lines and dashes 1 mm apart on paper
+    { guid: "lines", index: 3, name: "Lines", kind: "vectorial", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.1, y: 0.1 }, angle: 0, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [] }], image: null },
+    { guid: "dashes", index: 4, name: "Dashes", kind: "vectorial", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.001, y: 0.001 }, angle: Math.PI / 2, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [0.5, 0.5] }], image: null },
+  ],
   lineTypes: [],
   zoneCategories: [],
 };
@@ -354,6 +359,8 @@ const drafting = {
       matrix: [1, 0, 0, 1],
       areaText: null,
     } as DraftFill,
+    { ...where, guid: "hatch", id: "", shape: flat(square(10, 0, 11, 1)), fill: 3, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
+    { ...where, guid: "dashed", id: "", shape: flat(square(20, 0, 21, 1)), fill: 4, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
   ],
   texts: [],
   dimensions: [],
@@ -520,6 +527,27 @@ check(model.skipped["story markers"] === 1 && !model.skipped["objects of no size
 check(!model.objects.some((o) => o.name === "TREE") && model.views[0].items.some((it) => it.shape.kind === "polygon" && near(it.shape.points[0].x, 40000)), "an object placed in a section is its outline there, not in the model");
 const fill = model.drawing.find((d) => d.shape.kind === "polygon" && d.attrs?.fillPattern === 1);
 check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.attrs?.fillFore === 128, "a fill with a hole is one outline round it, in its pen's colour");
+{
+  // a vectorial fill's hatch: one polyline through its dashes, the joins hidden, in its pen
+  const strokes = (x0: number) => {
+    const h = model.drawing.find((d) => d.shape.kind === "polyline" && d.shape.points.length && Math.abs(d.shape.points[0].x - x0) < 1000);
+    if (h?.shape.kind !== "polyline") return null;
+    const pts = h.shape.points;
+    const segs = Array.from({ length: pts.length / 2 }, (_, i) => [pts[2 * i], pts[2 * i + 1]]);
+    return { segs, hidden: h.shape.hidden ?? [], pen: h.attrs?.penFore };
+  };
+  const lines = strokes(10000);
+  check(
+    !!lines && lines.segs.length === 10 && lines.segs.every(([a, b]) => near(a.y, b.y) && near(Math.abs(b.x - a.x), 1000) && near((a.y - 50) % 100, 0)) && lines.hidden.length === 9,
+    "a hatch sized with the model draws its lines across its fill, 0.1 m apart from its origin",
+  );
+  const dashes = strokes(20000);
+  check(
+    !!dashes && dashes.segs.length === 100 && dashes.segs.every(([a, b]) => near(a.x, b.x) && near(Math.abs(b.y - a.y), 50) && near((a.x - 20050) % 100, 0)),
+    "a hatch sized on paper is drawn at the plan's scale, turned by its angle, cut to its dashes",
+  );
+  check(!model.notes.some((n) => /background colour/.test(n)), "vectorial fills aren't counted as drawn by their background");
+}
 
 // written into a drawing and opened again
 const s = openVwx(blankDrawing("mm"));
