@@ -1228,6 +1228,17 @@ const tolerance = (v: number, handle: number, p: Place, at: Pt, value: string): 
 
 // ---- proxy graphics: the shapes of a proxy's drawing (R2000 bytes) -------------------------------------
 
+/**
+ * A proxy graphic as the file holds it: an 8-byte header (the stream's total size, then its record count, which
+ * the reader does not check), then the records. The count is counted here from the records' own sizes.
+ */
+function graphicOf(records: Uint8Array): Uint8Array {
+  const view = new DataView(records.buffer, records.byteOffset, records.byteLength);
+  let count = 0;
+  for (let at = 0; at < records.length; at += view.getUint32(at, true)) count++;
+  return concat(le(8 + records.length, 4), le(count, 4), records);
+}
+
 /** One proxy graphic record: its size (counting the 8 header bytes), its command, an optional count, then doubles. */
 function proxyRecord(type: number, count: number | null, values: number[]): Uint8Array {
   const head = count === null ? 0 : 4;
@@ -1245,11 +1256,11 @@ function proxyRecord(type: number, count: number | null, values: number[]): Uint
   const body = (): void => {};
   const shapes = parseDwg(r2000([
     ...objects(1015),
-    entity(1015, 0x70, 498, at, body, concat(
+    entity(1015, 0x70, 498, at, body, graphicOf(concat(
       proxyRecord(2, null, [1, 2, 0, 3, 0, 0, 1]), // a circle: centre, radius, normal
       proxyRecord(6, 3, [0, 0, 0, 10, 0, 0, 10, 5, 0]), // a polyline of three vertices
       proxyRecord(10, null, [1, 2]), // text: not drawn, left out
-    )),
+    ))),
   ]));
   const base = parseDwg(r2000(objects(1015))).entities.filter((e) => e.type === "CIRCLE").length;
   check(shapes.entities.filter((e) => e.type === "CIRCLE").length === base + 1, "a proxy's circle comes in as a circle");
@@ -1259,7 +1270,7 @@ function proxyRecord(type: number, count: number | null, values: number[]): Uint
 
   const moved = parseDwg(r2000([
     ...objects(1015),
-    entity(1015, 0x71, 498, at, body, concat(proxyRecord(2, null, [1, 2, 0, 3, 0, 0, 1]), proxyRecord(29, null, [0, 0, 0, 0, 0, 0, 0, 0]))),
+    entity(1015, 0x71, 498, at, body, graphicOf(concat(proxyRecord(2, null, [1, 2, 0, 3, 0, 0, 1]), proxyRecord(29, null, [0, 0, 0, 0, 0, 0, 0, 0])))),
   ]));
   check(moved.entities.filter((e) => e.type === "CIRCLE").length === base && moved.skipped.ACAD_PROXY_ENTITY === 1, "a proxy whose graphic moves its shapes with a matrix is refused whole and counted as skipped");
 }
@@ -1301,7 +1312,7 @@ function lwProxy(flags: number, points: [number, number][], o: { constWidth?: nu
   const body = (): void => {};
   const base = parseDwg(r2000(objects(1015)));
   const circlesOf = (d: DwgDrawing): DxfDrawing["entities"] => d.entities.filter((e) => e.type === "CIRCLE");
-  const proxied = (graphic: Uint8Array): DwgDrawing => parseDwg(r2000([...objects(1015), entity(1015, 0x72, 498, at, body, graphic)]));
+  const proxied = (records: Uint8Array): DwgDrawing => parseDwg(r2000([...objects(1015), entity(1015, 0x72, 498, at, body, graphicOf(records))]));
 
   // a colour attribute (14) sets the colour of the shapes after it; the entity's own colour (5) is left for the rest
   const indexed = proxied(concat(rawProxy(14, u32(1)), rawProxy(2, dbls(1, 2, 0, 3, 0, 0, 1))));
@@ -1339,7 +1350,9 @@ function lwProxy(flags: number, points: [number, number][], o: { constWidth?: nu
   const ring = (i: number): readonly Pt[] => (tapers[i]?.shape.kind === "fill" ? tapers[i].shape.rings[0] : []);
   check(tapers.length === 2 && ring(1).length > 4 && ring(0).some((p) => near(p.x, 0, 0.2) && near(p.y, 0, 0.2)) && ring(1).some((p) => near(p.x, 10, 0.4) && near(p.y, 5, 0.4)), "a proxy LWPOLYLINE (33) with widths comes in from its first vertex to its last as tapered fills, the bulged one along its arc");
   const constant = proxied(lwProxy(4, [[0, 0], [10, 0], [10, 5]], { constWidth: 0.5 }));
-  check(constant.entities.find((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline")?.style.weight === 0.5, "a proxy LWPOLYLINE's constant width (43) is kept as its weight");
+  // 0.5 is wider than a 0.25 mm pen, so the constant width (43) is a band 0.5 wide (its start cap at y -0.25, the end at y 5), not a pen weight
+  const band = constant.entities.find((e) => e.type === "LWPOLYLINE" && e.shape.kind === "fill");
+  check(band !== undefined && band.shape.kind === "fill" && Math.min(...band.shape.rings[0].map((p) => p.y)) === -0.25 && Math.max(...band.shape.rings[0].map((p) => p.y)) === 5, "a proxy LWPOLYLINE's constant width (43) of 0.5 is a band 0.5 wide, as its own file would draw it");
   const open = proxied(lwProxy(0, [[1, 1], [2, 2]]));
   check(open.entities.some((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline" && e.shape.points.length === 2), "a proxy LWPOLYLINE with no flags reads its two vertices");
 
@@ -1567,11 +1580,7 @@ if (samples) {
       const a = countsOf(d);
       const b = countsOf(x);
       const differences: string[] = [];
-      // a DWG that does not draw WIPEOUT (the twin has them, as 2D fills): a known gap, printed, not a failure
-      const countGap = Object.keys({ ...a, ...b }).filter((k) => (a[k] ?? 0) !== (b[k] ?? 0));
-      const wipeoutGap = countGap.length === 1 && countGap[0] === "WIPEOUT" && (a.WIPEOUT ?? 0) === 0;
-      if (wipeoutGap) console.log(`note  ${name} matches ${basename(twin)} in 2D (known gap): WIPEOUT is not drawn, the twin has ${b.WIPEOUT}`);
-      else if (!sameCounts(a, b)) differences.push(`objects ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+      if (!sameCounts(a, b)) differences.push(`objects ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
       else {
         for (const type of Object.keys(a)) {
           const p = boxOf(d, type);

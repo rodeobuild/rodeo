@@ -262,8 +262,8 @@ function frameOf(v: MeshView, box: { lo: V; hi: V }, across: BBox): SectionFrame
   return { origin, right: [...v.right], up: [...v.up], toward: [...toward], depth: Infinity, across };
 }
 
-/** The file's named views as the drawing's saved views, each opening in 3D through its camera; a name it has already is left. */
-function placeNamedViews(named: readonly MeshView[]): number {
+/** The file's named views as the drawing's saved views, each opening in 3D through its camera; a name it has already is left. A DXF's VIEW table comes in here too (dxfImport.ts). */
+export function placeNamedViews(named: readonly MeshView[]): number {
   const sv = savedViews();
   if (!sv || !named.length) return 0;
   const have = new Set(sv.names());

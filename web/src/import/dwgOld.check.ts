@@ -79,7 +79,7 @@ function record(gen: number, type: number, flag: number, layer: number, opts: nu
 function buildOld(gen: number, entities: number[][], paper: number[][] = []): { code: string; bytes: Uint8Array } {
   const code = gen === 9 ? "AC1004" : gen === 10 ? "AC1006" : "AC1009";
   const r11 = gen === 11 ? 2 : 0;
-  const sizes = { block: gen === 11 ? 45 : 37, layer: gen === 11 ? 41 : 37, ltype: gen === 11 ? 191 : 187 };
+  const sizes = { block: gen === 11 ? 45 : 37, layer: gen === 11 ? 41 : 37, ltype: gen === 11 ? 191 : 187, style: gen === 11 ? 99 : 97 };
   const blockRec = (name: string, offset: number): number[] => {
     const w = new W().u8(0).name(name, 32);
     if (gen === 11) w.u16(0xffff);
@@ -98,6 +98,13 @@ function buildOld(gen: number, entities: number[][], paper: number[][] = []): { 
     w.name("Solid line", 48).u8(0).u8(0).f64(0);
     for (let i = 0; i < 12; i++) w.f64(0);
     return w.pad(sizes.ltype - w.out.length).out;
+  };
+  // a STYLE record: the name, then the fixed height (33), width factor (41), oblique (49), flags (57), last height (58), font (66)
+  const styleRec = (name: string, font: string, width: number, oblique: number): number[] => {
+    const w = new W().u8(0).name(name, 32);
+    if (gen === 11) w.u16(0xffff);
+    w.f64(0).f64(width).f64(oblique).u8(0).f64(0.2);
+    return w.name(font, sizes.style - w.out.length).out;
   };
   void r11;
   // the block: its BLOCK entity (base point 0,0), a line from (2,3) to (5,6), and its ENDBLK
@@ -119,11 +126,12 @@ function buildOld(gen: number, entities: number[][], paper: number[][] = []): { 
   put(0, new W().name(code, 6).out);
   put(0x14, new W().u32(entitiesAt).u32(entitiesAt + entityBytes.length).u32(blocksAt).u32(blocks.length).out);
   const loc = (size: number, number: number, address: number): number[] => new W().u16(size).u16(number).u16(0).u32(address).out;
-  put(0x2c, [...loc(sizes.block, 1, 0x200), ...loc(sizes.layer, 3, 0x300), ...loc(0, 0, 0), ...loc(sizes.ltype, 1, 0x380), ...loc(0, 0, 0)]);
+  put(0x2c, [...loc(sizes.block, 1, 0x200), ...loc(sizes.layer, 3, 0x300), ...loc(sizes.style, 1, 0xc00), ...loc(sizes.ltype, 1, 0x380), ...loc(0, 0, 0)]);
   // the BLOCK record's offset is 0x40000000 (its BLOCK entity is first in the blocks section)
   put(0x200, blockRec("BLOCK1", 0x40000000));
   put(0x300, [...layerRec("0", 7, 0, 0), ...layerRec("WALLS", 3, 0, 0), ...layerRec("OFF", -2, 0, 0)]);
   put(0x380, ltypeRec("CONTINUOUS"));
+  put(0xc00, styleRec("NOTE", "romans", 0.5, 0.25));
   put(entitiesAt, entityBytes);
   put(blocksAt, blocks);
   return { code, bytes: file };
@@ -140,7 +148,8 @@ console.log("-- built drawings");
 {
   const line = record(11, 1, 0, 1, 0, new W().f64(1).f64(2).f64(3).f64(4).f64(5).f64(6));
   const flatLine = record(11, 1, 4, 1, 0, new W().f64(7).f64(8).f64(9).f64(10));
-  const text = record(11, 7, 4, 0, 0x60, new W().f64(1).f64(4).f64(0.75).tv("FOO").u8(3).f64(2).f64(3), 2);
+  // opts 0x68: the style by index (0, NOTE) before the justification (0x20)
+  const text = record(11, 7, 4, 0, 0x68, new W().f64(1).f64(4).f64(0.75).tv("FOO").u8(0).u8(3).f64(2).f64(3), 2);
   const arc = record(11, 8, 0, 0, 0, new W().f64(5).f64(5).f64(1).f64(Math.PI / 2).f64(Math.PI));
   const circle = record(11, 3, 0, 0, 0, new W().f64(3).f64(1).f64(1));
   const insert = record(11, 14, 0, 0, 0x0f, new W().u16(0).f64(6).f64(1).f64(3).f64(0.5).f64(Math.PI / 6).f64(0.25));
@@ -161,6 +170,10 @@ console.log("-- built drawings");
   check(lines[1] !== undefined && near(num(lines[1].pairs, 10), 7) && near(num(lines[1].pairs, 20), 8) && near(num(lines[1].pairs, 11), 9) && near(num(lines[1].pairs, 21), 10) && num(lines[1].pairs, 31) === 0, "R11: a line with the elevation flag reads 2D points, z zero");
   const t = of("TEXT")[0];
   check(t !== undefined && val(t.pairs, 1) === "FOO" && near(num(t.pairs, 40), 0.75) && near(num(t.pairs, 30), 2) && near(num(t.pairs, 72), 3) && near(num(t.pairs, 11), 2) && near(num(t.pairs, 21), 3), "R11: text value, height, elevation, justification and alignment point read, 16-bit text length");
+  // the TEXT's style is NOTE (index 0 of the STYLE table), so it takes that style's font, width factor and oblique
+  const noteStyle = p.tables.styles.get("NOTE");
+  check(t !== undefined && val(t.pairs, 7) === "NOTE" && noteStyle?.font === "romans" && near(noteStyle.widthFactor, 0.5) && near(noteStyle.oblique, 0.25) && near(noteStyle.height, 0),
+    `R11: the STYLE table's NOTE gives the font (romans), width factor and oblique of the TEXT that names it by index (${JSON.stringify(noteStyle)})`);
   const a = of("ARC")[0];
   check(a !== undefined && near(num(a.pairs, 40), 1) && near(num(a.pairs, 50), 90) && near(num(a.pairs, 51), 180), "R11: arc radius and start and end angles (degrees) read");
   check(of("CIRCLE").length === 1 && near(num(of("CIRCLE")[0].pairs, 40), 1), "R11: circle read with its radius");
@@ -316,6 +329,7 @@ function compareToTwin(parts: OldParts, dxfText: string): string[] {
       const yl = (val(y.pairs, 8) ?? "0").toUpperCase();
       if (xl !== yl) diffs.push(`${where} ${i} ${x.type} layer ${xl} against ${yl}`);
       if (x.type === "TEXT" && val(x.pairs, 1) !== val(y.pairs, 1)) diffs.push(`${where} ${i} TEXT ${val(x.pairs, 1)} against ${val(y.pairs, 1)}`);
+      if (x.type === "TEXT" && (val(x.pairs, 7) ?? "STANDARD").toUpperCase() !== (val(y.pairs, 7) ?? "STANDARD").toUpperCase()) diffs.push(`${where} ${i} TEXT style ${val(x.pairs, 7)} against ${val(y.pairs, 7)}`);
     });
   };
   sameList(parts.model, dxf.entities, "ENTITIES");

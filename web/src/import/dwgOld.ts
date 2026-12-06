@@ -8,7 +8,7 @@
 // next object is always at its start plus its size, even where a field is not read.
 
 import type { Pt } from "../core/types.ts";
-import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type Entry, type Pair } from "./dxf.ts";
+import { aciColor, drawingOf, type Block, type DxfLayer, type DxfLineType, type DxfTables, type DxfTextStyle, type Entry, type Pair } from "./dxf.ts";
 import type { DwgDrawing } from "./dwg.ts";
 
 /** The releases this reader takes, by version code, with their names. */
@@ -167,6 +167,8 @@ interface Ctx {
   readonly bytes: Uint8Array;
   readonly gen: number;
   readonly layerNames: readonly string[];
+  /** the STYLE table's names in table order: a TEXT's style is its index here */
+  readonly styleNames: readonly string[];
   readonly ltypeNames: readonly string[];
   readonly skipped: Record<string, number>;
   readonly unreadable: Record<string, number>;
@@ -247,9 +249,24 @@ export function readOldDwg(bytes: Uint8Array, code: string): OldParts {
       shown: color >= 0 && (flag & 1) === 0,
     });
   }
-  const tables: DxfTables = { layers, lineTypes, styles: new Map(), ltscale: 1 };
+  // STYLE records: the name, then the fixed height (33), the width factor (41), the oblique angle (49), flags (57),
+  // the last height (58) and the primary font file (66), counted from the record's start. R11 has two more bytes
+  // after the name, so every field after it is two bytes further on (the same as the LAYER fields above).
+  const styleTable = locator(2);
+  const styleNames: string[] = [];
+  const styles = new Map<string, DxfTextStyle>();
+  for (let i = 0; i < styleTable.number; i++) {
+    const base = styleTable.address + i * styleTable.size;
+    const name = new Rd(bytes, base + 1).name(32);
+    const field = (off: number): Rd => new Rd(bytes, base + off + r11);
+    const width = field(41).f64();
+    const font = field(66).name(styleTable.size - 66 - r11);
+    styleNames.push(name);
+    styles.set(name.toUpperCase(), { font, widthFactor: width > 0 ? width : 1, oblique: field(49).f64(), height: Math.max(0, field(33).f64()) });
+  }
+  const tables: DxfTables = { layers, lineTypes, styles, ltscale: 1 };
 
-  const ctx: Ctx = { bytes, gen, layerNames, ltypeNames, skipped: {}, unreadable: {} };
+  const ctx: Ctx = { bytes, gen, layerNames, styleNames, ltypeNames, skipped: {}, unreadable: {} };
   const model: Entry[] = [];
   const paper: Entry[] = [];
   readEntities(ctx, entitiesStart, entitiesEnd, model, paper);
@@ -473,7 +490,11 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       if (c.opts & 1) pairs.push(num(50, r.f64()));
       if (c.opts & 2) pairs.push(num(41, r.f64()));
       if (c.opts & 4) pairs.push(num(51, r.f64()));
-      if (c.opts & 8) r.u8(); // the style, by index: the font is not read
+      // the style, by its index in the STYLE table: its name is what the text's font is looked up by
+      if (c.opts & 8) {
+        const index = r.u8();
+        if (index < ctx.styleNames.length) pairs.push({ code: 7, value: ctx.styleNames[index] });
+      }
       if (c.opts & 16) r.u8(); // the generation flags
       if (c.opts & 32) pairs.push(num(72, r.u8()));
       const align = c.opts & 64 ? r.pt2() : null;

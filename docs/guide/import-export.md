@@ -70,7 +70,7 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 ### Import DXF…
 
-**File › Import › Import DXF…** (or dropping a `.dxf` on the window) brings a DXF drawing into the active layer. It reads the same objects as [DWG files](#dwg-files), polylines with their bulges and points as 2D loci, curve-fit and spline-fit polylines as their curves, closed splines closed, wipeouts as white fills and the arrays of the oldest DXF files (AutoCAD 2.10) repeated. A drawing from before AutoCAD 2007 that isn't UTF-8 is read in the code page its header names, so Japanese, Chinese, Korean, Cyrillic and other texts come in right. Each DXF layer becomes a class, and the import is one undo step. Binary DXF files are refused with a message.
+**File › Import › Import DXF…** (or dropping a `.dxf` on the window) brings a DXF drawing into the active layer. It reads the same objects as [DWG files](#dwg-files), polylines with their bulges and points as 2D loci, curve-fit and spline-fit polylines as their curves, closed splines closed, wipeouts as white fills, custom objects as their proxy graphics, and the arrays of the oldest DXF files (AutoCAD 2.10) repeated. A drawing from before AutoCAD 2007 that isn't UTF-8 is read in the code page its header names, so Japanese, Chinese, Korean, Cyrillic and other texts come in right. Each DXF layer becomes a class, and the import is one undo step. Binary DXF files open too.
 
 Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) comes in as a picture when you drop the DXF together with its picture file, cropped to its clip when the clip is a rectangle and mirrored when the drawing mirrors it; a turned image, or one whose picture isn't there, comes in as its outline, and the message names the picture to drop with it. A clip of another shape places the whole picture, and the summary says so.
 
@@ -81,18 +81,20 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - Lines, arcs, circles, ellipses, polylines, splines, points, text, blocks (dynamic blocks too), dimensions, leaders, multileaders, tables and hatches come in at the drawing's own size, each DWG layer becoming a class.
 - Rays and construction lines come in drawn across the drawing, multilines as their lines, tolerance frames as a box with their text, and the graphics a custom object keeps for programs that don't know it (proxy graphics) as lines and circles.
 - Text takes its text style's TrueType font (Arial, Times New Roman…); AutoCAD's own SHX fonts come in in your drawing's font. Multiline text whose colour or size changes part way comes in as one text per run, in its own colour and size, the runs set along their line.
-- A polyline that tapers (its width changing from one end of a segment to the other) comes in as filled shapes; one the same width all along keeps that width as its line weight.
+- A polyline that tapers (its width changing from one end of a segment to the other) comes in as filled shapes. One the same width all along comes in as a filled band of that width when it is wider than 0.25 mm, and keeps a thinner width as its line weight.
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
 - Objects keep their colour (the nearest in your palette) and line weight. Solid and gradient hatches come in filled, patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across when your drawing already has a line type to copy.
 - A drawing with nothing in model space comes in from its paper space.
+- Wipeouts come in as white fills that hide what is under them, and a DXF's objects are drawn in AutoCAD's draw order (Draworder).
+- A DXF's named views become saved views, each opening in 3D through its camera.
 - An arc so shallow it looks straight (it bulges less than a ten-thousandth of its length) comes in as a line, so its circle, which can be kilometres across, doesn't pull the view away from the drawing.
 - A big drawing shows a bar while it is read, and one of 300,000 objects comes in within a few seconds.
 - 3D faces, polyface and polygon meshes, MESH objects, and 3D solids, regions and bodies come in as meshes in their colour, and Top/Plan shows them from above. One in colour 7 (white on AutoCAD's screen, black on paper) is filled light grey so its shape shows in 3D, its edges black. They go in a group of their own beside the 2D objects'. The solids are meshed through [OpenCascade](#step-and-iges), which loads the first time a drawing has one.
 - A block or xref clipped with XCLIP shows only what is inside its boundary, as in AutoCAD: lines, arcs and outlines are cut where they cross it, fills are cut to it, and a text or point stays when its insertion point is inside. An inverted clip (one that hides what is inside) is drawn whole.
 - External references (xrefs) are drawn from their own files, their layers coming in as classes named like AutoCAD's, `SITEPLAN|WALLS`. Drop the files with the drawing to use them straight away; otherwise the import lists the ones it needs and asks for them, and **Import Without Them** leaves them out. An overlay isn't drawn inside another xref, as in AutoCAD.
 
-**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. In a Release 9 to 12 drawing, dimensions come in without their blocks and text in the default font. Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
+**Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. In a Release 9 to 12 drawing, dimensions come in without their blocks. A DWG's draw order and named views aren't read yet. Images, underlays and objects of AutoCAD's vertical apps with no proxy graphics are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
 
 ### MicroStation DGN files
 

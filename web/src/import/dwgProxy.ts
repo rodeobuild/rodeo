@@ -1,6 +1,7 @@
 // DWG proxy graphics: the drawing a proxy entity (an object of a class this reader does not know) carries
-// for the program that wrote the class to show it. The stream is a list of records: a 4-byte size that
-// counts its own 8 header bytes, a 4-byte command number, then its data. The command numbers and the
+// for the program that wrote the class to show it. The stream opens with an 8-byte header (the stream's
+// total size and its record count, as DXF's ACAD_PROXY_ENTITY 310 lines hold it), then a list of records:
+// a 4-byte size that counts its own 8 header bytes, a 4-byte command number, then its data. The command numbers and the
 // layouts of the data are those of ezdxf's ProxyGraphic (MIT licence), read for the numbering and the
 // layouts only, checked against ezdxf's own output on the same bytes (the ODA's DWG reference says the
 // same for the bit-packed LWPOLYLINE, which ezdxf follows). A circle, an arc, text and a polyline keep
@@ -217,6 +218,20 @@ function paddedText(data: Uint8Array, at: number): { text: string; next: number 
   return { text: new TextDecoder("windows-1252").decode(data.subarray(at, end)), next: end + 1 };
 }
 
+/**
+ * The style a proxy's shape is drawn in: the proxy entity's own colour, lineweight and line type codes, with
+ * those the graphic sets (its colour, 62 or 420, replaces both colour codes) in their place.
+ */
+export function proxyStyle(own: readonly Pair[], set: readonly Pair[]): Pair[] {
+  if (set.length === 0) return [...own];
+  const codes = new Set(set.map((p) => p.code));
+  if (codes.has(62) || codes.has(420)) {
+    codes.add(62);
+    codes.add(420);
+  }
+  return [...own.filter((p) => !codes.has(p.code)), ...set];
+}
+
 export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const shapes: ProxyShape[] = [];
@@ -229,7 +244,9 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
   const attributes: Attributes = { colour: [], weight: [], scale: [] };
   /** The graphic's colour, lineweight and scale as they stand now, for a shape drawn with them. */
   const styleOf = (): Pair[] => [...attributes.colour, ...attributes.weight, ...attributes.scale];
-  let index = 0;
+  // a graphic opens with an 8-byte header (its total size, then its record count), as ezdxf reads it; the records follow
+  if (bytes.length < 8) return refuse();
+  let index = 8;
   while (index < bytes.length) {
     if (index + 8 > bytes.length) return refuse();
     const size = view.getUint32(index, true);

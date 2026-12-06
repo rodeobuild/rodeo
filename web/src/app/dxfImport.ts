@@ -217,11 +217,20 @@ async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, sc
   const from = drawing.space === "paper" ? " from its paper space" : "";
   // the pictures it shows (an SVG's images, given beside it or inside it)
   const pictures = await fitPictures(drawing, await decodePictures(drawing));
-  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, `Import ${binaryKind(name)}`, scene, view, from, missing, pictures))) fileIn(bytes, name);
+  const views = await namedViewsOf(drawing);
+  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, `Import ${binaryKind(name)}`, scene, view, from, missing, pictures, views))) fileIn(bytes, name);
   if (drawing.missingImages?.length) {
     const n = drawing.missingImages.length;
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the ${binaryKind(name)} together with ${drawing.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
+}
+
+/** What saves a drawing's named views (a DXF's VIEW table) as saved views, loaded only when it has some. */
+async function namedViewsOf(drawing: DxfDrawing): Promise<(() => number) | null> {
+  const named = drawing.views ?? [];
+  if (!named.length) return null;
+  const { placeNamedViews } = await import("./rhinoLayouts.ts");
+  return () => placeNamedViews(named);
 }
 
 /** Files from this many bytes up show the loading bar while they are read and while they are placed. */
@@ -271,7 +280,8 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
   const pictures = await fitPictures(meshed, await decodePictures(meshed));
-  if (await whileShown(name, file.size, () => placeDrawing(meshed, name, "Import DXF", scene, view, "", read.missing, pictures))) fileIn(file, name);
+  const views = await namedViewsOf(meshed);
+  if (await whileShown(name, file.size, () => placeDrawing(meshed, name, "Import DXF", scene, view, "", read.missing, pictures, views))) fileIn(file, name);
   if (meshed.missingImages?.length) {
     const n = meshed.missingImages.length;
     toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF together with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
@@ -443,6 +453,7 @@ function placeDrawing(
   from: string,
   missing: readonly string[] = [],
   pictures: ReadonlyMap<DxfShape, Picture> = new Map(),
+  namedViews: (() => number) | null = null,
 ): boolean {
   const session = store.session;
   // the picker is open while the user chooses, so the layer is read again here
@@ -620,12 +631,15 @@ function placeDrawing(
     setEditGroup(null, groups);
     zoomToSelection(scene, view);
   }
+  // the file's named views (a DXF's VIEW table) as saved views, once the drawing is in
+  const views = namedViews?.() ?? 0;
   const kinds = Object.keys(skipped)
     .filter((k) => skipped[k] > 0)
     .sort();
   const left = kinds.reduce((n, k) => n + skipped[k], 0);
   const shown = hidden > 0 ? ` (${hidden} on layers that are off or frozen, in hidden classes)` : "";
-  const head = count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${from}${shown}`;
+  const viewsSaid = views > 0 ? ` and ${views} named ${views === 1 ? "view" : "views"}` : "";
+  const head = count === 0 ? `Nothing imported from ${name}${from}` : `Imported ${count} ${count === 1 ? "object" : "objects"}${viewsSaid}${from}${shown}`;
   toast(left > 0 ? `${head}; skipped ${left} (${kinds.join(", ")})` : head, "info");
   if (missing.length > 0) toast(`${missing.length === 1 ? "External reference" : "External references"} not found: ${missing.join(", ")}`, "info");
   return true;

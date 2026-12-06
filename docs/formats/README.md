@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3634 parts: 304 ✅, 2162 🟡, 298 🟠, 870 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3634 parts: 304 ✅, 2167 🟡, 297 🟠, 866 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -53,7 +53,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 251 | 2 | 212 | 19 | 18 | 1% | 85% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 29 | 96 | 18 | 11 | 19% | 81% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 146 | 8 | 100 | 19 | 19 | 5% | 74% | 2026-12-06 | Draw WIPEOUT (class) as its fill: read its layout (ACadSharp's readCadImage, see Open questions) and emit its… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 146 | 8 | 102 | 18 | 18 | 5% | 75% | 2026-12-06 | Read the pre-R13 DIMENSION's anonymous block (`*D2`), so the dimension line is drawn as the twins draw it. Th… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-06 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 96 | 5 | 58 | 9 | 24 | 5% | 66% | 2026-12-06 | Hatch line patterns as lines (ON_HatchPattern's lines per pattern name, the pattern table's fill-type field,… |
 | [Blender (.blend)](blend.md) | 77 | 3 | 42 | 5 | 27 | 4% | 58% | 2026-12-06 | Compare the public 5.x files with a Blender 5 (any install; none here): object counts, face counts and extent… |
@@ -79,7 +79,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 4 | 73 | 1 | 26 | 4% | 74% | 2026-12-06 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 4 | 76 | 1 | 23 | 4% | 77% | 2026-12-06 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 86 | 0 | 64 | 4 | 18 | 0% | 74% | 2026-12-06 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 82 | 0 | 62 | 4 | 16 | 0% | 76% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |

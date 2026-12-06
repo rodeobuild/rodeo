@@ -298,6 +298,56 @@ function zOf(s: DxfShape): unknown {
     `a two-point boundary is a rectangle: the top-left 2 by 2 pixels of a 4 by 4 picture (${JSON.stringify(rring)})`);
 }
 
+// ---- SORTENTSTABLE: the draw order AutoCAD keeps (DRAWORDER) -----------------------------------------------
+
+{
+  // The file lists a WIPEOUT (handle 10) before a LINE (handle 20). Without a sort table the file order is the
+  // draw order, so the WIPEOUT is drawn first. A SORTENTSTABLE gives the LINE sort handle 1 and the WIPEOUT 50:
+  // AutoCAD draws the ascending sort handles, so the LINE goes first and the WIPEOUT is drawn over it.
+  const entities: (readonly [number, string])[] = [
+    [0, "WIPEOUT"], [5, "10"], [8, "0"], [10, "0"], [20, "0"], [11, "2"], [21, "0"], [12, "0"], [22, "2"], [13, "10"], [23, "10"],
+    [280, "1"], [91, "4"], [14, "-0.5"], [24, "-0.5"], [14, "9.5"], [24, "-0.5"], [14, "9.5"], [24, "9.5"], [14, "-0.5"], [24, "9.5"],
+    [0, "LINE"], [5, "20"], [8, "0"], [10, "0"], [20, "0"], [11, "5"], [21, "5"],
+  ];
+  const tables = (sorts: readonly (readonly [number, string])[]): string => dxf([
+    ...header(),
+    [0, "SECTION"], [2, "TABLES"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"], ...entities, [0, "ENDSEC"],
+    ...(sorts.length > 0 ? [[0, "SECTION"], [2, "OBJECTS"], ...sorts, [0, "ENDSEC"]] as (readonly [number, string])[] : []),
+    [0, "EOF"],
+  ]);
+  const order = (text: string): string[] => parseDxf(text).entities.map((e) => e.type);
+  const plain = order(tables([]));
+  check(JSON.stringify(plain) === '["WIPEOUT","LINE"]', `with no sort table the file order is the draw order (${JSON.stringify(plain)})`);
+  const sorted = order(tables([
+    [0, "SORTENTSTABLE"], [5, "30"], [330, "1F"], [331, "20"], [5, "1"], [331, "10"], [5, "50"],
+  ]));
+  check(JSON.stringify(sorted) === '["LINE","WIPEOUT"]', `a SORTENTSTABLE draws the entities in ascending sort handle order (${JSON.stringify(sorted)})`);
+  // an entity with no pair keeps its own handle as its sort handle: the WIPEOUT (10) now comes before a LINE (20)
+  // that the table moves to sort handle 0x100
+  const own = order(tables([
+    [0, "SORTENTSTABLE"], [5, "30"], [330, "1F"], [331, "20"], [5, "100"],
+  ]));
+  check(JSON.stringify(own) === '["WIPEOUT","LINE"]', `an entity with no pair sorts by its own handle (${JSON.stringify(own)})`);
+}
+
+// WIPEOUT's flags: the show bit (70 bit 1) decides whether it is drawn, and clipping off (280 0) covers the whole picture
+{
+  const unclipped = parseDxf(drawingOf([
+    [0, "WIPEOUT"], [8, "0"], [10, "1"], [20, "1"], [11, "1"], [21, "0"], [12, "0"], [22, "1"], [13, "4"], [23, "4"],
+    [70, "7"], [280, "0"], [71, "2"], [91, "3"], [14, "0"], [24, "0"], [14, "1"], [24, "0"], [14, "1"], [24, "1"],
+  ]));
+  const ring = unclipped.entities[0]?.shape.kind === "fill" ? unclipped.entities[0].shape.rings[0] : [];
+  check(ring.length === 4 && near(Math.min(...ring.map((p) => p.x)), 1) && near(Math.max(...ring.map((p) => p.x)), 5) && near(Math.max(...ring.map((p) => p.y)), 5),
+    `a WIPEOUT with clipping off covers its whole 4 by 4 picture, not its boundary (${JSON.stringify(ring)})`);
+  const hidden = parseDxf(drawingOf([
+    [0, "WIPEOUT"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"], [12, "0"], [22, "1"], [13, "4"], [23, "4"],
+    [70, "6"], [280, "0"],
+  ]));
+  check(hidden.entities.every((e) => e.shape === null), "a WIPEOUT with its show bit clear (70 6) is not drawn (no shape)");
+}
+
 function near(a: number, b: number, tol = 1e-9): boolean {
   return Math.abs(a - b) <= tol;
 }
@@ -377,8 +427,36 @@ function near(a: number, b: number, tol = 1e-9): boolean {
     [0, "ENDSEC"], [0, "EOF"],
   ]));
   const [plain, own] = lw.entities.filter((e) => e.type === "LWPOLYLINE");
-  check(plain?.style.weight === 0.5 && plain.shape.kind === "polyline" && plain.shape.points.length === 2, "a constant width of 0.5 is the pen weight of a polyline with none of its own");
-  check(own?.style.weight === 0.25, "a polyline's own weight (370, 25) beats its constant width");
+  // 0.5 is wider than the 0.25 mm pen threshold, so the constant width is a band 0.5 wide either side of the line's 5 units
+  const band = plain?.shape.kind === "fill" ? plain.shape.rings[0] : [];
+  check(band.length === 4 && Math.min(...band.map((p) => p.y)) === -0.25 && Math.max(...band.map((p) => p.y)) === 0.25 && Math.max(...band.map((p) => p.x)) === 5,
+    `a constant width of 0.5 (wider than a 0.25 mm pen) is a band 0.5 wide along the polyline (${JSON.stringify(band)})`);
+  check(own?.style.weight === 0.25 && own.shape.kind === "polyline", "a polyline's own weight (370, 25) beats its constant width: it stays a line at that weight");
+  // a constant width at or below 0.25 mm stays a pen weight
+  const thin = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [43, "0.2"], [10, "0"], [20, "0"], [10, "5"], [20, "0"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  check(thin.entities[0]?.shape.kind === "polyline" && thin.entities[0].style.weight === 0.2, "a constant width of 0.2 (at most 0.25 mm) stays a pen weight of 0.2");
+  // a mitred corner: an L of two 10 unit segments, 2 wide, joins at the outer and inner corners' mitre points (9,1) and (11,-1)
+  const el = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "3"], [70, "0"], [43, "2"], [10, "0"], [20, "0"], [10, "10"], [20, "0"], [10, "10"], [20, "10"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const elRing = el.entities[0]?.shape.kind === "fill" ? el.entities[0].shape.rings[0] : [];
+  check(elRing.length === 6 && elRing.some((p) => near(p.x, 9) && near(p.y, 1)) && elRing.some((p) => near(p.x, 11) && near(p.y, -1)),
+    `a band's corners are mitred: the L of two segments joins at (9, 1) inside and (11, -1) outside (${JSON.stringify(elRing)})`);
+  // a closed square 2 wide is two rings: the outer edge (12 square) and the inner one (8 square) that the fill leaves open
+  const sq = parseDxf(dxf([
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "4"], [70, "1"], [43, "2"], [10, "0"], [20, "0"], [10, "10"], [20, "0"], [10, "10"], [20, "10"], [10, "0"], [20, "10"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const rings = sq.entities[0]?.shape.kind === "fill" ? sq.entities[0].shape.rings : [];
+  const span = (r: readonly Pt[]): number => Math.max(...r.map((p) => p.x)) - Math.min(...r.map((p) => p.x));
+  check(rings.length === 2 && rings.map(span).sort((a, b) => a - b).join() === "8,12", `a closed band is an outer and an inner ring, 12 and 8 across (${rings.map(span).join(", ")})`);
 }
 
 // ---- tapered polylines: a segment with a vertex width (40, 41) is a filled outline, the rest stay lines ----
@@ -399,7 +477,7 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   ]));
   const kinds = mixed.entities.map((e) => e.shape.kind);
   check(kinds.length === 2 && kinds[0] === "fill" && kinds[1] === "polyline", `a mixed polyline is an outline and a line (${kinds.join(", ")})`);
-  check(mixed.entities[1]?.style.weight === 0.5, "the plain part keeps the constant width as its pen weight");
+  check(mixed.entities[1]?.style.weight === 0.5, "the plain part keeps the constant width as its pen weight, where the file's vertices give widths of their own");
   // a 2D POLYLINE takes its vertices' widths, and its header's default when a vertex has none
   const poly = parseDxf(drawingOf([
     [0, "POLYLINE"], [8, "0"], [66, "1"], [70, "0"], [40, "0.6"], [41, "0.6"],
@@ -407,7 +485,7 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   ]));
   const polyKinds = poly.entities.map((e) => e.shape.kind);
   // its one segment is 0.6 wide at both ends (the header's default), the same all along: a polyline at that pen weight, as group 43's
-  check(polyKinds.length === 1 && polyKinds[0] === "polyline" && poly.entities[0]?.style.weight === 0.6, `a 2D POLYLINE with the header's 0.6 width all along is a polyline at that weight (${polyKinds.join(", ")})`);
+  check(polyKinds.length === 1 && polyKinds[0] === "fill", `a 2D POLYLINE with the header's 0.6 width all along (wider than 0.25 mm) is a band (${polyKinds.join(", ")})`);
   const polyTaper = parseDxf(drawingOf([
     [0, "POLYLINE"], [8, "0"], [66, "1"], [70, "0"], [40, "0.6"], [41, "0.6"],
     [0, "VERTEX"], [8, "0"], [10, "0"], [20, "0"], [41, "0.2"], [0, "VERTEX"], [8, "0"], [10, "4"], [20, "0"], [0, "SEQEND"],
@@ -651,6 +729,97 @@ if (samples) {
 check(dxfFontFamily("arial.ttf") === "Arial" && dxfFontFamily("TIMES.TTF") === "Times New Roman" && dxfFontFamily("C:\\Windows\\Fonts\\cour.ttf") === "Courier New", "TrueType files name their families (arial.ttf is Arial, TIMES.TTF Times New Roman, a path's cour.ttf Courier New)");
 check(dxfFontFamily("txt") === undefined && dxfFontFamily("romans.shx") === undefined && dxfFontFamily("") === undefined && dxfFontFamily(undefined) === undefined, "SHX fonts (txt, romans.shx) and none leave the drawing's default");
 check(dxfFontFamily("Arial Unicode MS") === "Arial Unicode MS" && dxfFontFamily("bahnschrift.ttf") === "Bahnschrift", "a family written out stays as it is; an unknown file is its name in title case");
+
+// ---- ACAD_PROXY_ENTITY: its 310 graphic drawn as DWG proxies draw it ------------------------------------------
+
+{
+  // a proxy graphic as DWG and DXF hold it: an 8-byte header (its total size, then its record count), then the records,
+  // each a size (counting its own 8 header bytes), a command and its doubles (the layout dwg.check.ts builds)
+  const doubles = (...values: number[]): Uint8Array => {
+    const out = new Uint8Array(values.length * 8);
+    const view = new DataView(out.buffer);
+    values.forEach((x, i) => view.setFloat64(i * 8, x, true));
+    return out;
+  };
+  const record = (command: number, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(8 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, out.length, true);
+    view.setUint32(4, command, true);
+    out.set(data, 8);
+    return out;
+  };
+  const graphic = (...records: Uint8Array[]): Uint8Array => {
+    const body = Uint8Array.from(records.flatMap((r) => [...r]));
+    const out = new Uint8Array(8 + body.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, out.length, true);
+    view.setUint32(4, records.length, true);
+    out.set(body, 8);
+    return out;
+  };
+  const hexOf = (b: Uint8Array): string => [...b].map((x) => x.toString(16).padStart(2, "0").toUpperCase()).join("");
+  // the proxy entity: its layer, then its graphic as 310 lines of 254 hex digits (after the size 160), then its object data (after 161)
+  const proxyOf = (layer: string, bytes: Uint8Array, objectData = "0000"): (readonly [number, string])[] => {
+    const hex = hexOf(bytes);
+    const lines: (readonly [number, string])[] = [];
+    for (let i = 0; i < hex.length; i += 254) lines.push([310, hex.slice(i, i + 254)]);
+    return [[0, "ACAD_PROXY_ENTITY"], [8, layer], [90, "498"], [160, String(bytes.length)], ...lines, [161, "2"], [310, objectData]];
+  };
+
+  // a circle (2: centre, radius, normal) and a polyline (6) with its three vertices, on the proxy's layer 7
+  const drawn = parseDxf(drawingOf(proxyOf("7", graphic(
+    record(2, doubles(1, 2, 0, 3, 0, 0, 1)),
+    record(6, Uint8Array.from([3, 0, 0, 0, ...doubles(0, 0, 0, 10, 0, 0, 10, 5, 0)])), // a polyline: its count (3), then three vertices
+  ))));
+  const arcs = drawn.entities.flatMap((e) => (e.type === "CIRCLE" && e.shape.kind === "arc" ? [{ arc: e.shape, layer: e.layer }] : []));
+  const circle = arcs[0];
+  check(arcs.length === 1 && near(circle.arc.center.x, 1) && near(circle.arc.center.y, 2) && near(circle.arc.radius, 3) && circle.layer === "7",
+    "a proxy entity's circle record comes in as a circle, on the proxy's layer 7");
+  check(drawn.entities.some((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline" && e.shape.points.length === 3), "a proxy entity's polyline record comes in with its three vertices");
+  check(drawn.skipped.ACAD_PROXY_ENTITY === undefined, "a proxy entity whose shapes are read is not counted as skipped");
+
+  // the object data after 161 is not drawing: a circle record in it is not drawn
+  const objectOnly = parseDxf(drawingOf(proxyOf("0", graphic(), hexOf(record(2, doubles(1, 2, 0, 3, 0, 0, 1))))));
+  check(objectOnly.entities.length === 0, "a proxy entity's object data (after 161) is not read as its drawing");
+
+  // a matrix (29) moves what follows, so the graphic is refused whole and the proxy is counted as skipped
+  const moved = parseDxf(drawingOf(proxyOf("0", graphic(record(2, doubles(1, 2, 0, 3, 0, 0, 1)), record(29, doubles(0, 0, 0, 0, 0, 0, 0, 0))))));
+  check(moved.entities.length === 0 && moved.skipped.ACAD_PROXY_ENTITY === 1, "a proxy entity whose graphic moves its shapes with a matrix is refused and counted as skipped");
+}
+
+
+// ---- VIEW table: named views as saved views (in millimetres, z up) -----------------------------------------------
+
+{
+  // three views in $INSUNITS millimetres: a plan view, the same turned 90 degrees, and a perspective with a 50 mm lens
+  const text = dxf([
+    ...header(),
+    [0, "SECTION"], [2, "TABLES"],
+    [0, "TABLE"], [2, "VIEW"], [70, "3"],
+    [0, "VIEW"], [2, "Top"], [40, "10"], [41, "20"], [10, "0"], [20, "0"], [11, "0"], [21, "0"], [31, "1"], [12, "5"], [22, "5"], [32, "0"], [42, "50"], [50, "0"], [71, "0"],
+    [0, "VIEW"], [2, "Spin"], [40, "10"], [41, "20"], [10, "0"], [20, "0"], [11, "0"], [21, "0"], [31, "1"], [12, "5"], [22, "5"], [32, "0"], [42, "50"], [50, "90"], [71, "0"],
+    [0, "VIEW"], [2, "Persp"], [40, "36"], [41, "20"], [10, "0"], [20, "0"], [11, "0"], [21, "0"], [31, "1"], [12, "0"], [22, "0"], [32, "0"], [42, "50"], [50, "0"], [71, "1"],
+    [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"], [0, "ENDSEC"],
+    [0, "EOF"],
+  ]);
+  const views = parseDxf(text).views ?? [];
+  const vecNear = (a: readonly number[], b: readonly number[]): boolean => a.every((x, i) => near(x, b[i], 1e-9));
+  check(views.map((v) => v.name).join(",") === "Top,Spin,Persp", `the VIEW table's three views come in by name (${views.map((v) => v.name).join(", ")})`);
+  const top = views[0];
+  check(top !== undefined && top.projection === "parallel" && vecNear(top.direction, [0, 0, -1]) && vecNear(top.up, [0, 1, 0]) && vecNear(top.right, [1, 0, 0]),
+    "a plan view looks down -z with its up on +y and its right on +x");
+  check(top !== undefined && near(top.frustum.left, -10) && near(top.frustum.right, 10) && near(top.frustum.bottom, -5) && near(top.frustum.top, 5) && vecNear(top.target ?? [], [5, 5, 0]),
+    "a parallel view's edges are its width and height around its centre, and its target is its target point");
+  const spin = views[1];
+  check(spin !== undefined && vecNear(spin.up, [-1, 0, 0]), `a view twisted 90 degrees has its up turned to -x (${JSON.stringify(spin?.up)})`);
+  const persp = views[2];
+  // a 36 mm film with a 50 mm lens: a 36 unit view height is seen from 50 units off, as (36 / 2) / tan(atan(18 / 50))
+  check(persp !== undefined && persp.projection === "perspective" && vecNear(persp.location, [0, 0, 50]) && near(persp.frustum.near, 5),
+    `a perspective view is seen from its lens distance (${JSON.stringify(persp?.location)})`);
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

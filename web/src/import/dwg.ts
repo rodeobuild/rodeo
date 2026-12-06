@@ -6,7 +6,7 @@
 // the Open Design Alliance's freely published "Open Design Specification for .dwg files"; ACadSharp
 // (MIT licence) was the cross-check where the specification is unclear.
 
-import { proxyGraphic } from "./dwgProxy.ts";
+import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import type { Pt } from "../core/types.ts";
 import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
@@ -1329,15 +1329,6 @@ function proxyClassDrawn(name: string): boolean {
  * The entity's own colour, lineweight and line type scale, with those a proxy graphic's shape sets in
  * their place. A colour the graphic sets (62 or 420) replaces both colour codes of the entity.
  */
-function proxyStyle(own: readonly Pair[], set: readonly Pair[]): Pair[] {
-  if (set.length === 0) return [...own];
-  const codes = new Set(set.map((p) => p.code));
-  if (codes.has(62) || codes.has(420)) {
-    codes.add(62);
-    codes.add(420);
-  }
-  return [...own.filter((p) => !codes.has(p.code)), ...set];
-}
 
 function readObject(
   f: DwgFile,
@@ -1894,6 +1885,7 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
       // a table begins as an insert of the anonymous block that draws it
       if (className === "ACAD_TABLE") return { ...insertEntity(c, false), type: "ACAD_TABLE" };
       if (className === "MULTILEADER") return multileaderEntity(c);
+      if (className === "WIPEOUT") return wipeoutEntity(c);
       return { type: name || "UNKNOWN", pairs: [] };
   }
 }
@@ -2314,6 +2306,33 @@ function rayEntity(c: Ctx, type: "RAY" | "XLINE"): Body {
   const start = m.bd3();
   const dir = m.bd3();
   return { type, pairs: [...at(10, start), ...at(11, dir)] };
+}
+
+/**
+ * A WIPEOUT, a class of its own (from R2000). Its data is an IMAGE's picture frame, with no picture: a class
+ * version, the insertion point and the pixel vectors (3BD each), the image size (2RD), the display flags (BS,
+ * bit 1 shows it), the clipping state (B), brightness, contrast and fade (RC), from R2010 the clip mode (B), then
+ * the clip boundary's type (BS: 1 a rectangle, 2 a polygon) and its vertices (BL count, 2RD each). It comes back
+ * as the DXF group codes of a WIPEOUT (10 to 13, 70, 280, 71, 91 and 14/24), which the DXF walker draws.
+ */
+function wipeoutEntity(c: Ctx): Body {
+  const m = c.m;
+  const version = m.bl();
+  const at0 = m.bd3();
+  const u = m.bd3();
+  const v = m.bd3();
+  const size = m.rd2();
+  const flags = m.bs();
+  const clipping = m.bit();
+  m.byte(); // brightness
+  m.byte(); // contrast
+  m.byte(); // fade
+  if (c.f.v >= 1024) m.bit(); // clip mode
+  const boundary = m.bs();
+  const count = m.bl();
+  const pairs: Pair[] = [pair(90, version), ...at3(10, at0), ...at3(11, u), ...at3(12, v), ...at(13, size), pair(70, flags), pair(280, clipping), pair(71, boundary), pair(91, count)];
+  for (let k = 0; k < count; k++) pairs.push(...at(14, m.rd2()));
+  return { type: "WIPEOUT", pairs };
 }
 
 /**

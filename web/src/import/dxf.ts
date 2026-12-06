@@ -7,8 +7,10 @@
 
 import type { Affine, NewShape, Pt } from "../core/types.ts";
 import { clipEntities, clipOf } from "./xclip.ts";
+import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT, TEXT_LINE_HEIGHT } from "../core/geometry.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
+import type { MeshView } from "./mesh.ts";
 
 /**
  * Most objects one drawing may expand to, blocks and arrays included. A drawing of 300,000
@@ -232,6 +234,8 @@ export interface DxfDrawing {
   readonly hiddenLayers: ReadonlySet<string>;
   /** the external references the drawing defines, each with whether its file was given */
   readonly xrefs: readonly DxfXref[];
+  /** the named views of the VIEW table, in millimetres and z up (the importer saves them as views); absent or empty when there are none */
+  readonly views?: readonly MeshView[];
   /** the file names of IMAGEs whose picture was not given beside the drawing (their outlines are drawn instead) */
   readonly missingImages?: readonly string[];
 }
@@ -291,9 +295,30 @@ export interface DxfTables {
   readonly styles: ReadonlyMap<string, DxfTextStyle>;
   /** the drawing's line type scale */
   readonly ltscale: number;
+  /** the VIEW table's named views, as the file gives them (see DxfView); absent when the reader has none */
+  readonly views?: readonly DxfView[];
 }
 
-const NO_TABLES: DxfTables = { layers: new Map(), lineTypes: new Map(), styles: new Map(), ltscale: 1 };
+/** A named view of the VIEW table as the file gives it, in file units. */
+export interface DxfView {
+  readonly name: string;
+  /** the view's height and width at its target (40, 41) */
+  readonly height: number;
+  readonly width: number;
+  /** the view's centre (10, 20), in its own plane, from its target */
+  readonly centre: Pt;
+  /** the direction from the target toward the eye (11, 21, 31) */
+  readonly direction: readonly [number, number, number];
+  /** the target point (12, 22, 32) */
+  readonly target: readonly [number, number, number];
+  /** the lens length in millimetres (42) and the twist angle in degrees (50) */
+  readonly lens: number;
+  readonly twist: number;
+  /** a perspective view (71 bit 1); a parallel one otherwise */
+  readonly perspective: boolean;
+}
+
+const NO_TABLES: DxfTables = { layers: new Map(), lineTypes: new Map(), styles: new Map(), ltscale: 1, views: [] };
 /** How an entity draws when nothing says otherwise, and what by block means outside any insert. */
 const PLAIN: DxfStyle = { color: BLACK, weight: null, lineType: null };
 
@@ -411,7 +436,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
   const { blocks, xrefs } = blocksOf(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
   return {
-    entities: leadersNamed(withClips(withAcis(withImages(entriesOf(sections.get("ENTITIES") ?? []), objects), acds), objects), tables),
+    entities: leadersNamed(withClips(withAcis(withImages(withProxyGraphics(inDrawOrder(entriesOf(sections.get("ENTITIES") ?? []), objects)), objects), acds), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
     insunits: insUnits(header),
@@ -472,12 +497,14 @@ export function drawingOf(
   drawRays(w);
   const hiddenLayers = new Set([...tables.layers].filter(([, l]) => !l.shown).map(([name]) => name));
   for (const name of w.hidden) hiddenLayers.add(name);
+  const mmPerUnit = MM_PER_INSUNITS[insunits] ?? 1;
   return {
     entities: w.entities,
     meshes: w.meshes,
     solids: w.solids,
     skipped: w.skipped,
-    mmPerUnit: MM_PER_INSUNITS[insunits] ?? 1,
+    mmPerUnit,
+    views: (tables.views ?? []).map((v) => meshViewOf(v, mmPerUnit)),
     hiddenLayers,
     xrefs: xrefs.map((x) => ({ name: x.name, path: x.path, overlay: x.overlay, found: sources.has(x.name.toUpperCase()) })),
     missingImages: [...w.missing],
@@ -791,6 +818,70 @@ function blocksOf(list: readonly Entry[]): { blocks: Map<string, Block>; xrefs: 
 /** The entities whose shape is ACIS data: solids, regions and bodies. */
 export const ACIS_TYPES = new Set(["3DSOLID", "REGION", "BODY"]);
 
+/** A VIEW table entry: its height, width, centre, direction and target (groups 40, 41, 10, 20, 11 to 31, 12 to 32), lens, twist and mode. */
+function viewOf(e: Entry, name: string): DxfView {
+  const vec = (code: number): [number, number, number] => [numOf(e, code), numOf(e, code + 10), numOf(e, code + 20)];
+  return {
+    name,
+    height: numOf(e, 40, 1),
+    width: numOf(e, 41, 1),
+    centre: { x: numOf(e, 10), y: numOf(e, 20) },
+    direction: vec(11),
+    target: vec(12),
+    lens: numOf(e, 42, 50),
+    twist: numOf(e, 50),
+    perspective: (numOf(e, 71) & 1) === 1,
+  };
+}
+
+/**
+ * A DXF view as a MeshView in millimetres, z up. The eye sits on the view direction from the target: a parallel view's
+ * edges are its extent around its centre, and a perspective one's are the same as seen from the eye, which is the
+ * distance at which the view's height spans the angle its lens gives (a 36 mm film, so the half angle is atan(18 / lens)).
+ * The view's up is world z made square to the direction (the y axis in a plan view), turned by its twist.
+ */
+function meshViewOf(v: DxfView, mm: number): MeshView {
+  const len = Math.hypot(...v.direction) || 1;
+  const d = v.direction.map((x) => x / len) as [number, number, number];
+  // the up: z made square to the direction, or y where the direction is z itself (a plan view)
+  let up: [number, number, number] = [0, 0, 1];
+  const along = d[2];
+  up = [-along * d[0], -along * d[1], 1 - along * d[2]];
+  if (Math.hypot(...up) < 1e-9) up = [0, 1, 0];
+  const ul = Math.hypot(...up);
+  up = [up[0] / ul, up[1] / ul, up[2] / ul];
+  // right = up x d: x right, y up, z toward the eye, as a camera has them
+  let right: [number, number, number] = [up[1] * d[2] - up[2] * d[1], up[2] * d[0] - up[0] * d[2], up[0] * d[1] - up[1] * d[0]];
+  // the twist turns the up and the right about the direction
+  const t = (v.twist * Math.PI) / 180;
+  const turnedUp: [number, number, number] = [0, 1, 2].map((i) => up[i] * Math.cos(t) - right[i] * Math.sin(t)) as [number, number, number];
+  right = [0, 1, 2].map((i) => right[i] * Math.cos(t) + up[i] * Math.sin(t)) as [number, number, number];
+  const target = v.target.map((x) => x * mm) as [number, number, number];
+  // a parallel view's eye is one view height away, which is beyond its extent; a perspective one's from its lens
+  const halfAngle = Math.atan(18 / v.lens);
+  const dist = v.perspective ? (v.height / 2) / Math.tan(halfAngle) : v.height;
+  const location = [0, 1, 2].map((i) => target[i] + d[i] * dist * mm) as [number, number, number];
+  // the edges on the near plane: the extent itself for a parallel view, and scaled to the near plane for a perspective one
+  const near = v.perspective ? 0.1 : 1;
+  const scale = (v.perspective ? near : 1) * mm;
+  return {
+    name: v.name,
+    projection: v.perspective ? "perspective" : "parallel",
+    location,
+    direction: [-d[0], -d[1], -d[2]],
+    up: turnedUp,
+    right,
+    frustum: {
+      left: (v.centre.x - v.width / 2) * scale,
+      right: (v.centre.x + v.width / 2) * scale,
+      bottom: (v.centre.y - v.height / 2) * scale,
+      top: (v.centre.y + v.height / 2) * scale,
+      near: (v.perspective ? dist * near : 0) * mm,
+    },
+    target,
+  };
+}
+
 /** A solid, region or body by its handle (upper-case hex, as DXF writes it), with its ACIS data when the file has it. */
 export interface AcisObject {
   readonly type: string;
@@ -857,9 +948,80 @@ function withImages(list: readonly Entry[], objects: ReadonlyMap<string, Entry>)
   });
 }
 
+/** The group codes a proxy entity passes to the shapes its graphic draws: its layer, line type, lineweight, colour and visibility. */
+const PROXY_OWN_CODES = new Set([6, 8, 48, 60, 62, 67, 370, 420]);
+
+/**
+ * The proxy graphics stream of an ACAD_PROXY_ENTITY: the 310 lines between its graphics size (160, or 92 before
+ * R2010) and its object data size (161, or 93). The object data after those is not drawing, so it is left out.
+ */
+function proxyGraphicHex(pairs: readonly Pair[]): string {
+  let inGraphic = false;
+  let hex = "";
+  for (const p of pairs) {
+    if (p.code === 160 || p.code === 92) inGraphic = true;
+    else if (p.code === 161 || p.code === 93) inGraphic = false;
+    else if (p.code === 310 && inGraphic) hex += p.value.trim();
+  }
+  return hex;
+}
+
+/**
+ * An ACAD_PROXY_ENTITY's drawing: its graphic is the same stream a DWG proxy carries, so dwgProxy.ts reads it,
+ * and each shape it draws comes in as an entity of its own in the place of the proxy, on the proxy's layer and
+ * in its colour unless the graphic sets one (as dwg.ts does for DWG proxies). A proxy with no graphic, or one
+ * the decoder refuses, stays as it is, so the walk counts it as skipped.
+ */
+function withProxyGraphics(list: readonly Entry[]): Entry[] {
+  const out: Entry[] = [];
+  for (const e of list) {
+    const hex = e.type === "ACAD_PROXY_ENTITY" ? proxyGraphicHex(e.pairs) : "";
+    const graphic = hex.length > 0 ? proxyGraphic(fromHex(hex)) : null;
+    if (!graphic || graphic.refused || graphic.shapes.length === 0) {
+      out.push(e);
+      continue;
+    }
+    const own = e.pairs.filter((p) => PROXY_OWN_CODES.has(p.code));
+    for (const shape of graphic.shapes) out.push({ type: shape.type, pairs: [...shape.pairs, ...proxyStyle(own, shape.style)] });
+  }
+  return out;
+}
+
 /** The key a picture file is found by: its base name in upper case, so a path from another machine still matches. */
 function imageKey(path: string): string {
   return (path.split(/[\\/]/).pop() ?? "").trim().toUpperCase();
+}
+
+/**
+ * The draw order AutoCAD keeps in its SORTENTSTABLE objects (DRAWORDER). Each table pairs an entity's handle
+ * (331) with a sort handle (the 5 after it), and AutoCAD draws the entities in ascending sort handle order.
+ * An entity with no pair keeps its own handle as its sort handle, so the file order stands for the rest when
+ * handles ascend in the file. With no table the file order is the draw order. The sort is stable, so entities
+ * with equal keys keep their file order.
+ */
+function inDrawOrder(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
+  const sortOf = new Map<string, string>();
+  for (const o of objects.values()) {
+    if (o.type !== "SORTENTSTABLE") continue;
+    let entity = "";
+    for (const p of o.pairs) {
+      if (p.code === 331) entity = p.value.trim().toUpperCase();
+      else if (p.code === 5 && entity !== "") {
+        sortOf.set(entity, p.value.trim().toUpperCase());
+        entity = "";
+      }
+    }
+  }
+  if (sortOf.size === 0) return list as Entry[];
+  const keyOf = (e: Entry): bigint => {
+    const handle = (rawOf(e, 5) ?? "").trim().toUpperCase();
+    const sort = sortOf.get(handle) ?? handle;
+    return /^[0-9A-F]+$/.test(sort) ? BigInt(`0x${sort}`) : BigInt(0);
+  };
+  return list
+    .map((e, index) => ({ e, index, key: keyOf(e) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.index - b.index))
+    .map((x) => x.e);
 }
 
 function withClips(list: readonly Entry[], objects: ReadonlyMap<string, Entry>): Entry[] {
@@ -968,9 +1130,14 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
   const layers = new Map<string, DxfLayer>();
   const lineTypes = new Map<string, DxfLineType>();
   const styles = new Map<string, DxfTextStyle>();
+  const views: DxfView[] = [];
   for (const e of list) {
     const name = (rawOf(e, 2) ?? "").trim();
     if (!name) continue;
+    if (e.type === "VIEW") {
+      views.push(viewOf(e, name));
+      continue;
+    }
     if (e.type === "LAYER") {
       // a negative colour is a layer turned off; flag 1 is a frozen one
       const aci = numOf(e, 62, 7);
@@ -994,7 +1161,7 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
       });
     }
   }
-  return { layers, lineTypes, styles, ltscale: ltscale > 0 ? ltscale : 1 };
+  return { layers, lineTypes, styles, ltscale: ltscale > 0 ? ltscale : 1, views };
 }
 
 // ---- entry access -----------------------------------------------------------------
@@ -1125,10 +1292,14 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
     }
     case "LWPOLYLINE": {
       const closed = (numOf(e, 70) & 1) === 1;
-      // a constant width (43) is kept as the pen weight unless the entity has a weight (370) of its own
+      // a constant width (43) is every vertex's width when the vertices give none of their own (their widths win)
       const width = numOf(e, 43, 0);
-      const kept = numOf(e, 370, -1) < 0 && width > 0 ? { ...style, weight: width } : style;
-      pushPolyline(w, e, layer, polylineParts(m, lwVertices(e, true), closed), kept);
+      const verts = lwVertices(e, true);
+      const constant = width > 0 && !verts.some((v) => (v.start ?? 0) > 0 || (v.end ?? 0) > 0);
+      const widened = constant ? verts.map((v) => ({ ...v, start: width, end: width })) : verts;
+      // a file whose vertices give their own widths keeps the constant width (43) as the pen weight of its plain segments
+      const kept = numOf(e, 370, -1) < 0 && width > 0 && !constant ? { ...style, weight: width * unitMm(w) } : style;
+      pushPolyline(w, e, layer, polylineParts(m, widened, closed, unitMm(w), numOf(e, 370, -1) < 0), kept);
       return;
     }
     case "POLYLINE": {
@@ -1163,7 +1334,7 @@ function readOne(e: Entry, kids: readonly Entry[], w: Walk, place: Place): void 
         push(w, e.type, layer, withZ(polylineShape(m, tracePoints(verts, closed), closed), heights), style);
         return;
       }
-      pushPolyline(w, e, layer, polylineParts(m, verts, closed), style);
+      pushPolyline(w, e, layer, polylineParts(m, verts, closed, unitMm(w), numOf(e, 370, -1) < 0), style);
       return;
     }
     case "SOLID":
@@ -1503,7 +1674,7 @@ function xrefTables(outer: DxfTables, own: DxfTables, prefix: string, hidden: Se
     layers.set(key, layer);
     if (!layer.shown) hidden.add(key);
   }
-  return { layers, lineTypes: new Map([...outer.lineTypes, ...own.lineTypes]), styles: new Map([...outer.styles, ...own.styles]), ltscale: own.ltscale };
+  return { layers, lineTypes: new Map([...outer.lineTypes, ...own.lineTypes]), styles: new Map([...outer.styles, ...own.styles]), ltscale: own.ltscale, views: own.views };
 }
 
 /**
@@ -1944,20 +2115,21 @@ function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
 
 /**
  * A WIPEOUT, which hides what is under it: a filled area in the paper's colour. Its clip boundary (14, in
- * pixels of the image from its insertion point 10 along the pixel vectors 11 and 12) is the outline, or its
- * image's rectangle (13 the size in pixels) when it has no boundary. A WIPEOUT with show off (280 0) is skipped.
+ * pixels of the image from its insertion point 10 along the pixel vectors 11 and 12) is the outline when its
+ * clipping is on (280 1), or its image's rectangle (13 the size in pixels) when it is off or has no boundary.
+ * Whether it is shown is its display flags' bit 1 (70, 7 in AutoCAD's files); a WIPEOUT with that bit clear is skipped.
  */
 function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   const at = pointOf(e, 10);
   const u = pointOf(e, 11);
   const v = pointOf(e, 12);
-  if (!at || !u || !v || numOf(e, 280, 1) === 0) {
+  if (!at || !u || !v || (numOf(e, 70, 7) & 1) === 0) {
     push(w, e.type, layer, null, style);
     return;
   }
   const pixel = (x: number, y: number): Pt => ({ x: at.x + u.x * x + v.x * y, y: at.y + u.y * x + v.y * y });
   const size = pointOf(e, 13) ?? { x: 1, y: 1 };
-  const boundary = clipBoundary(e, size.y);
+  const boundary = numOf(e, 280, 1) === 0 ? [] : clipBoundary(e, size.y);
   const outline = boundary.length >= 3 ? boundary.map((p) => pixel(p.x, p.y)) : [pixel(0, 0), pixel(size.x, 0), pixel(size.x, size.y), pixel(0, size.y)];
   const ring = outline.map((p) => applyPt(m, p));
   push(w, e.type, layer, ring.length >= 3 ? { kind: "fill", rings: [ring] } : null, { ...style, color: 0xffffff, index: undefined });
@@ -2640,7 +2812,7 @@ function lineShape(m: Affine, a: Pt, b: Pt): DxfShape | null {
  * (taperOutline). The other segments are kept as polylines, one for each run of them, at the pen weight. A polyline with
  * no widths is one polyline, as before. Empty when it has no segment.
  */
-function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean): { parts: DxfShape[]; width?: number } {
+function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean, unit: number, banded: boolean): { parts: DxfShape[]; width?: number } {
   const n = verts.length;
   if (n < 2) return { parts: [] };
   const tapered = (v: Vertex): boolean => (v.start ?? 0) > 0 || (v.end ?? 0) > 0;
@@ -2650,9 +2822,16 @@ function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean): { 
     return shape ? [shape] : [];
   };
   if (!drawn.some(tapered)) return { parts: whole() };
-  // the same width all along, start and end, is a constant width: one polyline drawn at that weight, as group 43's
+  // the same width all along, start and end, is a constant width. At or below BAND_ABOVE_MM it is a pen weight, one
+  // polyline drawn at that weight (in millimetres); wider, it is a band as wide as AutoCAD draws it (bandOutline)
   const w0 = drawn[0].start ?? 0;
-  if (w0 > 0 && drawn.every((v) => (v.start ?? 0) === w0 && (v.end ?? 0) === w0)) return { parts: whole(), width: w0 };
+  if (w0 > 0 && drawn.every((v) => (v.start ?? 0) === w0 && (v.end ?? 0) === w0)) {
+    if (banded && w0 * unit > BAND_ABOVE_MM) {
+      const band = bandOutline(m, tracePoints(verts, closed), closed, w0 / 2);
+      return { parts: band ? [band] : [] };
+    }
+    return { parts: whole(), width: w0 * unit };
+  }
   const out: DxfShape[] = [];
   let run: Pt[] = [];
   const flush = (): void => {
@@ -2674,6 +2853,74 @@ function polylineParts(m: Affine, verts: readonly Vertex[], closed: boolean): { 
   }
   flush();
   return { parts: out };
+}
+
+/**
+ * The widest constant width, in millimetres, that stays a pen weight. A polyline no wider than this is a line at
+ * the thinnest standard plotting weight (0.25 mm), which reads the same as a band of that width on screen; wider
+ * ones are bands in drawing units, which is what AutoCAD draws (a pen weight would be in paper millimetres, so a
+ * 10 unit wide polyline would be drawn 48 times too wide at 1:48).
+ */
+const BAND_ABOVE_MM = 0.25;
+
+/** The millimetres one of the drawing's units is, from its $INSUNITS (1 when none is given). */
+function unitMm(w: Walk): number {
+  return MM_PER_INSUNITS[w.insunits] ?? 1;
+}
+
+/**
+ * A constant-width polyline as a band: its centre line's points (`pts`, the bulges sampled) with each edge offset by
+ * `half` to either side. Where two segments meet, the offsets are joined at their mitre point while it lies within
+ * twice `half` of the vertex (a miter limit of 2), and bevelled (both offsets kept) beyond that. An open polyline's
+ * ends are square. A closed one is two rings, the outer edge and the inner one, which the fill leaves open as a hole.
+ * Null when the centre line has no length.
+ */
+function bandOutline(m: Affine, pts: readonly Pt[], closed: boolean, half: number): DxfShape | null {
+  const pl: Pt[] = [];
+  for (const p of pts) if (pl.length === 0 || !same(pl[pl.length - 1], p)) pl.push(p);
+  if (closed && pl.length > 1 && same(pl[0], pl[pl.length - 1])) pl.pop();
+  const n = pl.length;
+  if (n < 2 || (!closed && n < 2)) return null;
+  const segs = closed ? n : n - 1;
+  const normals: Pt[] = [];
+  for (let k = 0; k < segs; k++) {
+    const a = pl[k];
+    const b = pl[(k + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!(len > 0)) return null;
+    normals.push({ x: -(b.y - a.y) / len, y: (b.x - a.x) / len });
+  }
+  /** one side's offset points: sign +1 to the left of the direction of travel, -1 to the right */
+  const side = (sign: number): Pt[] => {
+    const out: Pt[] = [];
+    for (let k = 0; k < n; k++) {
+      const p = pl[k];
+      const inSeg = closed || k > 0 ? normals[(k - 1 + segs) % segs] : null;
+      const outSeg = closed || k < n - 1 ? normals[k % segs] : null;
+      if (!inSeg || !outSeg) {
+        const nrm = inSeg ?? outSeg;
+        if (nrm) out.push({ x: p.x + sign * nrm.x * half, y: p.y + sign * nrm.y * half });
+        continue;
+      }
+      const bx = inSeg.x + outSeg.x;
+      const by = inSeg.y + outSeg.y;
+      const bl = Math.hypot(bx, by);
+      const cos = bl > 1e-12 ? bl / 2 : 0;
+      const dist = cos > 1e-9 ? half / cos : Infinity;
+      if (dist <= 2 * half) {
+        // the mitre point: along the bisector of the two normals, at the distance the offsets meet at
+        out.push({ x: p.x + sign * (bx / bl) * dist, y: p.y + sign * (by / bl) * dist });
+      } else {
+        out.push({ x: p.x + sign * inSeg.x * half, y: p.y + sign * inSeg.y * half });
+        out.push({ x: p.x + sign * outSeg.x * half, y: p.y + sign * outSeg.y * half });
+      }
+    }
+    return out;
+  };
+  const left = side(1);
+  const right = side(-1);
+  if (closed) return { kind: "fill", rings: [left.map((p) => applyPt(m, p)), right.map((p) => applyPt(m, p))] };
+  return { kind: "fill", rings: [[...left, ...right.reverse()].map((p) => applyPt(m, p))] };
 }
 
 /**
