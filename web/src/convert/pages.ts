@@ -308,7 +308,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     reads: "Rodeo reads glTF and GLB models with their colours, in metres.",
     writes: "A binary glTF in metres: each object a named mesh under its layer, with its colours.",
     readLimits:
-      "Lines, points, textures and Draco-compressed files are left out. A .gltf whose buffers are in separate files is left out too, .",
+      "Lines, points, textures and Draco-compressed files are left out. A .gltf whose buffers are in separate files is left out too.",
     keeps: "each object is a named mesh under its layer",
   },
   {
@@ -322,7 +322,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     kind: "3d",
     reads: "Rodeo reads OBJ meshes with their vertex colours; you choose the units and the up axis.",
     writes: "An OBJ in metres with vertex colours, an object per mesh.",
-    readLimits: "Lines, points and textures are left out, .",
+    readLimits: "Lines, points and textures are left out.",
     keeps: "each mesh is an object of its own",
   },
   {
@@ -403,7 +403,7 @@ export const PAGE_FORMATS: readonly PageFormat[] = [
     kind: "3d",
     reads: "Rodeo reads 3D Studio meshes with their material colours.",
     writes: "A 3D Studio file for older renderers.",
-    readLimits: "Lines, points and textures are left out, .",
+    readLimits: "Lines, points and textures are left out.",
     keeps: "the objects are numbered",
     writeLimits: "Each object is split at the format's limit of 65,535 vertices.",
   },

@@ -27,6 +27,7 @@ import {
   parseDxf,
   type DxfDrawing,
   type DxfLineType,
+  type DxfShape,
   type DxfMesh,
   type DxfPlacement,
   type XrefSource,
@@ -260,7 +261,7 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
   const read = await withXrefs(drawing, name, (xrefs) => parseDxf(text, xrefs, images), options);
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
-  const pictures = await decodePictures(meshed);
+  const pictures = await fitPictures(meshed, await decodePictures(meshed));
   if (await whileShown(name, file.size, () => placeDrawing(meshed, name, "Import DXF", scene, view, "", read.missing, pictures))) fileIn(file, name);
   if (meshed.missingImages?.length) {
     const n = meshed.missingImages.length;
@@ -282,6 +283,103 @@ async function decodePictures(drawing: DxfDrawing): Promise<Map<Uint8Array, Pict
     if (e.shape.kind !== "picture" || out.has(e.shape.bytes)) continue;
     try {
       out.set(e.shape.bytes, await pictureOf(new Blob([new Uint8Array(e.shape.bytes)])));
+    } catch {
+      // drawn as its outline
+    }
+  }
+  return out;
+}
+
+/** Where an IMAGE's picture goes on the drawing and which part of the picture shows there. */
+interface PictureFit {
+  /** the part of the drawing the picture covers: its rectangle, cut to its clip */
+  show: { x0: number; y0: number; x1: number; y1: number };
+  /** the part of the picture that shows, as fractions across from its left and down from its top */
+  part: { left: number; top: number; right: number; bottom: number };
+  /** its rows run towards -x, or its columns towards -y: the picture is mirrored that way */
+  flipX: boolean;
+  flipY: boolean;
+  /** its clip isn't a rectangle along the axes, so the picture is placed whole */
+  wholeForClip: boolean;
+}
+
+/**
+ * How an IMAGE's picture is placed from its corners (pixel (0, 0) first, then along its rows, then the far
+ * corner, then along its columns) and its clip: "turned" when its rows don't run along x or its columns along
+ * y (Rodeo's image is square to the axes), "clipped away" when its clip leaves none of it.
+ */
+function pictureFit(corners: readonly Pt[], clip: readonly Pt[] | null): PictureFit | "turned" | "clipped away" {
+  const [c0, c1, , c3] = corners;
+  const u = { x: c1.x - c0.x, y: c1.y - c0.y };
+  const v = { x: c3.x - c0.x, y: c3.y - c0.y };
+  const tol = 1e-6 * Math.max(1, Math.hypot(u.x, u.y), Math.hypot(v.x, v.y));
+  if (Math.abs(u.y) > tol || Math.abs(v.x) > tol || Math.abs(u.x) <= tol || Math.abs(v.y) <= tol) return "turned";
+  const box = axisBox(corners);
+  if (!box) return "turned";
+  const flipX = u.x < 0;
+  const flipY = v.y < 0;
+  let show = box;
+  let wholeForClip = false;
+  if (clip) {
+    const cb = clip.length === 4 ? axisBox(clip) : null;
+    if (!cb) wholeForClip = true;
+    else {
+      show = { x0: Math.max(box.x0, cb.x0), y0: Math.max(box.y0, cb.y0), x1: Math.min(box.x1, cb.x1), y1: Math.min(box.y1, cb.y1) };
+      if (!(show.x1 - show.x0 > tol && show.y1 - show.y0 > tol)) return "clipped away";
+    }
+  }
+  const w = box.x1 - box.x0;
+  const h = box.y1 - box.y0;
+  // across from the picture's left, down from its top: its top row is at the far end of its columns
+  const fx = (x: number): number => (flipX ? box.x1 - x : x - box.x0) / w;
+  const fy = (y: number): number => (flipY ? y - box.y0 : box.y1 - y) / h;
+  const part = {
+    left: Math.min(fx(show.x0), fx(show.x1)),
+    right: Math.max(fx(show.x0), fx(show.x1)),
+    top: Math.min(fy(show.y0), fy(show.y1)),
+    bottom: Math.max(fy(show.y0), fy(show.y1)),
+  };
+  return { show, part, flipX, flipY, wholeForClip };
+}
+
+/** The part of a picture that shows, mirrored as it is placed; the picture itself when all of it shows unmirrored. */
+async function cutPicture(pic: Picture, fit: PictureFit): Promise<Picture> {
+  const { left, top, right, bottom } = fit.part;
+  const whole = left <= 1e-9 && top <= 1e-9 && right >= 1 - 1e-9 && bottom >= 1 - 1e-9;
+  if (whole && !fit.flipX && !fit.flipY) return pic;
+  const bitmap = await createImageBitmap(new Blob([new Uint8Array(pic.bytes)], { type: pic.mime }));
+  try {
+    const sx = left * bitmap.width;
+    const sy = top * bitmap.height;
+    const sw = (right - left) * bitmap.width;
+    const sh = (bottom - top) * bitmap.height;
+    const width = Math.max(1, Math.round(sw));
+    const height = Math.max(1, Math.round(sh));
+    const canvas = h("canvas", { attrs: { width: String(width), height: String(height) } });
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2D canvas");
+    ctx.translate(fit.flipX ? width : 0, fit.flipY ? height : 0);
+    ctx.scale(fit.flipX ? -1 : 1, fit.flipY ? -1 : 1);
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, pic.mime, 0.92));
+    if (!blob) throw new Error("the picture could not be cut");
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: pic.mime, width, height };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Each IMAGE's picture as it is placed (cut to its clip, mirrored), by the IMAGE; one that can't be placed or cut is left out. */
+async function fitPictures(drawing: DxfDrawing, pictures: ReadonlyMap<Uint8Array, Picture>): Promise<Map<DxfShape, Picture>> {
+  const out = new Map<DxfShape, Picture>();
+  for (const e of drawing.entities) {
+    const s = e.shape;
+    const pic = s.kind === "picture" ? pictures.get(s.bytes) : undefined;
+    if (s.kind !== "picture" || !pic || out.has(s)) continue;
+    const fit = pictureFit(s.corners, s.clip);
+    if (typeof fit !== "object") continue;
+    try {
+      out.set(s, await cutPicture(pic, fit));
     } catch {
       // drawn as its outline
     }
@@ -335,7 +433,7 @@ function placeDrawing(
   view: View,
   from: string,
   missing: readonly string[] = [],
-  pictures: ReadonlyMap<Uint8Array, Picture> = new Map(),
+  pictures: ReadonlyMap<DxfShape, Picture> = new Map(),
 ): boolean {
   const session = store.session;
   // the picker is open while the user chooses, so the layer is read again here
@@ -426,14 +524,18 @@ function placeDrawing(
         // an IMAGE whose picture came with the file and lies square to the axes is the picture; a turned
         // one, or one the browser can't open, stays its outline and is counted
         if (p.picture) {
-          const pic = pictures.get(p.picture.bytes);
-          const box = axisBox(p.picture.corners);
-          if (pic && box && s.canAdd("image")) {
-            items.push({ p, shape: { kind: "image", ...box, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
-            if (p.picture.clip) skipped["IMAGE clip (picture placed whole)"] = (skipped["IMAGE clip (picture placed whole)"] ?? 0) + 1;
+          const pic = pictures.get(p.picture.source);
+          const fit = pictureFit(p.picture.corners, p.picture.clip);
+          if (pic && typeof fit === "object" && s.canAdd("image")) {
+            items.push({ p, shape: { kind: "image", ...fit.show, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
+            if (fit.wholeForClip) skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] = (skipped["IMAGE clip that isn't a rectangle (picture placed whole)"] ?? 0) + 1;
             continue;
           }
-          const why = pic && box ? "IMAGE (drawing has no picture to copy)" : pic ? "turned IMAGE (drawn as its outline)" : "IMAGE picture unreadable (drawn as its outline)";
+          if (fit === "clipped away") {
+            skipped["IMAGE clipped away"] = (skipped["IMAGE clipped away"] ?? 0) + 1;
+            continue;
+          }
+          const why = fit === "turned" ? "turned IMAGE (drawn as its outline)" : pic ? "IMAGE (drawing has no picture to copy)" : "IMAGE picture unreadable (drawn as its outline)";
           skipped[why] = (skipped[why] ?? 0) + 1;
         }
         // a text is made turned and justified about its anchor

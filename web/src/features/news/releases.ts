@@ -28,7 +28,7 @@ export const RELEASES: readonly Release[] = [
     `Rodeo now opens MicroStation, SVG, HPGL plot files, LAS and E57 point clouds, VRML and X3D, AMF, LandXML, CityGML, gbXML, GeoJSON and KML files, AutoCAD drawings back to Release 9, and reads much more of the formats it already knew.
 - MicroStation V7 DGN files open and import with their lines, shapes, arcs and text; a V8 file says what to do instead.
 - AutoCAD Release 9, 10, 11 and 12 DWG files open, as well as R13 to 2018; binary DXF files open too, and DXF and DWG text keeps its TrueType font.
-- Rays, construction lines, multilines, tolerance frames and custom objects' proxy graphics come in from DXF and DWG; a DXF's images come in as pictures when dropped with their picture files.
+- Rays, construction lines, multilines, tolerance frames and custom objects' proxy graphics come in from DXF and DWG; a DXF's images come in as pictures, cropped to their clips, when dropped with their picture files, and wipeouts and clipped images sit where AutoCAD shows them.
 - SVG drawings open and import (File › Import › Import SVG…) as lines, shapes, fills and text, each Inkscape or Illustrator layer a class.
 - HP-GL and HP-GL/2 plot files (.plt, .hpgl) open and import with each pen a class.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.

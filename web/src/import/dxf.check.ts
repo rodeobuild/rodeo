@@ -238,17 +238,37 @@ function zOf(s: DxfShape): unknown {
   const line3 = d.entities.find((e) => e.type === "3DLINE");
   check(line3?.shape.kind === "line" && JSON.stringify(zOf(line3.shape)) === "[1,3]", "a 3DLINE is a line, and it keeps its heights");
 
-  // WIPEOUT: a filled area in the paper's colour, its outline from the clip boundary in pixels along the vectors
+  // WIPEOUT: a filled area in the paper's colour, its outline from the clip boundary in pixels along the vectors.
+  // The boundary counts from the top-left pixel's centre, y down: (-0.5, -0.5) is the top-left corner (GDAL, ezdxf)
   const wipe = parseDxf(drawingOf([
     [0, "WIPEOUT"], [8, "0"], [10, "0"], [20, "0"], [11, "2"], [21, "0"], [12, "0"], [22, "2"], [13, "10"], [23, "10"],
-    [280, "1"], [91, "4"], [14, "0"], [24, "0"], [14, "10"], [24, "0"], [14, "10"], [24, "10"], [14, "0"], [24, "10"],
+    [280, "1"], [91, "4"], [14, "-0.5"], [24, "-0.5"], [14, "9.5"], [24, "-0.5"], [14, "9.5"], [24, "9.5"], [14, "-0.5"], [24, "9.5"],
   ]));
   const fill = wipe.entities[0];
-  check(fill?.shape.kind === "fill" && fill.style.color === 0xffffff && fill.shape.kind === "fill" && fill.shape.rings[0].length === 4 && fill.shape.rings[0][2].x === 20,
-    "a WIPEOUT is a white fill over its boundary, the boundary scaled by its pixel vectors");
+  const ring = fill?.shape.kind === "fill" ? fill.shape.rings[0] : [];
+  check(fill?.shape.kind === "fill" && fill.style.color === 0xffffff && ring.length === 4 && near(ring[0].x, 0) && near(ring[0].y, 20) && near(ring[2].x, 20) && near(ring[2].y, 0),
+    `a WIPEOUT is a white fill over its boundary, top-left first, the boundary scaled by its pixel vectors (${JSON.stringify(ring)})`);
+  // GDAL's wipeout.dxf: a 1 by 1 wipeout at -0.075 with 0.15 vectors and a boundary of ±0.5 covers -0.075 to 0.075
+  const gdal = parseDxf(drawingOf([
+    [0, "WIPEOUT"], [8, "0"], [10, "-0.075"], [20, "-0.075"], [11, "0.15"], [21, "0"], [12, "0"], [22, "0.15"], [13, "1"], [23, "1"],
+    [280, "1"], [71, "2"], [91, "5"], [14, "0.5"], [24, "-0.5"], [14, "-0.5"], [24, "-0.5"], [14, "-0.5"], [24, "0.5"], [14, "0.5"], [24, "0.5"], [14, "0.5"], [24, "-0.5"],
+  ]));
+  const gring = gdal.entities[0]?.shape.kind === "fill" ? gdal.entities[0].shape.rings[0] : [];
+  check(gring.length === 5 && Math.min(...gring.map((p) => p.x)) === -0.075 && near(Math.max(...gring.map((p) => p.x)), 0.075) && near(Math.max(...gring.map((p) => p.y)), 0.075),
+    `a WIPEOUT's boundary of ±0.5 pixels covers its rectangle from the insertion point, as GDAL reads its wipeout.dxf (${JSON.stringify(gring)})`);
+  // a rectangular boundary (71 = 1) is two opposite corners
+  const rect = parseDxf(drawingOf([
+    [0, "WIPEOUT"], [8, "0"], [10, "0"], [20, "0"], [11, "1"], [21, "0"], [12, "0"], [22, "1"], [13, "4"], [23, "4"],
+    [280, "1"], [71, "1"], [91, "2"], [14, "-0.5"], [24, "-0.5"], [14, "1.5"], [24, "1.5"],
+  ]));
+  const rring = rect.entities[0]?.shape.kind === "fill" ? rect.entities[0].shape.rings[0] : [];
+  check(rring.length === 4 && near(Math.min(...rring.map((p) => p.x)), 0) && near(Math.max(...rring.map((p) => p.x)), 2) && near(Math.min(...rring.map((p) => p.y)), 2) && near(Math.max(...rring.map((p) => p.y)), 4),
+    `a two-point boundary is a rectangle: the top-left 2 by 2 pixels of a 4 by 4 picture (${JSON.stringify(rring)})`);
 }
 
-const near = (a: number, b: number, tol = 1e-9): boolean => Math.abs(a - b) <= tol;
+function near(a: number, b: number, tol = 1e-9): boolean {
+  return Math.abs(a - b) <= tol;
+}
 
 // ---- text styles: a STYLE table's width factor, oblique angle, font and fixed height reach its TEXT ----
 
@@ -359,6 +379,18 @@ const near = (a: number, b: number, tol = 1e-9): boolean => Math.abs(a - b) <= t
   const clipped = parseDxf(doc(...image([[0, 0], [4, 0], [0, 2]])), new Map(), new Map([["PHOTO.PNG", bytes]]));
   const cut = clipped.entities.find((e) => e.type === "IMAGE")?.shape;
   check(cut?.kind === "picture" && cut.clip !== null && cut.clip.length === 3, "a picture's clip boundary comes with it, three points");
+  // a boundary in pixels from the top-left pixel's centre: (-0.5, -0.5) to (1.5, 0.5) is the top-left 2 by 1 pixels
+  const corner = parseDxf(doc(...image([[-0.5, -0.5], [1.5, 0.5]])), new Map(), new Map([["PHOTO.PNG", bytes]]));
+  const cc = corner.entities.find((e) => e.type === "IMAGE")?.shape;
+  const ccClip = cc?.kind === "picture" ? cc.clip : null;
+  check(!!ccClip && ccClip.length === 4 && near(Math.min(...ccClip.map((p) => p.x)), 0) && near(Math.max(...ccClip.map((p) => p.x)), 2) && near(Math.min(...ccClip.map((p) => p.y)), 1) && near(Math.max(...ccClip.map((p) => p.y)), 2),
+    `a two-point clip is the picture's top-left 2 by 1 pixels (${JSON.stringify(ccClip)})`);
+  // the boundary AutoCAD writes for an unclipped picture, the whole of it, is no clip; clipping off (280 0) is none either
+  const full = parseDxf(doc(...image([[-0.5, -0.5], [3.5, 1.5]])), new Map(), new Map([["PHOTO.PNG", bytes]]));
+  const off = parseDxf(doc(...image([[0, 0], [4, 0], [0, 2]]), [280, "0"]), new Map(), new Map([["PHOTO.PNG", bytes]]));
+  const fullPic = full.entities.find((e) => e.type === "IMAGE")?.shape;
+  const offPic = off.entities.find((e) => e.type === "IMAGE")?.shape;
+  check(fullPic?.kind === "picture" && fullPic.clip === null && offPic?.kind === "picture" && offPic.clip === null, "a boundary round the whole picture, or clipping off, is no clip");
 }
 
 // ---- binary DXF: the same drawing as bytes (one-byte or two-byte group codes) reads as its ASCII twin ---

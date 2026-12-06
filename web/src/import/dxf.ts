@@ -1828,6 +1828,23 @@ function mtextStyle(e: Entry, style: DxfStyle): DxfStyle {
   return index >= 1 && index <= 255 ? { ...style, color: aciColor(index), index } : style;
 }
 
+/** Whether a pixel coordinate is within a thousandth of a pixel of 0. */
+function near0(v: number): boolean {
+  return Math.abs(v) < 1e-3;
+}
+
+/**
+ * An IMAGE's or WIPEOUT's clip boundary (14, 24) as pixel coordinates from the picture's bottom-left corner, y
+ * up, as its pixel vectors run. The file counts from the top-left pixel's centre, y down, so (-0.5, -0.5) is
+ * the picture's top-left corner (as ezdxf and GDAL read it): x + 0.5 across, height - y - 0.5 up. Two points
+ * (a rectangular boundary, 71 = 1) are opposite corners of a rectangle.
+ */
+function clipBoundary(e: Entry, height: number): Pt[] {
+  const raw = repeatedPoints(e, 14);
+  const pts = raw.length === 2 ? [raw[0], { x: raw[1].x, y: raw[0].y }, raw[1], { x: raw[0].x, y: raw[1].y }] : raw;
+  return pts.map((p) => ({ x: p.x + 0.5, y: height - p.y - 0.5 }));
+}
+
 /**
  * An IMAGE: a raster picture on the rectangle of its pixels, from its insertion point (10) along the pixel
  * vectors (11 across, 12 up) to its size in pixels (13). Its clip boundary (14, in pixels) cuts it when it
@@ -1846,8 +1863,10 @@ function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   }
   const pixel = (x: number, y: number): Pt => ({ x: at.x + u.x * x + v.x * y, y: at.y + u.y * x + v.y * y });
   const corners = [pixel(0, 0), pixel(size.x, 0), pixel(size.x, size.y), pixel(0, size.y)];
-  const boundary = repeatedPoints(e, 14);
-  const clipped = boundary.length >= 3 ? boundary.map((p) => pixel(p.x, p.y)) : null;
+  // clipping off (280 0), or a boundary that is the whole picture (what AutoCAD writes for an unclipped one), is no clip
+  const boundary = numOf(e, 280, 1) === 0 ? [] : clipBoundary(e, size.y);
+  const whole = boundary.length === 4 && boundary.every((p) => (near0(p.x) || near0(p.x - size.x)) && (near0(p.y) || near0(p.y - size.y)));
+  const clipped = boundary.length >= 3 && !whole ? boundary.map((p) => pixel(p.x, p.y)) : null;
   const file = (rawOf(e, 1) ?? "").trim();
   const picture = file !== "" ? w.images.get(imageKey(file)) : undefined;
   if (file !== "" && picture) {
@@ -1874,8 +1893,8 @@ function wipeout(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): 
     return;
   }
   const pixel = (x: number, y: number): Pt => ({ x: at.x + u.x * x + v.x * y, y: at.y + u.y * x + v.y * y });
-  const boundary = repeatedPoints(e, 14);
-  const size = pointOf(e, 13) ?? { x: 0, y: 0 };
+  const size = pointOf(e, 13) ?? { x: 1, y: 1 };
+  const boundary = clipBoundary(e, size.y);
   const outline = boundary.length >= 3 ? boundary.map((p) => pixel(p.x, p.y)) : [pixel(0, 0), pixel(size.x, 0), pixel(size.x, size.y), pixel(0, size.y)];
   const ring = outline.map((p) => applyPt(m, p));
   push(w, e.type, layer, ring.length >= 3 ? { kind: "fill", rings: [ring] } : null, { ...style, color: 0xffffff, index: undefined });
@@ -3019,7 +3038,7 @@ export interface DxfPlacement {
   readonly style: DxfStyle;
   readonly text?: TextTurn;
   /** an IMAGE's picture, its corners and clip in world units: `shape` is then its outline, for when it can't be placed */
-  readonly picture?: { readonly corners: readonly Pt[]; readonly clip: readonly Pt[] | null; readonly bytes: Uint8Array; readonly file: string };
+  readonly picture?: { readonly corners: readonly Pt[]; readonly clip: readonly Pt[] | null; readonly bytes: Uint8Array; readonly file: string; readonly source: DxfShape };
   /** filled in its colour, with no pen: a solid hatch, a SOLID or a TRACE */
   readonly filled?: boolean;
   /** a fill's loops (even-odd), when it has holes or more than one loop; `shape` is then its first */
@@ -3074,7 +3093,7 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
         return {
           ...base,
           shape: { kind: "polygon", points: outline, closed: true },
-          picture: { corners: s.corners.map(sc), clip: s.clip ? s.clip.map(sc) : null, bytes: s.bytes, file: s.file },
+          picture: { corners: s.corners.map(sc), clip: s.clip ? s.clip.map(sc) : null, bytes: s.bytes, file: s.file, source: s },
         };
       }
       case "strokes": {

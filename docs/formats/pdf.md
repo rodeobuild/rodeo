@@ -235,7 +235,7 @@ Things seen in the code, the commits or the checks that nobody has explained yet
 - **VERSIONS.md ticks PDF import for 1.4 to 2.0, but the repo holds no PDF from another program.** The checks build their PDFs in code and `docs/learn/files/*.pdf` are Rodeo's own exports. Where the import ticks came from (which outside files) is not recorded.
 - **Deleted objects can come back.** The xref table and free entries are not read, so an object an incremental update deleted still resolves to its older copy. Nothing says whether any real file depends on it.
 - **The TIFF predictor at other depths silently returns the data unpredicted** (`unpredict`, `predictor === 2` with `bpc !== 8`). A file that uses it would show garbage pictures with no count.
-- **Clipping is applied to rectangles only, and text is kept or dropped whole by its start or end point.** A clip that is a shape is noted and not applied. Dash phase is not kept. pdfImport.ts does not yet use the caps, joins, dashes or layers (see Next). The import guide still says dashes come in solid.
+- **Clipping is applied to rectangles only, and text is kept or dropped whole by its start or end point.** A clip that is a shape is noted and not applied. Dash phase is not kept. pdfImport.ts puts each layer on a class and each dash pattern on a line type (`PDF dash <pattern>`, scaled to the drawing); it does not apply caps, joins or the mitre limit (Rodeo's lines have no field for them), and does not crop a JPEG a clip crosses (see Next).
 - **Non-embedded fonts without `/Widths` that aren't a Core 14 name advance by an average.** Core 14 names (Arial, Times New Roman and Courier included, by name only) take the AFM widths now. How far a real sheet moves is not measured.
 - **Writer drops pictures without a count.** `drawItem` writes nothing for an image pdfImage.ts can't write, and PDF has no "left out" note, while EPS and EMF say how many. Whether a user sees the picture missing is not reported.
 - **Embedded font outlines are still not read**, so text whose font has no ToUnicode comes in blank. Symbol and ZapfDingbats glyphs without a Unicode name also come in blank.
@@ -243,10 +243,9 @@ Things seen in the code, the commits or the checks that nobody has explained yet
 
 ## Next
 
-1. pdfImport.ts (not this team's file; diff in the report): one class per `layer` name, the `dashes` as a line type, `cap`/`join`/`miter` on the line, `layers` and `notes` in the summary, and the crop for a JPEG a clip crosses. Then the import guide's "dashes come in solid" line.
-2. pdfVersion.check.ts (writer team's file): its big-page line should expect the full size (6020 mm in points), since the reader now applies `/UserUnit`.
-3. Embedded font outlines (Type 1, CFF and TrueType) for text whose font has no ToUnicode, and the glyph names of ZapfDingbats (`a1` to `a120`) to text. Moves "Embedded font programs" from ⬜ to 🟡.
-4. ICCBased colours: read the profile's own sRGB or gray matrix/TRC for the `N` 3 case, or keep the `/Alternate` space. Moves "ICCBased" to ✅ once a non-sRGB profile file is checked.
-5. Shading types 1 and 4 to 7 (function-based, mesh and patch shadings) and type 3 functions (stitching), as a middle colour too; then tiling patterns, which are painted mid-grey now.
-6. Read the xref table's free entries and the `/Prev` chain, so incremental deletions are honoured. Moves "Cross-reference table" and "Trailer" to ✅ once a file with a deletion is tested.
-7. Clip-aware text: cut text by its clip (a glyph-level clip needs the font outlines of item 3).
+1. Crop a JPEG picture a rectangular clip crosses (a PNG is cropped already), and apply `cap`/`join`/`miter` once Rodeo's lines have a field for them.
+2. Embedded font outlines (Type 1, CFF and TrueType) for text whose font has no ToUnicode, and the glyph names of ZapfDingbats (`a1` to `a120`) to text. Moves "Embedded font programs" from ⬜ to 🟡.
+3. ICCBased colours: read the profile's own sRGB or gray matrix/TRC for the `N` 3 case, or keep the `/Alternate` space. Moves "ICCBased" to ✅ once a non-sRGB profile file is checked.
+4. Shading types 1 and 4 to 7 (function-based, mesh and patch shadings) and type 3 functions (stitching), as a middle colour too; then tiling patterns, which are painted mid-grey now.
+5. Read the xref table's free entries and the `/Prev` chain, so incremental deletions are honoured. Moves "Cross-reference table" and "Trailer" to ✅ once a file with a deletion is tested.
+6. Clip-aware text: cut text by its clip (a glyph-level clip needs the font outlines of item 3).
