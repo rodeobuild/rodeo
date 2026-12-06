@@ -926,6 +926,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
 
   const owned = new Map<string, number>();
+  /** the built-in markers each section or elevation places on the plan, by the section's GUID */
+  const markers = new Map<string, (typeof lp.objects)[number][]>();
   let stairPartsDrawn = 0;
   /** objects placed in a worksheet, detail, section or layout: 2D there, drawn with the view's drafting */
   const inViews: { o: (typeof lp.objects)[number]; kind: DatabaseKind }[] = [];
@@ -945,6 +947,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   for (const o of [...lp.objects, ...lp.lamps]) {
     if (o.owner && (leadIn.has(o.owner.guid) || atLeadIn(o))) continue;
     if (panelPartsDrawn.has(o.guid)) continue;
+    if (o.owner?.kind === "section segment") {
+      // a section's or elevation's built-in marker on the plan (its story markers are drawn in its view)
+      if (!/story marker/i.test(o.libPart?.name ?? "") && o.libPart?.subtype?.toUpperCase().startsWith(STORY_MARKER) !== true) (markers.get(o.owner.guid) ?? markers.set(o.owner.guid, []).get(o.owner.guid)!).push(o);
+      else owned.set("story marker", (owned.get("story marker") ?? 0) + 1);
+      continue;
+    }
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
       // its stair or railing draws the plan
@@ -1077,8 +1085,20 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     // a stair's own plan symbols (grid, numbering, walking line, description) are drawn from its lines
     if (kind === "stair") continue;
     else if (/stair|rail/.test(kind)) parts += n;
-    else if (kind === "section segment") skip("section markers", n);
+    else if (kind === "story marker") skip("story markers", n);
   skip("stair and railing parts whose scripts drew nothing", parts);
+  // sections and elevations on the plan, drawn plainly from their built-in markers (whose scripts are in
+  // Archicad itself): a section's line through its markers with its ID in a bubble at each end, an
+  // elevation's bubble with its ID, on every story's plan
+  let markersDrawn = 0;
+  for (const group of markers.values()) {
+    const items = sectionMarks(group, PLAN_SCALE);
+    if (!items.length) continue;
+    markersDrawn++;
+    const category = categoryOf(group[0].layer);
+    for (const k of storeys.keys()) for (const it of items) draw(k, category, it.shape, it.attrs);
+  }
+  if (markersDrawn) approx("section and elevation markers are drawn plainly: a section's line and a bubble with its ID at each end, an elevation's bubble with its ID");
   if (stairsDrawn) approx(stairPartsDrawn ? "stairs are their outline, step lines and walking line in plan; their treads, risers and stringers are drawn plainly from the stair's data where their scripts are in Archicad's own library" : "stairs are their outline, step lines and walking line in plan, with no 3D");
   if (boxed) approx("doors, windows and objects whose library part isn't in the project, or whose scripts drew nothing, are boxes of their size");
 
@@ -1276,6 +1296,42 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const c = { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
       out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num("AC_MarkerPen", 1)), fillPattern: 0 } });
       if (label) out.push({ shape: { kind: "text", at: c, text: label, height: text, hAlign: 2, vAlign: 3 }, attrs: penOf(num("AC_TextPen_1", 1)) });
+    }
+    return out;
+  }
+
+  /**
+   * A section's or elevation's markers drawn plainly. A section's markers stand along its line: its first
+   * (not mirrored) at its start, one at each break, its last (mirrored) at its end, so its line runs
+   * through them in order along it. An elevation's marker stands on its own.
+   */
+  function sectionMarks(group: readonly (typeof lp.objects)[number][], scale: number): { shape: NewShape; attrs?: Partial<Attributes> }[] {
+    const out: { shape: NewShape; attrs?: Partial<Attributes> }[] = [];
+    const param = (o: (typeof group)[number], name: string): unknown => o.params.find((q) => q.name === name)?.value;
+    const num = (o: (typeof group)[number], name: string, or: number): number => (typeof param(o, name) === "number" && Number.isFinite(param(o, name)) ? (param(o, name) as number) : or);
+    const at = (o: (typeof group)[number]): Pt => ({ x: o.position.x * M, y: o.position.y * M });
+    const bubble = (o: (typeof group)[number], c: Pt): void => {
+      const r = (num(o, "AC_MarkerSize", 6) * scale) / 2;
+      out.push({ shape: { kind: "arc", center: c, radius: r, startAngle: 0, sweepAngle: 360 }, attrs: { ...penOf(num(o, "AC_MarkerPen", 1)), fillPattern: 0 } });
+      const label = String(param(o, "AC_MarkerText_1") ?? "");
+      if (label) out.push({ shape: { kind: "text", at: c, text: label, height: num(o, "AC_TextSize_1", 2.5) * scale, hAlign: 2, vAlign: 3 }, attrs: penOf(num(o, "AC_TextPen_1", 1)) });
+    };
+    const sections = group.filter((o) => /section/i.test(o.libPart?.name ?? ""));
+    const elevations = group.filter((o) => !/section/i.test(o.libPart?.name ?? ""));
+    for (const o of elevations) bubble(o, at(o));
+    if (sections.length >= 2) {
+      const start = sections.find((o) => !o.mirrored) ?? sections[0];
+      const end = [...sections].reverse().find((o) => o.mirrored && o !== start) ?? sections.find((o) => o !== start)!;
+      const a = at(start);
+      const b = at(end);
+      const u = { x: b.x - a.x, y: b.y - a.y };
+      const len2 = u.x * u.x + u.y * u.y;
+      if (len2 > 0) {
+        const line = sections.map(at).sort((p, q) => ((p.x - a.x) * u.x + (p.y - a.y) * u.y) / len2 - ((q.x - a.x) * u.x + (q.y - a.y) * u.y) / len2);
+        out.push({ shape: { kind: "polyline", points: line, closed: false }, attrs: { ...penOf(num(start, "AC_LinePen", num(start, "AC_MarkerPen", 1))), fillPattern: 0 } });
+        bubble(start, a);
+        bubble(end, b);
+      }
     }
     return out;
   }

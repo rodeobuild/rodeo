@@ -321,6 +321,14 @@ const libparts = {
     } as unknown as PlacedObject,
     // a layout's drawing title, where it stands on its sheet
     { ...placed, libPart: { ...placed.libPart, name: "Built-in Drawing Title", subtype: "E861C53A-AE47-47A1-8AE8-D815C1B6E49A" }, guid: "title", floor: null, layer: 1, id: "", position: { x: 0.5, y: 1, z: 0 }, angle: 0, mirrored: false, a: 0.2, b: 0.05, height: 0, owner: null } as PlacedObject,
+    // section A-A along x = 70 from y 10 to y -10, broken at y 0, and an elevation's marker
+    ...[
+      { guid: "sa", y: 10, mirrored: false },
+      { guid: "sb", y: -10, mirrored: true },
+      { guid: "sc", y: 0, mirrored: false },
+    ].map(({ guid, y, mirrored }) => ({ ...placed, libPart: { ...placed.libPart, name: "Built-in Section Marker" }, params: [{ name: "AC_MarkerText_1", value: "A-A" }, { name: "AC_MarkerSize", value: 6 }], guid, floor: null, layer: 1, id: "", position: { x: 70, y, z: 0 }, angle: 0, mirrored, a: 1, b: 1, height: 0, owner: { kind: "section segment", guid: "secA" } }) as unknown as PlacedObject),
+    { ...placed, libPart: { ...placed.libPart, name: "Built-in Elevation Marker" }, params: [{ name: "AC_MarkerText_1", value: "E-01" }], guid: "elev", floor: null, layer: 1, id: "", position: { x: 80, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 0, owner: { kind: "section segment", guid: "elevA" } } as unknown as PlacedObject,
+    { ...placed, libPart: { ...placed.libPart, name: "Built-in Story Marker" }, guid: "smark", floor: null, layer: 1, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 2, b: 1, height: 0, owner: { kind: "section segment", guid: "elevA" } } as unknown as PlacedObject,
     { ...placed, guid: "panel", floor: null, layer: 2, id: "", position: { x: 0, y: 0, z: 0 }, angle: 0, mirrored: false, a: 1, b: 1, height: 1, owner: { kind: "railing post", guid: "r" } } as PlacedObject,
   ],
   lamps: [],
@@ -518,7 +526,7 @@ check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1
   const out = railingPartsOnTheirLine({ objects: [at("railing post", 0, 3.2), at("railing post", 5, 3.2), at("tread", 0, 3.2)] } as unknown as LibParts).objects;
   check(out[0].position.z === 0 && out[1].position.z === 0 && out[2].position.z === 3.2, "a railing part loses its stored height, at the plan's origin or placed; a stair's part keeps its");
 }
-check(model.skipped["story markers"] === 1 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (${JSON.stringify(model.skipped)})`);
+check(model.skipped["story markers"] === 2 && !model.skipped["objects of no size"], `a story marker of no size that draws nothing is counted as one (with a section's, which is drawn in its view) (${JSON.stringify(model.skipped)})`);
 {
   const beam = model.objects.find((o) => o.name === "OWNPROFILE")?.bodies.flatMap((x) => x.faces.flat()) ?? [];
   const bz = beam.filter((_, i) => i % 3 === 2);
@@ -547,6 +555,17 @@ check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.
     "a hatch sized on paper is drawn at the plan's scale, turned by its angle, cut to its dashes",
   );
   check(!model.notes.some((n) => /background colour/.test(n)), "vectorial fills aren't counted as drawn by their background");
+}
+
+{
+  // a section's line through its markers, bubbles with its ID at its ends; an elevation's bubble; on every story's plan
+  const onPlan = (storey: number) => model.drawing.filter((d) => d.storey === storey);
+  const line = model.drawing.find((d) => d.shape.kind === "polyline" && d.shape.points.length === 3 && near(d.shape.points[0].x, 70000));
+  check(line?.shape.kind === "polyline" && line.shape.points.map((p) => p.y).join() === "10000,0,-10000", "a section's line runs through its markers in order, start to end");
+  const ids = (storey: number) => onPlan(storey).filter((d) => d.shape.kind === "text" && /^(A-A|E-01)$/.test(d.shape.text)).length;
+  check(ids(0) === 3 && ids(1) === 3, "its ID stands at both its ends, an elevation's once, on every story's plan");
+  check(onPlan(0).some((d) => d.shape.kind === "arc" && near(d.shape.radius, 300) && near(d.shape.center.y, 10000)), "its bubble is its marker's size at the plan's scale");
+  check(!model.skipped["section markers"] && model.skipped["story markers"] >= 1, "sections' markers are drawn; their story markers (drawn in their views) aren't");
 }
 
 // written into a drawing and opened again

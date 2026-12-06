@@ -126,6 +126,7 @@ export const RELEASES: readonly Release[] = [
 - Trees and house plants from Archicad's library each grow their own way, as they do in Archicad, instead of every tree of a size being the same copy.
 - Library parts built from solid groups whose definitions leave a move behind come in where Archicad puts them: urinals stand at their height on the wall and toilet cubicles keep their partitions, where before they were shifted and cut away.
 - Archicad projects that pack an older migration library next to the current one take each library part's macros from the part's own library: doors and windows in a sample house no longer grow a 25 cm masonry arch from an old macro, and stand at their own height.
+- Archicad sections and elevations show on the plan: a section's line with its ID in a bubble at each end, an elevation's marker with its ID, where before they were left out.
 - Archicad's hatched fills come in as their hatch: concrete, steel, brick, sand, earth and the rest are drawn as their lines and dashes at their spacing and angle, where before they were only their background colour.
 - Archicad projects saved with every layer that holds model elements turned off open with those layers shown in 3D (one student project, showing only a layer of 2D drawing, opened as an empty model), with a note saying so.
 - Archicad window frames, mirrors and shelf rods that their library parts draw as masked prisms (CPRISM_{3} and {4}) come in their own size; before, their trims ran up some 18 m above a sample vacation home's windows.
