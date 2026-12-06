@@ -568,9 +568,11 @@ Checked without the program by: usdchecker.
 
 ### Wavefront OBJ (.obj)
 
+Checked without the program by: Blender imports the zip with its material, picture and UVs.
+
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| OBJ |  | 1990 | ✅ | 🟡 | `obj` (default) | the format has one version |
+| OBJ |  | 1990 | ✅ | 🟡 | `obj` (default) | the format has one version; a textured drawing exports as a zip of the .obj, its .mtl and pictures, which Blender and Rodeo read back with the textures |
 
 ### STL (.stl)
 

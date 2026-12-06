@@ -38,6 +38,8 @@ export const RELEASES: readonly Release[] = [
 - glTF models come in with their morph targets' shapes, and meshopt-compressed normals and rotations; a glTF's cameras become saved views.
 - DXF and DWG polylines that taper come in as filled shapes, and multiline text that changes colour or size part way comes in run by run.
 - STEP and IGES colours come in as the file gives them; they came in darker before.
+- Export OBJ keeps textures: a textured model downloads as a zip of the .obj, its .mtl and pictures.
+- OBJ curves come in as lines.
 - Rhino's solid hatches come in filled, holes and all.
 - Allplan drawing files bring their 2D arcs and texts.
 - Rhino dimensions and leaders come in as their lines, arrows and text, and hatches as their outlines; Rhino curves and points off the ground keep their height, and point clouds come in.

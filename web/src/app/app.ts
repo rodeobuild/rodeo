@@ -17,7 +17,7 @@ import { pageEps } from "../export/eps.ts";
 import { layersPage, paperScale, exportPdf as toPdf, type DrawnPage } from "../export/pdf.ts";
 import { exportSvgParts } from "../export/svg.ts";
 import { exportIfcParts, type IfcVersion } from "../export/ifc.ts";
-import { exportGlb, exportObjParts, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
+import { exportGlb, exportObjFile, exportObjParts, MODEL_FORMAT_NAMES, type ModelFormat } from "../export/model3d.ts";
 import { partsBlob } from "../export/parts.ts";
 import { export3ds } from "../export/threeds.ts";
 import { attempt, reconcile, setActiveLayer, setSelection, zoomBy, zoomToSelection } from "./commands.ts";
@@ -4040,7 +4040,11 @@ export class App {
     try {
       await nextPaint();
       const name = baseOf(store.fileName);
-      if (format === "obj") await out(`${name}.obj`, partsBlob(exportObjParts(doc, layers), "model/obj"));
+      if (format === "obj") {
+        // a textured drawing downloads as a zip of the .obj, its .mtl and the images; written over a file (Save As), it is the plain .obj
+        const o = out === download ? exportObjFile(doc, layers, name) : { name: `${name}.obj`, parts: exportObjParts(doc, layers) };
+        await out(o.name, "zip" in o ? new Blob([o.zip as BlobPart], { type: "application/zip" }) : partsBlob(o.parts, "model/obj"));
+      }
       else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
       else if (format === "3ds") await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));
       else if (format === "3dm") {

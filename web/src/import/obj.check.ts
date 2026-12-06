@@ -11,6 +11,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { objText, parseObj, parseObjZip, readObj, type MeshFile, type MeshPart } from "./mesh.ts";
+import { objFiles, type ObjMesh, type ObjNames } from "../export/model3d.ts";
+import { zipFiles } from "../export/zip.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -238,6 +240,136 @@ const faceCount = (file: MeshFile): number => partsOf(file).reduce((n, p) => n +
   const f = parseObjZip(z);
   check(f.textures?.length === 1 && f.parts[0].texture === 0, "a zip: the .obj's material and its image in folders read as a textured part");
   check(throwsWith(() => parseObjZip(zip({ "a.txt": enc.encode("x") })), "no OBJ file"), "a zip with no .obj is refused with a clear message");
+}
+
+// ---- homogeneous vertices ----
+
+{
+  // a fourth value on a v line is a weight, not a division: the coordinates are read as written, as Blender reads them
+  const f = parseObj("v 2 0 0 2\nv 0 2 0 1\nv 0 0 2 0.5\nf 1 2 3\n");
+  const c = partsOf(f)[0].faces[0];
+  check(c.length === 9 && near(c[0], 2) && near(c[1], 0) && near(c[4], 2) && near(c[8], 2), "v x y z w: the coordinates are read as written, w is not divided out");
+}
+
+// ---- material library: the keys Rodeo has no field for are counted ----
+
+{
+  // what changes the look is counted once per material (map_d, map_Ks and bump as maps, Pr, a lit Ke); Kd, d and
+  // map_Kd are read; the classic constants (Ka, Ks, Ns, Ni, illum, Tf) and a black Ke are neither read nor counted
+  const mtl = [
+    "newmtl a",
+    "Ka 0.1 0.1 0.1",
+    "Kd 0.5 0.5 0.5",
+    "Ks 0.9 0.9 0.9",
+    "Ns 96",
+    "Ni 1.45",
+    "illum 2",
+    "d 0.5",
+    "map_d alpha.png",
+    "map_Ks spec.png",
+    "bump bump.png",
+    "Pr 0.4",
+    "Tf 1 1 1",
+    "Ke 0 0 0",
+    "Foo 1 2 3",
+    "newmtl b",
+    "Kd 1 0 0",
+    "Ka 0 0 0",
+    "Ke 0.8 0.2 0",
+    "newmtl c",
+    "Kd 0 1 0",
+    "Ke 0 0 0",
+  ].join("\n");
+  const text = "mtllib m.mtl\no one\nusemtl a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no two\nusemtl b\nf 1 2 3\n";
+  const { file } = readObj(text, new Map([["m.mtl", enc.encode(mtl)]]));
+  check(file.skipped["other material map"] === 1, "map_d, map_Ks and bump in one material count as one other material map");
+  check(file.skipped["physically based setting"] === 1 && file.skipped["emissive colour"] === 1, "Pr counts, and only the lit Ke (material b), not the black one");
+  check(["ambient colour", "specular colour", "shininess setting", "illumination model"].every((k) => file.skipped[k] === undefined), "Ka, Ks, Ns and illum are not counted");
+  const [one, two] = partsOf(file);
+  check(near(one.color?.r ?? -1, 0.5) && near(one.opacity ?? -1, 0.5), "the Kd colour and d opacity of the same material are still read");
+  check(two.color?.r === 1 && two.opacity === undefined, "a material with only Kd keeps its colour and no opacity");
+  check(Object.keys(file.skipped).length === 3 && file.warnings === undefined, "exactly three kinds are counted here, with no warnings");
+}
+
+{
+  // the PBR and map keys of the public pbr-mat-ext file are counted once per material by kind, not read as colours
+  const { file } = readObj("mtllib p.mtl\nusemtl m\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", new Map([["p.mtl", enc.encode("newmtl m\nKd 0.2 0.4 0.6\nmap_Pr roughness.tex\nmap_Pm metallic.tex\nmap_Ps sheen.tex\nmap_Ke emissive.tex\nPr 0.3\nPm 0\n")]]));
+  check(file.skipped["other material map"] === 1 && file.skipped["physically based setting"] === 1, "map_Pr, map_Pm, map_Ps, map_Ke, Pr and Pm count once each kind");
+  check(near(partsOf(file)[0].color?.g ?? -1, 0.4), "the colour of a PBR material is still read");
+}
+
+// ---- free-form curves: bezier and bspline curv statements are drawn as lines ----
+
+{
+  // a cubic bezier through four vertices: it starts at the first, ends at the last, and at u 0.5 is (P0 + 3P1 + 3P2 + P3) / 8
+  const text = "v 0 0 0\nv 1 0 0\nv 2 2 0\nv 3 0 0\ncstype bezier\ndeg 3\ncurv 0 1 1 2 3 4\nend\n";
+  const { file } = readObj(text);
+  const pts = file.tree?.top.lines?.[0]?.points ?? [];
+  const n = pts.length / 3;
+  check(file.tree?.top.lines?.length === 1 && n >= 8, "a bezier curv is one line of sampled points");
+  check(near(pts[0], 0) && near(pts[3 * (n - 1)], 3) && near(pts[3 * (n - 1) + 1], 0), "the bezier line starts at its first vertex and ends at its last");
+  const mid = (n - 1) / 2;
+  check(Number.isInteger(mid) && near(pts[3 * mid], 1.5) && near(pts[3 * mid + 1], 0.75), "the bezier at its middle is (P0 + 3P1 + 3P2 + P3) / 8, which is (1.5, 0.75)");
+  check(file.skipped["curve or surface"] === undefined, "an evaluated curve is not counted as skipped");
+}
+
+{
+  // a clamped quadratic bspline on three vertices, knots 0 0 0 1 1 1: at u 0.5 it is (P0 + 2P1 + P2) / 4
+  const text = "v 0 0 0\nv 2 4 0\nv 4 0 0\ncstype bspline\ndeg 2\ncurv 0 1 1 2 3\nparm u 0 0 0 1 1 1\nend\n";
+  const pts = readObj(text).file.tree?.top.lines?.[0]?.points ?? [];
+  const n = pts.length / 3;
+  const mid = (n - 1) / 2;
+  check(Number.isInteger(mid) && near(pts[3 * mid], 2) && near(pts[3 * mid + 1], 2), "a bspline with its knots in any order of parm: the curve at u 0.5 is (2, 2)");
+}
+
+{
+  // the knots may come after the curv (as Rhino writes them); a rational basis, a knot count that does not fit,
+  // and a curve with no degree are counted, not drawn
+  const ok = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\ncstype bspline\ndeg 1\ncurv 0 1 1 2\nparm u 0 0 1 1\nend\n").file;
+  check(ok.tree?.top.lines?.length === 1, "parm after curv: the knots still apply");
+  const rat = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\ncstype rat bspline\ndeg 1\ncurv 0 1 1 2\nparm u 0 0 1 1\nend\n").file;
+  check(!rat.tree && rat.skipped["curve or surface"] === 1, "a rational curve is counted, not drawn");
+  const bad = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\ncstype bspline\ndeg 1\ncurv 0 1 1 2\nparm u 0 1\nend\n").file;
+  check(!bad.tree && bad.skipped["curve or surface"] === 1, "a bspline whose knots do not fit its points is counted");
+  const nodeg = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\ncstype bspline\ncurv 0 1 1 2\nparm u 0 0 1 1\nend\n").file;
+  check(!nodeg.tree && nodeg.skipped["curve or surface"] === 1, "a curve with no deg is counted");
+  const surf = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\ncstype bspline\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 0 1 1\nparm v 0 0 1 1\nend\n").file;
+  check(surf.skipped["curve or surface"] === 1 && !surf.tree, "a surf is still counted, not drawn");
+}
+
+// ---- the writer: a textured drawing's OBJ comes back with its colours, textures and coordinates ----
+
+{
+  // two objects: a textured quad (two triangles, in millimetres, z up) and a plain half-clear triangle
+  const quad = new Float32Array([0, 0, 0, 1000, 0, 0, 1000, 1000, 0, 0, 0, 0, 1000, 1000, 0, 0, 1000, 0]);
+  const uvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
+  const tri = new Float32Array([0, 0, 500, 1000, 0, 500, 0, 1000, 500]);
+  const meshes: ObjMesh[] = [
+    { objectId: "quadobj1", layerId: "L1", triangles: quad, color: "#ff8000", opacity: 1, texture: 5, uvs },
+    { objectId: "triobj22", layerId: "L1", triangles: tri, color: "#0000ff", opacity: 0.5, texture: -1 },
+  ];
+  const names: ObjNames = {
+    layer: () => "Design_Layer",
+    object: (id) => (id.startsWith("quad") ? "Wall tile" : "Blue_plate"),
+    texture: (index) => (index === 5 ? { name: "Brick", image: PNG } : undefined),
+  };
+  const out = objFiles(meshes, names, "my model");
+  const text = out.parts.join("");
+  check(out.obj === "my_model.obj" && text.includes("mtllib my_model.mtl") && out.files.length === 2, "a textured drawing: mtllib my_model.mtl, and the .mtl and the image in its files");
+  // the quad's two triangles share two corners (same position and coordinates), so four vt lines, not six
+  check(text.includes("usemtl mat0") && text.includes("usemtl mat1") && text.split("\n").filter((l) => l.startsWith("vt ")).length === 4, "each object has its usemtl, and each distinct textured corner one vt line");
+  const z = zipFiles([[out.obj, enc.encode(text)], ...out.files]);
+  const f = parseObjZip(z);
+  const quadPart = f.parts.find((p) => p.name === "Wall tile");
+  const bluePart = f.parts.find((p) => p.name === "Blue_plate");
+  check(f.textures?.length === 1 && quadPart?.texture === 0, "the zip reads back: the quad is a textured part with its image");
+  check(quadPart?.uvs?.[0]?.length === 6 && near(quadPart.uvs[0][2], 1) && near(quadPart.uvs[0][4], 1) && near(quadPart.uvs[0][5], 1), "the texture coordinates come back as written");
+  check(near(quadPart?.color?.r ?? -1, 1) && near(quadPart?.color?.g ?? -1, 128 / 255, 0.01), "the textured quad keeps its colour (#ff8000)");
+  check(near(bluePart?.color?.b ?? -1, 1) && near(bluePart?.opacity ?? -1, 0.5) && bluePart?.texture === undefined, "the plain blue triangle comes back blue, half clear, untextured");
+  const c = quadPart?.faces[0] ?? [];
+  check(c.length === 9 && near(c[0], 0) && near(c[1], 0) && near(c[2], 0) && near(c[3], 1) && near(c[5], 0), "the quad's corners come back in metres, y up (z up millimetres, y negated)");
+  const plain = objFiles(meshes.slice(1), names);
+  check(plain.files.length === 0 && !plain.parts.join("").includes("mtllib") && plain.obj === "model.obj", "a drawing with no textured mesh is the plain OBJ: no mtllib, no files");
 }
 
 // ---- the public sample files ----

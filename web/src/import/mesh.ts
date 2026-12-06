@@ -10,6 +10,7 @@
 
 import type { NewShape } from "../core/types.ts";
 import { unzip } from "./zip.ts";
+import { evalObjCurve, type ObjCurve } from "./objCurves.ts";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
 
 export interface MeshPart {
@@ -517,10 +518,45 @@ function placeUvs(uv: number[], map: ObjMaterial["map"]): void {
   }
 }
 
-/** A `.mtl` file's materials into `into`: `Kd` colour, `d` or `Tr` opacity, `map_Kd` image. Other keys (Ka, Ks, Ns, illum, PBR) are not read. */
-function readMtl(text: string, into: Map<string, ObjMaterial>): void {
+/**
+ * The kind a material line's keyword is counted as in `skipped` when it changes how the material looks and
+ * Rodeo's parts have no field for it: a map other than map_Kd (any `map_` line, and the bump, displacement,
+ * decal and reflection maps), an emissive colour that isn't black, and the PBR keys. The classic shading
+ * constants every exporter writes (Ka, Ks, Ns, Ni, illum, Tf) are not read and not counted.
+ */
+const UNREAD_MTL: Readonly<Record<string, string>> = {
+  Pr: "physically based setting",
+  Pm: "physically based setting",
+  Ps: "physically based setting",
+  Pc: "physically based setting",
+  Pcr: "physically based setting",
+  aniso: "physically based setting",
+  anisor: "physically based setting",
+  norm: "other material map",
+  bump: "other material map",
+  Bump: "other material map",
+  disp: "other material map",
+  decal: "other material map",
+  refl: "other material map",
+};
+
+/** The kind of a material line Rodeo counts (see UNREAD_MTL), or null for one it reads, ignores or does not know. */
+function unreadKind(head: string, words: readonly string[]): string | null {
+  if (head.startsWith("map_") && head !== "map_Kd") return "other material map";
+  if (head === "Ke") return words.slice(0, 3).some((w) => Number(w) > 0) ? "emissive colour" : null;
+  return UNREAD_MTL[head] ?? null;
+}
+
+/**
+ * A `.mtl` file's materials into `into`: `Kd` colour, `d` or `Tr` opacity, `map_Kd` image. What a material
+ * sets that changes its look and a part has no field for (other maps, emission, the PBR keys) is counted
+ * with `skip`, once per material for each kind, and not read.
+ */
+function readMtl(text: string, into: Map<string, ObjMaterial>, skip: (kind: string) => void): void {
   let mat: ObjMaterial | undefined;
   let hasD = false;
+  // the kinds this material has had counted
+  const counted = new Set<string>();
   for (const raw of text.split(/\r?\n|\r/)) {
     const line = raw.replace(/#.*$/, "").trim();
     if (!line) continue;
@@ -531,10 +567,16 @@ function readMtl(text: string, into: Map<string, ObjMaterial>): void {
     if (head === "newmtl") {
       mat = {};
       hasD = false;
+      counted.clear();
       into.set(rest, mat);
       continue;
     }
     if (!mat) continue;
+    const kind = unreadKind(head, words);
+    if (kind && !counted.has(kind)) {
+      counted.add(kind);
+      skip(kind);
+    }
     if (head === "Kd") {
       const c = words.slice(0, 3).map(Number);
       if (c.length === 3 && c.every(Number.isFinite)) mat.color = { r: clamp01(c[0]), g: clamp01(c[1]), b: clamp01(c[2]) };
@@ -603,7 +645,7 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   const readLibrary = (name: string): boolean => {
     const bytes = byBase.get(baseKey(name));
     if (!bytes) return false;
-    readMtl(objText(bytes), materials);
+    readMtl(objText(bytes), materials, skip);
     return true;
   };
   for (const lib of libraries) {
@@ -655,6 +697,22 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   let badNormalRefs = 0;
   let badNormalLines = 0;
   let badUvRefs = 0;
+  // the free-form block being read: its cstype, deg and parm u, and the curv statements waiting for its end
+  let basis = "";
+  let degree = 0;
+  let knots: number[] = [];
+  let curves: ObjCurve[] = [];
+  const endBlock = (): void => {
+    for (const c of curves) {
+      const pts = evalObjCurve(basis, degree, knots, c, verts);
+      if (pts) lines.push({ points: pts, closed: false });
+      else skip("curve or surface");
+    }
+    curves = [];
+    basis = "";
+    degree = 0;
+    knots = [];
+  };
   for (const s of statements) {
     const { head, rest, words } = split(s);
     if (head === "v") {
@@ -731,8 +789,20 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
         if (at < 0) skip("bad point");
         else points.push({ at: [verts[3 * at], verts[3 * at + 1], verts[3 * at + 2]] });
       }
-    } else if (head === "curv" || head === "surf") skip("curve or surface");
+    } else if (head === "cstype") {
+      endBlock();
+      basis = rest;
+    } else if (head === "deg") {
+      degree = Number(words[0]);
+    } else if (head === "parm") {
+      if (words[0] === "u") knots = words.slice(1).map(Number);
+    } else if (head === "curv") {
+      const nv = verts.length / 3;
+      curves.push({ u0: Number(words[0]), u1: Number(words[1]), refs: words.slice(2).map((w) => indexOf(w.split("/")[0], nv)) });
+    } else if (head === "end") endBlock();
+    else if (head === "surf") skip("curve or surface");
   }
+  endBlock();
   if (badUvRefs) warnings.push(`${badUvRefs.toLocaleString("en")} texture coordinate ${badUvRefs === 1 ? "reference names" : "references name"} nothing, so ${badUvRefs === 1 ? "its face is" : "those faces are"} drawn plain`);
   if (plainNoUv) warnings.push(`${plainNoUv.toLocaleString("en")} ${plainNoUv === 1 ? "face of a textured material has" : "faces of textured materials have"} no texture coordinates, so drawn plain`);
   if (badNormalRefs || badNormalLines) warnings.push(`normals read and not used: ${badNormalLines.toLocaleString("en")} bad normal ${badNormalLines === 1 ? "line" : "lines"}, ${badNormalRefs.toLocaleString("en")} bad normal ${badNormalRefs === 1 ? "reference" : "references"} (faces kept)`);
