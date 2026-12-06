@@ -12,6 +12,11 @@
 // 0.12.0, its default being 0.9.0) holding every kind of value, compressed arrays, time samples,
 // references, a payload (from 0.8.0) and variants reads the values written, and the scene the same as
 // USD's own text of it; each file must carry the version asked for.
+// Built in code: coordinates through a UsdTransform2d and a wrap mode, a texel scale counted as not
+// applied, a time-sampled value read at its earliest sample (or at the default), a variant the prim
+// selects, and a reference into a file of the package. With USD_PXR_PYTHON set to a python whose pxr
+// writes crate 0.13.0 to 0.16.0 (the venv's pxr 26.11), those versions are written and read too, and
+// a package of a binary layer that references a binary neighbour is packed by pxr and read.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -20,6 +25,9 @@ import { join } from "node:path";
 import type { Mesh3D, VwxDocument } from "../core/types.ts";
 import { usdScene, usdzPackage } from "../export/usd.ts";
 import { parseUsd, parseUsda } from "./usd.ts";
+import { unzip } from "./zip.ts";
+
+const unzipNames = (bytes: Uint8Array): string[] => [...unzip(bytes).keys()];
 import { readCrate } from "./usdc.ts";
 
 let failures = 0;
@@ -369,6 +377,169 @@ try {
 }
 check(/binary USD/.test(refused), "a binary USD cut short refused, saying so");
 
+// ---- coordinates, time samples, variants and package references ----------------------------------
+
+// a UsdUVTexture's coordinates go through its UsdTransform2d (scale 2 and 4, then a translation of
+// half in u), then its wrap: clamp in u (so the u past 1 holds at 1), repeat in v (so 4 stays)
+const uvLayer = (wrapS: string, extra = "") => `#usda 1.0
+(
+    defaultPrim = "Plate"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+def Xform "Plate"
+{
+    def Mesh "Quad"
+    {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+        rel material:binding = </Plate/Mat>
+    }
+    def Material "Mat"
+    {
+        token outputs:surface.connect = </Plate/Mat/Surf.outputs:surface>
+        def Shader "Surf"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            token outputs:surface
+            color3f inputs:diffuseColor.connect = </Plate/Mat/Tex.outputs:rgb>
+        }
+        def Shader "Tex"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @tex.png@
+            float2 inputs:st.connect = </Plate/Mat/Scale.outputs:result>
+            token inputs:wrapS = "${wrapS}"
+            token inputs:wrapT = "repeat"
+            ${extra}
+            float3 outputs:rgb
+        }
+        def Shader "Scale"
+        {
+            uniform token info:id = "UsdTransform2d"
+            float2 inputs:in.connect = </Plate/Mat/Reader.outputs:result>
+            float2 inputs:scale = (2, 4)
+            float2 inputs:translation = (0.5, 0)
+            float2 outputs:result
+        }
+        def Shader "Reader"
+        {
+            uniform token info:id = "UsdPrimvarReader_float2"
+            float2 outputs:result
+        }
+    }
+}
+`;
+const uvPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9]);
+const uvOf = (layer: string) => {
+  const f = parseUsd(usdzPackage([["plate.usda", new TextEncoder().encode(layer)], ["tex.png", uvPng]]));
+  return { f, uv: f.parts[0]?.uvs?.[0] ?? [], skipped: f.skipped };
+};
+const clampRun = uvOf(uvLayer("clamp"));
+check(clampRun.uv.length === 8 && [0.5, 0, 1, 0, 1, 4, 0.5, 4].every((v, i) => near(clampRun.uv[i], v)), `UsdTransform2d then clamp: ${clampRun.uv.join()}`);
+const repeatRun = uvOf(uvLayer("repeat"));
+check(repeatRun.uv.length === 8 && [0.5, 0, 2.5, 0, 2.5, 4, 0.5, 4].every((v, i) => near(repeatRun.uv[i], v)), `UsdTransform2d then repeat leaves u past 1: ${repeatRun.uv.join()}`);
+const mirrorRun = uvOf(uvLayer("mirror"));
+check(mirrorRun.uv.length === 8 && [0.5, 0, 0.5, 0, 0.5, 4, 0.5, 4].every((v, i) => near(mirrorRun.uv[i], v)), `mirror folds u 2.5 back to 0.5 (a period of 2): ${mirrorRun.uv.join()}`);
+const scaledRun = uvOf(uvLayer("clamp", `float4 inputs:scale = (0.5, 0.5, 0.5, 1)`));
+check(scaledRun.skipped["texture colour scale or bias"] === 1, "a texel scale is counted as not applied, its coordinates still read");
+
+// time samples: the value at the earliest sample, unless the attribute has a default
+const sampled = parseUsda(`#usda 1.0
+def Xform "Sampled"
+{
+    double3 xformOp:translate.timeSamples = { 2: (4, 5, 6), 1: (1, 2, 3), }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    def Cube "Box" { double size = 2 }
+}
+def Xform "Defaulted"
+{
+    double3 xformOp:translate = (10, 0, 0)
+    double3 xformOp:translate.timeSamples = { 1: (1, 2, 3) }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    def Cube "Box" { double size = 2 }
+}
+`);
+const xmin = (f: { faces: number[][] }) => Math.min(...f.faces.flat().filter((_, i) => i % 3 === 0));
+const sBox = sampled.parts.filter((p) => p.group === "Sampled" || p.name === "Box");
+check(sBox.length === 2 && near(xmin(sBox[0]), 0) && near(Math.max(...sBox[0].faces.flat().filter((_, i) => i % 3 === 1)), 3), `time samples: the earliest sample (1, 2, 3) places the box, min x ${xmin(sBox[0])}`);
+check(sBox.length === 2 && near(xmin(sBox[1]), 9), `a default beats the samples: min x ${xmin(sBox[1])}`);
+
+// variants: the one each prim selects comes in; a set with no selection leaves its variants out
+const variants = parseUsda(`#usda 1.0
+def Xform "Vars" (
+    variantSets = ["look"]
+    variants = { string look = "b" }
+)
+{
+    variantSet "look" = {
+        "a" {
+            def Cube "InA" { double size = 1 }
+        }
+        "b" (
+            doc = "the second look"
+        ) {
+            def Cube "InB" { double size = 3 }
+        }
+    }
+    def Cube "Own" { double size = 1 }
+}
+def Xform "Unset"
+{
+    variantSet "look" = {
+        "a" {
+            def Cube "Loose" { double size = 1 }
+        }
+    }
+}
+`);
+const vnames = variants.parts.map((p) => p.name).sort().join();
+check(vnames === "InB,Own", `the selected variant comes in, the other and an unselected set's stay out: ${vnames}`);
+
+// package references: a prim of another file in the package, its transform and its default prim
+const lib = `#usda 1.0
+(
+    defaultPrim = "Lib"
+)
+def Xform "Lib"
+{
+    def Cube "Brick" { double size = 2 }
+}
+`;
+const world = `#usda 1.0
+(
+    defaultPrim = "World"
+)
+def Xform "World"
+{
+    def Xform "Moved" (
+        references = @./lib.usda@</Lib>
+    )
+    {
+        double3 xformOp:translate = (5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def Xform "ByDefault" (
+        references = @lib.usda@
+    )
+    {
+    }
+    def Xform "Missing" (
+        references = @gone.usda@</Nothing>
+    )
+    {
+    }
+}
+`;
+const refd = parseUsd(usdzPackage([["main.usda", new TextEncoder().encode(world)], ["lib.usda", new TextEncoder().encode(lib)]]));
+const bricks = refd.parts.filter((p) => p.name === "Brick").map((p) => xmin(p)).sort((a, b) => a - b);
+check(refd.parts.length === 2 && bricks.length === 2 && near(bricks[0], -1) && near(bricks[1], 4), `a reference into the package: the brick in the moved prim (min x 4) and the default prim's (min x -1): ${bricks.join()}`);
+check(refd.skipped["reference to another file"] === 1, "a reference to a file the package does not hold is counted, not read");
+
 // ---- what Blender writes ------------------------------------------------------------------------
 
 const blender = process.env.BLENDER;
@@ -426,15 +597,17 @@ if (blender) {
   }
 }
 
-// ---- binary USD of each kind, written by USD itself (the pxr inside Blender) -------------------
+// ---- binary USD of each kind, written by USD itself (the pxr inside Blender, or USD_PXR_PYTHON's own pxr) ----
 
-if (blender) {
+// USD_PXR_PYTHON=/path/to/venv/bin/python runs the same writer with a pxr that writes crate 0.13.0 to 0.16.0 too
+const pxrPython = process.env.USD_PXR_PYTHON;
+if (blender || pxrPython) {
   const dir = mkdtempSync(join(tmpdir(), "usdc-read-"));
   try {
     const script = [
       "import sys",
       "from pxr import Usd, UsdGeom, Sdf, Gf",
-      "out = sys.argv[sys.argv.index('--') + 1]",
+      "out = sys.argv[-1]",
       "stage = Usd.Stage.CreateNew(out)",
       "UsdGeom.SetStageMetersPerUnit(stage, 0.001); UsdGeom.SetStageUpAxis(stage, 'Z')",
       "world = UsdGeom.Xform.Define(stage, '/World'); stage.SetDefaultPrim(world.GetPrim())",
@@ -518,10 +691,12 @@ if (blender) {
         : Array.isArray(a) && Array.isArray(b)
           ? a.length === b.length && a.every((x, i) => same(x, b[i]))
           : JSON.stringify(a) === JSON.stringify(b);
-    for (const version of ["0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "", "0.10.0", "0.11.0", "0.12.0"]) {
+    const versions = pxrPython ? ["0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.4.0", "0.9.0", ""] : ["0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "", "0.10.0", "0.11.0", "0.12.0"];
+    for (const version of versions) {
       rmSync(join(dir, "v.usdc"), { force: true });
       const env = version ? { ...process.env, USD_WRITE_NEW_USDC_FILES_AS_VERSION: version } : process.env;
-      execFileSync(blender, ["-b", "--factory-startup", "--python", join(dir, "make.py"), "--", join(dir, "v.usdc")], { stdio: "ignore", env });
+      const args = pxrPython ? ["-I", join(dir, "make.py"), join(dir, "v.usdc")] : ["-b", "--factory-startup", "--python", join(dir, "make.py"), "--", join(dir, "v.usdc")];
+      execFileSync(pxrPython ?? blender ?? "", args, { stdio: "ignore", env });
       const bytes = readFileSync(join(dir, "v.usdc"));
       const written = `${bytes[8]}.${bytes[9]}.${bytes[10]}`;
       check(!version || written === version, `crate ${version || "default"}: USD wrote it as ${written}`);
@@ -544,9 +719,47 @@ if (blender) {
       const gy = grid ? grid.faces.flat().filter((_, i) => i % 3 === 1) : [];
       check(grid?.faces.length === 1600 && near(Math.min(...gx), 20.5, 1e-3) && near(Math.max(...gx), 100.5, 1e-3) && near(Math.min(...gy), 0, 1e-3) && near(Math.max(...gy), 80, 1e-3), `crate ${written}: the grid turned a quarter about z, doubled and moved`);
       check(fromBinary.metersPerUnit === 0.001 && fromBinary.upAxis === "Z", `crate ${written}: millimetres and z up`);
+      // the box moved by a time sample with no default: its first sample (1, 2, 3) places it, size 4
+      const moved = fromBinary.parts.filter((p) => p.name === "Box").map((p) => Math.min(...p.faces.flat().filter((_, i) => i % 3 === 0)));
+      check(moved.some((x) => near(x, -1, 1e-4)), `crate ${written}: a time-sampled translate with no default reads its first sample (${moved.join()})`);
+      check(fromBinary.parts.some((p) => p.name === "InVariant") && fromText.parts.some((p) => p.name === "InVariant"), `crate ${written}: the variant the stage selects comes in, binary and text`);
     }
   } catch (err) {
     check(false, `binary USD from pxr: ${String(err).slice(0, 300)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// a binary layer that references a binary layer of its own package, written and packed by pxr
+if (pxrPython) {
+  const dir = mkdtempSync(join(tmpdir(), "usdz-ref-"));
+  try {
+    const script = [
+      "import sys, os",
+      "from pxr import Usd, UsdGeom, UsdUtils",
+      "out = sys.argv[-1]",
+      "d = os.path.dirname(out)",
+      "lib = Usd.Stage.CreateNew(os.path.join(d, 'lib.usdc'))",
+      "UsdGeom.Xform.Define(lib, '/Lib'); UsdGeom.Cube.Define(lib, '/Lib/Brick').CreateSizeAttr(2.0)",
+      "lib.SetDefaultPrim(lib.GetPrimAtPath('/Lib')); lib.GetRootLayer().Save()",
+      "main = Usd.Stage.CreateNew(os.path.join(d, 'main.usdc'))",
+      "w = UsdGeom.Xform.Define(main, '/World'); main.SetDefaultPrim(w.GetPrim())",
+      "m = UsdGeom.Xform.Define(main, '/World/Moved'); m.AddTranslateOp().Set((5.0, 0.0, 0.0))",
+      "m.GetPrim().GetReferences().AddReference('./lib.usdc', '/Lib')",
+      "main.GetRootLayer().Save()",
+      "UsdUtils.CreateNewUsdzPackage(os.path.join(d, 'main.usdc'), out)",
+    ].join("\n");
+    writeFileSync(join(dir, "make.py"), script);
+    const pkgPath = join(dir, "ref.usdz");
+    execFileSync(pxrPython, ["-I", join(dir, "make.py"), pkgPath], { stdio: "ignore" });
+    const names = unzipNames(readFileSync(pkgPath));
+    const f = parseUsd(new Uint8Array(readFileSync(pkgPath)));
+    const brick = f.parts.find((p) => p.name === "Brick");
+    const bx = brick ? Math.min(...brick.faces.flat().filter((_, i) => i % 3 === 0)) : NaN;
+    check(!!brick && near(bx, 4, 1e-4), `a binary layer in a package references its binary neighbour: Brick from x 4 (${names.join(", ")}; ${bx})`);
+  } catch (err) {
+    check(false, `binary reference in a package: ${String(err).slice(0, 200)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -566,6 +779,10 @@ if (samples) {
     const name = path.slice(samples.length + 1);
     try {
       const bytes = readFileSync(path);
+      if (/\.usdz$/i.test(name) && (bytes[0] !== 0x50 || bytes[1] !== 0x4b)) {
+        console.log(`row ${name}: skipped, not a package (it does not start PK: ${bytes.subarray(0, 8).toString("latin1").replace(/[^ -~]/g, ".")})`);
+        continue;
+      }
       const file = parseUsd(new Uint8Array(bytes));
       const faces = file.parts.reduce((n, p) => n + p.faces.length, 0);
       const textured = file.parts.filter((p) => p.texture !== undefined).length;

@@ -7,8 +7,10 @@
 // 48 bits of payload, the value itself when inlined (small vectors as signed bytes, doubles as
 // floats) or where it is in the file. Integer arrays compress as Pixar's integer coding (a common
 // delta and 2-bit codes for 8-, 16- and 32-bit deltas) over LZ4; float arrays as integers or a
-// lookup table. Versions 0.4.0 and on are read (every file written since USD 19.x); time samples,
-// dictionaries and variants are passed over.
+// lookup table. Versions 0.4.0 and on are read (every file written since USD 19.x). A time-sampled
+// attribute keeps its default, else its value at the earliest sample; variant selections and the
+// contents of each variant (the specs under its `{set=variant}` path) are read; dictionaries are
+// passed over.
 
 import type { Prim, Value } from "./usd.ts";
 
@@ -294,8 +296,10 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
       r.f64();
       r.f64();
     }
-    return asset ? { asset } : { path: prim };
+    return refOf(asset, prim);
   };
+  /** A reference or payload: the file it names (empty for this layer) and the prim in it (empty for the default one). */
+  const refOf = (asset: string, prim: string): Value => (asset && prim ? { asset, path: prim } : asset ? { asset } : { path: prim });
   /** A value at a relative offset (in dictionaries): its rep, then back. */
   const nested = (): Value => {
     const start = r.pos;
@@ -416,8 +420,10 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
             r.f64();
             r.f64();
             dictionary();
-            return asset ? { asset } : { path: prim };
+            return refOf(asset, prim);
           });
+        case 45:
+          return variantMap();
         case 47:
           return payloadOf();
         case 55:
@@ -431,8 +437,7 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
         case 50:
           return vector(() => string(r.u32()));
         case 46:
-          // time samples are passed over
-          return null;
+          return samplesOf(at);
         default:
           return scalar(t);
       }
@@ -440,6 +445,41 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
       r.pos = back;
     }
   }
+
+  /** A variant selection map: a count, then each set's name and the variant it selects, as string indexes. */
+  const variantMap = (): Value => {
+    const n = r.u64();
+    const out: Value[] = [];
+    for (let i = 0; i < n; i++) {
+      const set = string(r.u32());
+      const variant = string(r.u32());
+      out.push([set, variant]);
+    }
+    return out;
+  };
+
+  /**
+   * A time-sampled attribute's samples, read as the value at the earliest time. The payload holds an
+   * offset to the times (a double array's value rep, which comes first), and right after that rep an
+   * offset to the values (a count, then one value rep each).
+   */
+  const samplesOf = (at: number): Value => {
+    r.pos = at;
+    const timesAt = at + r.i64();
+    r.pos = timesAt;
+    const times = unpack({ lo: r.u32(), hi: r.u32() });
+    const offsetAt = timesAt + 8;
+    r.pos = offsetAt;
+    const valuesAt = offsetAt + r.i64();
+    r.pos = valuesAt;
+    const n = r.u64();
+    const values: Value[] = [];
+    for (let i = 0; i < n; i++) values.push(unpack({ lo: r.u32(), hi: r.u32() }));
+    if (!Array.isArray(times)) return null;
+    let first = -1;
+    for (let i = 0; i < Math.min(n, times.length); i++) if (typeof times[i] === "number" && (first < 0 || (times[i] as number) < (times[first] as number))) first = i;
+    return first < 0 ? null : values[first];
+  };
 
   function array(rep: Rep, t: number): Value {
     const at = payload(rep);
@@ -506,7 +546,7 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
         if (Array.isArray(kids)) roots.push(...kids.map(String));
       } else if (kinds[s] === PRIM) {
         const pm = new Map<string, Value>();
-        for (const k of ["active", "references", "payload", "kind", "instanceable"]) {
+        for (const k of ["active", "references", "payload", "kind", "instanceable", "variantSelection"]) {
           const v = value(k);
           if (v !== undefined) pm.set(k, v);
         }
@@ -541,13 +581,24 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
       continue;
     }
     const v = get("default");
+    // a time-sampled attribute with no default is read at its earliest sample
+    const sampled = v === undefined ? get("timeSamples") : undefined;
     if (v !== undefined) prim.attrs.set(name, v);
+    else if (sampled !== undefined) prim.attrs.set(name, sampled);
     const connect = get("connectionPaths");
     if (Array.isArray(connect) && connect.length) prim.attrs.set(`${name}.connect`, connect[0]);
     const interp = get("interpolation");
     if (typeof interp === "string") prim.attrs.set(`${name}#interpolation`, interp);
   }
-  // each prim's children, in the order it lists them (else as the specs came)
+  // a variant's contents sit under its `{set=variant}` path, which often has no spec of its own
+  for (const path of paths) {
+    if (!path || byPath.has(path)) continue;
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (!/^\{[^=}]+=[^}]+\}$/.test(name)) continue;
+    byPath.set(path, { spec: "over", type: "", name, meta: new Map(), attrs: new Map(), children: [] });
+  }
+  // each prim's children, in the order it lists them (else as the specs came); a variant's path
+  // goes into its prim's variants by set and variant name, not among its children
   const under = new Map<string, string[]>();
   for (const path of byPath.keys()) {
     const parent = path.slice(0, path.lastIndexOf("/")) || "/";
@@ -556,9 +607,18 @@ export function readCrate(bytes: Uint8Array): { meta: Map<string, Value>; prims:
     under.set(parent, names);
   }
   for (const [path, p] of byPath) {
-    for (const n of p.order ?? under.get(path) ?? []) {
+    const ordered = p.order ?? [];
+    const names = [...ordered, ...(under.get(path) ?? []).filter((n) => !ordered.includes(n))];
+    for (const n of names) {
       const c = byPath.get(`${path}/${n}`);
-      if (c) p.children.push(c);
+      if (!c) continue;
+      const variant = /^\{([^=}]+)=([^}]+)\}$/.exec(n);
+      if (variant) {
+        p.variants ??= new Map();
+        const set = p.variants.get(variant[1]) ?? new Map<string, Prim>();
+        set.set(variant[2], c);
+        p.variants.set(variant[1], set);
+      } else p.children.push(c);
     }
   }
   const top = roots.length ? roots : (under.get("/") ?? []);

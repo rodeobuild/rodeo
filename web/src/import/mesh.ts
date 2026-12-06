@@ -363,6 +363,8 @@ const PLURALS: Record<string, string> = {
   "primitive cut out by its alpha cutoff": "primitives cut out by their alpha cutoff",
   "curve or surface": "curves and surfaces",
   "surface not read": "surfaces not read",
+  "texture colour scale or bias": "texture colour scales or biases",
+  "reference to another file": "references to other files",
   "opening with no planar geometry": "openings with no planar geometry",
   "opening not inside its surface": "openings not inside their surfaces",
   "surface with no geometry": "surfaces with no geometry",

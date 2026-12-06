@@ -1,9 +1,9 @@
 // USD import, the reading side (no DOM): a USD layer, text (.usda) or binary (.usdc, read by
 // import/usdc.ts; a .usd may hold either), or a .usdz package of one, as parts for
-// app/meshImport.ts. The layer is read whole (prims, their properties and metadata; variant sets,
-// time samples and dictionaries are passed over), then its
-// defined prims are walked from the root through their transforms (the xformOps in xformOpOrder,
-// matrices included) and the prims they reference inside the layer. Each Mesh is a part of its
+// app/meshImport.ts. The layer is read whole (prims, their properties and metadata, variant sets
+// and time samples; a dictionary is passed over), then its defined prims are walked from the root
+// through their transforms (the xformOps in xformOpOrder, matrices included), with each prim's
+// selected variant applied, and the prims they reference (in this layer or in the package). Each Mesh is a part of its
 // polygons, each GeomSubset bound to a material a part of its own; Cube, Sphere, Cylinder and Cone
 // prims are made into polygons. A part's colour is its bound material's UsdPreviewSurface diffuse
 // colour (bindings inherit down the tree), else its displayColor; its opacity is the surface's
@@ -82,7 +82,7 @@ function tokenize(text: string): Tok[] {
 // ---- the layer --------------------------------------------------------------------------------
 
 /** A value as a layer holds it: numbers, strings and tokens, asset paths, prim paths, and lists and tuples of them. */
-export type Value = number | string | boolean | null | { readonly asset: string } | { readonly path: string } | Value[];
+export type Value = number | string | boolean | null | { readonly asset: string } | { readonly path: string } | { readonly asset: string; readonly path: string } | Value[];
 
 /**
  * A prim as the layer defines it: its specifier ("def", "over", "class"), type, name, metadata and
@@ -93,9 +93,12 @@ export interface Prim {
   readonly spec: string;
   readonly type: string;
   readonly name: string;
+  /** the metadata; a prim's variant selections are `variantSelection`, a list of [set, variant] pairs */
   readonly meta: Map<string, Value>;
   readonly attrs: Map<string, Value>;
   readonly children: Prim[];
+  /** the variant sets the prim holds: each set's variants by name, each a prim of the variant's own opinions */
+  variants?: Map<string, Map<string, Prim>>;
 }
 
 class Parser {
@@ -118,6 +121,24 @@ class Parser {
     const t = this.next();
     if (t.k !== "p" || t.v !== v) throw new Error(`expected ${v} but found ${t.v}`);
   }
+  /** `{ time: value, … }`: the value at the earliest time, or undefined when there are no samples. */
+  private samples(): Value | undefined {
+    this.expect("{");
+    let first: { time: number; value: Value } | undefined;
+    while (!this.is("}")) {
+      if (this.is(",")) {
+        this.next();
+        continue;
+      }
+      const time = this.value();
+      this.expect(":");
+      const value = this.value();
+      if (typeof time === "number" && (!first || time < first.time)) first = { time, value };
+    }
+    this.next();
+    return first?.value;
+  }
+
   /** Passes over a bracketed run, its brackets matched, from its opening one. */
   private skipBalanced(): void {
     let depth = 0;
@@ -169,13 +190,55 @@ class Parser {
       if (t.k === "p" && t.v === ";") continue;
       let key = t.v;
       if (["prepend", "append", "add", "delete", "reorder"].includes(key) && this.peek()?.k === "id") key = this.next().v;
+      if (key === "variants" && this.is("=") && this.is("{", 1)) {
+        // the selection: `string set = "variant"` for each set
+        this.next();
+        this.next();
+        const pairs: Value[] = [];
+        while (!this.is("}")) {
+          if (this.is(";") || this.is(",")) {
+            this.next();
+            continue;
+          }
+          this.next();
+          const set = this.next().v;
+          this.expect("=");
+          pairs.push([set, this.value()]);
+        }
+        this.next();
+        out.set("variantSelection", pairs);
+        continue;
+      }
       if (this.is("=")) {
         this.next();
-        out.set(key, this.value());
+        out.set(key, key === "references" || key === "payload" ? this.refs() : this.value());
       }
     }
     this.next();
     return out;
+  }
+
+  /** A reference or payload, or a list of them: each `@file@`, `</prim>` or both, with an optional layer offset. */
+  private refs(): Value {
+    const one = (): Value => {
+      const out: { asset?: string; path?: string } = {};
+      if (this.peek()?.k === "asset") out.asset = this.next().v;
+      if (this.peek()?.k === "path") out.path = this.next().v;
+      if (this.is("(")) this.skipBalanced();
+      return out.asset !== undefined && out.path !== undefined ? { asset: out.asset, path: out.path } : out.asset !== undefined ? { asset: out.asset } : { path: out.path ?? "" };
+    };
+    if (this.is("[")) {
+      this.next();
+      const items: Value[] = [];
+      while (!this.is("]")) {
+        if (this.is(",")) this.next();
+        else items.push(one());
+      }
+      this.next();
+      return items;
+    }
+    if (this.peek()?.k !== "asset" && this.peek()?.k !== "path") return this.value();
+    return one();
   }
 
   layer(): { meta: Map<string, Value>; prims: Prim[] } {
@@ -193,6 +256,12 @@ class Parser {
     const name = this.next().v;
     const meta = this.is("(") ? this.metadata() : new Map<string, Value>();
     const prim: Prim = { spec, type, name, meta, attrs: new Map(), children: [] };
+    this.block(prim);
+    return prim;
+  }
+
+  /** A prim's body, `{ … }`: its children, properties, reorders and variant sets. */
+  private block(prim: Prim): void {
     this.expect("{");
     while (!this.is("}")) {
       const t = this.next();
@@ -200,9 +269,7 @@ class Parser {
       if (t.k === "id" && (t.v === "def" || t.v === "over" || t.v === "class")) {
         prim.children.push(this.prim(t.v));
       } else if (t.v === "variantSet") {
-        this.next();
-        this.expect("=");
-        this.skipBalanced();
+        this.variantSet(prim);
       } else if (t.v === "reorder") {
         this.next();
         this.expect("=");
@@ -212,7 +279,23 @@ class Parser {
       }
     }
     this.next();
-    return prim;
+  }
+
+  /** `variantSet "set" = { "variant" ( metadata ) { body } … }`: each variant's opinions as a prim, by name. */
+  private variantSet(prim: Prim): void {
+    const set = this.next().v;
+    this.expect("=");
+    this.expect("{");
+    const variants = new Map<string, Prim>();
+    while (!this.is("}")) {
+      const name = this.next().v;
+      const variant: Prim = { spec: "over", type: "", name, meta: this.is("(") ? this.metadata() : new Map<string, Value>(), attrs: new Map(), children: [] };
+      this.block(variant);
+      variants.set(name, variant);
+    }
+    this.next();
+    prim.variants ??= new Map();
+    prim.variants.set(set, variants);
   }
 
   /** A property from its first word: qualifiers, its type (with [] for an array), its name, its value and metadata. */
@@ -230,7 +313,12 @@ class Parser {
     }
     if (this.is("=")) {
       this.next();
-      prim.attrs.set(name, this.value());
+      if (name.endsWith(".timeSamples") && this.is("{")) {
+        // a time-sampled attribute with no default is read at its earliest sample
+        const base = name.slice(0, -".timeSamples".length);
+        const first = this.samples();
+        if (first !== undefined && !prim.attrs.has(base)) prim.attrs.set(base, first);
+      } else prim.attrs.set(name, this.value());
     }
     if (this.is("(")) {
       const meta = this.metadata();
@@ -479,6 +567,8 @@ interface Surface {
   opacity?: number;
   /** a texture's image, in the package beside the layer */
   image?: { name: string; bytes: Uint8Array; mime: MeshTexture["mime"] };
+  /** the texture's coordinates as they reach the image: its UV transform and wrap modes */
+  uv?: (u: number, v: number) => [number, number];
 }
 
 /** A layer's asset path as the file writes it, without a leading "./". */
@@ -529,6 +619,80 @@ function faceUvs(body: Prim, counts: readonly number[], faceVertices: readonly n
   return out;
 }
 
+/** Every prim under `prims`, by its path. */
+function indexPrims(prims: readonly Prim[]): Map<string, Prim> {
+  const out = new Map<string, Prim>();
+  const index = (p: Prim, parent: string): void => {
+    const path = `${parent}/${p.name}`;
+    out.set(path, p);
+    for (const c of p.children) index(c, path);
+  };
+  for (const p of prims) index(p, "");
+  return out;
+}
+
+/** The references or payloads a metadata value holds, each as the file it names and the prim in it. */
+function refsOf(v: Value | undefined): { asset?: string; path?: string }[] {
+  if (Array.isArray(v)) return v.flatMap((x) => refsOf(x));
+  if (!v || typeof v !== "object") return [];
+  const out: { asset?: string; path?: string } = {};
+  if ("asset" in v && v.asset) out.asset = v.asset;
+  if ("path" in v && v.path) out.path = v.path;
+  return out.asset !== undefined || out.path !== undefined ? [out] : [];
+}
+
+/**
+ * A prim with the variants its selections pick applied, one set after another: a variant's
+ * attributes come in under the prim's own, its children are added to the prim's (a child the prim
+ * already has keeps its own), and the variant's own variant sets are applied in turn.
+ */
+function withVariants(p: Prim): Prim {
+  let out = p;
+  const done = new Set<string>();
+  for (let guard = 0; guard < 32 && out.variants; guard++) {
+    const selected = out.meta.get("variantSelection");
+    if (!Array.isArray(selected)) break;
+    let pick: { set: string; variant: Prim } | undefined;
+    for (const pair of selected) {
+      if (!Array.isArray(pair)) continue;
+      const [set, name] = pair;
+      if (typeof set !== "string" || typeof name !== "string" || done.has(set)) continue;
+      const variant = out.variants.get(set)?.get(name);
+      if (variant) {
+        pick = { set, variant };
+        break;
+      }
+    }
+    if (!pick) break;
+    done.add(pick.set);
+    const names = new Set(out.children.map((c) => c.name));
+    out = {
+      ...out,
+      meta: new Map([...pick.variant.meta, ...out.meta]),
+      attrs: new Map([...pick.variant.attrs, ...out.attrs]),
+      children: [...out.children, ...pick.variant.children.filter((c) => !names.has(c.name))],
+      variants: new Map([...out.variants, ...(pick.variant.variants ?? [])]),
+    };
+  }
+  return out;
+}
+
+/** A layer's metadata and root prims from its bytes, binary or text. */
+function parseLayer(bytes: Uint8Array): { meta: Map<string, Value>; prims: Prim[] } {
+  const magic = new TextDecoder().decode(bytes.subarray(0, 8));
+  if (magic === "PXR-USDC") {
+    try {
+      return readCrate(bytes);
+    } catch (err) {
+      // reads past the end come back as RangeErrors
+      throw err instanceof RangeError ? new Error("the binary USD is cut short or damaged") : err;
+    }
+  }
+  const text = new TextDecoder().decode(bytes);
+  if (!/^\s*#usda\b/.test(text)) throw new Error("it isn't a text USD layer");
+  return new Parser(tokenize(text)).layer();
+}
+
 /** A text USD layer as parts. */
 export function parseUsda(text: string, asset?: (name: string) => Uint8Array | undefined): UsdFile {
   if (!/^\s*#usda\b/.test(text)) throw new Error("it isn't a text USD layer");
@@ -541,13 +705,31 @@ export function parseUsda(text: string, asset?: (name: string) => Uint8Array | u
  * of a file the layer names (a package's entries); without it, a texture is counted as left out.
  */
 export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[], asset?: (name: string) => Uint8Array | undefined): UsdFile {
-  const byPath = new Map<string, Prim>();
-  const index = (p: Prim, parent: string): void => {
-    const path = `${parent}/${p.name}`;
-    byPath.set(path, p);
-    for (const c of p.children) index(c, path);
+  // the prims by path of the file the walk is in: this layer's, or a package file a reference brought in
+  let byPath = indexPrims(prims);
+  interface Layer {
+    readonly index: Map<string, Prim>;
+    readonly defaultPrim: string | null;
+  }
+  const layers = new Map<string, Layer | null>();
+  /** A package file a reference names, read once; null when the package doesn't hold it or it is damaged. */
+  const layerNamed = (name: string): Layer | null => {
+    const key = name.replace(/^\.\//, "");
+    if (layers.has(key)) return layers.get(key) ?? null;
+    let layer: Layer | null = null;
+    const bytes = asset?.(key);
+    if (bytes) {
+      try {
+        const parsed = parseLayer(bytes);
+        const dp = parsed.meta.get("defaultPrim");
+        layer = { index: indexPrims(parsed.prims), defaultPrim: typeof dp === "string" ? `/${dp}` : null };
+      } catch {
+        skip("damaged reference file");
+      }
+    }
+    layers.set(key, layer);
+    return layer;
   };
-  for (const p of prims) index(p, "");
 
   const parts: MeshPart[] = [];
   const textures: MeshTexture[] = [];
@@ -577,6 +759,51 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     return { name, bytes, mime };
   };
 
+  /**
+   * The coordinates a UsdUVTexture's image is sampled at: the UsdTransform2d nodes feeding `inputs:st`
+   * (each gives in * scale * rotate + translation, the rotation in degrees counter-clockwise, the one
+   * nearest the texture applied last), then its wrap modes. Repeat (and useMetadata) is left to the
+   * renderer, which repeats; clamp holds a coordinate to the image's edge and mirror folds it back.
+   * A wrap mode is applied per corner, which is exact for faces inside the image's unit square.
+   */
+  const uvMapOf = (node: Prim | undefined): ((u: number, v: number) => [number, number]) => {
+    const steps: { sx: number; sy: number; rot: number; tx: number; ty: number }[] = [];
+    let at = pathOf(node?.attrs.get("inputs:st.connect"));
+    for (let guard = 0; at && guard < 32; guard++) {
+      const n = byPath.get(at.split(".")[0]);
+      if (n?.attrs.get("info:id") !== "UsdTransform2d") break;
+      const sc = nums(n.attrs.get("inputs:scale"));
+      const tr = nums(n.attrs.get("inputs:translation"));
+      steps.push({ sx: sc[0] ?? 1, sy: sc[1] ?? 1, rot: nums(n.attrs.get("inputs:rotation"))[0] ?? 0, tx: tr[0] ?? 0, ty: tr[1] ?? 0 });
+      at = pathOf(n.attrs.get("inputs:in.connect"));
+    }
+    const wrapS = node?.attrs.get("inputs:wrapS");
+    const wrapT = node?.attrs.get("inputs:wrapT");
+    if (wrapS === "black" || wrapT === "black") skip("texture wrap black");
+    const wrap = (mode: Value | undefined, x: number): number => {
+      if (mode === "clamp") return Math.min(1, Math.max(0, x));
+      if (mode === "mirror") {
+        const f = ((x % 2) + 2) % 2;
+        return f > 1 ? 2 - f : f;
+      }
+      return x;
+    };
+    return (u, v) => {
+      let x = u;
+      let y = v;
+      for (let i = steps.length - 1; i >= 0; i--) {
+        const st = steps[i];
+        const a = x * st.sx;
+        const b = y * st.sy;
+        const c = Math.cos(st.rot * RAD);
+        const sn = Math.sin(st.rot * RAD);
+        x = a * c - b * sn + st.tx;
+        y = a * sn + b * c + st.ty;
+      }
+      return [wrap(wrapS, x), wrap(wrapT, y)];
+    };
+  };
+
   /** The surface a material gives: its diffuse colour, opacity, and the image its diffuse colour reads. */
   const surfaceOf = (path: string | null): Surface => {
     const mat = path ? byPath.get(path) : undefined;
@@ -597,6 +824,13 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       const fallback = nums(node?.attrs.get("inputs:fallback"));
       if (!out.color && fallback.length >= 3) out.color = { r: fallback[0], g: fallback[1], b: fallback[2] };
       out.image = imageOf(node);
+      if (out.image) {
+        out.uv = uvMapOf(node);
+        // a texel is taken as the image has it: its value * scale + bias is not applied, and that is counted
+        const scale = nums(node?.attrs.get("inputs:scale"));
+        const bias = nums(node?.attrs.get("inputs:bias"));
+        if (scale.some((x) => x !== 1) || bias.some((x) => x !== 0)) skip("texture colour scale or bias");
+      }
     }
     return out;
   };
@@ -628,10 +862,17 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
         textureOf.set(texture.name, texIndex);
       }
     }
+    const mapUv = surface.uv;
     const faceUv = texture && uvs ? uvs.map((uv) => {
-      if (!flip) return uv;
+      // through the texture's UV transform and wrap, then in the order the face's corners run
+      const mapped: number[] = [];
+      for (let i = 0; i < uv.length; i += 2) {
+        const [a, b] = mapUv ? mapUv(uv[i], uv[i + 1]) : [uv[i], uv[i + 1]];
+        mapped.push(a, b);
+      }
+      if (!flip) return mapped;
       const pairs: number[] = [];
-      for (let i = uv.length - 2; i >= 0; i -= 2) pairs.push(uv[i], uv[i + 1]);
+      for (let i = mapped.length - 2; i >= 0; i -= 2) pairs.push(mapped[i], mapped[i + 1]);
       return pairs;
     }) : undefined;
     // the bound material's colour wins over the mesh's displayColor
@@ -647,62 +888,81 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
   };
 
   /** The meshes under `p` (at `path`), through `parent`'s transform, bound to `binding` unless they bind their own. */
-  const walk = (p: Prim, path: string, parent: Mat, binding: string | null, group: string, depth: number, seen: ReadonlySet<Prim>): void => {
-    if (p.spec !== "def" || p.meta.get("active") === false || seen.has(p)) return;
-    // a reference to a prim of this layer brings its children and properties in; another file's isn't read
-    const ref = p.meta.get("references") ?? p.meta.get("payload");
+  const walk = (p0: Prim, path: string, parent: Mat, binding: string | null, group: string, depth: number, seen: ReadonlySet<Prim>): void => {
+    if (p0.spec !== "def" || p0.meta.get("active") === false || seen.has(p0)) return;
+    const outer = byPath;
+    // the variant each set selects comes in first; then what it references: a prim of this file, or
+    // of another file of the package, whose prims are read from that file
+    const p = withVariants(p0);
     let body = p;
-    if (ref !== undefined && ref !== null) {
-      const target = pathOf(ref);
-      const hasAsset = JSON.stringify(ref).includes('"asset"');
-      const t = target && !hasAsset ? byPath.get(target) : undefined;
-      if (t) body = { ...t, name: p.name, meta: p.meta, attrs: new Map([...t.attrs, ...p.attrs]), children: [...t.children, ...p.children] };
-      else if (hasAsset) skip("reference to another file");
-    }
-    const visible = body.attrs.get("visibility") !== "invisible" && body.attrs.get("purpose") !== "guide" && body.attrs.get("purpose") !== "proxy";
-    if (!visible) return;
-    const { m: local, reset } = localTransform(body);
-    const m = reset ? local : mul(parent, local);
-    const bound = pathOf(body.attrs.get("material:binding")) ?? binding;
-    // the prim under the default one (a layer) groups what it holds
-    const g = depth === 1 && body.children.length > 0 ? body.name : group;
-    const kind = SKIPPED_TYPES[body.type];
-    if (kind) skip(kind);
-    else if (PRIMITIVES.has(body.type)) {
-      const polys = primitiveFaces(body);
-      if (polys) addPart(body.name, polys, m, surfaceOf(bound), displayColour(body), g, false);
-    } else if (body.type === "Mesh") {
-      const pts = nums(body.attrs.get("points"));
-      const counts = nums(body.attrs.get("faceVertexCounts"));
-      const idx = nums(body.attrs.get("faceVertexIndices"));
-      const polys: number[][] = [];
-      let at = 0;
-      for (const c of counts) {
-        const f: number[] = [];
-        for (let k = 0; k < c; k++) {
-          const v = idx[at + k];
-          f.push(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]);
+    let index = byPath;
+    for (const r of [...refsOf(p.meta.get("references")), ...refsOf(p.meta.get("payload"))]) {
+      let target: Prim | undefined;
+      let targetIndex = index;
+      if (r.asset) {
+        const layer = layerNamed(r.asset);
+        if (!layer) {
+          skip("reference to another file");
+          continue;
         }
-        at += c;
-        polys.push(c >= 3 && f.every(Number.isFinite) ? f : []);
-      }
-      const flip = body.attrs.get("orientation") === "leftHanded";
-      const uvAll = faceUvs(body, counts, idx);
-      // faces a subset binds to a material of its own come in as parts of their own
-      const taken = new Set<number>();
-      for (const s of body.children) {
-        if (s.type !== "GeomSubset" || s.attrs.get("familyName") !== "materialBind") continue;
-        const sub = pathOf(s.attrs.get("material:binding"));
-        const ids = nums(s.attrs.get("indices")).filter((i) => polys[i]?.length && !taken.has(i));
-        ids.forEach((i) => taken.add(i));
-        const surface = surfaceOf(sub ?? bound);
-        addPart(`${body.name}_${s.name}`, ids.map((i) => polys[i]), m, surface, displayColour(body), g, flip, uvAll ? ids.map((i) => uvAll[i]) : undefined);
-      }
-      const rest = polys.map((_, i) => i).filter((i) => polys[i].length > 0 && !taken.has(i));
-      addPart(body.name, rest.map((i) => polys[i]), m, surfaceOf(bound), displayColour(body), g, flip, uvAll ? rest.map((i) => uvAll[i]) : undefined);
+        const want = r.path ?? layer.defaultPrim;
+        target = want ? layer.index.get(want) : undefined;
+        targetIndex = layer.index;
+      } else if (r.path) target = index.get(r.path);
+      if (!target) continue;
+      const t = withVariants(target);
+      body = { ...t, name: p.name, meta: body.meta, attrs: new Map([...t.attrs, ...body.attrs]), children: [...t.children, ...body.children] };
+      index = targetIndex;
     }
-    const next = new Set(seen).add(p);
-    for (const c of body.children) if (c.type !== "GeomSubset" && c.type !== "Material" && c.type !== "Shader") walk(c, `${path}/${c.name}`, m, bound, g, depth + 1, next);
+    byPath = index;
+    try {
+      const visible = body.attrs.get("visibility") !== "invisible" && body.attrs.get("purpose") !== "guide" && body.attrs.get("purpose") !== "proxy";
+      if (!visible) return;
+      const { m: local, reset } = localTransform(body);
+      const m = reset ? local : mul(parent, local);
+      const bound = pathOf(body.attrs.get("material:binding")) ?? binding;
+      // the prim under the default one (a layer) groups what it holds
+      const g = depth === 1 && body.children.length > 0 ? body.name : group;
+      const kind = SKIPPED_TYPES[body.type];
+      if (kind) skip(kind);
+      else if (PRIMITIVES.has(body.type)) {
+        const polys = primitiveFaces(body);
+        if (polys) addPart(body.name, polys, m, surfaceOf(bound), displayColour(body), g, false);
+      } else if (body.type === "Mesh") {
+        const pts = nums(body.attrs.get("points"));
+        const counts = nums(body.attrs.get("faceVertexCounts"));
+        const idx = nums(body.attrs.get("faceVertexIndices"));
+        const polys: number[][] = [];
+        let at = 0;
+        for (const c of counts) {
+          const f: number[] = [];
+          for (let k = 0; k < c; k++) {
+            const v = idx[at + k];
+            f.push(pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]);
+          }
+          at += c;
+          polys.push(c >= 3 && f.every(Number.isFinite) ? f : []);
+        }
+        const flip = body.attrs.get("orientation") === "leftHanded";
+        const uvAll = faceUvs(body, counts, idx);
+        // faces a subset binds to a material of its own come in as parts of their own
+        const taken = new Set<number>();
+        for (const s of body.children) {
+          if (s.type !== "GeomSubset" || s.attrs.get("familyName") !== "materialBind") continue;
+          const sub = pathOf(s.attrs.get("material:binding"));
+          const ids = nums(s.attrs.get("indices")).filter((i) => polys[i]?.length && !taken.has(i));
+          ids.forEach((i) => taken.add(i));
+          const surface = surfaceOf(sub ?? bound);
+          addPart(`${body.name}_${s.name}`, ids.map((i) => polys[i]), m, surface, displayColour(body), g, flip, uvAll ? ids.map((i) => uvAll[i]) : undefined);
+        }
+        const rest = polys.map((_, i) => i).filter((i) => polys[i].length > 0 && !taken.has(i));
+        addPart(body.name, rest.map((i) => polys[i]), m, surfaceOf(bound), displayColour(body), g, flip, uvAll ? rest.map((i) => uvAll[i]) : undefined);
+      }
+      const next = new Set(seen).add(p0);
+      for (const c of body.children) if (c.type !== "GeomSubset" && c.type !== "Material" && c.type !== "Shader") walk(c, `${path}/${c.name}`, m, bound, g, depth + 1, next);
+    } finally {
+      byPath = outer;
+    }
   };
   const roots = defaultPrim && byPath.has(defaultPrim) ? [byPath.get(defaultPrim)!] : prims;
   for (const p of roots) walk(p, `/${p.name}`, identity(), null, "", 0, new Set());
@@ -730,16 +990,6 @@ export function parseUsd(bytes: Uint8Array): UsdFile {
 
 /** One layer's bytes, binary or text, as parts; `asset` gives the bytes of the files it names. */
 function layerOf(bytes: Uint8Array, asset: ((name: string) => Uint8Array | undefined) | undefined): UsdFile {
-  const magic = new TextDecoder().decode(bytes.subarray(0, 8));
-  if (magic === "PXR-USDC") {
-    let layer: ReturnType<typeof readCrate>;
-    try {
-      layer = readCrate(bytes);
-    } catch (err) {
-      // reads past the end come back as RangeErrors
-      throw err instanceof RangeError ? new Error("the binary USD is cut short or damaged") : err;
-    }
-    return sceneOf(layer.meta, layer.prims, asset);
-  }
-  return parseUsda(new TextDecoder().decode(bytes), asset);
+  const layer = parseLayer(bytes);
+  return sceneOf(layer.meta, layer.prims, asset);
 }
