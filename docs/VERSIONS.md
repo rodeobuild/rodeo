@@ -320,7 +320,7 @@ Checked without the program by: the Open BIM Suite's Allplan reader (OpenAEC Fou
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | Allplan drawing file, format 2 | 52 02 02 00 |  | ❔ | ⬜ |  | 3D bodies, macros and 2D lines; read as the Open BIM Suite's specification describes, checked only on files built from it |
-| Allplan 2027 | 52 02 03 00 | 2026 | 🟡 | ⬜ |  | 3D bodies, macros and 2D lines; texts, hatchings, arcs, colours and layouts are left out; checked on Allplan's public 2027 template project |
+| Allplan 2027 | 52 02 03 00 | 2026 | 🟡 | ⬜ |  | 3D bodies, macros, 2D lines, arcs and texts; hatchings, colours and layouts are left out; checked on Allplan's public 2027 template project (all 448 drawings read, 52 with something to draw) |
 
 ### Chief Architect (.plan)
 

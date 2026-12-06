@@ -380,9 +380,9 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) and its 
 - Each 3D body comes in where the file puts it, in millimetres, so the drawing files of one project line up when they're imported into one drawing.
 - Bodies go in a class per element type: Walls, Slabs, Columns, Beams, Foundations, Stairs or Other, each named by its element. Openings and rooms go in an Auxiliary bodies class that comes in hidden.
 - Macros (furniture, windows, doors, railings) become symbols in a Macros class, each placement an instance, turned or mirrored as Allplan places it.
-- 2D lines and polylines come in on a 2D lines class, except those that draw a 3D element's plan.
+- 2D lines and polylines come in on a 2D lines class, except those that draw a 3D element's plan, and 2D arcs and texts on classes of their own (2D arcs, Texts).
 
-**Limits:** colours and surfaces are kept in the project folder rather than the drawing file, so bodies take a colour per class. Texts, hatchings, arcs, dimensions, layouts (`.npl`) and whole project folders aren't read, and clip volumes are left out and counted. Large Allplan 2027 drawing files (over about 1 MB of elements) haven't been tried yet. For texts and dimensions, export DWG from Allplan; for colours and properties, IFC.
+**Limits:** colours and surfaces are kept in the project folder rather than the drawing file, so bodies take a colour per class. Hatchings, dimensions, layouts (`.npl`) and whole project folders aren't read, nor the arcs and texts that belong to a 3D element, and clip volumes are left out and counted. Large Allplan 2027 drawing files (over about 1 MB of elements) haven't been tried yet. For texts and dimensions, export DWG from Allplan; for colours and properties, IFC.
 
 ### Formats that aren't read
 

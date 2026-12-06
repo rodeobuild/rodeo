@@ -303,6 +303,25 @@ export function builders(L: Layout) {
     return keyed(r, key);
   }
 
+  /** A circular arc (0x88, §12.2): its centre, start angle and radius, the radius again in the fifth number. */
+  function arcRecord(center: readonly [number, number], start: number, radius: number, key: readonly [number, number], radiusY = radius): number[] {
+    const r = header(0x88, 0, 1, 5);
+    r.push(...f64(center[0]), ...f64(center[1]), ...f64(start), ...f64(radius), ...f64(radiusY));
+    while (r.length < H + 56) r.push(0);
+    return keyed(r, key);
+  }
+
+  /** A text (0x8c, §12.3): the frame's four corners, a closing point, the anchor and a zero point; then the characters from byte 222. */
+  function textRecord(frame: readonly [number, number, number, number], anchor: readonly [number, number], text: string, key: readonly [number, number]): number[] {
+    const [x0, y0, x1, y1] = frame;
+    const r = header(0x8c, 0, 7, 13);
+    for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0], anchor, [0, 0]] as const) r.push(...f64(x), ...f64(y));
+    while (r.length < H + 166) r.push(0);
+    for (const ch of text) r.push(...u16(ch.charCodeAt(0)));
+    while (r.length < H + 216) r.push(0);
+    return keyed(r, key);
+  }
+
   /** The stream of §7.1 plus the other cases. */
   function sampleStream(): number[] {
     const boxed = prism(0, 0x0301, [0, 0, 0], [1000, 200, 3000]);
@@ -368,5 +387,5 @@ export function builders(L: Layout) {
     return { stream, placements };
   }
 
-  return { H, PAGE, STREAM_START, file, header, body, prism, placedBox, plateWithHole, explicitBody, openTriangle, keyed, element, representation, definition, placement, lineRecord, sampleStream, macroStream };
+  return { H, PAGE, STREAM_START, file, header, body, prism, placedBox, plateWithHole, explicitBody, openTriangle, keyed, element, representation, definition, placement, lineRecord, arcRecord, textRecord, sampleStream, macroStream };
 }

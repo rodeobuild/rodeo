@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3603 parts: 299 ✅, 2131 🟡, 288 🟠, 885 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3605 parts: 299 ✅, 2136 🟡, 288 🟠, 882 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -58,7 +58,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Rhino (.3dm)](3dm.md) | 96 | 5 | 57 | 10 | 24 | 5% | 65% | 2026-12-06 | Keep a hatch's fill colour and pattern name. Blocked: a shape has no fill; needs a fill field on shape entrie… |
 | [Blender (.blend)](blend.md) | 77 | 3 | 42 | 5 | 27 | 4% | 58% | 2026-12-06 | Compare the public 5.x files with a Blender 5 (any install; none here): object counts, face counts and extent… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
-| [Allplan (.ndw)](ndw.md) | 50 | 0 | 29 | 12 | 9 | 0% | 58% | 2026-12-06 | Find the class numbers of arcs, texts and hatchings in the 2027 public template files (starting from the 2D l… |
+| [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-06 | Prove an arc's sweep and direction on a drawing: find a leaf line that starts at an arc's centre in a file wh… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 25 | 6 | 0 | 2 | 76% | 94% | 2026-12-06 | Check the CRC-32 of each entry when reading, and refuse a damaged one with its name (the CRC-32 line). |
 | [MicroStation (.dgn)](dgn.md) | 30 | 0 | 14 | 3 | 13 | 0% | 47% | 2026-12-06 | Find a public V7 DGN with cells, text with each justification, and a 3D file with arcs (the seeds do not have… |
 | [3ds Max (.max)](max.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read BlenderMax's `file-structure.md` (in BlenderMax's docs) (GPL-3.0, so facts and a port of any logic, not… |

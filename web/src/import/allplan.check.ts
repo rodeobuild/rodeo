@@ -13,7 +13,7 @@
 import "../convert/node.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { allplanModel, AUXILIARY_CLASS, LINE_CLASS, MACRO_CLASS, parseAllplan, readAllplan, type AllplanBody, type AllplanDrawing } from "./allplan.ts";
+import { allplanModel, ARC_CLASS, AUXILIARY_CLASS, LINE_CLASS, MACRO_CLASS, parseAllplan, readAllplan, TEXT_CLASS, type AllplanBody, type AllplanDrawing } from "./allplan.ts";
 import { treeFaces, unfoldTree, type MeshFile } from "./mesh.ts";
 import { ALLPLAN_2027, builders, IDENTITY, MOVE, put, SPEC, TURN, u16, u32, type V3 } from "./allplan.fixture.ts";
 
@@ -582,6 +582,40 @@ for (const L of [SPEC, ALLPLAN_2027]) {
     check(only.tags?.length === 1 && only.tags[0].name === LINE_CLASS, `${tag} a drawing file of 2D lines alone opens`);
   }
 
+  // arcs (§12.2) and texts (§12.3): read into the drawing, drawn as arc and text shapes
+  {
+    // the records of a file, in order
+    const filed = (...recs: number[][]): Uint8Array => B.file(3, "Plot", recs.flat());
+    const d = readAllplan(
+      filed(
+        B.arcRecord([1000, 2000], Math.PI / 2, 300, [0, 0]),
+        B.textRecord([0, 0, 2000, 500], [100, 100], "Ansicht Nord", [0, 0]),
+      ),
+    );
+    const a = d.arcs[0];
+    check(d.arcs.length === 1 && a.center[0] === 1000 && a.center[1] === 2000 && a.radius === 300 && Math.abs(a.startAngle - Math.PI / 2) < 1e-12, `${tag} an arc reads its centre, radius and start angle`);
+    const t = d.texts[0];
+    check(d.texts.length === 1 && t.text === "Ansicht Nord" && t.at[0] === 100 && t.at[1] === 100 && t.frame.x0 === 0 && t.frame.y1 === 500, `${tag} a text reads its string, anchor and frame ${JSON.stringify(t?.text)}`);
+    const m = allplanModel(d);
+    const arcs = (m.tree!.top.shapes ?? []).filter((s) => s.tag === ARC_CLASS).map((s) => s.shape);
+    const texts = (m.tree!.top.shapes ?? []).filter((s) => s.tag === TEXT_CLASS).map((s) => s.shape);
+    check(
+      arcs.length === 1 && arcs[0].kind === "arc" && arcs[0].center.x === 1000 && arcs[0].center.y === 2000 && arcs[0].radius === 300 && Math.abs(arcs[0].startAngle - 90) < 1e-9 && arcs[0].sweepAngle === 90,
+      `${tag} the arc is drawn in the arcs class, from 90 degrees, a quarter turn`,
+    );
+    check(texts.length === 1 && texts[0].kind === "text" && texts[0].text === "Ansicht Nord" && texts[0].height === 500 && texts[0].at.x === 100, `${tag} the text is drawn in the texts class, at its anchor, its height the frame's`);
+    check(m.tags?.some((x) => x.name === ARC_CLASS) === true && m.tags?.some((x) => x.name === TEXT_CLASS) === true, `${tag} both classes are listed`);
+    // what isn't read is counted: an elliptical arc, and a 0x8c with no readable string
+    const bad = readAllplan(filed(B.arcRecord([0, 0], 0, 300, [0, 0], 200), B.textRecord([0, 0, 10, 10], [1, 1], "1234", [0, 0]), B.lineRecord([[0, 0], [1000, 0]], [0, 0])));
+    check(bad.arcs.length === 0 && bad.arcsUnreadable === 1 && bad.texts.length === 0 && bad.textsUnreadable === 1, `${tag} an elliptical arc and a text with no letters are counted, not drawn`);
+    // an arc or text of a 3D element's plan is left out, as its lines are
+    const linked = readAllplan(filed(B.keyed(B.prism(0, 0x0301, [0, 0, 0], [1000, 200, 3000]), [5, 1]), B.arcRecord([0, 0], 0, 100, [5, 1]), B.textRecord([0, 0, 10, 10], [1, 1], "Plan", [5, 1])));
+    check(linked.arcs.length === 0 && linked.texts.length === 0 && linked.arcsWith3d === 1 && linked.textsWith3d === 1, `${tag} an arc and a text of a 3D element are left out and counted`);
+    // a drawing file of arcs and texts alone opens
+    const alone = parseAllplan(filed(B.arcRecord([0, 0], 0, 100, [0, 0]), B.textRecord([0, 0, 10, 10], [1, 1], "Plan", [0, 0])));
+    check(alone.tags?.length === 2, `${tag} a drawing file of arcs and texts alone opens`);
+  }
+
   // damaged files: refused or read, never tripped over
   {
     const stream = B.sampleStream();
@@ -713,7 +747,7 @@ for (const L of [SPEC, ALLPLAN_2027]) {
   const B = builders(ALLPLAN_2027);
   const { stream } = B.macroStream();
   const elements = [...B.keyed(B.prism(0, 0x0301, [0, -3000, 0], [6000, -2700, 2800]), [1, 1]), ...B.element([1, 1], true, "Außenwand", [2.8, 0.3, 6, 16.8, 5.04], [0x01, 0x01], 36)];
-  const drawing = await readAny(B.file(3, "Erdgeschoss", [...stream, ...elements]), "tb000111.ndw");
+  const drawing = await readAny(B.file(3, "Erdgeschoss", [...stream, ...elements]), "Plan.ndw");
   const summary = describe(drawing);
   const classes = drawing.session.doc.classes().map((c) => c.name);
   check(
@@ -737,7 +771,8 @@ if (samples) {
   let boxes = 0;
   let boxesOff = 0;
   let models = 0;
-  const totals = { bodies: 0, macroCopies: 0, macros: 0, placements: 0, lines: 0, unreadable: 0 };
+  const totals = { bodies: 0, macroCopies: 0, macros: 0, placements: 0, lines: 0, arcs: 0, texts: 0, unreadable: 0 };
+  // texts and arcs are counted, never printed: the sample files are someone else's drawings
   for (const f of files) {
     let d: AllplanDrawing;
     try {
@@ -759,7 +794,9 @@ if (samples) {
     totals.macros += d.macros.length;
     totals.placements += d.placements.filter((p) => typeof p.placed === "object").length;
     totals.lines += d.lines.length;
-    totals.unreadable += d.skippedUnreadable + d.linesUnreadable;
+    totals.arcs += d.arcs.length;
+    totals.texts += d.texts.length;
+    totals.unreadable += d.skippedUnreadable + d.linesUnreadable + d.arcsUnreadable;
     let model: MeshFile | null = null;
     try {
       model = allplanModel(d);

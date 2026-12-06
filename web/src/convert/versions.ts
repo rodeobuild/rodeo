@@ -266,7 +266,7 @@ const COLLADA: readonly VersionRow[] = [
  */
 const ALLPLAN: readonly VersionRow[] = [
   row("2", "Allplan drawing file, format 2", undefined, "52 02 02 00", "untested", "no", "3D bodies, macros and 2D lines; read as the Open BIM Suite's specification describes, checked only on files built from it"),
-  row("2027", "Allplan 2027", 2026, "52 02 03 00", "part", "no", "3D bodies, macros and 2D lines; texts, hatchings, arcs, colours and layouts are left out; checked on Allplan's public 2027 template project"),
+  row("2027", "Allplan 2027", 2026, "52 02 03 00", "part", "no", "3D bodies, macros, 2D lines, arcs and texts; hatchings, colours and layouts are left out; checked on Allplan's public 2027 template project (all 448 drawings read, 52 with something to draw)"),
 ];
 
 /** A format with one version that matters: a single row. */

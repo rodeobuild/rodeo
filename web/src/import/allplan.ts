@@ -14,7 +14,9 @@
 // auxiliary bodies (openings, rooms) go in a class that comes in hidden. Macros (§9: furniture, windows,
 // doors, railings) are read once per definition (0x5A, the bodies of its 3D representations) and become
 // symbols, each placement (0xEB) an instance with its matrix. 2D lines and polylines (0x82, 0x84, §12.1)
-// that aren't the plan of a 3D element come in as 2D lines.
+// that aren't the plan of a 3D element come in as 2D lines; so do arcs (0x88, a centre, a radius and a
+// start angle, a quarter turn drawn: the sweep is not read yet) and texts (0x8c with a readable string,
+// its frame, its anchor), as arc and text shapes.
 //
 // Allplan 2027 writes the same records with pages of 65,528 bytes and a 16-byte id after the 40 bytes
 // of each record header, the 24 bits of its length stored low byte first (seen in the drawing files of
@@ -24,8 +26,9 @@
 // macro's bodies at the top level, before the definition and with no key; a placed macro's copies are
 // left out, as its placements draw them.
 //
-// Not read: colours and surfaces (they're in the project folder, not the drawing file), element
-// quantities (kept only as the reader's data), texts, hatchings, arcs, layouts (.npl) and project folders.
+// Not read: colours and surfaces (they're in the project folder, not the drawing file; the colour table
+// of animation.cfg is read by allplanColours.ts, which the import doesn't call yet), element quantities
+// (kept only as the reader's data), hatchings, layouts (.npl) and project folders.
 
 import earcut from "earcut";
 import type { NewShape } from "../core/types.ts";
@@ -78,6 +81,8 @@ const CATEGORIES: readonly AllplanCategory[] = ["Walls", "Slabs", "Columns", "Be
 /** The classes of macro bodies, of 2D lines and of the auxiliary bodies (openings, rooms), which comes in hidden. */
 export const MACRO_CLASS = "Macros";
 export const LINE_CLASS = "2D lines";
+export const ARC_CLASS = "2D arcs";
+export const TEXT_CLASS = "Texts";
 export const AUXILIARY_CLASS = "Auxiliary bodies";
 
 type Rgb = { r: number; g: number; b: number };
@@ -191,6 +196,30 @@ export interface AllplanLine {
   readonly points: readonly (readonly [number, number])[];
 }
 
+/**
+ * A circular arc (class 0x88, §12.2): a centre, a radius and a start angle in radians. Its sweep is
+ * taken as a quarter turn: every arc of the public 2027 files starts on a quarter turn and is a quarter
+ * radius's worth of door swing, but the sweep and its direction are not read from the record yet.
+ */
+export interface AllplanArc {
+  readonly key: Key;
+  readonly center: readonly [number, number];
+  readonly radius: number;
+  readonly startAngle: number;
+}
+
+/**
+ * A text (class 0x8c, §12.3): the frame it sits in (its box: x0, y0 to x1, y1, from the record's first
+ * four points), its anchor (the record's sixth point) and the characters after the points. Which
+ * characters the field begins with is not known: some texts begin with a letter the text doesn't show.
+ */
+export interface AllplanText {
+  readonly key: Key;
+  readonly at: readonly [number, number];
+  readonly frame: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+  readonly text: string;
+}
+
 /** What a drawing file holds. */
 export interface AllplanDrawing {
   /** the drawing file's own name (not the file name), e.g. "Ground floor plan" */
@@ -206,6 +235,15 @@ export interface AllplanDrawing {
   readonly placements: AllplanPlacement[];
   /** the 2D lines and polylines drawn (§12.1) */
   readonly lines: AllplanLine[];
+  /** the arcs drawn (class 0x88) and the texts (class 0x8c with a readable string) */
+  readonly arcs: AllplanArc[];
+  readonly texts: AllplanText[];
+  /** 2D records of those classes that aren't read: an arc that isn't circular, a 0x8c with no string */
+  arcsUnreadable: number;
+  textsUnreadable: number;
+  /** arcs and texts of a 3D element's plan, left out as its lines are */
+  arcsWith3d: number;
+  textsWith3d: number;
   /** 2D records left out: the plan of a 3D element, or unreadable */
   linesWith3d: number;
   linesUnreadable: number;
@@ -364,6 +402,10 @@ class Reader {
     const placements: AllplanPlacement[] = [];
     const lines: AllplanLine[] = [];
     let linesUnreadable = 0;
+    const arcs: AllplanArc[] = [];
+    let arcsUnreadable = 0;
+    const texts: AllplanText[] = [];
+    let textsUnreadable = 0;
     // per key the first element record with data (§8.1)
     const byKey = new Map<string, number>();
     const definitions = new Map<number, [number, number]>();
@@ -426,6 +468,18 @@ class Reader {
           if (placement) placements.push(placement);
           break;
         }
+        case 0x88: {
+          const arc = orNull(() => this.decodeArc(record));
+          if (arc === null) arcsUnreadable++;
+          else arcs.push(arc);
+          break;
+        }
+        case 0x8c: {
+          const text = orNull(() => this.decodeText(record));
+          if (text === null) textsUnreadable++;
+          else texts.push(text);
+          break;
+        }
       }
       p += step;
     }
@@ -437,6 +491,12 @@ class Reader {
       if (line.key[0] !== 0 && bodyKeys.has(keyText(line.key))) linesWith3d++;
       else drawn.push(line);
     }
+    // the arcs and texts of a 3D element's plan are left out as the lines are
+    const withBody = (key: Key): boolean => key[0] !== 0 && bodyKeys.has(keyText(key));
+    const drawnArcs = arcs.filter((a) => !withBody(a.key));
+    const drawnTexts = texts.filter((t) => !withBody(t.key));
+    const arcsWith3d = arcs.length - drawnArcs.length;
+    const textsWith3d = texts.length - drawnTexts.length;
     // placements may come before or after their definition; each definition is read once
     const macros: AllplanMacro[] = [];
     const read = new Map<number, number | null>();
@@ -480,6 +540,12 @@ class Reader {
       macros,
       placements,
       lines: drawn,
+      arcs: drawnArcs,
+      texts: drawnTexts,
+      arcsUnreadable,
+      textsUnreadable,
+      arcsWith3d,
+      textsWith3d,
       linesWith3d,
       linesUnreadable,
       macroCopies: this.bodies.length - bodies.length,
@@ -561,6 +627,61 @@ class Reader {
       points.push([x, y]);
     }
     return { class: cls, key: keyAt(r, 0), points };
+  }
+
+  /**
+   * Reads a circular arc (§12.2): the centre at the first two f64 of its points, the start angle at
+   * the third and the radius at the fourth, the fifth holding the same radius (an ellipse is refused).
+   * Null when it isn't one arc of one point, or its numbers aren't finite or are too far out.
+   */
+  private decodeArc(r: Bytes): AllplanArc | null {
+    if (r.u16(14) !== 1) return null;
+    const H = this.H;
+    const [x, y, start, radius, radiusY] = [r.f64(H), r.f64(H + 8), r.f64(H + 16), r.f64(H + 24), r.f64(H + 32)];
+    const finite = [x, y, start, radius, radiusY].every(Number.isFinite);
+    if (!finite || Math.abs(x) > MAX_COORDINATE || Math.abs(y) > MAX_COORDINATE || !(radius > 0) || radius > MAX_COORDINATE || radiusY !== radius) return null;
+    return { key: keyAt(r, 0), center: [x, y], radius, startAngle: start };
+  }
+
+  /**
+   * Reads a text (§12.3): the frame from the first four of its seven points, the anchor from the sixth,
+   * and the first run of printable characters after the points (at least three, two of them letters).
+   * Null when no such run is found, or the frame or anchor aren't finite.
+   */
+  private decodeText(r: Bytes): AllplanText | null {
+    if (r.u16(14) !== 7) return null;
+    const H = this.H;
+    const pts: [number, number][] = [];
+    for (let i = 0; i < 7; i++) pts.push([r.f64(H + 16 * i), r.f64(H + 16 * i + 8)]);
+    if (!pts.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= MAX_COORDINATE && Math.abs(y) <= MAX_COORDINATE)) return null;
+    const xs = pts.slice(0, 4).map((q) => q[0]);
+    const ys = pts.slice(0, 4).map((q) => q[1]);
+    // a run of characters: ASCII, or Latin letters from Latin-1 to Latin Extended-A (not the other scripts of the field's garbage)
+    const printable = (u: number): boolean => (u >= 0x20 && u <= 0x7e) || (u >= 0xa0 && u <= 0x17f);
+    const letter = (u: number): boolean => (u >= 0x41 && u <= 0x5a) || (u >= 0x61 && u <= 0x7a) || (u >= 0xc0 && u <= 0x17f && u !== 0xd7 && u !== 0xf7);
+    let text = "";
+    // one pass: a run that isn't text is passed over whole, so a long record costs no more than its length
+    let at = H + 16 * 7;
+    while (at + 2 <= r.length && !text) {
+      let run = "";
+      let letters = 0;
+      let q = at;
+      for (; q + 2 <= r.length; q += 2) {
+        const u = r.u16(q);
+        if (!printable(u)) break;
+        run += String.fromCharCode(u);
+        if (letter(u)) letters++;
+      }
+      if (run.length >= 3 && letters >= 2) text = run.slice(0, 512).replace(/\s+$/, "");
+      at = q + 2;
+    }
+    if (!text) return null;
+    return {
+      key: keyAt(r, 0),
+      at: [pts[5][0], pts[5][1]],
+      frame: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
+      text,
+    };
   }
 
   /** Reads the data of an element record (§8.2); null without the `||||` mark or when the name and quantities don't fit the record. */
@@ -952,9 +1073,9 @@ export function parseAllplan(bytes: Uint8Array): MeshFile {
 /** The model of a drawing file read by readAllplan. */
 export function allplanModel(drawing: AllplanDrawing): MeshFile {
   const placed = drawing.placements.filter((p) => typeof p.placed === "object");
-  if (drawing.bodies.length === 0 && placed.length === 0 && drawing.lines.length === 0) {
+  if (drawing.bodies.length === 0 && placed.length === 0 && drawing.lines.length === 0 && drawing.arcs.length === 0 && drawing.texts.length === 0) {
     const name = drawing.name ? ` "${drawing.name}"` : "";
-    throw new Error(`the drawing file${name} has no 3D bodies or 2D lines. Rodeo reads an Allplan drawing file's 3D bodies, macros and 2D lines, not yet its texts, hatchings, arcs or layouts`);
+    throw new Error(`the drawing file${name} has no 3D bodies, 2D lines, arcs or texts. Rodeo reads an Allplan drawing file's 3D bodies, macros, 2D lines, arcs and texts, not yet its hatchings or layouts`);
   }
   const used = new Set<string>();
   const part = (name: string, body: AllplanBody, tag: string, color: Rgb): MeshPart => {
@@ -988,6 +1109,17 @@ export function allplanModel(drawing: AllplanDrawing): MeshFile {
     used.add(LINE_CLASS);
     top.shapes!.push({ shape: lineShape(line), tag: LINE_CLASS });
   }
+  // an arc is a quarter turn from its start angle (the sweep is not read yet, see AllplanArc)
+  for (const arc of drawing.arcs) {
+    used.add(ARC_CLASS);
+    top.shapes!.push({ shape: { kind: "arc", center: { x: arc.center[0], y: arc.center[1] }, radius: arc.radius, startAngle: (arc.startAngle * 180) / Math.PI, sweepAngle: 90 }, tag: ARC_CLASS });
+  }
+  // a text sits at its anchor, its height is the frame's height (the field's font size is not read yet)
+  for (const t of drawing.texts) {
+    used.add(TEXT_CLASS);
+    const height = t.frame.y1 - t.frame.y0;
+    top.shapes!.push({ shape: { kind: "text", at: { x: t.at[0], y: t.at[1] }, text: t.text, height }, tag: TEXT_CLASS });
+  }
   const skipped: Record<string, number> = {};
   const count = (what: string, n: number): void => {
     if (n > 0) skipped[what] = (skipped[what] ?? 0) + n;
@@ -996,8 +1128,10 @@ export function allplanModel(drawing: AllplanDrawing): MeshFile {
   count("body without faces", drawing.skippedNoFaces);
   count("unreadable body", drawing.skippedUnreadable);
   count("unreadable 2D line", drawing.linesUnreadable);
+  count("unreadable arc", drawing.arcsUnreadable);
+  count("2D text record not read", drawing.textsUnreadable);
   for (const p of drawing.placements) if (typeof p.placed === "string") count(PLACEMENT_LEFT_OUT[p.placed], 1);
-  const order = [...CATEGORIES, MACRO_CLASS, LINE_CLASS, AUXILIARY_CLASS];
+  const order = [...CATEGORIES, MACRO_CLASS, LINE_CLASS, ARC_CLASS, TEXT_CLASS, AUXILIARY_CLASS];
   return {
     parts: [],
     skipped,
