@@ -117,6 +117,14 @@ const model: BuildingModel = {
     { storey: 0, category: 3, shape: { kind: "text", at: { x: 2500, y: -800 }, text: "Ground", height: 250 } },
     // a shape that can't be made costs only itself
     { storey: 0, category: 3, shape: { kind: "polygon", points: [], closed: true } },
+    // a gradient fill, blue to clear, run from its left edge to its right
+    {
+      storey: 0,
+      category: 3,
+      shape: { kind: "polygon", points: [{ x: 0, y: -2000 }, { x: 1000, y: -2000 }, { x: 1000, y: -1500 }, { x: 0, y: -1500 }], closed: true },
+      attrs: { fillPattern: 1 },
+      gradient: { name: "Fade", stops: [{ at: 0, color: "#0000ff", opacity: 1, midpoint: 0.5 }, { at: 1, color: "#0000ff", opacity: 0, midpoint: 0.5 }], map: { origin: { x: 0, y: -1750 }, u: { x: 1000, y: -1750 }, v: { x: 0, y: -1500 }, shape: 1 } },
+    },
   ],
   skipped: {},
   notes: [],
@@ -124,10 +132,20 @@ const model: BuildingModel = {
 
 const s = openVwx(blankDrawing("mm"));
 const written = writeBuilding(s, model);
-check(written.walls === 2 && written.slabs === 1 && written.objects === 6 && written.symbols === 1 && written.drawing === 2, `everything is made (${JSON.stringify({ ...written, layers: written.layers.length })})`);
+check(written.walls === 2 && written.slabs === 1 && written.objects === 6 && written.symbols === 1 && written.drawing === 3, `everything is made (${JSON.stringify({ ...written, layers: written.layers.length })})`);
 check(JSON.stringify(written.failed) === '{"2D objects":1}', "but the shape that can't be, alone");
 
 const doc = openVwx(s.doc.toBytes()).doc;
+{
+  const fade = doc.resources().find((r) => r.kind === "gradient" && r.name === "Fade");
+  const filled = doc.layers().flatMap((l) => doc.objects(l.id)).find((o) => fade && o.attrs?.fillPattern === -fade.index);
+  check(
+    !!fade && fade.gradient?.length === 2 && fade.gradient[0].color === "#0000ff" && near(fade.gradient[1].opacity, 0, 0.01),
+    "a gradient fill makes its gradient, with its stops",
+  );
+  const all = doc.layers().flatMap((l) => doc.objects(l.id));
+  check(!!filled && all.filter((o) => o.shape?.kind === "polygon" && near(o.shape.points[0]?.y, -2000)).length === 1, "its shape is filled with it, once (a blank drawing can't lay it, so it lies across the shape)");
+}
 const stories = doc.stories();
 check(stories.length === 2 && near(stories.find((st) => st.name === "First")?.elevation, 3000), "a story per storey");
 const layers = doc.layers().filter((l) => l.kind === "design");

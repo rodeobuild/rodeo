@@ -5,7 +5,7 @@
 // makes a Rodeo drawing of it: a story and design layer per storey, a class per category, a record
 // format per property set, and the elements as Rodeo's own objects where Rodeo has them.
 
-import type { Attributes, NewShape, Pt } from "../core/types.ts";
+import type { Attributes, FillMapping, GradientStop, NewShape, Pt } from "../core/types.ts";
 
 export interface BuildingModel {
   /** the project's name, which the new drawing takes */
@@ -23,13 +23,20 @@ export interface BuildingModel {
   /** everything else with a body: columns, beams, roofs, stairs, furniture, fixtures, ducts... */
   objects: BuildingObject[];
   /** 2D drawing on a storey's plan, each shape with its own pen, fill and line type over its class's when given */
-  drawing: { storey: number; category: number; shape: NewShape; attrs?: Partial<Attributes> }[];
+  drawing: { storey: number; category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient }[];
   /** rooms (a Revit room, an IFC space): each one a Space object on its storey, with its properties */
   rooms?: Room[];
   /** what was left out, by kind (plural: "stairs without a body"), with how many */
   skipped: Record<string, number>;
   /** what the reader said it approximated or couldn't read */
   notes: string[];
+}
+
+/** A 2D shape's gradient fill: its colour stops, laid by `map` (world mm), over the shape's own fill colours. */
+export interface DrawnGradient {
+  name: string;
+  stops: GradientStop[];
+  map: FillMapping;
 }
 
 export interface Storey {

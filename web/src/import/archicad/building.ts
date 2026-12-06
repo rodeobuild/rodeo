@@ -28,7 +28,7 @@
 // are counted as left out.
 
 import type { Attributes, NewShape, Pt } from "../../core/types.ts";
-import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Slab, Storey, Wall } from "../building.ts";
+import type { Body, BuildingModel, BuildingObject, Category, Component, DrawnGradient, Material, Opening, Property, PropertySets, Slab, Storey, Wall } from "../building.ts";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { patternStrokes, type PatternLine } from "../dxf.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
@@ -68,7 +68,7 @@ export interface ArchicadView {
   name: string;
   /** a layout, drawn at paper size on a sheet layer; the rest are design layers */
   sheet: boolean;
-  items: { category: number; shape: NewShape; attrs?: Partial<Attributes> }[];
+  items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient }[];
 }
 
 /** A building model with the views' drafting, which a building model has no place for. */
@@ -89,7 +89,7 @@ export interface ArchicadModel extends BuildingModel {
 /** Where drafting goes, and the scale its paper sizes are drawn at. */
 interface Sink {
   scale: number;
-  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>) => void;
+  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient) => void;
 }
 
 const VIEW_NAMES: Readonly<Record<string, string>> = {
@@ -198,13 +198,51 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const p = pens.get(pen);
     return p ? palette(p.color) : undefined;
   };
+  const hexOfPen = (pen: number): string | undefined => {
+    const c = pens.get(pen)?.color;
+    return c ? `#${[c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}` : undefined;
+  };
+  /**
+   * A gradient fill: from its pen's colour to its background pen's (or to clear when it has none). A
+   * fill laid by its own axes (distorted) runs from its origin along its x axis (a linear one), or
+   * reaches that far round its origin (a radial one), as Gino's 15 cm gradients span their fills; one laid
+   * from the project's origin spans its outline, left to right or from its middle.
+   */
+  const gradientOf = (def: ArchicadFill, f: { pen: number; backgroundPen: number; orientation: number; origin: { x: number; y: number }; matrix: readonly [number, number, number, number] }, rings: readonly Pt[][]): DrawnGradient | undefined => {
+    const from = hexOfPen(f.pen);
+    if (!from) return undefined;
+    const to = f.backgroundPen >= 0 ? hexOfPen(f.backgroundPen) : undefined;
+    const radial = def.kind === "radial-gradient";
+    const [m00, m10, m01, m11] = f.matrix;
+    let origin: Pt, u: Pt, v: Pt;
+    if (f.orientation >= 2 && Math.hypot(m00, m10) > 0) {
+      origin = { x: f.origin.x * M, y: f.origin.y * M };
+      u = { x: origin.x + m00 * M, y: origin.y + m10 * M };
+      v = { x: origin.x + m01 * M, y: origin.y + m11 * M };
+    } else {
+      const pts = rings.flat();
+      const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+      const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+      origin = radial ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : { x: x0, y: (y0 + y1) / 2 };
+      u = radial ? { x: x1, y: origin.y } : { x: x1, y: origin.y };
+      v = { x: origin.x, y: y1 };
+    }
+    return {
+      name: def.name.trim() || (radial ? "Radial gradient" : "Linear gradient"),
+      stops: [
+        { at: 0, color: from, opacity: 1, midpoint: 0.5 },
+        { at: 1, color: to ?? from, opacity: to ? 1 : 0, midpoint: 0.5 },
+      ],
+      map: { origin, u, v, shape: radial ? 2 : 1 },
+    };
+  };
 
   const walls: Wall[] = [];
   const slabs: Slab[] = [];
   const openings: Opening[] = [];
   const objects: BuildingObject[] = [];
   const drawing: BuildingModel["drawing"] = [];
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>): void => void drawing.push({ storey, category, shape, attrs });
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient): void => void drawing.push({ storey, category, shape, attrs, ...(gradient ? { gradient } : {}) });
   const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
 
   // ---- walls -------------------------------------------------------------------------------------
@@ -1121,12 +1159,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         views.set(p.owner, view);
       }
       const items = view.items;
-      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs) => void items.push({ category, shape, attrs }) };
+      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs, gradient) => void items.push({ category, shape, attrs, ...(gradient ? { gradient } : {}) }) };
     }
     const storey = storeyOf(p.floor, p.story);
     if (storey === null) return null;
     let sink = planSinks.get(storey);
-    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs) => draw(storey, category, shape, attrs) }));
+    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient) => draw(storey, category, shape, attrs, gradient) }));
     return sink;
   };
   const pt = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
@@ -1161,19 +1199,20 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const kind = def?.kind ?? "solid";
     // a solid fill in its pen; a vectorial fill's hatch lines in its pen over its background; a symbol,
     // gradient or image fill as its background
-    const fillColor = kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
+    const fillColor = kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" || ((kind === "linear-gradient" || kind === "radial-gradient") && f.backgroundPen < 0) ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
     const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, M * (def.scaled ? 1 : out.scale)) : null;
-    if (kind !== "solid" && kind !== "empty" && !strokes) hatched++;
+    const gradient = kind === "linear-gradient" || kind === "radial-gradient" ? gradientOf(def!, f, contours) : undefined;
+    if (kind !== "solid" && kind !== "empty" && !strokes && !gradient) hatched++;
     const contour = f.contourShown ? penOf(f.contourPen) : null;
     if (fillColor !== undefined) {
       const shape = contours.length > 1 ? keyhole(contours[0], contours.slice(1)) : contours[0];
-      out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) });
+      out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) }, gradient);
       if (contour && contours.length > 1) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
     } else if (contour) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
     // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
     if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
   }
-  if (hatched) approx("symbol, gradient and image fills are their background colour");
+  if (hatched) approx("symbol and image fills are their background colour");
   for (const t of d.texts) {
     const out = sinkOf(t);
     if (!out || !t.content.trim()) continue;

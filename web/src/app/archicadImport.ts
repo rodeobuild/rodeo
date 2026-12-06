@@ -11,7 +11,7 @@ import { openVwx, type EditSession } from "../core/index.ts";
 import { archicadBuilding, type ArchicadCamera, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
 import { readArchicad } from "../import/archicad/read.ts";
 import { isRof, type ReadRange } from "../import/pln.ts";
-import { type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
+import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 
 export interface ArchicadDrawing {
   /** the drawing, as a .vwx file */
@@ -81,6 +81,7 @@ function writeViews(s: EditSession, views: readonly ArchicadView[], categories: 
   const taken = new Set(s.doc.layers().map((l) => l.name));
   const scale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
   let made = 0;
+  const gradients = new Map<string, number>();
   s.batch(() => {
     for (const view of views) {
       let name = view.name;
@@ -90,7 +91,14 @@ function writeViews(s: EditSession, views: readonly ArchicadView[], categories: 
       // the model stays in view; a detail or section is there to turn on
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
       const byCategory = new Map<number, ArchicadView["items"]>();
-      for (const item of view.items) (byCategory.get(item.category) ?? byCategory.set(item.category, []).get(item.category)!).push(item);
+      for (const item of view.items) {
+        if (item.gradient) {
+          if (addGradientFilled(s, gradients, layer, item.shape, classes.get(categories[item.category]?.name ?? ""), item.attrs, item.gradient)) made++;
+          else failed["2D objects"] = (failed["2D objects"] ?? 0) + 1;
+          continue;
+        }
+        (byCategory.get(item.category) ?? byCategory.set(item.category, []).get(item.category)!).push(item);
+      }
       for (const [category, items] of byCategory) {
         const cls = classes.get(categories[category]?.name ?? "");
         try {

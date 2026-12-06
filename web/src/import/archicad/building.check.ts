@@ -45,6 +45,7 @@ const db = {
     { guid: "fill", index: 2, name: "Solid", kind: "solid", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 1, lines: [], image: null },
     // lines 0.1 m apart with the model; and, turned upright, lines and dashes 1 mm apart on paper
     { guid: "lines", index: 3, name: "Lines", kind: "vectorial", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.1, y: 0.1 }, angle: 0, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [] }], image: null },
+    { guid: "fade", index: 5, name: "Linear gradient", kind: "linear-gradient", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 0, lines: [], image: null },
     { guid: "dashes", index: 4, name: "Dashes", kind: "vectorial", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.001, y: 0.001 }, angle: Math.PI / 2, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [0.5, 0.5] }], image: null },
   ],
   lineTypes: [],
@@ -368,6 +369,8 @@ const drafting = {
       areaText: null,
     } as DraftFill,
     { ...where, guid: "hatch", id: "", shape: flat(square(10, 0, 11, 1)), fill: 3, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
+    // laid by its own axes, as Gino's are: from its right edge 0.15 m to its left
+    { ...where, guid: "faded", id: "", shape: flat(square(30.85, 0, 31, 0.3)), fill: 5, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 2, origin: { x: 31, y: 0.15 }, matrix: [-0.15, 0, 0, 1], areaText: null } as DraftFill,
     { ...where, guid: "dashed", id: "", shape: flat(square(20, 0, 21, 1)), fill: 4, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
   ],
   texts: [],
@@ -554,7 +557,12 @@ check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.
     !!dashes && dashes.segs.length === 100 && dashes.segs.every(([a, b]) => near(a.x, b.x) && near(Math.abs(b.y - a.y), 50) && near((a.x - 20050) % 100, 0)),
     "a hatch sized on paper is drawn at the plan's scale, turned by its angle, cut to its dashes",
   );
-  check(!model.notes.some((n) => /background colour/.test(n)), "vectorial fills aren't counted as drawn by their background");
+  check(!model.notes.some((n) => /background colour/.test(n)), "vectorial and gradient fills aren't counted as drawn by their background");
+  const faded = model.drawing.find((d) => d.gradient);
+  check(
+    !!faded?.gradient && near(faded.gradient.map.origin.x, 31000) && near(faded.gradient.map.u.x, 30850) && faded.gradient.map.shape === 1 && faded.gradient.stops.length === 2 && faded.gradient.stops[1].opacity === 0,
+    "a gradient fill keeps its gradient: from its origin along its own x axis, its pen's colour to clear (no background pen)",
+  );
 }
 
 {

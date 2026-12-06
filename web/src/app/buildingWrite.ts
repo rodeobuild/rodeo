@@ -9,7 +9,7 @@
 // run it.
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "../core/index.ts";
-import type { Body, BuildingModel, Placement, Property, PropertySets, Rgb, Slab } from "../import/building.ts";
+import type { Body, BuildingModel, DrawnGradient, Placement, Property, PropertySets, Rgb, Slab } from "../import/building.ts";
 import { addSpace } from "./space/make.ts";
 import { F } from "./space/model.ts";
 
@@ -341,7 +341,14 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     progress?.("Drawing the plans");
     let drawing = 0;
     const sheets = new Map<string, { storey: number; category: number; shapes: NewShape[]; attrs: (Partial<Attributes> | undefined)[] }>();
+    const gradients = new Map<string, number>();
     for (const d of model.drawing) {
+      if (d.gradient) {
+        // a gradient fill: its own object, filled with the gradient and laid as its file lays it
+        if (addGradientFilled(s, gradients, layerOf(d.storey), d.shape, classOf(d.category), d.attrs, d.gradient)) drawing++;
+        else fail("2D objects");
+        continue;
+      }
       const key = `${d.storey}/${d.category}`;
       const sheet = sheets.get(key) ?? sheets.set(key, { storey: d.storey, category: d.category, shapes: [], attrs: [] }).get(key)!;
       sheet.shapes.push(d.shape);
@@ -522,6 +529,47 @@ const SEE_THROUGH = 35;
 
 function solid(c: number, box = false): Partial<Attributes> {
   return { fillPattern: 1, fillFore: c, fillBack: c, fillOpacity: box ? SEE_THROUGH : 100 };
+}
+
+/**
+ * A shape filled with a gradient: the gradient made once for each set of stops (`made` keeps them by
+ * their stops), the shape filled with it and laid by the gradient's mapping. A drawing with no fill
+ * mapping of its own yet can't take one: there the gradient lies across the shape left to right, as
+ * Rodeo lays one by default, its stops turned round when the file runs it right to left. False when the
+ * shape couldn't be made.
+ */
+export function addGradientFilled(s: EditSession, made: Map<string, number>, layer: string, shape: NewShape, cls: number | undefined, attrs: Partial<Attributes> | undefined, g: DrawnGradient): boolean {
+  const gradient = (stops: DrawnGradient["stops"]): number | undefined => {
+    const key = JSON.stringify(stops);
+    let index = made.get(key);
+    if (index !== undefined) return index;
+    try {
+      let name = g.name;
+      for (let n = 2; s.doc.resources().some((r) => r.name === name); n++) name = `${g.name} ${n}`;
+      index = s.createGradient(name, stops, new Map());
+    } catch {
+      return undefined;
+    }
+    made.set(key, index);
+    return index;
+  };
+  const index = gradient(g.stops);
+  let id: string;
+  try {
+    id = s.addObject(layer, shape, cls, index === undefined ? attrs : { ...attrs, fillPattern: -index });
+  } catch {
+    return false;
+  }
+  if (index === undefined) return true;
+  try {
+    s.setFillMapping(id, g.map);
+  } catch {
+    if (g.map.shape === 1 && g.map.u.x < g.map.origin.x) {
+      const turned = gradient([...g.stops].reverse().map((st) => ({ ...st, at: 1 - st.at })));
+      if (turned !== undefined) s.setAttributes([id], { fillPattern: -turned });
+    }
+  }
+  return true;
 }
 
 /** What `make` makes named `name`, or "name 2" and on when the drawing has the name already (layers, classes, stories and formats share names). */
