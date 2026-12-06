@@ -22,7 +22,7 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
-    "2026-12-05T12:20:00Z",
+    "2026-12-06T12:16:00Z",
     "blender-live-link",
     "Live link to Blender",
     `Blender's scene can now follow your drawing as you edit it, to light, texture and render it there.
@@ -33,7 +33,7 @@ export const RELEASES: readonly Release[] = [
     "plug",
   ),
   release(
-    "2026-12-05T12:20:00Z",
+    "2026-12-06T12:15:00Z",
     "versions-asked",
     "Every export asks which version",
     `Exporting, or Save As and Save a Copy As to another format, now asks which version to write, so the file opens in the program the person has.
@@ -43,7 +43,15 @@ export const RELEASES: readonly Release[] = [
     "filecheck",
   ),
   release(
-    "2026-12-05T12:02:00Z",
+    "2026-12-06T12:14:00Z",
+    "archicad-textures",
+    "Archicad textures in 3D",
+    `Archicad surfaces with a texture picture show it in 3D.
+- Archicad surfaces with a texture (brick, timber, stone, tiles, grass) show their picture in 3D on walls, floors, roofs and library parts, at the size the surface gives it, where before they were their plain colour. The pictures come from the project's own library and are kept in the drawing as textures named for their surfaces.`,
+    "walls",
+  ),
+  release(
+    "2026-12-06T12:13:00Z",
     "archicad-28",
     "Archicad 28 projects open with their walls",
     `Projects saved by Archicad 28 now come in whole, where before they opened with no walls, floors, roofs, beams, columns, stairs, railings or zones.
@@ -51,6 +59,26 @@ export const RELEASES: readonly Release[] = [
 - A wall whose saved outline Archicad had left behind after moving it is drawn where the wall stands, where before it could come in a bay away.
 - A file from before Archicad 17 now says which Archicad saved it (Archicad 11, 12, 6.5…), where before it only said it wasn't an Archicad 17 or later file. Rodeo reads Archicad 17 and later; save older projects from a newer Archicad, or as IFC.`,
     "walls",
+  ),
+  release(
+    "2026-12-06T12:12:00Z",
+    "archicad-faster",
+    "Big Archicad projects open faster, in less memory",
+    `Big Archicad projects open in half the time, or less, and take less memory while they do.
+- Graphisoft's sample Water Educational Center opens in under 5 minutes where it took 11, S-Office in 2 where it took 10, and Grow in a third of the time.
+- In Safari and the desktop app, whose engine holds on to more memory than Chrome's, Grow needs about 9 GB at most while it opens, where it needed 17.5.
+- Each edit in a big drawing is quicker too: in Grow, with 800,000 records, adding or moving an object takes about a sixth of the time it did, and an undo a tenth.
+- What comes in is the same as before, to the byte.`,
+    "speed",
+  ),
+  release(
+    "2026-12-06T12:11:00Z",
+    "desktop-big-archicad",
+    "Desktop app: big Archicad projects, and running out of memory",
+    `The desktop app opens big Archicad projects with less memory, and says so when macOS stops it.
+- An Archicad project (.pln, .pla, .tpl) or a DXF is read from disk as the reader needs it, never held whole, as the browser reads it.
+- If a file takes more memory than macOS gives the app, the app starts again and says what it was doing, where before it went back to the start screen without a word.`,
+    "desktop",
   ),
   release(
     "2026-12-06T12:00:00Z",
@@ -73,26 +101,6 @@ export const RELEASES: readonly Release[] = [
 - Beams that came in as plain rectangles have Revit's own sections: all 327 of the 2024 structural sample's.
 - Ducts and pipes are drawn along their lines at their exact size.`,
     "speed",
-  ),
-  release(
-    "2026-12-05T12:21:00Z",
-    "archicad-faster",
-    "Big Archicad projects open faster, in less memory",
-    `Big Archicad projects open in half the time, or less, and take less memory while they do.
-- Graphisoft's sample Water Educational Center opens in under 5 minutes where it took 11, S-Office in 2 where it took 10, and Grow in a third of the time.
-- In Safari and the desktop app, whose engine holds on to more memory than Chrome's, Grow needs about 9 GB at most while it opens, where it needed 17.5.
-- Each edit in a big drawing is quicker too: in Grow, with 800,000 records, adding or moving an object takes about a sixth of the time it did, and an undo a tenth.
-- What comes in is the same as before, to the byte.`,
-    "speed",
-  ),
-  release(
-    "2026-12-05T12:20:00Z",
-    "desktop-big-archicad",
-    "Desktop app: big Archicad projects, and running out of memory",
-    `The desktop app opens big Archicad projects with less memory, and says so when macOS stops it.
-- An Archicad project (.pln, .pla, .tpl) or a DXF is read from disk as the reader needs it, never held whole, as the browser reads it.
-- If a file takes more memory than macOS gives the app, the app starts again and says what it was doing, where before it went back to the start screen without a word.`,
-    "desktop",
   ),
   release(
     "2026-12-05T12:11:00Z",
@@ -177,7 +185,6 @@ export const RELEASES: readonly Release[] = [
 - Trees and house plants from Archicad's library each grow their own way, as they do in Archicad, instead of every tree of a size being the same copy.
 - Library parts built from solid groups whose definitions leave a move behind come in where Archicad puts them: urinals stand at their height on the wall and toilet cubicles keep their partitions, where before they were shifted and cut away.
 - Archicad projects that pack an older migration library next to the current one take each library part's macros from the part's own library: doors and windows in a sample house no longer grow a 25 cm masonry arch from an old macro, and stand at their own height.
-- Archicad surfaces with a texture (brick, timber, stone, tiles, grass) show their picture in 3D on walls, floors, roofs and library parts, at the size the surface gives it, where before they were their plain colour. The pictures come from the project's own library and are kept in the drawing as textures named for their surfaces.
 - Archicad's image fills (carpet, parquet, grass, tiles, stone) come in as their picture's average colour, taken from the project's own library, where before they were only their background colour.
 - Archicad's symbol fills come in as their pattern: brick bonds, roof tiles, paving, stone, gravel, gabions, insulation and wood grain are drawn as their lines, arcs and filled shapes, repeated across the fill and cut to its outline, where before they were only their background colour.
 - Archicad gradient fills come in as gradients, from their pen's colour to their background's, running the way the file lays them, where before they were one flat colour.

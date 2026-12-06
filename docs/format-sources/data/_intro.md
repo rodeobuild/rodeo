@@ -4,17 +4,21 @@ Gathered 2026-12-05 by thirteen researchers, one per group of apps, each told to
 
 ### What Rodeo already uses has moved on
 
+rvt-rs and openskp were taken up on 2026-12-05 and 06, after this survey; cadmpeg still waits.
+
 | Project | Rodeo pins | Upstream now | What's new for Rodeo |
 |---|---|---|---|
-| [rvt-rs](https://github.com/DrunkOnJava/rvt-rs) | v0.15.0 (`web/vendor/rvt-rs`) | v0.27.0 | Per-year stream layouts for Revit 2016–2027 (`src/basic_file_info.rs`, `docs/compatibility.md`), elements with geometry from 2023–2025 files |
-| [openskp](https://github.com/iamahsanmehmood/openskp) | 1.5.0 (`web/package.json`) | 1.8.0 (2026-12-04) | A writer for the SketchUp 2021+ format; reads SketchUp 3 to 2027 |
+| [rvt-rs](https://github.com/DrunkOnJava/rvt-rs) | v0.27.0 (`web/vendor/rvt-rs`, from v0.15.0 in `299e1f1c`) | v0.27.0 | Taken up. Per-year stream layouts for Revit 2016–2027 (`src/basic_file_info.rs`, `docs/compatibility.md`), elements with geometry from 2023–2025 files |
+| [openskp](https://github.com/iamahsanmehmood/openskp) | 1.8.0 (`web/package.json`, from 1.5.0 in `0553779b`) | 1.8.0 (2026-12-04) | Taken up: Export SketchUp writes SketchUp 2025. A writer for the SketchUp 2021+ format; reads SketchUp 3 to 2027 |
 | [cadmpeg](https://github.com/cadmpeg/cadmpeg) | c688932a (2026-11-08) | history rewritten, ~9,600 commits on | Now lists Inventor `.iam`, CATIA V5, Creo View `.pvz`, eDrawings, Alibre, Solid Edge `.asm` and Onshape bundles, with a write-up per format in `docs/formats/` (Rhino archive versions 1 to 90 among them) |
 
 ### Formats Rodeo doesn't read, with code it may port
 
+Allplan `.ndw` has been read since `89a94029` (2026-12-06), ported from open-bim-suite's loader.
+
 | Format | Project | Licence | What it gives |
 |---|---|---|---|
-| Allplan `.ndw` | [open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) `crates/suite-domain/src/loaders/allplan.rs` | LGPL-3.0 | ~4,000 lines of Rust from a clean-room spec: 3D bodies, macros (doors, windows, furniture), element categories |
+| Allplan `.ndw` (now read, `web/src/import/allplan.ts`) | [open-bim-suite](https://github.com/OpenAEC-Foundation/open-bim-suite) `crates/suite-domain/src/loaders/allplan.rs` | LGPL-3.0 | ~4,000 lines of Rust from a clean-room spec: 3D bodies, macros (doors, windows, furniture), element categories |
 | Archicad 24–29 | same suite, `loaders/archicad.rs` | LGPL-3.0 | ~6,000 lines: a second reading of the records Rodeo's own reader decodes, to compare against |
 | Tekla Structures `.db1` | [tekla-db1-sdk](https://github.com/SchoolerN1/tekla-db1-sdk) | AGPL-3.0 | Schemas for model formats 8.74 to 9.66. (open-bim-suite's Tekla reader is in a private repo; only its adapter is public.) |
 | Navisworks `.nwd` `.nwc` `.nwf` | [NwcIO](https://github.com/IOExtend/NwcIO) | MIT | Reads all three and writes `.nwc`: scene tree, properties, materials, viewpoints, meshes |

@@ -153,7 +153,7 @@ const ARCHICAD: readonly VersionRow[] = [
   row("25", "Archicad 25", 2021, undefined, "yes", "no"),
   row("26", "Archicad 26", 2022, undefined, "untested", "no", "no file saved by 26 seen"),
   row("27", "Archicad 27", 2023, undefined, "yes", "no"),
-  row("28", "Archicad 28", 2024, undefined, "part", "no", "Graphisoft Japan's public 28 sample opens without its walls, slabs and openings: 28 adds a block to every element that the reader doesn't skip yet"),
+  row("28", "Archicad 28", 2024, undefined, "yes", "no", "Graphisoft Japan's public 28 sample opens whole: every wall, slab, roof, beam, column, stair, railing and zone"),
   row("29", "Archicad 29", 2025, undefined, "yes", "no"),
 ];
 

@@ -21,7 +21,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
-| [Archicad](#archicad-pln-pla-tpl) | 22 | 3 ✅ 10 🟡❔ | ⬜ |
+| [Archicad](#archicad-pln-pla-tpl) | 22 | 4 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
 | [Blender](#blender-blend) | 10 | 4 ✅ 4 🟡❔ | ⬜ |
@@ -193,7 +193,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Archicad 25 |  | 2021 | ✅ | ⬜ |  |  |
 | Archicad 26 |  | 2022 | ❔ | ⬜ |  | no file saved by 26 seen |
 | Archicad 27 |  | 2023 | ✅ | ⬜ |  |  |
-| Archicad 28 |  | 2024 | 🟡 | ⬜ |  | Graphisoft Japan's public 28 sample opens without its walls, slabs and openings: 28 adds a block to every element that the reader doesn't skip yet |
+| Archicad 28 |  | 2024 | ✅ | ⬜ |  | Graphisoft Japan's public 28 sample opens whole: every wall, slab, roof, beam, column, stair, railing and zone |
 | Archicad 29 |  | 2025 | ✅ | ⬜ |  |  |
 
 ### SketchUp (.skp)

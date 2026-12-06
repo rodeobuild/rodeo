@@ -395,7 +395,7 @@ add(CLASS.beam, g(), payload(CLASS.beam, 27, (o) => o.u32(500).zeros(3)).subarra
 
 {
   const r = readStructure(objects);
-  check(r.beams.length === 5 && r.problems.Beam === 1, "five beams read, the cut-short one counted under problems");
+  check(r.beams.length === 6 && r.problems.Beam === 1, "six beams read, the cut-short one counted under problems");
   const lb = r.beams.find((x) => x.guid === listed.guid);
   check(!!lb && lb.id === "B-25" && near(lb.level, 0.5) && near(lb.slant, 0.125) && lb.segments.length === 1, "a beam with a GUID list before its ID reads its ID and the fields after it");
   for (const [i, v] of ([25, 27, 28, 29] as const).entries()) {

@@ -44,15 +44,15 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3489 parts: 175 ✅, 1815 🟡, 219 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3490 parts: 175 ✅, 1816 🟡, 219 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 250 | 2 | 212 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
-| [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Land commit `53e72cae` (Archicad 28's element block) on main and set VERSIONS.md's 28 back to ✅ on Graphisoft… |
-| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 152 | 29 | 95 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** Blank drawings, e… |
+| [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
+| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 153 | 29 | 96 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 132 | 8 | 81 | 24 | 19 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Read BasicFileInfo's stream version from Autodesk's `rst_basic` sample of each year (2015 to 2027, all public… |
 | [Rhino (.3dm)](3dm.md) | 96 | 1 | 56 | 10 | 29 | 1% | 59% | 2026-12-06 | Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as… |

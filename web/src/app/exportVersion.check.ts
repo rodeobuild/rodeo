@@ -33,12 +33,15 @@ check("a format with many versions: a choice of them, newest first", () => {
   assert.equal(f.value, "r12", "the default when nothing was kept");
 });
 
-check("a format with one version: a choice with that one option, not null", () => {
+check("SketchUp: 2025 and 2017, newest first, 2017 the default", () => {
   const skp = versionField("skp");
   assert.ok(skp && skp.kind === "choice");
-  assert.deepEqual(optionIds(skp), ["2017"]);
+  assert.deepEqual(optionIds(skp), ["2025", "2017"]);
   assert.equal(skp.value, "2017");
-  assert.equal(skp.options[0].label, "SketchUp 2017");
+  assert.equal(skp.options[1].label, "SketchUp 2017");
+});
+
+check("a format with one version: a choice with that one option, not null", () => {
   const svg = versionField("svg");
   assert.deepEqual(optionIds(svg), ["1.1"]);
   const kml = versionField("kml");
@@ -72,8 +75,8 @@ check("a kept version that the format no longer writes falls back to its default
 });
 
 check("a one-version format's version is its one option whatever was kept", () => {
-  keepVersion("skp", "2013");
-  assert.equal(lastVersion("skp"), "2017");
+  keepVersion("svg", "1.0");
+  assert.equal(lastVersion("svg"), "1.1");
 });
 
 check("the Vectorworks years offered for a drawing's own year, newest first", () => {

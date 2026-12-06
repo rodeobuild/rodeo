@@ -450,8 +450,10 @@ eq(await J("$m1.material.to_json"), [0, 0, 255], "and the material is what was s
 await T("$m1.material = nil");
 same(await T("$m1.material.inspect"), "nil", "nil clears the material");
 // the stub gives no error for a name that is no material or colour: the material is left as it was
+// (by class after nil: a new drawing's None class fills white, as Vectorworks' own blank does)
+const byClass = doc.get(m1id)!.fill;
 await T('$m1.material = "BDY"');
-same(doc.get(m1id)!.fill, null, "an unknown material name is ignored (the fill stays as it was: none)");
+same(doc.get(m1id)!.fill, byClass, "an unknown material name is ignored (the fill stays as it was)");
 same(await raised('$m1.material = [1, 2]'), "ArgumentError: [1, 2] is not a colour", "a short array is still refused");
 await T('$m1.back_material = "#ff0000"');
 same(await T("$m1.back_material"), "#ff0000", "back material is kept Ruby-side");
