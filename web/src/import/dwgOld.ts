@@ -34,6 +34,8 @@ const T_SOLID = 11;
 const T_BLOCK = 12;
 const T_ENDBLK = 13;
 const T_INSERT = 14;
+const T_JUMP = 18;
+const T_DIMENSION = 23;
 const T_SEQEND = 17;
 const T_POLYLINE = 19;
 const T_VERTEX = 20;
@@ -281,7 +283,7 @@ function readEntities(ctx: Ctx, start: number, end: number, model: Entry[], pape
     if (type === T_VERTEX && (!polyOpen || polyMesh)) return count(ctx, type);
     const out = decode(ctx, at, type);
     if (out === null) return count(ctx, type);
-    if (type === T_POLYLINE) {
+    if (type === T_POLYLINE || type === T_JUMP) {
       polyOpen = true;
       polyMesh = out.mesh === true;
     }
@@ -512,6 +514,37 @@ function decode(ctx: Ctx, at: number, type: number): { entries: Entry[]; mesh?: 
       if (c.opts & 8) r.u8(); // the vertex's status flag, not kept
       if (c.opts & 16) r.skip(8); // the tangent direction, not kept
       return one("VERTEX", pairs);
+    }
+    case T_JUMP: {
+      // a JUMP record has no data of its own: it is the header of the next polyline, whose vertices follow it;
+      // the option bit 0x8000 marks that polyline as closed (the DXF twin shows 70 = 1 on the second one)
+      const flags = c.opts & 0x8000 ? 1 : 0;
+      return { entries: [{ type: "POLYLINE", pairs: pairsOf({ code: 66, value: "1" }, { code: 70, value: String(flags) }) }], mesh: false };
+    }
+    case T_DIMENSION: {
+      // A pre-R13 dimension of the aligned kind (the kind byte is 1). The defining points sit at fixed
+      // offsets: R9 points are 2D, and the kind byte follows the text point; R10 and R11 give the defining
+      // point, the extension origins and the text point z as well, and the kind byte follows the text point.
+      // The anonymous block that draws the dimension line is not read yet; other kinds are counted as skipped.
+      const threeD = ctx.gen > 9;
+      const gap = at + (threeD ? 50 : 42);
+      if (ctx.bytes[gap] !== 1) return null;
+      const point = (o: number, withZ: boolean): { p: Pt; z: number } => {
+        const d = new Rd(ctx.bytes, o);
+        const p = { x: d.f64(), y: d.f64() };
+        return { p, z: withZ ? d.f64() : 0 };
+      };
+      const d10 = point(at + 10, threeD);
+      const d11 = point(threeD ? at + 34 : at + 26, false);
+      const d13 = point(gap + 4, threeD);
+      const d14 = point(gap + 4 + (threeD ? 24 : 16), threeD);
+      return one("DIMENSION", [
+        ...xyz(d10.p, d10.z, 10),
+        ...xyz(d11.p, 0, 11),
+        ...xyz(d13.p, d13.z, 13),
+        ...xyz(d14.p, d14.z, 14),
+        num(70, 1),
+      ]);
     }
     case T_BLOCK: {
       return { entries: [] };

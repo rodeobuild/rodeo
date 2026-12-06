@@ -2018,10 +2018,26 @@ function lwVertices(e: Entry): Vertex[] {
 
 // ---- geometry in file units ----------------------------------------------------------
 
+/** Entities whose OCS points all lie at one elevation (z), which moves them in plan when the OCS is tilted. */
+const OCS_ELEVATION = new Set(["ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "TEXT", "ATTRIB", "INSERT", "SOLID", "TRACE", "HATCH"]);
+
+/**
+ * An entity's elevation in its OCS: 38 when it gives one (LWPOLYLINE, and old files' entity elevation),
+ * else the z (30) of its first point (a circle's centre, a text's or insert's point, a hatch's elevation
+ * point, a polyline's elevation); 0 for an entity whose points mix world and object systems (dimensions).
+ */
+function ocsElevation(e: Entry): number {
+  if (!OCS_ELEVATION.has(e.type)) return 0;
+  if (hasCode(e, 38)) return numOf(e, 38);
+  return hasCode(e, 30) ? numOf(e, 30) : 0;
+}
+
 /**
  * The plan view of an entity's object coordinate system, from its extrusion (210/220/230) by
  * AutoCAD's arbitrary axis rule; null for the usual +z, which is the world's own. A mirrored
- * object's -z turns x the other way.
+ * object's -z turns x the other way. The entity's elevation moves it along the extrusion, which in
+ * plan is the extrusion's x and y times the elevation (nothing for a mirrored object, whose
+ * extrusion is straight down).
  */
 function ocsOf(e: Entry): Affine | null {
   if (!hasCode(e, 230)) return null;
@@ -2035,7 +2051,8 @@ function ocsOf(e: Entry): Affine | null {
   const w = Math.abs(n.x) < 1 / 64 && Math.abs(n.y) < 1 / 64 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 };
   const ax = unit({ x: w.y * n.z - w.z * n.y, y: w.z * n.x - w.x * n.z, z: w.x * n.y - w.y * n.x });
   const ay = unit({ x: n.y * ax.z - n.z * ax.y, y: n.z * ax.x - n.x * ax.z, z: n.x * ax.y - n.y * ax.x });
-  return { a: ax.x, b: ax.y, c: ay.x, d: ay.y, e: 0, f: 0 };
+  const z = ocsElevation(e);
+  return { a: ax.x, b: ax.y, c: ay.x, d: ay.y, e: z * n.x, f: z * n.y };
 }
 
 function unit(v: { x: number; y: number; z: number }): { x: number; y: number; z: number } {

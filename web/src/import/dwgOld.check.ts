@@ -282,26 +282,15 @@ const NUMERIC = [10, 11, 12, 13, 20, 21, 22, 23, 30, 31, 32, 33, 38, 40, 41, 42,
 
 /**
  * The differences between the reader's objects and the twin's. Blocks are matched by their place in
- * the BLOCK table, since the DXF numbers its names (the DWG's "*D" is the twin's "*D2"). With
- * `jumpGap` set, the twin's second polyline (with its vertices) is the one the DWG holds as a JUMP
- * record, which the reader does not read: it is counted and left out of both sides.
+ * the BLOCK table, since the DXF numbers its names (the DWG's "*D" is the twin's "*D2").
  */
-function compareToTwin(parts: OldParts, dxfText: string, jumpGap: boolean): string[] {
+function compareToTwin(parts: OldParts, dxfText: string): string[] {
   const dxf = dxfParts(dxfText);
   const diffs: string[] = [];
   const drawn = (list: readonly Ent[]): Ent[] => list.filter((e) => DRAWN.has(e.type));
-  const sameList = (ours0: readonly Ent[], theirs0: readonly Ent[], where: string, gap: boolean): void => {
-    let ours = drawn(ours0);
-    let theirs = drawn(theirs0);
-    if (gap) {
-      const polylines = (list: readonly Ent[]): number => list.filter((e) => e.type === "POLYLINE").length;
-      const verts = (list: readonly Ent[]): number => list.filter((e) => e.type === "VERTEX").length;
-      if (polylines(theirs) !== polylines(ours) + 1 || verts(theirs) !== verts(ours) + 3) {
-        diffs.push(`${where}: the twin does not have exactly one more polyline (and its three vertices) than the reader`);
-      }
-      ours = ours.filter((e) => e.type !== "POLYLINE" && e.type !== "VERTEX");
-      theirs = theirs.filter((e) => e.type !== "POLYLINE" && e.type !== "VERTEX");
-    }
+  const sameList = (ours0: readonly Ent[], theirs0: readonly Ent[], where: string): void => {
+    const ours = drawn(ours0);
+    const theirs = drawn(theirs0);
     if (ours.length !== theirs.length) {
       diffs.push(`${where}: ${ours.length} drawn objects, the twin has ${theirs.length}`);
       return;
@@ -329,11 +318,29 @@ function compareToTwin(parts: OldParts, dxfText: string, jumpGap: boolean): stri
       if (x.type === "TEXT" && val(x.pairs, 1) !== val(y.pairs, 1)) diffs.push(`${where} ${i} TEXT ${val(x.pairs, 1)} against ${val(y.pairs, 1)}`);
     });
   };
-  sameList(parts.model, dxf.entities, "ENTITIES", jumpGap);
+  sameList(parts.model, dxf.entities, "ENTITIES");
+  // aligned DIMENSIONs: the defining points (10, 11, 13, 14 with their z) and the kind (70)
+  const dimsOurs = parts.model.filter((e) => e.type === "DIMENSION");
+  const dimsTheirs = dxf.entities.filter((e) => e.type === "DIMENSION");
+  if (dimsOurs.length !== dimsTheirs.length) {
+    diffs.push(`ENTITIES: ${dimsOurs.length} DIMENSIONs, the twin has ${dimsTheirs.length}`);
+  }
+  dimsOurs.forEach((x, i) => {
+    const y = dimsTheirs[i];
+    if (!y) return;
+    for (const c of [10, 11, 13, 14, 20, 21, 23, 24, 30, 31, 33, 34, 70]) {
+      const xv = val(x.pairs, c);
+      const yv = val(y.pairs, c);
+      if (xv === undefined && yv === undefined) continue;
+      const xn = xv === undefined ? 0 : Number(xv);
+      const yn = yv === undefined ? 0 : Number(yv);
+      if (!near(xn, yn)) diffs.push(`DIMENSION ${i} code ${c}: ${xv} against ${yv}`);
+    }
+  });
   const twinBlocks = [...dxf.blocks.values()];
   parts.blockNames.forEach((name, i) => {
     const ours = parts.blocks.get(oldBlockKey(i))?.entries ?? [];
-    sameList(ours, twinBlocks[i] ?? [], `block ${name}`, false);
+    sameList(ours, twinBlocks[i] ?? [], `block ${name}`);
   });
   for (const [name, l] of parts.tables.layers) {
     const t = dxf.layers.get(name);
@@ -380,10 +387,9 @@ if (!samples) {
       continue;
     }
     compared++;
-    // AC1004 and AC1006 entities.dwg hold the second polyline of the twin as a JUMP record: a known gap
-    const jumpGap = /AC100[46]\/entities\.dwg$/.test(rel);
-    const diffs = compareToTwin(readOldDwg(bytes, folder), readFileSync(twin, "latin1"), jumpGap);
-    check(diffs.length === 0, `${rel} matches ${basename(twin)}${jumpGap ? " (known gap: the JUMP-held polyline is not read)" : ""} (${diffs.length === 0 ? "same objects, coordinates, layers" : diffs.slice(0, 3).join("; ")})`);
+    // AC1004 and AC1006 entities.dwg hold the second polyline as a JUMP record, read as its header
+    const diffs = compareToTwin(readOldDwg(bytes, folder), readFileSync(twin, "latin1"));
+    check(diffs.length === 0, `${rel} matches ${basename(twin)} (${diffs.length === 0 ? "same objects, coordinates, layers" : diffs.slice(0, 3).join("; ")})`);
   }
   check(read > 0 && compared > 0, `${read} pre-R13 samples read, ${compared} compared with a DXF twin`);
 }

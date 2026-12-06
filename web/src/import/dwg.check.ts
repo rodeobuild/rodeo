@@ -1263,6 +1263,115 @@ function proxyRecord(type: number, count: number | null, values: number[]): Uint
   check(moved.entities.filter((e) => e.type === "CIRCLE").length === base && moved.skipped.ACAD_PROXY_ENTITY === 1, "a proxy whose graphic moves its shapes with a matrix is refused whole and counted as skipped");
 }
 
+// ---- proxy graphics: attributes, turned (OCS) circles, text and bit-packed polylines -------------------
+
+/** A record of a proxy graphic whose data is raw bytes (its own size and command, then the data). */
+const rawProxy = (type: number, data: Uint8Array): Uint8Array => concat(le(8 + data.length, 4), le(type, 4), data);
+/** Little-endian doubles. */
+const dbls = (...values: number[]): Uint8Array => concat(...values.map((v) => new Uint8Array(new Float64Array([v]).buffer)));
+/** A 32-bit little-endian value, as the colour and lineweight attributes hold. */
+const u32 = (v: number): Uint8Array => le(v, 4);
+/** A bit-packed LWPOLYLINE (command 33) as ezdxf and the ODA reference lay it out: a raw size, then the bits. */
+function lwProxy(flags: number, points: [number, number][], o: { constWidth?: number; bulges?: number[]; widths?: [number, number][]; normal?: [number, number, number] } = {}): Uint8Array {
+  const w = new BitWriter();
+  w.bs(flags);
+  if (flags & 4) w.bd(o.constWidth ?? 0);
+  if (flags & 1) w.bd3(...(o.normal ?? [0, 0, 1]));
+  w.bl(points.length);
+  if (flags & 16) w.bl(o.bulges?.length ?? 0);
+  if (flags & 32) w.bl(o.widths?.length ?? 0);
+  w.rd(points[0][0]);
+  w.rd(points[0][1]);
+  for (let k = 1; k < points.length; k++) {
+    w.dd(points[k][0], points[k - 1][0]);
+    w.dd(points[k][1], points[k - 1][1]);
+  }
+  for (const b of o.bulges ?? []) w.bd(b);
+  for (const [s, e] of o.widths ?? []) {
+    w.bd(s);
+    w.bd(e);
+  }
+  const body = w.bytes();
+  return rawProxy(33, concat(le(body.length, 4), body));
+}
+
+{
+  const at = { mode: 2, layer: 0x11, colour: 5, weight: 31 };
+  const body = (): void => {};
+  const base = parseDwg(r2000(objects(1015)));
+  const circlesOf = (d: DwgDrawing): DxfDrawing["entities"] => d.entities.filter((e) => e.type === "CIRCLE");
+  const proxied = (graphic: Uint8Array): DwgDrawing => parseDwg(r2000([...objects(1015), entity(1015, 0x72, 498, at, body, graphic)]));
+
+  // a colour attribute (14) sets the colour of the shapes after it; the entity's own colour (5) is left for the rest
+  const indexed = proxied(concat(rawProxy(14, u32(1)), rawProxy(2, dbls(1, 2, 0, 3, 0, 0, 1))));
+  const idx = circlesOf(indexed).at(-1);
+  check(idx !== undefined && idx.style.color === aciColor(1) && idx.style.color !== aciColor(5), "a proxy's colour attribute colours the shape after it (index 1, not the entity's 5)");
+  // a true colour (22) with 0xC2 in its top byte is an RGB colour
+  const rgb = proxied(concat(rawProxy(22, u32(0xc2ff0000)), rawProxy(2, dbls(1, 2, 0, 3, 0, 0, 1))));
+  check(circlesOf(rgb).at(-1)?.style.color === 0xff0000, "a proxy's true colour attribute (22) gives the shape its RGB colour");
+  // the colour is set for the shapes after the attribute only, and BYLAYER (256) leaves the layer's colour
+  const after = proxied(concat(rawProxy(2, dbls(1, 2, 0, 3, 0, 0, 1)), rawProxy(14, u32(1))));
+  check(circlesOf(after).at(-1)?.style.color === aciColor(5), "a colour attribute after a shape does not colour it");
+
+  // a circle whose normal is (0, 0.6, 0.8): its centre is in world coordinates and comes in turned into its OCS (its elevation is 0)
+  const turned = proxied(rawProxy(2, dbls(5, 0, 0, 4, 0, 0.6, 0.8)));
+  const tc = circlesOf(turned).at(-1);
+  check(tc?.shape.kind === "arc" && near(tc.shape.center.x, 5) && near(tc.shape.center.y, 0) && near(tc.shape.radius, 4) && tc.shape.radiusY !== undefined && near(tc.shape.radiusY, 3.2, 1e-6), "a proxy circle with normal (0,0.6,0.8) comes in at its centre (5,0), radius 4 and plan ellipse 3.2 across");
+  const upright = proxied(rawProxy(2, dbls(5, 2, 3, 4, 0, 0, 1)));
+  const uc = circlesOf(upright).at(-1);
+  check(uc?.shape.kind === "arc" && near(uc.shape.center.x, 5) && near(uc.shape.center.y, 2), "a proxy circle with the up normal keeps its centre as it is");
+
+  // a text (10): its insertion, height, width factor, oblique and string
+  const text = proxied(rawProxy(10, concat(dbls(1, 2, 0, 0, 0, 1, 1, 0, 0, 2.5, 0.75, 0), ascii("HELLO\0"))));
+  const t = text.entities.filter((e) => e.type === "TEXT" && e.shape.kind === "text").at(-1);
+  check(t?.shape.kind === "text" && t.shape.text === "HELLO" && nearPt(t.shape.at, { x: 1, y: 2 }) && near(t.shape.height, 2.5), "a proxy text (10) comes in as text at its point with its string and height");
+
+  // a text (11) with its two lengths, four doubles, five flags and font names after the string
+  const text2 = proxied(rawProxy(11, concat(dbls(3, 4, 0, 0, 0, 1, 1, 0, 0), ascii("WORLD\0"), le(0, 4), le(0, 4), dbls(1.5, 1, 0, 0), le(0, 4), le(0, 4), le(0, 4), le(0, 4), le(0, 4), ascii("TXT\0\0"))));
+  const t2 = text2.entities.filter((e) => e.type === "TEXT" && e.shape.kind === "text").at(-1);
+  check(t2?.shape.kind === "text" && t2.shape.text === "WORLD" && nearPt(t2.shape.at, { x: 3, y: 4 }), "a proxy text (11) comes in with its string after the length and flag fields");
+
+  // a bit-packed LWPOLYLINE with a constant width, bulges and a width per vertex
+  const poly = proxied(lwProxy(1 | 4 | 16 | 32, [[0, 0], [10, 0], [10, 5]], { constWidth: 0.5, bulges: [0, 0.5, 0], widths: [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]] }));
+  const lw = poly.entities.find((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline");
+  check(lw?.shape.kind === "polyline" && lw.shape.points.length > 3 && nearPt(lw.shape.points[0], { x: 0, y: 0 }) && nearPt(lw.shape.points[lw.shape.points.length - 1], { x: 10, y: 5 }), "a proxy LWPOLYLINE (33) comes in from its first vertex to its last, bulge arcs drawn between");
+  check(lw?.style.weight === 0.5, "a proxy LWPOLYLINE's constant width (43) is kept as its weight");
+  const open = proxied(lwProxy(0, [[1, 1], [2, 2]]));
+  check(open.entities.some((e) => e.type === "LWPOLYLINE" && e.shape.kind === "polyline" && e.shape.points.length === 2), "a proxy LWPOLYLINE with no flags reads its two vertices");
+
+  // a graphic that is cut short inside one of its records is left out of the count, not read as a shape
+  const short = proxied(rawProxy(2, dbls(1, 2)));
+  check(circlesOf(short).length === circlesOf(base).length && short.skipped.ACAD_PROXY_ENTITY === 1, "a proxy circle record too short for its centre is counted as skipped");
+}
+
+/** The codes a VIEWPORT is compared by (the DXF VIEWPORT's own group codes, as reader and twin both give them). */
+const VIEWPORT_CODES = [10, 20, 30, 40, 41, 12, 22, 16, 26, 36, 17, 27, 37, 42, 43, 44, 45, 50, 51];
+/** The codes a DIMENSION's points, midpoints, clone point and angles are compared by. */
+const DIMENSION_CODES = [10, 20, 30, 11, 21, 31, 12, 22, 32, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 40, 50, 52];
+
+/** One object's values in `codes` order, a missing code (30 in a flat drawing) as 0, each to 1e-6. */
+function viewportKey(pairs: readonly { code: number; value: string }[], codes: readonly number[] = VIEWPORT_CODES): string {
+  return codes.map((code) => {
+    const p = pairs.find((q) => q.code === code);
+    return p ? Number(p.value).toFixed(6) : "0.000000";
+  }).join(",");
+}
+
+/** The entities of one DXF type in a DXF text, as their group codes (each pair is a code line then a value line). */
+function entityPairsOf(text: string, type: string): { code: number; value: string }[][] {
+  const lines = text.split(/\r?\n/);
+  const pairs: { code: number; value: string }[] = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push({ code: Number(lines[i].trim()), value: lines[i + 1].trim() });
+  const out: { code: number; value: string }[][] = [];
+  for (let i = 0; i < pairs.length; i++) {
+    if (pairs[i].code !== 0 || pairs[i].value !== type) continue;
+    const body: { code: number; value: string }[] = [];
+    for (let j = i + 1; j < pairs.length && pairs[j].code !== 0; j++) body.push(pairs[j]);
+    out.push(body);
+  }
+  return out;
+}
+
 const samples = process.env.DWG_SAMPLES;
 if (samples) {
   /** Pairs whose DWG and DXF are not one save of one drawing, so they differ for reasons of their own. */
@@ -1407,6 +1516,12 @@ if (samples) {
     }
     read++;
     releases.add(d.release);
+    // a summary section, where the file has one, is read (its title and the rest may be empty); a file without one (block_acad2027 has none) is noted
+    if (d.summary === undefined) {
+      if (Number(d.release) >= 2004) console.log(`note  ${name}: no summary section in the file`);
+    } else if (Number(d.release) >= 2004) {
+      check(true, `${name}: its summary section reads (last saved by ${JSON.stringify(d.summary.lastSavedBy)}, preview ${d.preview?.kind ?? "none"})`);
+    }
     if (Object.keys(d.unreadable).length > 0) check(false, `${name}: objects it could not decode ${JSON.stringify(d.unreadable)}`);
     let solids: AcisObject[] = [];
     try {
@@ -1469,6 +1584,16 @@ if (samples) {
         }
         if (hiddenOf(d) !== hiddenOf(x)) differences.push(`hidden layers ${hiddenOf(d)} vs ${hiddenOf(x)}`);
       }
+      // the paper-space viewports: each one's centre, size, direction, target, twist, view height, lens, clips, snap angle
+      // and view centre, as the twin's VIEWPORT gives them (sorted, so the order of the two files does not matter)
+      const viewportsDwg = (d.viewports ?? []).map((p) => viewportKey(p)).sort();
+      // a twin's VIEWPORT with id 0 is the paper space itself, which the DWG keeps no object for, so it is left out
+      const viewportsDxf = entityPairsOf(source, "VIEWPORT").filter((pairs) => pairs.every((p) => p.code !== 69 || Number(p.value) !== 0)).map((p) => viewportKey(p)).sort();
+      if (viewportsDwg.join("|") !== viewportsDxf.join("|")) differences.push(`viewports ${viewportsDwg.join(" ; ")} vs ${viewportsDxf.join(" ; ")}`);
+      // the DIMENSIONs: each one's defining points, midpoints, clone point, angles and override text, as the twin's DIMENSION gives them
+      const dimsDwg = (d.dimensions ?? []).map((pairs) => `${viewportKey(pairs, DIMENSION_CODES)}|${pairs.find((q) => q.code === 1)?.value ?? ""}`).sort();
+      const dimsDxf = entityPairsOf(source, "DIMENSION").map((pairs) => `${viewportKey(pairs, DIMENSION_CODES)}|${pairs.find((q) => q.code === 1)?.value ?? ""}`).sort();
+      if (dimsDwg.join("\n") !== dimsDxf.join("\n")) differences.push(`dimensions ${dimsDwg.length} vs ${dimsDxf.length}, DWG only: ${dimsDwg.filter((k) => !dimsDxf.includes(k)).slice(0, 2).join(" ; ") || "-"}, DXF only: ${dimsDxf.filter((k) => !dimsDwg.includes(k)).slice(0, 2).join(" ; ") || "-"}`);
       // the 3D meshes: the same count, faces and extents by type; these always fail the check
       const meshDifferences: string[] = [];
       const ma = meshesOf(d);

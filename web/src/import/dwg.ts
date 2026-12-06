@@ -96,6 +96,16 @@ export interface DwgDrawing extends DxfDrawing {
   readonly space: "model" | "paper";
   /** objects in the file that could not be decoded, counted by DXF type */
   readonly unreadable: Readonly<Record<string, number>>;
+  /** the drawing's title and other summary fields (AcDb:SummaryInfo), when the file has them */
+  readonly summary?: DwgSummary;
+  /** the thumbnail picture (AcDb:Preview): its kind and its bytes as the file holds them */
+  readonly preview?: DwgPreview;
+  /** the program that wrote the file (AcDb:AppInfo), from R2007 on */
+  readonly appInfo?: DwgAppInfo;
+  /** the paper-space viewports (VIEWPORT objects), each as the DXF group codes its VIEWPORT gives; see viewportEntity */
+  readonly viewports?: readonly (readonly Pair[])[];
+  /** every DIMENSION object (its clone point, text midpoint, override text and defining points), as the DXF groups it gives */
+  readonly dimensions?: readonly (readonly Pair[])[];
 }
 
 /** True when the bytes start like a DWG file ("AC10xx"). */
@@ -111,8 +121,46 @@ export function isDwg(bytes: Uint8Array): boolean {
 export function parseDwg(bytes: Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map()): DwgDrawing {
   const old = oldCodeOf(bytes);
   if (old) return parseDwgOld(bytes, old);
-  const { db, header, release } = readDwg(bytes);
-  return assemble(db, header, release, xrefs);
+  const { db, header, release, info } = readDwg(bytes);
+  return { ...assemble(db, header, release, xrefs), ...info };
+}
+
+/** The summary, preview and app info a drawing carries, each when the file has it. */
+interface DwgInfo {
+  readonly summary?: DwgSummary;
+  readonly preview?: DwgPreview;
+  readonly appInfo?: DwgAppInfo;
+}
+
+/** The summary fields of a drawing (AcDb:SummaryInfo): its title, subject, author, keywords, comments, who saved it last, revision and hyperlink base. */
+export interface DwgSummary {
+  readonly title: string;
+  readonly subject: string;
+  readonly author: string;
+  readonly keywords: string;
+  readonly comments: string;
+  readonly lastSavedBy: string;
+  readonly revisionNumber: string;
+  readonly hyperlinkBase: string;
+}
+
+/**
+ * The thumbnail (AcDb:Preview): a picture as the file stores it. A "bmp" is a device-independent bitmap
+ * that starts with its BITMAPINFOHEADER: the 14-byte BITMAPFILEHEADER ("BM") is not in the file, so a
+ * reader that wants a .bmp file adds it.
+ */
+export interface DwgPreview {
+  readonly kind: "bmp" | "wmf" | "png";
+  readonly bytes: Uint8Array;
+}
+
+/** The program that wrote the file (AcDb:AppInfo): its name, version, comment and product XML. */
+export interface DwgAppInfo {
+  readonly name: string;
+  readonly version: string;
+  readonly comment: string;
+  /** the product's XML, which names the program and its version (from R2010 on; empty before) */
+  readonly product: string;
 }
 
 /**
@@ -137,7 +185,7 @@ function oldCodeOf(bytes: Uint8Array): string | null {
 }
 
 /** The file's header and objects read into the database that assemble and partsOf draw from. */
-function readDwg(bytes: Uint8Array): { db: Db; header: Header; release: string } {
+function readDwg(bytes: Uint8Array): { db: Db; header: Header; release: string; info: DwgInfo } {
   const code = String.fromCharCode(...bytes.subarray(0, 6));
   const f = fileOf(bytes, code);
   const sections = sectionsOf(f);
@@ -145,7 +193,8 @@ function readDwg(bytes: Uint8Array): { db: Db; header: Header; release: string }
   const header = sections.header ? headerOf(f, sections.header) : { insunits: 0, ltscale: 1 };
   const map = objectMap(sections.handles);
   const db = readObjects(f, sections.objects, map, classes, sections.acis);
-  return { db, header, release: RELEASES[code] ?? `newer than 2018 (${code})` };
+  const info = infoOf(sections.info, f.v);
+  return { db, header, release: RELEASES[code] ?? `newer than 2018 (${code})`, info };
 }
 
 // ---- the file and its sections --------------------------------------------------------
@@ -167,11 +216,14 @@ interface Sections {
   readonly objects: Uint8Array;
   /** R2013 on: the ACIS data of solids, regions and bodies by handle, from the AcDsPrototype_1b section; empty before */
   readonly acis: Map<number, Uint8Array>;
+  /** the summary, preview and app info sections, by name, when the file has them (none before R2004) */
+  readonly info: ReadonlyMap<string, Uint8Array>;
 }
 
 function fileOf(bytes: Uint8Array, code: string): DwgFile {
   if (OLDER[code]) {
-    throw new Error(`it is an AutoCAD ${OLDER[code]} drawing (${code}); Rodeo reads DWG files from R13 on, so save it as DXF or as a newer DWG`);
+    // the R9 to R11/R12 files go to dwgOld.ts; the releases before R9 have a layout Rodeo does not read yet
+    throw new Error(`it is an AutoCAD ${OLDER[code]} drawing (${code}); Rodeo reads DWG files from R9 to 2018, not this early, so save it as DXF or as a newer DWG`);
   }
   const m = /^AC(\d{4})$/.exec(code);
   if (!m || Number(m[1]) < 1012) throw new Error("it is not an AutoCAD DWG drawing");
@@ -195,7 +247,7 @@ function sectionsOf(f: DwgFile): Sections {
   const handles = named.get("AcDb:Handles");
   const objects = named.get("AcDb:AcDbObjects");
   if (!handles || !objects) throw new Error("the drawing has no object map, so it cannot be read");
-  return { header: named.get("AcDb:Header") ?? null, classes: named.get("AcDb:Classes") ?? null, handles, objects, acis: acisOfSection(named.get("AcDb:AcDsPrototype_1b")) };
+  return { header: named.get("AcDb:Header") ?? null, classes: named.get("AcDb:Classes") ?? null, handles, objects, acis: acisOfSection(named.get("AcDb:AcDsPrototype_1b")), info: named };
 }
 
 /** R13 to 2000: a table of section locators after the version, each a number, an offset and a size. */
@@ -211,7 +263,7 @@ function sections15(f: DwgFile): Sections {
   }
   const handles = at.get(2);
   if (!handles) throw new Error("the drawing has no object map, so it cannot be read");
-  return { header: at.get(0) ?? null, classes: at.get(1) ?? null, handles, objects: b, acis: new Map() };
+  return { header: at.get(0) ?? null, classes: at.get(1) ?? null, handles, objects: b, acis: new Map(), info: new Map() };
 }
 
 /** R2004 and 2010 on: an encrypted header points to a map of pages, and a map of sections lists each one's pages. */
@@ -283,7 +335,97 @@ function sections18(f: DwgFile): Map<string, Uint8Array> {
   return out;
 }
 
-const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b"]);
+const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo"]);
+
+/**
+ * The summary, preview and app info sections, read as ACadSharp reads them. Each is only read when its
+ * section is there and its layout is one this reader knows; a section that does not parse leaves its
+ * field out rather than failing the drawing.
+ */
+function infoOf(sections: ReadonlyMap<string, Uint8Array>, v: number): DwgInfo {
+  const out: { summary?: DwgSummary; preview?: DwgPreview; appInfo?: DwgAppInfo } = {};
+  const summary = sections.get("AcDb:SummaryInfo");
+  const preview = sections.get("AcDb:Preview");
+  const appInfo = sections.get("AcDb:AppInfo");
+  try {
+    if (summary) {
+      const cur = { pos: 0 };
+      const t = (): string => infoText(summary, cur, v);
+      out.summary = { title: t(), subject: t(), author: t(), keywords: t(), comments: t(), lastSavedBy: t(), revisionNumber: t(), hyperlinkBase: t() };
+    }
+  } catch {
+    // a summary that does not read is left out
+  }
+  try {
+    if (preview) out.preview = previewOf(preview) ?? undefined;
+  } catch {
+    // a preview that does not read is left out
+  }
+  try {
+    // from R2007 the app info holds its name, version and (from R2010) comment and product XML, each a text with 16 check bytes between
+    if (appInfo && v >= 1021) {
+      const cur = { pos: 4 };
+      const name = infoText(appInfo, cur, v);
+      cur.pos += 4 + 16;
+      const version = infoText(appInfo, cur, v);
+      cur.pos += 16;
+      let comment = "";
+      let product = "";
+      if (v >= 1024) {
+        comment = infoText(appInfo, cur, v);
+        cur.pos += 16;
+        product = infoText(appInfo, cur, v);
+      }
+      out.appInfo = { name, version, comment, product };
+    }
+  } catch {
+    // an app info that does not read is left out
+  }
+  return out;
+}
+
+/** A text in a summary or app info section: a 16-bit count (of bytes before R2007, of characters from it) then the text. */
+function infoText(b: Uint8Array, cur: { pos: number }, v: number): string {
+  if (cur.pos + 2 > b.length) throw new RangeError("a section text runs past its end");
+  const n = u16(b, cur.pos);
+  cur.pos += 2;
+  if (n === 0) return "";
+  if (v < 1021) {
+    if (cur.pos + n > b.length) throw new RangeError("a section text runs past its end");
+    const text = new TextDecoder("windows-1252").decode(b.subarray(cur.pos, cur.pos + n));
+    cur.pos += n;
+    return text.replace(/\0/g, "");
+  }
+  if (cur.pos + 2 * n > b.length) throw new RangeError("a section text runs past its end");
+  const text = utf16(b.subarray(cur.pos, cur.pos + 2 * n));
+  cur.pos += 2 * n;
+  return text.replace(/\0/g, "");
+}
+
+/**
+ * The thumbnail: a 16-byte start mark, the overall size, then a count of pictures, each with its code, its
+ * start and its size; the pictures follow in that order. Code 2 is a BMP, 3 a WMF and 6 a PNG, and code 1
+ * is a header the pictures share. The first picture of a kind that is shown is kept.
+ */
+function previewOf(b: Uint8Array): DwgPreview | null {
+  let p = 16 + 4;
+  const count = b[p];
+  p += 1;
+  const images: { code: number; size: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const code = b[p];
+    images.push({ code, size: u32(b, p + 5) });
+    p += 9;
+  }
+  for (const im of images) {
+    const bytes = b.subarray(p, p + im.size);
+    p += im.size;
+    if (im.code === 2) return { kind: "bmp", bytes };
+    if (im.code === 3) return { kind: "wmf", bytes };
+    if (im.code === 6) return { kind: "png", bytes };
+  }
+  return null;
+}
 
 /** A system page of an R2004 file (the page map or the section map): a 20-byte header and compressed data. */
 function systemPage(b: Uint8Array, at: number): Uint8Array {
@@ -1183,6 +1325,20 @@ function proxyClassDrawn(name: string): boolean {
   return !PROXY_NOT_DRAWN.has(name) && !name.startsWith("AEC_");
 }
 
+/**
+ * The entity's own colour, lineweight and line type scale, with those a proxy graphic's shape sets in
+ * their place. A colour the graphic sets (62 or 420) replaces both colour codes of the entity.
+ */
+function proxyStyle(own: readonly Pair[], set: readonly Pair[]): Pair[] {
+  if (set.length === 0) return [...own];
+  const codes = new Set(set.map((p) => p.code));
+  if (codes.has(62) || codes.has(420)) {
+    codes.add(62);
+    codes.add(420);
+  }
+  return [...own.filter((p) => !codes.has(p.code)), ...set];
+}
+
 function readObject(
   f: DwgFile,
   buf: Uint8Array,
@@ -1266,7 +1422,7 @@ function readObject(
   }
   if (proxy && proxy.shapes.length > 0) {
     for (const shape of proxy.shapes) {
-      db.recs.push({ handle, type: shape.type, pairs: [...shape.pairs, ...head.style], mode: head.mode, owner: head.owner, layer: head.layer, ref: 0, lineType: head.lineType, data: undefined, xdic: head.xdic, style: 0 });
+      db.recs.push({ handle, type: shape.type, pairs: [...shape.pairs, ...proxyStyle(head.style, shape.style)], mode: head.mode, owner: head.owner, layer: head.layer, ref: 0, lineType: head.lineType, data: undefined, xdic: head.xdic, style: 0 });
     }
     return;
   }
@@ -1636,9 +1792,12 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
     case 24:
     case 25:
     case 26:
-      return dimensionEntity(c);
+      return dimensionEntity(c, type);
     case 27:
-      return { type: "POINT", pairs: at(10, m.bd3()) };
+      // a point's height (group 30) is kept, as a 3D point is in the DXF reader
+      return { type: "POINT", pairs: at3(10, m.bd3()) };
+    case 34:
+      return viewportEntity(c);
     case 31:
     case 32: {
       // SOLID and TRACE: four corners in the OCS
@@ -1730,7 +1889,7 @@ function decodeEntity(c: Ctx, type: number, className: string, name: string): Bo
     default:
       if (className === "LWPOLYLINE" || className === "LWPLINE") return lwPolyline(c);
       if (className === "HATCH") return hatchEntity(c);
-      if (CLASS_DIMENSIONS.has(className)) return dimensionEntity(c);
+      if (CLASS_DIMENSIONS.has(className)) return dimensionEntity(c, 0);
       if (className === "MESH") return meshEntity(c);
       // a table begins as an insert of the anonymous block that draws it
       if (className === "ACAD_TABLE") return { ...insertEntity(c, false), type: "ACAD_TABLE" };
@@ -1908,23 +2067,25 @@ function hatchEntity(c: Ctx): Body {
 
 function lineEntity(c: Ctx): Body {
   const m = c.m;
-  let a: Pt;
-  let b: Pt;
+  let a: { x: number; y: number; z: number };
+  let b: { x: number; y: number; z: number };
   if (c.f.v <= 1014) {
     a = m.bd3();
     b = m.bd3();
   } else {
-    // the end is stored as a change from the start
+    // the end is stored as a change from the start; a flat line has no heights (its Z are zero flag), so both are 0
     const flat = m.bit() === 1;
     const ax = m.rd();
     const bx = m.dd(ax);
     const ay = m.rd();
     const by = m.dd(ay);
-    if (!flat) m.dd(m.rd());
-    a = { x: ax, y: ay };
-    b = { x: bx, y: by };
+    const az = flat ? 0 : m.rd();
+    const bz = flat ? 0 : m.dd(az);
+    a = { x: ax, y: ay, z: az };
+    b = { x: bx, y: by, z: bz };
   }
-  return { type: "LINE", pairs: [...at(10, a), ...at(11, b)] };
+  // the heights go out as groups 30 and 31, as AutoCAD writes them, so a 3D line keeps its height in both readers
+  return { type: "LINE", pairs: [...at3(10, a), ...at3(11, b)] };
 }
 
 /** TEXT and ATTRIB: the anchor, alignment point, height, turn and justification, in the OCS. */
@@ -2047,15 +2208,16 @@ function insertEntity(c: Ctx, array: boolean): Body {
 }
 
 /** A DIMENSION of any kind: drawn through its anonymous block, placed at its clone insertion point. */
-function dimensionEntity(c: Ctx): Body {
+function dimensionEntity(c: Ctx, type: number): Body {
   const m = c.m;
   const v = c.f.v;
   if (v >= 1024) m.byte(); // version
   const n = m.bd3();
-  m.rd2(); // text middle point
-  m.bd(); // elevation
+  const mid = m.rd2(); // text middle point
+  // the elevation is the z of the text middle point and of the clone point (and of the arc point of an angular dimension)
+  const elevation = m.bd();
   m.byte(); // flags
-  text(c); // the text as typed
+  const typed = text(c); // the override text, as typed (empty when the measurement is shown)
   m.bd(); // text rotation
   m.bd(); // horizontal direction
   m.bd3(); // insertion scale
@@ -2072,8 +2234,78 @@ function dimensionEntity(c: Ctx): Body {
     m.bit(); // flipped arrows
   }
   const clone = m.rd2();
+  // the defining points of this type come after the common data and before the handles
+  const points = dimensionPoints(m, type, elevation);
   c.h.handle(c.handle); // dimension style
-  return { type: "DIMENSION", pairs: [...at(12, clone), ...extrusion(n)], ref: c.h.handle(c.handle) };
+  const pairs = [
+    ...at3(11, { x: mid.x, y: mid.y, z: elevation }),
+    ...at3(12, { x: clone.x, y: clone.y, z: elevation }),
+    ...(typed !== "" ? [pair(1, typed)] : []),
+    ...points,
+    ...extrusion(n),
+  ];
+  return { type: "DIMENSION", pairs, ref: c.h.handle(c.handle) };
+}
+
+/**
+ * The defining points of a DIMENSION by its DXF type (20 ordinate to 26 diameter), as DXF groups: the
+ * order follows ACadSharp's reader (its DwgObjectReader, readDim...). A linear dimension's rotation is
+ * group 50 and an aligned or linear one's extension line rotation group 52, both in degrees. Class
+ * dimensions (type 0) have no points read here.
+ */
+function dimensionPoints(m: Bits, type: number, elevation: number): Pair[] {
+  const flat = (p: { x: number; y: number }): { x: number; y: number; z: number } => ({ x: p.x, y: p.y, z: elevation });
+  switch (type) {
+    case 20: {
+      // ordinate: definition point, feature location, leader end, then a flags byte
+      const d = m.bd3();
+      const f = m.bd3();
+      const l = m.bd3();
+      m.byte();
+      return [...at3(10, d), ...at3(13, f), ...at3(14, l)];
+    }
+    case 21:
+    case 22: {
+      // linear and aligned: the two extension line points, the definition point, the extension line rotation;
+      // a linear one then has its dimension rotation
+      const f = m.bd3();
+      const s = m.bd3();
+      const d = m.bd3();
+      const ext = m.bd();
+      const pairs = [...at3(13, f), ...at3(14, s), ...at3(10, d), pair(52, ext / DEG)];
+      if (type === 21) pairs.push(pair(50, m.bd() / DEG));
+      return pairs;
+    }
+    case 23: {
+      // angular, three points: the definition point, the two line ends and the angle's vertex
+      const d = m.bd3();
+      const f = m.bd3();
+      const s = m.bd3();
+      const vertex = m.bd3();
+      return [...at3(10, d), ...at3(13, f), ...at3(14, s), ...at3(15, vertex)];
+    }
+    case 24: {
+      // angular, two lines: the arc's point (2RD, at the text's elevation), the line ends, the vertex and the definition point
+      const arc = m.rd2();
+      const f = m.bd3();
+      const s = m.bd3();
+      const vertex = m.bd3();
+      const d = m.bd3();
+      return [...at3(16, flat(arc)), ...at3(13, f), ...at3(14, s), ...at3(15, vertex), ...at3(10, d)];
+    }
+    case 25:
+    case 26: {
+      // radius and diameter: the definition point and the vertex (a diameter has its vertex first), then the leader length
+      const first = m.bd3();
+      const second = m.bd3();
+      const d = type === 25 ? first : second;
+      const vertex = type === 25 ? second : first;
+      const leader = m.bd();
+      return [...at3(10, d), ...at3(15, vertex), pair(40, leader)];
+    }
+    default:
+      return [];
+  }
 }
 
 /** RAY and XLINE: the point they start from and the direction they run in (a unit vector). */
@@ -2175,6 +2407,48 @@ function lwPolyline(c: Ctx): Body {
     if (t) pairs.push(pair(40, t[0]), pair(41, t[1]));
   });
   return { type: "LWPOLYLINE", pairs: [...pairs, ...extrusion(n)] };
+}
+
+/**
+ * VIEWPORT (34): the view a paper-space viewport shows, with the group codes the DXF VIEWPORT gives it:
+ * its centre on the sheet (10 to 30), its width and height (40, 41), the view's direction (16), target
+ * (17), twist (51, degrees), height (45), lens (42), clips (43, 44), snap angle (50, degrees) and view
+ * centre (12, 22). The scale is the sheet height over the view height. Its frozen layers, status and id
+ * come after these in the record and are not read here. R13 (AC1012) gives only the centre and size.
+ */
+function viewportEntity(c: Ctx): Body {
+  const m = c.m;
+  const centre = m.bd3();
+  const width = m.bd();
+  const height = m.bd();
+  // the R13 record's view fields are not decoded (their layout did not match the twin): only its size and centre come in
+  if (c.f.v <= 1012) return { type: "VIEWPORT", pairs: [...at3(10, centre), pair(40, width), pair(41, height)] };
+  const target = m.bd3();
+  const direction = m.bd3();
+  const twist = m.bd();
+  const viewHeight = m.bd();
+  const lens = m.bd();
+  const front = m.bd();
+  const back = m.bd();
+  const snapAngle = m.bd();
+  const viewCentre = m.rd2();
+  return {
+    type: "VIEWPORT",
+    pairs: [
+      ...at3(10, centre),
+      pair(40, width),
+      pair(41, height),
+      ...at3(16, direction),
+      ...at3(17, target),
+      pair(51, twist / DEG),
+      pair(45, viewHeight),
+      pair(42, lens),
+      pair(43, front),
+      pair(44, back),
+      pair(50, snapAngle / DEG),
+      ...at(12, viewCentre),
+    ],
+  };
 }
 
 /** SPLINE: its degree, knots, control points and weights, or its fit points. */
@@ -2582,7 +2856,10 @@ function assemble(db: Db, header: Header, release: string, sources: ReadonlyMap<
   const skipped: Record<string, number> = { ...drawing.skipped };
   // an entity that could not be decoded is counted as skipped too
   for (const [k, n] of Object.entries(db.unreadable)) skipped[k] = (skipped[k] ?? 0) + n;
-  return { ...drawing, skipped, release, space, unreadable: db.unreadable };
+  const viewports = parts.paper.filter((r) => r.type === "VIEWPORT").map((r) => r.pairs);
+  // the class dimensions (ARC_DIMENSION, LARGE_RADIAL_DIMENSION) are drawn as DIMENSIONs but their points are not read, so only those with a definition point (10) are listed
+  const dimensions = db.recs.filter((r) => r.type === "DIMENSION" && r.pairs.some((p) => p.code === 10)).map((r) => r.pairs);
+  return { ...drawing, skipped, release, space, unreadable: db.unreadable, viewports, dimensions };
 }
 
 // ---- ACIS data of solids, regions and bodies ---------------------------------------

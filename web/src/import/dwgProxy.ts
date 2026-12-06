@@ -1,19 +1,25 @@
 // DWG proxy graphics: the drawing a proxy entity (an object of a class this reader does not know) carries
 // for the program that wrote the class to show it. The stream is a list of records: a 4-byte size that
-// counts its own 8 header bytes, a 4-byte command number, then its data. The command numbers are those of
-// ezdxf's ProxyGraphicTypes (MIT licence), read for the numbering only. The data layouts follow the same
-// description: a circle is centre, radius and normal; a circular arc is centre, radius, normal, start
-// vector and sweep in radians; a polyline is a count and its vertices, all doubles little-endian.
-// Only circles, arcs in the plane of the drawing and polylines are decoded. A graphic that moves what
-// follows with a matrix is refused whole, since those shapes would be placed wrong, and any other command
-// (text, meshes, shells, attributes) is counted as unsupported and left out.
+// counts its own 8 header bytes, a 4-byte command number, then its data. The command numbers and the
+// layouts of the data are those of ezdxf's ProxyGraphic (MIT licence), read for the numbering and the
+// layouts only, checked against ezdxf's own output on the same bytes (the ODA's DWG reference says the
+// same for the bit-packed LWPOLYLINE, which ezdxf follows). A circle, an arc, text and a polyline keep
+// their centre, start and sweep as the record has them: a circle or arc whose normal is not up is turned
+// into its object coordinate system (OCS), the way AutoCAD stores it, so import/dxf.ts places it with its
+// extrusion. Attribute records set the colour (14, 22), the lineweight (23) and the line type scale (24)
+// for the shapes after them. A graphic that moves what follows with a matrix is refused whole, since those
+// shapes would be placed wrong, and any other command (meshes, shells, rays, 3-point circles, fills) is
+// counted as unsupported and left out.
 
 import type { Pair } from "./dxf.ts";
 
 /** One shape of a proxy's drawing, as the DXF group codes import/dxf.ts reads for that entity type. */
 export interface ProxyShape {
-  readonly type: "CIRCLE" | "ARC" | "LWPOLYLINE";
+  readonly type: "CIRCLE" | "ARC" | "LWPOLYLINE" | "TEXT";
+  /** the geometry and extrusion (210 to 230) of the shape */
   readonly pairs: Pair[];
+  /** the colour (62 or 420), lineweight (370) and line type scale (48) the graphic set for this shape; empty when it set none */
+  readonly style: Pair[];
 }
 
 export interface ProxyGraphic {
@@ -28,17 +34,201 @@ const CIRCLE = 2;
 const CIRCULAR_ARC = 4;
 const POLYLINE = 6;
 const POLYGON = 7;
+const TEXT = 10;
+const TEXT2 = 11;
+const COLOUR = 14;
+const LAYER = 16;
+const LINETYPE = 18;
+const TRUE_COLOUR = 22;
+const LINEWEIGHT = 23;
+const LTSCALE = 24;
+const LWPOLYLINE = 33;
 const PUSH_MATRIX = 29;
 const PUSH_MATRIX2 = 30;
 const POP_MATRIX = 31;
 
-const UP = (x: number, y: number, z: number): boolean => x === 0 && y === 0 && z > 0;
+/** The largest lineweight in hundredths of a millimetre; a larger unsigned value is a negative code. */
+const MAX_LINEWEIGHT = 2111;
+
+/** The colour, lineweight and line type scale the graphic's attribute records set, as DXF groups. */
+interface Attributes {
+  colour: Pair[];
+  weight: Pair[];
+  scale: Pair[];
+}
+
+type Vec3 = readonly [number, number, number];
+
+/**
+ * An object coordinate system from its normal, by AutoCAD's arbitrary axis rule (the same rule
+ * import/dxf.ts turns an OCS by): x is world y crossed with the normal, or world z when the normal is
+ * near the z axis, and y is the normal crossed with x.
+ */
+interface Ocs {
+  readonly ax: Vec3;
+  readonly ay: Vec3;
+  readonly n: Vec3;
+  /** true for the usual +z, which needs no extrusion code */
+  readonly up: boolean;
+}
+
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unitOf = (v: Vec3): Vec3 => {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
+function ocsOf(normal: Vec3): Ocs {
+  if (!(Math.hypot(normal[0], normal[1], normal[2]) > 0)) throw new RangeError("a proxy's normal has no length");
+  const n = unitOf(normal);
+  const world: Vec3 = Math.abs(n[0]) < 1 / 64 && Math.abs(n[1]) < 1 / 64 ? [0, 1, 0] : [0, 0, 1];
+  const ax = unitOf(cross(world, n));
+  const ay = unitOf(cross(n, ax));
+  return { ax, ay, n, up: n[0] === 0 && n[1] === 0 && n[2] === 1 };
+}
+
+/** A world point in an OCS, as its x, y and z (the elevation along the normal). */
+const toOcs = (o: Ocs, p: Vec3): Vec3 => [dot(p, o.ax), dot(p, o.ay), dot(p, o.n)];
+
+/** The extrusion codes for an OCS, left out for the usual +z as DXF leaves them out. */
+function extrusionOf(o: Ocs): Pair[] {
+  return o.up ? [] : [pair(210, o.n[0]), pair(220, o.n[1]), pair(230, o.n[2])];
+}
+
+/** A bit stream over a proxy record's data, read the way the DWG bit-packed values are (MSB first). */
+class ProxyBits {
+  pos = 0;
+  constructor(readonly b: Uint8Array) {}
+
+  bit(): number {
+    const p = this.pos++;
+    if ((p >> 3) >= this.b.length) throw new RangeError("a proxy record runs past its data");
+    return (this.b[p >> 3] >> (7 - (p & 7))) & 1;
+  }
+
+  bb(): number {
+    return (this.bit() << 1) | this.bit();
+  }
+
+  /** one byte at any bit position */
+  byte(): number {
+    const p = this.pos;
+    this.pos += 8;
+    const i = p >> 3;
+    const s = p & 7;
+    if (i >= this.b.length || (s !== 0 && i + 1 >= this.b.length)) throw new RangeError("a proxy record runs past its data");
+    return s === 0 ? this.b[i] : ((this.b[i] << s) | (this.b[i + 1] >> (8 - s))) & 0xff;
+  }
+
+  /** a raw double, eight bytes little-endian */
+  rd(): number {
+    const bytes = new Uint8Array(8);
+    for (let k = 0; k < 8; k++) bytes[k] = this.byte();
+    return new DataView(bytes.buffer).getFloat64(0, true);
+  }
+
+  /** BS: a bit short */
+  bs(): number {
+    switch (this.bb()) {
+      case 0: {
+        const lo = this.byte();
+        return ((this.byte() << 24) >> 16) | lo;
+      }
+      case 1:
+        return this.byte();
+      case 2:
+        return 0;
+      default:
+        return 256;
+    }
+  }
+
+  /** BL: a bit long */
+  bl(): number {
+    switch (this.bb()) {
+      case 0: {
+        const b0 = this.byte();
+        const b1 = this.byte();
+        const b2 = this.byte();
+        return b0 | (b1 << 8) | (b2 << 16) | (this.byte() << 24);
+      }
+      case 1:
+        return this.byte();
+      default:
+        return 0;
+    }
+  }
+
+  /** BD: a bit double */
+  bd(): number {
+    switch (this.bb()) {
+      case 0:
+        return this.rd();
+      case 1:
+        return 1;
+      default:
+        return 0;
+    }
+  }
+
+  /** DD: a double stored as a change to a default, byte by byte, as the DWG format stores it */
+  dd(def: number): number {
+    const code = this.bb();
+    if (code === 0) return def;
+    if (code === 3) return this.rd();
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setFloat64(0, def, true);
+    if (code === 2) {
+      bytes[4] = this.byte();
+      bytes[5] = this.byte();
+    }
+    for (let k = 0; k < 4; k++) bytes[k] = this.byte();
+    return new DataView(bytes.buffer).getFloat64(0, true);
+  }
+
+  /** 3BD: three bit doubles */
+  bd3(): Vec3 {
+    return [this.bd(), this.bd(), this.bd()];
+  }
+}
+
+const pair = (code: number, value: number | string): Pair => ({ code, value: String(value) });
+
+/** A graphic's own colour pair from a 32-bit colour value, as the proxy's attribute records give it. */
+function colourOf(value: number): Pair[] {
+  return value >= 0 && value <= 256 ? [pair(62, value)] : [pair(62, 256)];
+}
+
+/** A raw colour value: a true colour (0xC2), an index (0xC3), by layer (0xC0) or by block (0xC1). */
+function rawColourOf(value: number): Pair[] {
+  const kind = value >>> 24;
+  if (kind === 0xc2) return [pair(420, value & 0xffffff)];
+  if (kind === 0xc3) return [pair(62, value & 0xff)];
+  if (kind === 0xc1) return [pair(62, 0)];
+  return [pair(62, 256)];
+}
+
+/** A proxy's text: the bytes up to a zero byte, in the Windows code page the drawings of that time use. */
+function paddedText(data: Uint8Array, at: number): { text: string; next: number } {
+  let end = at;
+  while (end < data.length && data[end] !== 0) end++;
+  if (end >= data.length) throw new RangeError("a proxy text has no end");
+  return { text: new TextDecoder("windows-1252").decode(data.subarray(at, end)), next: end + 1 };
+}
 
 export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const shapes: ProxyShape[] = [];
   const unsupported: Record<string, number> = {};
   const refuse = (): ProxyGraphic => ({ shapes: [], unsupported: {}, refused: true });
+  const skip = (type: number): void => {
+    unsupported[String(type)] = (unsupported[String(type)] ?? 0) + 1;
+  };
+  // the attributes the graphic sets; they hold for the shapes after them, as the proxy's drawing does
+  const attributes: Attributes = { colour: [], weight: [], scale: [] };
+  /** The graphic's colour, lineweight and scale as they stand now, for a shape drawn with them. */
+  const styleOf = (): Pair[] => [...attributes.colour, ...attributes.weight, ...attributes.scale];
   let index = 0;
   while (index < bytes.length) {
     if (index + 8 > bytes.length) return refuse();
@@ -46,52 +236,158 @@ export function proxyGraphic(bytes: Uint8Array): ProxyGraphic {
     const type = view.getUint32(index + 4, true);
     if (size < 8 || index + size > bytes.length) return refuse();
     const at = index + 8;
-    const end = index + size;
-    // a double read from the record's data, or null when the record is too short for it
-    const dbl = (offset: number): number | null => (at + offset + 8 <= end ? view.getFloat64(at + offset, true) : null);
-    const vec = (offset: number): [number, number, number] | null => {
-      const x = dbl(offset);
-      const y = dbl(offset + 8);
-      const z = dbl(offset + 16);
-      return x === null || y === null || z === null ? null : [x, y, z];
-    };
+    const data = bytes.subarray(at, index + size);
+    const d = new DataView(data.buffer, data.byteOffset, data.byteLength);
     if (type === PUSH_MATRIX || type === PUSH_MATRIX2 || type === POP_MATRIX) return refuse();
-    if (type === CIRCLE) {
-      const c = vec(0);
-      const r = dbl(24);
-      const n = vec(32);
-      if (c && r !== null && n && UP(...n)) {
-        shapes.push({ type: "CIRCLE", pairs: [pair(10, c[0]), pair(20, c[1]), pair(30, c[2]), pair(40, r)] });
-      } else unsupported[String(type)] = (unsupported[String(type)] ?? 0) + 1;
-    } else if (type === CIRCULAR_ARC) {
-      const c = vec(0);
-      const r = dbl(24);
-      const n = vec(32);
-      const start = vec(56);
-      const sweep = dbl(80);
-      if (c && r !== null && n && UP(...n) && start && sweep !== null) {
-        const a0 = (Math.atan2(start[1], start[0]) * 180) / Math.PI;
-        const a1 = a0 + (sweep * 180) / Math.PI;
-        shapes.push({ type: "ARC", pairs: [pair(10, c[0]), pair(20, c[1]), pair(30, c[2]), pair(40, r), pair(50, a0), pair(51, a1)] });
-      } else unsupported[String(type)] = (unsupported[String(type)] ?? 0) + 1;
-    } else if (type === POLYLINE || type === POLYGON) {
-      const count = size >= 12 ? view.getUint32(at, true) : -1;
-      if (count >= 0 && at + 4 + count * 24 <= end) {
-        const pairs: Pair[] = [pair(90, count), pair(70, type === POLYGON ? 1 : 0)];
-        for (let k = 0; k < count; k++) {
-          const p = at + 4 + k * 24;
-          pairs.push(pair(10, view.getFloat64(p, true)), pair(20, view.getFloat64(p + 8, true)));
+    try {
+      switch (type) {
+        case COLOUR:
+          attributes.colour = colourOf(d.getUint32(0, true));
+          break;
+        case TRUE_COLOUR:
+          attributes.colour = rawColourOf(d.getUint32(0, true));
+          break;
+        case LINEWEIGHT: {
+          const lw = d.getUint32(0, true);
+          if (lw <= MAX_LINEWEIGHT) attributes.weight = [pair(370, lw)];
+          else {
+            // by layer (-1) and by block (-2) are kept as they are; any other negative value is the default, which leaves the entity's own
+            const signed = lw - 0x100000000;
+            attributes.weight = signed === -1 || signed === -2 ? [pair(370, signed)] : [];
+          }
+          break;
         }
-        shapes.push({ type: "LWPOLYLINE", pairs });
-      } else unsupported[String(type)] = (unsupported[String(type)] ?? 0) + 1;
-    } else {
-      unsupported[String(type)] = (unsupported[String(type)] ?? 0) + 1;
+        case LTSCALE:
+          attributes.scale = [pair(48, d.getFloat64(0, true))];
+          break;
+        case LAYER:
+        case LINETYPE:
+          // a layer or line type is an index into the file's tables, which this reader does not keep in order; left out
+          break;
+        case CIRCLE: {
+          const centre = ocsOf(vec(d, 32));
+          const c = toOcs(centre, vec(d, 0));
+          shapes.push({ type: "CIRCLE", pairs: [pair(10, c[0]), pair(20, c[1]), pair(30, c[2]), pair(40, d.getFloat64(24, true)), ...extrusionOf(centre)], style: styleOf() });
+          break;
+        }
+        case CIRCULAR_ARC: {
+          const normal = vec(d, 32);
+          const o = ocsOf(normal);
+          const c = toOcs(o, vec(d, 0));
+          // the start vector gives the start angle, measured in the OCS; the sweep is the same in any plane
+          const start = vec(d, 56);
+          const a0 = (Math.atan2(dot(start, o.ay), dot(start, o.ax)) * 180) / Math.PI;
+          const a1 = a0 + (d.getFloat64(80, true) * 180) / Math.PI;
+          shapes.push({ type: "ARC", pairs: [pair(10, c[0]), pair(20, c[1]), pair(30, c[2]), pair(40, d.getFloat64(24, true)), pair(50, a0), pair(51, a1), ...extrusionOf(o)], style: styleOf() });
+          break;
+        }
+        case TEXT: {
+          // the insertion point, normal and direction; height, width factor, oblique angle; then the text
+          const o = ocsOf(vec(d, 24));
+          const at3 = toOcs(o, vec(d, 0));
+          const dir = vec(d, 48);
+          const { text } = paddedText(data, 96);
+          shapes.push({ type: "TEXT", pairs: textPairs(at3, dir, o, d.getFloat64(72, true), d.getFloat64(80, true), d.getFloat64(88, true), text), style: styleOf() });
+          break;
+        }
+        case TEXT2: {
+          // as TEXT, but the text is followed by two lengths, four doubles, five flags and two font names
+          const o = ocsOf(vec(d, 24));
+          const at3 = toOcs(o, vec(d, 0));
+          const dir = vec(d, 48);
+          const { text, next } = paddedText(data, 72);
+          const dv = new DataView(data.buffer, data.byteOffset + next, data.byteLength - next);
+          const height = dv.getFloat64(8, true);
+          const width = dv.getFloat64(16, true);
+          const oblique = dv.getFloat64(24, true);
+          shapes.push({ type: "TEXT", pairs: textPairs(at3, dir, o, height, width, oblique, text), style: styleOf() });
+          break;
+        }
+        case POLYLINE:
+        case POLYGON: {
+          const count = data.length >= 4 ? d.getUint32(0, true) : -1;
+          if (count < 0 || 4 + count * 24 > data.length) {
+            skip(type);
+            break;
+          }
+          const pairs: Pair[] = [pair(90, count), pair(70, type === POLYGON ? 1 : 0)];
+          for (let k = 0; k < count; k++) {
+            const p = 4 + k * 24;
+            pairs.push(pair(10, d.getFloat64(p, true)), pair(20, d.getFloat64(p + 8, true)));
+          }
+          shapes.push({ type: "LWPOLYLINE", pairs, style: styleOf() });
+          break;
+        }
+        case LWPOLYLINE: {
+          const polyline = lwPolyline(data);
+          if (polyline) shapes.push({ type: "LWPOLYLINE", pairs: polyline, style: styleOf() });
+          else skip(type);
+          break;
+        }
+        default:
+          skip(type);
+      }
+    } catch (e) {
+      // a record too short for its own command is left out, as a command this reader does not read is
+      if (e instanceof RangeError) skip(type);
+      else throw e;
     }
     index += size;
   }
   return { shapes, unsupported, refused: false };
 }
 
-function pair(code: number, value: number): Pair {
-  return { code, value: String(value) };
+/** A 3D point from a record's raw doubles at `at`. */
+function vec(d: DataView, at: number): Vec3 {
+  return [d.getFloat64(at, true), d.getFloat64(at + 8, true), d.getFloat64(at + 16, true)];
+}
+
+/** The group codes of a TEXT shape placed in its OCS: insertion, height, width factor, rotation, oblique and text. */
+function textPairs(at: Vec3, dir: Vec3, o: Ocs, height: number, width: number, oblique: number, text: string): Pair[] {
+  const turn = (Math.atan2(dot(dir, o.ay), dot(dir, o.ax)) * 180) / Math.PI;
+  return [pair(10, at[0]), pair(20, at[1]), pair(30, at[2]), pair(40, height), pair(41, width), pair(50, turn), pair(51, (oblique * 180) / Math.PI), pair(1, text), ...extrusionOf(o)];
+}
+
+/**
+ * A bit-packed LWPOLYLINE (command 33): a raw size, then the flags, the points (the first raw, the rest
+ * as changes to the one before), the bulges, the vertex ids (read and dropped) and the widths per vertex.
+ * Its points are in the object's own OCS, so the normal goes out with them. Returns null for a
+ * polyline with no points.
+ */
+function lwPolyline(data: Uint8Array): Pair[] | null {
+  const bits = new ProxyBits(data.subarray(4));
+  const flag = bits.bs();
+  const constWidth = (flag & 4) !== 0 ? bits.bd() : null;
+  if ((flag & 8) !== 0) bits.bd(); // elevation
+  if ((flag & 2) !== 0) bits.bd(); // thickness
+  const normal: Vec3 = (flag & 1) !== 0 ? bits.bd3() : [0, 0, 1];
+  const count = bits.bl();
+  if (count <= 0) return null;
+  const bulges = (flag & 16) !== 0 ? bits.bl() : 0;
+  const vertexIds = (flag & 1024) !== 0 ? bits.bl() : 0;
+  const widths = (flag & 32) !== 0 ? bits.bl() : 0;
+  const points: { x: number; y: number }[] = [];
+  let x = bits.rd();
+  let y = bits.rd();
+  points.push({ x, y });
+  for (let k = 1; k < count; k++) {
+    x = bits.dd(x);
+    y = bits.dd(y);
+    points.push({ x, y });
+  }
+  const bulge: number[] = [];
+  for (let k = 0; k < bulges; k++) bulge.push(bits.bd());
+  for (let k = 0; k < vertexIds; k++) bits.bl();
+  const width: { start: number; end: number }[] = [];
+  for (let k = 0; k < widths; k++) width.push({ start: bits.bd(), end: bits.bd() });
+  const o = ocsOf(normal);
+  const pairs: Pair[] = [pair(70, (flag & 512) !== 0 ? 1 : 0)];
+  if (constWidth !== null) pairs.push(pair(43, constWidth));
+  pairs.push(...extrusionOf(o));
+  points.forEach((p, k) => {
+    pairs.push(pair(10, p.x), pair(20, p.y));
+    if (k < width.length) pairs.push(pair(40, width[k].start), pair(41, width[k].end));
+    if (k < bulge.length) pairs.push(pair(42, bulge[k]));
+  });
+  return pairs;
 }

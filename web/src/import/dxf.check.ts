@@ -559,6 +559,22 @@ if (samples) {
   console.log(`${files.length} files, ${refused} refused`);
 }
 
+// ---- an object system's elevation moves a tilted entity in plan ----
+{
+  // extrusion (0, 0.6, 0.8): Ax = (-1, 0, 0) and Ay = (0, -0.8, 0.6) by the arbitrary axis rule, so the OCS point
+  // (5, 2, 3) is 5·Ax + 2·Ay + 3·N = (-5, 0.2, 3.6) in the world, (-5, 0.2) in plan; without the elevation it was (-5, -1.6)
+  const tilted = parseDxf(dxf([[0, "SECTION"], [2, "ENTITIES"],
+    [0, "CIRCLE"], [8, "0"], [10, "5"], [20, "2"], [30, "3"], [40, "1"], [210, "0"], [220, "0.6"], [230, "0.8"],
+    [0, "LWPOLYLINE"], [8, "0"], [90, "2"], [70, "0"], [38, "3"], [10, "5"], [20, "2"], [10, "6"], [20, "2"], [210, "0"], [220, "0.6"], [230, "0.8"],
+    [0, "CIRCLE"], [8, "0"], [10, "5"], [20, "2"], [30, "3"], [40, "1"], [210, "0"], [220, "0"], [230, "-1"],
+    [0, "ENDSEC"], [0, "EOF"]]));
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
+  const [circle, poly, mirrored] = tilted.entities.map((e) => e.shape);
+  check(circle?.kind === "arc" && near(circle.center.x, -5) && near(circle.center.y, 0.2), `a tilted circle's centre takes its elevation along the extrusion: (-5, 0.2) in plan (got ${circle?.kind === "arc" ? JSON.stringify(circle.center) : circle?.kind})`);
+  check(poly?.kind === "polyline" && near(poly.points[0].x, -5) && near(poly.points[0].y, 0.2), "a tilted LWPOLYLINE takes its elevation (38) the same way");
+  check(mirrored?.kind === "arc" && near(mirrored.center.x, -5) && near(mirrored.center.y, 2), "a mirrored circle (extrusion straight down) is only turned: its elevation doesn't move it in plan");
+}
+
 // ---- a text style's font file as the family the text is drawn in ----
 check(dxfFontFamily("arial.ttf") === "Arial" && dxfFontFamily("TIMES.TTF") === "Times New Roman" && dxfFontFamily("C:\\Windows\\Fonts\\cour.ttf") === "Courier New", "TrueType files name their families (arial.ttf is Arial, TIMES.TTF Times New Roman, a path's cour.ttf Courier New)");
 check(dxfFontFamily("txt") === undefined && dxfFontFamily("romans.shx") === undefined && dxfFontFamily("") === undefined && dxfFontFamily(undefined) === undefined, "SHX fonts (txt, romans.shx) and none leave the drawing's default");
