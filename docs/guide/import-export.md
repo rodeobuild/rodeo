@@ -436,10 +436,11 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 - a storey per design layer, each storey placed at its layer's elevation
 - each object a wall, slab, roof, door, window, stair, column, beam or railing when its plug-in name says so (else a building element proxy); a door or window set in a wall is its own element, with its width and height and an opening in its wall that it fills
-- its triangles as coloured tessellated face sets in millimetres
+- its faces as coloured face sets in millimetres: in IFC 4 and 4.3 each flat face is one polygon, in IFC 2x3 the faces are triangles
+- each wall and slab with a material layer set as thick as it is, named after its style, and each wall with its gross length, height, areas and volume (Qto_WallBaseQuantities); IFC 2x3 writes such a wall as an IfcWallStandardCase
 - each object's records (a plug-in's parameters too) as property sets, which ArchiCAD and Revit show as properties.
 
-**Limits:** materials are not carried over, and an opening has no shape of its own (the wall's faces already have the hole).
+**Limits:** a wall of several layers is written as one layer of its whole thickness, other objects carry no material, the wall quantities don't take the openings out, a flat face with a hole stays as triangles, and an opening has no shape of its own (the wall's faces already have the hole).
 
 ### Rhino 3DM
 

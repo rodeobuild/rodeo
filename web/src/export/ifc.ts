@@ -27,6 +27,7 @@ import type { Mesh3D, RecordField, VwxDocument } from "../core/types.ts";
 import { joinParts } from "./parts.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
+import { type Point, polygonFaces } from "./ifcPolygons.ts";
 
 /** The IFC versions exportIfc writes, oldest first. */
 export const IFC_VERSIONS = ["2x3", "4", "4x3"] as const;
@@ -68,9 +69,12 @@ export function stepString(s: string): string {
   return `'${out}'`;
 }
 
-/** A STEP real: always with a point, to a ten-thousandth (1.E+21 for an exponent). */
-function real(v: number): string {
+/** A STEP real: always with a point, to a ten-thousandth (1.E+21 for an exponent). With `number`, the value itself, rounded the same way. */
+function real(v: number): string;
+function real(v: number, number: true): number;
+function real(v: number, number?: true): string | number {
   const r = Math.round(v * 1e4) / 1e4;
+  if (number) return Object.is(r, -0) ? 0 : r;
   const s = String(Object.is(r, -0) ? 0 : r);
   if (!s.includes("e")) return s.includes(".") ? s : `${s}.`;
   return s.includes(".") ? s.replace("e", "E") : s.replace("e", ".E");
@@ -243,11 +247,28 @@ export function exportIfcParts(
   };
   /** A quantity: its name, its value and (not in IFC2X3) no formula. */
   const quantity = (entity: string, name: string, value: string): string => add(`${entity}('${name}',$,$,${value}${is2x3 ? "" : ",$"})`);
+  // a wall's or slab's material: a material layer set of one layer as thick as the element, named after its style (or
+  // its kind); one usage for each name and thickness. Null when the thickness is none, as IFC wants a positive layer.
+  const layerUsages = new Map<string, string>();
+  const layerUsageOf = (name: string, thickness: number): string | null => {
+    if (!(thickness > 0)) return null;
+    const key = `${name}/${thickness}`;
+    let usage = layerUsages.get(key);
+    if (!usage) {
+      const material = add(is2x3 ? `IFCMATERIAL(${stepString(name)})` : `IFCMATERIAL(${stepString(name)},$,$)`);
+      const layer = add(is2x3 ? `IFCMATERIALLAYER(${material},${real(thickness)},$)` : `IFCMATERIALLAYER(${material},${real(thickness)},$,$,$,$,$)`);
+      const set = add(`IFCMATERIALLAYERSET((${layer}),${stepString(name)}${is2x3 ? "" : ",$"})`);
+      usage = add(is2x3 ? `IFCMATERIALLAYERSETUSAGE(${set},.AXIS2.,.POSITIVE.,0.)` : `IFCMATERIALLAYERSETUSAGE(${set},.AXIS2.,.POSITIVE.,0.,$)`);
+      layerUsages.set(key, usage);
+    }
+    return usage;
+  };
   /**
-   * The triangles of a face set as one representation item. IFC4 and IFC4X3 have a triangulated face
-   * set over a point list; IFC2X3 has neither, so each triangle is a face of a poly loop in an open shell.
+   * The triangles of a face set as one representation item. IFC4 and IFC4X3 have a polygonal face set
+   * over a point list, whose faces are the mesh's polygons (ifcPolygons.ts); IFC2X3 has neither, so
+   * each triangle is a face of a poly loop in an open shell.
    */
-  const faceSet = (coords: string[], corners: number[][]): string => {
+  const faceSet = (coords: string[], corners: number[][], pts: Point[]): string => {
     if (is2x3) {
       const points = coords.map((p) => add(`IFCCARTESIANPOINT(${p})`));
       const faces = corners.map((c) => {
@@ -259,7 +280,8 @@ export function exportIfcParts(
       return add(`IFCFACEBASEDSURFACEMODEL((${shell}))`);
     }
     const points = add(`IFCCARTESIANPOINTLIST3D((${coords.join(",")})${is4x3 ? ",$" : ""})`);
-    return add(`IFCTRIANGULATEDFACESET(${points},$,$,(${corners.map((c) => `(${c.join(",")})`).join(",")}),$)`);
+    const faces = polygonFaces(pts, corners.map((c) => [c[0] - 1, c[1] - 1, c[2] - 1] as const)).map((f) => add(`IFCINDEXEDPOLYGONALFACE((${f.join(",")}))`));
+    return add(`IFCPOLYGONALFACESET(${points},$,(${faces.join(",")}),$)`);
   };
   /** An object's pieces as one face set of `t`'s triangles (9 floats each, absolute z, the storey at `elevation`); null when none is a face. */
   const tessellate = (t: ArrayLike<number>, elevation: number, dx = 0, dy = 0, turn = 0): string | null => {
@@ -267,17 +289,20 @@ export function exportIfcParts(
     const sin = Math.sin(turn);
     const at = new Map<string, number>();
     const coords: string[] = [];
+    const pts: Point[] = [];
     const corners: number[][] = [];
     for (let i = 0; i < t.length; i += 9) {
       const corner: number[] = [];
       for (let k = 0; k < 9; k += 3) {
-        // about the placement's origin and turned by `turn` (so seen from its own axes)
+        // about the placement's origin and turned by `turn` (so seen from its own axes), to the written precision
         const x = t[i + k] - dx;
         const y = t[i + k + 1] - dy;
-        const p = `(${real(x * cos + y * sin)},${real(y * cos - x * sin)},${real(t[i + k + 2] - elevation)})`;
+        const xyz: Point = [real(x * cos + y * sin, true), real(y * cos - x * sin, true), real(t[i + k + 2] - elevation, true)];
+        const p = `(${real(xyz[0])},${real(xyz[1])},${real(xyz[2])})`;
         let n = at.get(p);
         if (n === undefined) {
           coords.push(p);
+          pts.push(xyz);
           n = coords.length;
           at.set(p, n);
         }
@@ -286,7 +311,7 @@ export function exportIfcParts(
       if (corner[0] !== corner[1] && corner[1] !== corner[2] && corner[0] !== corner[2]) corners.push(corner);
     }
     if (corners.length === 0) return null;
-    return faceSet(coords, corners);
+    return faceSet(coords, corners, pts);
   };
   // the representation's type: a face set's in IFC4 and IFC4X3, a face-based surface model's in IFC2X3
   const repType = is2x3 ? "FaceBasedSurfaceModel" : "Tessellation";
@@ -420,6 +445,10 @@ export function exportIfcParts(
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
       const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
       const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : undefined;
+      // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
+      const wallInfo = o?.type === WALL_TYPE ? doc.wall(objectId) : null;
+      const slabInfo = doc.slab(objectId);
+      const usage = wallInfo ? layerUsageOf(wallInfo.style ?? "Wall", wallInfo.thickness) : slabInfo ? layerUsageOf(slabInfo.style ?? "Slab", slabInfo.thickness) : null;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
       const head = `${root(ifcGuid(objectId))},${name},$,${type},${place},${shape},$`;
@@ -427,8 +456,28 @@ export function exportIfcParts(
       const size = insert && kind ? sizeOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
       const rest = kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "";
       const tail = size ? `,${size.height},${size.width}${rest.slice(4)}` : rest;
-      const element = add(kind ? `${kind.entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
+      // IFC2X3 writes a wall with its layers as an IfcWallStandardCase, which needs a layer set usage (a rule of its schema)
+      const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : kind?.entity;
+      const element = add(entity ? `${entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
       propertySets(objectId, element);
+      if (usage) add(`IFCRELASSOCIATESMATERIAL(${root(ifcGuid())},$,$,(${element}),${usage})`);
+      if (wallInfo) {
+        // a wall's gross quantities (Qto_WallBaseQuantities): its length, thickness and height in mm, its footprint and side
+        // areas and its volume in m² and m³ (the openings are not taken out, so these are gross)
+        const len = Math.hypot(wallInfo.end.x - wallInfo.start.x, wallInfo.end.y - wallInfo.start.y);
+        const high = wallInfo.top - wallInfo.bottom;
+        const thick = wallInfo.thickness;
+        const qs = [
+          quantity("IFCQUANTITYLENGTH", "Length", real(len)),
+          quantity("IFCQUANTITYLENGTH", "Width", real(thick)),
+          quantity("IFCQUANTITYLENGTH", "Height", real(high)),
+          quantity("IFCQUANTITYAREA", "GrossFootprintArea", real((len * thick) / 1e6)),
+          quantity("IFCQUANTITYAREA", "GrossSideArea", real((len * high) / 1e6)),
+          quantity("IFCQUANTITYVOLUME", "GrossVolume", real((len * high * thick) / 1e9)),
+        ];
+        const set = add(`IFCELEMENTQUANTITY(${root(ifcGuid())},'Qto_WallBaseQuantities',$,$,(${qs.join(",")}))`);
+        add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
+      }
       if (insert) {
         // set in its wall: an opening of the wall (its faces already have the hole, so the opening has no shape of its own) that the door or window fills
         const wall = walls.get(wallOf.get(objectId)!);
