@@ -108,7 +108,7 @@
 import earcut from "earcut";
 import { CLASS_TEXTURE, readAttrs } from "./attrs.ts";
 import { f64, i32, setF64, setU16, u16, u32 } from "./bytes.ts";
-import { subtractMeshes, unionMeshes } from "./csg.ts";
+import { outward, subtractMeshes, unionMeshes } from "./csg.ts";
 import { simplifyMesh } from "./decimate.ts";
 import { BODY_IN_PARENT, LOCUS, bodySections, instanceScale, translateRecord } from "./encode.ts";
 import { LIGHT, LIGHT_AT, LIGHT_KIND, LIGHT_KINDS, LIGHT_ON, decodeShape, lightAim, rectFrameIn } from "./geometry.ts";
@@ -122,6 +122,8 @@ import { OVERALL, readTextureParts, TEXTURE_BY_CLASS, TEXTURE_NONE, textureDict 
 import type { Attributes, Light3D, LightChange, Mesh3D, ModelTree, ModelTreeGroup, ModelTreeNode, ModelTreePiece, ResourceInfo, SymbolPlacement, TexturePart, Vec3 } from "./types.ts";
 
 const BODY = 114;
+/** how near two corners of a body's faces are to be one when the faces are turned outward (mm) */
+const BODY_WELD = 0.01;
 /** a slab: a roof face, a fascia or a ceiling; a roof face's components are slabs too */
 const SLAB = 71;
 const SYMBOL_INSTANCE = 15;
@@ -390,7 +392,9 @@ export function bodyGeometry(r: Rec, owner: Model | null): BodyGeometry | null {
           edges[3 * i + 1] = w.pts[3 * v + 1];
           edges[3 * i + 2] = w.pts[3 * v + 2];
         }
-        g = { triangles: Float64Array.from(tris), edges };
+        // faces found from the edges carry no side, so they are turned to face outward (a column's blocks
+        // came in half inward): exports such as STL and glTF keep the winding
+        g = { triangles: round ? Float64Array.from(tris) : outward(tris, BODY_WELD), edges };
         // a round body (meridians and rings) is swept whole, so its edges make all its faces
         if (owner && !round) {
           const xt = sectionOf(r.data, SEC_XT);
@@ -1130,6 +1134,20 @@ export function ovalRing(rec: Rec, steps: number): number[] | null {
   return xy.every(Number.isFinite) ? xy : null;
 }
 
+/** A flat xy ring turning anticlockwise (`turn` 1) or clockwise (−1) seen from above: as it is, or its points reversed. */
+function ringTurning(ring: readonly number[], turn: 1 | -1): number[] {
+  let area2 = 0;
+  const n = ring.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area2 += ring[2 * i] * ring[2 * j + 1] - ring[2 * j] * ring[2 * i + 1];
+  }
+  if (area2 * turn >= 0) return [...ring];
+  const out: number[] = [];
+  for (let i = n - 1; i >= 0; i--) out.push(ring[2 * i], ring[2 * i + 1]);
+  return out;
+}
+
 /**
  * A profile's outline as flat xy, without a repeated closing point. An open polygon or polyline
  * counts as closed, as Vectorworks fills it and extrudes it; lines, open arcs and text are no
@@ -1177,16 +1195,26 @@ function extrudeGeometry(r: Rec): BodyGeometry | null {
   let g: BodyGeometry | null = null;
   const outer = profileRing(profile);
   if (outer && Number.isFinite(z0) && Number.isFinite(z1) && z1 > z0) {
-    const rings = [outer];
+    // wound to face outward: the outline anticlockwise and the holes clockwise seen from above, so each side
+    // runs with the solid on its left, the bottom cap faces down and the top cap up (a Vectorworks profile
+    // runs either way, and exports such as STL and glTF keep the winding)
+    const rings = [ringTurning(outer, 1)];
     for (const c of inner) {
       const hole = profileRing(c);
-      if (hole) rings.push(hole);
+      if (hole) rings.push(ringTurning(hole, -1));
     }
     const xy = rings.flat();
     const starts = rings.slice(1).map((_, i) => rings.slice(0, i + 1).reduce((n, h) => n + h.length / 2, 0));
     const tris: number[] = [];
     const edges: number[] = [];
-    for (const z of [z0, z1]) for (const k of earcut(xy, starts, 2)) tris.push(xy[2 * k], xy[2 * k + 1], z);
+    const cap = earcut(xy, starts, 2);
+    for (const [z, up] of [[z0, false], [z1, true]] as const) {
+      for (let t = 0; t + 2 < cap.length; t += 3) {
+        const [a, b, c] = [cap[t], cap[t + 1], cap[t + 2]];
+        const ccw = (xy[2 * b] - xy[2 * a]) * (xy[2 * c + 1] - xy[2 * a + 1]) - (xy[2 * b + 1] - xy[2 * a + 1]) * (xy[2 * c] - xy[2 * a]) > 0;
+        for (const k of ccw === up ? [a, b, c] : [a, c, b]) tris.push(xy[2 * k], xy[2 * k + 1], z);
+      }
+    }
     for (const ring of rings) {
       const n = ring.length / 2;
       const x = (i: number): number => ring[2 * ((i + n) % n)];
