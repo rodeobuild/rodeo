@@ -117,6 +117,14 @@ const CUBE = "PRISM_ 5, 1, 0,0,15, 1,0,15, 1,1,15, 0,1,15, 0,0,-1";
   check(warnCount(warnings) === 0, "placing a group raises no warnings");
 }
 {
+  // A definition that leaves its transformations on the stack (no DEL before ENDGROUP, as Urinal_macro's
+  // cutting cylinder does) doesn't move what the script draws or places after it: ADDZ 1 before the group
+  // stays, the group's ADDX 5 and ROTY 90 go at ENDGROUP.
+  const { model } = runGdl(`ADDZ 1\nGROUP "g"\n${CUBE}\nENDGROUP\nGROUP "h"\nADDX 5\nROTY 90\n${CUBE}\nENDGROUP\nPLACEGROUP "g"\n${CUBE}\n`);
+  const lo = model.out.map((b) => [0, 2].map((k) => Math.min(...b.faces.flatMap((f) => f.pts.map((p) => p[k])))));
+  check(lo.length === 2 && lo.every(([x, z]) => near(x, 0, 1e-9) && near(z, 1, 1e-9)), `a group's own transformations end at its ENDGROUP (min x, z ${lo.map((v) => v.map((x) => x.toFixed(3)).join("/")).join(", ")})`);
+}
+{
   // SUBGROUP(big, small): a 2-metre cube less a 1-metre cube inside it: 8 - 1 = 7.
   const big = "PRISM_ 5, 2, 0,0,15, 2,0,15, 2,2,15, 0,2,15, 0,0,-1";
   const { model, warnings } = runGdl(`GROUP "big"\n${big}\nENDGROUP\nGROUP "small"\nADDX 0.5\nADDY 0.5\nADDZ 0.5\n${CUBE}\nENDGROUP\ns = SUBGROUP("big","small")\nPLACEGROUP s\n`);

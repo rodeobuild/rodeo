@@ -167,6 +167,16 @@ export class Space {
     this.products.length = this.stack.length;
   }
 
+  /** the whole stack as it stands, to put back with reset (a group's definition doesn't change the script's) */
+  snapshot(): { stack: Mat[]; products: Mat[] } {
+    return { stack: this.stack.slice(), products: this.products.slice() };
+  }
+
+  reset(s: { stack: readonly Mat[]; products: readonly Mat[] }): void {
+    this.stack.splice(0, this.stack.length, ...s.stack);
+    this.products.splice(0, this.products.length, ...s.products);
+  }
+
   private rebuild(from: number): void {
     this.products.length = from;
     for (let i = from; i < this.stack.length; i++) this.products.push(mul(i ? this.products[i - 1] : this.root, this.stack[i]));

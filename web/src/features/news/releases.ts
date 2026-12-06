@@ -124,6 +124,7 @@ export const RELEASES: readonly Release[] = [
 - Library parts whose 3D model is stored as binary data rather than written as a script (the Designer Chairs in Graphisoft's sample projects) come in as that model, where before only their scripted legs or stems were drawn.
 - Library parts whose extruded, swept or ruled surfaces are drawn without end caps come in whole: desk lamps' shades, toilet bowls, bathtubs, corner basins and plant pots, where before their sides were left out.
 - Trees and house plants from Archicad's library each grow their own way, as they do in Archicad, instead of every tree of a size being the same copy.
+- Library parts built from solid groups whose definitions leave a move behind come in where Archicad puts them: urinals stand at their height on the wall and toilet cubicles keep their partitions, where before they were shifted and cut away.
 - A beam whose record keeps a list of links where its name usually starts now comes in, where it was left out (one of the 200 beams in a sample house's roof).
 - Winding stairs whose step lines widen up the flight have every tread and riser, where those standing off their line's middle were left out.
 - Revolved shells come in: the domes and bells Archicad makes by turning a profile about an axis, in their place and tilt, where before every shell was left out.

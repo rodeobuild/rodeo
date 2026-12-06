@@ -123,6 +123,8 @@ interface State {
   readonly cuts: (Cut | null)[];
   /** the cut hook that was in force before a group began, restored at ENDGROUP */
   saved: ((b: Body) => Body[]) | null;
+  /** the transformation stack when a group began, restored at ENDGROUP */
+  savedSpace: ReturnType<Runtime["space"]["snapshot"]> | null;
   /** the hook installed on the model: what the cuts in effect leave of a body */
   readonly hook: (b: Body) => Body[];
   warn: (what: string) => void;
@@ -139,6 +141,7 @@ function stateOf(rt: Runtime): State {
     const made: State = {
       cuts: [],
       saved: null,
+      savedSpace: null,
       hook: (b) => applyCuts(made, b),
       warn: (w) => rt.warn(w),
       seq: 0,
@@ -790,6 +793,7 @@ const GROUP: Command = (rt, args) => {
   }
   const name = (args.length ? rt.string(args[0]) : "").toUpperCase();
   st.saved = model.cut;
+  st.savedSpace = rt.space.snapshot();
   model.cut = toLocalHook(rt.space.current);
   model.defining.push({ name, bodies: [] });
 };
@@ -805,6 +809,10 @@ const ENDGROUP: Command = (rt) => {
   model.groups.set(g.name, g.bodies);
   model.cut = st.saved ?? st.hook;
   st.saved = null;
+  // the transformations a definition leaves on the stack are its own: the script goes on from the stack
+  // it had at GROUP (Urinal_macro's cutting cylinder ends its group without DEL)
+  if (st.savedSpace) rt.space.reset(st.savedSpace);
+  st.savedSpace = null;
 };
 
 const PLACEGROUP: Command = (rt, args) => {
