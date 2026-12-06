@@ -1204,19 +1204,25 @@ function partsOf(root: readonly Link[], byGuid: ReadonlyMap<string, ArchicadObje
 
 /** A point followed by a 3x3 rotation (|det| = 1, unit rows; with `plan`, a turn about z only), the first after `from`. */
 function placementAfter(d: Uint8Array, from: number, to: number, plan = false): Placement | null {
-  for (let p = from; p + 96 <= to; p++) {
-    const v: number[] = [];
-    for (let k = 0; k < 12; k++) v.push(f64(d, p + 8 * k));
-    if (!finite(...v)) continue;
-    const m = v.slice(3);
-    const det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+  // tried at every byte: its twelve values are read into one array, and the placement made only once found
+  const v = PLACEMENT;
+  next: for (let p = from; p + 96 <= to; p++) {
+    for (let k = 0; k < 12; k++) {
+      const x = f64(d, p + 8 * k);
+      if (!(Number.isFinite(x) && Math.abs(x) < 1e7)) continue next;
+      v[k] = x;
+    }
+    const det = v[3] * (v[7] * v[11] - v[8] * v[10]) - v[4] * (v[6] * v[11] - v[8] * v[9]) + v[5] * (v[6] * v[10] - v[7] * v[9]);
     if (Math.abs(Math.abs(det) - 1) > 1e-6) continue;
-    if ([0, 3, 6].some((r) => Math.abs(Math.hypot(m[r], m[r + 1], m[r + 2]) - 1) > 1e-6)) continue;
-    if (plan && (Math.abs(m[8] - 1) > 1e-9 || Math.abs(m[2]) > 1e-9 || Math.abs(m[5]) > 1e-9)) continue;
-    return { origin: { x: v[0], y: v[1], z: v[2] }, matrix: m };
+    if (Math.abs(Math.hypot(v[3], v[4], v[5]) - 1) > 1e-6 || Math.abs(Math.hypot(v[6], v[7], v[8]) - 1) > 1e-6 || Math.abs(Math.hypot(v[9], v[10], v[11]) - 1) > 1e-6) continue;
+    if (plan && (Math.abs(v[11] - 1) > 1e-9 || Math.abs(v[5]) > 1e-9 || Math.abs(v[8]) > 1e-9)) continue;
+    return { origin: { x: v[0], y: v[1], z: v[2] }, matrix: [v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]] };
   }
   return null;
 }
+
+/** placementAfter's twelve values at the byte it tries. */
+const PLACEMENT = new Float64Array(12);
 
 const STAIR_PARTS: ReadonlySet<string> = new Set([CLASS.tread, CLASS.riser]);
 const RAILING_PARTS: ReadonlySet<string> = new Set([
@@ -1236,15 +1242,35 @@ function stepLines(o: ArchicadObject | undefined): { a: Point2; b: Point2 }[] {
   const out: { a: Point2; b: Point2 }[] = [];
   if (!o) return out;
   const d = o.data;
+  const fine = (x: number): boolean => Number.isFinite(x) && Math.abs(x) < 1e7;
   for (let p = 39; p + 36 <= d.length; p++) {
     if (d[p] !== 3 || d[p + 1] !== 0 || d[p + 2] !== 0x3d || d[p + 3] !== 0) continue;
     // the record is the line's box (x min, y min, x max, y max), its point count (2) and, 24 bytes on,
     // its two ends: a line falling from left to right has its ends at the box's other two corners
-    const box = [0, 1, 2, 3].map((k) => f64(d, p + 4 + 8 * k));
-    const ends = u32(d, p + 36) === 2 && p + 96 <= d.length ? [0, 1, 2, 3].map((k) => f64(d, p + 64 + 8 * k)) : null;
-    const v = ends && finite(...ends) && ends.every((x, k) => x >= box[k % 2] - 1e-6 && x <= box[2 + (k % 2)] + 1e-6) ? ends : box;
-    if (!finite(...v) || (v[0] === v[2] && v[1] === v[3])) continue;
-    out.push({ a: { x: v[0], y: v[1] }, b: { x: v[2], y: v[3] } });
+    const x0 = f64(d, p + 4);
+    const y0 = f64(d, p + 12);
+    const x1 = f64(d, p + 20);
+    const y1 = f64(d, p + 28);
+    let ax = x0;
+    let ay = y0;
+    let bx = x1;
+    let by = y1;
+    if (u32(d, p + 36) === 2 && p + 96 <= d.length) {
+      const ex = f64(d, p + 64);
+      const ey = f64(d, p + 72);
+      const fx = f64(d, p + 80);
+      const fy = f64(d, p + 88);
+      // no closure here: one over the loop's variables makes a scope for every byte tried
+      const inBox = ex >= x0 - 1e-6 && ex <= x1 + 1e-6 && ey >= y0 - 1e-6 && ey <= y1 + 1e-6 && fx >= x0 - 1e-6 && fx <= x1 + 1e-6 && fy >= y0 - 1e-6 && fy <= y1 + 1e-6;
+      if (fine(ex) && fine(ey) && fine(fx) && fine(fy) && inBox) {
+        ax = ex;
+        ay = ey;
+        bx = fx;
+        by = fy;
+      }
+    }
+    if (!(fine(ax) && fine(ay) && fine(bx) && fine(by)) || (ax === bx && ay === by)) continue;
+    out.push({ a: { x: ax, y: ay }, b: { x: bx, y: by } });
     p += 35;
   }
   return out;
@@ -1259,16 +1285,26 @@ function stepLines(o: ArchicadObject | undefined): { a: Point2; b: Point2 }[] {
  */
 function schemePolygons(d: Uint8Array): Point2[][] {
   const out: Point2[][] = [];
-  for (let q = 39; q + 64 <= d.length; q++) {
+  const fine = (x: number): boolean => Number.isFinite(x) && Math.abs(x) < 1e7;
+  next: for (let q = 39; q + 64 <= d.length; q++) {
     if (d[q] !== 0 || d[q + 1] !== 1 || d[q + 2] !== 0x1f || d[q + 3] !== 0) continue;
-    const box = [0, 1, 2, 3].map((k) => f64(d, q + 4 + 8 * k));
+    const x0 = f64(d, q + 4);
+    const y0 = f64(d, q + 12);
+    const x1 = f64(d, q + 20);
+    const y1 = f64(d, q + 28);
     const n = u32(d, q + 36);
-    if (!finite(...box) || box[0] > box[2] || box[1] > box[3] || n < 4 || n > 4096 || q + 64 + 16 * n > d.length) continue;
+    if (!(fine(x0) && fine(y0) && fine(x1) && fine(y1)) || x0 > x1 || y0 > y1 || n < 4 || n > 4096 || q + 64 + 16 * n > d.length) continue;
+    // every vertex in the box, read in place before any is made
+    for (let i = 0; i < n; i++) {
+      const x = f64(d, q + 64 + 16 * i);
+      const y = f64(d, q + 72 + 16 * i);
+      if (!(fine(x) && fine(y) && x >= x0 - 1e-6 && x <= x1 + 1e-6 && y >= y0 - 1e-6 && y <= y1 + 1e-6)) continue next;
+    }
+    if (Math.hypot(f64(d, q + 64) - f64(d, q + 64 + 16 * (n - 1)), f64(d, q + 72) - f64(d, q + 72 + 16 * (n - 1))) > 1e-6) continue;
+    // closed: the last is the first
     const pts: Point2[] = [];
-    for (let i = 0; i < n; i++) pts.push({ x: f64(d, q + 64 + 16 * i), y: f64(d, q + 72 + 16 * i) });
-    const inBox = pts.every((p) => finite(p.x, p.y) && p.x >= box[0] - 1e-6 && p.x <= box[2] + 1e-6 && p.y >= box[1] - 1e-6 && p.y <= box[3] + 1e-6);
-    if (!inBox || Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) > 1e-6) continue;
-    out.push(pts.slice(0, -1));
+    for (let i = 0; i < n - 1; i++) pts.push({ x: f64(d, q + 64 + 16 * i), y: f64(d, q + 72 + 16 * i) });
+    out.push(pts);
     q += 63 + 16 * n;
   }
   return out;
@@ -1298,13 +1334,9 @@ function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } |
   const same = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
   for (let p = 39; p + 96 <= d.length; p++) {
     if (d[p] !== 3 || d[p + 1] !== 0 || d[p + 2] !== 0x3d || d[p + 3] !== 0 || u32(d, p + 36) !== 2) continue;
-    const v = [0, 1, 2, 3].map((k) => f64(d, p + 64 + 8 * k));
-    if (!finite(...v)) continue;
-    const l: [Point2, Point2] = [
-      { x: v[0], y: v[1] },
-      { x: v[2], y: v[3] },
-    ];
-    if (!same(l[0], l[1]) && !lines.some((m) => same(m[0], l[0]) && same(m[1], l[1]))) lines.push(l);
+    // read apart from the loop: a closure over its variables makes a scope for every byte tried
+    const l = lineAt(d, p);
+    if (l && !same(l[0], l[1]) && !lines.some((m) => same(m[0], l[0]) && same(m[1], l[1]))) lines.push(l);
   }
   const mid = (p: Point2, q: Point2): Point2 => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
   const near = (p: Point2, q: Point2): boolean => Math.hypot(p.x - q.x, p.y - q.y) < 1e-4;
@@ -1315,6 +1347,16 @@ function flightOf(d: Uint8Array): { a: [Point2, Point2]; b: [Point2, Point2] } |
         if (near(mid(a[0], b[0]), w[0]) && near(mid(a[1], b[1]), w[1])) return { a, b };
       }
   return null;
+}
+
+/** The two ends of the two-point line record at `p` (its ends from +64), or null when they aren't finite. */
+function lineAt(d: Uint8Array, p: number): [Point2, Point2] | null {
+  const v = [0, 1, 2, 3].map((k) => f64(d, p + 64 + 8 * k));
+  if (!finite(...v)) return null;
+  return [
+    { x: v[0], y: v[1] },
+    { x: v[2], y: v[3] },
+  ];
 }
 
 /**

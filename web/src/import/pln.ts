@@ -422,10 +422,15 @@ function pngLength(b: Uint8Array, i: number): number {
   return 0;
 }
 
+/** Whether a PNG's signature starts at `i` (a function apart: a closure over the scan's index makes a scope for every byte). */
+function pngAt(d: Uint8Array, i: number): boolean {
+  return PNG.every((x, k) => d[i + k] === x);
+}
+
 /** The project preview: the first PNG in the object (a second is the credit picture), or null when none was saved. */
 function previewPng(d: Uint8Array): PlnPreview | null {
   for (let i = 16; i + 24 < d.length; i++) {
-    if (!PNG.every((x, k) => d[i + k] === x)) continue;
+    if (!pngAt(d, i)) continue;
     const n = pngLength(d, i);
     if (!n) return null;
     const be = (o: number): number => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0;

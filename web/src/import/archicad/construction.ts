@@ -984,7 +984,8 @@ function readShell(o: ArchicadObject): Shell {
 function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revolved"] | null {
   for (let q = from; q + 64 <= end; q++) {
     if (d[q + 1] !== 0 || d[q + 2] !== 0x3b || d[q + 3] !== 0) continue;
-    const box = [0, 1, 2, 3].map((k) => f64(d, q + 4 + 8 * k));
+    // no closure over the loop's variables here: one makes a scope for every byte tried
+    const box = [f64(d, q + 4), f64(d, q + 12), f64(d, q + 20), f64(d, q + 28)];
     const n = u32(d, q + 36);
     const na = u32(d, q + 40);
     if (!finite(...box) || box[0] > box[2] || box[1] > box[3] || n < 2 || n > 100000 || na > n) continue;
@@ -992,7 +993,13 @@ function revolvedProfile(d: Uint8Array, from: number, end: number): Shell["revol
     if (arcsAt + 16 * na > end) continue;
     const pts: Point2[] = [];
     for (let i = 0; i < n; i++) pts.push({ x: f64(d, q + 64 + 16 * i), y: f64(d, q + 72 + 16 * i) });
-    if (!pts.every((p) => finite(p.x, p.y) && p.x >= box[0] - 1e-6 && p.x <= box[2] + 1e-6 && p.y >= box[1] - 1e-6 && p.y <= box[3] + 1e-6)) continue;
+    let inBox = true;
+    for (const p of pts)
+      if (!(finite(p.x, p.y) && p.x >= box[0] - 1e-6 && p.x <= box[2] + 1e-6 && p.y >= box[1] - 1e-6 && p.y <= box[3] + 1e-6)) {
+        inBox = false;
+        break;
+      }
+    if (!inBox) continue;
     const closed = n > 2 && Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) < 1e-9;
     const corners = closed ? pts.slice(0, -1) : pts;
     const arcs: { contour: number; edge: number; angle: number }[] = [];

@@ -220,6 +220,7 @@ import type {
   MeshSymbolSpec,
   NewShape,
   NewViewport,
+  ObjectGroup,
   NewWorksheet,
   PageSize,
   PlainWallSpec,
@@ -4224,49 +4225,84 @@ export class Session implements EditSession {
     classIndex?: number | readonly (number | undefined)[],
     attrs?: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[],
   ): string[] {
-    const layer = this.container(layerId);
-    // one class for all, or one per shape; none given is None
-    const perShape = Array.isArray(classIndex);
-    const given: readonly (number | undefined)[] = perShape ? classIndex : [classIndex as number | undefined];
-    if (perShape && given.length !== shapes.length) throw new Error(`${given.length} classes for ${shapes.length} shapes`);
-    const classes = new Map<number | undefined, number>();
-    for (const c of given) {
-      if (classes.has(c)) continue;
-      const cls = c ?? this.noneClass();
-      if (!this.doc.classRecs.has(cls)) throw new Error(`no class #${cls}: classes are numbered as doc.classes() lists them ("None" is #${this.noneClass()})`);
-      classes.set(c, cls);
-    }
-    const classAt = (i: number): number => classes.get(perShape ? given[i] : given[0])!;
-    if (shapes.length === 0) return [];
-    for (const shape of shapes) {
-      if (!Object.hasOwn(TYPE_OF_KIND, shape?.kind)) {
-        throw new Error(`no shape kind "${String(shape?.kind)}": NewShape kinds are ${Object.keys(TYPE_OF_KIND).join(", ")} (a circle is an arc with sweepAngle 360, an ellipse one with radiusY too)`);
+    return this.addObjectGroups([{ layerId, shapes, classIndex, attrs }])[0];
+  }
+
+  /**
+   * addObjects for each group in turn, as one change: the same records in the same places as a
+   * call each, since a change rebuilds the drawing (an import drawing hundreds of sheets of a plan
+   * makes one change, not hundreds). Every group is checked before anything is made, so one that
+   * can't be made throws with nothing made; so do groups for two containers that would take new
+   * objects at one place (one without an end record, last in another), as one change can't put
+   * them in the order calls would.
+   */
+  addObjectGroups(groups: readonly ObjectGroup[]): string[][] {
+    const plans = groups.map(({ layerId, shapes, classIndex }) => {
+      const layer = this.container(layerId);
+      // one class for all, or one per shape; none given is None
+      const perShape = Array.isArray(classIndex);
+      const given: readonly (number | undefined)[] = perShape ? classIndex : [classIndex as number | undefined];
+      if (perShape && given.length !== shapes.length) throw new Error(`${given.length} classes for ${shapes.length} shapes`);
+      const classes = new Map<number | undefined, number>();
+      for (const c of given) {
+        if (classes.has(c)) continue;
+        const cls = c ?? this.noneClass();
+        if (!this.doc.classRecs.has(cls)) throw new Error(`no class #${cls}: classes are numbered as doc.classes() lists them ("None" is #${this.noneClass()})`);
+        classes.set(c, cls);
       }
-    }
-    const { owner, at } = this.slot(layer);
-    const elevation = layerElevationOf(layer);
-    const block: Uint8Array[] = [];
-    const roots: Uint8Array[] = [];
-    for (const [i, shape] of shapes.entries()) {
-      const recs = this.instantiate(this.template(TYPE_OF_KIND[shape.kind]), owner);
-      const d = writeGeometry(recs[0], shape);
-      // a light's height is above the layer (2D shapes have none)
-      liftRecord(d, TYPE_OF_KIND[shape.kind], elevation);
-      setU16(d, 0x1a, 0);
-      setU32(d, 0x20, classAt(i));
-      // one set of attributes for all, or one per shape
-      const a = Array.isArray(attrs) ? (attrs as readonly (Partial<Attributes> | undefined)[])[i] : (attrs as Partial<Attributes> | undefined);
-      if (a) writeAttrs(d, a);
-      recs[0] = d;
-      block.push(...recs);
-      roots.push(d);
+      for (const shape of shapes) {
+        if (!Object.hasOwn(TYPE_OF_KIND, shape?.kind)) {
+          throw new Error(`no shape kind "${String(shape?.kind)}": NewShape kinds are ${Object.keys(TYPE_OF_KIND).join(", ")} (a circle is an arc with sweepAngle 360, an ellipse one with radiusY too)`);
+        }
+        this.template(TYPE_OF_KIND[shape.kind]);
+      }
+      return { layer, classAt: (i: number): number => classes.get(perShape ? given[i] : given[0])!, slot: shapes.length ? this.slot(layer) : null };
+    });
+    const places = new Map<number, Rec>();
+    for (const { layer, slot } of plans) {
+      if (!slot) continue;
+      const other = places.get(slot.at);
+      if (other && other !== layer) throw new Error(`${other.typeName} and ${layer.typeName} take new objects at one place: add to each in a change of its own`);
+      places.set(slot.at, layer);
     }
     const p = this.plan();
-    p.insert(at, block);
-    this.refitGroups(p, [], new Map([[layer, roots]]));
-    const ids = roots.map((d) => recOfData(d).guid);
-    this.commit(p, "objects", ids, true);
-    return ids;
+    const added = new Map<Rec, Uint8Array[]>();
+    const out: string[][] = [];
+    const all: string[] = [];
+    for (const [g, { layer, classAt, slot }] of plans.entries()) {
+      const { shapes, attrs } = groups[g];
+      if (!slot) {
+        out.push([]);
+        continue;
+      }
+      const elevation = layerElevationOf(layer);
+      const block: Uint8Array[] = [];
+      const roots = added.get(layer) ?? added.set(layer, []).get(layer)!;
+      const ids: string[] = [];
+      for (const [i, shape] of shapes.entries()) {
+        const recs = this.instantiate(this.template(TYPE_OF_KIND[shape.kind]), slot.owner);
+        const d = writeGeometry(recs[0], shape);
+        // a light's height is above the layer (2D shapes have none)
+        liftRecord(d, TYPE_OF_KIND[shape.kind], elevation);
+        setU16(d, 0x1a, 0);
+        setU32(d, 0x20, classAt(i));
+        // one set of attributes for all, or one per shape
+        const a = Array.isArray(attrs) ? (attrs as readonly (Partial<Attributes> | undefined)[])[i] : (attrs as Partial<Attributes> | undefined);
+        if (a) writeAttrs(d, a);
+        recs[0] = d;
+        for (const r of recs) block.push(r);
+        roots.push(d);
+        ids.push(recOfData(d).guid);
+      }
+      // what goes in at one place goes in in the order given, so a container's groups follow each other as calls would
+      p.insert(slot.at, block);
+      out.push(ids);
+      for (const id of ids) all.push(id);
+    }
+    if (!all.length) return out;
+    this.refitGroups(p, [], added);
+    this.commit(p, "objects", all, true);
+    return out;
   }
 
   canAdd(kind: NewShape["kind"]): boolean {

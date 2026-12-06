@@ -209,9 +209,30 @@ function frontFrom(lines: readonly Line[]): Line | null {
 /** The tread Symbs of a stair that stand on one of its step lines (placeholders and off-scheme treads are left out). */
 function treadSymbols(read: ArchicadRead, stair: Stair, steps: readonly { a: Vec2; b: Vec2 }[]): PlacedObject[] {
   const mids = steps.map((l) => ({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 }));
-  return read.libparts.objects.filter(
-    (o) => o.owner?.kind === "stair part" && stair.treads.includes(o.owner.guid) && mids.some((m) => Math.hypot(m.x - o.position.x, m.y - o.position.y) < EPS),
-  );
+  return partsOfStair(read, stair).treads.filter((o) => mids.some((m) => Math.hypot(m.x - o.position.x, m.y - o.position.y) < EPS));
+}
+
+/** Each read's stairs' placed treads and risers, found once a stair (by the library parts' list, which a read never changes). */
+const STAIR_PARTS = new WeakMap<readonly PlacedObject[], WeakMap<Stair, StairParts>>();
+
+type StairParts = { readonly treads: readonly PlacedObject[]; readonly risers: readonly PlacedObject[] };
+
+/**
+ * The library parts placed as a stair's treads and as its risers, in the read's order. componentGlobals runs
+ * for every stair part's script and its macros (Grow: 6,734 times), and each looked through all the
+ * project's library parts (35,029) twice.
+ */
+function partsOfStair(read: ArchicadRead, stair: Stair): StairParts {
+  const objects = read.libparts.objects;
+  let byStair = STAIR_PARTS.get(objects);
+  if (!byStair) STAIR_PARTS.set(objects, (byStair = new WeakMap()));
+  let parts = byStair.get(stair);
+  if (!parts) {
+    const ofStair = objects.filter((o) => o.owner?.kind === "stair part");
+    parts = { treads: ofStair.filter((o) => stair.treads.includes(o.owner!.guid)), risers: ofStair.filter((o) => stair.risers.includes(o.owner!.guid)) };
+    byStair.set(stair, parts);
+  }
+  return parts;
 }
 
 /** The stair's typical rise (between distinct tread levels) and going (between step lines), or null when the stair has none. */
@@ -285,7 +306,7 @@ export function componentGlobals(read: ArchicadRead, part: PlacedObject): Map<st
   const out = new Map<string, Value>();
 
   out.set("STAIR_NR_OF_RISERS", stair.risers.length);
-  const risers = read.libparts.objects.filter((o) => o.owner?.kind === "stair part" && stair.risers.includes(o.owner.guid));
+  const risers = partsOfStair(read, stair).risers;
   // the treads' levels give the rise, else the risers' own (a winding stair's treads stand off its step lines' middles)
   const defaults = stairDefaults(steps, treads) ?? stairDefaults(steps, risers.filter((o) => Math.hypot(o.position.x, o.position.y) > 1e-9));
   if (defaults) {

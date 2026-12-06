@@ -592,6 +592,14 @@ export interface HelixOptions {
 export type { HoleSize, WallHole, WallInsertPlace } from "./wallInserts.ts";
 import type { HoleSize, WallInsertPlace } from "./wallInserts.ts";
 
+/** Shapes for addObjectGroups to add to one layer, with addObjects' `classIndex` and `attrs`. */
+export interface ObjectGroup {
+  layerId: string;
+  shapes: readonly NewShape[];
+  classIndex?: number | readonly (number | undefined)[];
+  attrs?: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[];
+}
+
 export type NewShape =
   | { kind: "line"; a: Pt; b: Pt }
   | { kind: "rect"; x0: number; y0: number; x1: number; y1: number }
@@ -1992,6 +2000,12 @@ export interface EditSession {
     classIndex?: number | readonly (number | undefined)[],
     attrs?: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[],
   ): string[];
+  /**
+   * addObjects for each group in turn, as one change (one rebuild of the drawing, where a call each
+   * makes one each): the same objects in the same places; each group's ids. Every group is checked
+   * first, so a group that can't be made throws with nothing made.
+   */
+  addObjectGroups(groups: readonly ObjectGroup[]): string[][];
   /** whether the file has an object of this kind to copy settings from, which addObject needs */
   canAdd(kind: NewShape["kind"]): boolean;
   /** Deletes the objects. A door, window or symbol set in a wall leaves it whole: its opening closes in the wall's plan drawing and 3D, and its break goes from the wall's record. */

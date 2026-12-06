@@ -20,16 +20,55 @@ export type ObjectsByClass = ReadonlyMap<string, readonly ArchicadObject[]>;
 /** Where the class's own data starts: after the class GUID and the object header. */
 export const OBJECT_DATA = 39;
 
+/** The character codes of the hex digits, lower case. */
+const HEX_DIGITS = Array.from("0123456789abcdef", (c) => c.charCodeAt(0));
+/** A list of character codes for each length of text hex makes, filled again at every call. */
+const HEX_UNITS: number[][] = [];
+
+/**
+ * `n` bytes from `o` as lower-case hex, a byte past the end as 00. The text is made at once from its
+ * character codes: a digit at a time made a string per byte and per pad, and a rope to flatten, for
+ * every GUID read (much of the garbage of the second in which Grow's curtain walls and stairs are read).
+ */
 export function hex(b: Uint8Array, o: number, n: number): string {
-  let s = "";
-  for (let i = o; i < o + n; i++) s += (b[i] ?? 0).toString(16).padStart(2, "0");
-  return s;
+  if (!(n > 0)) return "";
+  if (n > 64 || (n | 0) !== n) {
+    let s = "";
+    for (let i = o; i < o + n; i++) s += (b[i] ?? 0).toString(16).padStart(2, "0");
+    return s;
+  }
+  const units = (HEX_UNITS[n] ??= new Array<number>(2 * n).fill(0));
+  for (let i = 0; i < n; i++) {
+    // a byte past the end reads undefined, which shifts and masks to 0
+    const x = b[o + i];
+    units[2 * i] = HEX_DIGITS[x >> 4];
+    units[2 * i + 1] = HEX_DIGITS[x & 15];
+  }
+  return String.fromCharCode.apply(null, units);
 }
 
 export const u16 = (b: Uint8Array, o: number): number => b[o] | (b[o + 1] << 8);
 export const u32 = (b: Uint8Array, o: number): number => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 export const i32 = (b: Uint8Array, o: number): number => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
+/** Eight bytes read as a little-endian f64 through one shared array: no DataView per read. */
+const F64 = new Float64Array(1);
+const F64_BYTES = new Uint8Array(F64.buffer);
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 export function f64(b: Uint8Array, o: number): number {
+  if (LITTLE_ENDIAN && (o | 0) === o && o >= 0 && o + 8 <= b.length) {
+    const t = F64_BYTES;
+    t[0] = b[o];
+    t[1] = b[o + 1];
+    t[2] = b[o + 2];
+    t[3] = b[o + 3];
+    t[4] = b[o + 4];
+    t[5] = b[o + 5];
+    t[6] = b[o + 6];
+    t[7] = b[o + 7];
+    return F64[0];
+  }
+  // past the end it reads on into the buffer, or throws, as a DataView does
   return new DataView(b.buffer, b.byteOffset + o, 8).getFloat64(0, true);
 }
 

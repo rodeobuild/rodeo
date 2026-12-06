@@ -354,7 +354,15 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       sheet.shapes.push(d.shape);
       sheet.attrs.push(d.attrs);
     }
-    for (const { storey, category, shapes, attrs } of sheets.values()) {
+    // every sheet in one change (a change rebuilds the drawing: Grow drew 337); should one fail, each on its own as before
+    let together: string[][] | null = null;
+    try {
+      together = s.addObjectGroups([...sheets.values()].map(({ storey, category, shapes, attrs }) => ({ layerId: layerOf(storey), shapes, classIndex: classOf(category), attrs })));
+    } catch {
+      together = null;
+    }
+    if (together) for (const ids of together) drawing += ids.length;
+    else for (const { storey, category, shapes, attrs } of sheets.values()) {
       try {
         drawing += s.addObjects(layerOf(storey), shapes, classOf(category), attrs).length;
       } catch {

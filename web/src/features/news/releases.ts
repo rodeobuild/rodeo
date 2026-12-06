@@ -59,7 +59,7 @@ export const RELEASES: readonly Release[] = [
     "Big Archicad projects open faster, in less memory",
     `Big Archicad projects open in half the time, or less, and take less memory while they do.
 - Graphisoft's sample Water Educational Center opens in under 5 minutes where it took 11, S-Office in 2 where it took 10, and Grow in a third of the time.
-- In Safari and the desktop app, whose engine holds on to more memory than Chrome's, Grow needs about 13 GB at most while it opens, where it needed 17.5.
+- In Safari and the desktop app, whose engine holds on to more memory than Chrome's, Grow needs about 9 GB at most while it opens, where it needed 17.5.
 - Each edit in a big drawing is quicker too: in Grow, with 800,000 records, adding or moving an object takes about a sixth of the time it did, and an undo a tenth.
 - What comes in is the same as before, to the byte.`,
     "speed",
