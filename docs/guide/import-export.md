@@ -237,7 +237,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 **File › Import › Import STEP…** and **Import IGES…** (or dropping a `.stp`, `.step`, `.igs` or `.iges`) read the solids and surfaces of mechanical CAD files, through [OpenCascade](https://www.opencascade.com) as WebAssembly (LGPL-2.1, loaded only when such a file is first imported). Units and up axis come from the file, and STEP and IGES are z up.
 
 - Each assembly comes in as a group named after its node, and each part as a mesh named after it.
-- A part's faces keep the colour the file gives them, so a part with coloured faces comes in as one mesh per colour.
+- A part's faces keep the colour the file gives them, the same numbers the file writes, so a part with coloured faces comes in as one mesh per colour.
 - Curves are triangulated to within 0.1% of a part's size and 14° of its surface, so a large or finely curved part makes many triangles.
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
 - A big STEP file, a whole building's of a gigabyte or more included, is read in batches of its solids, each by a fresh OpenCascade, with the card saying which part of the file it is on. OpenCascade's memory stops at 2 GB and runs out past about 25 MB of STEP at once, so each batch is kept to about 12 MB.

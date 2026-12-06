@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3602 parts: 299 ✅, 2129 🟡, 288 🟠, 886 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3603 parts: 299 ✅, 2131 🟡, 288 🟠, 885 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -80,10 +80,10 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [AutoCAD DXF (.dxf)](dxf.md) | 104 | 4 | 73 | 1 | 26 | 4% | 74% | 2026-12-06 | Place turned pictures (rows not along x): Rodeo's image object is square to the axes, so it needs a turned im… |
-| [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
+| [STEP (.stp, .step)](step.md) | 82 | 0 | 62 | 4 | 16 | 0% | 76% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 80 | 0 | 57 | 2 | 21 | 0% | 71% | 2026-12-06 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
-| [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
+| [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Units that don't follow the flag: find out why OpenCascade reads Rhino-2022's testfile.igs (flag 2, MM) at 25… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |

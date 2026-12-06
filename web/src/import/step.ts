@@ -15,6 +15,7 @@
 
 import { type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
+import { srgbEncode } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box. */
@@ -177,8 +178,9 @@ function corner(pos: readonly number[], i: number): number[] {
   return [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
 }
 
-/** occt's 0..1 colour triple as a colour, each channel kept to 0..1. */
+/** occt's colour triple as a colour: linear light, which the file's own numbers are encoded back to as sRGB (stepColours.ts), each channel kept to 0..1. */
 function rgb(c: readonly [number, number, number]): Rgb {
   const clamp = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
-  return { r: clamp(c[0]), g: clamp(c[1]), b: clamp(c[2]) };
+  const srgb = (v: number): number => srgbEncode(clamp(v));
+  return { r: srgb(c[0]), g: srgb(c[1]), b: srgb(c[2]) };
 }

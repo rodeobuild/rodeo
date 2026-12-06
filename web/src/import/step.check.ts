@@ -229,6 +229,48 @@ const load = async () => occt;
   }
 }
 
+// units and frame. occt-import-js gives millimetres whatever the file's unit: cube-in.step is in inches (a
+// CONVERSION_BASED_UNIT of 25.4 mm on the SI millimetre), cube-m.step in metres, cube-mm.step in millimetres,
+// and each is the same 1000 mm cube. The inch file with its conversion changed to a foot (304.8 mm, and the
+// coordinates unchanged) must come in as a 12000 mm cube. The root frame (the AXIS2_PLACEMENT_3D of the
+// shape representation) is applied by occt: a box whose root origin moves 5000 mm along x comes in there, and
+// one whose root Z axis is turned to Y comes in turned (Rodeo's own writer's frame is the identity).
+const unitsDir = join(dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json")), "test/testfiles/cube-units");
+for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
+  const parts = partsOf(topOf(await readStep(new Uint8Array(readFileSync(join(unitsDir, file))), load)));
+  const e = extentOf(parts);
+  check(parts.length === 1 && sameExtent(e.lo, [0, 0, 0]) && sameExtent(e.hi, [1000, 1000, 1000]), `units: ${file} is a 1000 mm cube in millimetres (${e.hi.map((v) => v.toFixed(2)).join(" x ")})`);
+}
+{
+  const inch = readFileSync(join(unitsDir, "cube-in.step"), "utf8");
+  check(inch.includes("LENGTH_MEASURE_WITH_UNIT(25.4,"), "units: cube-in.step declares its inch by a 25.4 millimetre conversion");
+  const foot = inch.replaceAll("LENGTH_MEASURE_WITH_UNIT(25.4,", "LENGTH_MEASURE_WITH_UNIT(304.8,").replaceAll("'INCH'", "'FOOT'");
+  const e = extentOf(partsOf(topOf(await readStep(bytesOf(foot), load))));
+  check(sameExtent(e.hi, [12000, 12000, 12000]), `units: the same file with a foot conversion (304.8 mm) comes in 12000 mm across (${e.hi.map((v) => v.toFixed(0)).join(" x ")})`);
+}
+{
+  // a 1000 x 2000 x 3000 mm box written by Rodeo, then its root frame edited: the identity frame is what the writer gives
+  const r = exportStep(model([{ name: "Frame box", pieces: [{ color: "#808080", triangles: box(0, 0, 0, 1000, 2000, 3000) }] }]), false, "Frame.vwx", new Date("2026-12-06T12:00:00Z"));
+  const rootAxis = /ADVANCED_BREP_SHAPE_REPRESENTATION\('[^']*',\(#(\d+),/.exec(r.text)?.[1];
+  const axis = rootAxis ? new RegExp(`#${rootAxis}=AXIS2_PLACEMENT_3D\\('[^']*',#(\\d+),#(\\d+),#(\\d+)\\);`).exec(r.text) : null;
+  check(axis !== null, "frame: Rodeo's writer gives the solid's shape representation an AXIS2_PLACEMENT_3D");
+  if (axis) {
+    const [, origin, zDir, xDir] = axis;
+    const set = (text: string, id: string, tuple: string): string => text.replace(new RegExp(`(#${id}=(?:CARTESIAN_POINT|DIRECTION)\\('',)\\([^)]*\\)\\);`), `$1(${tuple}));`);
+    const identity = set(set(set(r.text, origin!, "0.,0.,0."), zDir!, "0.,0.,1."), xDir!, "1.,0.,0.");
+    const same = await readStep(bytesOf(identity), load);
+    const e0 = extentOf(partsOf(topOf(same)));
+    check(sameExtent(e0.lo, [0, 0, 0]) && sameExtent(e0.hi, [1000, 2000, 3000]), "frame: the identity root frame reads the box where it is written");
+    const moved = await readStep(bytesOf(set(r.text, origin!, "5000.,0.,0.")), load);
+    const e1 = extentOf(partsOf(topOf(moved)));
+    check(sameExtent(e1.lo, [5000, 0, 0]) && sameExtent(e1.hi, [6000, 2000, 3000]), `frame: occt applies a moved root origin (${e1.lo.map((v) => v.toFixed(0)).join(", ")} to ${e1.hi.map((v) => v.toFixed(0)).join(", ")})`);
+    // the root Z axis along y and X along x: the frame's y is z, its z is -y, so the box's extents swap their y and z
+    const turned = await readStep(bytesOf(set(set(r.text, zDir!, "0.,1.,0."), xDir!, "1.,0.,0.")), load);
+    const e2 = extentOf(partsOf(topOf(turned)));
+    check(sameExtent(e2.lo, [0, 0, -2000]) && sameExtent(e2.hi, [1000, 3000, 0]), `frame: occt applies a turned root frame (${e2.lo.map((v) => v.toFixed(0)).join(", ")} to ${e2.hi.map((v) => v.toFixed(0)).join(", ")})`);
+  }
+}
+
 // an Inventor assembly from LibreDWG's test data: its tree, its seven parts, the triangles and the extents
 const samples = process.env.DWG_SAMPLES;
 if (samples) {
