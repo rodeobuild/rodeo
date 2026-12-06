@@ -259,6 +259,15 @@ ${rect([0, 0, 0], 0, 90, 10, 8)}
 }
 
 {
+  // no Surface and no shell: a space's own PlanarGeometry is drawn as its floor outline
+  const floor = `<gbXML lengthUnit="Meters" version="0.37"><Campus id="c"><Building id="b">
+<Space id="s"><Name>Store</Name><PlanarGeometry>${loop([[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0]])}</PlanarGeometry></Space>
+</Building></Campus></gbXML>`;
+  const f = parseGbXml(floor);
+  check(f.parts.length === 1 && f.parts[0].group === "Store" && f.parts[0].tag === "SpaceFloor" && near(areaOf(f.parts[0]), 12), "with no Surface or shell, a space's PlanarGeometry comes in as its 4 m by 3 m floor");
+}
+
+{
   // encodings: UTF-16 in both byte orders and a byte order mark on UTF-8 read as the same model
   const utf8Bytes = new TextEncoder().encode(TWO_ROOMS);
   const le = new Uint8Array([0xff, 0xfe, ...Buffer.from(TWO_ROOMS, "utf16le")]);

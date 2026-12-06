@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3552 parts: 268 ✅, 2057 🟡, 286 🟠, 941 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3553 parts: 268 ✅, 2069 🟡, 285 🟠, 931 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -85,7 +85,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
-| [gbXML (.gbxml, .xml)](gbxml.md) | 41 | 7 | 20 | 11 | 3 | 17% | 66% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
+| [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
 | [My Virtual Rig (.mvr)](mvr.md) | 39 | 0 | 14 | 3 | 22 | 0% | 36% | 2026-12-06 | Move MVR 1.5 to ✅ in docs/VERSIONS.md (and try a 1.4 and a 1.6 file) by testing Rodeo's 1.5 export in pymvr (… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
 | [GDTF (.gdtf)](gdtf.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Get gdtf-spec.md (mvrdevelopment/spec) and check every element name in this page against it, then tick the Co… |
@@ -112,7 +112,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 121 | 2 | 69 | 14 | 36 | 2% | 59% | 2026-12-06 | Apply `/UserUnit` on import (`openPdf`'s page size and the content matrix). Moves the "UserUnit" line to 🟡 a… |
+| [PDF (.pdf)](pdf.md) | 121 | 2 | 80 | 13 | 26 | 2% | 68% | 2026-12-06 | Apply `/UserUnit` on import (`openPdf`'s page size and the content matrix). Moves the "UserUnit" line to 🟡 a… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 57 | 0 | 43 | 5 | 9 | 0% | 75% | 2026-12-06 | Read LOGFONTW's weight, italic and face name, and map them to a regular, bold or italic face of the drawing's… |
 | [SVG (.svg)](svg.md) | 48 | 1 | 36 | 0 | 11 | 2% | 77% | 2026-12-06 | Pictures inside an SVG (`image` with a data URL or a sibling file) placed as image objects, the way DWG IMAGE… |

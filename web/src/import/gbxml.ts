@@ -480,6 +480,8 @@ export function parseGbXml(text: string): MeshFile {
       } else {
         for (const shell of every(space, "ClosedShell")) for (const loop of kids(shell, "PolyLoop")) loops.push({ loop, tag: "ShellSurface" });
       }
+      // a space with no shell either: its own PlanarGeometry is its floor outline
+      if (!loops.length) for (const loop of kids(kid(space, "PlanarGeometry"), "PolyLoop")) loops.push({ loop, tag: "SpaceFloor" });
       for (const { loop, tag } of loops) {
         const ring = loopOf(loop);
         const clean = ring ? cleanRing(ring) : null;
@@ -497,7 +499,7 @@ export function parseGbXml(text: string): MeshFile {
         parts.push({ name: `${sname} ${tag}`, faces: t.faces, group: sname, tag, extras: { ifc: { psets: { "gbXML Surface": [prop("surfaceType", "text", tag), prop("Space", "text", sname), prop("Area", "area", areaOfFaces(t.faces) * mm * mm)] } } } });
       }
     }
-    if (shells) warnings.push(`no Surface elements: ${shells} polygon(s) read from the spaces' shells`);
+    if (shells) warnings.push(`no Surface elements: ${shells} polygon(s) read from the spaces' shells or floor outlines`);
     if (every(root, "ShellOpening").length) skip("shell opening with no surface to cut", every(root, "ShellOpening").length);
   }
 

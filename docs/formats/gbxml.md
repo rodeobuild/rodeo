@@ -12,7 +12,7 @@ gbXML is the Green Building XML energy model: an XML exchange file written by Re
 | Checks | `web/src/import/gbxml.check.ts` (in-code model; `GBXML_SAMPLES=<folder>` walks public files and prints one row per file) |
 | References | GreenBuildingXML/gbXML_Schemas (XSDs 5.10 to 8.01; no licence file). stevenkfirth/xgbxml (MIT; test files). KeithSloan/OpenStudioWorkBench (GPL-2.0; sample exports). ladybug-tools/spider-gbxml-tools (MIT). NREL/OpenStudio (test models; licence NOASSERTION) |
 | Test files | `openvwx-scratch/version-samples/gbxml/` (outside the repo): 45 files in `pre-0.37` (5), `0.37` (33), `6.01` (4) and `7.03` (3). Each has a row in `openvwx-scratch/version-samples/SOURCES.tsv` with its licence. Plus the GreenBuildingXML sample set's 8 files not already there (`gbxml/greenbuildingxml/`, all 0.37, three of them UTF-16 from Revit; the repository states no licence, so they are used for local checks only and never committed): all 8 read through the converter, 91 to 2,906 objects each (2026-12-06). Two 0.37 files opened in the dev server (ChapelHillOffice, UTF-16, 2,679 meshes; Single Family Residential, 312 meshes) |
-| Last swept | 2026-12-06 against `468149c1` |
+| Last swept | 2026-12-06 against `4a2034d4` |
 
 ## Versions
 
@@ -109,6 +109,8 @@ Code: `web/src/import/gbxml.ts` (openings, `windowTypeIdRef`)
 - [ ] ⬜ **`WindowType` `Frame`** — 12 occurrences, 1 file — Rodeo: not read
 - [ ] ⬜ **`WindowType` `Gap`, `Blind`, `ShadingCoeff`, `Reflectance`, `Emittance`, `Cost`** — Rodeo: not read
 
+- [ ] 🟡 **Space `PlanarGeometry` (floor outline)** — all — Rodeo: reads, only when the file has no Surface and the space no shell: the outline is a flat part tagged `SpaceFloor` in the space's group (checked in `gbxml.check.ts`; `kc_Sample_gbxml_files_PointListTest.xml`, KeithSloan, now reads its one space). Where surfaces exist it is not drawn, since the surfaces already hold the floor
+
 ## Open questions
 
 - **`RectangularGeometry` corner.** The reader takes the CartesianPoint as the lower-left corner. Five files (ChapelHillOffice and simpleBox_vasari in 0.37; Building_Central_Conceptual_Model, 11_Jay_St and A00 in 7.03) match their rectangles to their planar polygons only if the point is the centre. Other files checked (TestCube, TwoStoryOffice, TropicBird, ZNETH, gbXMLStandard, ARCH, Revit 2017) match with the lower-left corner. The schema documentation has not been read for this, and the rule matters only where a surface has no polygon.
@@ -128,4 +130,3 @@ Code: `web/src/import/gbxml.ts` (openings, `windowTypeIdRef`)
 4. Read `WindowType` `Frame` and `Glaze` fields so a window's frame and glass can show.
 5. Use `SpaceBoundary` (18,980 occurrences) to check each surface's triangles against its space's boundary and report any surface whose area differs.
 6. Use `Location` latitude and longitude to place the model, once the importer can place a model on the map.
-7. Draw a space's own `PlanarGeometry` (its floor outline) when the file has no surfaces: `kc_Sample_gbxml_files_PointListTest.xml` (KeithSloan) has one Space with a PolyLoop and no Surface, and is refused as having nothing to draw. Eight other KeithSloan test files (schedules, air loops, materials, window types) have no geometry at all and are refused rightly.
