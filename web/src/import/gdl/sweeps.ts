@@ -16,7 +16,10 @@
 //   COONS n, m, mask, then four boundary curves of 3 values per node (two of n nodes, two of m); COONS{2} the same
 //   MESH a, b, m, n, mask, then n rows of m heights (z[i][j] at x = a·j/(m-1), y = b·i/(n-1))
 //   MASS top, bottom, side, n, m, mask, h, rows of x, y, z, s (n of the outline, m ridge nodes not drawn yet)
-// Masks: EXTRUDE, SWEEP and RULED use 1 base, 2 top, 4 side; REVOLVE v1 uses 1 and 4 for the start
+// Masks: EXTRUDE, SWEEP and RULED use 1 base and 2 top; their sides are always there, and 4 adds the
+// side that closes the profile, from its last point back to its first (the reference's "side (closing)
+// surface"): a desk lamp's shade (16 + 32), a toilet bowl's or a bathtub's ruled surfaces (0) are drawn
+// whole in Archicad's sections without it. REVOLVE v1 uses 1 and 4 for the start
 // and 2 and 8 for the end; REVOLVE{2} and later use 4 and 8; TUBE uses 1 and 2 for its ends, its
 // sides are always there; MESH uses 1 base and 4 sides; MASS uses 1 base and 4 sides (its top is always there).
 // Materials given as names go through attributeIndex; 0 or less means the current material.
@@ -128,14 +131,15 @@ function lathe(
   rings: readonly Ring[],
   K: number,
   sec: (k: number, p: Vec2) => Vec3,
-  o: { first: boolean; last: boolean; sides: boolean; sideMat: number; firstMat: number; lastMat: number },
+  o: { first: boolean; last: boolean; sides: boolean; sideMat: number; firstMat: number; lastMat: number; open?: boolean },
 ): Face[] {
   const faces: Face[] = [];
   if (K < 2) return faces;
   if (o.sides) {
     for (const r of rings) {
       const n = r.pts.length;
-      const edges = r.closed ? n : n - 1;
+      // `open` leaves out the side from a closed ring's last point back to its first
+      const edges = r.closed && !o.open ? n : n - 1;
       for (let i = 0; i < edges; i++) {
         const j = (i + 1) % n;
         const material = r.tags[i] > 0 ? r.tags[i] : o.sideMat;
@@ -252,9 +256,9 @@ const extrude: Command = (rt, args) =>
     const rings = ringsOf(rt, "EXTRUDE", rowsN(rt, "EXTRUDE", v, 5, n, 3), false);
     if (!rings.length || len(d) < EPS) return;
     const sec = (k: number, p: Vec2): Vec3 => (k === 0 ? [p[0], p[1], 0] : [p[0] + d[0], p[1] + d[1], d[2]]);
-    const first = (mask & 1) !== 0, last = (mask & 2) !== 0, sides = (mask & 4) !== 0;
-    const faces = lathe(rings, 2, sec, { first, last, sides, sideMat: rt.state.material, firstMat: rt.state.material, lastMat: rt.state.material });
-    emit(rt, faces, first && last && sides && rings.every((r) => r.closed));
+    const first = (mask & 1) !== 0, last = (mask & 2) !== 0, closing = (mask & 4) !== 0;
+    const faces = lathe(rings, 2, sec, { first, last, sides: true, open: !closing, sideMat: rt.state.material, firstMat: rt.state.material, lastMat: rt.state.material });
+    emit(rt, faces, first && last && closing && rings.every((r) => r.closed));
   });
 
 /**
@@ -338,9 +342,10 @@ const ruled: Command = (rt, args) =>
       top.push([v[b] ?? 0, v[b + 1] ?? 0, v[b + 2] ?? 0]);
     }
     const faces: Face[] = [];
-    for (let i = 0; i < n; i++) {
+    // the sides are always there; mask 4 adds the one from the last nodes back to the first
+    for (let i = 0; i < ((mask & 4) !== 0 ? n : n - 1); i++) {
       const j = (i + 1) % n;
-      if (mask & 4) faces.push({ pts: [bottom[i], bottom[j], top[j], top[i]], material: rt.state.material });
+      faces.push({ pts: [bottom[i], bottom[j], top[j], top[i]], material: rt.state.material });
     }
     if (mask & 1) for (const f of cap3(bottom, rt.state.material)) faces.push(f);
     if (mask & 2) {
@@ -382,16 +387,17 @@ const sweep: Command = (rt, args) =>
       path.map((_, j) => alpha * j),
       path.map((_, j) => Math.pow(factor, j)),
     );
-    const first = (mask & 1) !== 0, last = (mask & 2) !== 0, sides = (mask & 4) !== 0;
+    const first = (mask & 1) !== 0, last = (mask & 2) !== 0, closing = (mask & 4) !== 0;
     const faces = lathe(rings, sections.length, (k, p) => at(sections[k], p), {
       first,
       last,
-      sides,
+      sides: true,
+      open: !closing,
       sideMat: rt.state.material,
       firstMat: rt.state.material,
       lastMat: rt.state.material,
     });
-    emit(rt, faces, first && last && sides && rings.every((r) => r.closed));
+    emit(rt, faces, first && last && closing && rings.every((r) => r.closed));
   });
 
 /**

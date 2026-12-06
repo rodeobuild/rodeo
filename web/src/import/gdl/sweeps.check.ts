@@ -54,6 +54,19 @@ const near = (a: number, b: number, rel: number): boolean => Math.abs(a - b) <= 
   check(r.out.length === 1 && !r.out[0].closed && r.out[0].faces.length === 4, "EXTRUDE with mask 4 is an open body of its four sides");
 }
 
+// Mask 4 is only the side that closes the profile (last point back to the first): the other sides are
+// always there, as a desk lamp's shade (SWEEP 16 + 32) and a bathtub's ruled bowl (RULED 0) show.
+{
+  const e = bodiesOf("EXTRUDE 4, 0, 0, 1, 16+32, 0,0,15, 1,0,15, 1,1,15, 0,1,15");
+  check(e.out.length === 1 && !e.out[0].closed && e.out[0].faces.length === 3, `EXTRUDE without 4 draws its sides but the closing one (got ${faces(e.out).length} faces)`);
+  const c = bodiesOf("EXTRUDE 4, 0, 0, 1, 1+2, 0,0,15, 1,0,15, 1,1,15, 0,1,15");
+  check(c.out.length === 1 && !c.out[0].closed && c.out[0].faces.filter((f) => f.pts.some((q) => q[2] === 0) && f.pts.some((q) => q[2] === 1)).length === 3, "EXTRUDE 1+2: both caps and three sides, still open");
+  const s = bodiesOf("SWEEP 4, 2, 0, 1, 16+32, 0,0,0, 1,0,0, 1,1,0, 0,1,0, 0,0,0, 0,0,1");
+  check(s.out.length === 1 && s.out[0].faces.length === 3, `SWEEP 16+32 draws three sides of the square (got ${faces(s.out).length})`);
+  const r = bodiesOf("RULED 4, 0, 0,0,15, 1,0,15, 1,1,15, 0,1,15, 0,0,1, 1,0,1, 1,1,1, 0,1,1");
+  check(r.out.length === 1 && r.out[0].faces.length === 3, `RULED 0 draws the ruled surface between its curves, open at the closing side (got ${faces(r.out).length})`);
+}
+
 // REVOLVE of the rectangle x in [0, 1], y in [1, 2] about the x axis: a ring of volume 2·pi·1.5·1 = 3·pi.
 {
   const r = bodiesOf("REVOLVE 4, 360, 1+2+4+8, 0,1,15, 1,1,15, 1,2,15, 0,2,15");
