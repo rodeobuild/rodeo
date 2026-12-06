@@ -21,6 +21,7 @@
 
 import { placementOf, treeTop, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 import { inflate } from "../export/flate.ts";
+import { tessellateNurbsSurface } from "./fbxNurbs.ts";
 
 /**
  * A property's value: a number (Y, Z, C, I, F, D, a small ASCII number), a bigint (L, or a large ASCII
@@ -350,6 +351,39 @@ function holdsMesh(n: Node | undefined): boolean {
   return n.name === "Geometry" ? n.props[2] === "Mesh" : n.name === "Model" && n.children.some((c) => c.name === "Vertices");
 }
 
+/**
+ * A NURBS surface's triangles, from its record's fields (NurbsSurfaceOrder, Dimensions, Form, the two knot
+ * vectors, Points and Step). Undefined when a field is missing or does not fit, which the reader counts as
+ * "surface not read".
+ */
+function surfaceOf(g: Node): ReturnType<typeof tessellateNurbsSurface> | undefined {
+  const pair = (name: string): [number, number] | undefined => {
+    const v = pick(g.children, name)?.props;
+    const a = v?.map((x) => toNumber(x));
+    return a && a.length >= 2 && a[0] !== undefined && a[1] !== undefined ? [a[0], a[1]] : undefined;
+  };
+  const order = pair("NurbsSurfaceOrder");
+  const dimensions = pair("Dimensions");
+  const form = pick(g.children, "Form")?.props;
+  const knotU = listOf(g, "KnotVectorU");
+  const knotV = listOf(g, "KnotVectorV");
+  const points = listOf(g, "Points");
+  if (!order || !dimensions || !form || form.length < 2 || !knotU || !knotV || !points) return undefined;
+  const step = pair("Step");
+  try {
+    return tessellateNurbsSurface({
+      order,
+      dimensions,
+      form: [String(form[0]), String(form[1])],
+      knots: [knotU, knotV],
+      points,
+      ...(step ? { step } : {}),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 function scalar(p: Map<string, Value[]>, name: string, fallback: number): number {
   return toNumber(p.get(name)?.[0]) ?? fallback;
 }
@@ -380,7 +414,7 @@ function listOf(n: Node | undefined, name: string): Float64Array | undefined {
  * (ByPolygonVertex) and `vertex` the vertex it is at (ByVertice); the layer's UVIndex gives the entry of its
  * UV list unless the reference is Direct. Its lists are read once, here.
  */
-function uvReader(layer: Node): (corner: number, vertex: number) => [number, number] {
+export function uvReader(layer: Node): (corner: number, vertex: number) => [number, number] {
   const values = listOf(layer, "UV");
   const map = String(pick(layer.children, "MappingInformationType")?.props[0] ?? "");
   const ref = String(pick(layer.children, "ReferenceInformationType")?.props[0] ?? "");
@@ -672,7 +706,7 @@ function meshesOf(top: Node[]): MeshFile {
     if (g.name !== "Geometry") continue;
     const kind = String(g.props[2]);
     if (kind === "Line") skip("line");
-    else if (kind === "NurbsCurve" || kind === "NurbsSurface" || kind === "Nurbs" || kind === "Patch") skip("curve or surface");
+    else if (kind === "NurbsCurve" || kind === "Nurbs" || kind === "Patch") skip("curve or surface");
   }
 
   // one model's geometry as parts in `out`, placed by `place` (the file's numbers in), its rows `turn`ing it out
@@ -684,9 +718,24 @@ function meshesOf(top: Node[]): MeshFile {
     const A = applyRows(turn, place);
     for (const gid of geometry.get(id) ?? []) {
       const g = byId.get(gid);
-      if (!g || !holdsMesh(g)) continue;
-      const verts = listOf(g, "Vertices");
-      const pvi = listOf(g, "PolygonVertexIndex");
+      if (!g) continue;
+      // a NURBS surface is tessellated into triangles, which are then read like a mesh's polygons
+      const surface = g.name === "Geometry" && g.props[2] === "NurbsSurface";
+      let verts: Float64Array | undefined;
+      let pvi: Float64Array | number[] | undefined;
+      if (surface) {
+        const t = surfaceOf(g);
+        if (!t) {
+          skip("surface not read");
+          continue;
+        }
+        verts = t.verts;
+        pvi = t.pvi;
+      } else {
+        if (!holdsMesh(g)) continue;
+        verts = listOf(g, "Vertices");
+        pvi = listOf(g, "PolygonVertexIndex");
+      }
       if (!verts || !pvi) continue;
       const n = Math.floor(verts.length / 3);
       const pos = new Float64Array(3 * n);
@@ -700,14 +749,15 @@ function meshesOf(top: Node[]): MeshFile {
       }
       // a polygon's material is an index into the model's materials: one for all, or one each
       const layer = pick(g.children, "LayerElementMaterial");
-      const mapping = String(pick(layer?.children ?? [], "MappingInformationType")?.props[0] ?? "AllSame");
+      // a surface's triangles do not match its control points, so its per-polygon materials cannot be placed: one material for all
+      const mapping = surface ? "AllSame" : String(pick(layer?.children ?? [], "MappingInformationType")?.props[0] ?? "AllSame");
       const indexes = listOf(layer, "Materials");
       const mats = materials.get(id) ?? [];
       const byMaterial = new Map<number, MeshPart>();
       // a textured material's reader of (u, v) per corner, which is set when its part is made
       const uvReadOf = new Map<number, ((corner: number, vertex: number) => [number, number]) | undefined>();
       // the texture coordinates: the layers of the model, and a reader of each one's (u, v) per corner
-      const uvLayers = g.children.filter((c) => c.name === "LayerElementUV");
+      const uvLayers = surface ? [] : g.children.filter((c) => c.name === "LayerElementUV");
       const uvAt = new Map<Node, (corner: number, vertex: number) => [number, number]>();
       const uvOf = (set: string): ((corner: number, vertex: number) => [number, number]) | undefined => {
         const l = uvLayers.find((x) => String(pick(x.children, "Name")?.props[0] ?? "") === set) ?? uvLayers[0];

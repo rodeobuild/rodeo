@@ -20,7 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportFbx } from "../export/fbx.ts";
 import type { Model3D } from "../export/scene3d.ts";
-import { fbxRecords, HIDDEN_TAG, parseFbx } from "./fbx.ts";
+import { fbxRecords, HIDDEN_TAG, parseFbx, uvReader } from "./fbx.ts";
+import { tessellateNurbsCurve, tessellateNurbsSurface } from "./fbxNurbs.ts";
 import { readdirSync, statSync } from "node:fs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { unfoldTree, type MeshFile, type MeshPart } from "./mesh.ts";
@@ -432,7 +433,7 @@ function fbxBinary(version: number, top: Rec[]): Uint8Array {
 
 /** A 7.x scene by hand: a textured, zlib-compressed quad with per-corner materials and UVs, a hidden model, and a 0.5 and 0.75 opacity material. */
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
-function handScene(version: number, mapping: "ByPolygonVertex" | "ByPolygon"): Uint8Array {
+function handScene(version: number, mapping: "ByPolygonVertex" | "ByPolygon", uvMode: "indexed" | "vertex" = "indexed"): Uint8Array {
   const materials = mapping === "ByPolygonVertex" ? { ai: [0, 0, 0, 1, 1, 1] } : { ai: [0, 1] };
   return fbxBinary(version, [
     {
@@ -458,10 +459,19 @@ function handScene(version: number, mapping: "ByPolygonVertex" | "ByPolygon"): U
               props: [{ i: 0 }],
               kids: [
                 { name: "Name", props: [{ s: "UVChannel_1" }] },
-                { name: "MappingInformationType", props: [{ s: "ByPolygonVertex" }] },
-                { name: "ReferenceInformationType", props: [{ s: "IndexToDirect" }] },
-                { name: "UV", props: [{ ad: [0, 0, 1, 0, 1, 1, 0, 1] }] },
-                { name: "UVIndex", props: [{ ai: [0, 1, 2, 0, 2, 3] }] },
+                // "indexed": one UV per corner through UVIndex; "vertex": one UV per vertex, Direct (the corners' vertices pick them)
+                ...(uvMode === "indexed"
+                  ? [
+                      { name: "MappingInformationType", props: [{ s: "ByPolygonVertex" }] },
+                      { name: "ReferenceInformationType", props: [{ s: "IndexToDirect" }] },
+                      { name: "UV", props: [{ ad: [0, 0, 1, 0, 1, 1, 0, 1] }] },
+                      { name: "UVIndex", props: [{ ai: [0, 1, 2, 0, 2, 3] }] },
+                    ]
+                  : [
+                      { name: "MappingInformationType", props: [{ s: "ByVertice" }] },
+                      { name: "ReferenceInformationType", props: [{ s: "Direct" }] },
+                      { name: "UV", props: [{ ad: [0, 0, 1, 0, 1, 1, 0, 1] }] },
+                    ]),
               ],
             },
           ],
@@ -515,11 +525,11 @@ function handScene(version: number, mapping: "ByPolygonVertex" | "ByPolygon"): U
 // the same scene in 7.4 and 7.5 (64-bit words), with per-corner and per-polygon materials
 const redOk = (p: MeshPart | undefined): boolean => !!p && colourOk(p.color, PURE_RED) && p.opacity === 0.5 && p.texture === 0;
 for (const version of [7400, 7500]) {
-  for (const mapping of ["ByPolygonVertex", "ByPolygon"] as const) {
-    const label = `FBX ${version} hand-built, ${mapping}`;
+  for (const [mapping, uvMode] of [["ByPolygonVertex", "indexed"], ["ByPolygon", "indexed"], ["ByPolygonVertex", "vertex"]] as const) {
+    const label = `FBX ${version} hand-built, ${mapping}, UV ${uvMode === "vertex" ? "ByVertice Direct" : "ByPolygonVertex IndexToDirect"}`;
     let hand: MeshFile | undefined;
     try {
-      hand = parseFbx(handScene(version, mapping));
+      hand = parseFbx(handScene(version, mapping, uvMode));
     } catch (e) {
       check(false, `${label}: read (${(e as Error).message})`);
     }
@@ -529,7 +539,7 @@ for (const version of [7400, 7500]) {
     check(hand.parts.length === 3 && red?.faces.length === 1 && blue?.faces.length === 1, `${label}: one face in each material (${hand.parts.length} parts)`);
     check(redOk(red) && fits3(red.faces[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]), `${label}: Red's triangle, zlib corners, colour 1 0 0, opacity 0.5, texture 0`);
     check(!!blue && fits3(blue.faces[0], [0, 0, 0, 1, 1, 0, 0, 1, 0]) && colourOk(blue.color, PURE_BLUE) && blue.opacity === 0.75 && blue.texture === undefined, `${label}: Blue's triangle, colour 0 0 1, opacity 0.75 from TransparencyFactor, no texture`);
-    check(!!red?.uvs && red.uvs.length === 1 && red.uvs[0].every((v, i) => near(v, [0, 0, 1, 0, 1, 1][i], 1e-9)), `${label}: Red's UVs per corner through UVIndex (${red?.uvs?.[0]})`);
+    check(!!red?.uvs && red.uvs.length === 1 && red.uvs[0].every((v, i) => near(v, [0, 0, 1, 0, 1, 1][i], 1e-9)), `${label}: Red's UVs per corner (${red?.uvs?.[0]})`);
     const tex = hand.textures?.[0];
     check(hand.textures?.length === 1 && tex?.name === "Tex" && tex.mime === "image/png" && tex.size === 100 && tex.image.length === PNG_BYTES.length && tex.image.every((v, i) => v === PNG_BYTES[i]), `${label}: one PNG texture, embedded bytes, 1 m across (${tex?.size})`);
     check(!!hidden && hidden.tag === HIDDEN_TAG && !red?.tag && !blue?.tag && !!hand.hiddenTags?.includes(HIDDEN_TAG), `${label}: the hidden model's part is tagged and its class hidden`);
@@ -577,6 +587,86 @@ check(sixMesh.parts.length === 2 && !!cube && cube.faces.length === 1 && fits3(c
 check(!!cube && colourOk(cube.color, PURE_GREEN) && cube.opacity === 0.5, "FBX 6.1 text: Diffuse from Properties60 and Opacity 0.5");
 check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6.1 text: a model with Hidden True is tagged hidden");
 
+// NURBS surfaces, tessellated by fbxNurbs.ts. A bilinear unit square (order 2, knots 0 0 1 1) is one span in each
+// direction: its triangles cover area 1 and stay in the square. A rational arc (order 3 in U, weights from the
+// homogeneous points, a straight line in V) must sit on its radius, which only a rational evaluation gets right.
+{
+  const w = Math.SQRT1_2;
+  const bilinear = tessellateNurbsSurface({ order: [2, 2], dimensions: [2, 2], form: ["Open", "Open"], knots: [[0, 0, 1, 1], [0, 0, 1, 1]], points: [0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1], step: [2, 2] });
+  let area = 0;
+  let inside = true;
+  for (let i = 0; i < bilinear.pvi.length; i += 3) {
+    const c = [bilinear.pvi[i], bilinear.pvi[i + 1], ~bilinear.pvi[i + 2]];
+    const p = c.map((k) => [bilinear.verts[3 * k], bilinear.verts[3 * k + 1], bilinear.verts[3 * k + 2]]);
+    area += Math.abs((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) / 2;
+    for (const q of p) if (q[0] < -1e-9 || q[0] > 1 + 1e-9 || q[1] < -1e-9 || q[1] > 1 + 1e-9) inside = false;
+  }
+  check(bilinear.pvi.length / 3 === 8 && near(area, 1, 1e-9) && inside, `NURBS bilinear square: 8 triangles, area ${area.toFixed(6)}, inside the square`);
+
+  const arcPoints: number[] = [];
+  for (const row of [0, 1]) {
+    // the arc's three weighted control points: (1,0), (1,1) with weight √2/2, (0,1), each as x*w, y*w, z*w, w
+    arcPoints.push(1, 0, row, 1, w, w, row * w, w, 0, 1, row, 1);
+  }
+  const arc = tessellateNurbsSurface({ order: [3, 2], dimensions: [3, 2], form: ["Open", "Open"], knots: [[0, 0, 0, 1, 1, 1], [0, 0, 1, 1]], points: arcPoints, step: [4, 2] });
+  let radiusErr = 0;
+  let zOk = true;
+  for (let i = 0; i < arc.verts.length; i += 3) {
+    radiusErr = Math.max(radiusErr, Math.abs(Math.hypot(arc.verts[i], arc.verts[i + 1]) - 1));
+    if (arc.verts[i + 2] < -1e-12 || arc.verts[i + 2] > 1 + 1e-12) zOk = false;
+  }
+  check(radiusErr < 1e-9 && zOk, `NURBS rational arc: every sample on radius 1 (worst ${radiusErr.toExponential(2)}), z from 0 to 1`);
+
+  // a rational NURBS curve (the same arc, one curve) samples on its radius and ends at its end points
+  const arcCurve = tessellateNurbsCurve({ order: 3, form: "Open", knots: [0, 0, 0, 1, 1, 1], points: [1, 0, 0, 1, w, w, 0, w, 0, 1, 0, 1], step: 4 });
+  const arcRadius = Math.max(...Array.from({ length: arcCurve.points.length / 3 }, (_, i) => Math.abs(Math.hypot(arcCurve.points[3 * i], arcCurve.points[3 * i + 1]) - 1)));
+  const last = arcCurve.points.length - 3;
+  check(arcRadius < 1e-9 && near(arcCurve.points[0], 1) && near(arcCurve.points[last], 0) && near(arcCurve.points[last + 1], 1) && !arcCurve.closed, `NURBS rational curve: samples on radius 1 (worst ${arcRadius.toExponential(2)}), from (1,0) to (0,1), open`);
+
+  // a surface whose fields do not fit is refused with a message, not drawn
+  let refused = "";
+  try {
+    tessellateNurbsSurface({ order: [2, 2], dimensions: [2, 2], form: ["Open", "Open"], knots: [[0, 0, 1], [0, 0, 1, 1]], points: [0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1] });
+  } catch (e) {
+    refused = (e as Error).message;
+  }
+  check(refused === "a surface's knot vector does not fit its control points", "NURBS: a knot vector of the wrong length is refused");
+
+  // the same bilinear square written as a file: read with its material and drawn as triangles, with no skipped kinds
+  const surfaceFile = (form: string): string => `; FBX 7.4.0 project file
+Objects:  {
+	Geometry: 1, "Geometry::Patch", "NurbsSurface" {
+		Type: "NurbsSurface"
+		NurbsSurfaceOrder: 2,2
+		Dimensions: 2,2
+		Step: 2,2
+		Form: "${form}", "${form}"
+		Points: *16 {
+			a: 0,0,0,1,1,0,0,1,0,1,0,1,1,1,0,1
+		}
+		KnotVectorU: *4 {
+			a: 0,0,1,1
+		}
+		KnotVectorV: *4 {
+			a: 0,0,1,1
+		}
+	}
+	Model: 2, "Model::Patch", "Mesh" {
+		Version: 232
+	}
+}
+Connections:  {
+	C: "OO", 1, 2
+	C: "OO", 2, 0
+}
+`;
+  const patch = parseFbx(new TextEncoder().encode(surfaceFile("Open")));
+  const patchFaces = patch.parts.reduce((n, p) => n + p.faces.length, 0);
+  check(patchFaces === 8 && !patch.skipped["surface not read"] && !patch.skipped["curve or surface"], `NURBS surface in an ASCII file: ${patchFaces} triangles, nothing skipped`);
+  const closed = parseFbx(new TextEncoder().encode(surfaceFile("Closed")));
+  check(closed.skipped["surface not read"] === 1 && closed.parts.length === 0, "NURBS surface with a Closed form is counted as not read");
+}
+
 // ---- the public sample files (FBX_SAMPLES) -------------------------------------------------
 
 // With FBX_SAMPLES set to a folder, every .fbx under it (the version-samples folders: one per version and
@@ -586,6 +676,48 @@ check(sixMesh.parts.find((p) => p.name === "Hidden")?.tag === HIDDEN_TAG, "FBX 6
 // that should read and does not is a FAIL.
 const samples = process.env.FBX_SAMPLES;
 if (samples) {
+  // ByVertice UVs with Direct references, on the 3ds Max blob (6.1 binary and ASCII): each vertex's UV is the
+  // list's entry for that vertex, whichever corner of a polygon asks for it
+  // the Maya NURBS sphere (rational, periodic in V): every vertex on the sphere of radius 1 about the origin
+  for (const [rel, tol] of [["7500_ascii/maya_nurbs_surface_sphere_7500_ascii.fbx", 1e-3], ["7500_ascii/maya_nurbs_low_sphere_7500_ascii.fbx", 0.06]] as const) {
+    const sphere = parseFbx(new Uint8Array(readFileSync(join(samples, rel))));
+    let worst = 0;
+    for (const part of sphere.parts) for (const f of part.faces) for (let i = 0; i < f.length; i += 3) worst = Math.max(worst, Math.abs(Math.hypot(f[i], f[i + 1], f[i + 2]) - 1));
+    check(sphere.parts.length === 1 && worst < tol, `${rel}: NURBS sphere, every corner within ${tol} of radius 1 (worst ${worst.toFixed(5)})`);
+  }
+  const blobNames = ["6100_binary/max2009_blob_6100_binary.fbx", "6100_ascii/max2009_blob_6100_ascii.fbx"];
+  for (const rel of blobNames) {
+    const path = join(samples, rel);
+    let layers: Array<{ name: string; children: any[]; props: any[] }> = [];
+    try {
+      const walkTree = (list: any[]): void => {
+        for (const n of list) {
+          if (n.name === "LayerElementUV") layers.push(n);
+          if (n.children?.length) walkTree(n.children);
+        }
+      };
+      walkTree(fbxRecords(new Uint8Array(readFileSync(path))));
+    } catch (e) {
+      check(false, `${rel}: records read (${(e as Error).message})`);
+      continue;
+    }
+    const byVertice = layers.filter((l) => l.children.some((c: any) => c.name === "MappingInformationType" && c.props[0] === "ByVertice"));
+    const direct = byVertice.filter((l) => l.children.some((c: any) => c.name === "ReferenceInformationType" && c.props[0] === "Direct"));
+    let agree = 0;
+    let total = 0;
+    for (const l of direct) {
+      // a list is one array property (7.x) or one property per value (FBX 6)
+      const uvRec = l.children.find((c: any) => c.name === "UV");
+      const uvs = (uvRec?.props[0] instanceof Float64Array ? uvRec.props[0] : Float64Array.from(uvRec?.props ?? [], Number)) as Float64Array;
+      const read = uvReader(l);
+      for (let v = 0; v < uvs.length / 2; v++) {
+        total++;
+        const [u, w] = read(0, v);
+        if (u === uvs[2 * v] && w === uvs[2 * v + 1]) agree++;
+      }
+    }
+    check(direct.length > 0 && agree === total && total > 0, `${rel}: ByVertice Direct UVs read per vertex (${agree} of ${total} vertices, ${direct.length} layers)`);
+  }
   const files: string[] = [];
   const walk = (dir: string): void => {
     for (const e of readdirSync(dir).sort()) {

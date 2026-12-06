@@ -258,7 +258,7 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### FBX
 
-**Import FBX…** reads binary and ASCII FBX from 6.1 (2006) to 7.7 (Blender, 3ds Max, Maya, Revit, Unity, Unreal), each model through its full transform chain, split by material (per face or per corner). Pictures embedded in the file come in as textures, see-through materials come in see-through, and models hidden in the file come in on a hidden class. An FBX 6.1 file names no units, so it is taken as centimetres.
+**Import FBX…** reads binary and ASCII FBX from 6.1 (2006) to 7.7 (Blender, 3ds Max, Maya, Revit, Unity, Unreal), each model through its full transform chain, split by material (per face or per corner). Pictures embedded in the file come in as textures, see-through materials come in see-through, and models hidden in the file come in on a hidden class. NURBS surfaces (Maya's and 3ds Max's) come in as meshes, as finely as the file's own display setting asks; NURBS curves are left out and counted. An FBX 6.1 file names no units, so it is taken as centimetres.
 
 ### Collada (SketchUp)
 
