@@ -374,6 +374,17 @@ check(model.name === "House" && model.units === "mm", "named after the file, in 
 check(model.storeys.length === 2 && model.storeys[1].elevation === 3000 && model.storeys[1].name === "First Floor", "stories become storeys at their levels");
 check(model.categories[1]?.hidden === true && model.categories.some((c) => c.name === "Archicad Layer 99"), "a hidden layer's category starts hidden; an unlisted layer gets a category of its own");
 
+{
+  // every layer that holds elements hidden: those start shown, with a note, so the model doesn't open empty
+  const allHidden = archicadBuilding({ ...read, attributes: { ...attributes, layers: [...attributes.layers, { ...attributes.layers[0], index: 99 }, { ...attributes.layers[0], index: 0 }].map((l) => ({ ...l, hidden: true })) } }, "Hidden.pla", palette);
+  const used = new Set([...allHidden.walls, ...allHidden.objects].map((e) => e.category));
+  check(
+    [...used].every((i) => !allHidden.categories[i]?.hidden) && allHidden.notes.some((n) => /Every layer with elements was hidden/.test(n)),
+    "a file with every layer that holds elements hidden opens with those layers shown, and says so",
+  );
+  check(!model.notes.some((n) => /Every layer with elements was hidden/.test(n)), "a file with a layer of elements showing keeps its hidden layers hidden");
+}
+
 const w = model.walls.find((x) => x.name === "WALL");
 check(near(w?.start.y, -150) && near(w?.end.x, 5000) && near(w?.thickness, 300), "a wall drawn on its outside face sits on its centreline at its thickness");
 check(near(w?.bottom, 3100) && near(w?.height, 2700) && w?.storey === 1, "the wall stands from its foot above its story to its height");
