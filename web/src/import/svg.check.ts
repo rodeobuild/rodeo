@@ -37,6 +37,88 @@ const bbox = (list: readonly Pt[]): { x0: number; y0: number; x1: number; y1: nu
   y1: Math.max(...list.map((p) => p.y)),
 });
 
+// ---- pictures, entities and units ----------------------------------------------------------------
+
+/** A PNG header of w by h pixels (the IHDR is all the reader needs), as a base64 data URL. */
+const pngUrl = (w: number, h: number): string => {
+  const be = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const bytes = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be(13), 0x49, 0x48, 0x44, 0x52, ...be(w), ...be(h), 8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  return `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`;
+};
+const pngBytes = (w: number, h: number): Uint8Array => Uint8Array.from(atob(pngUrl(w, h).split(",")[1]), (c) => c.charCodeAt(0));
+const picturesOf = (d: DxfDrawing): Extract<DxfEntity["shape"], { kind: "picture" }>[] =>
+  d.entities.flatMap((e) => (e.shape.kind === "picture" ? [e.shape] : []));
+const cornersNear = (got: readonly Pt[], want: readonly Pt[]): boolean => got.length === want.length && want.every((w, i) => near(got[i].x, w.x, 1e-6) && near(got[i].y, w.y, 1e-6));
+
+{
+  // 2 by 1 pixels stretched into a box at (1, 2) 4 by 2 units, drawn at 10 mm over a 10-unit viewBox (y flipped about 10):
+  // corners bottom left, bottom right, top right, top left
+  const d = parseSvg(SVG(TEN, `<image x="1" y="2" width="4" height="2" preserveAspectRatio="none" href="${pngUrl(2, 1)}"/>`));
+  const [p] = picturesOf(d);
+  check(p !== undefined && cornersNear(p.corners, [{ x: 1, y: 6 }, { x: 5, y: 6 }, { x: 5, y: 8 }, { x: 1, y: 8 }]) && p.clip === null, `an embedded PNG is a picture on its box, corners bottom left first (${p ? JSON.stringify(p.corners) : "none"})`);
+  check(p !== undefined && p.bytes.length > 20 && p.file === "" && d.skipped["image"] === undefined, "an embedded picture is not skipped and keeps its bytes");
+}
+{
+  // meet: 2 by 1 pixels in a 4 by 4 box is 4 by 2, centred vertically (its top at 1 and bottom at 3 from the top)
+  const d = parseSvg(SVG(TEN, `<image x="0" y="0" width="4" height="4" href="${pngUrl(2, 1)}"/>`));
+  const [p] = picturesOf(d);
+  check(p !== undefined && cornersNear(p.corners, [{ x: 0, y: 7 }, { x: 4, y: 7 }, { x: 4, y: 9 }, { x: 0, y: 9 }]), "a meet fit keeps the picture's proportion and centres it in the box");
+}
+{
+  // slice: 2 by 1 pixels fill a 4 by 4 box at 4 times, so 2 units either side are cut by the box clip
+  const d = parseSvg(SVG(TEN, `<image x="0" y="0" width="4" height="4" preserveAspectRatio="xMidYMid slice" href="${pngUrl(2, 1)}"/>`));
+  const [p] = picturesOf(d);
+  check(p !== undefined && cornersNear(p.corners, [{ x: -2, y: 6 }, { x: 6, y: 6 }, { x: 6, y: 10 }, { x: -2, y: 10 }]) && p.clip !== null && cornersNear(p.clip, [{ x: 0, y: 6 }, { x: 4, y: 6 }, { x: 4, y: 10 }, { x: 0, y: 10 }]), "a slice fit overflows the box and the box clips it");
+}
+{
+  // the element's own transform moves its corners; with no width or height the picture's own size is used
+  const d = parseSvg(SVG(TEN, `<g transform="translate(5 0)"><image x="0" y="0" href="${pngUrl(2, 1)}"/></g>`));
+  const [p] = picturesOf(d);
+  check(p !== undefined && cornersNear(p.corners, [{ x: 5, y: 9 }, { x: 7, y: 9 }, { x: 7, y: 10 }, { x: 5, y: 10 }]), `the transform moves the picture, and a missing size is the picture's (${p ? JSON.stringify(p.corners) : "none"})`);
+}
+{
+  // a picture not given: its outline, its file listed in missingImages, counted as skipped
+  const d = parseSvg(SVG(TEN, '<image x="0" y="0" width="2" height="2" href="pics/missing.png"/>'));
+  check(d.missingImages?.length === 1 && d.missingImages[0] === "missing.png" && d.skipped["image"] === 1 && picturesOf(d).length === 0 && ofKind(d, "polyline").length === 1, "a picture not given is its outline, listed in missingImages and counted as skipped");
+  // given beside the SVG (by upper-case name, folders dropped), it is a picture
+  const given = parseSvgReport(SVG(TEN, '<image x="0" y="0" width="2" height="2" href="img/Photo.PNG"/>'), new Map([["PHOTO.PNG", pngBytes(2, 2)]]));
+  const [g] = picturesOf(given.drawing);
+  check(g !== undefined && g.file === "Photo.PNG" && given.drawing.missingImages === undefined, "a picture given beside the SVG is placed (its name matched without case or folders)");
+}
+{
+  // an SVG picture is not a raster: its outline is drawn
+  const d = parseSvg(SVG(TEN, `<image x="0" y="0" width="2" height="2" href="data:image/svg+xml;base64,${btoa("<svg/>")}"/>`));
+  check(picturesOf(d).length === 0 && d.skipped["image"] === 1, "an SVG picture is drawn as its outline and counted");
+}
+{
+  // DOCTYPE entities: a markup entity adds its element, an undeclared one is left as written
+  const d = parseSvg(`<?xml version="1.0"?><!DOCTYPE svg [ <!ENTITY box "<rect x='0' y='0' width='5' height='5'/>"> ]><svg xmlns="http://www.w3.org/2000/svg" ${TEN}>&box;<text x="1" y="9">&nothere;</text></svg>`);
+  check(ofKind(d, "fill").length === 1 && d.entities.some((e) => e.shape.kind === "text" && e.shape.text === "&nothere;"), "an entity from the DOCTYPE adds its markup, and an undeclared one is kept as written");
+  const nested = parseSvgReport(`<!DOCTYPE svg [ <!ENTITY a "<rect x='0' y='0' width='5' height='5'/>"> <!ENTITY b "&a;&a;"> ]><svg xmlns="http://www.w3.org/2000/svg" ${TEN}>&b;</svg>`);
+  check(nested.drawing.entities.filter((e) => e.shape.kind === "fill").length === 2, "entities nested in one another expand");
+  const ext = parseSvgReport(`<!DOCTYPE svg [ <!ENTITY e SYSTEM "other.xml"> ]><svg xmlns="http://www.w3.org/2000/svg" ${TEN}><rect width="2" height="2"/></svg>`);
+  check((ext.notes["external entity (not read)"] ?? 0) === 1 && ext.drawing.entities.length > 0, "an external entity is noted and not read");
+  let laughed: string | null = null;
+  try {
+    // each entity holds ten of the one before, so the eighth is 10^8 characters: refused at once, not built
+    let decl = `<!ENTITY e0 "0123456789">`;
+    for (let i = 1; i < 8; i++) decl += ` <!ENTITY e${i} "${`&e${i - 1};`.repeat(10)}">`;
+    parseSvgReport(`<!DOCTYPE svg [ ${decl} ]><svg xmlns="http://www.w3.org/2000/svg" ${TEN}>&e7;</svg>`);
+  } catch (err) {
+    laughed = err instanceof Error ? err.message : String(err);
+  }
+  check(laughed !== null && /expand to too much/.test(laughed), `a file whose entities grow past the limit is refused, not read (${laughed})`);
+}
+{
+  // cap, ch and ic are the font's units: 0.72, 0.5 and 1 em of 16 px, here at 1 user unit per mm
+  const d = parseSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect x="0" y="0" width="1ic" height="1cap"/><rect x="50" y="0" width="1ch" height="1"/></svg>`);
+  const fills = ofKind(d, "fill");
+  const first = bbox(ringOf(fills[0]));
+  check(near(first.x1 - first.x0, 16, 1e-6) && near(first.y1 - first.y0, 11.52, 1e-6), `cap and ic are read as 0.72 and 1 em (${(first.x1 - first.x0).toFixed(3)} by ${(first.y1 - first.y0).toFixed(3)})`);
+  const second = bbox(ringOf(fills[1]));
+  check(near(second.x1 - second.x0, 8, 1e-6), "ch is read as half an em");
+}
+
 // ---- refusal ----------------------------------------------------------------------------------
 
 function refuses(text: string): string | null {
@@ -245,8 +327,9 @@ check(ofKind(parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" display=
   check(ofKind(drawing, "fill").length === 1 && (notes["clip-path (drawn unclipped)"] ?? 0) === 1, "a clip-path is ignored and the content drawn unclipped (noted)");
 }
 {
+  // an image whose bytes do not read as a picture is drawn stretched (its size is not in the header); foreignObject is skipped
   const d = parseSvg(SVG(TEN, '<image href="data:image/png;base64,AAAA" width="1" height="1"/><foreignObject><div/></foreignObject><frobnicate/>'));
-  check(d.skipped["image"] === 1 && d.skipped["foreignObject"] === 1 && d.skipped["frobnicate"] === 1, "image, foreignObject and an unknown element are counted as skipped");
+  check(d.skipped["foreignObject"] === 1 && d.skipped["frobnicate"] === 1 && d.skipped["image"] === undefined && ofKind(d, "picture").length === 1, "an unreadable picture is stretched to its box; foreignObject and an unknown element are counted as skipped");
 }
 {
   const { notes } = parseSvgReport(SVG(TEN, '<marker id="m"><path d="M0 0"/></marker><path d="M0 0 L1 1" marker-end="url(#m)" stroke="black"/>'));
@@ -312,17 +395,21 @@ check(ofKind(parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" display=
 const folder = process.env.SVG_SAMPLES;
 if (folder) {
   const files: string[] = [];
+  // the pictures of every resources folder are taken as given beside the files (resvg's external references name them)
+  const pictures = new Map<string, Uint8Array>();
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (/\.svg$/i.test(name)) files.push(p);
+      if (statSync(p).isDirectory()) {
+        if (name === "resources") for (const r of readdirSync(p)) pictures.set(r.toUpperCase(), new Uint8Array(readFileSync(join(p, r))));
+        walk(p);
+      } else if (/\.svg$/i.test(name)) files.push(p);
     }
   };
   walk(folder);
   for (const f of files.sort()) {
     try {
-      const { drawing, notes } = parseSvgReport(readFileSync(f, "utf8"));
+      const { drawing, notes } = parseSvgReport(readFileSync(f, "utf8"), pictures);
       const kinds: Record<string, number> = {};
       for (const e of drawing.entities) kinds[e.shape.kind] = (kinds[e.shape.kind] ?? 0) + 1;
       console.log(`row ${f.slice(folder.length + 1)} | entities ${JSON.stringify(kinds)} | skipped ${JSON.stringify(drawing.skipped)} | notes ${JSON.stringify(notes)}`);

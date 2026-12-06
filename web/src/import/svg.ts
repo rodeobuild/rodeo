@@ -21,7 +21,16 @@
 // drawn; a nonzero fill with holes is drawn even-odd; a clip-path or mask is ignored (its content is
 // drawn unclipped); a group's opacity is ignored (drawn opaque); a stroke with a partly transparent
 // colour is drawn opaque; text runs with no x are not measured (their position is the last one).
-// Not drawn, counted in `skipped`: image and foreignObject, and every element this reader does not know.
+// Pictures: an `image` with a data URL, or with a file name whose picture was given beside the SVG
+// (the `images` map, by upper-case base name, as DXF's IMAGE reads them), is a `picture` entity on the
+// corners of its placed rectangle after every transform, the way DXF's IMAGE is. preserveAspectRatio
+// fits the picture's pixel size (read from its header) into the box; `slice` clips it to the box. A
+// picture that is not given is drawn as its outline, its name listed in missingImages, and counted in
+// `skipped`. An SVG picture (image/svg+xml) is not a raster, so it is drawn as its outline too.
+// Entities the DOCTYPE declares (`<!ENTITY name "value">`) are expanded in the text before it is read,
+// so an entity that holds markup adds its elements; external and parameter entities are not read.
+//
+// Not drawn, counted in `skipped`: foreignObject, and every element this reader does not know.
 // A marker, a filter and an animation are not drawn or played.
 //
 // SVGZ (gzip) is not read here: the planner unpacks it and passes the text. A file whose root is not
@@ -29,6 +38,7 @@
 
 import type { Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
+import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
 import { type XmlNode, findAll, parseXml } from "./xml.ts";
 
 /** A 2D affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f. */
@@ -45,6 +55,10 @@ const DEFAULT_FONT = 16;
 const MM_PER_PX = 25.4 / 96;
 /** Most nested elements read (svg, g, use and switch together); deeper ones are skipped. */
 const MAX_DEPTH = 200;
+/** Most nested entity references expanded inside one another. */
+const MAX_ENTITY_DEPTH = 8;
+/** Most text the DOCTYPE's entities may expand to; a file past it is refused rather than read (the billion laughs). */
+const MAX_ENTITY_TEXT = 16 * 1024 * 1024;
 /** Most link hops a paint server's href chain is followed. */
 const MAX_HREF = 8;
 
@@ -56,7 +70,7 @@ const SILENT = new Set([
 /** Animation elements, which are not played. */
 const ANIMATION = new Set(["animate", "set", "animateMotion", "animateTransform", "animateColor", "discard"]);
 /** Elements this reader draws. Anything else is counted as skipped. */
-const RENDERED = new Set(["g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text"]);
+const RENDERED = new Set(["g", "a", "svg", "switch", "use", "image", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text"]);
 /** Presentation attributes: they are read from an element's attributes, below its stylesheet and style. */
 const PRESENTATION = [
   "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset",
@@ -273,7 +287,7 @@ function viewBoxMatrix(vb: ViewBox, w: number, h: number, par: string): M {
 
 // ---- lengths, numbers and colours --------------------------------------------------------------
 
-const LENGTH_RE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|mm|cm|in|pt|pc|em|ex|%)?\s*$/;
+const LENGTH_RE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(px|mm|cm|in|pt|pc|em|ex|cap|ch|ic|%)?\s*$/;
 
 /** A length in user units (px); a percentage is of `ref`. Null when it is not a length. */
 function lengthPx(raw: string | undefined, ref: number): number | null {
@@ -289,6 +303,11 @@ function lengthPx(raw: string | undefined, ref: number): number | null {
     case "pc": return v * 16;
     case "em": return v * DEFAULT_FONT;
     case "ex": return v * (DEFAULT_FONT / 2);
+    // the cap height, the width of "0" and the ideographic advance are the font's; without a font they are
+    // taken as 0.72, 0.5 and 1 em (the same as the cap height of the DXF text path)
+    case "cap": return v * CAP_HEIGHT * DEFAULT_FONT;
+    case "ch": return v * (DEFAULT_FONT / 2);
+    case "ic": return v * DEFAULT_FONT;
     case "%": return (v * ref) / 100;
     default: return v;
   }
@@ -689,10 +708,18 @@ const EFFECT_NOTES: Readonly<Record<string, string>> = {
 class Reader {
   readonly out = new Out();
   readonly ids = new Map<string, XmlNode>();
+  /** the pictures given beside the SVG, by upper-case base name */
+  readonly images: ReadonlyMap<string, Uint8Array>;
+  /** the file names of pictures that were not given, in the order their images met them */
+  readonly missing = new Set<string>();
   rules: Rule[] = [];
   vb: ViewBox = { x: 0, y: 0, w: 300, h: 150 };
   diag = 0;
   mm = MM_PER_PX;
+
+  constructor(images: ReadonlyMap<string, Uint8Array>) {
+    this.images = images;
+  }
 
   /** The element's declarations: presentation attributes, then sheet rules in order, then its style attribute. */
   declOf(el: XmlNode): Map<string, string> {
@@ -820,7 +847,7 @@ class Reader {
     }
     const decl = this.declOf(el);
     if (decl.get("display") === "none") return;
-    if (name === "image" || name === "foreignObject") {
+    if (name === "foreignObject") {
       this.out.skip(name);
       return;
     }
@@ -860,6 +887,8 @@ class Reader {
       this.use(el, m, style, layer, nest, chain);
     } else if (name === "text") {
       this.text(el, m, style, layer);
+    } else if (name === "image") {
+      this.image(el, m, style, layer);
     } else {
       this.shape(name, el, m, style, layer);
     }
@@ -900,6 +929,81 @@ class Reader {
       return;
     }
     this.render(target, mu, style, layer, nest + 1, next);
+  }
+
+  /**
+   * An image element: its picture on its box, fitted by preserveAspectRatio, or its outline when the
+   * picture is not given (or is an SVG). Corners go in the order DXF's picture uses: bottom left, bottom
+   * right, top right, top left, so a picture that is not mirrored has no flip.
+   */
+  image(el: XmlNode, m: M, style: CStyle, layer: string): void {
+    if (!style.visible) return;
+    const href = (el.attrs.href ?? el.attrs["xlink:href"] ?? "").trim();
+    let bytes: Uint8Array | null = null;
+    let file = "";
+    if (href.toLowerCase().startsWith("data:")) {
+      const data = dataUrlBytes(href);
+      if (!data) {
+        this.out.note("image data URL not read");
+        this.out.skip("image");
+        return;
+      }
+      if (data.mime !== "image/svg+xml") bytes = data.bytes;
+    } else if (href) {
+      file = hrefFileName(href);
+      bytes = this.images.get(file.toUpperCase()) ?? null;
+      if (!bytes) this.missing.add(file);
+    }
+    const nat = bytes ? pictureSize(bytes) : null;
+    // a missing width or height is the picture's own, kept in its proportion when the other is given
+    const x = len(el.attrs.x, this.vb.w);
+    const y = len(el.attrs.y, this.vb.h);
+    let w = lengthPx(el.attrs.width, this.vb.w);
+    let h = lengthPx(el.attrs.height, this.vb.h);
+    if (nat) {
+      if (w === null && h === null) [w, h] = [nat.width, nat.height];
+      else if (w === null) w = (h as number) * (nat.width / nat.height);
+      else if (h === null) h = w * (nat.height / nat.width);
+    }
+    if (w === null || h === null || !(w > 0 && h > 0)) {
+      this.out.skip("image");
+      return;
+    }
+    // the picture's rectangle inside the box: the viewBox fit of its pixels (none stretches)
+    const par = (el.attrs.preserveAspectRatio ?? "xMidYMid meet").trim();
+    const fit = nat ? viewBoxMatrix({ x: 0, y: 0, w: nat.width, h: nat.height }, w, h, par) : null;
+    const rect = nat && fit ? { x0: x + fit[4], y0: y + fit[5], x1: x + fit[4] + nat.width * fit[0], y1: y + fit[5] + nat.height * fit[3] } : { x0: x, y0: y, x1: x + w, y1: y + h };
+    const box = { x0: x, y0: y, x1: x + w, y1: y + h };
+    const onDrawing = (r: { x0: number; y0: number; x1: number; y1: number }): [Pt, Pt, Pt, Pt] => {
+      const bl = applyM(m, r.x0, r.y1);
+      const br = applyM(m, r.x1, r.y1);
+      const tr = applyM(m, r.x1, r.y0);
+      const tl = applyM(m, r.x0, r.y0);
+      return [bl, br, tr, tl];
+    };
+    if (bytes && nat) {
+      // a slice overflows its box, which then cuts the picture
+      const clip = /\bslice\b/.test(par) && par.split(/\s+/)[0] !== "none" ? onDrawing(box) : null;
+      this.out.entities.push({
+        type: "IMAGE",
+        layer,
+        shape: { kind: "picture", corners: onDrawing(rect), clip, file, bytes },
+        style: { color: 0, weight: null, lineType: null },
+      });
+      return;
+    }
+    if (bytes) {
+      // a picture whose size is not in its header is stretched to its box
+      this.out.entities.push({ type: "IMAGE", layer, shape: { kind: "picture", corners: onDrawing(rect), clip: null, file, bytes }, style: { color: 0, weight: null, lineType: null } });
+      this.out.note("image size not read (stretched to its box)");
+      return;
+    }
+    // the picture is not given: its outline, in the element's colour
+    this.out.skip("image");
+    const c = parseColor(style.color);
+    const color = c && c !== "current" ? c.rgb : 0;
+    const ring = onDrawing(box);
+    this.out.entities.push({ type: "IMAGE", layer, shape: { kind: "polyline", points: [...ring, ring[0]], closed: true }, style: { color, weight: null, lineType: null } });
   }
 
   /** The subpaths of a shape element, in its user units; none when it has no geometry. */
@@ -1130,11 +1234,46 @@ function parseSheet(css: string, out: Out): Rule[] {
 }
 
 /**
- * Reads an SVG document into a drawing and its notes. Throws an Error that says it is not an SVG when the
- * text does not read as XML or its root is not svg.
+ * The document text with the entities its DOCTYPE declares expanded in its body (the DOCTYPE itself is left
+ * for the XML reader to skip). Internal entities with a value are expanded, and what they hold is read as
+ * markup, so an entity can add elements. An external (SYSTEM or PUBLIC) entity and a parameter entity are
+ * not read and are noted. An entity name the DOCTYPE does not declare is left as written. Throws when the
+ * expansion would pass MAX_ENTITY_TEXT, so a file built to grow is refused rather than read.
  */
-export function parseSvgReport(text: string): SvgReport {
-  const src = text.replace(/^﻿/, "");
+function expandEntities(src: string, out: Out): string {
+  const doctype = /<!DOCTYPE[^[>]*\[([\s\S]*?)\]\s*>/.exec(src);
+  if (!doctype) return src;
+  const subset = doctype[1];
+  const decls = new Map<string, string>();
+  for (const m of subset.matchAll(/<!ENTITY\s+([^\s%"'<>]+)\s+(?:"([^"]*)"|'([^']*)')\s*>/g)) decls.set(m[1], m[2] ?? m[3] ?? "");
+  for (const _ of subset.matchAll(/<!ENTITY\s+[^\s%"'<>]+\s+(?:SYSTEM|PUBLIC)\b/g)) out.note("external entity (not read)");
+  for (const _ of subset.matchAll(/<!ENTITY\s+%/g)) out.note("parameter entity (not read)");
+  if (decls.size === 0) return src;
+  let total = 0;
+  const expand = (text: string, depth: number): string => {
+    if (!text.includes("&")) return text;
+    return text.replace(/&([A-Za-z_][\w.-]*);/g, (whole, name: string) => {
+      const v = decls.get(name);
+      if (v === undefined) return whole;
+      if (depth >= MAX_ENTITY_DEPTH) throw new Error("the SVG's entities nest too deep to read");
+      total += v.length;
+      if (total > MAX_ENTITY_TEXT) throw new Error("the SVG's entities expand to too much text to read");
+      out.note("entity reference expanded");
+      return expand(v, depth + 1);
+    });
+  };
+  const end = doctype.index + doctype[0].length;
+  return src.slice(0, end) + expand(src.slice(end), 0);
+}
+
+/**
+ * Reads an SVG document into a drawing and its notes. `images` gives the pictures named beside the SVG, by
+ * upper-case base name (see the header). Throws an Error that says it is not an SVG when the text does not
+ * read as XML or its root is not svg.
+ */
+export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): SvgReport {
+  const reader = new Reader(images);
+  const src = expandEntities(text.replace(/^\ufeff/, ""), reader.out);
   let root: XmlNode;
   try {
     root = parseXml(src);
@@ -1146,7 +1285,6 @@ export function parseSvgReport(text: string): SvgReport {
     throw new Error(`not an SVG file: the root element is <${root.name}>, not <svg>`);
   }
 
-  const reader = new Reader();
   const stack: XmlNode[] = [root];
   for (let n = stack.pop(); n; n = stack.pop()) {
     const id = n.attrs.id;
@@ -1190,14 +1328,15 @@ export function parseSvgReport(text: string): SvgReport {
     mmPerUnit: reader.mm,
     hiddenLayers: new Set<string>(),
     xrefs: [],
+    ...(reader.missing.size > 0 ? { missingImages: [...reader.missing] } : {}),
   };
   return { drawing, notes: reader.out.notes };
 }
 
 /**
  * Reads an SVG document (the text of a .svg file) into a drawing in the same form a DXF or DGN reads to.
- * Throws an Error when the text is not an SVG. See parseSvgReport for the notes.
+ * Throws an Error when the text is not an SVG. See parseSvgReport for the notes and for `images`.
  */
-export function parseSvg(text: string): DxfDrawing {
-  return parseSvgReport(text).drawing;
+export function parseSvg(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
+  return parseSvgReport(text, images).drawing;
 }

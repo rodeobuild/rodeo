@@ -666,8 +666,8 @@ Checked without the program by: qpdf's check (through pikepdf), pdfinfo, and pdf
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| SVG 1.1 | version="1.1" | 2003 | 🟡 | 🟡 | `1.1` (default) | shapes, paths, text, use and symbols, style sheets and Inkscape or Illustrator layers; a gradient is its middle colour, and pictures, clips, masks and markers are not drawn |
-| SVG 2 |  | 2018 | 🟡 | ⬜ |  | href without xlink is read; mesh gradients, paint-order and transform-origin are not |
+| SVG 1.1 | version="1.1" | 2003 | 🟡 | 🟡 | `1.1` (default) | shapes, paths, text, use and symbols, style sheets and Inkscape or Illustrator layers; pictures are read when embedded or given beside the file, and the DOCTYPE's internal entities are expanded; a gradient is its middle colour; clips, masks and markers are not drawn |
+| SVG 2 |  | 2018 | 🟡 | ⬜ |  | href is read, and written beside xlink:href; mesh gradients, paint-order and transform-origin are not |
 
 ### Encapsulated PostScript (.eps)
 

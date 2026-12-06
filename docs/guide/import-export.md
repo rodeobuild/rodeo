@@ -32,7 +32,7 @@ Publishing sets keep a choice under a name, per drawing, in this browser.
 
 ## Exporting 2D drawings and images
 
-Drawings export as DXF and SVG, and with **Export EPSF…**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
+Drawings export as DXF and SVG (an SVG at its size in millimetres, with gradient fills and font names), and with **Export EPSF…**, **Export Metafile** (.emf, its text in Arial) and **Export Image File…**.
 
 ### Export DXF…
 
@@ -102,9 +102,9 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 
 ### SVG files
 
-**File › Import › Import SVG…**, **File › Open** or dropping a `.svg` (or a gzipped `.svgz`) brings an SVG drawing in as lines, shapes, fills and texts, in the size the file gives (millimetres, inches, points or pixels at 96 to the inch). Rectangles, circles, ellipses, lines, polylines, polygons and paths (curves and arcs too) come in with their stroke colour, width and dashes, and their fill. Groups, `use` copies and symbols are drawn where they are placed, style sheets are read, and each Inkscape or Illustrator layer is a class.
+**File › Import › Import SVG…**, **File › Open** or dropping a `.svg` (or a gzipped `.svgz`) brings an SVG drawing in as lines, shapes, fills and texts, in the size the file gives (millimetres, inches, points or pixels at 96 to the inch). Rectangles, circles, ellipses, lines, polylines, polygons and paths (curves and arcs too) come in with their stroke colour, width and dashes, and their fill. Groups, `use` copies and symbols are drawn where they are placed, style sheets are read, and each Inkscape or Illustrator layer is a class. Pictures come in as pictures, in their place and size: one inside the SVG always, one the SVG names as a file when you pick or drop the picture with it (else its outline, and a note says which file to drop).
 
-**Limits:** a gradient comes in as its middle colour and a pattern fill as no fill. Pictures inside the SVG, clipping paths, masks, markers and filters are left out and counted, and see-through fills come in solid. Text keeps its place and size but not its font.
+**Limits:** a gradient comes in as its middle colour and a pattern fill as no fill. Clipping paths, masks, markers and filters are left out and counted, and see-through fills come in solid. Text keeps its place and size but not its font.
 
 ### HPGL plot files
 

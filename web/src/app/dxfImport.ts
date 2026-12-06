@@ -145,13 +145,14 @@ function binaryKind(name: string): "DWG" | "DGN" | "SVG" | "HPGL" {
 /**
  * A binary drawing file's bytes read into the walk's drawing: a DWG by the DWG reader, with the external
  * references given; a MicroStation V7 DGN by the DGN reader (import/dgn.ts), which has no references and
- * only a model space. A V8 DGN is refused there, with what to do instead.
+ * only a model space. A V8 DGN is refused there, with what to do instead. `images` are the pictures given with
+ * the file (an SVG's `image` elements look theirs up there, by upper-case file name).
  */
-function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>): DwgDrawing {
-  // an SVG's lines, shapes and text, by the SVG reader (import/svg.ts); a .svgz is gzipped
+function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>, images?: ReadonlyMap<string, Uint8Array>): DwgDrawing {
+  // an SVG's lines, shapes, text and pictures, by the SVG reader (import/svg.ts); a .svgz is gzipped
   if (isSvgName(name)) {
     const text = new TextDecoder().decode(bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzip(bytes) : bytes);
-    return { ...parseSvg(text), release: "SVG", space: "model", unreadable: {} };
+    return { ...parseSvg(text, images), release: "SVG", space: "model", unreadable: {} };
   }
   // a plotter's pen strokes, in plotter units, each pen a layer (import/hpgl.ts)
   if (isHpglName(name)) return { ...parseHpgl(bytes), release: "HP-GL", space: "model", unreadable: {} };
@@ -175,9 +176,10 @@ export async function importDroppedDwg(file: File, scene: Scene, view: View, opt
 /** Imports a DWG file's bytes into the active layer, with the external references it needs; the outcome is shown in the selection and a toast. */
 export async function importDwgBytes(bytes: Uint8Array, name: string, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
   if (!readyToImport(binaryKind(name))) return;
-  const drawing = await readDwg(bytes, name);
+  const images = await siblingImages(options.siblings);
+  const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
-  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs), options);
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options);
   if (read) await placeDwg(await withSolids(read.drawing, name), bytes, name, scene, view, read.missing);
 }
 
@@ -186,10 +188,11 @@ export async function importDwgBytes(bytes: Uint8Array, name: string, scene: Sce
  * read leaves no empty drawing behind, then imported into the new drawing `fresh` opens.
  */
 export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () => Promise<void>, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
-  const drawing = await readDwg(bytes, name);
+  const images = await siblingImages(options.siblings);
+  const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
   // the references are asked for before the new drawing opens, so Cancel opens nothing
-  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs), options);
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options);
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
   const before = store.session;
@@ -199,9 +202,9 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
 }
 
 /** A DWG file's bytes read, or null when they cannot be (and a toast says why). */
-async function readDwg(bytes: Uint8Array, name: string): Promise<DwgDrawing | null> {
+async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<string, Uint8Array>): Promise<DwgDrawing | null> {
   try {
-    return await whileShown(name, bytes.length, () => readBinary(bytes, name));
+    return await whileShown(name, bytes.length, () => readBinary(bytes, name, undefined, images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
     fileIn(bytes, name, errorMessage(err));
@@ -212,7 +215,13 @@ async function readDwg(bytes: Uint8Array, name: string): Promise<DwgDrawing | nu
 async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, scene: Scene, view: View, missing: readonly string[]): Promise<void> {
   // a sheet with nothing in model space is read from its paper space, and the toast says so
   const from = drawing.space === "paper" ? " from its paper space" : "";
-  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, `Import ${binaryKind(name)}`, scene, view, from, missing))) fileIn(bytes, name);
+  // the pictures it shows (an SVG's images, given beside it or inside it)
+  const pictures = await fitPictures(drawing, await decodePictures(drawing));
+  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, `Import ${binaryKind(name)}`, scene, view, from, missing, pictures))) fileIn(bytes, name);
+  if (drawing.missingImages?.length) {
+    const n = drawing.missingImages.length;
+    toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the ${binaryKind(name)} together with ${drawing.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
+  }
 }
 
 /** Files from this many bytes up show the loading bar while they are read and while they are placed. */

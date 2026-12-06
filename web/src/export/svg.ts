@@ -9,7 +9,7 @@ import { composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
 import { joinParts } from "./parts.ts";
-import type { Attributes, BBox, ClassInfo, Clip, DropShadow, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
+import type { Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
 
 const DEFAULT_STROKE = "#1d1d1f";
 const GRAYED_OPACITY = "0.3";
@@ -45,13 +45,19 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   const boxes: BBox[] = [];
   const clips = new Map<string, ClipDef>();
   const filters: string[] = [];
+  const paints: Paints = {
+    ids: new Map(),
+    defs: [],
+    used: usedIds,
+    stops: new Map(doc.resources().flatMap((r): [number, GradientStop[]][] => (r.kind === "gradient" && r.gradient && r.gradient.length > 0 ? [[r.index, r.gradient]] : []))),
+  };
   const groups: string[][] = [];
 
   for (const layerId of layerIds) {
     const layer = findLayer(layers, layerId);
     const id = uniqueId(sanitizeId(layer.name), usedIds);
     const label = layer.title ? `${layer.name} (${layer.title})` : layer.name;
-    const body = renderLayer(doc, layer, classes, lineTypes, boxes, clips, filters, usedIds);
+    const body = renderLayer(doc, layer, classes, lineTypes, boxes, clips, filters, usedIds, paints);
     const group = [`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${xmlEscape(label)}">`];
     for (const piece of body) group.push(piece);
     group.push("</g>\n");
@@ -59,10 +65,13 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   }
 
   const bounds = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
+  // the root's size is the viewBox's, which is in world millimetres, so a viewer or a print dialog sees the page's size
+  const [, , vbW, vbH] = viewBox(bounds).split(" ").map(Number);
   // the clips come last, once every layer has made them; the pieces are joined into pieces of a few MB
   const out: string[] = [
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ` +
+      `xmlns:xlink="http://www.w3.org/1999/xlink" width="${num(vbW)}mm" height="${num(vbH)}mm" ` +
       `viewBox="${viewBox(bounds)}" fill="none">\n`,
   ];
   // a loop, not a spread: a spread argument list is refused past a few hundred thousand pieces
@@ -74,6 +83,11 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   if (filters.length > 0) {
     out.push("<defs>");
     pushAll(filters);
+    out.push("</defs>\n");
+  }
+  if (paints.defs.length > 0) {
+    out.push("<defs>");
+    pushAll(paints.defs);
     out.push("</defs>\n");
   }
   for (const group of groups) pushAll(group);
@@ -154,6 +168,7 @@ function renderLayer(
   clips: Map<string, ClipDef>,
   filters: string[],
   usedIds: Set<string>,
+  paints: Paints,
 ): string[] {
   const byClass = new Map<number, { name: string; grayed: boolean; frags: Frag[] }>();
   // sections and details draw from their caches, which their data visualisations can restyle
@@ -168,7 +183,7 @@ function renderLayer(
     const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
     const cls = classes.get(obj.classIndex);
     if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
-    const look = lookOf(doc, obj, style, layer.scale, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s);
+    const look = lookOf(doc, obj, style, layer.scale, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s, paints);
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     const dash = dashPattern(lineStyle, lineTypes, layer.scale);
     const outline = shapeSvg(shape, look, dash, doc.fonts());
@@ -209,7 +224,8 @@ function renderLayer(
         const visibility = withContainers(own, obj, (i) => vpClasses.get(i) ?? classes.get(i)?.visibility);
         if (visibility === "hidden") continue;
         const shape = mapShape(obj.shape, m);
-        const look = lookOf(doc, obj, style, paper, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m));
+        // a gradient's layout is in the drawing's own coordinates, so a viewport's objects keep the flat colour
+        const look = lookOf(doc, obj, style, paper, grounds, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, kids.get(obj.id)), (s) => mapShape(s, m), null);
         if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
         const outline = shapeSvg(shape, look, dashPattern(lineStyle, lineTypes, paper), doc.fonts());
         if (outline === null) continue;
@@ -316,11 +332,24 @@ interface Pen {
   opacity: number;
 }
 
-/** How a shape is filled: a colour and an opacity 0..1; `holes` are left open (the fill runs even-odd round them). */
+/** How a shape is filled: a colour and an opacity 0..1; `holes` are left open (the fill runs even-odd round them). `paint` is a gradient's url, drawn instead of the colour. */
 interface Fill {
   color: string;
   opacity: number;
   holes: Pt[][];
+  paint?: string;
+}
+
+/** The gradients the drawing's objects use: one gradient element per resource and layout, by its key, and the defs they go in. */
+export interface Paints {
+  /** key (resource, shape and layout) to the element's id */
+  readonly ids: Map<string, string>;
+  /** the gradient elements, written in the document's defs */
+  readonly defs: string[];
+  /** the ids the document has taken, shared with the clips and filters */
+  readonly used: Set<string>;
+  /** each gradient resource's colour stops, by resource index */
+  readonly stops: ReadonlyMap<number, GradientStop[]>;
 }
 
 /** What an object draws with: its pen (null when it draws no outline) and its fill (null when it paints none). */
@@ -351,6 +380,7 @@ function lookOf(
   hole: boolean,
   holes: readonly ObjectInfo[],
   place: (s: Shape) => Shape,
+  paints: Paints | null,
 ): Look {
   const base = obj.attrs;
   const a: Attributes | null = base ? { ...base, fillPattern: obj.wireframe ? 0 : (style?.fillPattern ?? base.fillPattern), lineStyle: style?.lineStyle ?? base.lineStyle } : null;
@@ -365,9 +395,42 @@ function lookOf(
     const back = style?.fillBack ?? doc.color(a.fillBack);
     const color = ground !== undefined ? doc.color(ground) : bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back;
     const open = holes.flatMap((h) => (h.shape && "points" in h.shape ? [place(h.shape).points] : []));
-    fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open };
+    // a gradient fill with its layout is the gradient element; a flat colour is the fallback
+    const paint = paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null;
+    fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open, ...(paint ? { paint } : {}) };
   }
   return { pen, fill, ink };
+}
+
+/**
+ * The url of the gradient element for a gradient resource laid by `map`, made the first time it is asked
+ * for. A linear gradient runs from the map's origin to its u end; a radial one is centred on the origin and
+ * reaches u (its v axis is not drawn). Null when the gradient has no stops or no length: the flat colour is used.
+ */
+export function gradientPaint(paints: Paints, index: number, map: FillMapping): string | null {
+  const stops = paints.stops.get(index);
+  const linear = map.shape !== 2;
+  const length = Math.hypot(map.u.x - map.origin.x, map.u.y - map.origin.y);
+  if (!stops || !(length > 0)) return null;
+  const key = [index, linear ? 1 : 2, map.origin.x, map.origin.y, map.u.x, map.u.y].map((v) => num(v)).join("|");
+  let id = paints.ids.get(key);
+  if (id === undefined) {
+    id = uniqueId("gradient", paints.used);
+    paints.ids.set(key, id);
+    const o = map.origin;
+    const u = map.u;
+    const geometry = linear
+      ? `x1="${num(o.x)}" y1="${num(-o.y)}" x2="${num(u.x)}" y2="${num(-u.y)}"`
+      : `cx="${num(o.x)}" cy="${num(-o.y)}" r="${num(length)}"`;
+    // the stops in order of position, each clamped to 0..1; the midpoint of a blend is not written (SVG has none)
+    const list = [...stops]
+      .sort((a, b) => a.at - b.at)
+      .map((st) => `<stop offset="${num(Math.min(1, Math.max(0, st.at)))}" stop-color="${xmlEscape(st.color)}"${st.opacity < 1 ? ` stop-opacity="${num(Math.max(0, st.opacity))}"` : ""}/>`)
+      .join("");
+    const tag = linear ? "linearGradient" : "radialGradient";
+    paints.defs.push(`<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${geometry}>${list}</${tag}>`);
+  }
+  return `url(#${id})`;
 }
 
 /** The attributes of a line drawn with `pen`. */
@@ -377,7 +440,7 @@ function strokeOf(pen: Pen): string {
 
 /** The attributes of a shape filled with `fill`. */
 function fillOf(fill: Fill): string {
-  return `fill="${fill.color}"${fill.opacity < 1 ? ` fill-opacity="${num(fill.opacity)}"` : ""}${fill.holes.length ? ' fill-rule="evenodd"' : ""} stroke="none"`;
+  return `fill="${fill.paint ?? fill.color}"${fill.opacity < 1 ? ` fill-opacity="${num(fill.opacity)}"` : ""}${fill.holes.length ? ' fill-rule="evenodd"' : ""} stroke="none"`;
 }
 
 function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly string[] = []): string | null {
@@ -572,8 +635,7 @@ function textSvg(s: Shape, fill: string, fonts: readonly string[]): string | nul
   if (laid) {
     const anchor = laid.hAlign === 2 ? "middle" : laid.hAlign === 3 ? "end" : "start";
     const turn = (p: Pt) => (laid.angle ? ` transform="rotate(${num(-laid.angle)} ${num(p.x)} ${num(-p.y)})"` : "");
-    const name = s.fontIndex === undefined ? undefined : fonts[s.fontIndex];
-    const family = name ? `'${xmlEscape(name.replace(/'/g, ""))}', ${FONT_FAMILY}` : FONT_FAMILY;
+    const family = familyOf(s, fonts);
     const style =
       (s.bold ? ` font-weight="bold"` : "") + (s.italic ? ` font-style="italic"` : "") + (s.underline ? ` text-decoration="underline"` : "");
     return laid.lines
@@ -592,16 +654,24 @@ function textSvg(s: Shape, fill: string, fonts: readonly string[]): string | nul
   const tspans = lines
     .map((line, i) => `<tspan x="${num(b.x0)}" y="${num(-b.y1 + size * (i + 1))}">${xmlEscape(line)}</tspan>`)
     .join("");
-  return `<text font-size="${num(size)}" font-family="${FONT_FAMILY}" fill="${fill}" stroke="none">${tspans}</text>`;
+  return `<text font-size="${num(size)}" font-family="${familyOf(s, fonts)}" fill="${fill}" stroke="none">${tspans}</text>`;
+}
+
+/** The font family of a text: its own font by name, then the fixed family as the fallback. */
+function familyOf(s: Shape, fonts: readonly string[]): string {
+  const name = s.fontIndex === undefined ? undefined : fonts[s.fontIndex];
+  return name ? `'${xmlEscape(name.replace(/'/g, ""))}', ${FONT_FAMILY}` : FONT_FAMILY;
 }
 
 function imageSvg(s: Shape): string | null {
   const b = s.bbox;
   if (!b || !s.image || s.image.length === 0) return null;
   const mime = xmlEscape(s.imageMime ?? sniffMime(s.image));
+  // href is the SVG 2 spelling and xlink:href the SVG 1.1 one, so both kinds of viewer show the picture
+  const data = `data:${mime};base64,${toBase64(s.image)}`;
   return (
     `<image x="${num(b.x0)}" y="${num(-b.y1)}" width="${num(b.x1 - b.x0)}" height="${num(b.y1 - b.y0)}" ` +
-    `preserveAspectRatio="none" href="data:${mime};base64,${toBase64(s.image)}"/>`
+    `preserveAspectRatio="none" href="${data}" xlink:href="${data}"/>`
   );
 }
 
