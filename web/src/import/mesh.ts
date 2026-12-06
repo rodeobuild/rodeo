@@ -66,9 +66,22 @@ export interface MeshFile {
    * part's `group` and the tag it is on as a part's `tag`. `points` sizes a text in points on paper instead (a Rhino text dot, which has no size in
    * the model), so the layer it comes in on scales it as it does its own text; its `height` is then the 1:1 size.
    * `fill` is a closed shape's fill: a colour fills it solid, null leaves it empty (an outline), and none takes
-   * the drawing's own attributes.
+   * the drawing's own attributes. `weight` is the pen's weight on paper in millimetres (a Rhino plot weight), and
+   * `lineType` a dashed line's type: its name and its pattern in millimetres in the model, dashes positive, gaps
+   * negative and dots 0, as a DXF line type's (the import finds or makes the drawing's line type for it, scaled by
+   * the layer it comes in on). Left out, each takes the drawing's own attributes.
    */
-  shapes?: { shape: NewShape; group?: string; tag?: string; color?: { r: number; g: number; b: number }; fill?: { r: number; g: number; b: number } | null; points?: number; source?: string }[];
+  shapes?: {
+    shape: NewShape;
+    group?: string;
+    tag?: string;
+    color?: { r: number; g: number; b: number };
+    fill?: { r: number; g: number; b: number } | null;
+    weight?: number;
+    lineType?: { name: string; dashes: number[] };
+    points?: number;
+    source?: string;
+  }[];
   /**
    * the model as a tree whose repeated parts are symbols (a SketchUp file's components), in the
    * file's units, z up; its `parts` are then empty

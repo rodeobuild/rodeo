@@ -12,7 +12,6 @@ import { readContainer } from "./container.ts";
 import { splitRecords } from "./records.ts";
 import { colourTable, fontEntries, meshWords, sweepAngles } from "./vwxMeasure.ts";
 import { openVwx } from "./index.ts";
-import { buildModel3d } from "./model3d.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -190,7 +189,7 @@ if (rosetta) {
   // the sweep drawn in 3D starts and ends where Vectorworks' own STEP export of the same case has its caps:
   // the profile's outer corner at (19.89, 2.5, 8.54), 12.5 degrees from +z, and its top 3.39 (4.25 x 287.5 / 360) higher at 300 degrees
   const asym = `${rosetta}/files/spatial.sweep.asym/spatial.sweep.asym.v2023.vwx`;
-  const mesh = buildModel3d(openVwx(new Uint8Array(readFileSync(asym)), "spatial.sweep.asym.v2023.vwx").doc)[0];
+  const mesh = openVwx(new Uint8Array(readFileSync(asym)), "spatial.sweep.asym.v2023.vwx").doc.model3d()[0];
   const t = mesh?.triangles ?? new Float32Array();
   let low = Infinity;
   let high = -Infinity;

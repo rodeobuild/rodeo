@@ -10,6 +10,9 @@ import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT, TEXT_LINE_HEIGHT } from "../core/geometry.ts";
 import { helveticaWidth } from "../core/helvetica.ts";
+import { paperDashes } from "./dashes.ts";
+
+export { paperDashes };
 import type { MeshView } from "./mesh.ts";
 
 /**
@@ -35,10 +38,6 @@ const DEG = Math.PI / 180;
 const TWO_PI = 2 * Math.PI;
 /** A DXF text height is the cap height, about 0.72 of the em that openvwx stores as text size (see export/dxf.ts). */
 const CAP_HEIGHT = 0.72;
-/** A dot in a line type, in paper inches, when it becomes a Rodeo line type. */
-const DOT = 0.01;
-/** Most dash and gap pairs a Rodeo line type holds (see writeLineType). */
-const MAX_PAIRS = 5;
 /** Most dashes one hatch's pattern may be cut into; a denser one is skipped. */
 /** Most faces the meshes of one drawing may hold; a mesh that would pass it is skipped. */
 const BLACK = 0x000000;
@@ -3608,25 +3607,3 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
   });
 }
 
-/**
- * A DXF line type's pattern (dashes positive, gaps negative, dots 0) as a Rodeo line type's:
- * alternating dash and gap lengths in paper inches (`k` per file unit), from a dash, neighbours of
- * one kind run together and a dot a short dash; at most MAX_PAIRS pairs. Null when it has no gap.
- */
-export function paperDashes(pattern: readonly number[], k: number): number[] | null {
-  const runs: { dash: boolean; len: number }[] = [];
-  for (const d of pattern) {
-    const dash = d >= 0;
-    const len = d === 0 ? DOT : Math.abs(d) * k;
-    const last = runs[runs.length - 1];
-    if (last && last.dash === dash) last.len += len;
-    else runs.push({ dash, len });
-  }
-  // start on a dash; a dash at both ends is one dash across the repeat
-  const first = runs.findIndex((r) => r.dash);
-  if (first < 0 || !runs.some((r) => !r.dash)) return null;
-  const turned = [...runs.slice(first), ...runs.slice(0, first)];
-  if (turned.length > 1 && turned[turned.length - 1].dash) turned[0].len += turned.pop()?.len ?? 0;
-  const out = turned.slice(0, 2 * MAX_PAIRS).map((r) => +r.len.toPrecision(9));
-  return out.length >= 2 && out.some((v) => v > 0) ? out : null;
-}

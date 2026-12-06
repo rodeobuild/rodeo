@@ -26,6 +26,7 @@
 // STEP file is. New meshes copy their settings from one in the drawing, as Convert to Mesh
 // does, or from the built-in one in a drawing that has none.
 
+import { lineStyles, type NamedDashes } from "./lineStyles.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
@@ -699,6 +700,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
       const classes = tagged ? model.parts.map((p) => classOf(p.tag)) : undefined;
       // the file's colours exactly, added to the drawing's colour table where it hasn't them
       const colorOf = exactColors(s, [...model.parts.map((p) => p.color), ...shapes.flatMap((sh) => [sh.color, sh.fill ?? undefined])]);
+      // a 2D object's line type as one of the drawing's, its dashes in millimetres scaled to paper by the layer's scale
+      const styleOf = lineStyles(s, 1, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
       const attrs = model.parts.map(attrsMaker(colorOf));
       let made: { count: number; top: string };
       // the group holding the whole import is named after the file, which exports then carry
@@ -738,7 +741,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
             const { shape, points } = shapes[i];
             return points !== undefined && shape.kind === "text" ? { ...shape, height: points * mmPerPt(layerId) } : shape;
           }),
-          shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i])),
+          shapeAt.map((i) => shapeAttrs(drawAttrs, colorOf, shapes[i], styleOf)),
         );
         // each group's objects, in the file's order
         const byGroup: { name: string; ids: string[] }[] = [];
@@ -832,6 +835,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
     s.batch(() => {
       const classOf = tagClasses(s);
       const colorOf = exactColors(s, [...treeColors(tree), ...(model.tags ?? []).map((t) => t.color)]);
+      const styleOf = lineStyles(s, 1, s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1);
       fileTags(s, model, classOf, colorOf);
       const attrsOf = attrsMaker(colorOf);
       const textureOf = textureMaker(s, model.textures ?? [], specs);
@@ -849,7 +853,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         // 2D objects are in millimetres already; a text sized in points takes the layer's scale
         shapes: (n.shapes ?? []).map((sh) => ({
           shape: sh.points !== undefined && sh.shape.kind === "text" ? { ...sh.shape, height: sh.points * mmPerPt(layerId) } : sh.shape,
-          attrs: shapeAttrs(drawAttrs, colorOf, sh),
+          attrs: shapeAttrs(drawAttrs, colorOf, sh, styleOf),
           ...(sh.tag ? { classIndex: classOf(sh.tag) } : {}),
         })),
         groups: n.groups.map((g) => ({ ...node(g), name: g.name, ...(g.tag ? { classIndex: classOf(g.tag) } : {}) })),
@@ -1236,11 +1240,15 @@ function treeColors(tree: MeshTree): MeshPart["color"][] {
 function shapeAttrs(
   drawAttrs: Partial<Attributes> | undefined,
   colorOf: (c: NonNullable<MeshPart["color"]>) => number,
-  sh: Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill">,
+  sh: Pick<NonNullable<MeshFile["shapes"]>[number], "color" | "fill" | "weight" | "lineType">,
+  styleOf?: (lt: NamedDashes | null) => number,
 ): Partial<Attributes> | undefined {
-  if (!sh.color && sh.fill === undefined) return drawAttrs;
+  if (!sh.color && sh.fill === undefined && sh.weight === undefined && !sh.lineType) return drawAttrs;
   const a: Partial<Attributes> = { ...drawAttrs };
   if (sh.color) a.penFore = colorOf(sh.color);
+  // a plot weight on paper, in mils as the drawing keeps it; a dashed line type as the drawing's own
+  if (sh.weight !== undefined && sh.weight > 0) a.lineWeight = Math.max(1, Math.round((sh.weight * 1000) / 25.4));
+  if (sh.lineType && styleOf) a.lineStyle = styleOf(sh.lineType);
   if (sh.fill === null) a.fillPattern = 0;
   else if (sh.fill) {
     const c = colorOf(sh.fill);
