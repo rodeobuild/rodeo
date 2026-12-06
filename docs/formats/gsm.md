@@ -12,7 +12,7 @@ A library part is one Archicad object (a door, window, lamp, chair, plant, stair
 | Checks | `web/src/import/gdl/*.check.ts` (13 files), `web/src/import/archicad/libparts.check.ts`, `web/src/import/archicad/pard.check.ts`, `web/src/import/archicad/componentGlobals.check.ts`, `web/src/import/archicad/railingGlobals.check.ts`, `web/src/import/archicad/railingParts.check.ts`; the sample-project checks run only when `GDL_CORPUS` is set |
 | References | Graphisoft's GDL Reference Guide (public: https://gdl.graphisoft.com/reference-guide), the basis of every command layout in the code; [GRAPHISOFT/vscode-gdl](https://github.com/GRAPHISOFT/vscode-gdl) (Archicad 29 GDL keyword set, GDL-XML and HSF; licence MIT per the survey), [byewind1/openbrep](https://github.com/byewind1/openbrep) (converts .gsm to HSF through Graphisoft's LP_XMLConverter), [malamalca/vscode-gdl-syntax-highlighter](https://github.com/malamalca/vscode-gdl-syntax-highlighter) (keyword list, stale since 2020), [runxel/GDL-sublime](https://github.com/runxel/GDL-sublime) (completion lists). Source: the open-source survey `arch-bim-a` |
 | Test files | Graphisoft's public sample projects (Hillside House, Villa Patio, Grow, S-Office named in the checks); the Water Educational Center and Vacation Home samples; a private sample for the rest. Every check on real parts needs the packed-library corpus (see [web/src/import/gdl/README.md](../../web/src/import/gdl/README.md)) |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Last swept | 2026-12-06 against `81949346` |
 
 ## Versions
 
@@ -168,13 +168,13 @@ Code: `web/src/import/gdl/parser.ts` (blocks compiled to jumps), `web/src/import
 
 ### Macros and parameters
 
-Code: `web/src/import/gdl/interp.ts` (`callMacro`, `resolveMacro`), `web/src/import/gdl/host.ts`
+Code: `web/src/import/gdl/interp.ts` (`callMacro`, `resolveMacro`), `web/src/import/gdl/host.ts`, `web/src/import/archicad/modelViewOptions.ts`
 
 - [ ] 🟡 **CALL name (positional, named, and ALL)** — all — Rodeo: reads — the macro's own variables start from its PARAMETERS defaults, then the caller's variables of the same names when ALL is given, then named values, then positional ones in parameter order; the macro runs its script of the caller's kind (3D or 2D) with the master in front; checked by `interp.check.ts` (7 cases)
 - [ ] 🟡 **PARAMETERS name = value (and RETURNED_PARAMETERS)** — all — Rodeo: reads — PARAMETERS assigns the named variables of the running script at once; the values a macro's END gives are what its caller gets back
-- [ ] 🟡 **Macro lookup in the packed library** — all — Rodeo: reads — the name as given, without `.gsm`, with it, and in lower and upper case; a name the library lacks counts as "no macro" and the call is skipped
+- [ ] 🟡 **Macro lookup in the packed library** — all — Rodeo: reads — the name as given, without `.gsm`, with it, and in lower and upper case; a name the library lacks counts as "no macro" and the call is skipped. A part's macros come from its own packed library first (the `.lcf` its folders name), since a project can pack a migration library with its own copies of the same macros (dfc7bb93)
 - [ ] 🟡 **Macro's own transformations and buffer** — all — Rodeo: reads — a macro's DEL cannot reach its caller's transformations (it starts above them); its PUT/GET buffer starts empty
-- [ ] 🟡 **Library global parameters (LIBRARYGLOBAL object, parameter, out)** — all — Rodeo: reads — the object's parameter default, not the project's Model View Options (those are not read); 0 when the part is not found
+- [ ] 🟡 **Library global parameters (LIBRARYGLOBAL object, parameter, out)** — all — Rodeo: reads — the value from the project's Model View Options combination in use (`modelViewOptions.ts`, see [pln.md](pln.md)), else the object's parameter default; 0 when the part is not found (4b03f7a1). Saved views that use another combination are not followed
 - [ ] ⬜ **CALLFUNCTION (Archicad add-on functions)** — 25 27 29 — Rodeo: — — not registered; a stair beam's script calls it (commit 147edda4) and Rodeo draws that beam with its stringer fallback instead
 - [ ] ⬜ **OPEN, INPUT, OUTPUT, CLOSE (file add-ons)** — all — Rodeo: — — not registered; a script that uses them is skipped at those statements
 
@@ -213,7 +213,7 @@ Code: `web/src/import/gdl/prims3d.ts`, `web/src/import/gdl/prisms.ts`, `web/src/
 - [ ] 🟡 **PRISM (n, h, x, y…) and PRISM_ (with status)** — all — Rodeo: reads — flat prism of height h from z 0 (below 0 when h is negative); holes kept, arcs divided by status (polygon.ts bits: 1 lower edge, 2 vertical, 4 upper, 8 side, 64 current direction only, 100 and up are segment, arc, move codes)
 - [ ] 🟡 **CPRISM_ (top, bottom, side, n, h, x, y, status)** — all — Rodeo: reads — flat prism with its own materials
 - [ ] 🟡 **CPRISM_{2} (with z per point and side material)** — all — Rodeo: reads — layout from the sample projects
-- [ ] ⬜ **CPRISM_{3}, CPRISM_{4}** — all — Rodeo: — — not registered; counted as unknown commands
+- [ ] 🟡 **CPRISM_{3}, CPRISM_{4} (top, bottom, side, mask, n, h, rows as {2})** — all — Rodeo: reads — a flat prism like CPRISM_{2}; the mask between the materials and n (texture and edge options) is skipped, not applied (6aca5756). Archicad's library draws window frames, mirrors and shelf rods with them; `prisms.check.ts` covers both
 - [ ] 🟡 **BPRISM_ (bent prism, radius)** — all — Rodeo: reads — the prism bent on a radius
 - [ ] 🟡 **SPRISM_ and SPRISM_{2} (sloped prism)** — all — Rodeo: reads — cut by one sloped plane (SPRISM_) or two planes (SPRISM_{2}, layout from the samples)
 - [ ] 🟡 **FPRISM_ and HPRISM_ (hill prism, rounded ramp)** — all — Rodeo: reads — HPRISM_'s status 1 hides the hill's edges; FPRISM_ and HPRISM_ take the hill's height and thickness as given
@@ -363,7 +363,7 @@ Code: `web/src/import/gdl/interp.ts` (unknown command warning)
 - PRSC, VLSC, UISC, FMSC and BMSC are named in `libparts.ts` but never compiled. What a parameter's validity checks or VALUES lists do to a placed part is unknown to the code.
 - The 3DBN section is read only with layouts 4012 and 4020 (Designer Chair 01 and 13 sample parts). Other layouts, and whether the section also holds materials, are not known.
 - `gdl/README.md` lists CWALL_, XWALL_ and BEAM under prisms.ts, but `prisms.ts` registers only BWALL_ (as not drawn yet). The README is out of date there; the commands are unknown to the interpreter.
-- CPRISM_{3} and CPRISM_{4} are in the list of commands this ledger was asked to cover; whether any part in a file uses them is not recorded, and they are not registered.
+- CPRISM_{3} and CPRISM_{4} keep a mask between the materials and n. Rodeo skips it; which bits set which texture and edge options is not applied or checked.
 - CUTFORM method 3 (wedge), ISECTLINES and SWEEPGROUP are named and not built. Whether the sample corpus uses them is not recorded.
 - MASS draws its outline but not the m ridge nodes (sweeps.ts). Which library parts use MASS, and what the missing ridge changes, is not recorded.
 - PROJECT2 draws only projections 3, -3 and 4. The reference's other projection codes, and PROJECT2{4}'s cut-plane arguments, are not read.
@@ -375,7 +375,7 @@ Code: `web/src/import/gdl/interp.ts` (unknown command warning)
 
 ## Next
 
-1. Log the unknown command and REQUEST names over the sample corpus (`GDL_CORPUS`): the most frequent of the ⬜ command lines (CALLFUNCTION, BWALL, XWALL, CWALL, BEAM, CROOF, CPRISM_{3}, the shells) move to 🟡 or 🟠 by count, and this list names them. Lines moved: the unknown-command lines above, plus CALLFUNCTION.
+1. Log the unknown command and REQUEST names over the sample corpus (`GDL_CORPUS`): the most frequent of the ⬜ command lines (CALLFUNCTION, BWALL, XWALL, CWALL, BEAM, CROOF, the shells) move to 🟡 or 🟠 by count, and this list names them. Lines moved: the unknown-command lines above, plus CALLFUNCTION.
 2. Decode the flags byte (record +0x03) of the PARD and placed parameter records against a few parts whose parameters are hidden, fixed or bold in Archicad's dialog. Moves the parameter-type lines from 🟡 to ✅ and adds the flags as a line.
 3. Read the PRSC and VLSC scripts: parse VALUES lists (the sets a parameter may take) and the parameter checks, first as data, not run. Moves the PRSC, VLSC, VALUES and LOCK lines.
 4. Register the wall and beam family (BWALL, CWALL, CWALL_, XWALL, XWALL_, BEAM) from the reference, with the samples that use them. Moves the ⬜ wall and beam lines to 🟡.
