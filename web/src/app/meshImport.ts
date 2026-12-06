@@ -143,7 +143,7 @@ const A_FORMAT: Record<Format, string> = {
 };
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
-  gltf: ".glb,.gltf,model/gltf-binary,model/gltf+json",
+  gltf: ".glb,.gltf,.bin,.png,.jpg,.jpeg,.gif,.webp,.bmp,model/gltf-binary,model/gltf+json",
   "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga,.zip",
   stl: ".stl,model/stl",
   ifc: ".ifc,.ifczip,.ifcxml",
@@ -271,8 +271,8 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
-  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures
-  const withOthers = format === "obj" || format === "3ds" || format === "ply";
+  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures
+  const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
@@ -281,6 +281,7 @@ export function importMeshFile(format: Format, scene: Scene, view: View, importe
       (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) ||
       (format === "3ds" && all.find((f) => /\.(3ds|zip)$/i.test(f.name))) ||
       (format === "ply" && all.find((f) => /\.ply$/i.test(f.name))) ||
+      (format === "gltf" && all.find((f) => /\.(gltf|glb)$/i.test(f.name))) ||
       all[0];
     input.remove();
     if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
@@ -445,8 +446,12 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       for (const f of siblings) if (/\.(mtl|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
       return parseObj(objText(bytes), files, name.replace(/\.obj$/i, ""));
     }
-    case "gltf":
-      return parseGltf(bytes);
+    case "gltf": {
+      // a .gltf's buffers (.bin) and pictures, picked or dropped beside it, by lower-case base name
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(bin|png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
+      return parseGltf(bytes, files);
+    }
     case "3ds": {
       // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map picked or dropped beside it, as an OBJ's are
       if (/\.zip$/i.test(name)) return parse3dsZip(bytes);

@@ -10,6 +10,7 @@
 
 import type { NewShape } from "../core/types.ts";
 import { unzip } from "./zip.ts";
+import { decodeExponential, decodeMeshopt, type MeshoptMode } from "./glbMeshopt.ts";
 
 export interface MeshPart {
   name: string;
@@ -359,6 +360,7 @@ export function placementOf(m: readonly number[]): number[] {
 
 /** The kinds `skipped` names whose plural isn't the kind with an "s" on the end. */
 const PLURALS: Record<string, string> = {
+  "primitive cut out by its alpha cutoff": "primitives cut out by their alpha cutoff",
   "curve or surface": "curves and surfaces",
   "opening with no planar geometry": "openings with no planar geometry",
   "opening not inside its surface": "openings not inside their surfaces",
@@ -820,7 +822,7 @@ interface Gltf {
   cameras?: GltfCamera[];
   accessors?: GltfAccessor[];
   bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number; extensions?: Record<string, unknown> }[];
-  buffers?: { uri?: string; byteLength: number }[];
+  buffers?: { uri?: string; byteLength: number; extensions?: Record<string, unknown> }[];
   materials?: GltfMaterial[];
   textures?: { name?: string; source?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
   images?: { name?: string; uri?: string; mimeType?: string; bufferView?: number }[];
@@ -871,7 +873,20 @@ interface GltfTextureInfo {
 interface GltfMaterial {
   name?: string;
   alphaMode?: string;
+  /** the alpha under which a MASK material is cut out (0.5 when it is not given) */
+  alphaCutoff?: number;
   pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: GltfTextureInfo };
+}
+
+/** an EXT_meshopt_compression (or KHR_meshopt_compression) object on a buffer view: where the compressed bytes are and how to decode them */
+interface MeshoptView {
+  buffer: number;
+  byteOffset?: number;
+  byteLength: number;
+  byteStride: number;
+  count: number;
+  mode?: MeshoptMode;
+  filter?: string;
 }
 
 interface GltfCamera {
@@ -903,14 +918,28 @@ const TRIANGLE_FAN = 6;
 /** deepest node nesting followed */
 const MAX_DEPTH = 64;
 /** the extensions a file may require and this reader applies or ignores; any other required one is refused */
-const ACCEPTED_REQUIRED = new Set(["KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing"]);
-/** compression that changes a buffer view's bytes; a view with one is left out, its bytes not read as values */
-const COMPRESSION = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
+const ACCEPTED_REQUIRED = new Set(["KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization", "EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_meshopt_compression"]);
+/** the meshopt compression a buffer view may carry: its accessors read the decoded bytes (glbMeshopt.ts) */
+const MESHOPT = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
 /** the image types a texture comes in with */
 const IMAGE_MIMES: readonly MeshTexture["mime"][] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"];
 
-/** A .glb, or a .gltf whose buffers are data: URIs. */
-export function parseGltf(bytes: Uint8Array): MeshFile {
+/**
+ * A .glb, or a .gltf whose buffers are data: URIs or files given beside it: `files` by lower-case base name
+ * (a .bin, the pictures), as picked or dropped with the .gltf.
+ */
+export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
+  // a file the .gltf names by its relative URI, found by its base name among the files given beside it
+  const fileOf = (uri: string): Uint8Array | null => {
+    if (!files) return null;
+    let path = uri;
+    try {
+      path = decodeURIComponent(uri);
+    } catch {
+      // a malformed escape is taken as written
+    }
+    return files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()) ?? null;
+  };
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let json: Gltf;
   let bin: Uint8Array | null = null;
@@ -939,10 +968,15 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
   const buffers = (json.buffers ?? []).map((b, i): Uint8Array => {
     if (b.uri === undefined) {
       if (i === 0 && bin) return bin;
-      throw new Error("a buffer is missing");
+      // a buffer with no URI and no GLB chunk is a placeholder with no bytes (meshopt's fallback buffer, which a file requiring the
+      // extension may leave empty): a view that reads it finds no bytes and is refused, and a compressed view reads its own buffer
+      return new Uint8Array(0);
     }
-    const data = dataUri(b.uri);
-    if (!data) throw new Error("its geometry is in a separate file; export it as a single .glb");
+    const data = dataUri(b.uri) ?? fileOf(b.uri);
+    if (data) return data;
+    // meshopt's fallback buffer holds the uncompressed bytes for readers without the extension: this one decodes, so it may be missing
+    if (MESHOPT.some((e) => (b.extensions?.[e] as { fallback?: boolean } | undefined)?.fallback)) return new Uint8Array(0);
+    if (!data) throw new Error(`its geometry is in a separate file (${b.uri}): pick or drop the .gltf together with it, or export it as a single .glb`);
     return data;
   });
 
@@ -952,15 +986,34 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
     if (!width) throw new Unreadable("unreadable primitive");
     const view = json.bufferViews?.[viewIndex];
     if (!view) throw new Error("an accessor's buffer view is missing");
-    const codec = COMPRESSION.find((e) => view.extensions?.[e] !== undefined);
-    if (codec) throw new Unreadable(`compressed primitive (${codec})`);
-    const buf = buffers[view.buffer];
-    if (!buf) throw new Error("a buffer is missing");
     const element = width * size;
-    const step = stride || element;
-    const base = (view.byteOffset ?? 0) + offset;
-    if (count > 0 && base + step * (count - 1) + element > buf.byteLength) throw new Error("an accessor runs past its buffer");
-    const d = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const codec = MESHOPT.find((e) => view.extensions?.[e] !== undefined);
+    let bytes: Uint8Array;
+    let base: number;
+    let step: number;
+    if (codec) {
+      // a compressed view is decoded whole, from its own bytes in its buffer, and read as if it were uncompressed
+      const ext = view.extensions?.[codec] as MeshoptView;
+      const source = buffers[ext.buffer];
+      if (!source) throw new Error("a buffer is missing");
+      if (!Number.isInteger(ext.count) || !Number.isInteger(ext.byteStride) || ext.byteStride <= 0) throw new Error(`a compressed view (${codec}) has no count or byte stride`);
+      const from = ext.byteOffset ?? 0;
+      if (from + ext.byteLength > source.byteLength) throw new Error(`a compressed view (${codec}) runs past its buffer`);
+      const filter = ext.filter ?? "NONE";
+      if (filter !== "NONE" && filter !== "EXPONENTIAL") throw new Unreadable(`compressed primitive (${codec}, ${filter} filter)`);
+      const decoded = decodeMeshopt(ext.mode ?? "ATTRIBUTES", ext.count, ext.byteStride, source.subarray(from, from + ext.byteLength));
+      bytes = filter === "EXPONENTIAL" ? decodeExponential(decoded) : decoded;
+      base = offset;
+      step = ext.byteStride;
+    } else {
+      const plain = buffers[view.buffer];
+      if (!plain) throw new Error("a buffer is missing");
+      bytes = plain;
+      base = (view.byteOffset ?? 0) + offset;
+      step = stride || element;
+    }
+    if (count > 0 && base + step * (count - 1) + element > bytes.byteLength) throw new Error("an accessor runs past its buffer");
+    const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const out = new Array<number>(count * size);
     for (let i = 0; i < count; i++) for (let k = 0; k < size; k++) out[i * size + k] = component(d, base + i * step + k * width, componentType, normalized);
     return out;
@@ -1004,10 +1057,12 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
     const t = json.textures?.[index];
     const source = t?.extensions?.EXT_texture_webp?.source ?? t?.source;
     const image = source !== undefined ? json.images?.[source] : undefined;
-    // a data: URI says its type too, for an image that gives no mimeType
-    const mime = image?.mimeType ?? (image?.uri ? /^data:([^;,]+)/.exec(image.uri)?.[1] : undefined);
+    // a picture given beside the .gltf, and its type from its bytes when the file gives none (a data: URI says its type too)
+    const beside = image?.uri !== undefined && !image.uri.startsWith("data:") ? fileOf(image.uri) : null;
+    const mime = image?.mimeType ?? (image?.uri ? /^data:([^;,]+)/.exec(image.uri)?.[1] : undefined) ?? (beside ? imageMime(beside) ?? undefined : undefined);
     let made: number | undefined;
     if (!image) warnings.push("a texture has no image");
+    else if (image.uri !== undefined && !image.uri.startsWith("data:") && !beside) warnings.push(`a texture's image is in a separate file (${image.uri}), not given with the .gltf`);
     else if (!IMAGE_MIMES.includes(mime as MeshTexture["mime"])) warnings.push(`a texture's image is ${mime ?? "of no known type"}, not read`);
     else {
       let data: Uint8Array | null = null;
@@ -1015,8 +1070,8 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
         const view = json.bufferViews?.[image.bufferView];
         const buf = view && buffers[view.buffer];
         if (view && buf) data = buf.slice(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-      } else if (image.uri !== undefined) data = dataUri(image.uri);
-      if (!data) warnings.push("a texture's image is in a separate file, not read");
+      } else if (image.uri !== undefined) data = dataUri(image.uri) ?? beside;
+      if (!data) warnings.push(`a texture's image is in a separate file (${image?.uri}), not given with the .gltf`);
       else {
         textures.push({ name: material || t?.name || image.name || "Texture", image: data, mime: mime as MeshTexture["mime"], size: 1 });
         made = textures.length - 1;
@@ -1116,6 +1171,13 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
         const info = pbr?.baseColorTexture;
         // the texture's coordinates: the transform's own set when it names one, else the texture's
         const uvSet = info ? (info.extensions?.KHR_texture_transform?.texCoord ?? info.texCoord ?? 0) : undefined;
+        // a MASK material is cut out where its alpha is under alphaCutoff (0.5 when not given). The texture's alpha is at most 1, so a
+        // factor alpha under the cutoff cuts the whole primitive out; a higher one keeps it, with its texels taken as opaque (not read yet)
+        const factorAlpha = pbr?.baseColorFactor && pbr.baseColorFactor.length >= 4 ? clamp01(pbr.baseColorFactor[3]) : 1;
+        if (material?.alphaMode === "MASK" && factorAlpha < (material.alphaCutoff ?? 0.5)) {
+          skip("primitive cut out by its alpha cutoff");
+          continue;
+        }
         let got: { p: number[]; tris: number[]; uv: number[] | null };
         try {
           const pos = prim.attributes.POSITION;
@@ -1149,10 +1211,8 @@ export function parseGltf(bytes: Uint8Array): MeshFile {
         // a material's base colour is linear light (glTF); the drawing's colours are sRGB, as the other formats' are
         const factor = pbr?.baseColorFactor;
         const color = factor && factor.length >= 3 ? { r: srgb(factor[0]), g: srgb(factor[1]), b: srgb(factor[2]) } : undefined;
-        // only a see-through (BLEND) or cut-out (MASK) material takes its alpha; OPAQUE ignores it
-        const see = material?.alphaMode === "BLEND" || material?.alphaMode === "MASK";
-        const alpha = factor && factor.length >= 4 ? clamp01(factor[3]) : 1;
-        const opacity = see && alpha < 1 ? alpha : undefined;
+        // only a see-through (BLEND) material takes its alpha as opacity; OPAQUE ignores it, and a MASK material's kept fragments are opaque
+        const opacity = material?.alphaMode === "BLEND" && factorAlpha < 1 ? factorAlpha : undefined;
         const key = `${color ? `${color.r},${color.g},${color.b}` : ""}|${texture ?? ""}|${opacity ?? ""}`;
         let part = byKey.get(key);
         if (!part) {

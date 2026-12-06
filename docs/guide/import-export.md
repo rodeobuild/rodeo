@@ -173,7 +173,7 @@ A part's colour (an OBJ vertex colour or material colour, a glTF material's base
 
 New meshes copy their settings from a mesh in the drawing, or, in a drawing that has none (a new one), a built-in mesh.
 
-**Limits:** 3DS cameras and lights (counted), OBJ normals and smoothing groups (faces are flat), OBJ curves and surfaces (counted), a Targa (`.tga`) picture (its material's colour is used), Draco- and meshopt-compressed glTF (refused, naming the extension) and a `.gltf` whose buffers or images are in separate files are left out. A model brought in as a symbol leaves its textures out.
+**Limits:** 3DS cameras and lights (counted), OBJ normals and smoothing groups (faces are flat), OBJ curves and surfaces (counted), a Targa (`.tga`) picture (its material's colour is used), Draco-compressed glTF (refused, naming the extension) is left out. A `.gltf` whose buffers or pictures are separate files opens when you pick or drop it together with them; without them it says which file it needs. A model brought in as a symbol leaves its textures out.
 
 ### STL
 

@@ -1,15 +1,17 @@
 // Checks the glTF reader under Node. Run from web/:
 //   npx tsx src/import/gltf.check.ts
-//   GLTF_SAMPLES=/path/to/folder npx tsx src/import/gltf.check.ts   (also walks the public sample files)
+//   GLTF_SAMPLES=/path/to/folder npx tsx src/import/gltf.check.ts   (also walks the Khronos sample files)
 // Every file here is built in code, as a GLB or as JSON with a data: URI: a textured quad (its image
-// in a buffer view and as a data: URI, its v flipped), a BLEND, OPAQUE and MASK material's alpha, a
-// sparse accessor, quantised and normalised accessors with a node scale, an instanced mesh (with and
-// without a rotation), a mirrored placement, KHR_texture_transform, a perspective camera, and the
-// files that must be refused or left out (required meshopt, optional meshopt on a view, a Draco
-// primitive with no bytes of its own, glTF 1.0). With GLTF_SAMPLES set, every .glb and .gltf in that
-// folder is read and one row printed for it.
+// in a buffer view and as a data: URI, its v flipped), a BLEND, OPAQUE and MASK material's alpha (a MASK under
+// its alphaCutoff is cut out), a sparse accessor, quantised and normalised accessors with a node scale, an
+// instanced mesh (with and without a rotation), a mirrored placement, KHR_texture_transform, a perspective
+// camera, and the files that must be refused or left out (an octahedral-filtered meshopt view, a Draco
+// primitive with no bytes of its own, glTF 1.0). The meshopt streams are checked in gltfMeshopt.check.ts, the
+// PNG alpha in gltfPng.check.ts, and a glass fill's round trip through the writer in gltfGlass.check.ts.
+// With GLTF_SAMPLES set, every .glb and .gltf in that folder is read and one row printed for it; the quantised
+// Duck's external Duck.bin is inlined for that walk, and its geometry is compared with the Duck .glb's.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseGltf, type MeshFile, type MeshPart } from "./mesh.ts";
 
@@ -178,7 +180,7 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   check(f.parts[0]?.texture === 0 && f.parts[0].uvs?.length === 2, "the data: URI form is textured on both faces");
 }
 
-// ---- alpha: BLEND and MASK take the factor's alpha, OPAQUE does not --------------
+// ---- alpha: BLEND takes the factor's alpha; MASK is cut out under alphaCutoff and is opaque where kept -----
 
 {
   const bin = new Bin();
@@ -199,17 +201,22 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
       { alphaMode: "BLEND", pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 0.5] } },
       { alphaMode: "OPAQUE", pbrMetallicRoughness: { baseColorFactor: [0, 1, 0, 0.5] } },
       { alphaMode: "MASK", pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 0.25] } },
+      { alphaMode: "MASK", alphaCutoff: 0.2, pbrMetallicRoughness: { baseColorFactor: [1, 1, 0, 0.25] } },
+      { alphaMode: "MASK", pbrMetallicRoughness: { baseColorFactor: [1, 0, 1, 0.75] } },
     ],
-    meshes: [{ primitives: [0, 1, 2].map((m) => ({ attributes: { POSITION: 0 }, indices: 1, material: m })) }],
+    meshes: [{ primitives: [0, 1, 2, 3, 4].map((m) => ({ attributes: { POSITION: 0 }, indices: 1, material: m })) }],
     nodes: [{ mesh: 0 }],
     scenes: [{ nodes: [0] }],
   };
   const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
+  // the MASK material at 0.25 has the default cutoff 0.5, so it is cut out whole and left out; the others come in
+  check(f.parts.length === 4 && f.skipped["primitive cut out by its alpha cutoff"] === 1, `a MASK factor under its cutoff is cut out (${f.parts.length} parts, skipped ${JSON.stringify(f.skipped)})`);
   const byName = f.parts;
-  check(byName.length === 3, `three materials make three parts (${byName.length})`);
   check(byName[0].opacity !== undefined && near(byName[0].opacity!, 0.5), "a BLEND material's alpha becomes the part's opacity (0.5)");
   check(byName[1].opacity === undefined, "an OPAQUE material ignores its alpha (no opacity)");
-  check(byName[2].opacity !== undefined && near(byName[2].opacity!, 0.25), "a MASK material's alpha becomes the part's opacity (0.25)");
+  check(byName[2].opacity === undefined && byName[2].color !== undefined, "a MASK kept at a cutoff of 0.2 (factor 0.25) is opaque: no opacity");
+  check(byName[3].opacity === undefined, "a MASK kept at the default cutoff (factor 0.75) is opaque: no opacity");
+  check(throwsWith(() => parseGltf(glb(withBuffer({ ...doc, materials: undefined, meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }] }), bin.bytes())), "") === false, "a file with no materials still reads");
 }
 
 // ---- sparse accessor, zero-filled with sparse --------------------------------------
@@ -470,12 +477,14 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   });
   const bytes = bin.bytes();
 
-  check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["EXT_meshopt_compression"] })), bytes)), "EXT_meshopt_compression"), "a required meshopt file is refused, naming the extension");
+  // a required meshopt file is read now (gltfMeshopt.check.ts decodes real and built streams); a view whose compression
+  // object is empty is refused with a message, not read as values
+  check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36 } } })), bytes)), "no count or byte stride"), "a meshopt view with no count is refused with a message");
   check(throwsWith(() => parseGltf(glb(withBuffer(base({ extensionsRequired: ["KHR_draco_mesh_compression"] })), bytes)), "KHR_draco_mesh_compression"), "a required Draco file is refused, naming the extension");
 
-  // optional meshopt on the view the positions come from: the bytes are compressed, so the primitive is left out
-  const optional = parseGltf(glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0 } } })), bytes));
-  check(optional.parts.length === 0 && optional.skipped["compressed primitive (EXT_meshopt_compression)"] === 1, `an optional meshopt view is left out, not read as values (skipped: ${JSON.stringify(optional.skipped)})`);
+  // a meshopt view with a filter this reader does not decode (OCTAHEDRAL, for normals) is left out, not read as values
+  const octa = parseGltf(glb(withBuffer(base({ extensionsUsed: ["EXT_meshopt_compression"] }, { extensions: { EXT_meshopt_compression: { buffer: 0, byteLength: 36, byteStride: 12, count: 3, filter: "OCTAHEDRAL" } } })), bytes));
+  check(octa.parts.length === 0 && octa.skipped["compressed primitive (EXT_meshopt_compression, OCTAHEDRAL filter)"] === 1, `a view with an undecoded filter is left out (skipped: ${JSON.stringify(octa.skipped)})`);
 
   // a Draco primitive whose accessor has no bytes of its own (optional extension): counted as unreadable
   const noBytes = base({ extensionsUsed: ["KHR_draco_mesh_compression"] });
@@ -513,6 +522,74 @@ if (folder) {
       console.log(`${name} | refused: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+}
+
+// the quantised Duck: its one .gltf names an external Duck.bin, which the reader refuses, so the walk inlines that file here and
+// reads the quantised positions and uvs. Its geometry must match the Duck's own .glb (same faces, same bounds in metres)
+if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync(join(folder, "Duck-glTF-Binary.glb"))) {
+  const quantJson = JSON.parse(readFileSync(join(folder, "Duck-glTF-Quantized.gltf"), "utf8")) as { buffers: { uri: string }[] };
+  quantJson.buffers[0].uri = `data:application/octet-stream;base64,${readFileSync(join(folder, quantJson.buffers[0].uri)).toString("base64")}`;
+  const quant = parseGltf(new TextEncoder().encode(JSON.stringify(quantJson)));
+  const duck = parseGltf(new Uint8Array(readFileSync(join(folder, "Duck-glTF-Binary.glb"))));
+  const bounds = (f: MeshFile): number[] => {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const p of f.parts) for (const face of p.faces) for (let i = 0; i < face.length; i += 3) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], face[i + k]);
+      hi[k] = Math.max(hi[k], face[i + k]);
+    }
+    return [...lo, ...hi];
+  };
+  const faces = (f: MeshFile): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+  const qb = bounds(quant);
+  const db = bounds(duck);
+  const close = qb.every((v, i) => Math.abs(v - db[i]) <= 0.01 * Math.max(1, Math.abs(db[i])));
+  check(faces(quant) === faces(duck) && faces(quant) > 0, `Duck-glTF-Quantized (its Duck.bin inlined here) reads ${faces(quant)} faces, the Duck .glb ${faces(duck)}`);
+  check(close, `the quantised Duck's bounds match the Duck .glb's within 1%: ${qb.map((v) => v.toFixed(3)).join(", ")} vs ${db.map((v) => v.toFixed(3)).join(", ")}`);
+}
+
+// ---- a .gltf whose buffer and picture are files beside it -------------------------
+
+{
+  const bin = new Bin();
+  const pos = bin.add(f32(SQUARE));
+  const idx = bin.add(u16([0, 1, 2, 0, 2, 3]));
+  const uv = bin.add(f32([0, 0, 1, 0, 1, 1, 0, 1]));
+  const doc = {
+    asset: { version: "2.0" },
+    buffers: [{ uri: "My%20Model.bin", byteLength: bin.bytes().length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: pos, byteLength: 48 },
+      { buffer: 0, byteOffset: idx, byteLength: 12 },
+      { buffer: 0, byteOffset: uv, byteLength: 32 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: "VEC3" },
+      { bufferView: 1, componentType: 5123, count: 6, type: "SCALAR" },
+      { bufferView: 2, componentType: 5126, count: 4, type: "VEC2" },
+    ],
+    // no mimeType: the picture's type is taken from its bytes
+    images: [{ uri: "textures/Paper.PNG" }],
+    textures: [{ source: 0 }],
+    materials: [{ name: "Paper", pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 1, material: 0 }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  };
+  const text = enc.encode(JSON.stringify(doc));
+  let refused = "";
+  try {
+    parseGltf(text);
+  } catch (e) {
+    refused = (e as Error).message;
+  }
+  check(refused.includes("My%20Model.bin") && refused.includes("pick or drop"), `a .gltf without its .bin is refused, naming it (${refused})`);
+  const f = parseGltf(text, new Map([["my model.bin", bin.bytes()], ["paper.png", PNG]]));
+  const p = partsOf(f)[0];
+  check(partsOf(f).length === 1 && p?.faces.length === 2 && p.texture === 0 && f.textures?.[0]?.mime === "image/png", `a .gltf read with its .bin and picture given beside it: two textured faces (${JSON.stringify(f.warnings ?? [])})`);
+  const bare = parseGltf(text, new Map([["my model.bin", bin.bytes()]]));
+  check(partsOf(bare)[0]?.faces.length === 2 && (bare.warnings ?? []).some((w) => w.includes("textures/Paper.PNG")), "without its picture the .gltf still reads, and the warning names the picture");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");
