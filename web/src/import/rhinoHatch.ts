@@ -4,7 +4,12 @@
 // hatch's own plane, stored as a class record: a polyline, a line or an arc are read and sampled; a NURBS curve
 // or another class is left out and counted. A loop's 2D point (u, v) lies at origin + u·x + v·y, so in plan it
 // is (origin.x + u, origin.y + v), the same rule the annotations use (rhinoAnnotation.ts).
-// The pattern and the fill are not read here: the caller matches a record to its hatch object and decides.
+// The pattern table is read here too (readHatchPatterns): each pattern's fill type and its lines, laid out as
+// opennurbs_hatch.cpp writes them (ON_HatchPattern::WriteV5 for archives below 60, WriteV8 from 60 on; ON_HatchLine
+// in both). The caller matches a record to its hatch object and decides what to draw.
+
+import { patternStrokes, type PatternLine } from "./dxf.ts";
+import type { Pt } from "../core/types.ts";
 
 /** A loop of a hatch: its boundary sampled in plan (file units), and whether it is an outer boundary or a hole. */
 export interface HatchLoop {
@@ -18,9 +23,38 @@ export interface HatchRecord {
   readonly pattern: number;
   readonly scale: number;
   readonly rotation: number;
+  /**
+   * the pattern's anchor in the hatch plane (ON_Hatch's base point, 2D): zero when the file predates archive 60, which
+   * kept it in user data this does not read. The pattern lines start from origin + basePoint.
+   */
+  readonly basePoint: readonly [number, number];
   /** loops whose curve is a class this does not read (left out, counted) */
   readonly skippedLoops: number;
   readonly loops: readonly HatchLoop[];
+}
+
+/**
+ * One line family of a hatch pattern as the pattern table keeps it (ON_HatchLine): its angle in radians from the
+ * pattern's x axis, its base point, its offset to the next line of the family (in the line's own frame: x along the
+ * line, y across it), and its dashes in drawing units (a line positive, a gap negative, a dot 0).
+ */
+export interface HatchPatternLine {
+  readonly angle: number;
+  readonly base: readonly [number, number];
+  readonly offset: readonly [number, number];
+  readonly dashes: readonly number[];
+}
+
+/**
+ * A hatch pattern table entry: the index a hatch record names it by, its name, its fill type (0 Solid, 1 Lines, as
+ * ON_HatchPattern::HatchFillType; -1 when the entry does not read) and its lines (null when they don't read, and for
+ * a solid fill, which has none).
+ */
+export interface HatchPattern {
+  readonly index: number;
+  readonly name: string;
+  readonly fillType: number;
+  readonly lines: readonly HatchPatternLine[] | null;
 }
 
 interface Chunk {
@@ -59,6 +93,10 @@ const NURBS_CLASSES = new Set(["4ed7d4dd-e947-11d3-bfe5-0010830122f0", "5eaf1119
 const ARC_STEP = Math.PI / 36;
 /** a loop count above this is a damaged record, not a hatch */
 const MAX_LOOPS = 100000;
+/** a pattern line's dash count above this is a damaged record */
+const MAX_DASHES = 1000;
+/** the anonymous chunk typecode (a 1.0 chunk with its CRC), which the archive-60 pattern records are written in */
+const ANONYMOUS_CHUNK = 0x40008000;
 
 /**
  * The hatches of a .3dm file in the order its object table has them, each with its loops in plan. Empty when the
@@ -78,28 +116,124 @@ export function readHatchRecords(bytes: Uint8Array): HatchRecord[] {
  * (8.35) gives no pattern table, so the names are read here. Empty when the table does not read.
  */
 export function readHatchPatternNames(bytes: Uint8Array): string[] {
+  return readHatchPatterns(bytes).map((p) => p.name);
+}
+
+/**
+ * The entries of a .3dm file's hatch pattern table in the table's order, each with its index, name, fill type and
+ * lines. A hatch record names its pattern by index (Write3dmReferencedComponentIndex, the entry's own index). An entry
+ * whose lines don't read keeps its name (found by scanning, as before) and comes back with null lines. Empty when the
+ * table is missing or the file does not read.
+ */
+export function readHatchPatterns(bytes: Uint8Array): HatchPattern[] {
   try {
-    return readNames(bytes);
+    return readPatterns(bytes);
   } catch {
     return [];
   }
 }
 
-function readNames(b: Uint8Array): string[] {
+function readPatterns(b: Uint8Array): HatchPattern[] {
   if (b.length < 40 || String.fromCharCode(...b.subarray(0, 24)) !== "3D Geometry File Format ") return [];
   const version = parseInt(String.fromCharCode(...b.subarray(24, 32)).trim(), 10);
   if (!Number.isFinite(version)) return [];
   const w = new Walker(b, new DataView(b.buffer, b.byteOffset, b.byteLength), version >= 50);
   for (const table of w.kids(32, b.length)) {
     if (!same(table.code, PATTERN_TABLE)) continue;
-    const names: string[] = [];
+    const out: HatchPattern[] = [];
     for (const entry of w.kids(table.start, table.body)) {
       if (entry.code === END_OF_TABLE) break;
-      names.push(firstName(w.dv, entry.start, entry.body));
+      out.push(patternEntry(w, entry, out.length));
     }
-    return names;
+    return out;
   }
   return [];
+}
+
+/** One pattern table entry: decoded in full, or, when its layout does not read, by its name alone. */
+function patternEntry(w: Walker, entry: Chunk, position: number): HatchPattern {
+  try {
+    const p = patternRecord(w, entry);
+    if (p) return p;
+  } catch {
+    // a pattern that doesn't read keeps its name below
+  }
+  return { index: position, name: firstName(w.dv, entry.start, entry.body), fillType: -1, lines: null };
+}
+
+/**
+ * A pattern record: a class wrapper whose data holds the pattern. From archive 60 the data is a 1.0 chunk with the
+ * component's attributes (id, index, name), then the fill type, the description and a chunk of lines, each a 1.0
+ * chunk (opennurbs_hatch.cpp: ON_HatchPattern::WriteV8, ON_HatchLine::Write). Before 60 the data is a 1.2 record of
+ * the same fields with each line written inline (ON_HatchPattern::WriteV5, ON_HatchLine::WriteV5). Null when the
+ * record has no class data.
+ */
+function patternRecord(w: Walker, entry: Chunk): HatchPattern | null {
+  const dv = w.dv;
+  const cls = [...w.kids(entry.start, entry.body)].find((x) => same(x.code, OPENNURBS_CLASS));
+  if (!cls) return null;
+  const data = [...w.kids(cls.start, cls.body)].find((x) => same(x.code, CLASS_DATA));
+  if (!data) return null;
+  if (dv.getUint32(data.start, true) === ANONYMOUS_CHUNK) {
+    // archive 60 on: a 1.0 chunk (its version is 8 bytes of two ints), holding the attributes chunk first
+    const anon = w.chunk(data.start);
+    const attr = w.chunk(anon.start + 8);
+    let at = attr.start + 8 + 4 + 16; // version, the attribute bits, the id
+    const index = dv.getInt32(at, true);
+    at += 4;
+    const name = wString(dv, at);
+    at = attr.end;
+    const fillType = dv.getInt32(at, true);
+    at += 4;
+    at = wString(dv, at).end;
+    const big = w.chunk(at);
+    // the lines chunk: a count, then one 1.0 chunk per line
+    const lines: HatchPatternLine[] = [];
+    if (fillType === 1) {
+      for (const l of w.kids(big.start + 4, big.body)) lines.push(lineAt(dv, l.start + 8).line);
+    }
+    return { index, name: name.s, fillType, lines: fillType === 1 ? lines : null };
+  }
+  // before archive 60: a 1.2 record, with the lines inline, each a version byte then its fields
+  let at = data.start + 1;
+  const index = dv.getInt32(at, true);
+  at += 4;
+  const fillType = dv.getInt32(at, true);
+  at += 4;
+  const name = wString(dv, at);
+  at = wString(dv, name.end).end;
+  if (fillType !== 1) return { index, name: name.s, fillType, lines: null };
+  const count = dv.getInt32(at, true);
+  at += 4;
+  const lines: HatchPatternLine[] = [];
+  for (let i = 0; i < count; i++) {
+    // the line's own version byte, then the same fields as the 1.0 chunk
+    const got = lineAt(dv, at + 1);
+    at = got.end;
+    lines.push(got.line);
+  }
+  return { index, name: name.s, fillType, lines };
+}
+
+/** The ON_HatchLine fields from `at` (its angle): angle, base point, offset, then the dash count and the dashes; `end` after them. */
+function lineAt(dv: DataView, at: number): { readonly line: HatchPatternLine; readonly end: number } {
+  const angle = dv.getFloat64(at, true);
+  const base: [number, number] = [dv.getFloat64(at + 8, true), dv.getFloat64(at + 16, true)];
+  const offset: [number, number] = [dv.getFloat64(at + 24, true), dv.getFloat64(at + 32, true)];
+  const n = dv.getInt32(at + 40, true);
+  if (n < 0 || n > MAX_DASHES) throw new Error("a hatch line with too many dashes");
+  const dashes: number[] = [];
+  for (let i = 0; i < n; i++) dashes.push(dv.getFloat64(at + 44 + 8 * i, true));
+  return { line: { angle, base, offset, dashes }, end: at + 44 + 8 * n };
+}
+
+/** An ON_wString at `at`: its length in UTF-16 units (the zero included), then the units. */
+function wString(dv: DataView, at: number): { s: string; end: number } {
+  const n = dv.getInt32(at, true);
+  if (n < 0 || n > MAX_NAME) throw new Error("a string of the wrong length");
+  let s = "";
+  for (let i = 0; i < n - 1; i++) s += String.fromCharCode(dv.getUint16(at + 4 + 2 * i, true));
+  return { s, end: at + 4 + 2 * n };
 }
 
 /**
@@ -229,6 +363,8 @@ function hatch(w: Walker, data: Chunk): HatchRecord | null {
   const c = new Cursor(w.dv, data.start);
   const ver = c.byte();
   if (ver >> 4 !== 1) return null;
+  // the minor version: 2 from archive 60 on, which adds the base point after the loops
+  const minor = ver & 0x0f;
   // ON_Plane: origin, x, y, z axes (3 doubles each), then the plane equation (4 doubles)
   const plane = c.doubles(16);
   const scale = c.f64();
@@ -253,7 +389,9 @@ function hatch(w: Walker, data: Chunk): HatchRecord | null {
     // laid flat as the annotations are (rhinoAnnotation.ts): the loop's own (u, v) from the plane origin, in plan
     loops.push({ outer: type === 0, points: local.map((p) => [origin[0] + p[0], origin[1] + p[1]] as const) });
   }
-  return { origin, pattern, scale, rotation, skippedLoops: skipped, loops };
+  // the base point (ON_Hatch::BasePoint2d) comes after the loops, from minor version 2
+  const basePoint: [number, number] = minor >= 2 ? [c.f64(), c.f64()] : [0, 0];
+  return { origin, pattern, scale, rotation, basePoint, skippedLoops: skipped, loops };
 }
 
 /** A 2D curve's points in the hatch plane's own coordinates, sampled; null for a class this does not read. */
@@ -355,4 +493,58 @@ function nurbs(c: Cursor): [number, number][] | null {
     out.push([q[0] / w, q[1] / w]);
   }
   return out;
+}
+
+/** A family whose lines would be closer than this many to a hatch's width is too fine to draw (left out and counted). */
+const MAX_FAMILY_LINES = 20000;
+
+/**
+ * A hatch's pattern lines cut to its loops (even-odd, so a hole stays open), as strokes in plan in the file's units.
+ * Each family is placed the way Rhino draws it (ON_Hatch): its angle is turned by the hatch's rotation; its base point
+ * and its offset are scaled by the hatch's pattern scale and turned by the rotation, and the offset is turned with
+ * the family's own angle first, since it is in the line's frame (x along the line, y across it); its dashes are scaled;
+ * and it starts from the hatch's base point (origin + basePoint). The cutting is patternStrokes (dxf.ts). A family
+ * whose lines would be more than MAX_FAMILY_LINES across the hatch is left out, counted in `tooFine`.
+ */
+export function hatchStrokes(
+  rec: HatchRecord,
+  lines: readonly HatchPatternLine[],
+): { segments: [Pt, Pt][]; tooFine: number } {
+  const rings = rec.loops.map((l) => l.points.map((p) => ({ x: p[0], y: p[1] })));
+  let lo = { x: Infinity, y: Infinity };
+  let hi = { x: -Infinity, y: -Infinity };
+  for (const r of rings) {
+    for (const p of r) {
+      lo = { x: Math.min(lo.x, p.x), y: Math.min(lo.y, p.y) };
+      hi = { x: Math.max(hi.x, p.x), y: Math.max(hi.y, p.y) };
+    }
+  }
+  const across = Math.hypot(hi.x - lo.x, hi.y - lo.y);
+  const S = rec.scale;
+  const R = rec.rotation;
+  const turn = (x: number, y: number, by: number): { x: number; y: number } => ({
+    x: S * (Math.cos(by) * x - Math.sin(by) * y),
+    y: S * (Math.sin(by) * x + Math.cos(by) * y),
+  });
+  const anchor = { x: rec.origin[0] + rec.basePoint[0], y: rec.origin[1] + rec.basePoint[1] };
+  const families: PatternLine[] = [];
+  let tooFine = 0;
+  for (const line of lines) {
+    const angle = line.angle + R;
+    const step = Math.abs(S * line.offset[1]);
+    if (step > 0 && across / step > MAX_FAMILY_LINES) {
+      tooFine++;
+      continue;
+    }
+    const base = turn(line.base[0], line.base[1], R);
+    const offset = turn(line.offset[0], line.offset[1], angle);
+    families.push({
+      angle: (angle * 180) / Math.PI,
+      base: { x: anchor.x + base.x, y: anchor.y + base.y },
+      offset,
+      dashes: line.dashes.map((d) => d * S),
+    });
+  }
+  const segments = patternStrokes(rings, families) ?? [];
+  return { segments, tooFine };
 }

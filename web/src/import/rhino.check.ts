@@ -24,11 +24,11 @@
 // colour is an object of 0..255 channels.
 
 import rhino3dm from "rhino3dm";
-import type { File3dm, GeometryBase, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
+import type { File3dm, GeometryBase, Hatch, InstanceReference, Mesh, ObjectAttributes, Transform, UnitSystem } from "rhino3dm";
 import { enumValue, HIDDEN_TAG, linkedSourceOf, linkedWarnings, parse3dm, read3dm, RHINO_GREY, type Rhino } from "./rhino.ts";
 import { bodyMesher } from "./brepStep.ts";
 import { loadOcct } from "./occt.ts";
-import { readHatchPatternNames, readHatchRecords } from "./rhinoHatch.ts";
+import { hatchStrokes, readHatchPatternNames, readHatchPatterns, readHatchRecords, type HatchPatternLine, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings, type HatchRing } from "./rhinoHatchFill.ts";
 import fs from "node:fs";
 import { RHINO_MESHING } from "./rhinoBrep.ts";
@@ -1221,6 +1221,93 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     check(readHatchPatternNames(Uint8Array.from([...header])).length === 0, "pattern table: a file with none gives no names");
   }
 
+  // Hatch pattern lines: a pattern record built by hand in both layouts (archive 60 on: 1.0 chunks with the attributes,
+  // the lines in chunks of their own; before 60: a 1.2 record with each line inline), then the cut of its lines to a
+  // hatch's loops (hatchStrokes), checked by the geometry it must make: line counts, their direction, dashes and holes.
+  {
+    const u32 = (n: number): number[] => [...new Uint8Array(Uint32Array.of(n).buffer)];
+    const i32 = (n: number): number[] => [...new Uint8Array(Int32Array.of(n).buffer)];
+    const i64 = (n: number): number[] => [...new Uint8Array(BigInt64Array.of(BigInt(n)).buffer)];
+    const f64s = (ns: readonly number[]): number[] => [...new Uint8Array(Float64Array.from(ns).buffer)];
+    const wide = (t: string): number[] => {
+      const units = [...t].map((c) => c.charCodeAt(0));
+      units.push(0);
+      return [...u32(units.length), ...units.flatMap((u) => [u & 0xff, u >> 8])];
+    };
+    const withCrc = (body: number[]): number[] => [...body, 0, 0, 0, 0];
+    const chunkW = (code: number, body: number[]): number[] => [...u32(code), ...i64(body.length), ...body];
+    const chunkN = (code: number, body: number[]): number[] => [...u32(code), ...i32(body.length), ...body];
+    const uuid0 = new Array(16).fill(0);
+    const line = (a: number, base: number[], offset: number[], dashes: number[]): HatchPatternLine => ({ angle: a, base: [base[0], base[1]], offset: [offset[0], offset[1]], dashes });
+    const ANON = 0x40008000;
+    // archive 70: each line a 1.0 chunk (its version two ints), the lines chunk its count and the lines
+    const lineW = (l: HatchPatternLine): number[] =>
+      chunkW(ANON, withCrc([...i32(1), ...i32(0), ...f64s([l.angle, ...l.base, ...l.offset]), ...i32(l.dashes.length), ...f64s(l.dashes)]));
+    const recordW = (index: number, name: string, fill: number, lines: HatchPatternLine[]): number[] => {
+      const attr = chunkW(ANON, withCrc([...i32(1), ...i32(0), ...u32(13), ...uuid0, ...i32(index), ...wide(name)]));
+      const linesChunk = chunkW(ANON, withCrc([...i32(lines.length), ...lines.flatMap(lineW)]));
+      const pattern = chunkW(ANON, withCrc([...i32(1), ...i32(0), ...attr, ...i32(fill), ...wide(""), ...linesChunk]));
+      const data = chunkW(0x2fffc, withCrc(pattern));
+      const cls = chunkW(0x27ffa, [...chunkW(0x2fffb, withCrc(uuid0)), ...data]);
+      return chunkW(0x20008077, withCrc(cls));
+    };
+    const header7 = [...new TextEncoder().encode("3D Geometry File Format "), ...new TextEncoder().encode("      70")];
+    const tableW = chunkW(0x10000022, [
+      ...recordW(0, "Solid", 0, []),
+      ...recordW(5, "Grid", 1, [line(0, [0, 0], [0, 0.25], []), line(Math.PI / 2, [0.5, 0], [0, 0.25], [1, -1])]),
+      ...u32(0xffffffff),
+      ...i64(0),
+    ]);
+    const parsedW = readHatchPatterns(Uint8Array.from([...header7, ...tableW]));
+    check(parsedW.length === 2 && parsedW[0].name === "Solid" && parsedW[0].fillType === 0 && parsedW[0].lines === null, "pattern lines (archive 7): a Solid entry is a solid fill with no lines");
+    const grid = parsedW[1];
+    check(grid?.index === 5 && grid.name === "Grid" && grid.fillType === 1 && grid.lines?.length === 2, "pattern lines (archive 7): Grid is index 5, a lines pattern of two lines");
+    check(
+      !!grid?.lines && near(grid.lines[1].angle, Math.PI / 2) && near(grid.lines[1].base[0], 0.5) && near(grid.lines[1].offset[1], 0.25) && grid.lines[1].dashes.join(",") === "1,-1" && grid.lines[0].dashes.length === 0,
+      "pattern lines (archive 7): each line's angle, base, offset and dashes read as written",
+    );
+    // archive 4: a 1.2 record, each line inline (a version byte, then its fields, no chunk framing)
+    const narrowLine = (l: HatchPatternLine): number[] => [0x11, ...f64s([l.angle, ...l.base, ...l.offset]), ...i32(l.dashes.length), ...f64s(l.dashes)];
+    const wstr = (t: string): number[] => wide(t);
+    const recordN = (index: number, name: string, fill: number, lines: HatchPatternLine[]): number[] => {
+      const data = chunkN(0x2fffc, withCrc([0x12, ...i32(index), ...i32(fill), ...wstr(name), ...wstr(""), ...(fill === 1 ? [...i32(lines.length), ...lines.flatMap(narrowLine)] : []), ...uuid0]));
+      const cls = chunkN(0x27ffa, [...chunkN(0x2fffb, withCrc(uuid0)), ...data]);
+      return chunkN(0x20008077, withCrc(cls));
+    };
+    const header4 = [...new TextEncoder().encode("3D Geometry File Format "), ...new TextEncoder().encode("4       ")];
+    const tableN = chunkN(0x10000022, [...recordN(2, "Squares", 1, [line(0, [0, 0], [0, 0.25], [0.25, -0.25]), line(Math.PI / 2, [0, 0], [0, 0.25], [0.25, -0.25])]), ...u32(0xffffffff), ...i32(0)]);
+    const squares = readHatchPatterns(Uint8Array.from([...header4, ...tableN]))[0];
+    check(squares?.index === 2 && squares.name === "Squares" && squares.lines?.length === 2 && squares.lines[1].dashes.join(",") === "0.25,-0.25", "pattern lines (archive 4): Squares is index 2, its two lines with their dashes");
+
+    // the cut: a 10 mm square at (100, 200) with a 4 mm hole at (103, 203), and a horizontal family spaced 1 mm
+    const sq = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    const hatch = (scale: number, rotation: number): HatchRecord => ({
+      origin: [100, 200, 0],
+      pattern: 5,
+      scale,
+      rotation,
+      basePoint: [0, 0],
+      skippedLoops: 0,
+      loops: [
+        { outer: true, points: sq(100, 200, 110, 210) },
+        { outer: false, points: sq(103, 203, 107, 207) },
+      ],
+    });
+    const horizontal = (scale: number): ReturnType<typeof hatchStrokes> => hatchStrokes(hatch(scale, 0), [line(0, [0, 0], [0, 1], [])]);
+    const h1 = horizontal(1);
+    check(h1.tooFine === 0 && h1.segments.length >= 10 && h1.segments.length <= 24, `the cut: a horizontal family 1 mm apart over a 10 mm square gives its lines (${h1.segments.length} strokes)`);
+    check(h1.segments.every(([a, b]) => near(a.y, b.y, 1e-6)), "the cut: a horizontal family's strokes are horizontal");
+    check(h1.segments.every(([a, b]) => !(a.x > 103.01 && a.x < 106.99 && a.y > 203.01 && a.y < 206.99 && b.x > 103.01 && b.x < 106.99 && b.y > 203.01 && b.y < 206.99)), "the cut: no stroke runs through the hole, which stays open");
+    const h2 = horizontal(2);
+    check(h2.segments.length >= 4 && h2.segments.length < h1.segments.length, `the cut: a pattern scale of 2 spaces the lines twice as far (${h2.segments.length} strokes, was ${h1.segments.length})`);
+    const turned = hatchStrokes(hatch(1, Math.PI / 2), [line(0, [0, 0], [0, 1], [])]);
+    check(turned.segments.length > 0 && turned.segments.every(([a, b]) => near(a.x, b.x, 1e-6)), "the cut: a hatch rotated a quarter turn turns its horizontal family vertical");
+    const dashed = hatchStrokes(hatch(1, 0), [line(0, [0, 0], [0, 1], [1, -1])]);
+    check(dashed.segments.length > 0 && dashed.segments.every(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) <= 1 + 1e-6), "the cut: dashes of 1 mm and gaps of 1 mm cut the strokes to 1 mm pieces");
+    const fine = hatchStrokes(hatch(1, 0), [line(0, [0, 0], [0, 1e-6], [])]);
+    check(fine.tooFine === 1 && fine.segments.length === 0, "the cut: a family too close to draw is left out and counted");
+  }
+
   // Hatch fills: each outer loop is one ring, its holes joined to it by hidden bridge edges. The nonzero winding of the
   // ring is 1 inside the outer loop and 0 inside each hole, whichever way the hole is wound.
   {
@@ -1391,7 +1478,79 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
     );
     check(inside, "V7: every hatch loop lies in rhino3dm's box (x and z)");
 
-    // V4's example file has a linear 8.81, an ordinate 12.98, a radius R4.29 and a 90° angle; the whole reader must
+    // the pattern table and the hatches' scale, rotation and base point against rhino3dm's own reads: the base point is
+    // origin + x·(plane x axis) + y·(plane y axis) in rhino3dm, so the record's (x, y) must give rhino3dm's point
+    const hatchesOf = (bytes: Uint8Array): { pattern: number; scale: number; rotation: number; base: number[]; origin: number[]; xa: number[]; ya: number[] }[] => {
+      const f3 = rhino.File3dm.fromByteArray(bytes);
+      const objs = f3.objects();
+      const out: ReturnType<typeof hatchesOf> = [];
+      for (let i = 0; i < objs.count; i++) {
+        const g = objs.get(i).geometry() as unknown as Hatch;
+        if (g instanceof rhino.Hatch) {
+          const pl = g.plane as unknown as { origin: number[]; xAxis: number[]; yAxis: number[] };
+          out.push({ pattern: g.patternIndex, scale: g.patternScale, rotation: g.patternRotation, base: [...g.basePoint], origin: [...pl.origin], xa: [...pl.xAxis], ya: [...pl.yAxis] });
+        }
+      }
+      return out;
+    };
+    const v7pat = readHatchPatterns(v7);
+    check(v7pat.map((p) => p.name).join("|") === "Solid|Hatch1|Hatch2|Hatch3|HatchDash|Grid|Grid60|Plus|Squares", "V7: its pattern table reads Solid, Hatch1 to 3, HatchDash, Grid, Grid60, Plus and Squares in order");
+    check(v7pat.every((p) => p.fillType === (p.name === "Solid" ? 0 : 1) && (p.name === "Solid" || (p.lines?.length ?? 0) > 0)), "V7: each pattern's fill type is Solid or Lines, and every line pattern has its lines");
+    const v7h = hatchesOf(v7);
+    check(v7h.length === v7rec.length && v7h.every((h, i) => {
+      const r = v7rec[i];
+      const bx = r.basePoint[0];
+      const by = r.basePoint[1];
+      const want = [0, 1, 2].map((k) => h.origin[k] + bx * h.xa[k] + by * h.ya[k]);
+      return h.pattern === r.pattern && near(h.scale, r.scale) && near(h.rotation, r.rotation) && samePts(h.base, want);
+    }), "V7: every hatch's pattern, scale, rotation and base point match rhino3dm's");
+    // the line patterns cut to their loops: every hatch of a lines pattern has strokes, and none is too fine to draw
+    const cuts = v7rec.map((r) => {
+      const def = v7pat.find((p) => p.index === r.pattern);
+      return def?.lines ? hatchStrokes(r, def.lines) : null;
+    });
+    check(cuts.every((c) => c === null || (c.segments.length > 0 && c.tooFine === 0)), "V7: every hatch of a lines pattern comes in as strokes (none too fine)");
+    const v4pat = readHatchPatterns(v4);
+    check(v4pat.map((p) => `${p.name}:${p.lines?.length ?? "-"}`).join("|") === "Grid:2|Hatch1:1|Squares:2", "V4: its pattern table reads Grid (2 lines), Hatch1 (1) and Squares (2)");
+    const v4cut = hatchStrokes(v4rec[0], v4pat.find((p) => p.index === v4rec[0].pattern)?.lines ?? []);
+    check(v4cut.segments.length > 0 && v4cut.tooFine === 0, `V4: its Squares hatch comes in as ${v4cut.segments.length} strokes`);
+
+    // plot weights: V8's caps and joins file has three polylines weighted 2 mm on the object (its text and the rest are the default pen)
+    const weightsOf = (node: MeshTreeNode): number[] => [
+      ...(node.shapes ?? []).flatMap((x) => (x.weight !== undefined ? [x.weight] : [])),
+      ...node.groups.flatMap(weightsOf),
+    ];
+    const v8caps = parse3dm(new Uint8Array(fs.readFileSync(`${dir}/V8/v8_caps_and_joins.3dm`)), rhino);
+    check(weightsOf(v8caps.tree!.top).join(",") === "2,2,2", `V8 caps and joins: its three polylines weighted 2 mm come in with that weight (got ${weightsOf(v8caps.tree!.top).join(",") || "none"})`);
+
+    // Plot weights: an object's own weight, a layer's, and none (the default pen, Rhino's 0) come in as the shape's weight.
+{
+  const weighted = parse3dm(
+    fileWith((f) => {
+      const own = attrs({ name: "Own" });
+      own.plotWeightSource = rhino.ObjectPlotWeightSource.PlotWeightFromObject;
+      own.plotWeight = 0.5;
+      f.objects().addLine([0, 0, 0], [10, 0, 0], own);
+      const lay = new rhino.Layer();
+      lay.name = "Thin";
+      lay.plotWeight = 0.35;
+      const li = f.layers().add(lay);
+      const byLayer = attrs({ name: "ByLayer", layerIndex: li });
+      byLayer.plotWeightSource = rhino.ObjectPlotWeightSource.PlotWeightFromLayer;
+      f.objects().addLine([0, 5, 0], [10, 5, 0], byLayer);
+      const dflt = attrs({ name: "Default" });
+      dflt.plotWeightSource = rhino.ObjectPlotWeightSource.PlotWeightFromObject;
+      dflt.plotWeight = 0;
+      f.objects().addLine([0, 9, 0], [10, 9, 0], dflt);
+    }),
+    rhino,
+  );
+  const lines = (weighted.tree?.top.shapes ?? []).flatMap((x) => (x.shape.kind === "line" ? [{ y: x.shape.a.y, w: x.weight }] : []));
+  const at = (y: number): number | undefined => lines.find((l) => near(l.y, y))?.w;
+  check(at(0) === 0.5 && at(5) === 0.35 && at(9) === undefined, `plot weights: an object's own 0.5 mm, its layer's 0.35 mm, and the default pen left out (got ${at(0)}, ${at(5)}, ${at(9)})`);
+}
+
+// V4's example file has a linear 8.81, an ordinate 12.98, a radius R4.29 and a 90° angle; the whole reader must
     // put each of those texts in plan (counted from the tree's top and its groups, not from any symbol).
     const v4file = parse3dm(v4, rhino);
     const planTexts = (node: MeshTreeNode): string[] => [

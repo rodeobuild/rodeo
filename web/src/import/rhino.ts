@@ -33,7 +33,7 @@ import { rhinoBody } from "./rhinoBrep.ts";
 import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import { fillFields, type FieldContext } from "./rhinoFields.ts";
-import { readHatchPatternNames, readHatchRecords, type HatchRecord } from "./rhinoHatch.ts";
+import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
@@ -87,6 +87,8 @@ interface LayerRow {
   hidden: boolean;
   colour?: Rgb;
   material: number;
+  /** the layer's plot weight in millimetres on paper (0 for the default pen, -1 for not printed) */
+  plotWeight: number;
 }
 
 /** What the file, or the block instance an object is in, passes to the object. */
@@ -97,6 +99,8 @@ interface Ctx {
   colour?: Rgb;
   /** the render material index the instance gives its objects (a material from parent), -1 for none */
   material: number;
+  /** the plot weight the instance gives its objects (a weight from parent), in millimetres */
+  weight?: number;
   /** the transform placing the objects, row-major 4 × 4; null for none */
   xf: number[] | null;
   /** whether that transform mirrors them */
@@ -127,6 +131,8 @@ interface Item {
   name: string;
   tag: string | undefined;
   colour: Rgb | undefined;
+  /** the pen's plot weight in millimetres on paper, when the object has one (its own, its layer's or its block's) */
+  weight?: number;
   look: Look;
   mirror: boolean;
   groups: number[];
@@ -195,8 +201,8 @@ interface Scan {
   /** the hatch records (null until a hatch is met), and those a hatch object has already taken */
   hatches: HatchRecord[] | null;
   readonly hatchUsed: Set<HatchRecord>;
-  /** the hatch pattern names by pattern index (null until a hatch is met) */
-  patternNames: string[] | null;
+  /** the hatch pattern table's entries (null until a hatch is met): each with its index, fill type and lines */
+  patterns: HatchPattern[] | null;
 }
 
 /** A part made of a brep's faces the file keeps no render mesh for, as `body`, which go in once meshed; `parts` holds it. */
@@ -215,7 +221,7 @@ interface PageSink {
 
 const TOP: Ctx = { depth: 0, material: -1, xf: null, mirror: false };
 const NO_GROUPS: number[] = [];
-const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1 };
+const NO_LAYER: LayerRow = { path: "", hidden: false, material: -1, plotWeight: 0 };
 
 /**
  * A Rhino .3dm file: its objects as parts and 2D shapes, in the file's own units and axes (frame.mm says
@@ -319,7 +325,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     bytes,
     hatches: null,
     hatchUsed: new Set(),
-    patternNames: null,
+    patterns: null,
   };
   const of = objects.count;
   try {
@@ -496,7 +502,7 @@ function readPageObject(s: Scan, attrs: ObjectAttributes, geo: GeometryBase, ite
   const ps: Scan = { ...s, mm: s.pageMm, out: page.sink, flatPlan: true };
   const pageItem: Item = { ...item, groups: NO_GROUPS };
   delete pageItem.source;
-  if (geo instanceof s.rhino.InstanceReference) readBlock(ps, geo, ctx, item.colour, material);
+  if (geo instanceof s.rhino.InstanceReference) readBlock(ps, geo, ctx, item.colour, material, item.weight);
   else readGeometry(ps, geo, pageItem);
   if (ps.hiddenUsed) s.hiddenUsed = true;
 }
@@ -695,12 +701,12 @@ export function mmPerUnit(rhino: Rhino, units: UnitSystem): number {
 /** Every layer of the file, by index, with its full path, whether it is off (or a parent is), and its colour and material. */
 function layerRows(file: File3dm): LayerRow[] {
   const table = file.layers();
-  const raw: { id: string; parent: string; path: string; visible: boolean; colour?: Rgb; material: number }[] = [];
+  const raw: { id: string; parent: string; path: string; visible: boolean; colour?: Rgb; material: number; plotWeight: number }[] = [];
   try {
     for (let i = 0; i < table.count; i++) {
       const l = table.get(i);
       try {
-        raw.push({ id: l.id, parent: l.parentLayerId, path: l.fullPath, visible: l.visible, colour: rgbOf(l.color), material: l.renderMaterialIndex });
+        raw.push({ id: l.id, parent: l.parentLayerId, path: l.fullPath, visible: l.visible, colour: rgbOf(l.color), material: l.renderMaterialIndex, plotWeight: l.plotWeight });
       } finally {
         free(l);
       }
@@ -721,7 +727,7 @@ function layerRows(file: File3dm): LayerRow[] {
     }
     // Rhino's own Default layer is the class Rodeo's Rhino look shows as Default, None, unless it is off
     const path = r.path === DEFAULT_LAYER && !hidden ? "" : r.path;
-    return { path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material };
+    return { path, hidden, ...(r.colour ? { colour: r.colour } : {}), material: r.material, plotWeight: r.plotWeight };
   });
 }
 
@@ -740,18 +746,28 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
     if (tag === HIDDEN_TAG) s.hiddenUsed = true;
     const colour = colourOf(s, attrs, row, ctx);
     const material = materialOf(s, attrs, row, ctx);
+    const weight = weightOf(s, attrs, row, ctx);
     // a layout's objects and details go on its page, not into the model
     if (top && ctx.depth === 0 && attrs.activeSpace === rhino.ActiveSpace.PageSpace) {
-      return readPageObject(s, attrs, geo, { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: false, groups: NO_GROUPS }, ctx, material);
+      return readPageObject(s, attrs, geo, { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: false, groups: NO_GROUPS, ...(weight !== undefined ? { weight } : {}) }, ctx, material);
     }
     const groups = top && ctx.depth === 0 ? ((attrs.getGroupList() as unknown as number[] | null) ?? NO_GROUPS) : NO_GROUPS;
     const source = top && ctx.depth === 0 ? attrs.id : undefined;
     if (geo instanceof rhino.InstanceReference) {
       if (s.symbols) placeBlock(s, geo, ctx, colour, material, attrs.name, tag, groups, source);
-      else readBlock(s, geo, ctx, colour, material);
+      else readBlock(s, geo, ctx, colour, material, weight);
       return;
     }
-    const item: Item = { name: attrs.name, tag, colour, look: lookOf(s, material, colour), mirror: ctx.mirror, groups, ...(source ? { source } : {}) };
+    const item: Item = {
+      name: attrs.name,
+      tag,
+      colour,
+      look: lookOf(s, material, colour),
+      mirror: ctx.mirror,
+      groups,
+      ...(source ? { source } : {}),
+      ...(weight !== undefined ? { weight } : {}),
+    };
     // a block's geometry is copied and moved, so the file's own copy stays as it is
     const g = ctx.xf ? placed(s, geo, ctx.xf) : geo;
     try {
@@ -766,7 +782,7 @@ function readObject(s: Scan, o: File3dmObject, ctx: Ctx, top: boolean): void {
 }
 
 /** A block instance's definition's objects, placed through the instance's transform, no deeper than MAX_NEST. */
-function readBlock(s: Scan, ref: InstanceReference, ctx: Ctx, colour: Rgb | undefined, material: number): void {
+function readBlock(s: Scan, ref: InstanceReference, ctx: Ctx, colour: Rgb | undefined, material: number, weight: number | undefined): void {
   if (ctx.depth >= MAX_NEST) {
     count(s, "nested block");
     return;
@@ -776,7 +792,7 @@ function readBlock(s: Scan, ref: InstanceReference, ctx: Ctx, colour: Rgb | unde
   try {
     const own = matrixOf(ref.xform);
     const xf = compose(ctx.xf, own);
-    const child: Ctx = { depth: ctx.depth + 1, colour, material, xf, mirror: ctx.mirror !== (det(xf) < 0) };
+    const child: Ctx = { depth: ctx.depth + 1, colour, material, xf, mirror: ctx.mirror !== (det(xf) < 0), ...(weight !== undefined ? { weight } : {}) };
     // the ids are the definition's own objects, which the file also keeps in its object table
     const ids = def.getObjectIds() as unknown as string[];
     for (const id of ids) {
@@ -971,7 +987,7 @@ function readCurve(s: Scan, c: Curve, item: Item): void {
     }
   }
   const shape = curveShape(s, c);
-  pushShape(s, shape, item, undefined, outlineFill(shape));
+  pushShape(s, shape, item, undefined, outlineFill(shape), item.weight);
 }
 
 /** A curve's points as x, y, z in the file's units: its ends or vertices, or its samples when it is no polyline. */
@@ -1438,9 +1454,13 @@ function readHatch(s: Scan, h: Hatch, item: Item): void {
   if (!rec) return count(s, "hatch pattern");
   s.hatchUsed.add(rec);
   for (let i = 0; i < rec.skippedLoops; i++) count(s, "hatch loop");
-  s.patternNames ??= readHatchPatternNames(s.bytes);
-  const solid = s.patternNames[rec.pattern] === "Solid";
-  if (!solid) count(s, "hatch pattern fill");
+  s.patterns ??= readHatchPatterns(s.bytes);
+  const def = s.patterns.find((p) => p.index === rec.pattern);
+  const solid = def ? def.fillType === 0 || (def.fillType < 0 && def.name === "Solid") : false;
+  // a line pattern's lines are cut to the loops as strokes (rhinoHatch.ts); any other pattern is only its outline
+  const cut = !solid && def?.lines ? hatchStrokes(rec, def.lines) : null;
+  if (!solid && !cut) count(s, "hatch pattern fill");
+  for (let i = 0; cut && i < cut.tooFine; i++) count(s, "hatch pattern too fine");
   // a solid hatch takes its object's colour (as the other shapes do), else black, which Rhino's default layer is
   const fill: Rgb | null = solid ? (item.colour ?? { r: 0, g: 0, b: 0 }) : null;
   for (const ring of hatchRings(rec.loops)) {
@@ -1449,6 +1469,8 @@ function readHatch(s: Scan, h: Hatch, item: Item): void {
     // a hole no outer loop holds is an outline, whatever the pattern
     pushShape(s, shape, item, undefined, ring.outer ? fill : null);
   }
+  // the pattern's lines: open two-point lines in the hatch's colour, no fill
+  for (const [a, b] of cut?.segments ?? []) pushShape(s, { kind: "line", a: plan(s, [a.x, a.y]), b: plan(s, [b.x, b.y]) }, item, undefined, null);
 }
 
 /** A curve as a 2D shape: a line, a polyline, an arc (a circle, or an arc in a plane parallel to XY), or a sampled polyline. */
@@ -1619,6 +1641,26 @@ function colourOf(s: Scan, attrs: ObjectAttributes, row: LayerRow, ctx: Ctx): Rg
     default:
       return row.colour;
   }
+}
+
+/**
+ * An object's plot weight in millimetres on paper: its own when its source says so, else its layer's, else its
+ * block's. Rhino's 0 is the default pen and -1 is not printed; neither gives a weight, so the drawing's own comes in.
+ */
+function weightOf(s: Scan, attrs: ObjectAttributes, row: LayerRow, ctx: Ctx): number | undefined {
+  const src = s.rhino.ObjectPlotWeightSource;
+  let w: number;
+  switch (attrs.plotWeightSource) {
+    case src.PlotWeightFromObject:
+      w = attrs.plotWeight;
+      break;
+    case src.PlotWeightFromParent:
+      w = ctx.weight ?? row.plotWeight;
+      break;
+    default:
+      w = row.plotWeight;
+  }
+  return Number.isFinite(w) && w > 0 ? w : undefined;
 }
 
 /** The render material index an object takes, from its material source (-1 for none). */
@@ -1837,7 +1879,7 @@ function outlineFill(shape: NewShape | null): null | undefined {
  * Adds a 2D shape for an object, when it has one; `points` sizes a text in points (see MeshFile.shapes). `fill` is
  * the shape's fill when it is not the drawing's own: a colour fills it solid, null leaves it an outline.
  */
-function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null): void {
+function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): void {
   if (!shape) return;
   const entry: NonNullable<MeshFile["shapes"]>[number] = {
     shape,
@@ -1845,6 +1887,7 @@ function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number,
     ...(item.colour ? { color: item.colour } : {}),
     ...(points !== undefined ? { points } : {}),
     ...(fill !== undefined ? { fill } : {}),
+    ...(weight !== undefined ? { weight } : {}),
     ...(item.source ? { source: item.source } : {}),
   };
   s.out.shapes.push(entry);
