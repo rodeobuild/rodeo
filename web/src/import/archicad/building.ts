@@ -461,8 +461,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       skip("roofs with no outline");
       continue;
     }
-    // the underside rises from the pivot line to its left
-    const n = { x: -(e.y - b.y) / len, y: (e.x - b.x) / len };
+    // the underside rises from the pivot line on the roof's side of it
+    const n = { x: (-(e.y - b.y) / len) * roof.side, y: ((e.x - b.x) / len) * roof.side };
     const rise = Math.tan(roof.slope);
     const pivot = elevation(storey) + roof.level * M;
     const under = (p: Pt): number => pivot + rise * ((p.x - b.x) * n.x + (p.y - b.y) * n.y);

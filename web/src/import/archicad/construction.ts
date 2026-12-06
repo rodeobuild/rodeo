@@ -75,10 +75,14 @@
 // sin, -sin, cos), an f64, 41 bytes, a u16, a point, an f64 and two bytes, at o+131 the level (f64:
 // the underside's height at the pivot line above the home story), a byte, at o+140 the slope in
 // degrees (as stored; negative slopes down to the left), the pivot line's end and begin points
-// (o+148, o+164; begin→end is the stored direction), 4 bytes and at o+184 the outline polygon,
+// (o+148, o+164; begin→end is the stored direction), at o+180 an i16 naming the side the roof
+// rises on (-1 the left of begin→end, 1 the right), a u16 and at o+184 the outline polygon,
 // followed by edge records as for slabs. The underside at a point p is level + d·tan(slope), d the
-// signed distance of p from the pivot line along the left normal of begin→end, and the top is a
-// thickness / cos(slope) above it. Checked against the roofs' drawings in sections and elevations
+// signed distance of p from the pivot line along the normal to that side, and the top is a
+// thickness / cos(slope) above it. (The side isn't where the outline lies: Hillside House keeps
+// roofs on the right of their pivot line rising to the left and to the right. With the side read,
+// 125 of the 127 roofs the 11 Graphisoft samples draw in sections or elevations agree with them; the
+// other two lie within 5 cm.) Checked against the roofs' drawings in sections and elevations
 // (their lowest and highest points). Multi-plane roofs (pivot polygons, per-edge slopes) don't
 // occur in the samples, so their class and layout are unknown.
 //
@@ -318,8 +322,10 @@ export interface Slab extends ConstructionBase {
 
 export interface Roof extends ConstructionBase {
   readonly thickness: number;
-  /** the pivot line; the roof rises to the left of begin→end for a positive slope */
+  /** the pivot line; the roof rises on `side` of begin→end for a positive slope */
   readonly pivot: { readonly begin: Point2; readonly end: Point2 };
+  /** 1 when the roof rises to the left of begin→end, -1 to the right */
+  readonly side: 1 | -1;
   /** radians (Archicad stores degrees here) */
   readonly slope: number;
   /** the underside's height at the pivot line, above the home story */
@@ -893,13 +899,17 @@ function readRoof(o: ArchicadObject): Roof {
   const pivotEnd = pt2(d, p + 148);
   const pivotBegin = pt2(d, p + 164);
   need(finite(sb.thickness, cos, sin, level, degrees, pivotEnd.x, pivotEnd.y, pivotBegin.x, pivotBegin.y) && Math.abs(Math.hypot(cos, sin) - 1) < 1e-6, "roof numbers");
-  const outline = polygonAt(d, p + 184) ?? findPolygon(d, p + 150, end);
+  const atOutline = polygonAt(d, p + 184);
+  const outline = atOutline ?? findPolygon(d, p + 150, end);
+  // the side it rises on, where the outline is where it's expected (else the field isn't known)
+  const side = atOutline && u16(d, p + 180) === 1 ? -1 : 1;
   need(outline !== null && outline.polygon.contours.length > 0, "no outline");
   const { edges } = edgesAt(d, outline!.end, end);
   return {
     ...baseOf(o, h),
     thickness: sb.thickness,
     pivot: { begin: pivotBegin, end: pivotEnd },
+    side,
     slope: (degrees * Math.PI) / 180,
     level,
     outline: outline!.polygon,
@@ -932,7 +942,7 @@ export function roofUndersideAt(roof: Roof, x: number, y: number): number {
   const dy = roof.pivot.end.y - roof.pivot.begin.y;
   const len = Math.hypot(dx, dy) || 1;
   const side = (-(x - roof.pivot.begin.x) * dy + (y - roof.pivot.begin.y) * dx) / len;
-  return roof.level + side * Math.tan(roof.slope);
+  return roof.level + roof.side * side * Math.tan(roof.slope);
 }
 
 function readShell(o: ArchicadObject): Shell {

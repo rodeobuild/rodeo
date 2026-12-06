@@ -283,22 +283,27 @@ function onFaces(w: Wall, eps = 0.02): number {
 
 {
   const slope = 30;
-  const roof = element(CLASS.roof, { version: 25, layer: 2, story: 1, id: "R-1" }, (w) => {
+  /** `side`: the i16 before the outline, -1 (rises to the left) or 1 (to the right) */
+  const roofOf = (side: number) => element(CLASS.roof, { version: 25, layer: 2, story: 1, id: "R-1" }, (w) => {
     // after the surfaces: two attributes that aren't the material, 02 00 02 00 02 00, the building material, the structure (2 composite) and the composite
     w.u8(0).f64(0.2).surface(61, false, 25).surface(62, false, 25).attr(1).attr(1).u16(0x20).u16(2).u16(2).u16(2).attr(71).zeros(6).u16(2).attr(72).zeros(2);
     const o = w.length;
     // pivot along +y at x = 0 from y 0 to 10; the plane rises to the left (-x)
     w.f64(0).f64(5).zeros(4).u16(1).f64(0).f64(1).f64(-1).f64(0);
-    w.to(o, 131).f64(2.5).u8(0).f64(slope).f64(0).f64(10).f64(0).f64(0).zeros(4);
+    w.to(o, 131).f64(2.5).u8(0).f64(slope).f64(0).f64(10).f64(0).f64(0).u16(side & 0xffff).u16(2);
     w.put(polygon([rect(-6, 0, 6, 10)]));
     w.u16(1).u16(1).u32(0).u16(2).u16(1).f64(Math.PI / 2).surface(63, false, 25).zeros(2);
   });
-  const c = readConstruction(new Map([[CLASS.roof, [obj(GUID(0x03), roof)]]]));
+  const c = readConstruction(new Map([[CLASS.roof, [obj(GUID(0x03), roofOf(-1))]]]));
   const r = c.roofs[0];
   check(c.roofs.length === 1 && Object.keys(c.problems).length === 0, "roof: decodes (Archicad 25 framing)");
   check(r !== undefined && r.version === 25 && r.story === 1 && near(r.thickness, 0.2) && near(r.slope, Math.PI / 6) && near(r.level, 2.5), "roof: thickness, slope (degrees as stored) and level");
   check(r !== undefined && near(r.pivot.begin.y, 0) && near(r.pivot.end.y, 10) && r.buildingMaterial === 71 && r.composite === 72 && r.structure === "composite", "roof: pivot line, building material, structure and composite");
   check(r !== undefined && near(roofUndersideAt(r, -6, 3), 2.5 + 6 * Math.tan(Math.PI / 6)) && near(roofUndersideAt(r, 0, 7), 2.5), "roof: underside rises left of the pivot line");
+  // the same roof stored as rising to the right (Hillside House's RFC-003): its left half is below the pivot line
+  const right = readConstruction(new Map([[CLASS.roof, [obj(GUID(0x03), roofOf(1))]]])).roofs[0];
+  check(r?.side === 1 && right?.side === -1, "roof: the side it rises on is read");
+  check(right !== undefined && near(roofUndersideAt(right, 6, 3), 2.5 + 6 * Math.tan(Math.PI / 6)) && near(roofUndersideAt(right, -6, 3), 2.5 - 6 * Math.tan(Math.PI / 6)), "roof: one stored as rising to the right rises right of the pivot line");
 }
 
 // ---- a mesh (27) -------------------------------------------------------------------------------
