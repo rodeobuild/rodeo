@@ -8,11 +8,11 @@
 | Extensions | `.3ds` (`.max` is refused: see `web/src/app/meshImport.ts`) |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#3d-studio-3ds) has the import/export tick for mesh version 3 |
 | Byte notes | none; the chunk table below is the byte map. Chunk ids, lengths and values are little endian |
-| Rodeo code | read: `web/src/import/mesh.ts` (`parse3ds(bytes, files?)` and its constants; `files` are the file's pictures by base name), dispatched from `web/src/app/meshImport.ts` and `web/src/convert/read.ts`; write: `web/src/export/threeds.ts` (`export3ds`) |
+| Rodeo code | read: `web/src/import/mesh.ts` (`parse3ds(bytes, files?)` and its constants; `files` are the file's pictures by base name; `parse3dsZip` for a zip of the .3ds with its pictures, in any folder of the zip), dispatched from `web/src/app/meshImport.ts` (the pictures picked or dropped with the .3ds, or a zip) and `web/src/convert/read.ts`; write: `web/src/export/threeds.ts` (`export3ds`) |
 | Checks | `web/src/import/threeds.check.ts` (a hand-built file: a diffuse colour, transparency as a percent, a textured material whose picture is found in `files` (and said when it is not, or when it is a TGA), texture coordinates, the master scale reported not applied, a mesh matrix not applied, a light and a camera counted, a repeated corner, a text that is refused). `THREEDS_SAMPLES=<folder>` walks the public files, reading each one's pictures from the folder: 9 of 9 read, with the pictures of `rev3/test1.3ds` found in `textured/` |
 | References | [lib3ds](https://github.com/dspinellis/lib3ds) (LGPL-2.1, per the survey: the chunk tree in C); assimp `code/AssetLib/3DS` (`3DSLoader.cpp`, `3DSExporter.cpp`, BSD-3-Clause per the survey); the ImHex 3DS pattern and the 010 Editor 3DS template (in the survey; closed templates derived from one another); the Blender 3DS add-on (GPL, read for its chunk ids only in the survey) |
 | Test files | assimp's test models for 3DS, `rev3/` (test1, fels, RotatingCube) and `textured/` (cube with diffuse and specular textures, cubes with alpha, the camera animations, with their pictures), listed in `version-samples/SOURCES.tsv`; files written by `export3ds` |
-| Last swept | 2026-12-06 against `73107ee0` |
+| Last swept | 2026-12-06 against `9019bbd1` |
 
 ## Versions
 

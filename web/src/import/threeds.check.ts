@@ -9,7 +9,8 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parse3ds } from "./mesh.ts";
+import { parse3ds, parse3dsZip } from "./mesh.ts";
+import { zipFiles } from "../export/zip.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -130,6 +131,16 @@ check(withPics.skipped.light === 1 && withPics.skipped.camera === 1, `light and 
   check((none.warnings ?? []).some((w) => w.includes("brick.png is not with the 3DS")), "no pictures with the file: the missing picture is said");
   const tga = parse3ds(file(EDITOR_OF(RED, BRICK, BOX)), new Map([["brick.png", TGA]]));
   check(tga.textures === undefined && (tga.warnings ?? []).some((w) => w.includes("not a PNG, JPEG, GIF or BMP")), "a TGA picture is said to be a type it does not show, and the face is drawn plain");
+  // a zip of the .3ds with its picture in a folder of its own, as one is often passed around
+  const zipped = parse3dsZip(zipFiles([["model/box.3ds", file(EDITOR_OF(RED, BRICK, BOX))], ["model/maps/Brick.png", PNG]]));
+  check(zipped.textures?.length === 1 && zipped.parts.some((p) => p.texture === 0), "a zip of the 3DS and its picture in a subfolder: the picture is found and the face textured");
+  let refused = "";
+  try {
+    parse3dsZip(zipFiles([["readme.txt", new TextEncoder().encode("hi")]]));
+  } catch (e) {
+    refused = e instanceof Error ? e.message : String(e);
+  }
+  check(refused.includes("no 3DS file"), "a zip with no 3DS in it is refused saying so");
 }
 
 // ---- files that must fail, and an empty editor ---------------------------------------------------------

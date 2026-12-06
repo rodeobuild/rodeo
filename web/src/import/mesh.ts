@@ -778,6 +778,22 @@ export function parseObjZip(bytes: Uint8Array): MeshFile {
 }
 
 
+/** A zip of a .3ds with the pictures its materials map: the first .3ds read with the zip's other files beside it. */
+export function parse3dsZip(bytes: Uint8Array): MeshFile {
+  const files = new Map<string, Uint8Array>();
+  const models: string[] = [];
+  for (const [path, read] of unzip(bytes)) {
+    if (path.endsWith("/")) continue;
+    if (/\.3ds$/i.test(path)) models.push(path);
+    files.set(path.split(/[\\/]/).pop() ?? path, read());
+  }
+  if (models.length === 0) throw new Error("the zip holds no 3DS file");
+  const name = models[0].split(/[\\/]/).pop() ?? models[0];
+  const file = parse3ds(files.get(name) ?? new Uint8Array(), files);
+  if (models.length === 1) return file;
+  return { ...file, warnings: [...(file.warnings ?? []), `${models.length - 1} more 3DS ${models.length === 2 ? "file" : "files"} in the zip ${models.length === 2 ? "is" : "are"} not read`] };
+}
+
 // ---- glTF ------------------------------------------------------------------------
 
 interface Gltf {

@@ -383,11 +383,11 @@ async function textHead(file: Blob): Promise<string> {
   return new TextDecoder().decode(new Uint8Array(await file.slice(0, 4096).arrayBuffer()));
 }
 
-/** What a dropped .zip holds that Rodeo imports: an OBJ model with its libraries, or a shapefile. */
-async function zipHolds(file: Blob): Promise<"obj" | "shp" | null> {
+/** What a dropped .zip holds that Rodeo imports: an OBJ or 3DS model with its libraries and pictures, or a shapefile. */
+async function zipHolds(file: Blob): Promise<"obj" | "3ds" | "shp" | null> {
   try {
     const names = [...unzip(new Uint8Array(await file.arrayBuffer())).keys()];
-    return names.some((n) => /\.obj$/i.test(n)) ? "obj" : names.some((n) => /\.shp$/i.test(n)) ? "shp" : null;
+    return names.some((n) => /\.obj$/i.test(n)) ? "obj" : names.some((n) => /\.3ds$/i.test(n)) ? "3ds" : names.some((n) => /\.shp$/i.test(n)) ? "shp" : null;
   } catch {
     return null;
   }
@@ -1978,10 +1978,10 @@ export class App {
     }
     // a LandXML or CityGML model is most often a plain .xml, known by its root element
     const xml = /\.xml$/i.test(file.name) ? xmlModelFormat(await textHead(file)) : null;
-    if (meshFormat(file.name) || zipped === "obj" || xml) {
+    if (meshFormat(file.name) || zipped === "obj" || zipped === "3ds" || xml) {
       // a model dropped with no drawing open comes into a new, untitled one; an OBJ brings the .mtl and pictures dropped with it
       if (!store.session) await this.newDrawing(false, namedAs(file.name));
-      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" ? "obj" : (xml ?? undefined) });
+      await importMesh(file, this.scene, this.view, undefined, { siblings, format: zipped === "obj" || zipped === "3ds" ? zipped : (xml ?? undefined) });
       return;
     }
     if (isRevitName(file.name)) {

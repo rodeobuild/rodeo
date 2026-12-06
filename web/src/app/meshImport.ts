@@ -30,7 +30,7 @@ import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/i
 import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { PropertySets } from "../import/building.ts";
-import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
+import { countOf, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
 import type { Read3dmStep } from "../import/rhino.ts";
@@ -144,7 +144,7 @@ const A_FORMAT: Record<Format, string> = {
 const ACCEPT: Record<Format, string> = {
   obj: ".obj,.mtl,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,.zip",
   gltf: ".glb,.gltf,model/gltf-binary,model/gltf+json",
-  "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga",
+  "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga,.zip",
   stl: ".stl,model/stl",
   ifc: ".ifc,.ifczip,.ifcxml",
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
@@ -277,7 +277,7 @@ export function importMeshFile(format: Format, scene: Scene, view: View, importe
   document.body.append(input);
   input.addEventListener("change", () => {
     const all = [...(input.files ?? [])];
-    const file = (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) || (format === "3ds" && all.find((f) => /\.3ds$/i.test(f.name))) || all[0];
+    const file = (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) || (format === "3ds" && all.find((f) => /\.(3ds|zip)$/i.test(f.name))) || all[0];
     input.remove();
     if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
   });
@@ -444,7 +444,8 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "gltf":
       return parseGltf(bytes);
     case "3ds": {
-      // the .3ds with the pictures its materials map, picked or dropped beside it, as an OBJ's are
+      // a zip of the .3ds and its pictures, or the .3ds with the pictures its materials map picked or dropped beside it, as an OBJ's are
+      if (/\.zip$/i.test(name)) return parse3dsZip(bytes);
       const files = new Map<string, Uint8Array>();
       for (const f of siblings) if (/\.(png|jpe?g|gif|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
       return parse3ds(bytes, files);
