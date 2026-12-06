@@ -152,7 +152,7 @@ const ACCEPT: Record<Format, string> = {
   fbx: ".fbx",
   dae: ".dae,.kmz,.zae,model/vnd.collada+xml,application/vnd.google-earth.kmz",
   blend: ".blend",
-  ply: ".ply",
+  ply: ".ply,.png,.jpg,.jpeg,.gif,.webp,.bmp",
   "3mf": ".3mf,model/3mf",
   skp: ".skp",
   ndw: ".ndw",
@@ -271,13 +271,17 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
-  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS with its pictures
-  const withOthers = format === "obj" || format === "3ds";
+  // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures
+  const withOthers = format === "obj" || format === "3ds" || format === "ply";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
     const all = [...(input.files ?? [])];
-    const file = (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) || (format === "3ds" && all.find((f) => /\.(3ds|zip)$/i.test(f.name))) || all[0];
+    const file =
+      (format === "obj" && all.find((f) => /\.(obj|zip)$/i.test(f.name))) ||
+      (format === "3ds" && all.find((f) => /\.(3ds|zip)$/i.test(f.name))) ||
+      (format === "ply" && all.find((f) => /\.ply$/i.test(f.name))) ||
+      all[0];
     input.remove();
     if (file) void importMesh(file, scene, view, undefined, { siblings: all.filter((f) => f !== file), format }).then(() => imported?.(file));
   });
@@ -488,8 +492,12 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     }
     case "blend":
       return (await import("../import/blend.ts")).parseBlend(bytes);
-    case "ply":
-      return (await import("../import/ply.ts")).parsePly(bytes, base);
+    case "ply": {
+      // the picture its texture coordinates map, picked or dropped beside it
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
+      return (await import("../import/ply.ts")).parsePly(bytes, base, files);
+    }
     case "3mf":
       return (await import("../import/threemf.ts")).parse3mf(bytes);
     case "ndw":

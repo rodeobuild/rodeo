@@ -299,7 +299,7 @@ Blender gets a Rodeo collection with a collection per design layer and an object
 
 ### PLY
 
-**Import PLY…** reads ASCII and binary PLY (Blender, MeshLab, scanners), split by vertex colour. Its units and up axis are asked for (metres, z up at first).
+**Import PLY…** reads ASCII and binary PLY (Blender, MeshLab, scanners), split by colour (a face's own or its corners'), with see-through parts where it has alpha. Its units and up axis are asked for (metres, z up at first). Pick or drop the picture its texture coordinates map with the `.ply` (the file names it in a `TextureFile` comment) and the faces come in textured. An edge list comes in as lines, and a file of points alone (a scan) as 3D points, 1 in n past 100,000.
 
 **Limits:** a point cloud is left out.
 

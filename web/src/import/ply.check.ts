@@ -303,7 +303,171 @@ const cloud = parsePly(
   ),
   "cloud",
 );
-check(cloud.parts.length === 0 && JSON.stringify(cloud.skipped) === '{"point":3}', "a point cloud imports nothing and is counted as points");
+check(
+  cloud.parts.length === 0 && cloud.tree?.top.points?.length === 3 && JSON.stringify(cloud.tree.top.points[1].at) === "[1,0,0]" && JSON.stringify(cloud.skipped) === "{}",
+  `a point cloud comes in as its 3 points (${cloud.tree?.top.points?.length ?? 0})`,
+);
+
+// a big cloud keeps 1 in n past 100,000
+{
+  const n = 250_001;
+  const head = new TextEncoder().encode(["ply", "format binary_little_endian 1.0", `element vertex ${n}`, "property float x", "property float y", "property float z", "end_header", ""].join("\n"));
+  const big = new Uint8Array(head.length + 12 * n);
+  big.set(head);
+  const dv = new DataView(big.buffer, head.length);
+  for (let i = 0; i < n; i++) dv.setFloat32(12 * i, i, true);
+  const read = parsePly(big, "big");
+  const pts = read.tree?.top.points ?? [];
+  check(pts.length === Math.ceil(n / 3) && (read.warnings ?? []).some((w) => w.includes("1 in 3")), `a 250,001-point cloud keeps 1 in 3 (${pts.length}) and says so`);
+}
+
+// faces with their own colours and alpha, vertices with alpha, texture coordinates, and edges
+{
+  const plyText = (lines: string[]): Uint8Array => new TextEncoder().encode([...lines, ""].join("\n"));
+  const faceColours = parsePly(
+    plyText([
+      "ply",
+      "format ascii 1.0",
+      "element vertex 4",
+      "property float x",
+      "property float y",
+      "property float z",
+      "element face 2",
+      "property list uchar int vertex_indices",
+      "property uchar red",
+      "property uchar green",
+      "property uchar blue",
+      "property uchar alpha",
+      "end_header",
+      "0 0 0",
+      "1 0 0",
+      "1 1 0",
+      "0 1 0",
+      "3 0 1 2 255 0 0 255",
+      "3 0 2 3 0 0 255 128",
+    ]),
+    "fc",
+  );
+  check(
+    faceColours.parts.length === 2 && faceColours.parts[0].color?.r === 1 && faceColours.parts[1].color?.b === 1,
+    "a face's own red, green and blue split the faces into a red part and a blue part",
+  );
+  check(
+    faceColours.parts[0].opacity === undefined && Math.abs((faceColours.parts[1].opacity ?? 1) - 128 / 255) < 1e-6,
+    `a face's alpha makes its part see-through (${faceColours.parts[1].opacity})`,
+  );
+
+  const vertexAlpha = parsePly(
+    plyText([
+      "ply",
+      "format ascii 1.0",
+      "element vertex 3",
+      "property float x",
+      "property float y",
+      "property float z",
+      "property float red",
+      "property float green",
+      "property float blue",
+      "property float alpha",
+      "element face 1",
+      "property list uchar int vertex_indices",
+      "end_header",
+      "0 0 0 0 1 0 0.25",
+      "1 0 0 0 1 0 0.25",
+      "1 1 0 0 1 0 0.25",
+      "3 0 1 2",
+    ]),
+    "va",
+  );
+  check(vertexAlpha.parts.length === 1 && vertexAlpha.parts[0].color?.g === 1 && vertexAlpha.parts[0].opacity === 0.25, "float vertex colours with alpha 0.25: a green part at opacity 0.25");
+
+  // a 1 by 1 PNG
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const texLines = [
+    "ply",
+    "format ascii 1.0",
+    "comment TextureFile maps/Brick.PNG",
+    "element vertex 4",
+    "property float x",
+    "property float y",
+    "property float z",
+    "element face 2",
+    "property list uchar int vertex_indices",
+    "property list uchar float texcoord",
+    "end_header",
+    "0 0 0",
+    "2 0 0",
+    "2 2 0",
+    "0 2 0",
+    "3 0 1 2 6 0 0 1 0 1 1",
+    "3 0 2 3 6 0 0 1 1 0 1",
+  ];
+  const textured = parsePly(plyText(texLines), "tex", new Map([["brick.png", png]]));
+  check(
+    textured.textures?.length === 1 && textured.textures[0].mime === "image/png" && textured.parts[0].texture === 0,
+    "the picture a TextureFile comment names, picked with the file (any case, folder dropped), textures the faces",
+  );
+  check(JSON.stringify(textured.parts[0].uvs) === JSON.stringify([[0, 0, 1, 0, 1, 1], [0, 0, 1, 1, 0, 1]]), "each face keeps its texcoord list as its corners' u and v");
+  const untextured = parsePly(plyText(texLines), "tex");
+  check(
+    untextured.textures === undefined && untextured.parts[0].texture === undefined && (untextured.warnings ?? []).some((w) => w.includes("pick maps/Brick.PNG")),
+    "without the picture the faces come in untextured, and the message says to pick it",
+  );
+
+  const vertexUv = parsePly(
+    plyText([
+      "ply",
+      "format ascii 1.0",
+      "comment TextureFile brick.png",
+      "element vertex 3",
+      "property float x",
+      "property float y",
+      "property float z",
+      "property float s",
+      "property float t",
+      "element face 1",
+      "property list uchar int vertex_indices",
+      "end_header",
+      "0 0 0 0 0",
+      "1 0 0 0.5 0",
+      "1 1 0 0.5 0.5",
+      "3 0 1 2",
+    ]),
+    "vuv",
+    new Map([["brick.png", png]]),
+  );
+  check(JSON.stringify(vertexUv.parts[0].uvs) === "[[0,0,0.5,0,0.5,0.5]]", "a vertex's s and t are its corner's u and v");
+
+  const edges = parsePly(
+    plyText([
+      "ply",
+      "format ascii 1.0",
+      "element vertex 3",
+      "property float x",
+      "property float y",
+      "property float z",
+      "element edge 3",
+      "property int vertex1",
+      "property int vertex2",
+      "property uchar red",
+      "property uchar green",
+      "property uchar blue",
+      "end_header",
+      "0 0 0",
+      "1 0 0",
+      "1 1 0",
+      "0 1 255 0 0",
+      "1 2 255 0 0",
+      "2 7 255 0 0",
+    ]),
+    "edges",
+  );
+  const lines = edges.tree?.top.lines ?? [];
+  check(
+    edges.parts.length === 0 && lines.length === 2 && JSON.stringify(lines[1].points) === "[1,0,0,1,1,0]" && edges.skipped["bad edge"] === 1,
+    `an edge element comes in as lines (${lines.length}), an edge to a missing vertex counted`,
+  );
+}
 
 const bad = parsePly(
   new TextEncoder().encode(

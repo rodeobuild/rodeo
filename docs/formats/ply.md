@@ -35,7 +35,7 @@ Code: `web/src/import/ply.ts` (`readHeader`)
 
 - [x] ✅ **Magic line `ply`** — all — Rodeo: reads — the file must start with `ply` and a line end (LF or CRLF), else refused ("it isn't a PLY file")
 - [x] ✅ **format line (ascii, binary_little_endian, binary_big_endian; version 1.0)** — all — Rodeo: reads — the format word picks the body's encoding; the version number must be 1 (`Number(…) === 1`), else refused; any other word refused ("it has an unknown format")
-- [ ] 🟡 **comment and obj_info lines** — all — Rodeo: — — ignored, not kept; a comment holds no geometry (the writer's comment says "Rodeo 3D model, metres, z up", which is not read back as units)
+- [ ] 🟡 **comment and obj_info lines** — all — Rodeo: — — ignored, not kept, except `comment TextureFile <name>` (MeshLab's), the picture the texture coordinates map; the writer's comment says "Rodeo 3D model, metres, z up", which is not read back as units
 - [ ] 🟡 **element line (name, count)** — all — Rodeo: reads — count is a whole number ≥ 0 (else refused "bad element line"); the elements are kept in file order; `vertex` and the first element with a vertex index list are used, others are read past
 - [ ] 🟡 **property line, scalar (type, name)** — all — Rodeo: reads — types `char`, `uchar`, `short`, `ushort`, `int`, `uint`, `float`, `double` and the `int8`…`float64` aliases; an unknown type refused ("it has an unknown property")
 - [ ] 🟡 **property line, list (count type, item type, name)** — all — Rodeo: reads — a list length that is negative or not a whole number is refused; the list's items are read with the item type
@@ -48,11 +48,12 @@ Code: `web/src/import/ply.ts` (`readVertices`, `SLOT`)
 
 - [ ] 🟡 **vertex x, y, z (any numeric scalar type)** — all — Rodeo: reads — the three positions in the file's units and axes; float, double, and the integer types (read as their values); a vertex element without all three refused ("it has no x, y and z vertex positions")
 - [ ] 🟡 **vertex red, green, blue (or r, g, b), any numeric scalar type** — all — Rodeo: reads — uchar and other integer types divided by 255, float types taken as they are; each clamped to 0..1. Colour needs all three present, and is kept only when the file has faces
-- [ ] ⬜ **vertex alpha (alpha, a)** — all — Rodeo: — — not read; no part takes an opacity from it
-- [ ] ⬜ **vertex nx, ny, nz (normal)** — all — Rodeo: — — not read; shading is not taken from the file
-- [ ] ⬜ **vertex texture coordinates (s, t; u, v; texture_u, texture_v; texcoord lists)** — all — Rodeo: — — not read; no texture comes in
+- [ ] 🟡 **vertex alpha (alpha, a)** — all — Rodeo: reads — divided by its type's full value (255 for uchar, 1 for float) and clamped; a face takes its first corner's, and a colour part's opacity is its faces' mean alpha when under 1 (`byColour`); a file with alpha and no colour comes in grey at that opacity. Checked on built files only
+- [ ] 🟠 **vertex nx, ny, nz (normal)** — all — Rodeo: — — read past: a MeshPart has no normals (`web/src/import/mesh.ts`), so Rodeo shades by its own face normals; taking them needs a normals field on MeshPart and in the 3D builder
+- [ ] 🟡 **vertex texture coordinates (s, t; u, v; texture_u, texture_v; texture_s, texture_t)** — all — Rodeo: reads — a corner's u and v, as fractions of the picture up from its lower left (OpenGL's way, as MeshLab writes); used when the picture a `comment TextureFile` names comes with the file (picked or dropped beside it), else the faces come in untextured and the message says which picture to pick. Checked on built files only
 - [ ] 🟠 **other vertex properties (quality, confidence, radius, label, and any others)** — all — Rodeo: — — located by their type and read past; contents not used. Any list-valued vertex property is read past as a list
 - [ ] 🟡 **Vertex count (the element's count)** — all — Rodeo: reads — the number of vertices the faces may index; a face index outside it makes the face a bad face
+- [ ] 🟡 **A file of vertices and no faces or edges (a point cloud)** — all — Rodeo: reads — each vertex a 3D point (tree `points`, tag "Points"); past 100,000 points 1 in n is kept and the message says so; the points' colours are read but not kept (a point has no colour in Rodeo). Checked on built files, among them a 250,001-point binary cloud
 - [ ] 🟡 **Colour grouped into parts** — all — Rodeo: reads — Rodeo's own rule, not the format's: each face's colour is its first corner's; the 16 fullest 4 × 4 × 4 colour cells are parts (named "name 1", "name 2" when more than one), the rest join the nearest mean colour
 
 ### Body: face element
@@ -60,9 +61,10 @@ Code: `web/src/import/ply.ts` (`readVertices`, `SLOT`)
 Code: `web/src/import/ply.ts` (`readFaces`, `indexOf`, `parsePly`)
 
 - [ ] 🟡 **face element with a `vertex_indices` (or `vertex_index`) list** — all — Rodeo: reads — the first element with such a list; each record's list of indices (any length, triangles and polygons alike); faces with fewer than three corners, a repeated corner, an index out of range or a non-finite position are bad faces, counted in `skipped`
-- [ ] 🟠 **other face properties (flags, material_index, texcoord and other lists)** — all — Rodeo: — — located by type and read past; contents not used (a per-face colour in red, green, blue is not read)
+- [ ] 🟡 **face red, green, blue, alpha and the `texcoord` list** — all — Rodeo: reads — a face's own colour wins over its first corner's (all three channels needed), its alpha likewise; a `texcoord` (or `texture_coordinates`) list of u, v a corner wins over the vertices' u and v. Checked on built files only
+- [ ] 🟠 **other face properties (flags, material_index, quality and other lists)** — all — Rodeo: — — located by type and read past; contents not used
 - [ ] 🟠 **a second element with an index list** — all — Rodeo: — — not used; read past by its types and counted in `skipped` under its element name
-- [ ] ⬜ **edge element (vertex1, vertex2 and other properties)** — all — Rodeo: — — counted in `skipped` by name ("edge"); not read as lines
+- [ ] 🟡 **edge element (vertex1, vertex2 and other properties)** — all — Rodeo: reads — each edge is a line (`MeshLine`) in the tree's top; an edge with an end that is not a vertex, or both ends the same, is counted as "bad edge"; an edge's red, green and blue are read past. Checked on built files only
 - [ ] ⬜ **material element, and other elements (tristrips, camera, and the rest)** — all — Rodeo: — — counted in `skipped` by name, contents not read
 
 ### Body: encodings
@@ -90,15 +92,15 @@ Code: `web/src/export/ply.ts` (`exportPly`)
 - **Colour parts are Rodeo's invention.** The 16-part colour split is not in the format; a file with per-object colour and a file with per-face colour both come in as colour cells. Whether the cells match what the scanner or Blender meant was not checked.
 - **History.** The text and binary forms became a choice on export in ca50a962 (2026-11-29); the reader is unchanged since the first public release (791a4a14).
 - **Units and axes.** PLY has none. The import asks (metres, z up at first, per meshImport.ts); the writer says metres, z up in a comment that the reader does not read.
-- **Alpha and per-face colour** are ignored. Blender's and MeshLab's exports often carry them, so a coloured file may come in in one colour.
+- **Alpha and per-face colour** are read (a part's opacity, a face's own colour), checked on built files; no public file with them has been tried yet.
 - **Big endian** was checked with one hand-written file. Whether a real big-endian file from a scanner reads the same was not checked.
+- **A small scan in 3D.** Open3D's public `fragment.ply` (196,133 points, metres, a PCL export with normals, curvature and a camera element) comes in as 98,067 points (1 in 2) and its plan view is right, but the 3D view opened zoomed onto a single point (25,120%); the E57 bunny fits. Whether 3D fit counts points, or a point's marker is sized for bigger models, is not checked.
 - **Header limit.** A header longer than 1 MiB is refused as having no `end_header`; not seen in a file.
 
 ## Next
 
-1. Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Moves the normal line to 🟡.
-2. Read vertex alpha into a part's `opacity`, and per-face red, green and blue as the face colour. Moves the alpha and per-face colour lines to 🟡.
-3. Read texture coordinates (`s`/`t`, `u`/`v`, `texture_u`/`texture_v`) into a part's `uvs`, and the texture when the file names one. Moves the texture lines to 🟡.
-4. Read the `edge` element as lines in the tree (`MeshLine`), so a wireframe-only file comes in as edges. Moves the edge line to 🟡.
-5. Check a big-endian file from a scanner or from Blender's exporter, and move the big-endian line to ✅ or to Open questions with the file's source.
-6. Write normals and alpha in the exporter, so Rodeo's PLY files open with their shading in MeshLab and Blender. Moves the writer's normals and alpha lines to 🟡.
+1. Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the big-endian line to ✅ or to Open questions with the file's source.
+2. Check alpha, per-face colour, texture coordinates and edges against public files (MeshLab's textured exports, CloudCompare's coloured clouds), so those lines can move from built files to real ones.
+3. Write normals and alpha in the exporter, so Rodeo's PLY files open with their shading in MeshLab and Blender. Moves the writer's normals and alpha lines to 🟡.
+4. Keep point colours: a point cloud's red, green and blue are read and dropped, since a Rodeo point has no colour; a class per colour cell (as LAS has a class per classification) would keep them.
+5. Read vertex normals once MeshPart has a normals field (core work), so a scanned mesh keeps its smoothing.

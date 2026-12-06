@@ -1298,8 +1298,8 @@ export class App {
     installCoincidentKey(this.canvas, this.scene, this.view);
     // pictures dropped on an open drawing are imported together, as Import Image File(s) does
     installFileDrop((dropped, droppedHandle, all) => {
-      // an OBJ, 3DS or shapefile dropped with its other files (.mtl and pictures, .dbf and .prj) leads them
-      const lead = all.find((f) => /\.(obj|3ds|shp)$/i.test(f.name));
+      // an OBJ, 3DS, PLY or shapefile dropped with its other files (.mtl and pictures, .dbf and .prj) leads them
+      const lead = all.find((f) => /\.(obj|3ds|ply|shp)$/i.test(f.name));
       const file = lead ?? dropped;
       const handle = !lead || lead === dropped ? droppedHandle : Promise.resolve(null);
       const pictures = all.filter((f) => isImageName(f.name));

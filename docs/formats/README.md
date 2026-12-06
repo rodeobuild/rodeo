@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3556 parts: 269 ✅, 2072 🟡, 285 🟠, 930 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3558 parts: 269 ✅, 2088 🟡, 281 🟠, 920 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -53,7 +53,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 250 | 2 | 212 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 153 | 29 | 96 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
-| [AutoCAD DWG (.dwg)](dwg.md) | 144 | 8 | 89 | 26 | 21 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |
+| [AutoCAD DWG (.dwg)](dwg.md) | 144 | 8 | 96 | 21 | 19 | 6% | 72% | 2026-12-06 | Proxy graphics: apply the colour (14), layer (16) and line type attributes inside a graphic; draw TEXT (10, 1… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Read BasicFileInfo's stream version from Autodesk's `rst_basic` sample of each year (2015 to 2027, all public… |
 | [Rhino (.3dm)](3dm.md) | 96 | 1 | 56 | 10 | 29 | 1% | 59% | 2026-12-06 | Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as… |
 | [Blender (.blend)](blend.md) | 76 | 3 | 42 | 5 | 26 | 4% | 59% | 2026-12-06 | Find why the two public 5.x files come in empty (the scene walk in 5.x), with a Blender 5 to compare; moves t… |
@@ -79,7 +79,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 70 | 1 | 30 | 3% | 70% | 2026-12-06 | IMAGE with its IMAGEDEF path and clip boundary (IMAGE line; the picture file is not in the DXF, so this needs… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 74 | 1 | 26 | 3% | 74% | 2026-12-06 | Open binary DXF from the app and the converter: the diffs in `app/fileio.ts` (`readDxfText` returns binary by… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 77 | 0 | 53 | 3 | 21 | 0% | 69% | 2026-12-06 | Find why Infra-Road.ifc (IFC4X3_ADD2) reads no property sets and leaves 20 of its 65 parts with no group. |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
@@ -104,7 +104,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 41 | 13 | 16 | 0 | 12 | 32% | 71% | 2026-12-06 | Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants.… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |
 | [3D Studio (.3ds)](3ds.md) | 32 | 1 | 20 | 2 | 9 | 3% | 66% | 2026-12-06 | Find a public 3DS with a master scale other than 1.0 (a 3ds Max or lib3ds test file), and settle the directio… |
-| [PLY (.ply)](ply.md) | 30 | 7 | 13 | 3 | 7 | 23% | 67% | 2026-12-06 | Read vertex normals (`nx`, `ny`, `nz`) into the part for shading, so a scanned mesh keeps its smoothing. Move… |
+| [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
 | [STL (.stl)](stl.md) | 23 | 5 | 16 | 0 | 2 | 22% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
 

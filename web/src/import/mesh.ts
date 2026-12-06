@@ -426,7 +426,7 @@ export interface ObjRead {
 }
 
 /** A file's base name in lower case, its folder stripped, with either slash: the key a file is found by. */
-function baseKey(path: string): string {
+export function baseKey(path: string): string {
   return (path.split(/[\\/]/).pop() ?? "").toLowerCase();
 }
 
@@ -451,7 +451,7 @@ function indexOf(text: string, count: number): number {
 }
 
 /** The image type of a file's first bytes, for the types a texture can show; null for any other (a TGA, a DDS, a TIFF). */
-function imageMime(bytes: Uint8Array): MeshTexture["mime"] | null {
+export function imageMime(bytes: Uint8Array): MeshTexture["mime"] | null {
   const at = (i: number): number => bytes[i] ?? -1;
   if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return "image/png";
   if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "image/jpeg";
