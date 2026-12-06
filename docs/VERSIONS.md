@@ -20,7 +20,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 3 🟡❔ | ⬜ |
-| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
+| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 1 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 22 | 4 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
@@ -154,7 +154,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Revit 2011 |  | 2010 | ⬜ | ⬜ |  |  |
 | Revit 2012 |  | 2011 | ⬜ | ⬜ |  |  |
 | Revit 2013 |  | 2012 | ⬜ | ⬜ |  |  |
-| Revit 2014 |  | 2013 | ⬜ | ⬜ |  |  |
+| Revit 2014 |  | 2013 | 🟡 | ⬜ |  | Autodesk's public 2014 sample projects open: 811 and 249 objects, 351 of the first drawn as see-through boxes |
 | Revit 2015 |  | 2014 | ✅ | ⬜ |  |  |
 | Revit 2016 |  | 2015 | ✅ | ⬜ |  |  |
 | Revit 2017 |  | 2016 | ✅ | ⬜ |  |  |

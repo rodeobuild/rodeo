@@ -150,7 +150,8 @@ const DXF_NOTE: Record<string, string> = {
 const DXF_WRITE = new Set(["2000", "2004", "2007", "2010", "2013", "2018"]);
 
 const REVIT: readonly VersionRow[] = [
-  ...[2010, 2011, 2012, 2013, 2014].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "no", "no")),
+  ...[2010, 2011, 2012, 2013].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "no", "no")),
+  row("2014", "Revit 2014", 2013, undefined, "part", "no", "Autodesk's public 2014 sample projects open: 811 and 249 objects, 351 of the first drawn as see-through boxes"),
   ...[2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "yes", "no")),
 ];
 

@@ -24,7 +24,7 @@ The Year column in [docs/VERSIONS.md](../VERSIONS.md) is the year of the build R
 | 2011 | as 2010; no Rodeo file tried | rvt-rs: element records read in the 32-bit layout of 2015 to 2023, with storeys, hosts, type names, layer sets and materials ("experimental") | ⬜ no file tried |
 | 2012 | as 2011; no Rodeo file tried | as 2011 | ⬜ no file tried |
 | 2013 | as 2011; no Rodeo file tried | as 2011 | ⬜ no file tried |
-| 2014 | as 2011; no Rodeo file tried | as 2011 | ⬜ no file tried |
+| 2014 | as 2011; BasicFileInfo reads "Autodesk Revit 2014" in Autodesk's public 2014 sample projects | as 2011 | 🟡 read: `rac_basic_sample_project.rvt` (811 objects in 6 layers, 351 drawn as see-through boxes) and `rst_basic_sample_project.rvt` (249 objects), Autodesk's 2014 sample-files page (2026-12-06) |
 | 2015 | stream version 9 in BasicFileInfo; release and build in the counted string at +14: `Autodesk Revit 2015 (Build: 20140120_2215(x64))`; "Key: value" lines at an even byte. Partitions number not in the survey | oldest release in the checks; PartAtom, ProjectInformation, TransmissionData and the preview read; model read by rvt-rs under its 2015 to 2018 record framing (framed as 2019 does, RE-180) | 🟡 metadata and model read; in the sample checks |
 | 2016 | the "Revit Build:" key line (survey); Partitions/58 | first stream-layout marker in the survey | 🟡 same as 2015; Autodesk's 2016 `rst_basic` sample reads (metadata, and 9 walls and 445 other elements, as 2017 to 2023's copies) |
 | 2017 | "Revit Build" wording; Partitions/60; fileVersion 10 (survey, phi-ag) | record layout as 2016 | 🟡 same as 2015; in the sample checks (guide) |
