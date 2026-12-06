@@ -244,6 +244,15 @@ function nums(e: Expr): number[] {
   eq("a fraction with an inch mark is a fraction of an inch", x.op === "assign" ? nums(x.value).map((v) => +v.toFixed(9)) : [], [0.01905, 0.004233333]);
   eq("a name over an inch length is a division", dumpAll(p).slice(1), ["1 Y := (A / 0.1016)"]);
 }
+{
+  // feet and inches in one length, the dash a joiner not a minus (Apple's iMac 23 stand: 0'-7.3272" is +7.3272 in);
+  // a minus in front takes the whole length, and 4' - 1" with spaces stays a subtraction
+  const p = parse("x = 0'-7.3272\" + 1'-6 1/2\" + 2'-3/4\" + 1'6\"\ny = -367'-5.4488\"\nz = 4' - 1\"");
+  const x = p.ins[0];
+  eq("feet-and-inches lengths are one number", x.op === "assign" ? nums(x.value).map((v) => +v.toFixed(9)) : [], [0.18611088, 0.4699, 0.62865, 0.4572]);
+  eq("a minus before a feet-and-inches length takes all of it", dumpAll(p).slice(1, 2), ["1 Y := (- 111.99999952)"]);
+  eq("a spaced minus between feet and inches is a subtraction", dumpAll(p).slice(2), ["2 Z := (1.2192 - 0.0254)"]);
+}
 eq("a backslash joins the line past a blank line", dumpAll(parse("if a = 1 |\\\n\n  b = 2 then x = 3")), ["0 ifnot ((A = 1) OR (B = 2)) -> 2", "1 X := 3"]);
 eq("PARAMETERS with an indexed target: plain names set parameters, elements are assigned", dumpAll(parse("PARAMETERS a = 1, t[n][1] = 2")), [
   "0 parameters A=1",

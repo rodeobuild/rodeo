@@ -121,6 +121,16 @@ export function lex(text: string): Tok[] {
         } else if (text[i + len] === "'") {
           len += 1;
           unit = FOOT;
+          // feet and inches in one length, as Archicad writes them in imperial scripts: 1'-6", 0'-7.3272", 1'-6 1/2",
+          // 2'-3/4" or 1'6" (the dash joins them; it is not a minus: 0'-7.3272" is 7.3272 inches, Apple's iMac stand)
+          const inches = /^-?(?:(\d+(?:\.\d*)?)(?:\s+(\d+)\/(\d+))?|(\d+)\/(\d+))"/.exec(text.slice(i + len, i + len + 40));
+          if (inches) {
+            const v = inches[1] !== undefined ? Number(inches[1]) + (inches[2] ? Number(inches[2]) / Number(inches[3]) : 0) : Number(inches[4]) / Number(inches[5]);
+            if (Number.isFinite(v)) {
+              value += (v * INCH) / FOOT;
+              len += inches[0].length;
+            }
+          }
         }
         if (unit === 1) {
           toks.push({ t: "num", v: num[0], n: value, line });
