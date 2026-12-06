@@ -22,7 +22,7 @@ import { degToRad, unionBBox } from "./geom.ts";
 import { glide, stopGlide } from "./glide.ts";
 import type { Scene } from "./scene.ts";
 import { prefs } from "./prefs.ts";
-import { layerInfo, setGrid, store } from "./state.ts";
+import { layerInfo, setGrid, setSelection, store } from "./state.ts";
 import { exitSymbol } from "./symbolEdit.ts";
 import { gridStep } from "./snap.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -71,10 +71,8 @@ export function redo(): void {
   if (store.session?.canRedo()) attempt("Redo", (s) => s.redo());
 }
 
-export function setSelection(ids: Iterable<string>): void {
-  store.selection = new Set(ids);
-  store.emit("selection");
-}
+// kept in state.ts, so what only needs to select (lockedObjects.ts) doesn't load every command
+export { setSelection };
 
 /**
  * True when `id` is a direct child of group `scope` (or top-level when scope is null), or a door,

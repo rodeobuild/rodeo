@@ -160,7 +160,7 @@ const cubeSymbol = made.symbols[0];
 // a cube on its own on the layer, as a symbol is placed in plan
 s.insertSymbol(layer, cubeSymbol, { x: 5000, y: 0 }, furniture);
 
-// an extruded box; a cylinder in Walls, textured, its image projected; a triangle swept round into
+// an extruded box; a cylinder in Walls, textured, its image mapped as the 3D view maps it; a triangle swept round into
 // two cones and a drum; a wall with a window cut out of it
 const [box] = s.extrudeObjects([s.addObject(layer, { kind: "rect", x0: 0, y0: 6000, x1: 1000, y1: 7000 }, none, paint(sand))], 2000);
 const [drum] = s.extrudeObjects([s.addObject(layer, { kind: "arc", center: { x: 3000, y: 6500 }, radius: 500, startAngle: 0, sweepAngle: 360 }, walls)], 1000);
@@ -329,19 +329,37 @@ for (const f of tiles) {
   }
 }
 check(tiles.length === 2 && corners === 8 && right === corners, `each tile corner's (u, v) the tile's own map gives it, the mirrored one's too (${right} of ${corners})`);
-// the drum's image projected along each face's main axis, 400 mm a repeat, as the 3D view projects it
+// the drum's image where the 3D view lays it (its object's texture mapping, the image's own proportions),
+// corner by corner: the uv of the view triangle that lies in the face's plane and has that corner
 const drumFaces = placed.filter((p) => p.textured && !p.path.includes("Tile"));
+const viewUvOnFace = (corners: readonly number[], p: readonly number[]): number[] | null => {
+  const n = newell([...corners]);
+  const len = Math.hypot(n[0], n[1], n[2]);
+  const [a, b, c] = n.map((v) => v / len);
+  const d = a * corners[0] + b * corners[1] + c * corners[2];
+  for (const m of views) {
+    const t = m.triangles;
+    for (let i = 0; i + 8 < t.length; i += 9) {
+      if (![0, 3, 6].every((o) => Math.abs(a * t[i + o] + b * t[i + o + 1] + c * t[i + o + 2] - d) < 0.5)) continue;
+      for (const o of [0, 3, 6]) {
+        if (!near(t[i + o], p[0], 1e-2) || !near(t[i + o + 1], p[1], 1e-2) || !near(t[i + o + 2], p[2], 1e-2)) continue;
+        const j = ((i + o) / 3) * 2;
+        return m.uvs ? [m.uvs[j], m.uvs[j + 1]] : null;
+      }
+    }
+  }
+  return null;
+};
 let projected = 0;
 let drumCorners = 0;
 for (const f of drumFaces) {
-  const n = newell(f.corners).map(Math.abs);
-  const [iu, iv] = n[0] >= n[1] && n[0] >= n[2] ? [1, 2] : n[1] >= n[2] ? [0, 2] : [0, 1];
   for (let k = 0; k < f.corners.length / 3; k++) {
     drumCorners++;
-    if (f.uvs && near(f.uvs[2 * k], f.corners[3 * k + iu] / 400, 1e-6) && near(f.uvs[2 * k + 1], f.corners[3 * k + iv] / 400, 1e-6)) projected++;
+    const want = viewUvOnFace(f.corners, f.corners.slice(3 * k, 3 * k + 3));
+    if (want && f.uvs && near(f.uvs[2 * k], want[0], 1e-6) && near(f.uvs[2 * k + 1], want[1], 1e-6)) projected++;
   }
 }
-check(drumFaces.length > 2 && projected === drumCorners, `the textured cylinder's image projected along each face's main axis (${projected} of ${drumCorners} corners)`);
+check(drumFaces.length > 2 && projected === drumCorners, `the textured cylinder's image where the 3D view lays it (${projected} of ${drumCorners} corners)`);
 check(drumFaces.every((p) => p.tag === "Walls"), "and the cylinder's group on its class's tag");
 
 // ---- faces and edges, as openskp reads them ------------------------------------------------------

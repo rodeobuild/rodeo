@@ -712,6 +712,12 @@ class Store {
 
 export const store = new Store();
 
+/** Selects exactly `ids` (none for an empty list) and emits "selection". */
+export function setSelection(ids: Iterable<string>): void {
+  store.selection = new Set(ids);
+  store.emit("selection");
+}
+
 /**
  * Sets the grid toggles, saves them and emits "snap" (the canvas and the status
  * bar both listen). Pass only the fields that change, e.g. setGrid({ show: !store.showGrid }).

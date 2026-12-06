@@ -6,9 +6,8 @@
 // opened again has none locked.
 
 import type { ObjectInfo, VwxDocument } from "../core/types.ts";
-import { setSelection } from "./commands.ts";
 import { toast } from "./toast.ts";
-import { store } from "./state.ts";
+import { setSelection, store } from "./state.ts";
 
 const bySession = new WeakMap<object, Set<string>>();
 const listeners: (() => void)[] = [];

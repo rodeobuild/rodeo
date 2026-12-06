@@ -14,7 +14,6 @@ import type { StyleOverride, VwxDocument } from "../../core/index.ts";
 import { appContext } from "../ext.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
-import { toolPrefs } from "../toolPrefs.ts";
 import { allSpaces, F, SPACE } from "./model.ts";
 
 /** The fields a room is coloured by, by the name the dialog shows. */
@@ -97,6 +96,8 @@ export async function colourSpacesDialog(): Promise<void> {
     ...file.map((v) => ({ value: `viz:${v.guid}`, label: v.name })),
   ];
   const current = colourings.get(doc)?.key ?? "";
+  // the dialog loads when it opens, so the scene (which reads the colouring) loads without the editor's UI
+  const { toolPrefs } = await import("../toolPrefs.ts");
   const v = await toolPrefs(
     "Colour Spaces",
     [{ kind: "choice", key: "by", label: "Colour by", value: options.some((o) => o.value === current) ? current : "", options }],

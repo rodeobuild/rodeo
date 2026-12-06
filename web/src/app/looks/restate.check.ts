@@ -176,8 +176,8 @@ const MEANT = new Set([
   'app/menubar.css .menu-item.checked:not([aria-disabled="true"])',
 ]);
 
-/** Pages other than the editor: they never load looks.css. */
-const OTHER_PAGES = ["app/looks/", "admin/", "landing/", "convert/page", "features/gallery/page", "guide/"];
+/** Pages other than the editor: they never load looks.css (the forum's page, forum.html, loads forum.css and the site's chrome alone). */
+const OTHER_PAGES = ["app/looks/", "admin/", "landing/", "convert/page", "features/gallery/page", "guide/", "forum/"];
 /** Files loaded with the editor, before any lazy stylesheet: a lazy rule that ties with them wins. */
 const FIRST = new Set(["styles.css", "app/menubar.css"]);
 
