@@ -55,14 +55,17 @@
 //    metres), 01 00, u32 arc count, arcs (u32 from point, u32 to point, f64 angle, radians), 01 00,
 //    u32 count of contour ends with a dummy, the ends (each contour closed, first point repeated).
 //    A second copy of the hatches follows the first block (not read).
-//  - Fill: 8 bytes of bitmap pattern, f64 x spacing, y spacing, angle, four f64 of symbol fill
-//    layout, u16 kind (0 vectorial, 1 symbol, 2 solid with f64 percent, 4 linear gradient, 5
+//  - Fill: 8 bytes of bitmap pattern, f64 x spacing, y spacing, angle, a symbol fill's cell axes (two
+//    f64 points), u16 kind (0 vectorial, 1 symbol, 2 solid with f64 percent, 4 linear gradient, 5
 //    radial gradient, 6 image with the image's name), six bytes; a vectorial fill continues 01 00,
 //    u32 line count and, when there are lines, a u32 byte length and the hatch lines (f64 spacing,
 //    angle, offset along the line, origin x, y, u32 dash count, 4 bytes, the f64 dash lengths:
 //    dash, gap, dash…). Spacings multiply the fill's x/y spacing; fills scaled with the model are
 //    in metres, others in metres on paper. Flags: 1 scaled with the model, 2 cut, 4 drafting, 8
 //    cover. Archicad 29 stores "Air Space" as a 0% solid fill, 25 as a vectorial fill with no lines.
+//    A symbol fill continues u16, u32 dot, line, arc and filled shape counts, then the dots (f64 x, y),
+//    the lines (two points) and the arcs (a point it starts at, its centre, f64 angle), as Archicad's
+//    API_SymbolHatchDef keeps them; the filled shapes after those aren't read.
 //  - LineType: f64 definition scale, period, height, u16 kind (1 solid, 2 dashed, 3 symbol), u16
 //    (1 fixed size, 2 scaled with the model), 100 bytes, u16 group count, u32 byte length, groups
 //    (u32, u16 item kind, u16 count, f64 values): a dashed line's groups are dots (kind 2, each a
@@ -345,6 +348,22 @@ export interface ArchicadFill extends ArchicadAttribute {
   readonly lines: readonly ArchicadHatchLine[];
   /** an image fill's image name */
   readonly image: string | null;
+  /** a symbol fill's motif, null for other kinds */
+  readonly symbol?: ArchicadSymbolFill | null;
+}
+
+/**
+ * A symbol fill's motif (metres, times the fill's spacing), repeated along its two cell axes: its dots,
+ * lines and arcs (each from a point round a centre by an angle, radians). Its filled shapes come after
+ * the arcs and aren't read; `shapes` counts them.
+ */
+export interface ArchicadSymbolFill {
+  readonly x: Point;
+  readonly y: Point;
+  readonly dots: readonly Point[];
+  readonly lines: readonly (readonly [Point, Point])[];
+  readonly arcs: readonly { readonly from: Point; readonly centre: Point; readonly angle: number }[];
+  readonly shapes: number;
 }
 
 export interface ArchicadLineSegment {
@@ -710,10 +729,11 @@ function fill(o: ArchicadObject): ArchicadFill {
   for (let i = 0; i < 8; i++) pattern.push(r.u8());
   const spacing = { x: r.f64(), y: r.f64() };
   const angle = r.f64();
-  r.skip(32);
+  const cell = { x: { x: r.f64(), y: r.f64() }, y: { x: r.f64(), y: r.f64() } };
   const code = r.u16();
   r.skip(6);
   let kind = FILL_KINDS[code] ?? "unknown";
+  let symbol: ArchicadSymbolFill | null = null;
   let percent = kind === "solid" ? 1 : 0;
   let image: string | null = null;
   const lines: ArchicadHatchLine[] = [];
@@ -738,6 +758,18 @@ function fill(o: ArchicadObject): ArchicadFill {
       }
       if (r.p !== end) throw new Error("hatch lines don't fill their length");
     } else kind = "empty";
+  } else if (kind === "symbol") {
+    r.skip(2);
+    const dotCount = r.u32();
+    const lineCount = r.u32();
+    const arcCount = r.u32();
+    const shapeCount = r.u32();
+    if (dotCount + lineCount + arcCount > 100000) throw new Error("too many symbol fill items");
+    const pt = (): Point => ({ x: r.f64(), y: r.f64() });
+    const dots = Array.from({ length: dotCount }, pt);
+    const segments = Array.from({ length: lineCount }, (): [Point, Point] => [pt(), pt()]);
+    const arcs = Array.from({ length: arcCount }, () => ({ from: pt(), centre: pt(), angle: r.f64() }));
+    symbol = { x: cell.x, y: cell.y, dots, lines: segments, arcs, shapes: shapeCount };
   } else if (kind === "solid") {
     percent = r.f64();
     if (percent === 0) kind = "empty";
@@ -760,6 +792,7 @@ function fill(o: ArchicadObject): ArchicadFill {
     percent,
     lines,
     image,
+    symbol,
   };
 }
 

@@ -1189,6 +1189,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
   const fills = new Map(a.fills.map((f) => [f.index, f]));
   let hatched = 0;
+  const symbolShapes = new Set<string>();
   for (const f of d.fills) {
     const out = sinkOf(f);
     if (!out) continue;
@@ -1197,12 +1198,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const category = categoryOf(f.layer);
     const def = fills.get(f.fill);
     const kind = def?.kind ?? "solid";
-    // a solid fill in its pen; a vectorial fill's hatch lines in its pen over its background; a symbol,
-    // gradient or image fill as its background
+    // a solid fill in its pen; a vectorial or symbol fill's lines in its pen over its background; a
+    // gradient as a gradient; an image fill as its background
     const fillColor = kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" || ((kind === "linear-gradient" || kind === "radial-gradient") && f.backgroundPen < 0) ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
-    const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, M * (def.scaled ? 1 : out.scale)) : null;
+    const unit = M * (def?.scaled ? 1 : out.scale);
+    const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, unit) : kind === "symbol" && def?.symbol ? symbolStrokes(contours, def, f, unit, 0.25 * out.scale) : null;
+    if (kind === "symbol" && def?.symbol?.shapes) symbolShapes.add(def.name);
     const gradient = kind === "linear-gradient" || kind === "radial-gradient" ? gradientOf(def!, f, contours) : undefined;
-    if (kind !== "solid" && kind !== "empty" && !strokes && !gradient) hatched++;
+    if (kind !== "solid" && kind !== "empty" && kind !== "symbol" && !strokes && !gradient) hatched++;
     const contour = f.contourShown ? penOf(f.contourPen) : null;
     if (fillColor !== undefined) {
       const shape = contours.length > 1 ? keyhole(contours[0], contours.slice(1)) : contours[0];
@@ -1212,7 +1215,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
     if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
   }
-  if (hatched) approx("symbol and image fills are their background colour");
+  if (hatched) approx("image fills are their background colour");
+  if (symbolShapes.size) approx(`symbol fills draw their lines, arcs and dots; their filled shapes aren't drawn (${[...symbolShapes].join(", ")})`);
   for (const t of d.texts) {
     const out = sinkOf(t);
     if (!out || !t.content.trim()) continue;
@@ -1532,6 +1536,128 @@ function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { reado
   }
   // a dash cut to nothing where a line meets the outline (rounding) isn't drawn
   return families.length ? (patternStrokes(rings, families)?.filter(([a, b]) => Math.hypot(b.x - a.x, b.y - a.y) > 1e-3) ?? null) : null;
+}
+
+/**
+ * A symbol fill's motif repeated over contours (millimetres, even-odd): the motif and its two cell axes
+ * are placed like a hatch's pattern (spacing times `unit`, turned by the fill's angle, mapped by the
+ * drawn fill's matrix from its origin), its arcs made points and its dots short dashes `dot` long, each
+ * segment cut to the outline. Null when the motif has nothing to draw.
+ */
+function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: { readonly origin: { readonly x: number; readonly y: number }; readonly matrix: readonly [number, number, number, number] }, unit: number, dot: number): [Pt, Pt][] | null {
+  const sym = def.symbol;
+  if (!sym) return null;
+  const [m00, m10, m01, m11] = placed.matrix;
+  const c = Math.cos(def.angle);
+  const s = Math.sin(def.angle);
+  // pattern space → millimetres: x' = A·(x, y) + o
+  const sx = def.spacing.x * unit;
+  const sy = def.spacing.y * unit;
+  const a = (m00 * c + m01 * s) * sx;
+  const b = (-m00 * s + m01 * c) * sy;
+  const cc = (m10 * c + m11 * s) * sx;
+  const d = (-m10 * s + m11 * c) * sy;
+  // the motif as pattern-space segments, arcs as runs of points no further than a twentieth of a
+  // millimetre on paper (`dot` / 5) off their curve, from 4 to 32 to a circle
+  const motif: [number, number, number, number][] = sym.lines.map(([p, q]) => [p.x, p.y, q.x, q.y]);
+  for (const arc of sym.arcs) {
+    const r = Math.hypot(arc.from.x - arc.centre.x, arc.from.y - arc.centre.y);
+    if (!(r > 0) || !arc.angle) continue;
+    const a0 = Math.atan2(arc.from.y - arc.centre.y, arc.from.x - arc.centre.x);
+    const rw = r * Math.sqrt(Math.abs(a * d - b * cc));
+    const step = dot / 5 < rw ? 2 * Math.acos(1 - dot / 5 / rw) : Math.PI / 2;
+    const turn = Math.abs(arc.angle);
+    const n = Math.min(Math.ceil(turn / (Math.PI / 16)), Math.max(2, Math.ceil(turn / (Math.PI / 2)), Math.ceil(turn / step)));
+    let px = arc.from.x;
+    let py = arc.from.y;
+    for (let i = 1; i <= n; i++) {
+      const t = a0 + (arc.angle * i) / n;
+      const qx = arc.centre.x + r * Math.cos(t);
+      const qy = arc.centre.y + r * Math.sin(t);
+      motif.push([px, py, qx, qy]);
+      px = qx;
+      py = qy;
+    }
+  }
+  const det = a * d - b * cc;
+  const lat = sym.x.x * sym.y.y - sym.y.x * sym.x.y;
+  if (!(Math.abs(det) > 1e-12) || !(Math.abs(lat) > 1e-12) || (!motif.length && !sym.dots.length)) return null;
+  const ox = placed.origin.x * M;
+  const oy = placed.origin.y * M;
+  const toWorld = (x: number, y: number): Pt => ({ x: a * x + b * y + ox, y: cc * x + d * y + oy });
+  // the dots: a short dash along the pattern's x axis
+  const dotLen = Math.hypot(a, cc);
+  const dx = dotLen > 0 ? dot / dotLen : 0;
+  for (const p of sym.dots) motif.push([p.x, p.y, p.x + dx, p.y]);
+  let mx0 = Infinity, my0 = Infinity, mx1 = -Infinity, my1 = -Infinity;
+  for (const [x0, y0, x1, y1] of motif) {
+    mx0 = Math.min(mx0, x0, x1); my0 = Math.min(my0, y0, y1);
+    mx1 = Math.max(mx1, x0, x1); my1 = Math.max(my1, y0, y1);
+  }
+  // the outline's box, in pattern space, then in cell steps (widened by the motif's own reach)
+  const edges: [Pt, Pt][] = [];
+  let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
+  for (const r of rings) for (let i = 0; i < r.length; i++) {
+    const p = r[i];
+    edges.push([p, r[(i + 1) % r.length]]);
+    wx0 = Math.min(wx0, p.x); wy0 = Math.min(wy0, p.y); wx1 = Math.max(wx1, p.x); wy1 = Math.max(wy1, p.y);
+  }
+  let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
+  for (const [wx, wy] of [[wx0, wy0], [wx1, wy0], [wx0, wy1], [wx1, wy1]]) {
+    const x = (d * (wx - ox) - b * (wy - oy)) / det;
+    const y = (-cc * (wx - ox) + a * (wy - oy)) / det;
+    for (const [px, py] of [[x - mx0, y - my0], [x - mx1, y - my0], [x - mx0, y - my1], [x - mx1, y - my1]]) {
+      const i = (sym.y.y * px - sym.y.x * py) / lat;
+      const j = (-sym.x.y * px + sym.x.x * py) / lat;
+      i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+    }
+  }
+  const inside = (p: Pt): boolean => {
+    let odd = false;
+    for (const [e0, e1] of edges) if (e0.y > p.y !== e1.y > p.y && p.x < e0.x + ((p.y - e0.y) * (e1.x - e0.x)) / (e1.y - e0.y)) odd = !odd;
+    return odd;
+  };
+  const out: [Pt, Pt][] = [];
+  for (let i = Math.floor(i0); i <= Math.ceil(i1); i++) {
+    for (let j = Math.floor(j0); j <= Math.ceil(j1); j++) {
+      const tx = i * sym.x.x + j * sym.y.x;
+      const ty = i * sym.x.y + j * sym.y.y;
+      // the cell's box in millimetres: skip it off the outline's box, keep it whole when no edge reaches it
+      const corners = [toWorld(mx0 + tx, my0 + ty), toWorld(mx1 + tx, my0 + ty), toWorld(mx0 + tx, my1 + ty), toWorld(mx1 + tx, my1 + ty)];
+      const bx0 = Math.min(...corners.map((p) => p.x)), bx1 = Math.max(...corners.map((p) => p.x));
+      const by0 = Math.min(...corners.map((p) => p.y)), by1 = Math.max(...corners.map((p) => p.y));
+      if (bx1 < wx0 || bx0 > wx1 || by1 < wy0 || by0 > wy1) continue;
+      const near = edges.filter(([e0, e1]) => Math.max(e0.x, e1.x) >= bx0 && Math.min(e0.x, e1.x) <= bx1 && Math.max(e0.y, e1.y) >= by0 && Math.min(e0.y, e1.y) <= by1);
+      if (!near.length && !inside(corners[0])) continue;
+      for (const [x0, y0, x1, y1] of motif) {
+        const p = toWorld(x0 + tx, y0 + ty);
+        const q = toWorld(x1 + tx, y1 + ty);
+        if (!near.length) {
+          out.push([p, q]);
+          continue;
+        }
+        // where the segment crosses the outline, then the pieces whose middles are inside
+        const ts = [0, 1];
+        const ux = q.x - p.x, uy = q.y - p.y;
+        for (const [e0, e1] of near) {
+          const vx = e1.x - e0.x, vy = e1.y - e0.y;
+          const den = ux * vy - uy * vx;
+          if (!den) continue;
+          const t = ((e0.x - p.x) * vy - (e0.y - p.y) * vx) / den;
+          const w = ((e0.x - p.x) * uy - (e0.y - p.y) * ux) / den;
+          if (t > 0 && t < 1 && w >= 0 && w <= 1) ts.push(t);
+        }
+        ts.sort((m, n) => m - n);
+        for (let k = 0; k + 1 < ts.length; k++) {
+          const t0 = ts[k], t1 = ts[k + 1];
+          if (!(t1 - t0 > 1e-9)) continue;
+          const tm = (t0 + t1) / 2;
+          if (inside({ x: p.x + ux * tm, y: p.y + uy * tm })) out.push([{ x: p.x + ux * t0, y: p.y + uy * t0 }, { x: p.x + ux * t1, y: p.y + uy * t1 }]);
+        }
+      }
+    }
+  }
+  return out.filter(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-3);
 }
 
 function draftRings(poly: DraftPolygon, open: boolean): Pt[][] {
