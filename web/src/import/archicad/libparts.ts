@@ -744,7 +744,30 @@ export function readLibraryFiles(objects: ObjectsByClass): { files: LibraryFile[
       problems[CLASS_NAME[CLASS.content]] = (problems[CLASS_NAME[CLASS.content]] ?? 0) + 1;
     }
   }
+  // the embedded library's other files (images for textures and image fills); its library parts are
+  // catalogued by readLibParts
+  for (const o of objects.get(CLASS.embedded) ?? []) {
+    try {
+      const item = readEmbedded(o.data);
+      if (!item.bytes || readGsm(item.bytes)) continue;
+      const fileName = item.path[item.path.length - 1];
+      files.push({ guid: o.guid, fileName, mime: mimeOf(fileName, item.bytes), bytes: item.bytes, gsm: null, library: null });
+    } catch {
+      problems[CLASS_NAME[CLASS.embedded]] = (problems[CLASS_NAME[CLASS.embedded]] ?? 0) + 1;
+    }
+  }
   return { files, problems };
+}
+
+/** An embedded file's type, from its first bytes or its name. */
+function mimeOf(name: string, b: Uint8Array): string {
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a) || (b[0] === 0x4d && b[1] === 0x4d && b[3] === 0x2a)) return "image/tiff";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
+  if (b[0] === 0x42 && b[1] === 0x4d) return "image/bmp";
+  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "tif" || ext === "tiff" ? "image/tiff" : "application/octet-stream";
 }
 
 /** A folder of the packed library (DatabaseLibraryContainerFolder). */

@@ -9,6 +9,7 @@
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type EditSession } from "../core/index.ts";
 import { archicadBuilding, type ArchicadCamera, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
+import { imageFillColors } from "../import/archicad/imageColors.ts";
 import { readArchicad } from "../import/archicad/read.ts";
 import { isRof, type ReadRange } from "../import/pln.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
@@ -64,8 +65,9 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
     progress,
   );
   progress?.("Sorting the elements");
+  const imageColors = await imageFillColors(r);
   const s = openVwx(blankDrawing("mm"));
-  const model = archicadBuilding(r, fileName, paletteOf(s));
+  const model = archicadBuilding(r, fileName, paletteOf(s), imageColors);
   const written = writeBuilding(s, model, progress);
   if (model.views.length) {
     progress?.("Drawing the views");

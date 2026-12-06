@@ -15,6 +15,7 @@ import { writeBuilding } from "../../app/buildingWrite.ts";
 import type { ArchicadAttributes } from "./attributes.ts";
 import { arcPoints, archicadBuilding, cutBodies, edgeChains, panelBox, panelPartBodies, revolvedFaces } from "./building.ts";
 import { memberSection } from "./bodies.ts";
+import { averageOf } from "./imageColors.ts";
 import { solidVolume } from "../../core/wallCut3d.ts";
 import type { Construction, Opening, Roof, Slab, Wall } from "./construction.ts";
 import type { DraftFill, DraftLine, DraftZone, Drafting } from "./drafting.ts";
@@ -48,6 +49,7 @@ const db = {
     { guid: "fade", index: 5, name: "Linear gradient", kind: "linear-gradient", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 0, lines: [], image: null },
     // a running bond: a 0.4 m line, a half circle, a dot and a filled 0.1 m square per 0.5 m cell, rows offset by a quarter
     { guid: "bond", index: 6, name: "Bond", kind: "symbol", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 1, y: 1 }, angle: 0, percent: 0, lines: [], image: null, symbol: { x: { x: 0.5, y: 0 }, y: { x: 0.25, y: 0.5 }, dots: [{ x: 0.2, y: 0.2 }], lines: [[{ x: 0, y: 0.1 }, { x: 0.4, y: 0.1 }]], arcs: [{ from: { x: 0.1, y: 0.3 }, centre: { x: 0, y: 0.3 }, angle: Math.PI }], shapes: [{ points: new Float64Array([0.45, 0.35, 0.55, 0.35, 0.55, 0.45, 0.45, 0.45, 0.45, 0.35]), ends: new Uint32Array([5]), arcs: new Float64Array() }] } },
+    { guid: "grass", index: 7, name: "Grass", kind: "image", scaled: true, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0, y: 0 }, angle: 0, percent: 0, lines: [], image: "Grass 01" },
     { guid: "dashes", index: 4, name: "Dashes", kind: "vectorial", scaled: false, forCut: false, forDrafting: true, forCover: true, pattern: [], spacing: { x: 0.001, y: 0.001 }, angle: Math.PI / 2, percent: 0, lines: [{ spacing: 1, angle: 0, offset: 0, origin: { x: 0, y: 0.5 }, dashes: [0.5, 0.5] }], image: null },
   ],
   lineTypes: [],
@@ -374,6 +376,7 @@ const drafting = {
     // laid by its own axes, as Gino's are: from its right edge 0.15 m to its left
     { ...where, guid: "faded", id: "", shape: flat(square(30.85, 0, 31, 0.3)), fill: 5, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 2, origin: { x: 31, y: 0.15 }, matrix: [-0.15, 0, 0, 1], areaText: null } as DraftFill,
     { ...where, guid: "bonded", id: "", shape: flat(square(40, 0, 41, 1)), fill: 6, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
+    { ...where, guid: "lawn", id: "", shape: flat(square(50, 0, 51, 1)), fill: 7, pen: 9, backgroundPen: 1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
     { ...where, guid: "dashed", id: "", shape: flat(square(20, 0, 21, 1)), fill: 4, pen: 9, backgroundPen: -1, contourPen: 1, contourLineType: 1, contourShown: false, orientation: 0, origin: { x: 0, y: 0 }, matrix: [1, 0, 0, 1], areaText: null } as DraftFill,
   ],
   texts: [],
@@ -389,7 +392,8 @@ const drafting = {
 
 const read: ArchicadRead = { attributes, construction, structure, drafting, libparts };
 const palette = (c: { r: number }): number => c.r;
-const model = archicadBuilding(read, "House.pla", palette);
+// the grass image's average colour, as imageFillColors finds it (by its name, any case)
+const model = archicadBuilding(read, "House.pla", palette, new Map([["grass 01", { r: 77, g: 150, b: 60 }]]));
 
 check(model.name === "House" && model.units === "mm", "named after the file, in millimetres");
 check(model.storeys.length === 2 && model.storeys[1].elevation === 3000 && model.storeys[1].name === "First Floor", "stories become storeys at their levels");
@@ -577,7 +581,11 @@ check(fill?.shape.kind === "polygon" && fill.shape.points.length === 10 && fill.
     square(40450, 350, 40550, 450) && square(40950, 350, 41000, 450) && square(40700, 850, 40800, 950) && squares.every((b) => b[0] >= 40000 - 1e-6 && b[2] <= 41000 + 1e-6 && b[1] >= -1e-6 && b[3] <= 1000 + 1e-6),
     "a symbol fill's filled shapes are filled in its pen along its cell axes, cut where they cross the fill's outline",
   );
-  check(!model.notes.some((n) => /background colour/.test(n)), "vectorial, symbol and gradient fills aren't counted as drawn by their background");
+  check(!model.notes.some((n) => /background colour/.test(n)), "vectorial, symbol, gradient and image fills aren't counted as drawn by their background");
+  const lawn = model.drawing.find((o) => o.shape.kind === "polygon" && o.attrs?.fillPattern === 1 && o.shape.points.some((p) => near(p.x, 50000)) && o.shape.points.some((p) => near(p.x, 51000)));
+  check(lawn?.attrs?.fillFore === 77 && lawn.attrs.fillBack === 77 && model.notes.some((n) => /image fills are their image's average colour/.test(n)), "an image fill is its image's average colour");
+  const avg = averageOf(new Uint8Array([255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0]));
+  check(avg?.r === 128 && avg.g === 0 && avg.b === 128 && averageOf(new Uint8Array([9, 9, 9, 0])) === null, "an image's average colour weighs each pixel by its opacity");
   const faded = model.drawing.find((d) => d.gradient);
   check(
     !!faded?.gradient && near(faded.gradient.map.origin.x, 31000) && near(faded.gradient.map.u.x, 30850) && faded.gradient.map.shape === 1 && faded.gradient.stops.length === 2 && faded.gradient.stops[1].opacity === 0,

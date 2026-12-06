@@ -474,6 +474,17 @@ for (const version of [25, 27, 29] as const) {
     },
     [],
   );
+  // a texture's image in the embedded library, as image fills and surfaces name them
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const embeddedImage = payload(
+    CLS.embedded,
+    (w) => {
+      w.u16(3).u16(1).u16(0x83).u32(3).u32(0x420).u32(0x421).u8(1, 1).u32(0).u8(1, 2).u32(0).u32(2);
+      w.u8(2, 1).u32(0).str("Textures").u8(2, 1).u32(0).str("Grass 01.jpg");
+      w.u32(0).u32(1).u8(1).u32(1600000000).u32(jpeg.length).bytes(jpeg);
+    },
+    [],
+  );
   const doorData = door(version);
   const objects = byClass([
     [id(), doorData],
@@ -489,6 +500,7 @@ for (const version of [25, 27, 29] as const) {
     [id(), header],
     [id(), otherHeader],
     [id(), embedded],
+    [id(), embeddedImage],
     [id(), door(version).subarray(0, 300)],
   ]);
   const r = readLibParts(objects);
@@ -518,7 +530,8 @@ for (const version of [25, 27, 29] as const) {
   const headers = readLibraryHeaders(objects).headers;
   check(headers.length === 2 && headers.filter((h) => h.gdl).length === 1 && headers.find((h) => h.gdl)?.content === contentGuid, `${v} the packed library's headers list a GDL file and another file`);
   const files = readLibraryFiles(objects).files;
-  check(files.length === 1 && files[0].mime === "model/vnd.gs-gdl" && files[0].gsm?.mainGuid === GUID_TEXT, `${v} the packed library's file reads`);
+  check(files.length === 2 && files[0].mime === "model/vnd.gs-gdl" && files[0].gsm?.mainGuid === GUID_TEXT, `${v} the packed library's file reads`);
+  check(files[1]?.fileName === "Grass 01.jpg" && files[1].mime === "image/jpeg" && files[1].gsm === null && files[1].bytes.length === jpeg.length, `${v} the embedded library's image is a file too (its library parts aren't)`);
   check(files[0]?.library === null, `${v} a packed file whose header names no folder has no library`);
 
   // the same file in a folder of a packed library (.lcf) under a migration library's folder, the

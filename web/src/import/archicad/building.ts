@@ -31,6 +31,7 @@ import type { Attributes, NewShape, Pt } from "../../core/types.ts";
 import type { Body, BuildingModel, BuildingObject, Category, Component, DrawnGradient, Material, Opening, Property, PropertySets, Slab, Storey, Wall } from "../building.ts";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import { patternStrokes, type PatternLine } from "../dxf.ts";
+import { imageFileKey } from "./imageColors.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
 import polygonClipping, { type MultiPolygon, type Polygon as ClipPolygon } from "polygon-clipping";
 import earcut from "earcut";
@@ -117,7 +118,11 @@ function ranClean(run: PartRun): boolean {
   return true;
 }
 
-export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf): ArchicadModel {
+/**
+ * The building model of an Archicad file. `imageColors` holds the average colour of the images its
+ * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ */
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>): ArchicadModel {
   const a = r.attributes;
   const skipped: Record<string, number> = {};
   const skip = (kind: string, n = 1): void => {
@@ -1189,6 +1194,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   }
   const fills = new Map(a.fills.map((f) => [f.index, f]));
   let hatched = 0;
+  let averaged = 0;
   for (const f of d.fills) {
     const out = sinkOf(f);
     if (!out) continue;
@@ -1199,12 +1205,14 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const kind = def?.kind ?? "solid";
     // a solid fill in its pen; a vectorial or symbol fill's lines in its pen over its background; a
     // gradient as a gradient; an image fill as its background
-    const fillColor = kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" || ((kind === "linear-gradient" || kind === "radial-gradient") && f.backgroundPen < 0) ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
+    const imageColor = kind === "image" && def?.image ? imageColors?.get(imageFileKey(def.image)) : undefined;
+    if (imageColor) averaged++;
+    const fillColor = imageColor ? palette(imageColor) : kind === "empty" ? (f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined) : kind === "solid" || ((kind === "linear-gradient" || kind === "radial-gradient") && f.backgroundPen < 0) ? colorOfPen(f.pen) : f.backgroundPen >= 0 ? colorOfPen(f.backgroundPen) : undefined;
     const unit = M * (def?.scaled ? 1 : out.scale);
     const symbol = kind === "symbol" && def?.symbol ? symbolStrokes(contours, def, f, unit, 0.25 * out.scale) : null;
     const strokes = kind === "vectorial" && def?.lines.length ? hatchStrokes(contours, def, f, unit) : symbol?.strokes ?? null;
     const gradient = kind === "linear-gradient" || kind === "radial-gradient" ? gradientOf(def!, f, contours) : undefined;
-    if (kind !== "solid" && kind !== "empty" && kind !== "symbol" && !strokes && !gradient) hatched++;
+    if (kind !== "solid" && kind !== "empty" && kind !== "symbol" && !strokes && !gradient && !imageColor) hatched++;
     const contour = f.contourShown ? penOf(f.contourPen) : null;
     if (fillColor !== undefined) {
       const shape = contours.length > 1 ? keyhole(contours[0], contours.slice(1)) : contours[0];
@@ -1219,7 +1227,8 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     // the hatch: one polyline through every dash, the joins between dashes hidden, as Vectorworks keeps hatch strokes
     if (strokes?.length) out.put(category, { kind: "polyline", points: strokes.flat(), closed: false, ...(strokes.length > 1 ? { hidden: strokes.slice(1).map((_, i) => 2 * i + 1) } : {}) }, { ...penOf(f.pen), fillPattern: 0 });
   }
-  if (hatched) approx("image fills are their background colour");
+  if (hatched) approx("image fills whose image couldn't be opened are their background colour");
+  if (averaged) approx("image fills are their image's average colour");
   for (const t of d.texts) {
     const out = sinkOf(t);
     if (!out || !t.content.trim()) continue;
