@@ -326,6 +326,8 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) and its 
 
 **Stage › Lighting Paperwork › Import MVR** reads the GDTF files inside an MVR scene too: each instrument it places takes its DMX mode's footprint, its power and weight, and its beam and field angles from the fixture's GDTF.
 
+**Stage › Lighting Paperwork › Export MVR** writes a GDTF for each instrument type into the MVR file, so the program that opens it finds every fixture. The GDTF is generic: one mode ("Default") as wide as the instrument's footprint, with the dimmer first, and the type's beam, power and weight. Importing that MVR into Rodeo gives back each instrument's type.
+
 **Limits:** the DMX channels and their functions, wheels and gobo pictures are not read yet, and a GDTF stored with bzip2 compression is refused.
 
 ### SketchUp

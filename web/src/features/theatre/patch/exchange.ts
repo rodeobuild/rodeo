@@ -17,7 +17,8 @@ import { stageFrame } from "../stageTool.ts";
 import { downloadText, csvText } from "../ui.ts";
 import { addressOf, counted, universeOf } from "./patch.ts";
 import type { GdtfBeam, GdtfFixture, GdtfGeometry } from "../../../import/gdtf.ts";
-import { gdtfOf, gdtfsOf, instrumentTypeOf, modeOf, mvrWarnings, mvrXml, parseMvr, type MvrFixture } from "./mvr.ts";
+import { gdtfDate } from "../../../export/gdtf.ts";
+import { gdtfOf, gdtfsOf, modeOf, mvrMembers, mvrWarnings, parseMvr, typeKeyOf, type MvrFixture } from "./mvr.ts";
 import { asciiPatch, PATCH_HEADINGS, patchRows, usittPatch, type Skipped } from "./usitt.ts";
 
 /** The drawing's name without its extension, for the names of the files saved. */
@@ -96,15 +97,14 @@ export function exportPatchCsv(): void {
   toast(`Exported ${counted(list.length, "instrument")} to ${baseName()} patch.csv.`, "info");
 }
 
-/** Stage > Lighting Paperwork > Export MVR: the scene as a .mvr file, a zip holding its GeneralSceneDescription.xml. */
+/** Stage > Lighting Paperwork > Export MVR: the scene as a .mvr file, a zip holding its GeneralSceneDescription.xml and a GDTF per instrument type. */
 export function exportMvr(): void {
   const list = fixtures();
   if (list.length === 0) {
     toast("There are no lighting instruments in this drawing to export.", "info");
     return;
   }
-  const xml = mvrXml(list, stageFrame(), baseName());
-  const bytes = zipFiles([["GeneralSceneDescription.xml", new TextEncoder().encode(xml)]]);
+  const bytes = zipFiles(mvrMembers(list, stageFrame(), baseName(), gdtfDate(new Date())));
   downloadBlob(`${baseName()}.mvr`, new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }));
   toast(`Exported ${counted(list.length, "instrument")} to ${baseName()}.mvr.`, "info");
 }
@@ -209,7 +209,7 @@ function placeMvr(name: string, bytes: Uint8Array): void {
       for (const f of found) {
         const g = gdtfOf(f.spec, scene.gdtfs);
         if (g) warnings.push(...mvrWarnings(f, g));
-        placeInstrument(session, layerId, { x: f.x, y: f.y }, instrumentTypeOf(f.spec), editOf(f, g));
+        placeInstrument(session, layerId, { x: f.x, y: f.y }, typeKeyOf(f.spec, g), editOf(f, g));
       }
       return found.length;
     }),

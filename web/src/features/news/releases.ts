@@ -42,7 +42,7 @@ export const RELEASES: readonly Release[] = [
 - PDF import puts each PDF layer on its own class, keeps dashed lines dashed, cuts line work to rectangular clips, draws stamps and gradients, and spaces text in the standard fonts by their real widths.
 - OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them; 3DS files bring their see-through materials and pictures the same way, and 3MF files their colours and textures.
 - Blender files open from Blender 2.48 up to 5.0, the newest releases included.
-- GDTF lighting fixtures open as their 3D models (File › Import › Import GDTF…), and an MVR import gives each instrument its DMX footprint, power and beam from the GDTF files inside it.
+- GDTF lighting fixtures open as their 3D models (File › Import › Import GDTF…), and an MVR import gives each instrument its DMX footprint, power and beam from the GDTF files inside it. MVR export now puts a GDTF for each instrument type inside the file.
 - glTF models keep their textures, see-through materials and cameras, meshopt-compressed models open, and a .gltf opens with its .bin and pictures picked or dropped with it; IFC models keep their property sets as records; Collada reads .zae packages, vertex colours and every node transform; DXF export keeps colours and line weights, and DXF import reads drawings in Japanese, Chinese, Korean and other code pages.`,
     "filecheck",
   ),

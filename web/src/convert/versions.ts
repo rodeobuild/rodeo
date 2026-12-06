@@ -315,16 +315,16 @@ export const LEDGER: readonly FormatVersions[] = [
     ],
   },
   { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [row("8", "JT 8", undefined, undefined, "no", "no"), row("9", "JT 9", undefined, undefined, "no", "no"), row("10", "JT 10", undefined, undefined, "no", "no")] },
-  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", versions: [
+  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: [
       row("1.4", "MVR 1.4", undefined, 'verMajor="1" verMinor="4"', "part", "no", "two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam"),
-      row("1.5", "MVR 1.5", undefined, 'verMajor="1" verMinor="5"', "part", "part", "Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; its aim, trusses and other scene objects are left out; two public files read"),
+      row("1.5", "MVR 1.5", undefined, 'verMajor="1" verMinor="5"', "part", "part", "Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; export writes a GDTF per instrument type and passes the MVR and GDTF schemas and pymvr; its aim, trusses and other scene objects are left out; two public files read"),
       row("1.6", "MVR 1.6", 2023, 'verMajor="1" verMinor="6"', "untested", "no", "no 1.6 file tried"),
     ],
   },
-  { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", versions: [
+  { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", check: "gdtf.xsd (github.com/mvrdevelopment/tools) validates description.xml; pygdtf (open-stage) reads the file", versions: [
       row("1.0", "GDTF 1.0", undefined, 'DataVersion="1.0"', "part", "no", "the fixture's 3D look from its 3DS and glTF models, scaled to the sizes the description gives; 3 public files read, one stored with bzip2 is refused"),
       row("1.1", "GDTF 1.1", undefined, 'DataVersion="1.1"', "part", "no", "the 3D look, modes, footprints, beams, power and weight; 8 public files read"),
-      row("1.2", "GDTF 1.2", 2022, 'DataVersion="1.2"', "part", "no", "as 1.1; 2 public files read"),
+      row("1.2", "GDTF 1.2", 2022, 'DataVersion="1.2"', "part", "no", "as 1.1; 2 public files read. Not saved on its own; written only inside an MVR export, one generic file per instrument type (one mode, a primitive body, beam, power and weight), valid against gdtf.xsd and read by pygdtf"),
     ],
   },
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: "shp", check: "GDAL's ogrinfo", versions: single("shp", "Shapefile", 1998, undefined, "yes", "part", "the format has one version") },

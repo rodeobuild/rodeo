@@ -1,14 +1,17 @@
 // MVR, the scene exchange file lighting software trades: GeneralSceneDescription.xml, whose instruments sit in
 // layers by position, each with its hanging point (x, y in mm; z the lens height), unit and absolute DMX address.
-// mvrXml writes it, parseMvr reads it back, and instrumentTypeOf picks a catalogue type from a fixture's GDTF
-// name. Pure: the zip is made and read by the caller, so this runs without the browser. The GDTF files an archive
-// holds are read (gdtf.ts) for each instrument's mode and footprint, not for their 3D models. Left out: trusses and
-// other scene objects, the meshes, and any colour finer than the gel's approximate one.
+// mvrXml writes it, mvrMembers adds a GDTF file for each instrument type (export/gdtf.ts) so every GDTFSpec names a
+// file in the archive, parseMvr reads the scene back, and typeKeyOf picks a catalogue type for a fixture: the one a
+// Rodeo GDTF names, else by the keywords of its GDTF name (instrumentTypeOf). Pure: the zip is made and read by the
+// caller, so this runs without the browser. The GDTF files an archive holds are read (gdtf.ts) for each
+// instrument's mode, footprint, power, weight and beam. Left out: trusses and other scene objects, the meshes, and
+// any colour finer than the gel's approximate one.
 
-import { DEFAULT_TYPE, type Fixture } from "../fixture.ts";
+import { DEFAULT_TYPE, fixtureType, type Fixture } from "../fixture.ts";
 import { colorOf } from "../gels.ts";
 import type { StageFrame } from "../stage.ts";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfMode, type XmlElement } from "../../../import/gdtf.ts";
+import { GDTF_MANUFACTURER, gdtfFile, gdtfFileName, type GdtfType } from "../../../export/gdtf.ts";
 import { absoluteOf, inOrder, isPatched } from "./patch.ts";
 
 export { unescapeXml };
@@ -48,6 +51,58 @@ export function instrumentTypeOf(spec: string): string {
   return KINDS.find(([word]) => word.test(spec))?.[1] ?? DEFAULT_TYPE;
 }
 
+/**
+ * The catalogue type an MVR fixture becomes: the key a Rodeo GDTF carries as its ShortName (so Rodeo's own exports
+ * come back as the types they went out as), else the type its GDTF name's keywords point at.
+ */
+export function typeKeyOf(spec: string, gdtf: GdtfFixture | undefined): string {
+  if (gdtf && gdtf.manufacturer === GDTF_MANUFACTURER && fixtureType(gdtf.shortName)) return gdtf.shortName;
+  return instrumentTypeOf(spec);
+}
+
+/** The GDTF type an instrument is written as: its type's name and key, its drawing kind and its figures. */
+function gdtfTypeOf(f: Fixture): GdtfType {
+  return {
+    name: f.label || "Instrument",
+    key: f.native && fixtureType(f.type) ? f.type : "",
+    glyph: f.glyph,
+    footprint: Math.max(1, Math.round(f.footprint) || 1),
+    watts: f.watts,
+    weightKg: f.weightKg,
+    beamDeg: f.beamDeg,
+    fieldDeg: f.fieldDeg,
+    lumens: f.lumens,
+  };
+}
+
+/**
+ * The GDTF file each instrument names, and the type each file is written from: one file per distinct type (its
+ * name, key, kind and figures), named Rodeo@<name>.gdtf. When two types would share a file name (the same name with
+ * other figures, or names that differ only in the characters GDTF leaves out) the later one's name gets " 2", " 3",
+ * in its file name and its FixtureType's, so other programs see two types.
+ */
+export function gdtfTypesOf(list: readonly Fixture[]): { specs: Map<string, string>; types: Map<string, GdtfType> } {
+  const specs = new Map<string, string>();
+  const types = new Map<string, GdtfType>();
+  const byKey = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const f of list) {
+    const t = gdtfTypeOf(f);
+    const key = JSON.stringify(t);
+    let file = byKey.get(key);
+    if (file === undefined) {
+      let name = t.name;
+      for (let n = 2; taken.has(gdtfFileName(name).toLowerCase()); n++) name = `${t.name} ${n}`;
+      file = gdtfFileName(name);
+      taken.add(file.toLowerCase());
+      byKey.set(key, file);
+      types.set(file, { ...t, name });
+    }
+    specs.set(f.id, file);
+  }
+  return { specs, types };
+}
+
 /** A UUID as MVR writes them, upper case in 8-4-4-4-12, the same for the same key every time. */
 export function uuidOf(key: string): string {
   let hex = "";
@@ -78,7 +133,7 @@ function num(v: number, digits = 3): string {
   return String(r === 0 ? 0 : r);
 }
 
-/** A colour as CIE xyY, x and y as chromaticities and Y in percent: white (D65) when the gel leaves it so. */
+/** A colour as MVR's ColorCIE, "x,y,Y" (no braces): x and y as chromaticities, Y in percent; white (D65) when the gel leaves it so. */
 export function colourOf(field: string): string {
   const { r, g, b } = colorOf(field);
   const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -90,11 +145,11 @@ export function colourOf(field: string): string {
   const Z = 0.0193 * R + 0.1192 * G + 0.9505 * B;
   const sum = X + Y + Z;
   const [x, y] = sum > 0 ? [X / sum, Y / sum] : [0.3127, 0.329];
-  return `{${num(x, 4)},${num(y, 4)},${num(Y * 100)}}`;
+  return `${num(x, 4)},${num(y, 4)},${num(Y * 100)}`;
 }
 
-/** One instrument as a Fixture element. Unpatched ones carry no Addresses. */
-function fixtureXml(f: Fixture): string {
+/** One instrument as a Fixture element, naming the GDTF file `spec`. Unpatched ones carry no Addresses. */
+function fixtureXml(f: Fixture, spec: string): string {
   const unit = f.unit.trim();
   const unitNumber = /^\d+$/.test(unit) ? Number(unit) : 0;
   const addresses = isPatched(f) ? `<Addresses><Address break="0">${absoluteOf(f.universe, f.address)}</Address></Addresses>` : "";
@@ -102,7 +157,7 @@ function fixtureXml(f: Fixture): string {
   return [
     `<Fixture name="${esc(f.label || "Instrument")}" uuid="${uuidOf(f.id)}">`,
     `<Matrix>${matrix}</Matrix>`,
-    `<GDTFSpec>${esc(`${f.label || "Generic"}.gdtf`)}</GDTFSpec>`,
+    `<GDTFSpec>${esc(spec)}</GDTFSpec>`,
     "<GDTFMode>Default</GDTFMode>",
     `<FixtureID>${esc(unit)}</FixtureID>`,
     `<UnitNumber>${unitNumber}</UnitNumber>`,
@@ -116,9 +171,10 @@ function fixtureXml(f: Fixture): string {
 /**
  * The GeneralSceneDescription.xml of an MVR file: one layer per position, each instrument with its hanging point
  * (x and y as the drawing has them, z its lens height, mm) and address; instruments in stage order within a layer.
- * The drawing's name goes in the user data.
+ * Each names its type's GDTF file (gdtfTypesOf). A named drawing gets Rodeo's (empty) user data block.
  */
 export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName: string): string {
+  const { specs } = gdtfTypesOf(list);
   const layers = new Map<string, Fixture[]>();
   for (const f of inOrder(list, "position", frame)) {
     const items = layers.get(f.position) ?? [];
@@ -126,9 +182,10 @@ export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName:
     layers.set(f.position, items);
   }
   const layerXml = [...layers].map(
-    ([name, items]) => `<Layer name="${esc(name)}" uuid="${uuidOf(`layer:${name}`)}"><ChildList>\n${items.map(fixtureXml).join("\n")}\n</ChildList></Layer>`,
+    ([name, items]) => `<Layer name="${esc(name)}" uuid="${uuidOf(`layer:${name}`)}"><ChildList>\n${items.map((f) => fixtureXml(f, specs.get(f.id) ?? gdtfFileName(f.label))).join("\n")}\n</ChildList></Layer>`,
   );
-  const user = drawingName.trim() ? `<UserData><Data provider="Rodeo" ver="1"><Drawing name="${esc(drawingName.trim())}"/></Data></UserData>` : "<UserData/>";
+  // MVR's schema gives Data no content, only its provider and version (as Vectorworks writes it), so the block names Rodeo
+  const user = drawingName.trim() ? '<UserData><Data provider="Rodeo" ver="1"/></UserData>' : "<UserData/>";
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
     `<GeneralSceneDescription verMajor="1" verMinor="5" provider="Rodeo" providerVersion="1">${user}<Scene><AUXData/><Layers>`,
@@ -136,6 +193,15 @@ export function mvrXml(list: readonly Fixture[], frame: StageFrame, drawingName:
     "</Layers></Scene></GeneralSceneDescription>",
     "",
   ].join("\n");
+}
+
+/**
+ * The members of an MVR file: GeneralSceneDescription.xml first, then the GDTF file of each instrument type, at the
+ * archive's root where the scene's GDTFSpec names it. `date` is the GDTFs' CreationDate (gdtfDate).
+ */
+export function mvrMembers(list: readonly Fixture[], frame: StageFrame, drawingName: string, date: string): [string, Uint8Array][] {
+  const scene: [string, Uint8Array] = ["GeneralSceneDescription.xml", new TextEncoder().encode(mvrXml(list, frame, drawingName))];
+  return [scene, ...[...gdtfTypesOf(list).types].map(([file, t]): [string, Uint8Array] => [file, gdtfFile(t, date)])];
 }
 
 /** One Fixture element as an MVR fixture: the origin is the last group of its matrix; its unit is FixtureID, else UnitNumber. */

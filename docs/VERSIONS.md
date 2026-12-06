@@ -443,19 +443,23 @@ Checked without the program by: OpenCascade reads it back.
 
 ### My Virtual Rig (.mvr)
 
+Checked without the program by: mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them.
+
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | MVR 1.4 | verMajor="1" verMinor="4" |  | 🟡 | ⬜ |  | two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam |
-| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; its aim, trusses and other scene objects are left out; two public files read |
+| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; export writes a GDTF per instrument type and passes the MVR and GDTF schemas and pymvr; its aim, trusses and other scene objects are left out; two public files read |
 | MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried |
 
 ### GDTF (.gdtf)
+
+Checked without the program by: gdtf.xsd (github.com/mvrdevelopment/tools) validates description.xml; pygdtf (open-stage) reads the file.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | GDTF 1.0 | DataVersion="1.0" |  | 🟡 | ⬜ |  | the fixture's 3D look from its 3DS and glTF models, scaled to the sizes the description gives; 3 public files read, one stored with bzip2 is refused |
 | GDTF 1.1 | DataVersion="1.1" |  | 🟡 | ⬜ |  | the 3D look, modes, footprints, beams, power and weight; 8 public files read |
-| GDTF 1.2 | DataVersion="1.2" | 2022 | 🟡 | ⬜ |  | as 1.1; 2 public files read |
+| GDTF 1.2 | DataVersion="1.2" | 2022 | 🟡 | ⬜ |  | as 1.1; 2 public files read. Not saved on its own; written only inside an MVR export, one generic file per instrument type (one mode, a primitive body, beam, power and weight), valid against gdtf.xsd and read by pygdtf |
 
 ### ESRI Shapefile (.shp)
 

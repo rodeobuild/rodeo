@@ -6,8 +6,10 @@ import type { Fixture } from "../fixture.ts";
 import { DEFAULT_STAGE } from "../stage.ts";
 import { zipFiles } from "../../../export/zip.ts";
 import { unzip } from "../../../import/zip.ts";
-import { colourOf, gdtfOf, gdtfsOf, instrumentTypeOf, modeOf, mvrWarnings, mvrXml, parseMvr, unescapeXml, uuidOf, type MvrFixture } from "./mvr.ts";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { colourOf, gdtfOf, gdtfsOf, gdtfTypesOf, instrumentTypeOf, modeOf, mvrMembers, mvrWarnings, mvrXml, parseMvr, typeKeyOf, unescapeXml, uuidOf, type MvrFixture } from "./mvr.ts";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const base: Fixture = {
@@ -58,8 +60,8 @@ assert.match(uuid, /^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9
 assert.equal(uuidOf("fixture-1"), uuid);
 assert.notEqual(uuidOf("fixture-2"), uuid);
 
-// colour: no gel is white in CIE xyY (D65), Y 100 per cent
-assert.equal(colourOf(""), "{0.3127,0.329,100}");
+// colour: no gel is white in CIE xyY (D65), Y 100 per cent, as "x,y,Y" with no braces (mvr.xsd's ColorCIE pattern)
+assert.equal(colourOf(""), "0.3127,0.329,100");
 
 // entities
 assert.equal(unescapeXml("Box &amp; Boom &lt;1&gt; &quot;q&quot; &#65;&#x42;"), 'Box & Boom <1> "q" AB');
@@ -74,18 +76,18 @@ const xml = mvrXml([A, B, C], frame, "Show & Tour");
 assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8" standalone="no"?>'));
 assert.ok(
   xml.includes(
-    '<GeneralSceneDescription verMajor="1" verMinor="5" provider="Rodeo" providerVersion="1"><UserData><Data provider="Rodeo" ver="1"><Drawing name="Show &amp; Tour"/></Data></UserData><Scene><AUXData/><Layers>',
+    '<GeneralSceneDescription verMajor="1" verMinor="5" provider="Rodeo" providerVersion="1"><UserData><Data provider="Rodeo" ver="1"/></UserData><Scene><AUXData/><Layers>',
   ),
 );
 assert.ok(xml.includes('<Layer name="Box &amp; Boom" uuid="'), "the layer's name is escaped");
 assert.ok(xml.includes('<Fixture name="Fresnel &amp; Co" uuid="'), "the instrument's name is escaped");
 assert.ok(xml.includes("<Matrix>{1,0,0}{0,1,0}{0,0,1}{1200.5,-300,2500}</Matrix>"), "the matrix's origin is x, y and the lens height");
-assert.ok(xml.includes("<GDTFSpec>Fresnel &amp; Co.gdtf</GDTFSpec>"));
+assert.ok(xml.includes("<GDTFSpec>Rodeo@Fresnel Co.gdtf</GDTFSpec>"), "the GDTF file is maker@name, in the characters GDTF names allow");
 assert.ok(xml.includes("<FixtureID>3</FixtureID><UnitNumber>3</UnitNumber>"));
 assert.ok(xml.includes('<Addresses><Address break="0">522</Address></Addresses>'), "universe 2 address 10 is 522");
 assert.equal(xml.split("<Addresses>").length - 1, 2, "B is unpatched, so it has no Addresses");
 assert.equal(xml.split("<Fixture ").length - 1, 3);
-assert.ok(xml.includes('<UserData/>') === false, "a named drawing has its name in the user data");
+assert.ok(xml.includes('<UserData/>') === false, "a named drawing has Rodeo's user data block");
 assert.ok(mvrXml([B], frame, "  ").includes("<UserData/>"), "an empty name leaves the user data empty");
 
 // round trip: positions, heights, units, addresses and layers come back as they went
@@ -93,9 +95,69 @@ const back = parseMvr(xml);
 assert.equal(back.length, 3);
 const byName = new Map(back.map((f) => [f.name, f]));
 const IDENTITY_ROTATION = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-assert.deepEqual(byName.get("Fresnel & Co"), { name: "Fresnel & Co", x: 1200.5, y: -300, z: 2500, unit: "3", spec: "Fresnel & Co.gdtf", address: 522, layer: "Box & Boom", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
-assert.deepEqual(byName.get("Profile 26°"), { name: "Profile 26°", x: -2000, y: 8000, z: 6000, unit: "", spec: "Profile 26°.gdtf", address: 0, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
-assert.deepEqual(byName.get("PAR 64 NSP"), { name: "PAR 64 NSP", x: 3000.25, y: 1000, z: 4000.5, unit: "12", spec: "PAR 64 NSP.gdtf", address: 1, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
+assert.deepEqual(byName.get("Fresnel & Co"), { name: "Fresnel & Co", x: 1200.5, y: -300, z: 2500, unit: "3", spec: "Rodeo@Fresnel Co.gdtf", address: 522, layer: "Box & Boom", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
+assert.deepEqual(byName.get("Profile 26°"), { name: "Profile 26°", x: -2000, y: 8000, z: 6000, unit: "", spec: "Rodeo@Profile 26deg.gdtf", address: 0, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
+assert.deepEqual(byName.get("PAR 64 NSP"), { name: "PAR 64 NSP", x: 3000.25, y: 1000, z: 4000.5, unit: "12", spec: "Rodeo@PAR 64 NSP.gdtf", address: 1, layer: "1st Electric", rotation: IDENTITY_ROTATION, mode: "Default", breaks: [] });
+
+// the GDTF files an export holds: one per type; the same name with other figures gets a file (and a name) of its own
+const B2 = fx("B2", { label: "Profile 26°", position: "1st Electric", watts: 575 });
+const B3 = fx("B3", { label: "Profile 26°", position: "1st Electric", at: { x: 500, y: 8000 } });
+const M = fx("M", { type: "spotmover", label: "Spot Mover", glyph: "moving", position: "Truss", footprint: 16, watts: 470, weightKg: 22, beamDeg: 15, fieldDeg: 22, lumens: 9000, universe: 1, address: 20 });
+const typed = gdtfTypesOf([A, B, B2, B3, C, M]);
+assert.deepEqual([...typed.types.keys()], ["Rodeo@Fresnel Co.gdtf", "Rodeo@Profile 26deg.gdtf", "Rodeo@Profile 26deg 2.gdtf", "Rodeo@PAR 64 NSP.gdtf", "Rodeo@Spot Mover.gdtf"]);
+assert.equal(typed.specs.get("B3"), "Rodeo@Profile 26deg.gdtf", "B3 has B's figures, so B's file");
+assert.equal(typed.specs.get("B2"), "Rodeo@Profile 26deg 2.gdtf");
+assert.equal(typed.types.get("Rodeo@Profile 26deg 2.gdtf")?.name, "Profile 26° 2", "the second type's FixtureType is named apart too");
+assert.equal(typed.types.get("Rodeo@Spot Mover.gdtf")?.key, "spotmover");
+assert.equal(gdtfTypesOf([fx("V", { native: false, type: "Source Four 26deg" })]).types.values().next().value?.key, "", "a Vectorworks device's type name is not a catalogue key");
+// two names that differ only in characters GDTF leaves out share no file
+const odd = gdtfTypesOf([fx("O1", { label: "Fresnel & Co" }), fx("O2", { label: "Fresnel Co" })]);
+assert.deepEqual([...odd.types.keys()], ["Rodeo@Fresnel Co.gdtf", "Rodeo@Fresnel Co 2.gdtf"]);
+
+// an export's members, read back as an import reads them: every GDTFSpec names a GDTF in the archive, and Rodeo's
+// GDTFs give back each instrument's type, footprint, power, weight and beam
+const members = mvrMembers([A, B, B2, C, M], frame, "Show", "2026-12-06T12:00:00");
+assert.equal(members[0][0], "GeneralSceneDescription.xml", "the scene comes first");
+assert.equal(members.length, 6, "the scene and five GDTFs");
+const exported = unzip(zipFiles(members));
+const exportedScene = parseMvr(new TextDecoder().decode(exported.get("GeneralSceneDescription.xml")!()));
+const exportedGdtfs = gdtfsOf(exported);
+assert.deepEqual(exportedGdtfs.warnings, []);
+assert.equal(exportedGdtfs.gdtfs.size, 5);
+for (const f of exportedScene) {
+  const g = gdtfOf(f.spec, exportedGdtfs.gdtfs);
+  assert.ok(g, `${f.name}: its GDTFSpec ${f.spec} is in the archive`);
+  assert.equal(g!.manufacturer, "Rodeo");
+  assert.deepEqual(mvrWarnings(f, g!), [], `${f.name}: its mode Default is in its GDTF`);
+}
+const moverBack = exportedScene.find((f) => f.name === "Spot Mover")!;
+const moverGdtf = gdtfOf(moverBack.spec, exportedGdtfs.gdtfs)!;
+assert.equal(typeKeyOf(moverBack.spec, moverGdtf), "spotmover", "a Rodeo GDTF's ShortName is the catalogue key");
+assert.equal(modeOf(moverBack, moverGdtf)?.footprint, 16);
+assert.equal(moverGdtf.powerW, 470);
+assert.equal(moverGdtf.weightKg, 22);
+const profileBack = exportedScene.find((f) => f.spec === "Rodeo@Profile 26deg 2.gdtf")!;
+assert.equal(gdtfOf(profileBack.spec, exportedGdtfs.gdtfs)!.powerW, 575, "the second Profile 26° type keeps its own power");
+assert.equal(typeKeyOf("Rodeo@Fresnel Co.gdtf", { ...moverGdtf, shortName: "nothing-like-a-key" }), "fresnel1k", "an unknown ShortName: the GDTF name's keywords");
+assert.equal(typeKeyOf("Robe Spot 250.gdtf", { ...moverGdtf, manufacturer: "Robe", shortName: "parnsp" }), "spotmover", "another maker's ShortName is not a Rodeo key");
+assert.equal(typeKeyOf("PAR 64.gdtf", undefined), "parnsp", "no GDTF: by keyword");
+
+// MVR_XSD and GDTF_XSD (the schemas of the GDTF share's mvr-spec and gdtf-spec) with VALIDATE (a python with lxml):
+// the exported scene and every GDTF beside it validate against them
+if (process.env.VALIDATE && process.env.MVR_XSD && process.env.GDTF_XSD) {
+  const dir = mkdtempSync(join(tmpdir(), "mvr-check-"));
+  const validate = (xsd: string, text: string, name: string): void => {
+    const file = join(dir, name);
+    writeFileSync(file, text);
+    execFileSync(process.env.VALIDATE!, ["-I", "-c", "import sys;from lxml import etree;etree.XMLSchema(etree.parse(sys.argv[1])).assertValid(etree.parse(sys.argv[2]))", xsd, file]);
+  };
+  for (const [name, bytes] of members) {
+    if (name.endsWith(".gdtf")) validate(process.env.GDTF_XSD, new TextDecoder().decode(unzip(bytes).get("description.xml")!()), `${name}.xml`);
+    else validate(process.env.MVR_XSD, new TextDecoder().decode(bytes), name);
+  }
+  rmSync(dir, { recursive: true });
+  console.log(`${members.length} members valid against ${process.env.MVR_XSD} and ${process.env.GDTF_XSD}`);
+}
 
 // a file another program wrote: a declaration, a comment, a unit number but no FixtureID, and a fixture nested in another's child list
 const other = [

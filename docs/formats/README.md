@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3584 parts: 279 ✅, 2118 🟡, 290 🟠, 897 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3593 parts: 292 ✅, 2113 🟡, 290 🟠, 898 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -85,9 +85,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
+| [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
-| [My Virtual Rig (.mvr)](mvr.md) | 38 | 1 | 16 | 3 | 18 | 3% | 45% | 2026-12-06 | Check Rodeo's 1.5 export against `mvr.xsd` (the 1.6 schema, with its 1.5 comments in mind) and read it with p… |
-| [GDTF (.gdtf)](gdtf.md) | 35 | 0 | 15 | 6 | 14 | 0% | 43% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
+| [My Virtual Rig (.mvr)](mvr.md) | 38 | 8 | 9 | 3 | 18 | 21% | 45% | 2026-12-06 | Open an export in a lighting program (Vectorworks Spotlight, Capture, grandMA3 or the GDTF share's MVR viewer… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
 | [JT (.jt)](jt.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read Siemens' JT v10 file format reference rev B (published) for the header, the TOC and the segment headers,… |
 | [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |
@@ -101,7 +101,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [glTF (.glb, .gltf)](glb.md) | 82 | 1 | 55 | 2 | 24 | 1% | 68% | 2026-12-06 | Apply the PNG texture alpha: give `MeshTexture` an alpha field (from `decodePng`'s `rgba[3]`) and let the ren… |
 | [Collada (.dae)](dae.md) | 56 | 0 | 42 | 2 | 12 | 0% | 75% | 2026-12-06 | Get a public 1.5.0 Collada with a visual scene (Khronos samples or a SketchUp/Blender 1.5 export) and run `DA… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
-| [Wavefront OBJ (.obj, .mtl)](obj.md) | 41 | 13 | 16 | 0 | 12 | 32% | 71% | 2026-12-06 | Keep normals: a `normals` field on `MeshPart` (or a new file-level array), so faces shade as the file wants.… |
+| [Wavefront OBJ (.obj, .mtl)](obj.md) | 41 | 13 | 16 | 0 | 12 | 32% | 71% | 2026-12-06 | Keep normals. Planner decision (2026-12-06): not yet. The drawing's meshes keep no normals and no smoothing (… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |
 | [3D Studio (.3ds)](3ds.md) | 32 | 1 | 20 | 2 | 9 | 3% | 66% | 2026-12-06 | Find a public 3DS with a master scale other than 1.0 (a 3ds Max or lib3ds test file), and settle the directio… |
 | [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
