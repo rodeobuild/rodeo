@@ -79,9 +79,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 69 | 1 | 31 | 3% | 69% | 2026-12-06 | Wire `dxfCodePage` into the two callers: `app/fileio.ts` `readDxfText` (fall back to `dxfCodePage(head) ?? "w… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 69 | 1 | 31 | 3% | 69% | 2026-12-06 | Read the binary DXF form (its sentinel, then binary group codes and values), from the reference's binary sect… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
-| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 74 | 0 | 49 | 3 | 22 | 0% | 66% | 2026-12-06 | Carry each part's property sets (`extras.ifc.psets`) onto its object's record on import, the mirror of the ex… |
+| [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 74 | 0 | 49 | 3 | 22 | 0% | 66% | 2026-12-06 | Read the psets of a type (IfcRelDefinesByType) onto its elements, so they come in as records with the element… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |

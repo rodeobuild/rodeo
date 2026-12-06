@@ -134,7 +134,7 @@ Reading is web-ifc's: it turns every representation below into triangles, and Ro
 
 Code: `web/src/export/ifc.ts` (`propertySets`, the Space sets); the read side is not in `web/src/import/ifc.ts`, which keeps no properties
 
-- [ ] 🟡 **IfcPropertySet with IfcPropertySingleValue (IfcRelDefinesByProperties)** — all — Rodeo: writes, reads — each record of an object with at least one named field becomes a property set named after the record (`Record` when it has none), one single value per named field: text as IfcLabel, yes or no as IfcBoolean, any number as IfcReal; a field Rodeo can't read as a value is `$`. The sets link to the element. Read: single values of IfcPropertySet, read per element into part `extras.ifc.psets` (text, boolean, number; an IfcLengthMeasure is mm, IfcAreaMeasure mm², IfcVolumeMeasure mm³, through the file's own units). Checked: Pset_WallCommon of the check's wall (IsExternal true, FireRating 2HR, Thickness 300 mm), the inch wall's Thickness (50.8 mm), and 97 of 97 parts in AC20-FZK-Haus. Enumerated, list, bounded, table and complex values are not read; psets on a type (IfcRelDefinesByType) are not read
+- [ ] 🟡 **IfcPropertySet with IfcPropertySingleValue (IfcRelDefinesByProperties)** — all — Rodeo: writes, reads — each record of an object with at least one named field becomes a property set named after the record (`Record` when it has none), one single value per named field: text as IfcLabel, yes or no as IfcBoolean, any number as IfcReal; a field Rodeo can't read as a value is `$`. The sets link to the element. Read: single values of IfcPropertySet, read per element into part `extras.ifc.psets` (text, boolean, number; an IfcLengthMeasure is mm, IfcAreaMeasure mm², IfcVolumeMeasure mm³, through the file's own units). Checked: Pset_WallCommon of the check's wall (IsExternal true, FireRating 2HR, Thickness 300 mm), the inch wall's Thickness (50.8 mm), and 97 of 97 parts in AC20-FZK-Haus. Enumerated, list, bounded, table and complex values are not read; psets on a type (IfcRelDefinesByType) are not read. On import each element's sets become records on its mesh, one record format per set (`carryProperties` in `app/meshImport.ts`, through `propertyRecords` in `app/buildingWrite.ts`), when the meshes pair one to one with the parts
 - [ ] 🟡 **Pset_SpaceCommon** — all — Rodeo: writes — Reference (the number), IsExternal `.F.`, NetPlannedArea (m²) when a proposed area is set
 - [ ] 🟡 **Pset_SpaceCoveringRequirements** — all — Rodeo: writes — FloorCovering, WallCovering (the four wall finishes, joined where they differ), CeilingCovering and SkirtingBoardCovering, each only when it has a value
 - [ ] 🟡 **Qto_SpaceBaseQuantities (IfcElementQuantity with IfcQuantityArea, Length, Volume)** — all — Rodeo: writes — NetFloorArea and GrossFloorArea (m²), NetPerimeter and GrossPerimeter (mm), NetVolume and GrossVolume (m³), Height (mm); the formula is `$` in IFC4 and absent in IFC2X3
@@ -175,7 +175,7 @@ Code: `web/src/export/ifc.ts` (`propertySets`, the Space sets); the read side is
 
 ## Next
 
-1. Carry each part's property sets (`extras.ifc.psets`) onto its object's record on import, the mirror of the export's propertySets (meshImport, a proposed diff in the report). Then read the psets of a type (IfcRelDefinesByType) onto its elements.
+1. Read the psets of a type (IfcRelDefinesByType) onto its elements, so they come in as records with the element's own.
 2. Apply IfcIndexedColourMap (face colours) on read, since web-ifc leaves them out (tessellation-with-individual-colors.ifc comes in white).
 3. Group the elements held by the site or the building under the building's name, not an empty group (Building-Architecture IFC2X3: 6 of 12 parts).
 4. Export IfcMaterial and IfcMaterialLayerSet: blocked until the object carries a material name (ObjectInfo has fills and pens only).
@@ -184,4 +184,3 @@ Code: `web/src/export/ifc.ts` (`propertySets`, the Space sets); the read side is
 7. Read the plane-angle and mass units (a degree file's psets, the mass of a quantity).
 8. Write IfcMapConversion and the site's georeference when a drawing has one (the georeferencing lines). No georeference is on the document's objects yet.
 9. Write IfcPolygonalFaceSet for meshes with polygon faces and check the IFC4 quads (the IfcPolygonalFaceSet line).
-10. Add `ifczip` to the importer's extensions (`web/src/convert/formats.ts`) so an IFC-ZIP file is picked (a proposed diff in the report).

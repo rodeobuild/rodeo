@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-06T12:18:00Z",
+    "more-formats-open",
+    "Many more kinds of file open",
+    `Rodeo now opens MicroStation, VRML and X3D, AMF, LandXML, CityGML, GeoJSON and KML files, AutoCAD drawings back to Release 9, and reads much more of the formats it already knew.
+- MicroStation V7 DGN files open and import with their lines, shapes, arcs and text; a V8 file says what to do instead.
+- AutoCAD Release 9, 10, 11 and 12 DWG files open, as well as R13 to 2018.
+- VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, and CityGML city models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
+- GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.
+- OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them.
+- glTF models keep their textures, see-through materials and cameras; IFC models keep their property sets as records; Collada reads .zae packages; DXF export keeps colours and line weights, and DXF import reads drawings in Japanese, Chinese, Korean and other code pages.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-06T12:16:00Z",
     "blender-live-link",
     "Live link to Blender",
