@@ -1,0 +1,457 @@
+// Checks the MicroStation V7 DGN reader under Node. Run from web/:
+//   npx tsx src/import/dgn.check.ts
+// Optionally, with DGN_SAMPLES set to a folder, it also walks the .dgn and .cel files in it and prints
+// one row per file (version, units, elements by type, entities and skips). With DGN_GDAL_COUNTS set to a
+// JSON file of { "<file name>": <feature count> } (made by GDAL's layer count), it says whether the
+// drawable count matches. Every V7 file here is built in code: a TCB, a colour table, and elements with
+// exact coordinates, so the checks need no files. The sample walk needs files and prints, it does not fail.
+
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { inspectDgn, parseDgn } from "./dgn.ts";
+import type { DxfDrawing, DxfEntity } from "./dxf.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol;
+
+// ---- writing V7 bytes ----------------------------------------------------------------------------
+
+function w16(b: Uint8Array, o: number, v: number): void {
+  b[o] = v & 0xff;
+  b[o + 1] = (v >> 8) & 0xff;
+}
+
+/** A VAX middle-endian 32-bit integer, the inverse of the reader's. */
+function w32vax(b: Uint8Array, o: number, v: number): void {
+  b[o] = (v >>> 16) & 0xff;
+  b[o + 1] = (v >>> 24) & 0xff;
+  b[o + 2] = v & 0xff;
+  b[o + 3] = (v >>> 8) & 0xff;
+}
+
+/** A VAX D-float: the exponent over a 55-bit fraction with a hidden half, four little-endian words. */
+function wDouble(b: Uint8Array, o: number, v: number): void {
+  if (v === 0) return;
+  const sign = v < 0 ? 0x80 : 0;
+  const a = Math.abs(v);
+  const floorLog = Math.floor(Math.log2(a));
+  const exponent = floorLog + 1 + 128;
+  const t = a / 2 ** (floorLog + 1);
+  const fraction = BigInt(Math.round((t - 0.5) * 2 * 2 ** 55));
+  const hi = Number(fraction >> 48n) & 0x7f;
+  const w1 = Number((fraction >> 32n) & 0xffffn);
+  const w2 = Number((fraction >> 16n) & 0xffffn);
+  const w3 = Number(fraction & 0xffffn);
+  b[o] = hi | ((exponent & 1) << 7);
+  b[o + 1] = ((exponent >> 1) & 0x7f) | sign;
+  w16(b, o + 2, w1);
+  w16(b, o + 4, w2);
+  w16(b, o + 6, w3);
+}
+
+interface Sym {
+  level?: number;
+  colour?: number;
+  weight?: number;
+  style?: number;
+  props?: number;
+  complex?: boolean;
+  deleted?: boolean;
+}
+
+/** One element: its four-byte header, the symbology at bytes 32 to 35, and what `fill` writes. */
+function element(type: number, size: number, sym: Sym, fill: (b: Uint8Array) => void): Uint8Array {
+  const b = new Uint8Array(size);
+  b[0] = ((sym.level ?? 0) & 0x3f) | (sym.complex ? 0x80 : 0);
+  b[1] = (type & 0x7f) | (sym.deleted ? 0x80 : 0);
+  w16(b, 2, (size - 4) / 2);
+  if (size >= 36) {
+    w16(b, 32, sym.props ?? 0);
+    b[34] = ((sym.style ?? 0) & 7) | (((sym.weight ?? 0) & 31) << 3);
+    b[35] = sym.colour ?? 0;
+  }
+  fill(b);
+  return b;
+}
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+/** A TCB: units (subunits per master, UORs per subunit, names) and the global origin in master units. */
+function tcb(opts: { dim: 2 | 3; subs: number; uorPerSub: number; master: string; sub: string; origin: number[] }): Uint8Array {
+  return element(9, 1536, { level: 8 }, (b) => {
+    if (opts.dim === 3) b[1214] = 0x40;
+    else b[1214] = 0x10;
+    w32vax(b, 1112, opts.subs);
+    w32vax(b, 1116, opts.uorPerSub);
+    const uorPerMaster = opts.subs * opts.uorPerSub;
+    for (let i = 0; i < 2; i++) {
+      b[1120 + i] = opts.master.charCodeAt(i) || 0;
+      b[1122 + i] = opts.sub.charCodeAt(i) || 0;
+    }
+    [1240, 1248, 1256].forEach((o, i) => wDouble(b, o, opts.origin[i] * uorPerMaster));
+  });
+}
+
+/** A colour table: entry 5 is (12, 34, 56) and entry 255 is (9, 9, 9), the rest zero. */
+function colourTable(): Uint8Array {
+  return element(5, 812, { level: 1 }, (b) => {
+    b[38] = 9;
+    b[39] = 9;
+    b[40] = 9;
+    const at = (i: number): number => 41 + 3 * i;
+    b[at(5)] = 12;
+    b[at(5) + 1] = 34;
+    b[at(5) + 2] = 56;
+  });
+}
+
+/** A 2D or 3D point list element (line, shape, line string): the count at 36, the points from 38. */
+function pointList(type: number, points: number[][], dim: 2 | 3, sym: Sym): Uint8Array {
+  const size = 38 + points.length * dim * 4;
+  return element(type, size, sym, (b) => {
+    w16(b, 36, points.length);
+    points.forEach((p, i) => {
+      const o = 38 + i * dim * 4;
+      w32vax(b, o, p[0]);
+      w32vax(b, o + 4, p[1]);
+      if (dim === 3) w32vax(b, o + 8, p[2]);
+    });
+  });
+}
+
+/** A line: two points from byte 36. */
+function line(a: number[], b2: number[], dim: 2 | 3, sym: Sym): Uint8Array {
+  const size = dim === 3 ? 60 : 52;
+  return element(3, size, sym, (b) => {
+    const pts = [a, b2];
+    pts.forEach((p, i) => {
+      const o = 36 + i * dim * 4;
+      w32vax(b, o, p[0]);
+      w32vax(b, o + 4, p[1]);
+      if (dim === 3) w32vax(b, o + 8, p[2]);
+    });
+  });
+}
+
+/** An arc (type 16): start, sweep (a sign in the top bit of byte 41), radii, rotation and centre. */
+function arc(start: number, sweep: number, rx: number, ry: number, cx: number, cy: number, sym: Sym): Uint8Array {
+  return element(16, 80, sym, (b) => {
+    w32vax(b, 36, start * 360000);
+    const mag = Math.round(Math.abs(sweep) * 360000);
+    w32vax(b, 40, mag);
+    if (sweep < 0) b[41] |= 0x80;
+    wDouble(b, 44, rx);
+    wDouble(b, 52, ry);
+    w32vax(b, 60, 0);
+    wDouble(b, 64, cx);
+    wDouble(b, 72, cy);
+  });
+}
+
+/** An ellipse (type 15): primary and secondary radii, rotation, centre. */
+function ellipse(rx: number, ry: number, cx: number, cy: number, sym: Sym): Uint8Array {
+  return element(15, 72, sym, (b) => {
+    wDouble(b, 36, rx);
+    wDouble(b, 44, ry);
+    w32vax(b, 52, 0);
+    wDouble(b, 56, cx);
+    wDouble(b, 64, cy);
+  });
+}
+
+/** A text (type 17) at a point, with a justification, height and string. */
+function text(str: string, at: number[], height: number, justification: number, sym: Sym): Uint8Array {
+  const size = 60 + Math.ceil(str.length / 2) * 2 + 4;
+  return element(17, size, sym, (b) => {
+    b[36] = 0;
+    b[37] = justification;
+    w32vax(b, 42, height);
+    w32vax(b, 46, 0);
+    w32vax(b, 50, at[0]);
+    w32vax(b, 54, at[1]);
+    b[58] = str.length;
+    for (let i = 0; i < str.length; i++) b[60 + i] = str.charCodeAt(i);
+  });
+}
+
+/** A cell header (type 2), 2D: a matrix (a, b, c, d), an origin, and the words the cell takes including its header. */
+function cellHeader(totalWords: number, a: number, c: number, ox: number, oy: number, sym: Sym): Uint8Array {
+  const k = 214748.3648;
+  return element(2, 92, sym, (b) => {
+    w16(b, 36, totalWords);
+    w32vax(b, 68, Math.round(a * k));
+    w32vax(b, 72, 0);
+    w32vax(b, 76, Math.round(c * k));
+    w32vax(b, 80, Math.round(a * k));
+    w32vax(b, 84, ox);
+    w32vax(b, 88, oy);
+  });
+}
+
+/** A complex chain header (type 12) with its number of parts. */
+function complexHeader(parts: number, totalWords: number, sym: Sym): Uint8Array {
+  return element(12, 40, sym, (b) => {
+    w16(b, 36, totalWords);
+    w16(b, 38, parts);
+  });
+}
+
+/** A point string (type 22): the same count and points layout as a line string. */
+function pointString(points: number[][], sym: Sym): Uint8Array {
+  return pointList(22, points, 2, sym);
+}
+
+/** A file: the elements in order, no end marker needed for these checks. */
+function file(...parts: Uint8Array[]): Uint8Array {
+  return concat(parts);
+}
+
+const near2 = (p: { x: number; y: number }, x: number, y: number): boolean => near(p.x, x) && near(p.y, y);
+
+function entitiesOf(d: DxfDrawing, type: string): DxfEntity[] {
+  return d.entities.filter((e) => e.type === type);
+}
+
+// ---- the checks ----------------------------------------------------------------------------------
+
+// Units: a master of metres in 1000 UORs (10 subunits of 100 UORs), origin (1, 2, 0) metres.
+const TCB_2D = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [1, 2, 0] });
+
+{
+  // a line, a closed shape, an arc, an ellipse, a text, a complex chain, a cell, a deleted line,
+  // a point string, a dimension and a tag: the colours, weight and style, the layer, the geometry
+  const lineEl = line([2000, 1000], [4000, 3000], 2, { level: 7, colour: 5, weight: 3, style: 2 });
+  const shape = pointList(6, [[0, 0], [1000, 0], [0, 1000]], 2, { level: 2, colour: 0 });
+  const arc1 = arc(90, 90, 1000, 1000, 3000, 3000, { level: 3, colour: 0 });
+  const arc2 = arc(90, -90, 1000, 1000, 3000, 3000, { level: 3, colour: 0 });
+  const ell = ellipse(2000, 1000, 5000, 5000, { level: 4 });
+  const txt = text("HI", [4000, 4000], 1000000, 4, { level: 5 });
+  const chain = complexHeader(2, 0, { level: 6, complex: false });
+  const partA = line([0, 0], [1000, 0], 2, { level: 6, complex: true });
+  const partB = line([1000, 0], [1000, 1000], 2, { level: 6, complex: true });
+  const cell = cellHeader(72, 2, 0, 5000, 0, { level: 8 });
+  const inCell = line([0, 0], [1000, 0], 2, { level: 8 });
+  const deleted = line([0, 0], [9000, 9000], 2, { level: 9, deleted: true });
+  const pts = pointString([[1000, 1000], [2000, 2000], [3000, 0]], { level: 10 });
+  const dim = element(33, 60, { level: 11 }, () => undefined);
+  const tag = element(37, 40, { level: 12 }, () => undefined);
+  const shared = element(34, 40, { level: 13 }, () => undefined);
+  const d = parseDgn(file(TCB_2D, colourTable(), lineEl, shape, arc1, arc2, ell, txt, chain, partA, partB, cell, inCell, deleted, pts, dim, tag, shared));
+
+  check(d.mmPerUnit === 1000, `metres give 1000 mm per master unit (got ${d.mmPerUnit})`);
+  check(d.meshes.length === 0 && d.solids.length === 0, "a 2D file has no meshes or solids");
+  check(d.hiddenLayers.size === 0 && d.xrefs.length === 0, "no hidden layers or xrefs are read from a V7 file");
+
+  const lines = entitiesOf(d, "LINE");
+  // the line is from (2000,1000) to (4000,3000) UOR; the origin (1,2) m; 1000 UOR per m
+  const l0 = lines.find((e) => e.layer === "Level 7");
+  check(!!l0 && l0.shape.kind === "line", "the line is on Level 7");
+  if (l0 && l0.shape.kind === "line") {
+    check(near2(l0.shape.a, 1, -1) && near2(l0.shape.b, 3, 1), `line runs (1,-1) to (3,1) m (got ${JSON.stringify(l0.shape)})`);
+  }
+  check(!!l0 && l0.style.color === 0x0c2238, `colour 5 comes from the file's table (got ${l0?.style.color.toString(16)})`);
+  check(!!l0 && near(l0.style.weight ?? -1, 0.6), `weight 3 gives (3+1)*0.15 = 0.6 mm (got ${l0?.style.weight})`);
+  check(!!l0 && l0.style.lineType !== null && l0.style.lineType.dashes.length === 2, "style 2 is a dashed line type");
+
+  // shape: closed, corners (0,0), (1000,0), (0,1000) UOR -> (-1,-2), (0,-2), (-1,-1) m
+  const sh = entitiesOf(d, "SHAPE")[0];
+  check(!!sh && sh.shape.kind === "polyline" && sh.shape.closed, "the shape is a closed polyline");
+  if (sh && sh.shape.kind === "polyline") {
+    const p = sh.shape.points;
+    check(p.length === 3 && near2(p[0], -1, -2) && near2(p[1], 0, -2) && near2(p[2], -1, -1), "shape corners are (-1,-2), (0,-2), (-1,-1) m");
+  }
+  check(!!sh && sh.style.color === 0x000000, "colour 0 is the file's own table entry 0 (black; the file gives its table)");
+
+  // arc: centre (3000,3000) UOR -> (2,1) m, radius 1 m, from 90 degrees, sweep 90
+  const arcs = entitiesOf(d, "ARC");
+  const a1 = arcs[0];
+  check(!!a1 && a1.shape.kind === "arc", "the first arc is an arc");
+  if (a1 && a1.shape.kind === "arc") {
+    check(near2(a1.shape.center, 2, 1) && near(a1.shape.radius, 1) && near(a1.shape.startAngle, 90) && near(a1.shape.sweepAngle, 90), `arc is centre (2,1), r 1, 90 to 180 (got ${JSON.stringify(a1.shape)})`);
+    check(a1.shape.kind === "arc" && a1.shape.radiusY === undefined, "a circle has no radiusY");
+  }
+  // the negative sweep: from 90 going back 90 is 0 to 90 counter-clockwise
+  const a2 = arcs[1];
+  if (a2 && a2.shape.kind === "arc") {
+    check(near(a2.shape.startAngle, 0) && near(a2.shape.sweepAngle, 90), `a clockwise arc is reversed to start 0, sweep 90 (got ${a2.shape.kind === "arc" ? a2.shape.startAngle + "/" + a2.shape.sweepAngle : "?"})`);
+  } else check(false, "the second arc is an arc");
+
+  // ellipse: centre (5000,5000) -> (4,3) m, radii 2 and 1, all round
+  const ellEnt = entitiesOf(d, "ELLIPSE")[0];
+  if (ellEnt && ellEnt.shape.kind === "arc") {
+    check(near2(ellEnt.shape.center, 4, 3) && near(ellEnt.shape.radius, 2) && near(ellEnt.shape.radiusY ?? -1, 1) && near(ellEnt.shape.sweepAngle, 360), "ellipse is centre (4,3), radii 2 and 1, 360 degrees");
+  } else check(false, "the ellipse is an arc with radiusY");
+
+  // text: origin (4000,4000) UOR -> (3,2) m, height 1000000*6/1000 UOR -> 6 m, justification 4 is centre and centre
+  const tEnt = entitiesOf(d, "TEXT")[0];
+  if (tEnt && tEnt.shape.kind === "text") {
+    check(tEnt.shape.text === "HI" && near2(tEnt.shape.at, 3, 2), `text "HI" at (3,2) m (got ${tEnt.shape.kind === "text" ? tEnt.shape.text : ""})`);
+    check(near(tEnt.shape.height, 6), `height 1000000 UOR gives 6 m with GDAL's 6/1000 (got ${tEnt.shape.height})`);
+    check(tEnt.shape.hAlign === 2 && tEnt.shape.vAlign === 3, "justification 4 is centre and centre");
+  } else check(false, "the text is a text entity");
+
+  // complex chain: the header draws nothing, its two parts draw each as a line on Level 6
+  const level6 = d.entities.filter((e) => e.layer === "Level 6");
+  check(level6.length === 2 && level6.every((e) => e.type === "LINE"), "the complex chain's two parts draw, the header does not");
+
+  // cell: a matrix of 2 and an origin of (5,0) m in UORs (5000): the line (0,0)-(1000,0) becomes (4,-2)-(6,-2) m
+  const inC = entitiesOf(d, "LINE").find((e) => e.layer === "Level 8");
+  // (the matrix is stored as whole numbers, so the scale is 2 to about 1e-5)
+  const cellOk = !!inC && inC.shape.kind === "line" && near2(inC.shape.a, 4, -2) && near(inC.shape.b.x, 6, 1e-4) && near(inC.shape.b.y, -2, 1e-4);
+  check(cellOk, `the cell's line is placed and scaled by 2 (got ${inC && inC.shape.kind === "line" ? JSON.stringify(inC.shape) : "none"})`);
+
+  // deleted: the line on Level 9 is not drawn at all
+  check(!d.entities.some((e) => e.layer === "Level 9"), "a deleted element is not drawn");
+
+  // point string: three points
+  const pEnts = entitiesOf(d, "POINT STRING");
+  check(pEnts.length === 3 && pEnts[2].shape.kind === "point", "a point string gives one point per point");
+
+  // skipped: the dimension, the tag is ignored, the shared cell defn counted
+  check(d.skipped["type 33"] === 1 && d.skipped["type 34"] === 1, `dimension and shared cell counted by type (got ${JSON.stringify(d.skipped)})`);
+  check(!("type 37" in d.skipped), "a tag is not counted as skipped (it draws nothing)");
+}
+
+{
+  // a colour table is absent: index 5 is the default table's entry (magenta-ish 0xff00ff)
+  const d = parseDgn(file(TCB_2D, line([0, 0], [1000, 0], 2, { level: 1, colour: 5 })));
+  const e = d.entities[0];
+  check(!!e && e.style.color === 0xff00ff, `without a table, colour 5 is MicroStation's default (got ${e?.style.color.toString(16)})`);
+}
+
+{
+  // 3D: the z of each point comes through the origin's z (3 m) and the TCB's scale; plan drops z
+  const TCB_3D = tcb({ dim: 3, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [1, 2, 3] });
+  const flatShape = pointList(6, [[0, 0, 3000], [1000, 0, 3000], [0, 1000, 3000]], 3, { level: 2 });
+  const tilted = pointList(6, [[0, 0, 0], [1000, 0, 0], [1000, 0, 2000], [0, 0, 2000]], 3, { level: 3 });
+  const l3 = line([0, 0, 5000], [1000, 0, 7000], 3, { level: 4 });
+  const arc3 = arc(0, 90, 1000, 1000, 0, 0, { level: 5 });
+  const d = parseDgn(file(TCB_3D, flatShape, tilted, l3, arc3));
+  check(d.meshes.length === 1, `one closed 3D shape with corners at different heights goes to meshes (got ${d.meshes.length})`);
+  const face = d.meshes[0]?.faces[0] ?? [];
+  // corners (0,0,0)->(-1,-2,-3); (1000,0,0)->(0,-2,-3); (1000,0,2000)->(0,-2,-1); (0,0,2000)->(-1,-2,-1)
+  const expect = [-1, -2, -3, 0, -2, -3, 0, -2, -1, -1, -2, -1];
+  check(face.length === 12 && face.every((v, i) => near(v, expect[i])), `the face's corners carry the z of the origin (got ${face.map((v) => v.toFixed(3)).join(" ")})`);
+  const flat = entitiesOf(d, "SHAPE")[0];
+  check(!!flat && flat.shape.kind === "polyline" && flat.shape.points.length === 3, "a flat 3D shape stays a plan polyline");
+  if (flat && flat.shape.kind === "polyline") check(near2(flat.shape.points[0], -1, -2) && near2(flat.shape.points[2], -1, -1), "the flat shape is in plan with z dropped");
+  const l3e = entitiesOf(d, "LINE")[0];
+  check(!!l3e && l3e.shape.kind === "line" && near2(l3e.shape.a, -1, -2) && near2(l3e.shape.b, 0, -2), "a 3D line is drawn in plan, z dropped");
+  check(d.skipped["type 16 (3D)"] === 1, "a 3D arc is counted as skipped (its orientation is not read)");
+  check(d.mmPerUnit === 1000, "3D file in metres: 1000 mm per master unit");
+}
+
+{
+  // a line with a sub-UOR delta (attribute A9 51): 16383/32767 of a UOR on the first point's x
+  const TCB2 = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "m", sub: "mm", origin: [0, 0, 0] });
+  // 64 bytes: the line's 36-byte header and points, then the attribute from byte 52 (named in byte 30)
+  const withDelta = element(3, 64, { level: 1, props: 0x0800 }, (b) => {
+    w32vax(b, 36, 0);
+    w32vax(b, 40, 0);
+    w32vax(b, 44, 1000);
+    w32vax(b, 48, 0);
+    w16(b, 30, (52 - 32) / 2);
+    b[52] = 0xa9;
+    b[53] = 0x51;
+    w16(b, 54, 4);
+    w16(b, 56, 0);
+    w16(b, 58, 16383); // dx for point 1 (x) in 1/32767 UOR
+    w16(b, 60, 0);
+    w16(b, 62, 0);
+  });
+  const d = parseDgn(file(TCB2, withDelta));
+  const e = d.entities[0];
+  // point 1 (0,0) moves by 0.5 UOR -> 0.0005 m; the origin is 0; point 2 (1000,0) -> 1 m
+  check(!!e && e.shape.kind === "line" && near(e.shape.a.x, 0.0005, 1e-6) && near(e.shape.b.x, 1, 1e-9), `an attribute delta moves a point by its fraction of a UOR (got ${e && e.shape.kind === "line" ? e.shape.a.x : "none"})`);
+}
+
+{
+  // units: a feet master (304.8 mm) and an unknown name (counted as 1 mm and reported)
+  const ft = tcb({ dim: 2, subs: 10, uorPerSub: 12, master: "ft", sub: "tf", origin: [0, 0, 0] });
+  check(parseDgn(file(ft)).mmPerUnit === 304.8, "feet give 304.8 mm per master unit");
+  const info = inspectDgn(file(ft));
+  check(info.unitKnown && info.masterUnit === "ft" && info.subUnit === "tf" && info.uorPerMaster === 120, `inspect reports the units (got ${info.masterUnit}/${info.subUnit} ${info.uorPerMaster})`);
+  const odd = tcb({ dim: 2, subs: 10, uorPerSub: 100, master: "zz", sub: "yy", origin: [0, 0, 0] });
+  const oi = inspectDgn(file(odd));
+  check(!oi.unitKnown && parseDgn(file(odd)).mmPerUnit === 1, "an unknown master name counts as 1 mm and is reported as unknown");
+}
+
+{
+  // deleted and truncated: a last element that runs past the end is dropped, not read
+  const cut = line([0, 0], [1000, 0], 2, { level: 1 });
+  const bad = new Uint8Array([3, 3, 0xff, 0x7f]); // a line header claiming words past the end
+  const d = parseDgn(file(TCB_2D, cut, bad));
+  check(d.entities.length === 1, "a truncated last element is dropped without an error");
+}
+
+{
+  // a V8 file (OLE compound file) is refused with a clear message
+  const v8 = new Uint8Array(4096);
+  v8.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], 0);
+  let msg = "";
+  try {
+    parseDgn(v8);
+  } catch (e) {
+    msg = e instanceof Error ? e.message : String(e);
+  }
+  check(msg.includes("MicroStation V8 DGN") && msg.includes("Save it from MicroStation as DWG"), "a V8 file is refused with the V8 message");
+  // no TCB: not a V7 design file
+  let none = "";
+  try {
+    parseDgn(new Uint8Array(200));
+  } catch (e) {
+    none = e instanceof Error ? e.message : String(e);
+  }
+  check(none.includes("no TCB"), "a file with no TCB is refused");
+}
+
+// ---- real files, when a folder is given ----------------------------------------------------------
+
+const samples = process.env.DGN_SAMPLES;
+if (samples) {
+  const gdal: Record<string, number> = process.env.DGN_GDAL_COUNTS
+    ? JSON.parse(readFileSync(process.env.DGN_GDAL_COUNTS, "utf8"))
+    : {};
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      if (statSync(p).isDirectory()) return walk(p);
+      return /\.(dgn|cel)$/i.test(n) ? [p] : [];
+    });
+  for (const file of walk(samples).sort()) {
+    const name = file.split("/").pop() ?? file;
+    const bytes = new Uint8Array(readFileSync(file));
+    try {
+      const info = inspectDgn(bytes);
+      const d = parseDgn(bytes);
+      const byType = Object.entries(info.countByType).map(([t, n]) => `${t}:${n}`).join(" ");
+      const outBy: Record<string, number> = {};
+      for (const e of d.entities) outBy[e.type] = (outBy[e.type] ?? 0) + 1;
+      const out = Object.entries(outBy).map(([t, n]) => `${t}:${n}`).join(" ");
+      const skip = JSON.stringify(d.skipped);
+      const g = gdal[name];
+      const match = g === undefined ? "gdal count not given" : `gdal ${g} ${g === d.entities.length ? "match" : "DIFFER"}`;
+      console.log(
+        `row ${name} | ${info.version} ${info.dimension}D | units ${info.masterUnit}/${info.subUnit} ${info.uorPerMaster} uor, ${info.mmPerMaster} mm${info.unitKnown ? "" : " (unknown)"} | colour table ${info.ownColorTable ? "file" : "default"} | elements ${info.elementCount} [${byType}] | entities ${d.entities.length} [${out}] meshes ${d.meshes.length} | skipped ${skip} | ${match}`,
+      );
+    } catch (e) {
+      console.log(`row ${name} | ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
+console.log(failures === 0 ? "all dgn checks passed" : `${failures} dgn check(s) failed`);
+process.exit(failures === 0 ? 0 : 1);

@@ -44,7 +44,7 @@ import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
-import { importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
+import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
 import { drawOriginMarker } from "./origin.ts";
@@ -1062,6 +1062,7 @@ export class App {
         },
         importDxf: () => void importDxfFile(this.scene, this.view, this.keepImported()),
         importDwg: () => void importDwgFile(this.scene, this.view, this.keepImported()),
+        importDgn: () => void importDgnFile(this.scene, this.view, this.keepImported()),
         importImage: () => importImageFiles(this.view),
         importPdf: () => importPdfFile(this.scene, this.view, this.keepImported()),
         importMetafile: () => importMetafileFile(this.scene, this.view, this.keepImported()),
@@ -1639,7 +1640,7 @@ export class App {
     // (not a picture, Photoshop file or spreadsheet, which are part of the drawing)
     let kept = false;
     try {
-      if (/\.dwg$/i.test(name)) {
+      if (/\.(dwg|dgn)$/i.test(name)) {
         kept = true;
         await this.openDwg(f, name, { siblings }, named);
       } else if (isPsdHead(head) || pictureKindOf(head) || !importsIntoDrawing(name)) {
@@ -1881,8 +1882,8 @@ export class App {
       tellFileIn(file, name, { error: why });
       return;
     }
-    // a DWG dropped with a drawing open would be imported into it; a template is a drawing of its own
-    if (/\.dwg$/i.test(name)) {
+    // a DWG or DGN dropped with a drawing open would be imported into it; a template is a drawing of its own
+    if (/\.(dwg|dgn)$/i.test(name)) {
       await this.openDwg(file, name, {}, null);
       return;
     }
@@ -1915,7 +1916,8 @@ export class App {
       await importDroppedDxf(file, this.scene, this.view, { siblings });
       return;
     }
-    if (/\.dwg$/i.test(file.name)) {
+    // a MicroStation DGN comes in as a DWG does
+    if (/\.(dwg|dgn)$/i.test(file.name)) {
       if (store.session) await importDroppedDwg(file, this.scene, this.view, { siblings });
       else {
         try {
@@ -1977,7 +1979,7 @@ export class App {
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
     const keep = this.keepImported();
     await this.openFile(file, handle, all);
-    if (/\.dwg$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
+    if (/\.(dwg|dgn)$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
   }
 
   /**

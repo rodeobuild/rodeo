@@ -12,6 +12,7 @@
 // files first (withXrefs).
 
 import type { Attributes, EditSession, NewShape } from "../core/index.ts";
+import { parseDgn } from "../import/dgn.ts";
 import { dwgSource, parseDwg, type DwgDrawing } from "../import/dwg.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { meshSolids } from "../import/solids.ts";
@@ -30,7 +31,7 @@ import {
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
-import { pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
+import { pickDgn, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { lineTypePreviews } from "./lineTypeEditor.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
@@ -99,9 +100,46 @@ export async function importDwgFile(scene: Scene, view: View, imported?: (file: 
   imported?.(picked.file instanceof File ? picked.file : new File([picked.file], picked.name));
 }
 
+/** File > Import DGN…: asks for a MicroStation .dgn file and imports it into the active layer, as Import DWG… does a .dwg. */
+export async function importDgnFile(scene: Scene, view: View, imported?: (file: File) => void): Promise<void> {
+  if (!readyToImport("DGN")) return;
+  let picked: PickedFile | null;
+  let bytes: Uint8Array;
+  try {
+    picked = await pickDgn();
+    if (!picked) return;
+    bytes = new Uint8Array(await picked.file.arrayBuffer());
+  } catch (err) {
+    toast(`Could not open the file: ${errorMessage(err)}`);
+    return;
+  }
+  await importDwgBytes(bytes, picked.name, scene, view, {});
+  imported?.(picked.file instanceof File ? picked.file : new File([picked.file], picked.name));
+}
+
+/** Whether a binary drawing file is a MicroStation design file, which comes in as a DWG does. */
+export function isDgnName(name: string): boolean {
+  return /\.dgn$/i.test(name);
+}
+
+/** What a binary drawing file is called, in messages and the undo step. */
+function binaryKind(name: string): "DWG" | "DGN" {
+  return isDgnName(name) ? "DGN" : "DWG";
+}
+
+/**
+ * A binary drawing file's bytes read into the walk's drawing: a DWG by the DWG reader, with the external
+ * references given; a MicroStation V7 DGN by the DGN reader (import/dgn.ts), which has no references and
+ * only a model space. A V8 DGN is refused there, with what to do instead.
+ */
+function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string, XrefSource>): DwgDrawing {
+  if (!isDgnName(name)) return parseDwg(bytes, xrefs);
+  return { ...parseDgn(bytes), release: "MicroStation V7", space: "model", unreadable: {} };
+}
+
 /** A .dwg file dropped on the window: imported into the active layer like File > Import DWG…. */
 export async function importDroppedDwg(file: File, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
-  if (!readyToImport("DWG")) return;
+  if (!readyToImport(binaryKind(file.name))) return;
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
@@ -114,10 +152,10 @@ export async function importDroppedDwg(file: File, scene: Scene, view: View, opt
 
 /** Imports a DWG file's bytes into the active layer, with the external references it needs; the outcome is shown in the selection and a toast. */
 export async function importDwgBytes(bytes: Uint8Array, name: string, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
-  if (!readyToImport("DWG")) return;
+  if (!readyToImport(binaryKind(name))) return;
   const drawing = await readDwg(bytes, name);
   if (!drawing) return;
-  const read = await withXrefs(drawing, name, (xrefs) => parseDwg(bytes, xrefs), options);
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs), options);
   if (read) await placeDwg(await withSolids(read.drawing, name), bytes, name, scene, view, read.missing);
 }
 
@@ -129,19 +167,19 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
   const drawing = await readDwg(bytes, name);
   if (!drawing) return;
   // the references are asked for before the new drawing opens, so Cancel opens nothing
-  const read = await withXrefs(drawing, name, (xrefs) => parseDwg(bytes, xrefs), options);
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs), options);
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
   const before = store.session;
   await fresh();
   if (!store.session || store.session === before) return;
-  if (readyToImport("DWG")) await placeDwg(meshed, bytes, name, scene, view, read.missing);
+  if (readyToImport(binaryKind(name))) await placeDwg(meshed, bytes, name, scene, view, read.missing);
 }
 
 /** A DWG file's bytes read, or null when they cannot be (and a toast says why). */
 async function readDwg(bytes: Uint8Array, name: string): Promise<DwgDrawing | null> {
   try {
-    return await whileShown(name, bytes.length, () => parseDwg(bytes));
+    return await whileShown(name, bytes.length, () => readBinary(bytes, name));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
     fileIn(bytes, name, errorMessage(err));
@@ -152,7 +190,7 @@ async function readDwg(bytes: Uint8Array, name: string): Promise<DwgDrawing | nu
 async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, scene: Scene, view: View, missing: readonly string[]): Promise<void> {
   // a sheet with nothing in model space is read from its paper space, and the toast says so
   const from = drawing.space === "paper" ? " from its paper space" : "";
-  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, "Import DWG", scene, view, from, missing))) fileIn(bytes, name);
+  if (await whileShown(name, bytes.length, () => placeDrawing(drawing, name, `Import ${binaryKind(name)}`, scene, view, from, missing))) fileIn(bytes, name);
 }
 
 /** Files from this many bytes up show the loading bar while they are read and while they are placed. */
@@ -174,7 +212,7 @@ async function whileShown<T>(name: string, bytes: number, work: () => T): Promis
 }
 
 /** True when there is a drawing and an active layer to import into; otherwise says why. */
-function readyToImport(kind: "DXF" | "DWG"): boolean {
+function readyToImport(kind: "DXF" | "DWG" | "DGN"): boolean {
   if (!store.session) {
     toast(`Open a drawing before importing a ${kind} file.`, "info");
     return false;

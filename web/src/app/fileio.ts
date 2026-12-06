@@ -38,6 +38,7 @@ const TEMPLATE_TYPES: FilePickerType[] = [VWX_TYPES[1], VWX_TYPES[0]];
 const RODEO_TYPES: FilePickerType[] = [{ description: "Rodeo drawing", accept: { "application/vnd.rodeo.drawing": [".rodeo"] } }];
 
 const DWG_TYPES: FilePickerType[] = [{ description: "AutoCAD drawing", accept: { "application/acad": [".dwg"] } }];
+const DGN_TYPES: FilePickerType[] = [{ description: "MicroStation drawing", accept: { "application/octet-stream": [".dgn"] } }];
 /** File > Open takes pictures too: each opens as a new drawing with the picture placed (app.ts openPicture). */
 const PICTURE_TYPES: FilePickerType[] = [
   { description: "Picture", accept: { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/gif": [".gif"], "image/webp": [".webp"], "image/bmp": [".bmp"], "image/tiff": [".tif", ".tiff"], "image/heic": [".heic", ".heif"] } },
@@ -69,7 +70,7 @@ const IMPORT_TYPES: FilePickerType[] = [
   { description: "Spreadsheet", accept: { "text/csv": [".csv", ".tsv", ".dif", ".slk", ".sylk", ".xlsx", ".xlsm"] } },
 ];
 /** Everything File > Open (and the start screen's Open) takes. */
-const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
+const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...DGN_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
 /** New from Template takes any file File > Open takes: templates first (app.ts openTemplate). */
 const TEMPLATE_OPEN_TYPES: FilePickerType[] = [...TEMPLATE_TYPES, ...OPEN_TYPES.filter((t) => !VWX_TYPES.includes(t))];
 
@@ -145,17 +146,27 @@ export async function pickFile(template = false, all = false): Promise<PickedFil
 }
 
 /** Asks the user for a .dwg file. Resolves null when the picker is cancelled. */
-export async function pickDwg(): Promise<PickedFile | null> {
+export function pickDwg(): Promise<PickedFile | null> {
+  return pickBinaryDrawing(DWG_TYPES, ".dwg");
+}
+
+/** Asks the user for a MicroStation .dgn file. Resolves null when the picker is cancelled. */
+export function pickDgn(): Promise<PickedFile | null> {
+  return pickBinaryDrawing(DGN_TYPES, ".dgn");
+}
+
+/** Asks the user for one file of `types` (`accept` for the plain file input). Resolves null when the picker is cancelled. */
+async function pickBinaryDrawing(types: FilePickerType[], accept: string): Promise<PickedFile | null> {
   const sh = shell();
   if (sh) {
-    const [ref] = await sh.call("file_pick_open", { filters: shellFilters(DWG_TYPES), multiple: false });
+    const [ref] = await sh.call("file_pick_open", { filters: shellFilters(types), multiple: false });
     if (!ref) return null;
     return { name: ref.name, file: await fileFor(ref), handle: null };
   }
   const open = pickers().showOpenFilePicker?.bind(window);
-  if (!open) return pickWithInput(".dwg");
+  if (!open) return pickWithInput(accept);
   try {
-    const [handle] = await open({ types: DWG_TYPES, multiple: false });
+    const [handle] = await open({ types, multiple: false });
     if (!handle) return null;
     const file = await handle.getFile();
     return { name: file.name, file, handle: null };

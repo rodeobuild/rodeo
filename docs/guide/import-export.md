@@ -89,6 +89,12 @@ Every export, and **Save As…** or **Save a Copy As…** to another format, ask
 
 **Limits:** a clip doesn't cut 3D faces, meshes or solids, or a block's text letter by letter. Images, underlays, wipeouts and objects of AutoCAD's vertical apps are left out, and the import says how many. Faces of a solid on a spline surface (a loft, or a blend between curved faces) and elliptical cones are left out of its mesh.
 
+### MicroStation DGN files
+
+**File › Import › Import DGN…**, **File › Open** or dropping a `.dgn` brings a MicroStation V7 design file in the way a DWG comes in: lines, line strings, shapes, curves, arcs, ellipses, texts, complex chains and shapes, the contents of cells and B-spline control polygons, each in its colour (from the file's colour table, or MicroStation's default one), weight and line style, each level a class ("Level 7"), in the file's master units. A 3D file's tilted shapes come in as 3D faces.
+
+**Limits:** MicroStation V8 files (MicroStation 2004 on, including V8i and CONNECT) are refused with a message: save them from MicroStation as DWG or as a V7 DGN. Level names, dimensions, shared cells and 3D arcs and ellipses are left out and counted, and levels a view hides are shown.
+
 ### Import Image File(s)… and Paste as Bitmap
 
 **File › Import › Import Image File(s)…** places one picture or several on the active layer at 72 dpi. It takes PNG and JPEG, and GIF, WebP and BMP come in as PNG. Pictures dropped on an open drawing come in the same way. A new blank drawing takes pictures too.

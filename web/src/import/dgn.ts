@@ -1,0 +1,640 @@
+// MicroStation design file (.dgn), the V7 reading side (no DOM). parseDgn walks the V7 element stream
+// (Intergraph's ISFF, the 1987 format that MicroStation 95 and later still write in V7 mode): every
+// element starts with a four-byte header (level, type, deleted and complex bits, and the words that
+// follow), then 16-bit little-endian words, with 32-bit integers in VAX middle-endian order (the high
+// half first, each half little-endian) and reals in VAX D-float. The layouts are GDAL's DGN driver's
+// (MIT/X: ogr/ogrsf_frmts/dgn, dgnread.cpp and dgnhelp.cpp), checked against its public seed files and
+// its autotest sample. The TCB (type 9) gives the units and the global origin; the colour table (type 5,
+// level 1) gives the colours; without one MicroStation's default table is used. Elements come out as
+// DXF-shaped entities (import/dxf.ts), so a DGN draws through the DXF path: lines, shapes, arcs,
+// ellipses, text and point strings as plan geometry, and 3D shapes whose corners differ in height as
+// faces. V8 files (OLE compound files) are refused with a message: their element layout is not public.
+
+import type { Pt } from "../core/types.ts";
+import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
+import { isCompoundFile, readCompoundFile } from "./cfb.ts";
+
+/** The 256 colours of MicroStation's default colour table, 0xRRGGBB (GDAL's abyDefaultPCT, MIT/X). */
+const DEFAULT_COLORS: readonly number[] = [
+  0xffffff, 0x0000ff, 0x00ff00, 0xff0000, 0xffff00, 0xff00ff, 0xff7f00, 0x00ffff,
+  0x404040, 0xc0c0c0, 0xfe0060, 0xa0e000, 0x00fea0, 0x8000a0, 0xb0b0b0, 0x00f0f0,
+  0xf0f0f0, 0x0000f0, 0x00f000, 0xf00000, 0xf0f000, 0xf000f0, 0xf07a00, 0x00f0f0,
+  0xf0f0f0, 0x0000f0, 0x00f000, 0xf00000, 0xf0f000, 0xf000f0, 0xf07a00, 0x00e1e1,
+  0xe1e1e1, 0x0000e1, 0x00e100, 0xe10000, 0xe1e100, 0xe100e1, 0xe17500, 0x00e1e1,
+  0xe1e1e1, 0x0000e1, 0x00e100, 0xe10000, 0xe1e100, 0xe100e1, 0xe17500, 0x00d2d2,
+  0xd2d2d2, 0x0000d2, 0x00d200, 0xd20000, 0xd2d200, 0xd200d2, 0xd27000, 0x00d2d2,
+  0xd2d2d2, 0x0000d2, 0x00d200, 0xd20000, 0xd2d200, 0xd200d2, 0xd27000, 0x00c3c3,
+  0xc3c3c3, 0x0000c3, 0x00c300, 0xc30000, 0xc3c300, 0xc300c3, 0xc36b00, 0x00c3c3,
+  0xc3c3c3, 0x0000c3, 0x00c300, 0xc30000, 0xc3c300, 0xc300c3, 0xc36b00, 0x00b4b4,
+  0xb4b4b4, 0x0000b4, 0x00b400, 0xb40000, 0xb4b400, 0xb400b4, 0xb46600, 0x00b4b4,
+  0xb4b4b4, 0x0000b4, 0x00b400, 0xb40000, 0xb4b400, 0xb400b4, 0xb46600, 0x00a5a5,
+  0xa5a5a5, 0x0000a5, 0x00a500, 0xa50000, 0xa5a500, 0xa500a5, 0xa56100, 0x00a5a5,
+  0xa5a5a5, 0x0000a5, 0x00a500, 0xa50000, 0xa5a500, 0xa500a5, 0xa56100, 0x009696,
+  0x969696, 0x000096, 0x009600, 0x960000, 0x969600, 0x960096, 0x965c00, 0x009696,
+  0x969696, 0x000096, 0x009600, 0x960000, 0x969600, 0x960096, 0x965c00, 0x008787,
+  0x878787, 0x000087, 0x008700, 0x870000, 0x878700, 0x870087, 0x875700, 0x008787,
+  0x878787, 0x000087, 0x008700, 0x870000, 0x878700, 0x870087, 0x875700, 0x007878,
+  0x787878, 0x000078, 0x007800, 0x780000, 0x787800, 0x780078, 0x785200, 0x007878,
+  0x787878, 0x000078, 0x007800, 0x780000, 0x787800, 0x780078, 0x785200, 0x006969,
+  0x696969, 0x000069, 0x006900, 0x690000, 0x696900, 0x690069, 0x694d00, 0x006969,
+  0x696969, 0x000069, 0x006900, 0x690000, 0x696900, 0x690069, 0x694d00, 0x005a5a,
+  0x5a5a5a, 0x00005a, 0x005a00, 0x5a0000, 0x5a5a00, 0x5a005a, 0x5a4800, 0x005a5a,
+  0x5a5a5a, 0x00005a, 0x005a00, 0x5a0000, 0x5a5a00, 0x5a005a, 0x5a4800, 0x004b4b,
+  0x4b4b4b, 0x00004b, 0x004b00, 0x4b0000, 0x4b4b00, 0x4b004b, 0x4b4300, 0x004b4b,
+  0x4b4b4b, 0x00004b, 0x004b00, 0x4b0000, 0x4b4b00, 0x4b004b, 0x4b4300, 0x003c3c,
+  0x3c3c3c, 0x00003c, 0x003c00, 0x3c0000, 0x3c3c00, 0x3c003c, 0x3c3e00, 0x003c3c,
+  0x3c3c3c, 0x00003c, 0x003c00, 0x3c0000, 0x3c3c00, 0x3c003c, 0x3c3e00, 0x002d2d,
+  0x2d2d2d, 0x00002d, 0x002d00, 0x2d0000, 0x2d2d00, 0x2d002d, 0x2d3900, 0x002d2d,
+  0x2d2d2d, 0x00002d, 0x002d00, 0x2d0000, 0x2d2d00, 0x2d002d, 0x2d3900, 0x001e1e,
+  0x1e1e1e, 0x00001e, 0x001e00, 0x1e0000, 0x1e1e00, 0x1e001e, 0x1e3400, 0x001e1e,
+  0x1e1e1e, 0x00001e, 0x001e00, 0x1e0000, 0x1e1e00, 0x1e001e, 0xc0c0c0, 0x1c0064,
+];
+
+/** Millimetres per master unit, by the two-letter name the TCB gives. Unknown names count as 1 mm. */
+const MASTER_MM: Readonly<Record<string, number>> = {
+  km: 1000000,
+  m: 1000,
+  cm: 10,
+  mm: 1,
+  yd: 914.4,
+  ft: 304.8,
+  in: 25.4,
+  mi: 1609344,
+};
+
+/** MicroStation's line styles 0 to 7 as dash patterns, in master units (approximate; see the ledger). */
+const STYLE_DASHES: readonly (readonly number[])[] = [
+  [],
+  [0, -0.1],
+  [0.5, -0.25],
+  [1, -0.25],
+  [0.5, -0.25, 0, -0.25],
+  [0.2, -0.2],
+  [0.5, -0.2, 0, -0.2, 0, -0.2],
+  [1, -0.25, 0.2, -0.25],
+];
+
+/** A VAX middle-endian 32-bit integer: the high 16 bits come first, each 16-bit half little-endian. */
+function vax32(b: Uint8Array, o: number): number {
+  return ((b[o] << 16) | (b[o + 1] << 24) | b[o + 2] | (b[o + 3] << 8)) | 0;
+}
+
+/** A little-endian 16-bit word. */
+function u16(b: Uint8Array, o: number): number {
+  return b[o] | (b[o + 1] << 8);
+}
+
+/**
+ * A VAX D-float: sign and an 8-bit exponent (bias 128) over a 55-bit fraction with a hidden leading
+ * half, its four 16-bit words in order, each little-endian. 1.0 is the bytes 80 40 00 00 00 00 00 00.
+ */
+function vaxDouble(b: Uint8Array, o: number): number {
+  const exponent = ((b[o + 1] & 0x7f) << 1) | (b[o] >> 7);
+  if (exponent === 0) return 0;
+  const sign = b[o + 1] & 0x80 ? -1 : 1;
+  const fraction =
+    (b[o] & 0x7f) * 2 ** 48 + u16(b, o + 2) * 2 ** 32 + u16(b, o + 4) * 2 ** 16 + u16(b, o + 6);
+  return sign * (0.5 + fraction / 2 ** 56) * 2 ** (exponent - 128);
+}
+
+/** One element of the stream: its place in the file and the bits its header carries. */
+interface Element {
+  /** byte offset of the element's first byte */
+  readonly at: number;
+  /** byte offset just past its last byte */
+  readonly end: number;
+  readonly type: number;
+  readonly level: number;
+  readonly complex: boolean;
+  readonly deleted: boolean;
+}
+
+/** Walks the element headers in file order. A last element cut short by the end of the file is left out. */
+function scan(b: Uint8Array): Element[] {
+  const out: Element[] = [];
+  let at = 0;
+  while (at + 4 <= b.length) {
+    if (b[at] === 0xff && b[at + 1] === 0xff) break;
+    const end = at + 4 + 2 * u16(b, at + 2);
+    if (end > b.length) break;
+    out.push({
+      at,
+      end,
+      type: b[at + 1] & 0x7f,
+      level: b[at] & 0x3f,
+      complex: (b[at] & 0x80) !== 0,
+      deleted: (b[at + 1] & 0x80) !== 0,
+    });
+    at = end;
+  }
+  return out;
+}
+
+/** What the TCB says about units and origin, read from the first type 9 element. */
+interface Tcb {
+  readonly dimension: 2 | 3;
+  readonly master: string;
+  readonly sub: string;
+  /** UORs per master unit: subunits per master times UORs per subunit */
+  readonly uorPerMaster: number;
+  readonly mmPerMaster: number;
+  /** whether the master unit name is one this reader knows (else the scale is 1 mm) */
+  readonly unitKnown: boolean;
+  /** the global origin, in master units */
+  readonly origin: readonly [number, number, number];
+}
+
+function readTcb(b: Uint8Array, el: Element): Tcb {
+  if (el.end - el.at < 1272) throw new Error("the DGN's TCB element is too short to hold its units");
+  const at = el.at;
+  const dimension = b[at + 1214] & 0x40 ? 3 : 2;
+  const uorPerMaster = vax32(b, at + 1112) * vax32(b, at + 1116);
+  if (!(uorPerMaster > 0)) throw new Error("the DGN's TCB gives no units per master unit");
+  // the unit names are two characters each, padded with spaces or NUL bytes
+  const name = (o: number): string => String.fromCharCode(b[at + o] ?? 0, b[at + o + 1] ?? 0).replace(/[\0 ]/g, "");
+  const master = name(1120);
+  const sub = name(1122);
+  const mm = MASTER_MM[master.toLowerCase()];
+  const origin: [number, number, number] = [
+    vaxDouble(b, at + 1240) / uorPerMaster,
+    vaxDouble(b, at + 1248) / uorPerMaster,
+    vaxDouble(b, at + 1256) / uorPerMaster,
+  ];
+  return {
+    dimension,
+    master,
+    sub,
+    uorPerMaster,
+    mmPerMaster: mm ?? 1,
+    unitKnown: mm !== undefined,
+    origin,
+  };
+}
+
+/** The colour table: entries 0 to 254 follow the screen flag, entry 255 comes before them (GDAL's order). */
+function readColorTable(b: Uint8Array, el: Element): number[] {
+  const table = new Array<number>(256).fill(0);
+  for (let i = 0; i < 255; i++) {
+    const o = el.at + 41 + 3 * i;
+    table[i] = (b[o] << 16) | (b[o + 1] << 8) | b[o + 2];
+  }
+  table[255] = (b[el.at + 38] << 16) | (b[el.at + 39] << 8) | b[el.at + 40];
+  return table;
+}
+
+/** What a drawing needs from the file's header: its TCB units and the colour table in use. */
+interface Context {
+  readonly tcb: Tcb;
+  /** 256 colours as 0xRRGGBB: the file's own table, else MicroStation's default */
+  readonly colors: readonly number[];
+}
+
+/** Maps a V7 level to its layer name; the level names in a file are not read (see the ledger). */
+function layerOf(level: number): string {
+  return `Level ${level}`;
+}
+
+/** What inspectDgn reports about a V7 file. */
+export interface DgnInfo {
+  readonly version: "V7";
+  readonly dimension: 2 | 3;
+  readonly masterUnit: string;
+  readonly subUnit: string;
+  readonly uorPerMaster: number;
+  readonly mmPerMaster: number;
+  readonly unitKnown: boolean;
+  /** whether the file has its own colour table (type 5 level 1), else the default is used */
+  readonly ownColorTable: boolean;
+  readonly elementCount: number;
+  /** how many elements of each type (deleted ones too), by type number */
+  readonly countByType: Readonly<Record<number, number>>;
+}
+
+/** Whether the bytes are a MicroStation V8 file (an OLE compound file) and, if so, its stream names. */
+function v8Streams(bytes: Uint8Array): string[] | null {
+  if (!isCompoundFile(bytes)) return null;
+  try {
+    return [...readCompoundFile(bytes).keys()];
+  } catch {
+    return [];
+  }
+}
+
+/** The refusal for a V8 file; its stream names are for inspectDgn and the ledger, not the person opening it. */
+function v8Message(_streams: readonly string[]): string {
+  return "it's a MicroStation V8 DGN, which Rodeo can't read yet. Save it from MicroStation as DWG, or as a V7 DGN, and open that";
+}
+
+/** The header facts of a V7 file and its element counts, without drawing anything. */
+export function inspectDgn(bytes: Uint8Array): DgnInfo {
+  const streams = v8Streams(bytes);
+  if (streams) throw new Error(v8Message(streams));
+  const elements = scan(bytes);
+  const tcbEl = elements.find((e) => e.type === 9 && !e.deleted);
+  if (!tcbEl) throw new Error("not a MicroStation V7 DGN: no TCB (type 9) element was found");
+  const tcb = readTcb(bytes, tcbEl);
+  const countByType: Record<number, number> = {};
+  let ownColorTable = false;
+  for (const e of elements) {
+    countByType[e.type] = (countByType[e.type] ?? 0) + 1;
+    if (e.type === 5 && e.level === 1 && !e.deleted && e.end - e.at >= 806) ownColorTable = true;
+  }
+  return {
+    version: "V7",
+    dimension: tcb.dimension,
+    masterUnit: tcb.master,
+    subUnit: tcb.sub,
+    uorPerMaster: tcb.uorPerMaster,
+    mmPerMaster: tcb.mmPerMaster,
+    unitKnown: tcb.unitKnown,
+    ownColorTable,
+    elementCount: elements.length,
+    countByType,
+  };
+}
+
+/** A cell instance's transform: a 3x3 matrix and an origin, both in UORs (a cell's own frame to its parent's). */
+interface Frame {
+  readonly m: readonly number[];
+  readonly o: readonly number[];
+  /** the length scale of the matrix, from its determinant in the plane */
+  readonly scale: number;
+  /** the rotation of the matrix in the plane, in radians */
+  readonly angle: number;
+  /** the byte past which the cell's elements stop */
+  readonly end: number;
+}
+
+/** Stroke a shape or arc with this many segments per turn at least. */
+const SEGMENTS_PER_TURN = 72;
+
+/** Points as the file gives them: every line and polyline here is a list of UOR points, deltas applied. */
+function readPoints(b: Uint8Array, el: Element, first: number, count: number, dimension: 2 | 3): number[][] {
+  const size = dimension * 4;
+  const out: number[][] = [];
+  for (let i = 0; i < count; i++) {
+    const o = el.at + first + i * size;
+    if (o + size > el.end) break;
+    const x = vax32(b, o);
+    const y = vax32(b, o + 4);
+    const z = dimension === 3 ? vax32(b, o + 8) : 0;
+    out.push([x, y, z]);
+  }
+  return out;
+}
+
+/**
+ * The sub-UOR deltas of a line or a polyline: an attribute A9 51 holds 16-bit offsets, in 1/32767 of a
+ * UOR, for each point. Returns the attribute's start (absolute) and the element's end, or null.
+ */
+function deltaArea(b: Uint8Array, el: Element): number | null {
+  if (!(u16(b, el.at + 32) & 0x0800)) return null;
+  const attrStart = el.at + 2 * u16(b, el.at + 30) + 32;
+  for (let i = attrStart; i + 3 < el.end; i++) {
+    if (b[i] === 0xa9 && b[i + 1] === 0x51) {
+      const length = (b[i + 2] | (b[i + 3] << 8)) * 2;
+      return length > 0 ? i + 6 : null;
+    }
+  }
+  return null;
+}
+
+function applyDeltas(b: Uint8Array, el: Element, points: number[][], start: number | null): void {
+  if (start === null) return;
+  for (let i = 0; i < points.length; i++) {
+    const o = start + i * 4;
+    if (o + 4 > el.end) break;
+    const dx = (b[o] | (b[o + 1] << 8)) << 16 >> 16;
+    const dy = (b[o + 2] | (b[o + 3] << 8)) << 16 >> 16;
+    points[i][0] += dx / 32767;
+    points[i][1] += dy / 32767;
+  }
+}
+
+/** Turns one drawing's output into DXF shapes: the element's points are carried through its frame. */
+class Drawer {
+  readonly entities: DxfEntity[] = [];
+  readonly meshes: DxfMesh[] = [];
+  readonly skipped: Record<string, number> = {};
+  constructor(
+    private readonly b: Uint8Array,
+    readonly ctx: Context,
+  ) {}
+
+  /** Counts a part left out, by its DGN type name. */
+  skip(name: string): void {
+    this.skipped[name] = (this.skipped[name] ?? 0) + 1;
+  }
+
+  /** The element's style: its colour from the table, weight and line style from its symbology bytes. */
+  styleOf(el: Element): DxfStyle {
+    const colorIndex = this.b[el.at + 35] ?? 0;
+    const weightBits = (this.b[el.at + 34] ?? 0) >> 3;
+    const styleBits = (this.b[el.at + 34] ?? 0) & 7;
+    const dashes = STYLE_DASHES[styleBits] ?? [];
+    const lineType: DxfLineType | null = dashes.length ? { name: `DGN style ${styleBits}`, dashes } : null;
+    return {
+      color: this.ctx.colors[colorIndex] ?? 0,
+      // weight 0 is the thinnest; each step is about 0.15 mm (the planner's rule, not MicroStation's table)
+      weight: (weightBits + 1) * 0.15,
+      lineType,
+    };
+  }
+
+  /** A point in UORs to master units: each cell frame's matrix and origin (innermost first), then the TCB's scale and origin. */
+  master(frame: readonly Frame[], x: number, y: number, z: number): Pt3 {
+    let p: [number, number, number] = [x, y, z];
+    for (let k = frame.length - 1; k >= 0; k--) {
+      const f = frame[k];
+      const m = f.m;
+      const q: [number, number, number] = [
+        m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + f.o[0],
+        m[3] * p[0] + m[4] * p[1] + m[5] * p[2] + f.o[1],
+        m[6] * p[0] + m[7] * p[1] + m[8] * p[2] + f.o[2],
+      ];
+      p = q;
+    }
+    const u = this.ctx.tcb.uorPerMaster;
+    const o = this.ctx.tcb.origin;
+    return [p[0] / u - o[0], p[1] / u - o[1], p[2] / u - o[2]];
+  }
+
+  /** A length in UORs to master units, through the cells' scale. */
+  length(frame: readonly Frame[], uor: number): number {
+    let s = 1;
+    for (const f of frame) s *= f.scale;
+    return (uor * s) / this.ctx.tcb.uorPerMaster;
+  }
+
+  /** An angle in degrees, through the cells' rotations. */
+  angle(frame: readonly Frame[], degrees: number): number {
+    let a = degrees;
+    for (const f of frame) a += (f.angle * 180) / Math.PI;
+    return a;
+  }
+
+  push(el: Element, shape: DxfShape, type: string): void {
+    this.entities.push({ type, layer: layerOf(el.level), shape, style: this.styleOf(el) });
+  }
+}
+
+type Pt3 = [number, number, number];
+
+/** Draws one element, given the cell frames it sits in. Returns false when the type is not drawn here. */
+function drawElement(d: Drawer, b: Uint8Array, el: Element, frame: readonly Frame[], dimension: 2 | 3): void {
+  const dropZ = (p: Pt3): Pt => ({ x: p[0], y: p[1] });
+  const through = (raw: number[][]): Pt3[] =>
+    raw.map((r) => d.master(frame, r[0], r[1], r[2]));
+  switch (el.type) {
+    case 3: {
+      // a line: two points from byte 36 (the second follows the first, so one list serves both dimensions)
+      const pts = readPoints(b, el, 36, 2, dimension);
+      if (pts.length < 2) return d.skip("LINE (short)");
+      applyDeltas(b, el, pts, deltaArea(b, el));
+      const [p, q] = through(pts);
+      d.push(el, { kind: "line", a: dropZ(p), b: dropZ(q) }, "LINE");
+      return;
+    }
+    case 4:
+    case 6:
+    case 11:
+    case 21:
+    case 22: {
+      // a line string, shape, curve or B-spline pole list: a count at byte 36, then the points at 38
+      const count = u16(b, el.at + 36);
+      const pts = readPoints(b, el, 38, count, dimension);
+      if (pts.length < 2) return d.skip(`type ${el.type} (short)`);
+      applyDeltas(b, el, pts, deltaArea(b, el));
+      const world = through(pts);
+      const names: Record<number, string> = { 4: "LINE STRING", 6: "SHAPE", 11: "CURVE", 21: "BSPLINE POLE", 22: "POINT STRING" };
+      if (el.type === 22) {
+        for (const p of world) d.push(el, { kind: "point", at: dropZ(p) }, names[22]);
+        return;
+      }
+      if (el.type === 6 && dimension === 3) {
+        // a closed shape whose corners differ in height is a face in space: it goes to the meshes
+        const zs = world.map((p) => p[2]);
+        if (Math.max(...zs) - Math.min(...zs) > 1e-9 && world.length >= 3) {
+          d.meshes.push({
+            type: names[6],
+            layer: layerOf(el.level),
+            style: d.styleOf(el),
+            faces: [world.flatMap((p) => [p[0], p[1], p[2]])],
+          });
+          return;
+        }
+      }
+      d.push(
+        el,
+        { kind: "polyline", points: world.map(dropZ), closed: el.type === 6 },
+        names[el.type] ?? "SHAPE",
+      );
+      return;
+    }
+    case 15:
+    case 16: {
+      // an ellipse (15) or arc (16): 2D only; the 3D orientation (a quaternion) is not read
+      if (dimension === 3) return d.skip(`type ${el.type} (3D)`);
+      const isArc = el.type === 16;
+      const need = isArc ? 80 : 72;
+      if (el.end - el.at < need) return d.skip(`type ${el.type} (short)`);
+      // an arc starts at its own angle; an ellipse runs all the way round from 0
+      const startDeg = el.type === 16 ? vax32(b, el.at + 36) / 360000 : 0;
+      let sweepDeg = 360;
+      if (isArc) {
+        const negative = (b[el.at + 41] & 0x80) !== 0;
+        const mag = ((b[el.at + 40] << 16) | ((b[el.at + 41] & 0x7f) << 24) | b[el.at + 42] | (b[el.at + 43] << 8));
+        const raw = negative ? -mag : mag;
+        sweepDeg = raw === 0 ? 360 : raw / 360000;
+      }
+      const primaryAt = isArc ? 44 : 36;
+      const secondaryAt = isArc ? 52 : 44;
+      const rotAt = isArc ? 60 : 52;
+      const originAt = isArc ? 64 : 56;
+      const rxU = vaxDouble(b, el.at + primaryAt);
+      const ryU = vaxDouble(b, el.at + secondaryAt);
+      const rotDeg = vax32(b, el.at + rotAt) / 360000;
+      const cx = vaxDouble(b, el.at + originAt);
+      const cy = vaxDouble(b, el.at + originAt + 8);
+      const plain = frame.length === 0 && rotDeg === 0;
+      if (plain) {
+        const c = d.master(frame, cx, cy, 0);
+        const r = rxU / d.ctx.tcb.uorPerMaster;
+        const rY = ryU / d.ctx.tcb.uorPerMaster;
+        const sweep = sweepDeg < 0 ? -sweepDeg : sweepDeg;
+        const start = sweepDeg < 0 ? startDeg + sweepDeg : startDeg;
+        const shape: DxfShape = {
+          kind: "arc",
+          center: dropZ(c),
+          radius: r,
+          ...(Math.abs(rY - r) > 1e-12 ? { radiusY: rY } : {}),
+          startAngle: ((start % 360) + 360) % 360,
+          sweepAngle: sweep,
+        };
+        d.push(el, shape, isArc ? "ARC" : "ELLIPSE");
+        return;
+      }
+      // a rotated or cell-placed curve is stroked into points through its transform
+      const turns = Math.abs(sweepDeg) / 360;
+      const steps = Math.max(8, Math.ceil(turns * SEGMENTS_PER_TURN));
+      const rot = (rotDeg * Math.PI) / 180;
+      const pts: Pt[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = ((startDeg + (sweepDeg * i) / steps) * Math.PI) / 180;
+        const ex = rxU * Math.cos(t);
+        const ey = ryU * Math.sin(t);
+        const x = cx + ex * Math.cos(rot) - ey * Math.sin(rot);
+        const y = cy + ex * Math.sin(rot) + ey * Math.cos(rot);
+        pts.push(dropZ(d.master(frame, x, y, 0)));
+      }
+      if (!isArc) pts.pop();
+      d.push(el, { kind: "polyline", points: pts, closed: !isArc }, isArc ? "ARC" : "ELLIPSE");
+      return;
+    }
+    case 17: {
+      // a text element: font, justification, sizes, rotation, origin and the string
+      if (dimension === 3) {
+        // the 3D origin and string sit 16 bytes on; the quaternion for the text's plane is not read
+        const count = b[el.at + 74] ?? 0;
+        if (el.end - el.at < 76 + count) return d.skip("TEXT (short)");
+        return drawText(d, b, el, frame, 62, 76, count, 0, true);
+      }
+      const count = b[el.at + 58] ?? 0;
+      if (el.end - el.at < 60 + count) return d.skip("TEXT (short)");
+      const rotation = vax32(b, el.at + 46) / 360000;
+      return drawText(d, b, el, frame, 50, 60, count, rotation, false);
+    }
+    default:
+      return d.skip(`type ${el.type}`);
+  }
+}
+
+/** Justification 0 to 8, left to right in the row, bottom row first (an assumption; see the ledger). */
+function alignOf(j: number): { h: number; v: number } {
+  const col = j % 3;
+  const row = Math.floor(j / 3);
+  return { h: [1, 2, 3][col] ?? 1, v: [2, 3, 1][row] ?? 2 };
+}
+
+function drawText(
+  d: Drawer,
+  b: Uint8Array,
+  el: Element,
+  frame: readonly Frame[],
+  originAt: number,
+  textAt: number,
+  count: number,
+  rotation: number,
+  threeD: boolean,
+): void {
+  const j = b[el.at + 37] ?? 0;
+  const heightUor = vax32(b, el.at + 42);
+  if (b[el.at + textAt] === 0xff && b[el.at + textAt + 1] === 0xfd) {
+    return d.skip("TEXT (double-byte)");
+  }
+  let text = "";
+  for (let i = 0; i < count; i++) {
+    const c = b[el.at + textAt + i];
+    if (c === 0) break;
+    text += String.fromCharCode(c);
+  }
+  const origin = d.master(
+    frame,
+    vax32(b, el.at + originAt),
+    vax32(b, el.at + originAt + 4),
+    threeD ? vax32(b, el.at + originAt + 8) : 0,
+  );
+  const { h, v } = alignOf(j);
+  // the character height as GDAL converts it: the raw height times the scale times 6 / 1000
+  const height = d.length(frame, (heightUor * 6) / 1000);
+  d.push(
+    el,
+    {
+      kind: "text",
+      at: { x: origin[0], y: origin[1] },
+      text,
+      height: Math.abs(height),
+      rotation: d.angle(frame, rotation),
+      hAlign: h,
+      vAlign: v,
+    },
+    "TEXT",
+  );
+}
+
+/** Reads a V7 design file: its entities, meshes and skipped parts, in file units with millimetres per unit. */
+export function parseDgn(bytes: Uint8Array): DxfDrawing {
+  const streams = v8Streams(bytes);
+  if (streams) throw new Error(v8Message(streams));
+  const elements = scan(bytes);
+  const tcbEl = elements.find((e) => e.type === 9 && !e.deleted);
+  if (!tcbEl) throw new Error("not a MicroStation V7 DGN: no TCB (type 9) element was found");
+  const tcb = readTcb(bytes, tcbEl);
+  let colors: readonly number[] = DEFAULT_COLORS;
+  for (const e of elements) {
+    if (e.type === 5 && e.level === 1 && !e.deleted && e.end - e.at >= 806) colors = readColorTable(bytes, e);
+  }
+  const d = new Drawer(bytes, { tcb, colors });
+  let cells: Frame[] = [];
+  for (const el of elements) {
+    if (el.deleted) continue;
+    cells = cells.filter((c) => c.end > el.at);
+    if (el.type === 2) {
+      // a cell header: its elements follow, in its frame; the header itself draws nothing
+      if (tcb.dimension === 3 && el.end - el.at < 124) {
+        d.skip("type 2 (short)");
+        continue;
+      }
+      if (tcb.dimension === 2 && el.end - el.at < 92) {
+        d.skip("type 2 (short)");
+        continue;
+      }
+      cells.push(cellFrame(bytes, el, tcb.dimension));
+      continue;
+    }
+    // the types that draw nothing: the TCB, the digitizer setup, level symbology, group data,
+    // cell libraries, complex headers (their parts are drawn), text nodes (their texts are drawn),
+    // tags and application elements
+    if ([0, 1, 5, 7, 8, 9, 10, 12, 14, 37, 66].includes(el.type)) continue;
+    try {
+      drawElement(d, bytes, el, cells, tcb.dimension);
+    } catch {
+      d.skip(`type ${el.type} (damaged)`);
+    }
+  }
+  return {
+    entities: d.entities,
+    meshes: d.meshes,
+    solids: [],
+    skipped: d.skipped,
+    mmPerUnit: tcb.mmPerMaster,
+    hiddenLayers: new Set<string>(),
+    xrefs: [],
+  };
+}
+
+/** A cell header's frame: its matrix and origin, and the byte its components stop at (totlength counts its words). */
+function cellFrame(b: Uint8Array, el: Element, dimension: 2 | 3): Frame {
+  const at = el.at;
+  const totalWords = u16(b, at + 36);
+  // totlength counts the cell's words from its header, so its elements end that many bytes on
+  const end = totalWords > 0 ? at + 2 * totalWords : el.end;
+  const k = 214748.3648;
+  if (dimension === 3) {
+    const m = Array.from({ length: 9 }, (_, i) => vax32(b, at + 76 + 4 * i) / k);
+    const o = [vax32(b, at + 112), vax32(b, at + 116), vax32(b, at + 120)];
+    return { m, o, scale: Math.sqrt(Math.abs(m[0] * m[4] - m[1] * m[3])), angle: Math.atan2(m[3], m[0]), end: Math.max(end, el.end) };
+  }
+  const a = vax32(b, at + 68) / k;
+  const bb = vax32(b, at + 72) / k;
+  const c = vax32(b, at + 76) / k;
+  const dd = vax32(b, at + 80) / k;
+  const m = [a, bb, 0, c, dd, 0, 0, 0, 1];
+  return {
+    m,
+    o: [vax32(b, at + 84), vax32(b, at + 88), 0],
+    scale: Math.sqrt(Math.abs(a * dd - bb * c)),
+    angle: Math.atan2(c, a),
+    end: Math.max(end, el.end),
+  };
+}
