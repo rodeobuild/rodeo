@@ -24,11 +24,11 @@ The row for each version is the one in [docs/VERSIONS.md](../VERSIONS.md#archica
 | 17 | `ROF FDB ` signature, then the 32-byte header | First version with the ROF container. The container is read (preview, meta, Project Info); the element layouts are not (only 25, 27 and 29 are decoded). | 🟡 container and the three objects only |
 | 18 to 24 | Same container as 17 (the survey: "records differ") | Element records differ from 25 and are not decoded. Project Info and meta read; the model is not. No file of these versions is in the tests. | ❔ container only, no file seen |
 | 25 | Base-class chain `07 00 04 00 82 00` before `03 00 00 01` (drafting); `04 00` then `82 00` in the element chain; attribute block `0x82` | The first decoded version. Element data starts after the header with no 16-byte prefix. A beam's anchor sits at block+97. Some beams and columns have no 3D cache (a 0x72-byte block). Column ID block 200 bytes. Walls store a zero 3D box (see Wall). | 🟡 model read, Hillside House and Villa Patio checked |
-| 26 | Not named in the code. Its one known difference: `VBElem::Opening` (shafts, pipe and duct holes, facade slots) exists from 26 on. | Openings cut walls and slabs. | ❔ ticked in VERSIONS.md; no 26 file is named in the code (open question) |
+| 26 | Not named in the code. Its one known difference: `VBElem::Opening` (shafts, pipe and duct holes, facade slots) exists from 26 on. | Openings cut walls and slabs. | ❔ VERSIONS untested: no file saved by 26 seen. Graphisoft's public samples are saved by 25, 27, 28, 29 and 30 (each file's plan meta says which) |
 | 27 | Base-class chain `09 00 82 00` before `03 00 00 01`; attribute block `0x82` | No 16-byte-plus-m block before the class data (29 has it). Camera name sits 16 bytes before 29's; view cone a byte after. Wall gable list is read in the wall body. | 🟡 model read, samples checked |
-| 28 | As 27 (`09 00 82 00`) but one base class's version is 3 (the fifth from last of the class versions after the repeated class GUID; 2 in every 25 and 27 element) | That class opens the data of every element built on it with a block: a u32 length m, then m bytes. Before the fix (commit `53e72cae`) 28 files opened with 0 walls and 0 slabs. | 🟡 model read after `53e72cae`; Graphisoft Japan's 28 sample |
+| 28 | As 27 (`09 00 82 00`) but one base class's version is 3 (the fifth from last of the class versions after the repeated class GUID; 2 in every 25 and 27 element) | That class opens the data of every element built on it with a block: a u32 length m, then m bytes. Before the fix (commit `53e72cae`) 28 files opened with 0 walls and 0 slabs. | 🟡 VERSIONS 🟡: the fix (commit `53e72cae`) is not on main yet, so on main Graphisoft Japan's 28 sample opens with 0 walls, 0 slabs and 0 openings; once it lands the sample reads in full |
 | 29 | Base-class chain `09 00 83 00`; attribute block `0x83` | Element data begins with 16 bytes, a u32 m and m bytes (roofs keep 8 bytes more than walls). Attribute and element headers gain fields. Cameras and the "Air Space" fill (0% solid in 29, a vectorial fill with no lines in 25) differ. | 🟡 model read, samples checked |
-| 30 | Not in VERSIONS.md. Marker unknown. | Not known. | ⬜ no file tried |
+| 30 | Not in VERSIONS.md. Marker unknown. | Not known. | ❔ not in VERSIONS.md: two public files saved by 30 (Graphisoft's Austrian and German demo projects, started in 28) exist; their container and plan meta read, the model not checked |
 
 ## Ledger
 
@@ -289,8 +289,8 @@ Code: `web/src/import/pln.ts`
 
 ## Open questions
 
-- **Archicad 26.** VERSIONS.md ticks 26 as ✅, but no code comment names a 26 file, and the only 26 fact is that openings exist from 26. Which samples were 26? Its marker bytes are not known.
-- **Archicad 30.** Not in VERSIONS.md, and the code names nothing past 29. The survey's Archicad 25 to 29 note says the element class GUIDs match 24 to 29; whether 30 keeps them is untested.
+- **Archicad 26.** VERSIONS.md had 26 at ✅ with no file behind it; it is ❔ now. No public file saved by 26 has been found (Graphisoft's samples are saved by 25, 27, 28, 29 and 30), and its marker bytes are not known; the only 26 fact is that openings exist from 26.
+- **Archicad 30.** Not in VERSIONS.md, and the code names nothing past 29. Two public files saved by 30 exist (Graphisoft's Austrian and German demo projects); the survey's note says the element class GUIDs match 24 to 29, and whether 30 keeps them, and its base-class chain, is not checked.
 - **StairSchemeGeometry GUID.** The comment on the stair names the class as `3f141750…`, but the class table has `9c2b8087…` as `stairScheme` and `3f141750…` as the link type `stairScheme`. Which is the class and which the link?
 - **Wall and slab surfaces.** Which of the three wall surfaces is the reference side, the opposite side or the edges is not confirmed (construction.ts); the same for slab top and bottom, and mesh top and sides.
 - **Wall 3D box.** Zero in 25 and 27; in 29 it is set. Does 25 or 27 keep the wall's 3D extent anywhere else?
@@ -306,13 +306,14 @@ Code: `web/src/import/pln.ts`
 
 ## Next
 
-1. Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs show their 2D in sections and elevations. Moves the VirtSy and view-drawing lines from 🟡 to ✅ where they draw.
-2. Read the junction objects (WallSlab, WallBeam, BeamSlab, ColumnWall, the JunctionSet): cut-outs where walls and slabs meet. Moves the connection lines from ⬜ to 🟡.
-3. Extruded and ruled shells. Moves the shell line from ⬜ to 🟡 (the revolved reader gives the profile).
-4. Renovation status and MEP systems: find their classes in a sample file and read the attribute lines. Moves two ⬜ attribute lines.
-5. Symbol line types (line types kind 3), and the 89 bytes after a symbol fill's shapes. Moves the ⬜ line type line and the symbol fill line.
-6. Text: anchors, styles and line spacing (Word), Note contents (dimension and area text) and Label geometry. Moves the ⬜ and 🟠 drafting lines.
-7. Curtain wall junctions and accessories, and the rail arcs. Moves the curtain wall and railing ⬜ lines.
-8. Archicad 17 to 24 element layouts, with a sample of each. Moves the ❔ rows of VERSIONS.md.
-9. Mesh triangulation cache and texture records, the gable records, and the 77-byte wall tail. Moves the mesh and wall 🟠 and 🟡 lines.
-10. The Project Info and preview readers are used by no app code, so either wire them into the file's summary or remove the claim that they're read for the user.
+1. Land commit `53e72cae` (Archicad 28's element block) on main and set VERSIONS.md's 28 back to ✅ on Graphisoft Japan's 28 sample; moves the 28 Versions row.
+2. Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs show their 2D in sections and elevations. Moves the VirtSy and view-drawing lines from 🟡 to ✅ where they draw.
+3. Read the junction objects (WallSlab, WallBeam, BeamSlab, ColumnWall, the JunctionSet): cut-outs where walls and slabs meet. Moves the connection lines from ⬜ to 🟡.
+4. Extruded and ruled shells. Moves the shell line from ⬜ to 🟡 (the revolved reader gives the profile).
+5. Renovation status and MEP systems: find their classes in a sample file and read the attribute lines. Moves two ⬜ attribute lines.
+6. Symbol line types (line types kind 3), and the 89 bytes after a symbol fill's shapes. Moves the ⬜ line type line and the symbol fill line.
+7. Text: anchors, styles and line spacing (Word), Note contents (dimension and area text) and Label geometry. Moves the ⬜ and 🟠 drafting lines.
+8. Curtain wall junctions and accessories, and the rail arcs. Moves the curtain wall and railing ⬜ lines.
+9. Archicad 17 to 24 element layouts, with a sample of each. Moves the ❔ rows of VERSIONS.md.
+10. Mesh triangulation cache and texture records, the gable records, and the 77-byte wall tail. Moves the mesh and wall 🟠 and 🟡 lines.
+11. The Project Info and preview readers are used by no app code, so either wire them into the file's summary or remove the claim that they're read for the user.

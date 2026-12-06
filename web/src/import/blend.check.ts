@@ -8,13 +8,16 @@
 // parented, rotated and scaled cube, a child whose parent moved, every Euler order, quaternion and
 // axis-angle rotations, delta transforms, a Suzanne with two material slots (one linked to the object),
 // an n-gon, a modifier, a curve, a collection instance, a second collection and a linked object, saved
-// uncompressed, zstd-compressed and gzip-compressed. Blender is only ever run headless on its own files.
+// uncompressed, zstd-compressed and gzip-compressed. Blender's own older files are read too: the ones a
+// Blender install ships (SHIPPED: app templates saved by 2.80, brush assets saved by 4.3 and 4.4), each
+// against what that Blender reads in it. Blender is only ever run headless on its own files.
 
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { decompress } from "fzstd";
 import { parseBlend } from "./blend.ts";
 import { type MeshFile } from "./mesh.ts";
 
@@ -136,6 +139,8 @@ def truth(scene):
             mesh_obs.append(ob)
         elif ob.type in ('CURVE', 'SURFACE', 'FONT', 'META'):
             bump("curve or surface")
+        elif ob.type in ('GPENCIL', 'GREASEPENCIL'):
+            bump("grease pencil")
         elif ob.type == 'EMPTY' and ob.instance_type == 'COLLECTION' and ob.instance_collection is not None:
             bump("collection instance")
     for ob in mesh_obs:
@@ -336,13 +341,54 @@ bpy.context.scene.collection.objects.link(bpy.data.objects.new("Big", bigme))
 TRUTH["big_faces"] = len(bigme.polygons)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "big.blend"), compress=False)
 
+# 5. files Blender ships, saved by older Blenders: what this Blender reads in each
+TRUTH["shipped"] = {}
+for path in sys.argv[sys.argv.index("--") + 2:]:
+    bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+    TRUTH["shipped"][path] = truth(bpy.context.scene)
+
 TRUTH["enum"] = {item.identifier: item.value for item in bpy.types.Object.bl_rna.properties["type"].enum_items}
 print("BLEND_TRUTH " + json.dumps(TRUTH))`;
 
+/**
+ * Files a Blender install ships that older Blenders saved, under its Resources/<version> folder (macOS)
+ * or <version> folder (Linux and Windows), each with a mesh or a left-out kind to compare: the Sculpting
+ * and 2D Animation app templates (saved by 2.80, uncompressed) and two brush assets (saved by 4.3 and
+ * 4.4, zstd-compressed). Blender 4.4 has all four; a Blender without one skips it.
+ */
+const SHIPPED = [
+  "scripts/startup/bl_app_templates_system/Sculpting/startup.blend",
+  "scripts/startup/bl_app_templates_system/2D_Animation/startup.blend",
+  "datafiles/assets/brushes/essentials_brushes-mesh_vertex.blend",
+  "datafiles/assets/brushes/essentials_brushes-mesh_sculpt.blend",
+];
+
+/** The shipped files that this Blender has, as full paths. */
+function shippedFiles(binary: string): string[] {
+  const roots = [join(dirname(binary), "../Resources"), dirname(binary)];
+  const found: string[] = [];
+  for (const root of roots) {
+    let versions: string[] = [];
+    try {
+      versions = readdirSync(root).filter((d) => /^\d+\.\d+$/.test(d));
+    } catch {
+      continue;
+    }
+    for (const v of versions) for (const rel of SHIPPED) if (existsSync(join(root, v, rel))) found.push(join(root, v, rel));
+  }
+  return found;
+}
+
+/** The version a .blend's header names ("BLENDER-v280"), looking inside a zstd-compressed one. */
+function headerOf(path: string): string {
+  const raw = new Uint8Array(readFileSync(path));
+  const b: Uint8Array = raw[0] === 0x28 && raw[1] === 0xb5 && raw[2] === 0x2f && raw[3] === 0xfd ? decompress(raw) : raw;
+  return new TextDecoder().decode(b.subarray(0, 12));
+}
+
 /** Matches one file's mesh against Blender's ground truth for it, one line for each object. */
-function checkFile(dir: string, file: string, t: Truth): void {
+function checkFile(dir: string, file: string, t: Truth, label = file.replace(".blend", "")): void {
   const mesh: MeshFile = parseBlend(new Uint8Array(readFileSync(join(dir, file))));
-  const label = file.replace(".blend", "");
   check(JSON.stringify(sorted(mesh.skipped)) === JSON.stringify(sorted(t.skipped)), `${label}: left out ${JSON.stringify(t.skipped)}`);
   check(Math.abs((mesh.frame?.mm ?? NaN) - t.mm) < 1e-6 && mesh.frame?.yUp === false, `${label}: ${mesh.frame?.mm} mm to a unit, z up`);
   const names = new Set(mesh.parts.map((p) => p.name));
@@ -388,15 +434,16 @@ if (!blender) {
   const script = join(dir, "gen.py");
   const out = join(dir, "fixtures");
   writeFileSync(script, GEN_PY);
-  let truth: (Record<string, Truth> & { big_faces?: number }) | null = null;
+  const shipped = shippedFiles(blender);
+  let truth: (Record<string, Truth> & { big_faces?: number; shipped?: Record<string, Truth> }) | null = null;
   try {
-    const log = execFileSync(blender, ["--background", "--factory-startup", "--python-exit-code", "1", "--python", script, "--", out], {
+    const log = execFileSync(blender, ["--background", "--factory-startup", "--python-exit-code", "1", "--python", script, "--", out, ...shipped], {
       encoding: "utf8",
       maxBuffer: 256 << 20,
       stdio: ["ignore", "pipe", "pipe"],
     });
     const line = log.split("\n").find((l) => l.startsWith("BLEND_TRUTH "));
-    truth = line ? (JSON.parse(line.slice("BLEND_TRUTH ".length)) as Record<string, Truth> & { big_faces?: number }) : null;
+    truth = line ? (JSON.parse(line.slice("BLEND_TRUTH ".length)) as Record<string, Truth> & { big_faces?: number; shipped?: Record<string, Truth> }) : null;
   } catch (e) {
     check(false, `Blender builds the fixtures: ${(e as Error).message.split("\n")[0]}`);
   }
@@ -416,6 +463,14 @@ if (!blender) {
     const zWhole = new Uint8Array(readFileSync(join(out, "scene_z.blend")));
     const zHalf = thrown(() => parseBlend(zWhole.subarray(0, zWhole.length >> 1)));
     check(zHalf !== null && /^its? /.test(zHalf), `half of scene_z.blend is refused: ${zHalf}`);
+
+    if (shipped.length === 0) console.log("skip  Blender's shipped files: none of SHIPPED is in this Blender's folders");
+    for (const path of shipped) {
+      const t = truth.shipped?.[path];
+      const label = `${headerOf(path)} ${path.split("/").slice(-2).join("/")}`;
+      if (t) checkFile(dirname(path), path.split("/").pop() ?? path, t, label);
+      else check(false, `${label}: Blender read it`);
+    }
   }
 }
 

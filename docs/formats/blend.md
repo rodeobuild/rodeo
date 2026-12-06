@@ -9,9 +9,9 @@ Blender's own scene and data file. It is a custom binary: a 12-byte header (17 b
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#blender-blend) has the import/export tick for every version |
 | Byte notes | none in the repo yet; the header and block layouts are in blender/blender's source (see References) |
 | Rodeo code | read: `web/src/import/blend.ts`; write: none |
-| Checks | `web/src/import/blend.check.ts` (the Blender fixtures run only with `BLENDER` set) |
+| Checks | `web/src/import/blend.check.ts`: hand-built files always; with `BLENDER` set, Blender builds fixtures (uncompressed, gzip, zstd) and the files a Blender install ships (app templates saved by 2.80, brush assets saved by 4.3 and 4.4) are read against what that Blender finds in them |
 | References | blender/blender (GPL-2.0-or-later; facts only unless ported): `source/blender/blenloader_core/intern/blo_core_blend_header.cc` (header forms), `writefile.cc` (writer, zstd wrap), `source/blender/blenlib/intern/filereader_zstd.cc` (seek table), `filereader_gzip.cc`, test files in the blend_parsing folder of its io_tests (BHead4, BHead4_big_endian, SmallBHead8, LargeBHead8). kaitai-io/kaitai_struct_formats `media/blender_blend.ksy` (CC0-1.0; no compression, no 5.0). lukebitts/blend (MIT; reads 2.72 to 2.80, uncompressed only). Blender archive wiki "Structure DNA" (legacy write-up) |
-| Test files | public: Blender's own `blend_parsing` test files (above). The check's own fixtures are made by Blender at run time and not committed |
+| Test files | public: Blender's own `blend_parsing` test files (above), the files Blender ships, and public files saved by 2.48 to 2.79, 2.80, 2.82, 2.83, 2.91, 3.2, 4.3 and 5.x (Blender's demo and test files, assimp's test models), read once by hand against Blender 4.4 in the 2026-12-06 version sweep. The check's own fixtures are made by Blender at run time and not committed |
 | Last swept | 2026-12-06 against `baa91b41` |
 
 ## Versions
@@ -20,12 +20,16 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| Blender 2.4x | `BLENDER_v24x`; `_` for 4-byte pointers, `-` for 8-byte | the oldest files: 4-byte block codes and BHead in the oldest (survey: BHead4 test files); scenes kept their objects in per-scene base lists, not collections (VERSIONS note) | ⬜ not read: the collection walk finds no objects; no base walk written |
-| Blender 2.5 to 2.7x | `BLENDER-v25x` to `v27x` | 8-byte block headers (SmallBHead8, per the survey) instead of the 16-byte-plus-pointer form the reader expects; otherwise as 2.4x | ⬜ not read; no file tried |
-| Blender 2.8 to 2.9x | `BLENDER-v28x`, `v29x` | 12-byte header with 8-byte pointers; meshes are MVert, MPoly and MLoop arrays (legacy path); each object keeps its world matrix (`obmat`); gzip when compressed | 🟡 legacy path written from the layouts, untested; VERSIONS ticks import, see Open questions |
-| Blender 3.x | `BLENDER-v30x` to `v36x` | zstd when compressed (3.0); the vertex positions become a float3 "position" layer (dated 3.5 in the code); face corner starts become `poly_offset_indices` in place of MPoly.loopstart (dated 3.6); corner vertices come from the `.corner_vert` layer | 🟡 zstd and layer paths written, untested on 3.x files; VERSIONS ticks import, see Open questions |
-| Blender 4.x | `BLENDER-v40x` to `v45x` (3 digits, 4.5 is `405`) | the code tries both sets of names for the counts and offsets (`totvert`/`verts_num`, `totpoly`/`faces_num`, `totloop`/`corners_num`, `poly_offset_indices`/`face_offset_indices`); the code does not say which release renamed them | 🟡 4.4 files read and checked when `BLENDER` is set; other 4.x releases untested; VERSIONS ticks import, see Open questions |
-| Blender 5.x | `BLENDER17-01v0500` (17 bytes: header length `17`, format `01`, `v`, 4-digit version) | the 17-byte header; blocks use 64-bit lengths, a 32-byte block header (LargeBHead8) instead of 16 plus a pointer | 🟡 header read; the two 5.x files tried opened but held nothing Rodeo draws, so the mesh path is untested (VERSIONS ❔) |
+| Blender 2.4x | `BLENDER_v24x`; `_` for 4-byte pointers, `-` for 8-byte | the oldest files: scenes kept their objects in per-scene base lists, not collections (VERSIONS note) | ⬜ not read: a public 2.48 file (4-byte pointers) parses its blocks and struct table, then is refused with "its layout has no Scene.master_collection"; no base walk written |
+| Blender 2.5 to 2.7x | `BLENDER-v25x` to `v27x` | as 2.4x: base lists, no collections | ⬜ not read: public files from 2.52 to 2.79 parse their blocks and struct table and are refused at the scene, as 2.4x |
+| Blender 2.8 to 2.9x | `BLENDER-v28x`, `v29x` | 12-byte header with 8-byte pointers; meshes are MVert, MPoly and MLoop arrays (legacy path); each object keeps its world matrix (`obmat`); gzip when compressed | 🟡 VERSIONS ✅: files saved by 2.80 (Blender's own app templates, in the check), 2.82, 2.83 and 2.91 (gzip-compressed) read with the objects, faces and extents Blender 4.4 finds in them. Child objects come in as parts of their top parent (2.91's 465 objects are 45 parts with the same faces) |
+| Blender 3.0 to 3.4 | `BLENDER-v300` to `v304` | zstd when compressed (3.0); meshes still MVert, MPoly and MLoop | 🟡 VERSIONS ✅: a public 3.2 file (zstd) reads with the objects and faces Blender 4.4 finds in it; 3.0, 3.1, 3.3 and 3.4 not tried |
+| Blender 3.5 and 3.6 | `BLENDER-v305`, `v306` | the vertex positions become a float3 "position" layer (dated 3.5 in the code); face corner starts become `poly_offset_indices` in place of MPoly.loopstart (dated 3.6); corner vertices come from the `.corner_vert` layer | ❔ no file tried; the attribute paths are the ones 4.3 and 4.4 files read through |
+| Blender 4.0 to 4.2 | `BLENDER-v400` to `v402` | the code tries both sets of names for the counts and offsets (`totvert`/`verts_num`, `totpoly`/`faces_num`, `totloop`/`corners_num`, `poly_offset_indices`/`face_offset_indices`); the code does not say which release renamed them | ❔ no file with a mesh tried (the 4.2 files a Blender install ships hold none) |
+| Blender 4.3 | `BLENDER-v403` | as 4.0 | 🟡 VERSIONS ✅: two public 4.3 files and the 4.3 brush assets Blender 4.4 ships read with Blender's object and face counts (the brushes in the check) |
+| Blender 4.4 | `BLENDER-v404` | as 4.0 | 🟡 VERSIONS ✅: the check's fixtures, saved by Blender 4.4, and its brush assets |
+| Blender 4.5 | `BLENDER-v405` (3 digits) | not known | ❔ no file tried |
+| Blender 5.x | `BLENDER17-01v0500` (17 bytes: header length `17`, format `01`, `v`, 4-digit version; public files say `v0502` and `v0503`) | the 17-byte header; blocks use 64-bit lengths, a 32-byte block header (LargeBHead8) instead of 16 plus a pointer | ❔ header and blocks read: two public 5.x files list their blocks (each has `OB` and one `ME` block) and come in with no objects and nothing counted as skipped. Blender 4.4 can't open them, so what they should give is unknown (Open questions) |
 
 ## Ledger
 
@@ -39,8 +43,8 @@ Code: `web/src/import/blend.ts` (`unpack`, `gunzip`, `readHeader`, `pointerSize`
 - [ ] 🟡 **Pointer size** — all — Rodeo: reads — byte 7 (legacy) or byte 9 (5.x): `-` is 8-byte pointers, `_` is 4-byte; any other byte refused. 4-byte files are not checked
 - [ ] 🟡 **Endianness** — all — Rodeo: reads — byte 8 (legacy) or 12 (5.x): `v` little endian, `V` big endian; the code reads both, only little-endian files were checked
 - [ ] 🟡 **Version digits** — 2.4x to 4.x: bytes 9 to 11 (`404` for 4.4); 5.x: bytes 13 to 16 (`0500`) — Rodeo: — — not read by any code; the struct table decides the layout instead, so an unknown version is read as its DNA says
-- [ ] 🟡 **5.x header** — 5.0 on — Rodeo: reads — `BLENDER17-01v0500`: header length `17` (bytes 7 to 8), pointer byte at 9, format version `01` at 10 to 11 (other values refused), endianness at 12; the blocks then start at 17. Untested (see Versions)
-- [ ] 🟡 **Compression: gzip** — 2.x to 4.x when compressed — Rodeo: reads — the file starts `1f 8b`; the gzip header is skipped (FEXTRA, FNAME, FCOMMENT, FHCRC) and the deflate data is inflated by `export/flate.ts`. Hand-built gzip file checked; a Blender-saved gzip file only with `BLENDER` set
+- [ ] 🟡 **5.x header** — 5.0 on — Rodeo: reads — `BLENDER17-01v0500`: header length `17` (bytes 7 to 8), pointer byte at 9, format version `01` at 10 to 11 (other values refused), endianness at 12; the blocks then start at 17. Two public 5.x files (`v0502`, `v0503`) read through it to their blocks
+- [ ] 🟡 **Compression: gzip** — 2.x to 4.x when compressed — Rodeo: reads — the file starts `1f 8b`; the gzip header is skipped (FEXTRA, FNAME, FCOMMENT, FHCRC) and the deflate data is inflated by `export/flate.ts`. Hand-built gzip file checked; Blender's gzip fixture with `BLENDER` set; public files saved by 2.82 to 2.91 (which gzip when compressing) read
 - [ ] 🟡 **Compression: zstd** — 3.0 on when compressed — Rodeo: reads — the file starts `28 b5 2f fd`; the whole file is decompressed by `fzstd`; a damaged stream is refused. Blender writes a seekable zstd stream (1 MB frames, seek table at the end, per the survey); whether `fzstd` reads every frame and skips the seek table is not shown here (see Open questions)
 - [ ] 🟡 **Uncompressed** — all — Rodeo: reads — the file as it is; checked with Blender-saved files only when `BLENDER` is set
 - [ ] 🟠 **Header padding and file end** — all — Rodeo: reads — the reader stops at the `ENDB` block; bytes after it are not read, and a file that ends before `ENDB` is refused as "it ends early"
@@ -49,8 +53,8 @@ Code: `web/src/import/blend.ts` (`unpack`, `gunzip`, `readHeader`, `pointerSize`
 
 Code: `web/src/import/blend.ts` (`readBlocks`, `blockAt`, `raw`)
 
-- [ ] 🟡 **Block header, legacy (16 bytes plus a pointer)** — 2.8 to 4.x; 2.5x to 2.7x by the survey, untested — Rodeo: reads — code (4 bytes, `BHead` code such as `OB`, `SC`, `ME`, `DATA`, `GLOB`, `DNA1`), length (i32 at +4), old address (pointer at +8), SDNA index (i32 at +8 plus pointer; not read), count (i32 at +12 plus pointer; kept, not used); data at +16 plus pointer
-- [ ] 🟡 **Block header, 5.x (LargeBHead8)** — 5.0 on, untested — Rodeo: reads — code (4 bytes), old address (u64 at +8), length (i64 at +16), count (i64 at +24; kept, not used), data at +32. Field positions come from the code; not checked on a 5.x file
+- [ ] 🟡 **Block header, legacy (16 bytes plus a pointer)** — 2.4x to 4.x (public files from 2.48 on parse through it; 2.48's with 4-byte pointers) — Rodeo: reads — code (4 bytes, `BHead` code such as `OB`, `SC`, `ME`, `DATA`, `GLOB`, `DNA1`), length (i32 at +4), old address (pointer at +8), SDNA index (i32 at +8 plus pointer; not read), count (i32 at +12 plus pointer; kept, not used); data at +16 plus pointer
+- [ ] 🟡 **Block header, 5.x (LargeBHead8)** — 5.0 on — Rodeo: reads — code (4 bytes), old address (u64 at +8), length (i64 at +16), count (i64 at +24; kept, not used), data at +32. field positions from the code; two public 5.x files walk to their ENDB through it, so the lengths at +16 hold, while what the blocks hold gives no objects (Versions)
 - [x] ✅ **End block `ENDB`** — all — Rodeo: reads — the code only; its header bytes are not read. Ends the block list
 - [ ] 🟡 **Block data by old address** — all — Rodeo: reads — every block with a non-zero address is kept; a pointer resolves to the block whose address range holds it (binary search), so a `DATA` array is found from the pointer that names it, not by its code. Blocks with zero length are skipped
 - [ ] 🟠 **Block codes other than those named here** (`ID`/`LI` library, `WM`, `SN` screens, `BR` brushes, `TX` text, `WS` workspaces and the rest) — all — Rodeo: keeps (by length, never read) — located and skipped by their length
@@ -83,7 +87,7 @@ Code: `web/src/import/blend.ts` (`object`, `objects`, `slots`)
 - [x] ✅ **ID name** — all — Rodeo: reads — the `ID.name` text up to its first zero byte, minus the two-letter type code (`OB`, `ME`); used as the part name
 - [ ] 🟡 **Object.type** — all — Rodeo: reads — 0 (empty) and 1 (mesh) are read; the code's own table counts 2, 3, 4, 5 and 27 as curve or surface, 26 and 30 as grease pencil, 28 as point cloud and 29 as volume. Other types are passed over without a count
 - [ ] 🟡 **Object.data (mesh pointer)** — all — Rodeo: reads — a type-1 object with a `Mesh` at its data pointer is read; with no mesh there, it is skipped
-- [ ] 🟡 **Object.obmat (world matrix, 16 floats, column by column)** — 2.8 to 3.x — Rodeo: reads — when the file keeps the matrix it is used as the object's world transform; the field name `object_to_world` is also accepted
+- [ ] 🟡 **Object.obmat (world matrix, 16 floats, column by column)** — 2.8 to 3.x — Rodeo: reads — when the file keeps the matrix it is used as the object's world transform; the field name `object_to_world` is also accepted. Public 2.82 to 3.2 files place their objects where Blender 4.4 does (extents per object)
 - [ ] 🟡 **Location, delta location, size, delta scale** — all — Rodeo: reads — the local matrix is the rotation, then size times delta scale on each axis, then location plus delta location
 - [ ] 🟡 **Rotation: rotmode, rot/drot (Euler), quat/dquat, rotAxis/rotAngle, drotAxis/drotAngle** — all — Rodeo: reads — rotmode 1 to 6 are the six Euler orders (XYZ, XZY, YXZ, YZX, ZXY, ZYX, each turning in its order), 0 is a quaternion (zero taken as no turn), -1 is axis and angle. Delta rotations are applied after the object's own
 - [ ] 🟡 **Parent and parentinv (object parent)** — all — Rodeo: reads — the world matrix is parent's world times `parentinv` times the local matrix, up to 64 parents deep. Only parent type 0 (object) is followed; bone, vertex and other parent types are ignored, so the object is placed by its own transform
@@ -105,7 +109,7 @@ Code: `web/src/import/blend.ts` (`meshData`, `layer`, `ints`, `object`)
 
 - [ ] 🟡 **Mesh vertex count (totvert, verts_num)** — all — Rodeo: reads — the number of vertices the positions and corners index
 - [ ] 🟡 **Positions: "position" layer (float32 x, y, z per vertex)** — 3.5 on (per the code) — Rodeo: reads — found in the vertex layers by name. The float3 layer is read as float32 in the file's byte order; a short layer is refused as damaged
-- [ ] 🟡 **Positions: MVert.co (legacy)** — 2.8 to 3.4 (per the code's dating) — Rodeo: reads — each MVert's `co` (three floats) when there is no position layer
+- [ ] 🟡 **Positions: MVert.co (legacy)** — 2.8 to 3.4 (per the code's dating) — Rodeo: reads — each MVert's `co` (three floats) when there is no position layer; read on public files from 2.80 to 3.2
 - [ ] 🟡 **Face count (totpoly, faces_num)** — all — Rodeo: reads — number of faces
 - [ ] 🟡 **Face corner starts: `poly_offset_indices` or `face_offset_indices` (faces + 1 int32)** — 3.6 on (per the code) — Rodeo: reads — the first corner of each face and one past the last; a face with fewer than 3 corners is skipped
 - [ ] 🟡 **Face corner starts: MPoly.loopstart (legacy)** — 2.8 to 3.5 (per the code) — Rodeo: reads — each MPoly's `loopstart`, with the total corner count as the last entry
@@ -156,23 +160,22 @@ Code: none (each is passed over by its block length)
 
 Things the code, checks or commits say are unexplained or unproven.
 
-- **Version ticks ahead of the code's own note.** [docs/VERSIONS.md](../VERSIONS.md#blender-blend) ticks Blender 2.8 to 2.9x, 3.x and 4.x as ✅ on import, but `web/src/import/blend.ts` says at its head that only Blender 4.4 files have been read and that the 2.8 to 3.x paths are "written from the layouts as known, and untested". Only 4.4 is cross-checked (commit 1c861855 names Blender 4.4). Until a file of each version is read, those ticks should read 🟡.
-- **Blender 5.x.** The header and the 32-byte block header come from the source (survey), not from a file the reader has opened and drawn. The two 5.x files tried held nothing Rodeo draws, so no mesh was checked. The field positions of LargeBHead8 in the code (`nr` at +24, data at +32) are unverified.
+- **Blender 5.x.** The header and the 32-byte block header come from the source (survey). Two public 5.x files (`v0502`, `v0503`) walk through it to ENDB and each has `OB` blocks and one `ME` block, yet the scene walk gives no objects and counts nothing skipped. Either their objects aren't in the scene's collections as 4.x keeps them, or a struct the walk follows was renamed in 5.x. Blender 4.4 can't open them; a Blender 5 would show which.
 - **zstd seek table.** Blender's zstd writer makes 1 MB frames with a seek table at the end (survey: `filereader_zstd.cc`). `fzstd` is asked to decompress the whole file. Whether it reads every frame and skips the seek table is not shown in the repo; `blend.check.ts` would show it when `BLENDER` is set, and no recorded run is in the repo.
 - **gzip and uncompressed checks.** The gzip, zstd and uncompressed fixtures are generated by Blender only when `BLENDER` is set. No run record is in the repo, so every compressed line stays 🟡.
 - **Struct offsets without padding.** Field offsets are summed from the DNA sizes with no alignment padding. This holds for the files read (4.4), but it is not argued from Blender's `makesdna` rules here.
 - **Mesh names by release.** The code tries `totvert`/`verts_num`, `totpoly`/`faces_num`, `totloop`/`corners_num`, `poly_offset_indices`/`face_offset_indices` and the `position` layer, and says the dates 3.5 and 3.6 in comments. Which release made each change is not in the code; the survey does not give it either.
-- **Object matrix by release.** `obmat` is used where present and the matrix is worked out otherwise. The code's comment says the file keeps the matrix in 2.8 to 3.x and places 4.x objects from their transform fields; the 4.4 placement is the worked-out one, and no 2.8 to 3.x file has been placed to check the `obmat` path.
+- **Object matrix by release.** `obmat` is used where present and the matrix is worked out otherwise. Public 2.82 to 3.2 files place their objects where Blender 4.4 does, which bears out the `obmat` path; which release dropped `obmat` from the file is not recorded.
 - **Big-endian files.** The reader takes `V` as big endian, but no big-endian file was read (BHead4_big_endian in Blender's tests is the public one).
-- **2.4x and 2.5x to 2.7x.** Scenes kept their objects in base lists before 2.80 (VERSIONS note). The reader walks collections only, so those files would show no objects; the 8-byte block headers of 2.5x would not parse with the code's 16-byte-plus-pointer form. No file of either version was tried.
-- **Gzip vs. zstd on 2.8 to 2.9.** The code detects compression by magic, so a 2.9 file saved gzip-compressed reads through `gunzip`; this path is in the same untested set.
+- **2.4x and 2.5x to 2.7x.** Scenes kept their objects in base lists before 2.80 (VERSIONS note). Public files from 2.48 to 2.79 parse their blocks and struct table and are refused at the scene ("its layout has no Scene.master_collection"), so the base-list walk is all that is missing; the survey's 8-byte block headers for 2.5x are not what those files have.
+- **4-byte pointers past the header.** 2.48's 4-byte-pointer file parses to the scene; no 4-byte-pointer file with a mesh has been read to the end.
 
 ## Next
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-1. Read a Blender 2.8, 3.x and 4.0 to 4.3 file each (any Blender saves its own version), and set the Versions rows and the legacy mesh and matrix lines to ✅ or 🟡 by what they show.
-2. Read a Blender 5.x file with its real block headers and confirm the LargeBHead8 positions; moves the 5.x header and block header lines and the 5.x Versions row.
+1. Find why the two public 5.x files come in empty (the scene walk in 5.x), with a Blender 5 to compare; moves the 5.x Versions row and the LargeBHead8 line.
+2. Read a Blender 3.5 or 3.6, a 4.0 to 4.2 and a 4.5 file with a mesh each (any Blender saves its own version), and add them to `blend.check.ts`'s shipped list or a public-file run; moves those Versions rows.
 3. Run `blend.check.ts` with `BLENDER` set on 4.4 and record it, so the gzip, zstd, uncompressed and big-mesh lines can move to ✅; confirm `fzstd` reads Blender's seek-table zstd (zstd and compression lines).
 4. Add the base-list object walk for 2.4x and 2.5x to 2.7x files and the 8-byte block header; moves the 2.4x and 2.5x rows and the BHead lines.
 5. Read UV maps and the texture images (Image, PackedFile) so a textured part can carry its image; moves the UV, Image and texture lines (the largest ⬜ group after mesh attributes).

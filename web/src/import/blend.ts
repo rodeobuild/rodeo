@@ -1,8 +1,9 @@
 // Blender .blend files, the reading side (no DOM). parseBlend reads a file Blender saves, uncompressed,
 // zstd-compressed (Blender 3.0 on) or gzip-compressed (older). Every field is looked up by name in the
-// file's own struct table (its DNA), so no offset is written here. Only Blender 4.4 files have been read;
-// the paths for 2.8 to 3.x (the MVert, MPoly and MLoop arrays, and the matrix each object keeps) and for
-// 5.0's longer header and block headers are written from the layouts as known, and untested. The scene's
+// file's own struct table (its DNA), so no offset is written here. Files saved by Blender 2.80, 2.82,
+// 2.83, 2.91, 3.2, 4.3 and 4.4 have been read against what Blender finds in them, so the paths for 2.8
+// to 3.x (the MVert, MPoly and MLoop arrays, and the matrix each object keeps) are tried; 5.0's longer
+// header and block headers are written from the layouts as known, and two 5.x files came in empty. The scene's
 // collections are walked, and each mesh object comes in as its base mesh, placed by its world transform:
 // the matrix the file keeps (2.8 to 3.x), else one worked out from its location, rotation, scale, deltas
 // and object parent. A part is made for each material its faces use, named after the object and coloured

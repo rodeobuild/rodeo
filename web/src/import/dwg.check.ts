@@ -11,7 +11,7 @@
 // the same name beside it must give the same objects by type, extents, text, colour, line weight,
 // line type and units, the same hidden layers, and the same meshes by type. A _ascii.dxf beside it
 // must give the same meshes and units; its 2D differences (known gaps, the same on the commit before
-// the 3D work) are printed as notes.
+// the 3D work) are printed as notes. LibreDWG's DXF files from Releases 1.4 to 10 read as each is known to.
 // Solids, regions and bodies carry their ACIS data (SAT text or SAB binary) on Entry.data. Small
 // built files check each way it is held: R2000 SAT in version 1 blocks and in version 2, SAB after
 // wireframe data, ACIS-empty solids, and DXF group 1 and 3 lines and ACDSDATA. With the samples,
@@ -1312,6 +1312,38 @@ if (samples) {
     if (r) console.log(`info release ${release}: ${r.files} files, ${r.solids} solids, regions and bodies, ${r.payloads} with ACIS data [${[...r.kinds].sort().join(" | ")}]`);
   }
   check(acisFiles > 0 && acisTwinFiles > 0, `${acisFiles} sample files hold solids, regions or bodies; ${acisTwinFiles} of them have a DXF twin to match`);
+
+  // DXF files from before R13, whose DWG twins are refused above: what each reads as, by entity type. AutoCAD
+  // 1.4's is not in group codes and is refused; 2.10's and 2.6's end with DOS's end-of-file byte (Ctrl-Z) after
+  // their EOF; 2.10's REPEAT array of a point comes in as its first point (REPEAT and ENDREP are counted)
+  const OLD_DXF: [string, Record<string, number> | string, Record<string, number>][] = [
+    ["r1.4/entities.dxf", "not an ASCII DXF file (line 1 should hold a group code)", {}],
+    ["r2.10/entities.dxf", { ARC: 1, ATTRIB: 1, CIRCLE: 1, LINE: 2, POINT: 2, POLYLINE: 1, SOLID: 1, TEXT: 1, TRACE: 1 }, { REPEAT: 1, ENDREP: 1, SHAPE: 1 }],
+    ["r2.6/entities.dxf", { ARC: 1, ATTRIB: 1, CIRCLE: 1, LINE: 6, POINT: 4, POLYLINE: 1, SOLID: 3, TEXT: 1, TRACE: 1 }, { SHAPE: 1, "3DLINE": 1 }],
+    ["r2.6/dim.dxf", { ARC: 2, CIRCLE: 1, LINE: 18, POINT: 14, SOLID: 9, TEXT: 4 }, {}],
+    ["r9/entities.dxf", { ARC: 1, ATTRIB: 1, CIRCLE: 1, LINE: 6, POINT: 4, POLYLINE: 2, SOLID: 3, TEXT: 1, TRACE: 1 }, { SHAPE: 1, "3DLINE": 1 }],
+    ["r10/entities.dxf", { ARC: 1, ATTRIB: 1, CIRCLE: 1, LINE: 6, POINT: 4, POLYLINE: 2, SOLID: 3, TEXT: 1, TRACE: 1 }, { SHAPE: 1, "3DLINE": 1 }],
+  ];
+  const testData = join(samples, "libredwg/test/test-data");
+  for (const [rel, want, skipped] of OLD_DXF) {
+    const path = join(testData, rel);
+    if (!existsSync(path)) {
+      console.log(`skip  ${rel} (not in DWG_SAMPLES)`);
+      continue;
+    }
+    let got: Record<string, number> | string;
+    let left: Record<string, number> = {};
+    try {
+      const d = parseDxf(new TextDecoder("latin1").decode(readFileSync(path)));
+      got = {};
+      for (const e of d.entities) got[e.type] = (got[e.type] ?? 0) + 1;
+      left = d.skipped;
+    } catch (e) {
+      got = (e as Error).message;
+    }
+    const sorted = (o: Record<string, number> | string): string => (typeof o === "string" ? o : JSON.stringify(Object.fromEntries(Object.entries(o).sort())));
+    check(sorted(got) === sorted(want) && sorted(left) === sorted(skipped), `${rel}: ${typeof want === "string" ? `refused (${want})` : `reads as ${sorted(want)}, leaving out ${sorted(skipped)}`}${sorted(got) === sorted(want) ? "" : `, not ${sorted(got)}`}`);
+  }
 }
 
 if (failures > 0) {

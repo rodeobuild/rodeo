@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 252 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 257 versions of 58 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -21,10 +21,10 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ | ⬜ |
-| [Archicad](#archicad-pln-pla-tpl) | 22 | 5 ✅ 8 🟡❔ | ⬜ |
+| [Archicad](#archicad-pln-pla-tpl) | 22 | 3 ✅ 10 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
-| [Blender](#blender-blend) | 6 | 3 ✅ 1 🟡❔ | ⬜ |
+| [Blender](#blender-blend) | 10 | 4 ✅ 4 🟡❔ | ⬜ |
 | [SolidWorks part](#solidworks-part-sldprt) | 1 | 1 🟡❔ | ⬜ |
 | [Inventor part](#inventor-part-ipt) | 1 | 1 🟡❔ | ⬜ |
 | [Fusion](#fusion-f3d) | 1 | 1 🟡❔ | ⬜ |
@@ -40,14 +40,14 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Tekla Structures](#tekla-structures-db1) | 1 | ⬜ | ⬜ |
 | [Cinema 4D](#cinema-4d-c4d) | 1 | ⬜ | ⬜ |
 | [Maya](#maya-ma-mb) | 1 | ⬜ | ⬜ |
-| [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 11 ✅ | 6 ✅ 1 🟡❔ |
+| [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 12 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
 | [IFC](#ifc-ifc) | 9 | 3 ✅ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
 | [Parasolid](#parasolid-x_t-x_b) | 1 | 1 🟡❔ | ⬜ |
-| [ACIS](#acis-sat-sab) | 2 | 2 🟡❔ | ⬜ |
+| [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
 | [JT](#jt-jt) | 3 | ⬜ | ⬜ |
-| [My Virtual Rig](#my-virtual-rig-mvr) | 3 | ⬜ | ⬜ |
+| [My Virtual Rig](#my-virtual-rig-mvr) | 3 | 3 🟡❔ | 1 🟡❔ |
 | [GDTF](#gdtf-gdtf) | 3 | ⬜ | ⬜ |
 | [ESRI Shapefile](#esri-shapefile-shp) | 1 | 1 ✅ | 1 🟡❔ |
 | [GeoJSON](#geojson-geojson) | 1 | ⬜ | ⬜ |
@@ -110,10 +110,10 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 | Vectorworks 2015 | VW20 | 2014 | ❔ | ⬜ |  | no file seen |
 | Vectorworks 2016 | VW21, format 186 | 2015 | 🟡 | ⬜ |  | 2D, extrudes and sweeps |
 | Vectorworks 2017 | VW22, format 191 | 2016 | 🟡 | ⬜ |  | reads; record data, images, worksheets and textures are left out |
-| Vectorworks 2018 | VW23, format 195 | 2017 | ✅ | ⬜ |  |  |
-| Vectorworks 2019 | VW24, format 199 | 2018 | ✅ | ⬜ |  |  |
+| Vectorworks 2018 | VW23, format 195 | 2017 | ✅ | ⬜ |  | public files Vectorworks exported for 2018 read; no file saved by 2018 itself seen |
+| Vectorworks 2019 | VW24, format 199 | 2018 | ✅ | ⬜ |  | a public file saved by Vectorworks 2019 reads |
 | Vectorworks 2020 | VW25 | 2019 | ❔ | ⬜ |  | no file seen |
-| Vectorworks 2021 | VW26, format 210 | 2020 | ✅ | ⬜ |  |  |
+| Vectorworks 2021 | VW26, format 210 | 2020 | ✅ | ⬜ |  | a public file saved by Vectorworks 2021 reads |
 | Vectorworks 2022 | VW27, format 214 | 2021 | ✅ | ⬜ |  |  |
 | Vectorworks 2023 | VW28, format 217 | 2022 | ✅ | 🟡 | `2023` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
 | Vectorworks 2024 | VW29, format 220 | 2023 | ✅ | 🟡 | `2024` | matches Vectorworks' own save for this year record for record, but for walls and materials, which keep the newer layout (the export says so); not yet opened in Vectorworks itself |
@@ -191,9 +191,9 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 | Archicad 23 |  | 2019 | ❔ | ⬜ |  |  |
 | Archicad 24 |  | 2020 | ❔ | ⬜ |  |  |
 | Archicad 25 |  | 2021 | ✅ | ⬜ |  |  |
-| Archicad 26 |  | 2022 | ✅ | ⬜ |  |  |
+| Archicad 26 |  | 2022 | ❔ | ⬜ |  | no file saved by 26 seen |
 | Archicad 27 |  | 2023 | ✅ | ⬜ |  |  |
-| Archicad 28 |  | 2024 | ✅ | ⬜ |  |  |
+| Archicad 28 |  | 2024 | 🟡 | ⬜ |  | Graphisoft Japan's public 28 sample opens without its walls, slabs and openings: 28 adds a block to every element that the reader doesn't skip yet |
 | Archicad 29 |  | 2025 | ✅ | ⬜ |  |  |
 
 ### SketchUp (.skp)
@@ -245,12 +245,16 @@ Checked without the program by: Blender itself, from the command line.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Blender 2.4x | BLENDER_v24x | 2005 | ⬜ | ⬜ |  | scenes kept their objects another way before 2.80 |
-| Blender 2.5 to 2.7x | BLENDER-v25x to v27x | 2011 | ⬜ | ⬜ |  | as 2.4x |
-| Blender 2.8 to 2.9x | BLENDER-v28x, v29x | 2019 | ✅ | ⬜ |  |  |
-| Blender 3.x | BLENDER-v30x to v36x | 2021 | ✅ | ⬜ |  | zstd-packed from 3.0 |
-| Blender 4.x | BLENDER-v40x to v45x | 2023 | ✅ | ⬜ |  |  |
-| Blender 5.x | BLENDER17-01v05xx | 2025 | ❔ | ⬜ |  | the longer header is read; the two files tried held nothing Rodeo draws |
+| Blender 2.4x | BLENDER_v24x | 2005 | ⬜ | ⬜ |  | scenes kept their objects another way before 2.80; a public 2.48 file is refused |
+| Blender 2.5 to 2.7x | BLENDER-v25x to v27x | 2011 | ⬜ | ⬜ |  | as 2.4x; public files from 2.52 to 2.79 are refused |
+| Blender 2.8 to 2.9x | BLENDER-v28x, v29x | 2019 | ✅ | ⬜ |  | files saved by 2.80, 2.82, 2.83 and 2.91 read with the objects and faces Blender 4.4 finds in them |
+| Blender 3.0 to 3.4 | BLENDER-v300 to v304 | 2021 | ✅ | ⬜ |  | zstd-packed from 3.0; a public 3.2 file reads with the objects and faces Blender 4.4 finds in it |
+| Blender 3.5 and 3.6 | BLENDER-v305, v306 | 2023 | ❔ | ⬜ |  | meshes keep their positions and corners as attributes from here, as 4.x's do; no file of these tried |
+| Blender 4.0 to 4.2 | BLENDER-v400 to v402 | 2023 | ❔ | ⬜ |  | no file of these tried; 4.3 and 4.4 files read |
+| Blender 4.3 | BLENDER-v403 | 2024 | ✅ | ⬜ |  | two public files and the brushes Blender 4.4 ships read with the objects and faces Blender finds in them |
+| Blender 4.4 | BLENDER-v404 | 2025 | ✅ | ⬜ |  | Blender 4.4 saves the check's own files, and they read with its counts |
+| Blender 4.5 | BLENDER-v405 | 2025 | ❔ | ⬜ |  |  |
+| Blender 5.x | BLENDER17-01v05xx | 2025 | ❔ | ⬜ |  | the longer header and its blocks are read; two public 5.x files with a mesh in each came in empty, and with no Blender 5 here, what they should give is unknown |
 
 ### SolidWorks part (.sldprt)
 
@@ -360,11 +364,11 @@ Checked without the program by: ezdxf's audit, LibreDWG, GDAL's ogrinfo.
 |---|---|---|:-:|:-:|---|---|
 | AutoCAD 1.0 | MC0.0 | 1982 | ⬜ | ⬜ |  |  |
 | AutoCAD 1.2 | AC1.2 | 1983 | ⬜ | ⬜ |  |  |
-| AutoCAD 1.4 | AC1.40 | 1983 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.0 | AC1.50 | 1984 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.10 | AC2.10 | 1985 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.5 | AC1002 | 1986 | ⬜ | ⬜ |  |  |
-| AutoCAD 2.6 | AC1003 | 1987 | ⬜ | ⬜ |  |  |
+| AutoCAD 1.4 | AC1.40 | 1983 | ⬜ | ⬜ |  | the one file tried isn't in group codes, the layout every later DXF has |
+| AutoCAD 2.0 | AC1.50 | 1984 | ❔ | ⬜ |  | no file seen |
+| AutoCAD 2.10 | AC2.10 | 1985 | 🟡 | ⬜ |  | its REPEAT arrays come in as their first item |
+| AutoCAD 2.5 | AC1002 | 1986 | ❔ | ⬜ |  | no file seen |
+| AutoCAD 2.6 | AC1003 | 1987 | ✅ | ⬜ |  |  |
 | AutoCAD Release 9 | AC1004 | 1987 | ✅ | ⬜ |  |  |
 | AutoCAD Release 10 | AC1006 | 1988 | ✅ | ⬜ |  |  |
 | AutoCAD Release 11 and 12 | AC1009 | 1990 | ✅ | 🟡 | `r12` (default) | text beyond ASCII is written as UTF-8, which Release 12 readers show wrongly |
@@ -400,8 +404,8 @@ Checked without the program by: OpenCascade reads it back (occt-import-js, and t
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| AP203 (configuration controlled design) | CONFIG_CONTROL_DESIGN | 1994 | ✅ | ✅ | `ap203` | this schema has no colours or layers, so they are left out |
-| AP214 (automotive design) | AUTOMOTIVE_DESIGN | 2001 | ✅ | ✅ | `ap214` (default) |  |
+| AP203 (configuration controlled design) | CONFIG_CONTROL_DESIGN | 1994 | ✅ | ✅ | `ap203` | the CAx-IF's AS1 assembly in AP203 edition 2 reads; written as edition 1, which has no colours or layers, so they are left out |
+| AP214 (automotive design) | AUTOMOTIVE_DESIGN | 2001 | ✅ | ✅ | `ap214` (default) | the CAx-IF's AS1 assembly and an Inventor assembly read |
 | AP242 edition 1 (managed model-based 3D engineering) | AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF | 2014 | 🟡 | ✅ | `ap242` | Rodeo's own AP242 files read back; the one outside file tried held no shapes |
 
 ### IGES (.igs, .iges)
@@ -412,8 +416,8 @@ Checked without the program by: OpenCascade reads it back.
 |---|---|---|:-:|:-:|---|---|
 | IGES 4.0 | version flag 6 | 1988 | ❔ | ⬜ |  |  |
 | IGES 5.1 | version flag 9 | 1991 | ❔ | ⬜ |  |  |
-| IGES 5.2 | version flag 10 | 1993 | ❔ | ⬜ |  |  |
-| IGES 5.3 | version flag 11 | 1996 | ✅ | 🟡 | `5.3` (default) |  |
+| IGES 5.2 | version flag 10 | 1993 | 🟡 | ⬜ |  | one public file Rhino wrote reads, not compared with another reader |
+| IGES 5.3 | version flag 11 | 1996 | ✅ | 🟡 | `5.3` (default) | Inventor 2019's 10 mm cube reads; the files written are read back by OpenCascade only |
 
 ### Parasolid (.x_t, .x_b)
 
@@ -425,8 +429,9 @@ Checked without the program by: OpenCascade reads it back.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| ACIS 1.5 to 7.0 | 400 to 700 |  | 🟡 | ⬜ |  | the solids inside DWG and DXF files are read; a .sat file on its own isn't opened yet |
-| ACIS R8 and newer | 20800 and up |  | 🟡 | ⬜ |  | as above |
+| ACIS 1.6 to 7.0 | 106 to 700 |  | 🟡 | ⬜ |  | 106 (Release 13 and 14) and 400 (AutoCAD 2000) are read from public DWG and DXF files, 700 from the check's own; a .sat file on its own isn't opened yet |
+| ACIS R8 and newer (Spatial) | 800 and up |  | ❔ | ⬜ |  | no file saved by Spatial's ACIS tried |
+| Autodesk ShapeManager (AutoCAD 2004 and newer) | 20800 to 22300 |  | 🟡 | ⬜ |  | every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat file on its own isn't opened yet |
 
 ### JT (.jt)
 
@@ -440,9 +445,9 @@ Checked without the program by: OpenCascade reads it back.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| MVR 1.4 |  |  | ⬜ | ⬜ |  |  |
-| MVR 1.5 |  |  | ⬜ | ⬜ |  |  |
-| MVR 1.6 |  |  | ⬜ | ⬜ |  |  |
+| MVR 1.4 | verMajor="1" verMinor="4" |  | ❔ | ⬜ |  | the reader doesn't look at the version; no 1.4 file tried |
+| MVR 1.5 | verMajor="1" verMinor="5" |  | 🟡 | 🟡 | `1.5` (default) | Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer; its aim, the GDTF files, trusses and other scene objects are left out; checked only with Rodeo's own reader |
+| MVR 1.6 | verMajor="1" verMinor="6" | 2023 | ❔ | ⬜ |  | no 1.6 file tried |
 
 ### GDTF (.gdtf)
 
@@ -515,11 +520,11 @@ Checked without the program by: Blender imports it from the command line.
 |---|---|---|:-:|:-:|---|---|
 | FBX 6.1 (2006 to 2010) | 6100 | 2006 | ⬜ | ⬜ |  | an older layout of the same records |
 | FBX 7.1 (2011) | 7100 | 2010 | ✅ | ⬜ |  |  |
-| FBX 7.2 (2012) | 7200 | 2011 | ✅ | ✅ | `7.2` |  |
-| FBX 7.3 (2013) | 7300 | 2012 | ✅ | ✅ | `7.3` |  |
-| FBX 7.4 (2014 and 2015) | 7400 | 2013 | ✅ | ✅ | `7.4` (default) |  |
-| FBX 7.5 (2016 to 2019) | 7500 | 2015 | ✅ | ✅ | `7.5` | 64-bit record offsets from this version on |
-| FBX 7.7 (2020) | 7700 | 2019 | ✅ | ✅ | `7.7` |  |
+| FBX 7.2 (2012) | 7200 | 2011 | ✅ | ✅ | `7.2` | Blender 4.4 imports Rodeo's file with each object where it should be |
+| FBX 7.3 (2013) | 7300 | 2012 | ✅ | ✅ | `7.3` | as 7.2 |
+| FBX 7.4 (2014 and 2015) | 7400 | 2013 | ✅ | ✅ | `7.4` (default) | as 7.2 |
+| FBX 7.5 (2016 to 2019) | 7500 | 2015 | ✅ | ✅ | `7.5` | 64-bit record offsets from this version on; Blender 4.4 imports Rodeo's file |
+| FBX 7.7 (2020) | 7700 | 2019 | ✅ | ✅ | `7.7` | as 7.2 |
 | ASCII FBX 7.x | ; FBX 7.x |  | ✅ | ⬜ |  |  |
 
 ### Collada (.dae)
@@ -547,7 +552,7 @@ Checked without the program by: usdchecker.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | USD text (usda 1.0) | #usda 1.0 | 2016 | ✅ | ⬜ |  |  |
-| USD binary (crate 0.7 to 0.10) | PXR-USDC | 2016 | ✅ | ⬜ |  |  |
+| USD binary (crate 0.4 to 0.12) | PXR-USDC | 2016 | ✅ | ⬜ |  | USD 25.02 writes a file in each crate version from 0.4.0 to 0.12.0, and each reads |
 | USDZ package |  | 2018 | ✅ | 🟡 | `usdz` (default) |  |
 
 ### Wavefront OBJ (.obj)

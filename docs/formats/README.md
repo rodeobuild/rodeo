@@ -44,19 +44,19 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3487 parts: 175 ✅, 1815 🟡, 219 🟠, 1278 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3489 parts: 175 ✅, 1815 🟡, 219 🟠, 1280 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Vectorworks objects (.vwx)](vwx-objects.md) | 250 | 2 | 212 | 18 | 18 | 1% | 86% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
-| [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
+| [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Land commit `53e72cae` (Archicad 28's element block) on main and set VERSIONS.md's 28 back to ✅ on Graphisoft… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 152 | 29 | 95 | 17 | 11 | 19% | 82% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** Blank drawings, e… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 132 | 8 | 81 | 24 | 19 | 6% | 67% | 2026-12-06 | Read STYLE (type 53) and its font, height, width factor and oblique fields, and apply them to TEXT, MTEXT and… |
-| [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Get a 2015 and a 2016 file (Autodesk's samples) and read BasicFileInfo's stream version, the Partitions numbe… |
+| [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 100 | 0 | 82 | 5 | 13 | 0% | 82% | 2026-12-06 | Read BasicFileInfo's stream version from Autodesk's `rst_basic` sample of each year (2015 to 2027, all public… |
 | [Rhino (.3dm)](3dm.md) | 96 | 1 | 56 | 10 | 29 | 1% | 59% | 2026-12-06 | Read dimension and leader annotations as 2D linework, since they are common in plan files and are counted as… |
-| [Blender (.blend)](blend.md) | 76 | 3 | 42 | 5 | 26 | 4% | 59% | 2026-12-06 | Read a Blender 2.8, 3.x and 4.0 to 4.3 file each (any Blender saves its own version), and set the Versions ro… |
+| [Blender (.blend)](blend.md) | 76 | 3 | 42 | 5 | 26 | 4% | 59% | 2026-12-06 | Find why the two public 5.x files come in empty (the scene walk in 5.x), with a Blender 5 to compare; moves t… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Warn when `unreadRootEntities` is above zero on a classic import, so a model that lost geometry says so (move… |
 | [Allplan (.ndw)](ndw.md) | 50 | 0 | 29 | 12 | 9 | 0% | 58% | 2026-12-06 | Find the class numbers of arcs, texts and hatchings in the 2027 public template files (starting from the 2D l… |
 | [Rodeo file (.rodeo)](rodeo.md) | 33 | 25 | 6 | 0 | 2 | 76% | 94% | 2026-12-06 | Check the CRC-32 of each entry when reading, and refuse a damaged one with its name (the CRC-32 line). |
@@ -79,13 +79,13 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 102 | 3 | 64 | 1 | 34 | 3% | 66% | 2026-12-06 | Write entity colours and lineweights, and the layers' colour and weight (ENTITIES colour, lineweight and LAYE… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 104 | 3 | 64 | 1 | 36 | 3% | 64% | 2026-12-06 | Write entity colours and lineweights, and the layers' colour and weight (ENTITIES colour, lineweight and LAYE… |
 | [STEP (.stp, .step)](step.md) | 81 | 0 | 60 | 4 | 17 | 0% | 74% | 2026-12-06 | Write curved surfaces from the model (CYLINDRICAL_SURFACE, CONICAL_SURFACE, SPHERICAL_SURFACE, TOROIDAL_SURFA… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 72 | 0 | 45 | 2 | 25 | 0% | 63% | 2026-12-06 | Read a foreign IFC2X3 file and an IFC4 file from buildingSMART's samples through the importer, and fill the i… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 54 | 0 | 41 | 0 | 13 | 0% | 76% | 2026-12-06 | Fix the leading-zero export: make `isPlainNumber` use the importer's rule (no leading zero before another dig… |
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
-| [My Virtual Rig (.mvr)](mvr.md) | 39 | 0 | 14 | 3 | 22 | 0% | 36% | 2026-12-06 | Tick the MVR versions in docs/VERSIONS.md by testing Rodeo's 1.5 export in pymvr (`open-stage/python-mvr`) an… |
+| [My Virtual Rig (.mvr)](mvr.md) | 39 | 0 | 14 | 3 | 22 | 0% | 36% | 2026-12-06 | Move MVR 1.5 to ✅ in docs/VERSIONS.md (and try a 1.4 and a 1.6 file) by testing Rodeo's 1.5 export in pymvr (… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read the campus, building and space tree with their ids and names, and no geometry (lines `Campus`, `Building… |
 | [GDTF (.gdtf)](gdtf.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Get gdtf-spec.md (mvrdevelopment/spec) and check every element name in this page against it, then tick the Co… |
@@ -97,7 +97,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 83 | 12 | 51 | 5 | 15 | 14% | 76% | 2026-12-06 | Read `normals` and `primvars:st` on import (with their interpolation), so shading and texture coordinates com… |
-| [Autodesk FBX (.fbx)](fbx.md) | 80 | 23 | 34 | 4 | 19 | 29% | 71% | 2026-12-06 | Read one binary FBX from Blender for each writer version (7.2, 7.3, 7.5, 7.7; Blender writes its own, at the… |
+| [Autodesk FBX (.fbx)](fbx.md) | 80 | 23 | 34 | 4 | 19 | 29% | 71% | 2026-12-06 | Read a public FBX of each of 7.1, 7.2, 7.3, 7.5 and 7.7 that another program wrote (ufbx's and assimp's test… |
 | [glTF (.glb, .gltf)](glb.md) | 67 | 0 | 30 | 1 | 36 | 0% | 45% | 2026-12-06 | Read `baseColorTexture` with `TEXCOORD_0` and its image (`MeshTexture`), so textured models come in textured.… |
 | [Collada (.dae)](dae.md) | 52 | 0 | 28 | 2 | 22 | 0% | 54% | 2026-12-06 | Read the profile_COMMON `transparent` and `transparency` values into a part's `opacity`, so the writer's see-… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 40 | 0 | 0 | 0 | 40 | 0% | 0% | 2026-12-06 | Read VRML97 `Shape` with `IndexedFaceSet`, `Coordinate`, `Transform` and `DEF`/`USE`, with the text parser's… |

@@ -22,7 +22,8 @@ All multi-byte values are little-endian unless stated otherwise.
 | 0x50 | u32 **BE** | build number (636848) | confirmed |
 | 0x54 | u32 **BE** | **total file size**, must be updated on save | confirmed |
 | 0x58, 0x5c | u32 **BE** | unknown; preserved as-is | |
-| 0x60 | ASCII | `BUILD: 636848` | confirmed |
+| 0x60 | u16 | zero | confirmed |
+| 0x62 | ASCII | `BUILD: 636848`, zero-padded to 0x8e; the same offset in every save from 2008 to 2027 (blank.ts writes it there too); the byte at 0x8f differs between files | confirmed |
 | 0x94 | bytes | settings block (units "Millimeters", area/volume units, display prefs); first u32 is its own length | confirmed |
 | 0x94 + 0xfc | f64 × 2 | in the settings block: the document's page, width then height in inches (Letter's printable area, 8.14 × 10.65, in every demo; A1 in a private sample); where design layers' page sits is not known | likely |
 | 0x1ac | f64 | the length unit in an inch: 25.4 for Millimeters; 1 for Feet & Inches, which counts in inches | confirmed (a private sample in millimetres, every demo in feet and inches) |

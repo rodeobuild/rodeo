@@ -8,9 +8,10 @@
 // A binary USD cut short is refused. With BLENDER set to Blender's binary
 // (BLENDER=/Applications/Blender.app/Contents/MacOS/Blender), a scene Blender writes is read as
 // .usda, as .usdc (binary) and as .usdz (binary inside), each the same; and binary USD that USD
-// itself writes (the pxr inside Blender, crate versions 0.4.0, 0.7.0 and its newest) holding every
-// kind of value, compressed arrays, time samples, references, a payload and variants reads the
-// values written, and the scene the same as USD's own text of it.
+// itself writes (the pxr inside Blender, USD 25.02 in Blender 4.4: every crate version from 0.4.0 to
+// 0.12.0, its default being 0.9.0) holding every kind of value, compressed arrays, time samples,
+// references, a payload (from 0.8.0) and variants reads the values written, and the scene the same as
+// USD's own text of it; each file must carry the version asked for.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -325,9 +326,9 @@ if (blender) {
       "stage.CreateClassPrim('/Proto'); UsdGeom.Cube.Define(stage, '/Proto/Box').CreateSizeAttr(6.0)",
       "ref = stage.DefinePrim('/World/Ref', 'Xform'); ref.GetReferences().AddInternalReference('/Proto')",
       "stage.DefinePrim('/World/Far', 'Xform').GetReferences().AddReference('other.usd')",
-      // (a payload needs crate 0.8.0, so the older versions go without)
+      // (a payload needs crate 0.8.0, which USD writes instead of an older version asked for, so those go without)
       "import os",
-      "if not os.environ.get('USD_WRITE_NEW_USDC_FILES_AS_VERSION'): stage.DefinePrim('/World/Later', 'Xform').GetPayloads().AddPayload('later.usd')",
+      "if os.environ.get('USD_WRITE_NEW_USDC_FILES_AS_VERSION') not in ('0.4.0', '0.5.0', '0.6.0', '0.7.0'): stage.DefinePrim('/World/Later', 'Xform').GetPayloads().AddPayload('later.usd')",
       "off = UsdGeom.Cube.Define(stage, '/World/Off'); off.GetPrim().SetActive(False)",
       // values of every kind, on a prim of their own
       "v = stage.DefinePrim('/World/Values')",
@@ -386,12 +387,13 @@ if (blender) {
         : Array.isArray(a) && Array.isArray(b)
           ? a.length === b.length && a.every((x, i) => same(x, b[i]))
           : JSON.stringify(a) === JSON.stringify(b);
-    for (const version of ["0.4.0", "0.7.0", ""]) {
+    for (const version of ["0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "", "0.10.0", "0.11.0", "0.12.0"]) {
       rmSync(join(dir, "v.usdc"), { force: true });
       const env = version ? { ...process.env, USD_WRITE_NEW_USDC_FILES_AS_VERSION: version } : process.env;
       execFileSync(blender, ["-b", "--factory-startup", "--python", join(dir, "make.py"), "--", join(dir, "v.usdc")], { stdio: "ignore", env });
       const bytes = readFileSync(join(dir, "v.usdc"));
       const written = `${bytes[8]}.${bytes[9]}.${bytes[10]}`;
+      check(!version || written === version, `crate ${version || "default"}: USD wrote it as ${written}`);
       const layer = readCrate(bytes);
       const values = layer.prims.find((p) => p.name === "World")?.children.find((p) => p.name === "Values");
       const wrong = Object.entries(expected).filter(([k, want]) => !same(values?.attrs.get(k), want));

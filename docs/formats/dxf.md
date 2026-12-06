@@ -9,9 +9,9 @@ AutoCAD's drawing interchange file, published by Autodesk as the DXF Reference (
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#autocad-dxf-dxf) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md. The spec is Autodesk's DXF Reference (the R2018 copy is linked from the survey, with the older per-release references: R12, R13, R14, 2000, 2004, 2010, 2013). Section, group and entity names here are from the reference and the code, not checked against a file in this sweep |
 | Rodeo code | read: `web/src/import/dxf.ts` (the whole reader and the walk; also DWG's walk), `web/src/import/xclip.ts` (clipped inserts), `web/src/app/dxfImport.ts` (File > Import DXF, xref dialog), `web/src/convert/read.ts` (the converter); write: `web/src/export/dxf.ts` (R12 and the writer shared with 2000+), `web/src/export/dxfModern.ts` (2000 to 2018 helpers); versions: `web/src/convert/versions.ts` |
-| Checks | `web/src/export/dxf.check.ts` (writes every version, reads it back with `parseDxf`), `web/src/import/xclip.check.ts`, `web/src/import/dwg.check.ts` (the DXF walker's parts, and with `DWG_SAMPLES` each DWG against its DXF twin), `web/src/export/parts.check.ts` (pieces join to the same text), `web/src/convert/check.ts` (DXF class layers and round trip), `web/src/import/solids.check.ts` and `web/src/import/acis.check.ts` (the ACIS data of solids). There is no `dxf.check.ts` under `import/` |
+| Checks | `web/src/export/dxf.check.ts` (writes every version, reads it back with `parseDxf`), `web/src/import/xclip.check.ts`, `web/src/import/dwg.check.ts` (the DXF walker's parts, and with `DWG_SAMPLES` each DWG against its DXF twin, and LibreDWG's DXF files from 1.4 to 10 read as each is known to), `web/src/export/parts.check.ts` (pieces join to the same text), `web/src/convert/check.ts` (DXF class layers and round trip), `web/src/import/solids.check.ts` and `web/src/import/acis.check.ts` (the ACIS data of solids). There is no `dxf.check.ts` under `import/` |
 | References | ezdxf (MIT, Python; reads and writes ASCII and binary DXF of every version; used here as the audit: `python -m ezdxf audit`); ACadSharp (MIT, C#; DXF reader and writer, the cross-check for DWG too); LibreDWG (GPL-3.0, C; `out_dxf.c` and `out_dxfb.c` write DXF and binary DXF); LibreCAD's libdxfrw (its licence was not in the survey) and netDxf (licence not in the survey); IxMilia dxf-rs (licence not in the survey); Autodesk DXF Reference (free, published by Autodesk); PRONOM (the binary DXF releases as fmt/80 to fmt/85) |
-| Test files | public sample files only: LibreDWG's and ACadSharp's test data through `DWG_SAMPLES` (DWG and its DXF twin), and the writer's own output read back by Rodeo. No sample is run in this sweep |
+| Test files | public sample files only: LibreDWG's and ACadSharp's test data through `DWG_SAMPLES` (DWG and its DXF twin), and the writer's own output read back by Rodeo. LibreDWG's DXF files of 1.4, 2.10, 2.6, 9 and 10 were read by `dwg.check.ts` in the 2026-12-06 version sweep |
 | Last swept | 2026-12-06 against `baa91b41` |
 
 ## Versions
@@ -22,11 +22,11 @@ Marker: `$ACADVER` in the HEADER section (group 1 after group 9 `$ACADVER`), a v
 |---|---|---|---|
 | AutoCAD 1.0 | `MC0.0` | first release of the marker; no sample here. The reader takes any ASCII pairs and never looks at the marker, so it may parse; untested | ⬜ not tried |
 | AutoCAD 1.2 | `AC1.2` | pre-R9 ASCII; no sample; same as 1.0 | ⬜ not tried |
-| AutoCAD 1.4 | `AC1.40` | pre-R9 ASCII; no sample | ⬜ not tried |
-| AutoCAD 2.0 | `AC1.50` | pre-R9 ASCII; no sample | ⬜ not tried |
-| AutoCAD 2.10 | `AC2.10` | pre-R9 ASCII; no sample | ⬜ not tried |
-| AutoCAD 2.5 | `AC1002` | pre-R9 ASCII; no sample | ⬜ not tried |
-| AutoCAD 2.6 | `AC1003` | pre-R9 ASCII; no sample | ⬜ not tried |
+| AutoCAD 1.4 | `AC1.40` | LibreDWG's 1.4 file is another text layout altogether (`EXTENTS,1`, then the values separated by commas), not group codes; whether AutoCAD 1.4 wrote it or it is LibreDWG's own dump is not known | ⬜ refused: "not an ASCII DXF file (line 1 should hold a group code)" |
+| AutoCAD 2.0 | `AC1.50` | no sample | ❔ not tried |
+| AutoCAD 2.10 | `AC2.10` | group codes as R9's; a DOS end-of-file byte (Ctrl-Z) after `0 EOF`; REPEAT and ENDREP around entities make a rectangular array (ENDREP's 70 and 71 are the columns and rows, 40 and 41 the spacing) | 🟡 LibreDWG's file reads with every entity it has, but the REPEAT array comes in as its first item; SHAPE skipped |
+| AutoCAD 2.5 | `AC1002` | no sample | ❔ not tried |
+| AutoCAD 2.6 | `AC1003` | group codes as R9's; Ctrl-Z after `0 EOF`; 3DLINE (a line with z, before LINE took z) | 🟡 VERSIONS ✅: LibreDWG's two 2.6 files read with every entity count expected; SHAPE and 3DLINE skipped |
 | AutoCAD Release 9 | `AC1004` | no version branch in the reader; the same pairs as later releases | 🟡 read; ticked import |
 | AutoCAD Release 10 | `AC1006` | no version branch in the reader | 🟡 read; ticked import |
 | AutoCAD Release 11 and 12 | `AC1009` | the writer's default. Written without handles, owners or subclass markers (100); every polyline is POLYLINE with VERTEX and SEQEND; no LWPOLYLINE or ELLIPSE (an elliptical arc is a 64-segment polyline); layer and line type names cut to 31 characters with the other characters written as `_`; text past ASCII written as UTF-8 with no escapes, which Release 12 readers show wrongly | 🟡 read; 🟡 written (VERSIONS.md) |
@@ -50,13 +50,13 @@ Each line is one part of the file: a record type, a section, a group of fields. 
 Code: `web/src/import/dxf.ts` (`readPairs`, `linesOf`, `unicodeEscapes`, `NAME_CODES`), `web/src/app/fileio.ts` (`readDxfText`), `web/src/convert/read.ts` (`dxfPieces`, `isUtf8`), `web/src/export/dxfModern.ts` (`escapesText`, `encodedPrefix`)
 
 - [x] ✅ **ASCII group code and value pairs** — all — Rodeo: reads, writes — a code line (a whole number) then its value line; the breaks may be CR LF, CR or LF, and a piece boundary may fall inside one; a code line that is not a whole number fails with "not an ASCII DXF file"; a last code with no value is dropped. Written as one line each, a newline after the last
-- [x] ✅ **Section and record framing** — all — Rodeo: reads, writes — `0 SECTION`, `2` name, `0 ENDSEC`; each record starts at a group 0 whose value is its type; section names are read upper-cased; no SECTION at all fails with "no SECTION found, so this is not a DXF drawing"; `0 EOF` ends the file. Sections not read (CLASSES, THUMBNAILIMAGE) are skipped by name
+- [x] ✅ **Section and record framing** — all — Rodeo: reads, writes — `0 SECTION`, `2` name, `0 ENDSEC`; each record starts at a group 0 whose value is its type; section names are read upper-cased; no SECTION at all fails with "no SECTION found, so this is not a DXF drawing"; `0 EOF` ends the file, and nothing after it is read (AutoCAD 2.6 and 2.10 put DOS's end-of-file byte, Ctrl-Z, after it). Sections not read (CLASSES, THUMBNAILIMAGE) are skipped by name
 - [ ] 🟡 **Text encoding of the file** — all — Rodeo: reads — the whole file is taken as UTF-8 when its bytes are valid UTF-8, otherwise as windows-1252, read in 8 MB pieces. `$DWGCODEPAGE` is not read. A file in another ANSI code page (Shift-JIS, GBK, Big5, a Cyrillic page) that is not valid UTF-8 comes in as windows-1252, so its text is wrong; no such sample was checked. Writes: R12 writes UTF-8 for text past ASCII and does not write `$DWGCODEPAGE`
 - [ ] 🟡 **`\U+XXXX` escapes (2000 and 2004 files)** — through 2004 — Rodeo: reads, writes — read in names (groups 2, 6, 7, 8 of table entries, blocks, line types, text styles and layers), in TEXT and ATTRIB text (1), and in MTEXT (3 and 1). Only four hex digits are decoded: a five-digit escape (a code point above FFFF) is left as typed. Other text groups are not decoded. Written for each character past 7-bit ASCII and for a backslash (`\U+005C`), in names and text, by 2000 and 2004 only
 - [ ] ⬜ **`\M+nXXXX` escapes (MIF, multibyte text in R12 to 2004 files)** — R12 to 2004 — Rodeo: — — `\M+` then a digit for the code page (1 Shift-JIS, 2 Big5, 3 Korean Wansung, 4 Johab, 5 GB 2312) and four hex digits of the double-byte character; written by Asian AutoCADs in names and text. Not decoded: the escape stays as typed (DXF Reference, "Special Characters")
 - [ ] 🟡 **UTF-8 text (2007 on)** — 2007 on — Rodeo: reads, writes — read as UTF-8 when the bytes are valid (the same rule as above, not by the marker); written as it is, with no escapes and no code page
 - [ ] ⬜ **Binary DXF** — R10 on — Rodeo: — — sentinel `AutoCAD Binary DXF` at the start; the binary group codes and typed values are not decoded, and the import refuses the file as not ASCII. PRONOM lists six binary releases (fmt/80 to fmt/85). The layout is in the reference's binary section (not checked here); ezdxf and LibreDWG both read or write it
-- [ ] 🟡 **Pre-R9 ASCII (`AC1.2` to `AC1003`)** — pre-R9 — Rodeo: reads (untested) — the reader takes any ASCII pairs and never checks the marker, so such a file may parse. No sample, so the group codes of these releases are not confirmed to match R9's
+- [ ] 🟡 **Pre-R9 ASCII (`AC2.10`, `AC1003`)** — 2.10, 2.6 — Rodeo: reads — the reader takes any ASCII pairs and never checks the marker; LibreDWG's 2.10 and 2.6 files use R9's group codes and read (`dwg.check.ts`). 1.4's file is not in group codes and is refused; 1.0, 1.2, 2.0 and 2.5 have no sample
 
 ### HEADER section
 
@@ -157,6 +157,8 @@ Code: `web/src/import/dxf.ts` (`readOne`, the `switch` on the type, `default: sk
 - [ ] ⬜ **RAY and XLINE (infinite lines)** — all — Rodeo: — — skipped and counted; a drawing has no finite extent for them
 - [ ] ⬜ **MLINE (multiline)** — all — Rodeo: — — skipped and counted; its MLINESTYLE in OBJECTS is not read
 - [ ] ⬜ **SHAPE** — all — Rodeo: — — skipped and counted; it draws a shape from a shape (SHX) file, which is not read
+- [ ] ⬜ **3DLINE** — 2.6 to R10 — Rodeo: — — skipped and counted; a line with z from before LINE carried one (LibreDWG's 2.6, 9 and 10 files have one each)
+- [ ] ⬜ **REPEAT and ENDREP** — 2.10 — Rodeo: — — the entities between them are read once, as the array's first item; ENDREP's 70 (columns), 71 (rows), 40 and 41 (spacing) are not read, and both records are counted as skipped (LibreDWG's 2.10 file)
 - [ ] ⬜ **OLE2FRAME** — all — Rodeo: — — skipped and counted; its embedded object and picture are not read
 - [ ] ⬜ **PDFUNDERLAY, DWFUNDERLAY, DGNUNDERLAY** — newer releases — Rodeo: — — skipped and counted; an underlay refers to a file outside the drawing
 - [ ] ⬜ **TOLERANCE (feature control frame)** — all — Rodeo: — — skipped and counted
@@ -204,7 +206,6 @@ Code: `web/src/import/dxf.ts` (`xdicOf`)
 
 ## Open questions
 
-- **Pre-R9 ASCII files.** The comment on `DXF_READ` in `web/src/convert/versions.ts` says "Older ones use a layout the reader refuses", but the reader has no such check: it takes any ASCII pairs and never reads `$ACADVER`. So a file from 1.0 to 2.6 may already parse, and VERSIONS.md's "not supported" for those rows is a claim the code does not enforce. Their group codes are not checked against R9's, and no sample has been tried.
 - **Code pages.** The file is UTF-8 or windows-1252; `$DWGCODEPAGE` is never read. What a Shift-JIS, GBK or Big5 DXF of R12 or 2000 reads as has not been seen. The code gives no way to tell a windows-1252 file from a code page file that happens to be valid UTF-8.
 - **`\U+` escapes inside MTEXT.** `addText` decodes `\U+XXXX` before `mtextPlain` reads the MTEXT codes, so an escaped backslash (`\U+005C`) becomes `\` and starts a code: `a\U+005Cb` reads as `a` with the `b` lost. A TEXT is not affected (its codes are only `%%`). Not checked on a file; whether other programs write `\U+005C` in MTEXT is unknown.
 - **Hatch pattern scale (41) and double (52).** `hatchOf` reads the scale and drops it (`opt(41, 1)`), and the double flag too. The offsets of the pattern lines (45, 46) are used as they are. Whether AutoCAD's stored offsets already carry the scale is not checked on a file, so a patterned hatch may come in at the wrong spacing.
@@ -229,4 +230,4 @@ Code: `web/src/import/dxf.ts` (`xdicOf`)
 7. Mesh surfaces (PLANESURFACE, EXTRUDEDSURFACE and the rest) with the solids path, since their ACIS data is already read (Surfaces line; add them to `ACIS_TYPES`).
 8. Import IMAGE with its IMAGEDEF path and clip boundary, and WIPEOUT as a filled shape (IMAGE, WIPEOUT, IMAGEDEF lines).
 9. Read the binary DXF form (its sentinel, then binary group codes and values), from the reference's binary section (the Binary DXF row in Versions and the binary line under file form).
-10. Try the pre-R9 ASCII samples through the reader and move the 1.0 to 2.6 rows to read or refused (Pre-R9 line, Versions rows).
+10. Read 2.10's REPEAT arrays (ENDREP's columns, rows and spacing) and draw 3DLINE as a line; moves the REPEAT and 3DLINE lines and the 2.10 row.

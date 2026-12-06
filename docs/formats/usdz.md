@@ -9,7 +9,7 @@ Pixar's Universal Scene Description: a layer of prims (named nodes, each with a 
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#usd-usdz-usd-usda-usdc) has the import/export tick for every version |
 | Byte notes | none in the repo yet; the crate layout is in OpenUSD's source (`crateFile.cpp`, not read here) |
 | Rodeo code | read: `web/src/import/usd.ts` (text and prims), `web/src/import/usdc.ts` (crate), `web/src/import/zip.ts` (the package); write: `web/src/export/usd.ts` (text and `.usdz`), `web/src/features/usdz/model.ts` (AR export, via three.js) |
-| Checks | `web/src/import/usd.check.ts` (reads what Rodeo writes, a hand-written layer, and with `BLENDER` set, Blender's and pxr's files); `web/src/export/usd.check.ts` (the writer, read back) |
+| Checks | `web/src/import/usd.check.ts` (reads what Rodeo writes, a hand-written layer, and with `BLENDER` set, Blender's and pxr's files: pxr writes the scene in every crate version from 0.4.0 to 0.12.0, and each must say the version asked for and read); `web/src/export/usd.check.ts` (the writer, read back) |
 | References | PixarAnimationStudios/OpenUSD (Apache-2.0; `crateFile.cpp` for crate versions, `CHANGELOG.md` for crate defaults; the reference for the text grammar and the composition rules). lighttransport/LightUSD (formerly TinyUSDZ; reads and writes USDA, USDC and USDZ; licence NOASSERTION by the API). Kroxilon/usdc-parser (MIT; a 010 Editor template of crate records; stale). usd-wg/assets (Apache-2.0; the USD Working Group's test assets). assimp `code/AssetLib/USD` (BSD-3-Clause). Apple's `usdchecker` and the USDZ packaging notes in the OpenUSD docs |
 | Test files | public: usd-wg/assets. Blender's and pxr's own files are made at run time by the check when `BLENDER` is set, and are not committed |
 | Last swept | 2026-12-06 against `baa91b41` |
@@ -21,12 +21,13 @@ How each version is told apart and what changed in its layout. Import/export tic
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
 | USD text (usda 1.0) | first line `#usda 1.0` | the text grammar: layer metadata in `( … )`, prims `def`/`over`/`class`, properties with qualifiers, `@asset@` and `<path>` values | ✅ import (VERSIONS; checked on Export USD's text and a hand-written layer); export 🟡, see Writer |
-| USD crate 0.4.0 | `PXR-USDC`, then 0.4.0 at bytes 8 to 10 | the oldest crate read (older is refused with its version named); LZ4-compressed sections, Pixar's integer coding; array counts are u32 before 0.7.0 (per the code) | ✅ read: pxr-written 0.4.0 file in the check (commit ee49e5e0, USD 25.02) |
-| USD crate 0.5.0 to 0.6.0 | `PXR-USDC`, 0.5.0 and 0.6.0 | compressed integer arrays from 0.5.0; compressed float arrays (`i` and `t` lookup codes) from 0.6.0 (per the code's thresholds) | 🟡 the thresholds come from the code; no pxr-written 0.5.0 or 0.6.0 file is named in the checks |
-| USD crate 0.7.0 | `PXR-USDC`, 0.7.0 | array counts become u64 (per the code) | ✅ read: pxr-written 0.7.0 file in the check (commit ee49e5e0; `usd.check.ts`, the `0.7.0` case) |
-| USD crate 0.8.0 | `PXR-USDC`, 0.8.0 | payloads carry a layer offset (two f64 after the asset and prim, per the code) | ❔ the payload read follows the code's threshold; no 0.8.0 file named in the checks (the check says 0.8.0 is needed for payloads) |
-| USD crate 0.9.0 | `PXR-USDC`, 0.9.0 | none the reader needs beyond 0.8.0, as far as the code shows | ✅ read: pxr-written 0.9.0 file (commit ee49e5e0) |
-| USD crate 0.10 to 0.15 | `PXR-USDC`, 0.10 to 0.15 | unknown: no OpenUSD source read for these here; the survey gives 0.15 for 26.08 with the weakest source | 🟡 VERSIONS ticks 0.7 to 0.10 import; the newest pxr crate in the check is what Blender bundles, not a named version (see Open questions) |
+| USD crate 0.4.0 | `PXR-USDC`, then 0.4.0 at bytes 8 to 10 | the oldest crate read (older is refused with its version named); LZ4-compressed sections, Pixar's integer coding; array counts are u32 before 0.7.0 (per the code) | ✅ read: pxr-written 0.4.0 file in the check (USD 25.02) |
+| USD crate 0.5.0 to 0.6.0 | `PXR-USDC`, 0.5.0 and 0.6.0 | compressed integer arrays from 0.5.0; compressed float arrays (`i` and `t` lookup codes) from 0.6.0 (per the code's thresholds) | ✅ read: pxr-written 0.5.0 and 0.6.0 files in the check |
+| USD crate 0.7.0 | `PXR-USDC`, 0.7.0 | array counts become u64 (per the code) | ✅ read: pxr-written 0.7.0 file in the check |
+| USD crate 0.8.0 | `PXR-USDC`, 0.8.0 | payloads carry a layer offset (two f64 after the asset and prim, per the code); pxr won't write a payload in an older crate and writes 0.8.0 instead of the version asked for | ✅ read: pxr-written 0.8.0 file with a payload in the check |
+| USD crate 0.9.0 | `PXR-USDC`, 0.9.0 | none the reader needs beyond 0.8.0, as far as the code shows; USD 25.02's default | ✅ read: pxr-written 0.9.0 file (the default) in the check |
+| USD crate 0.10 to 0.12 | `PXR-USDC`, 0.10.0, 0.11.0 and 0.12.0 | unknown: no OpenUSD source read for these here; nothing the reader needs changes in the files tried | ✅ read: pxr-written 0.10.0, 0.11.0 and 0.12.0 files with a payload in the check (0.12.0 is the newest USD 25.02 writes) |
+| USD crate 0.13 to 0.15 | `PXR-USDC`, 0.13 to 0.15 | unknown: the survey gives 0.15 for USD 26.08 with the weakest source | ❔ not tried: USD 25.02 writes none of them; the reader takes any version from 0.4.0 on |
 | USDZ package | a zip whose first file is the root layer; no version marker | stored (uncompressed) entries, each data run on a 64-byte boundary (the writer pads with an extra field) | ✅ import (VERSIONS); export 🟡 (Blender reads it; Apple's validator not run) |
 
 ## Ledger
@@ -160,9 +161,8 @@ Code: `web/src/export/usd.ts` (`usdScene`, `meshPrim`, `materialPrim`, `addTrian
 
 Things the code, checks or commits say are unexplained or unproven.
 
-- **Crate versions in VERSIONS.** [docs/VERSIONS.md](../VERSIONS.md#usd-usdz-usd-usda-usdc) says the binary form is "crate 0.7 to 0.10". The reader accepts 0.4.0 and on (`usdc.ts` head, commit ee49e5e0), and the check names 0.4.0, 0.7.0 and "its newest" (the `pxr` inside Blender). The survey's dcc-other entry gives 0.9.0 as the default for new files and marks 0.10 to 0.15 unconfirmed. The ticked row should name what was read (0.4.0, 0.7.0, 0.9.0) and leave 0.8.0 and 0.10 and up open.
 - **Spec-type numbers.** The SPECS kinds are 1 (attribute), 6 (prim), 7 (pseudo root) and 8 (relationship), as the code has them. The check's pxr-written crates read back correctly, which bears them out for the files tried, but they were not cross-read against OpenUSD's `crateFile.cpp` here.
-- **Version thresholds.** The code changes behaviour at crate versions 0.5.0 (compressed integers), 0.6.0 (compressed floats), 0.7.0 (u64 counts) and 0.8.0 (payload layer offsets). These are as the code has them; they are not cross-checked against OpenUSD's changelog in the repo.
+- **Version thresholds.** The code changes behaviour at crate versions 0.5.0 (compressed integers), 0.6.0 (compressed floats), 0.7.0 (u64 counts) and 0.8.0 (payload layer offsets). pxr-written files in each version from 0.4.0 to 0.12.0 read, which bears them out for what those files hold; they are not cross-checked against OpenUSD's changelog in the repo.
 - **Vector arrays.** Arrays of vectors, quaternions and matrices are read uncompressed. If OpenUSD writes them compressed in some crate version, they would be read wrong; no check file has one.
 - **Text `#usda` version.** The version digits are not read, so a future `#usda 1.1` is accepted and read with this grammar.
 - **Rotate orders.** Only XYZ (triple) and single-axis rotate ops are handled. Other orders are silently dropped, which turns a transform wrong without a count.
@@ -183,5 +183,5 @@ The most useful work left on this format, best first. Each names the ledger line
 6. Make BasisCurves and Points into geometry (lines, or small markers as the curve and point readers do); moves the three 🟠 curve and point lines.
 7. Read PointInstancer prototypes and their instance transforms as symbols, reusing the tree the FBX and Rhino readers use; moves the PointInstancer line and the instanceable line.
 8. Add the other rotate orders (`rotateXZY`, `rotateYXZ`, `rotateYZX`, `rotateZXY`, `rotateZYX`) to `opMatrix`, with a check; moves the rotate-orders line.
-9. Check each crate version named in the Versions table (0.5.0, 0.6.0, 0.8.0, 0.10 to 0.15) against a file written by a pxr of that version, and fix the VERSIONS row to name what was read; moves the crate Versions rows and the lists and payload lines.
+9. Read crate 0.13 to 0.15 files from a newer OpenUSD (26.x) in `usd.check.ts`, as 0.4.0 to 0.12.0 are read from Blender 4.4's USD 25.02; moves the 0.13 to 0.15 Versions row.
 10. Run `usdchecker` or Apple's validator on a `.usdz` from the writer and record the result; moves the USDZ packaging and AR export lines.

@@ -9,9 +9,9 @@ IGES, the Initial Graphics Exchange Specification, is the older neutral format f
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#iges-igs-iges) has the import/export tick for every version |
 | Byte notes | none in FORMAT.md; the sections and entities below are from `export/iges.ts` and the IGES 5.3 specification (published, cited by ixmilia/iges) |
 | Rodeo code | read: `web/src/import/step.ts` (`readIges`), `web/src/import/occt.ts`; write: `web/src/export/iges.ts` |
-| Checks | `web/src/export/iges.check.ts` (writer, sections, directory pointers, entities), `web/src/import/step.check.ts` (IGES two-object model read back) |
+| Checks | `web/src/export/iges.check.ts` (writer, sections, directory pointers, entities), `web/src/import/step.check.ts` (IGES two-object model read back, and Inventor 2019's 10 mm cube, an IGES 5.3 file occt-import-js ships in its package) |
 | References | open-source survey (`kernels-neutral`, IGES entry): [cbernardo/libIGES](https://github.com/cbernardo/libIGES) (C++, IGES 5.3 reader and writer, LGPL-2.1, including form 15 of entity 406), [pyvista/pyiges](https://github.com/pyvista/pyiges) (Python reader, MIT), [ixmilia/iges](https://github.com/ixmilia/iges) (C#, MIT, with a sample-file index), [fougue/mayo](https://github.com/fougue/mayo) (BSD-2-Clause, IGES 5.3 through OCCT), OCCT TKDEIGES (LGPL-2.1); the IGES 5.3 specification from uspro.org (published) |
-| Test files | public: the sample files indexed by ixmilia/iges (wiz-worx IGES classes 1 and 2); the two-object model the checks write themselves |
+| Test files | public: the sample files indexed by ixmilia/iges (wiz-worx IGES classes 1 and 2); the two-object model the checks write themselves; Inventor 2019's `Cube 10x10.igs` (5.3) from occt-import-js's test files, read by `step.check.ts`; pythonocc-core's `testfile.igs` (Rhino, 5.2) and `example_45_faces.iges` (OpenCascade 6.9, 5.3), read once by hand in the 2026-12-06 version sweep |
 | Last swept | 2026-12-06 against `baa91b41` |
 
 ## Versions
@@ -22,8 +22,8 @@ How each version is told apart and what changed in its layout. Import/export tic
 |---|---|---|---|
 | IGES 4.0 | Global section version flag 6 | unknown: no file seen | VERSIONS.md: import ❔ (untested), export ⬜. Ledger: ⬜ no file tried |
 | IGES 5.1 | Global section version flag 9 | unknown: no file seen | VERSIONS.md: import ❔ (untested), export ⬜. Ledger: ⬜ no file tried |
-| IGES 5.2 | Global section version flag 10 | unknown: no file seen | VERSIONS.md: import ❔ (untested), export ⬜. Ledger: ⬜ no file tried |
-| IGES 5.3 | Global section version flag 11 | the last version; form 15 of entity 406 (Name property) is the one the writer uses, which libIGES supports too (survey). Other 5.2 to 5.3 changes not checked here | VERSIONS.md: import ✅, export 🟡 (`5.3`, the default). Ledger: 🟡 written by `export/iges.ts`; read by OpenCascade, not checked per entity |
+| IGES 5.2 | Global section version flag 10 | unknown | VERSIONS.md: import 🟡, export ⬜. Ledger: one public file Rhino wrote (version flag 10) reads to one flat part of 124 triangles, by hand; not compared with another reader |
+| IGES 5.3 | Global section version flag 11 | the last version; form 15 of entity 406 (Name property) is the one the writer uses, which libIGES supports too (survey). Other 5.2 to 5.3 changes not checked here | VERSIONS.md: import ✅, export 🟡 (`5.3`, the default). Ledger: 🟡 written by `export/iges.ts`; read by OpenCascade, not checked per entity: Inventor 2019's cube in `step.check.ts`, OpenCascade 6.9's 45 faces by hand |
 
 ## Ledger
 
@@ -96,7 +96,7 @@ Import of all of these goes to OpenCascade. The 🟠 lines say OpenCascade may r
 
 - **Trimmed surface field N1.** The writer sets 144's N1 to 1 and N2 to 0. The spec's meaning of N1 (whether the outer boundary is the surface's own, or the trimming curves are...) is not checked here, and no other program has opened the file yet.
 - **Directory status numbers.** `iges.ts` names its status constants (`00000000`, `00010000`, `00000200`, `00010500`) by role; the status-number fields (blank status, subordinate, entity use, hierarchy) are not checked digit by digit against the spec.
-- **Import of 4.0, 5.1 and 5.2.** VERSIONS.md has these as untested. Nothing in the code is written for them, and no file was tried.
+- **Import of 4.0, 5.1 and 5.2.** VERSIONS.md has 4.0 and 5.1 as untested and 5.2 as 🟡: one Rhino file of 5.2 read, by hand, with nothing to compare it to. Nothing in the code is written for any of them; OpenCascade reads them as it reads 5.3.
 - **Import tick.** VERSIONS.md gives IGES 5.3 import ✅; the ledger keeps the import lines at 🟠 because Rodeo doesn't check which entity types OpenCascade reads.
 - **Levels.** Layers become levels numbered in order, with no name; the export guide says so. Whether a numbered level is enough for a CAD program to show the layer is untested.
 - **Colours on import.** OpenCascade gives face colours from 314 references; how it maps a colour given on a directory entry rather than on the entity is not checked.
@@ -106,7 +106,7 @@ Import of all of these goes to OpenCascade. The 🟠 lines say OpenCascade may r
 
 1. Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so the round trip is checked without OpenCascade. Moves the writer lines from 🟡 to ✅ where every field is read back.
 2. Write circular arcs (100) and the analytic surfaces (190, 192, 194, 196, 198) for curved faces, instead of flat facets. Moves the writer's curve gap and the 190 to 198 lines.
-3. Import IGES 4.0, 5.1 and 5.2 files (the public corpus of ixmilia/iges) and record what each contains. Moves the three untested version rows.
+3. Import IGES 4.0 and 5.1 files (the public corpus of ixmilia/iges), and a 5.2 file in a check against another reader's counts, and record what each contains. Moves the three older version rows.
 4. Read the Global section units (parameters 14 and 15) on import and say when they are not millimetres. Moves the Global section line from 🟠.
 5. Read 406 forms 1, 2, 5 and 8 (drawing, units, level names, sheet) so levels keep their names on import.
 6. Write subfigures (308, 408) for repeated blocks, instead of writing each copy out in full. Moves the 308 and 408 lines.

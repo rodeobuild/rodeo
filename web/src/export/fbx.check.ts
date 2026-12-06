@@ -5,9 +5,16 @@
 // Each file must carry its version twice (after the magic and in the footer), and Rodeo's own reader
 // (import/fbx.ts) must read it back with the same triangles, corners, colours, opacity and names. The
 // 7.4 file (the default) must stay byte for byte what it was before versions were added, which is
-// checked against a SHA-256 taken from the file written then.
+// checked against a SHA-256 taken from the file written then. With BLENDER set to the Blender binary
+// (BLENDER=/Applications/Blender.app/Contents/MacOS/Blender), Blender imports every version's files
+// too: it must say the version it read, find the drawing's three objects with their triangles and
+// bounds, and place the symbol model's objects as it does from the 7.4 file.
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./fbx.ts";
 import type { Model3D } from "./scene3d.ts";
 import { parseFbx } from "../import/fbx.ts";
@@ -148,6 +155,75 @@ for (const version of FBX_VERSIONS) {
   check(Object.keys(back.skipped).length === 0, `${label}: nothing skipped`);
 
   checkSymbolTrip(label, parseFbx(exportFbx(SYMBOL_MODEL, WHEN, version)), check);
+}
+
+// ---- every version: Blender reads it --------------------------------------------------------------
+
+/** Blender's script: imports argv[0] and prints the FBX version it read and each mesh object's triangles, bounds (metres, z up) and parent. */
+const BLENDER_IMPORT = `import bpy, sys, json
+argv = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.fbx(filepath=argv[0])
+bpy.context.view_layer.update()
+out = {}
+for o in bpy.data.objects:
+    if o.type != 'MESH':
+        continue
+    pts = [o.matrix_world @ v.co for v in o.data.vertices]
+    out[o.name] = {"polygons": len(o.data.polygons), "parent": o.parent.name if o.parent else None,
+                   "min": [round(min(p[i] for p in pts), 4) for i in range(3)], "max": [round(max(p[i] for p in pts), 4) for i in range(3)]}
+print("JSON " + json.dumps(out, sort_keys=True))
+`;
+
+const blender = process.env.BLENDER;
+if (!blender) {
+  console.log("skip Blender checks: set BLENDER to the Blender executable to run them");
+} else {
+  const dir = mkdtempSync(join(tmpdir(), "rodeo-fbx-versions-"));
+  const script = join(dir, "import.py");
+  writeFileSync(script, BLENDER_IMPORT);
+  type Seen = { version: number; objects: Record<string, { polygons: number; parent: string | null; min: V3; max: V3 }> };
+  /** What Blender reads in a file: the version its importer reports, and the mesh objects. */
+  const blenderReads = (file: string): Seen => {
+    const log = execFileSync(blender, ["--background", "--factory-startup", "--python", script, "--", file], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 600_000 });
+    const json = log.split("\n").find((l) => l.startsWith("JSON "));
+    return { version: Number(/FBX version: (\d+)/.exec(log)?.[1] ?? NaN), objects: json ? JSON.parse(json.slice(5)) : {} };
+  };
+  // the drawing in metres, z up, as Blender places it
+  const want: Record<string, { min: V3; max: V3 }> = {
+    Cube: { min: [0, 0, 0], max: [1, 1, 1] },
+    Pillar: { min: [2, 0, 0], max: [2.5, 0.5, 3] },
+    Slab: { min: [0, 0, 3], max: [3, 3, 3.1] },
+  };
+  let symbol74 = "";
+  const symbols: [FbxVersion, string][] = [];
+  for (const version of FBX_VERSIONS) {
+    const label = `FBX ${version} in Blender`;
+    const drawingFile = join(dir, `drawing-${version}.fbx`);
+    writeFileSync(drawingFile, exportFbx(drawing, WHEN, version));
+    const seen = blenderReads(drawingFile);
+    check(seen.version === FILE_VERSION[version], `${label}: Blender reads it as version ${seen.version}`);
+    const names = Object.keys(seen.objects).sort().join(",");
+    const problems: string[] = [];
+    if (names !== "Cube,Pillar,Slab") problems.push(`objects ${names}`);
+    for (const [name, w] of Object.entries(want)) {
+      const o = seen.objects[name];
+      if (!o) continue;
+      if (o.polygons !== 12) problems.push(`${name} has ${o.polygons} triangles`);
+      if (![0, 1, 2].every((i) => near(o.min[i], w.min[i]) && near(o.max[i], w.max[i]))) problems.push(`${name} spans ${o.min} to ${o.max}`);
+    }
+    check(problems.length === 0, `${label}: Cube, Pillar and Slab, 12 triangles each, where the drawing has them${problems.length ? ` (${problems.join("; ")})` : ""}`);
+    const symbolFile = join(dir, `symbol-${version}.fbx`);
+    writeFileSync(symbolFile, exportFbx(SYMBOL_MODEL, WHEN, version));
+    const symbol = JSON.stringify(blenderReads(symbolFile).objects);
+    if (version === "7.4") symbol74 = symbol;
+    symbols.push([version, symbol]);
+  }
+  const count = Object.keys(JSON.parse(symbol74 || "{}")).length;
+  for (const [version, symbol] of symbols) {
+    if (version === "7.4") continue;
+    check(count > 0 && symbol === symbol74, `FBX ${version} in Blender: the symbol model's ${count} objects, triangles, bounds and parents as from the 7.4 file`);
+  }
 }
 
 if (failures > 0) {

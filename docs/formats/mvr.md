@@ -6,7 +6,7 @@ My Virtual Rig is the scene file that lighting design and visualisation software
 |---|---|
 | Kind | exchange |
 | Extensions | `.mvr` |
-| Versions | [docs/VERSIONS.md](../VERSIONS.md#my-virtual-rig-mvr) has the import/export tick for every version (all three still ⬜, see Open questions) |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#my-virtual-rig-mvr) has the import/export tick for every version: 1.5 🟡 both ways (Rodeo's own reader only), 1.4 and 1.6 ❔ on import |
 | Byte notes | none in FORMAT.md; the layout is the DIN SPEC 15801 text in mvrdevelopment/spec `mvr-spec.md` (not archived in this repo) |
 | Rodeo code | read: `web/src/features/theatre/patch/mvr.ts` (`parseMvr`, `instrumentTypeOf`), `web/src/features/theatre/patch/exchange.ts` (`xmlOf`, `placeMvr`, `importMvr`); write: `web/src/features/theatre/patch/mvr.ts` (`mvrXml`, `fixtureXml`, `colourOf`, `uuidOf`), `web/src/features/theatre/patch/exchange.ts` (`exportMvr`) |
 | Checks | `web/src/features/theatre/patch/mvr.check.ts` (round trip of Rodeo's own XML, and a hand-written file from another program with a fixture nested in a child list) |
@@ -20,9 +20,9 @@ How each version is told apart and what changed in its layout. Import/export tic
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| MVR 1.4 | root `GeneralSceneDescription` with `verMajor="1" verMinor="4"` (inferred from the other versions' markers; no 1.4 file was seen) | unknown: no file and no source here gives 1.4's layout | ⬜ no 1.4 file tried. The reader ignores the version, so it may open one; not checked |
-| MVR 1.5 | `verMajor="1" verMinor="5"`, which Rodeo's own export writes (`mvrXml`) | unknown: the survey has no 1.5 text | 🟡 Rodeo writes this header and layout. Checked only against Rodeo's own reader (`mvr.check.ts`), never against another 1.5 reader |
-| MVR 1.6 | `verMajor="1" verMinor="6"` (DIN SPEC 15801:2023-12, Table 2 as the survey reads it) | the changes from 1.5 are in the spec repo's proposal folder, not read here | ⬜ no 1.6 file seen. Rodeo doesn't write 1.6; it reads the parts marked below in any version |
+| MVR 1.4 | root `GeneralSceneDescription` with `verMajor="1" verMinor="4"` (inferred from the other versions' markers; no 1.4 file was seen) | unknown: no file and no source here gives 1.4's layout | ❔ VERSIONS: import untested, export ⬜. The reader ignores the version, so it may open one; no 1.4 file tried |
+| MVR 1.5 | `verMajor="1" verMinor="5"`, which Rodeo's own export writes (`mvrXml`) | unknown: the survey has no 1.5 text | 🟡 VERSIONS: import and export 🟡, the default written. Rodeo writes this header and layout; checked only against Rodeo's own reader (`mvr.check.ts`), never against another 1.5 reader |
+| MVR 1.6 | `verMajor="1" verMinor="6"` (DIN SPEC 15801:2023-12, Table 2 as the survey reads it) | the changes from 1.5 are in the spec repo's proposal folder, not read here | ❔ VERSIONS: import untested, export ⬜. No 1.6 file seen. Rodeo doesn't write 1.6; it reads the parts marked below in any version |
 
 ## Ledger
 
@@ -91,7 +91,6 @@ Code: `web/src/features/theatre/patch/mvr.ts` (the walk in `parseMvr`)
 
 Things seen in the code or the survey that nobody has explained yet.
 
-- docs/VERSIONS.md has MVR 1.4, 1.5 and 1.6 at ⬜ for import and export, while `web/src/features/theatre/patch/mvr.ts` reads and writes an MVR scene (Stage > Lighting Paperwork > Export MVR and Import MVR). The table needs a decision: tick 1.5 for export on the strength of Rodeo's own reader, or leave it until another reader opens a Rodeo file.
 - The writer declares 1.5. The survey has no 1.5 text, so whether a Rodeo file is a valid 1.5 file, or only a 1.6 file whose consumers ignore the version, is not checked.
 - GDTFSpec names a `.gdtf` that the archive doesn't contain. Whether a visualiser needs that GDTF to draw the instrument is not checked. The survey's MVR entry says it refers to "linked GDTF files", so a file without them may not show.
 - The rotation is dropped both ways: `mvrXml` writes the identity and `parseMvr` ignores the first three triples, so an instrument's aim (Rodeo's `aimDeg`) is lost in the file. The header of `mvr.ts` lists what is left out but doesn't mention aim.
@@ -102,7 +101,7 @@ Things seen in the code or the survey that nobody has explained yet.
 
 ## Next
 
-1. Tick the MVR versions in docs/VERSIONS.md by testing Rodeo's 1.5 export in pymvr (`open-stage/python-mvr`) and in libMVRgdtf, and by validating it against the MVR XSD in `mvrdevelopment/tools`; moves Zip container, Root element and version, Layer, ChildList, Matrix origin and Fixture name to ✅.
+1. Move MVR 1.5 to ✅ in docs/VERSIONS.md (and try a 1.4 and a 1.6 file) by testing Rodeo's 1.5 export in pymvr (`open-stage/python-mvr`) and in libMVRgdtf, and by validating it against the MVR XSD in `mvrdevelopment/tools`; moves Zip container, Root element and version, Layer, ChildList, Matrix origin and Fixture name to ✅.
 2. Read a GDTF file (see [gdtf.md](gdtf.md)) so GDTFSpec can name a real file, then embed the GDTF on export; moves GDTFSpec to ✅ and Embedded GDTF members from ⬜ to 🟡.
 3. Read the Matrix rotation on import and write the aim on export; moves Matrix rotation from ⬜ to 🟡.
 4. Read Color back to the gel on import and check the round trip; moves Color to ✅.

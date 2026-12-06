@@ -426,6 +426,8 @@ function readPairs(text: string | Iterable<string>): Pair[] {
       // a name (of a table entry or block, a line type, a text style, a layer) written before AutoCAD 2007 holds
       // any character past ASCII as \U+XXXX; decoded here so an entity finds the layer its name spells
       pairs.push({ code: n, value: NAME_CODES.has(n) && line.includes("\\U+") ? unicodeEscapes(line) : line });
+      // the file ends at its EOF; what follows isn't read (AutoCAD 2.10 and 2.6 put DOS's end-of-file byte, Ctrl-Z, after it)
+      if (n === 0 && line.trim().toUpperCase() === "EOF") break;
     }
     index++;
   }

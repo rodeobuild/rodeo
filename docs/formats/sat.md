@@ -11,20 +11,21 @@ ACIS is the B-rep solid kernel of Spatial (a Dassault Systèmes company). Its sa
 | Rodeo code | read: `web/src/import/acis.ts` (SAT and SAB into the neutral model), `web/src/import/brep.ts` (the model), `web/src/import/solids.ts` (a DWG or DXF's solids meshed once per block), `web/src/import/brepStep.ts` (the model written as STEP for OpenCascade to mesh); write: none (ACIS is not written) |
 | Checks | `web/src/import/acis.check.ts` (boxes and cylinders hand-written by `acis.fixture.ts` at versions 400 and 700, topology and geometry, the DWG samples when `DWG_SAMPLES` is set), `web/src/import/solids.check.ts`, `web/src/import/brepStep.check.ts` |
 | References | open-source survey (`kernels-neutral`, ACIS entry; `mcad-native` for ASM): [mozman/ezdxf](https://github.com/mozman/ezdxf) (Python, MIT; SAT field order from version 700), [jmplonka/InventorLoader](https://github.com/jmplonka/InventorLoader) (Python, GPL-2.0, facts only; SAB tags and ASM version gates), [monozukuri-ai/inventor-kit](https://github.com/monozukuri-ai/inventor-kit) (ASM SAB versions 22000 to 23200 in Inventor parts; licence unclear, facts only), the SAT 7.0 spec (a copy, not official) |
-| Test files | public: the DWG and DXF sample files of acadsharp and LibreDWG that `acis.check.ts` reads through `DWG_SAMPLES` (its 109 solids, all meshed); `acis.fixture.ts` writes the rest |
+| Test files | public: the DWG and DXF sample files of acadsharp and LibreDWG that `acis.check.ts` reads through `DWG_SAMPLES` (131 bodies in the 2026-12-06 run, every one read and meshed: versions 106, 400, 20800, 21200, 21500, 21800 and 22300); `acis.fixture.ts` writes the rest |
 | Last swept | 2026-12-06 against `baa91b41` |
 
 ## Versions
 
-How each version is told apart and what changed in its layout. Import/export ticks stay in docs/VERSIONS.md; the Ledger column repeats them and says what Rodeo knows. Rows past VERSIONS.md's two are the versions the code and commit b1afdb58 name.
+How each version is told apart and what changed in its layout. Import/export ticks stay in docs/VERSIONS.md; the Ledger column repeats them and says what Rodeo knows. Rows past VERSIONS.md's three are the versions the code and commit b1afdb58 name.
 
 | Version | Marker in the file | What changes from the version before | Ledger |
 |---|---|---|---|
-| ACIS 1.5 to 7.0 (SAT and SAB, versions 400 to 700) | first header number 400 to 700; SAB `ACIS BinaryFile` | from 500 edges carry their start and end parameters (`PARAMS_FROM`); from 700 each record has an id and a pattern pointer after its attribute pointer (`ID_FROM`) | VERSIONS.md: import 🟡, export ⬜. Ledger: 🟡 read inside DWG and DXF, and written as fixtures at 400 and 700 in `acis.check.ts`; a `.sat` file alone not opened |
-| ACIS R8 and newer (version 20800 and up) | first header number 20800 or higher | the same records with the version's extra fields. The reader's `optionalInt` skips the vertex reference count written from about 21000 on | VERSIONS.md: import 🟡, export ⬜. Ledger: 🟡 read from the DWG and DXF samples (commit b1afdb58 reports versions 106 to 22300 read) |
-| Version 106 (R13 and R14 DWG) | first header number 106 | logicals written as 0 and 1, not as tags; a shell has no wire pointer | 🟡 read from the DWG samples (commit b1afdb58 names 106 among the versions read; the shell reader in `acis.ts` handles the missing wire) |
+| ACIS 1.6 to 7.0 (SAT and SAB, versions 106 to 700) | first header number 106 to 700; SAB `ACIS BinaryFile` | from 500 edges carry their start and end parameters (`PARAMS_FROM`); from 700 each record has an id and a pattern pointer after its attribute pointer (`ID_FROM`) | VERSIONS.md: import 🟡, export ⬜. Ledger: 🟡 106 (Release 13 and 14) and 400 (AutoCAD 2000) read from the public DWG and DXF samples; 500 to 700 only as the check's fixtures (400 and 700); a `.sat` file alone not opened |
+| ACIS R8 and newer, Spatial's (800 and up) | first header number above 700 from Spatial's own ACIS | not measured: no file Spatial's ACIS saved is in the samples. The numbers AutoCAD writes from 2004 on come with an Autodesk ShapeManager product string, so they have their own row | VERSIONS.md: import ❔ (untested), export ⬜ |
+| Autodesk ShapeManager (20800 to 22300) | first header number 20800 (AutoCAD 2004 format), 21200 (2007), 21500 (2010), 21800 (2013), 22300 (2018); the product string names ASM | the same records with the version's extra fields. The reader's `optionalInt` skips the vertex reference count written from about 21000 on | VERSIONS.md: import 🟡, export ⬜. Ledger: 🟡 every number read from the public samples (20800 to 21500 as SAT and SAB, 21800 and 22300 as SAB only) |
+| Version 106 (R13 and R14 DWG) | first header number 106 | logicals written as 0 and 1, not as tags; a shell has no wire pointer | 🟡 read: nine version-106 bodies in the public R13 and R14 samples (`acis.check.ts`); the shell reader in `acis.ts` handles the missing wire |
 | ASM BinaryFile4 and BinaryFile8 (Autodesk ShapeManager) | `ASM BinaryFile4` or `ASM BinaryFile8` after 15 bytes | ASM's own records and header on top of SAB; the same tags | 🟡 the DWG 2018 blob in `acis.ts`'s comment is read by the SAB reader (signature accepted). BinaryFile8 not checked; Inventor and Fusion solids are read by cadmpeg, not here |
-| Newest SAT numbering (21800 and up) | first header number 21800 | unknown: the survey's parser library gives 21800 for ACIS 21 and later, which does not match Spatial's glossary (not checked) | ⬜ not seen in a checked file |
+| Newest SAT numbering (21800 and up) | first header number 21800 | the survey's parser library gives 21800 for ACIS 21 and later, but AutoCAD writes 21800 in its 2013-format files with an ASM product string, so 21800 is ShapeManager's (row above) | 🟡 read: 21800 and 22300 bodies in the 2013 and 2018 samples |
 
 ## Ledger
 
@@ -34,7 +35,7 @@ Every part of an ACIS file, from the outside in. Each record's fields are read i
 
 Code: `web/src/import/acis.ts` (`tokenizeSat`, `tokenizeSab`, `parseAcisReport`, `isBinary`)
 
-- [ ] 🟡 **SAT header line** — 400 to 700 and 20800 up — Rodeo: reads — four numbers: version, record count, entity count, flags. Only the version is used (the 500 and 700 gates); the counts are not checked against the records
+- [ ] 🟡 **SAT header line** — 106 to 700 and 20800 to 22300 — Rodeo: reads — four numbers: version, record count, entity count, flags. Only the version is used (the 500 and 700 gates); the counts are not checked against the records
 - [ ] 🟠 **SAT application lines and resolution line** — SAT — Rodeo: skipped — records start at the first line that opens with a letter, so the product, date and resolution lines are passed over, not read
 - [ ] 🟡 **SAT records: name, values, `#`** — SAT — Rodeo: reads — each record is a name then values then `#`; values are `$n` pointers (`$-1` is none), numbers, `I` and `-I` for infinite bounds, `@n` strings (n characters after a space), keywords and braces for a subtype's block
 - [ ] 🟡 **SAT keyword flags** — SAT — Rodeo: reads — `reversed`, `reverse_v`, `double`, `out`, `T`, `yes` read as true; `forward`, `forward_v`, `single`, `in`, `F`, `no` as false
@@ -111,7 +112,7 @@ Code: `web/src/import/solids.ts`, `web/src/import/brepStep.ts`
 
 ## Open questions
 
-- **Version range.** VERSIONS.md says ACIS R8 and newer is 20800 and up. Commit b1afdb58 says Rodeo reads 106 to 22300, and the survey lists 21800 as "unverified". Which versions the DWG samples hold, and whether any file above 22300 has been read, isn't recorded.
+- **Above 22300.** AutoCAD writes 22300 in its 2018-format files, the newest format, and no sample has a higher number. Whether a later AutoCAD writes a higher ASM number inside a 2018-format file, and what it adds, is not seen.
 - **Subshell layout.** `acis.ts` says the subshell's layout is not confirmed and finds its faces by pointers. A file whose subshell holds faces Rodeo doesn't reach would lose them without a message.
 - **reverse_v.** Commit notes say reverse_v doesn't turn a face over, based on one corpus file (TS1's planes); "No other corpus file has reverse_v". Whether it changes the outward normal in other files is not known.
 - **The u interval of cones.** Every cone-surface file seen has `I I` for its u interval. A file with finite bounds would be read the same way, unchecked.

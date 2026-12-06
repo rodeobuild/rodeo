@@ -9,7 +9,7 @@ Autodesk's exchange format for scenes and models, spoken by Blender, 3ds Max, Ma
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#autodesk-fbx-fbx) has the import/export tick for every version |
 | Byte notes | none in the repo yet; the record layout is described by ufbx and Blender's importer (see References) |
 | Rodeo code | read: `web/src/import/fbx.ts`; write: `web/src/export/fbx.ts` |
-| Checks | `web/src/import/fbx.check.ts` (reads what the writer makes; Blender with `BLENDER` set); `web/src/export/fbx.check.ts` (each writer version, read back with Rodeo's reader) |
+| Checks | `web/src/import/fbx.check.ts` (reads what the writer makes; Blender with `BLENDER` set); `web/src/export/fbx.check.ts` (each writer version, 7.2 to 7.7, read back with Rodeo's reader, and with `BLENDER` set imported by Blender: the version it reports, each object's triangles and extents, and the symbol model's objects) |
 | References | ufbx/ufbx (MIT or the second licence the README gives; reads 3000 to 7700, 604 test files; `ufbx.c` header sizes at lines 8972 and 9398 and the 6100 ASCII case). blender/blender `scripts/addons_core/io_scene_fbx/parse_fbx.py` (GPL-2.0-or-later; facts only; the 7500 note). three.js `examples/jsm/loaders/FBXLoader.js` (MIT; rejects binary below 6400, ASCII below 7000). assimp `code/AssetLib/FBX` (BSD-3-Clause). Tavrin/fbx-rs (Apache-2.0; checked bit-exact against ufbx). Autodesk FBX SDK (closed; not used) |
 | Test files | public: assimp's test models; ufbx's 604 FBX test files (per its README); Blender's own. The check files write their own files at run time, and Blender writes its default version when asked |
 | Last swept | 2026-12-06 against `baa91b41` |
@@ -22,11 +22,11 @@ How each version is told apart and what changed in its layout. Import/export tic
 |---|---|---|---|
 | FBX 6.1 (6100) | binary: `Kaydara FBX Binary  ` NUL 0x1A NUL, then u32 `6100` at byte 23; ASCII: a `;` comment line with FBX (ufbx special-cases the 6100 ASCII form) | an older layout of the same records, with 32-bit offsets and a 13-byte null record (ufbx) | ⬜ the 32-bit path would read it; no 6.1 file tried |
 | FBX 7.1 (7100) | u32 `7100`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | 🟡 VERSIONS ticks import from a run over public samples (commit ca50a962), but no 7.1 file is in the repo's checks |
-| FBX 7.2 (7200) | u32 `7200`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | ✅ import (VERSIONS, public samples); export ✅ for the Rodeo reader, not checked by Blender (see Open questions) |
-| FBX 7.3 (7300) | u32 `7300` | same as 7.2 | ✅ import (VERSIONS); export as 7.2 |
-| FBX 7.4 (7400) | u32 `7400`; the default export | same as 7.2 | ✅ import and export; the default file, imported by Blender in the check (`BLENDER` set) |
-| FBX 7.5 (7500) | u32 `7500` | 64-bit record words: a 24-byte node header and a 25-byte null record (ufbx gives 25 from 7500 and 13 below); the records are otherwise the same | ✅ import (VERSIONS); export as 64-bit, read back by Rodeo's reader only |
-| FBX 7.7 (7700) | u32 `7700`; ASCII `; FBX 7.x.0 project file` | same as 7.5 in the records | ✅ import (VERSIONS); export as 7.5, read back by Rodeo's reader only |
+| FBX 7.2 (7200) | u32 `7200`; ASCII `; FBX 7.x.0 project file` | same records; 32-bit offsets | ✅ import (VERSIONS, public samples); export ✅: Blender 4.4 imports Rodeo's 7.2 file in `export/fbx.check.ts` (`BLENDER` set) |
+| FBX 7.3 (7300) | u32 `7300` | same as 7.2 | ✅ import (VERSIONS); export as 7.2, imported by Blender 4.4 in the check |
+| FBX 7.4 (7400) | u32 `7400`; the default export | same as 7.2 | ✅ import and export; the default file, imported by Blender in both checks (`BLENDER` set) |
+| FBX 7.5 (7500) | u32 `7500` | 64-bit record words: a 24-byte node header and a 25-byte null record (ufbx gives 25 from 7500 and 13 below); the records are otherwise the same | ✅ import (VERSIONS); export as 64-bit, imported by Blender 4.4 in the check |
+| FBX 7.7 (7700) | u32 `7700`; ASCII `; FBX 7.x.0 project file` | same as 7.5 in the records | ✅ import (VERSIONS); export as 7.5, imported by Blender 4.4 in the check |
 | ASCII FBX 7.x | `; FBX 7.x.0 project file` in the first 512 bytes | the same tree as text: `Name: values { … }`, arrays as `*count` with `a:` lines | 🟡 VERSIONS ticks import; the reader's text path is checked on hand-written files, not on a file Blender or another program wrote |
 
 ## Ledger
@@ -172,7 +172,6 @@ Code: `web/src/import/fbx.ts` (`meshesOf`, the `frame` and `rows`); `web/src/exp
 
 Things the code, checks or commits say are unexplained or unproven.
 
-- **Export ticks ahead of the checks.** [docs/VERSIONS.md](../VERSIONS.md#autodesk-fbx-fbx) ticks export ✅ for 7.2, 7.3, 7.5 and 7.7 with the note that "a reader that is not Rodeo's own accepted the file". `web/src/export/fbx.check.ts` reads every version back with Rodeo's own reader only. The Blender check in `web/src/import/fbx.check.ts` imports the default 7.4 file. Only 7.4 has an outside reader in the repo.
 - **Import ticks without a file in the repo.** The import ticks for 7.1 to 7.7 are described in commit ca50a962 as a run over public sample files; those files and the run are not in the repo, and no check reads a 7.1, 7.2, 7.3 or 7.5 file that another program wrote: the export check reads Rodeo's own 7.2 to 7.7 writes back with Rodeo's reader. 7.1 has no check at all.
 - **Mapping modes.** The reader takes any `MappingInformationType` other than `AllSame` as one index per polygon. The FBX layout also allows `ByPolygonVertex` (one index per corner) and `Direct` references; those would be read wrong. Which programs write them, and whether Blender's own files use them for materials, is not checked here.
 - **Compressed arrays.** The zlib path (encoding 1) is written in the code and was never run against a file. Blender and ufbx read and write compressed arrays; the repo has no check that does.
@@ -186,7 +185,7 @@ Things the code, checks or commits say are unexplained or unproven.
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-1. Read one binary FBX from Blender for each writer version (7.2, 7.3, 7.5, 7.7; Blender writes its own, at the version chosen) and feed it to `fbx.check.ts`; moves the export ticks and the Import 7.x lines to ✅ on evidence in the repo.
+1. Read a public FBX of each of 7.1, 7.2, 7.3, 7.5 and 7.7 that another program wrote (ufbx's and assimp's test files) in a check; moves the import ticks from a past run onto evidence in the repo. (Blender itself writes only 7.4.)
 2. Read the layer element normals and UVs (LayerElementNormal, LayerElementUV) with their mapping modes, so shading and texture coordinates come in; moves the two ⬜ layer element lines and the textures they feed.
 3. Fix the material index read for `ByPolygonVertex` and `Direct` references, and add a check for both; moves the MappingInformationType and Materials lines.
 4. Read Texture and Video records and the OP connection from a texture to DiffuseColor, so embedded images come in; moves the Texture, Video and OP lines.

@@ -86,10 +86,10 @@ const VWX: readonly VersionRow[] = [
   row("2015", "Vectorworks 2015", 2014, "VW20", "untested", "no", "no file seen"),
   row("2016", "Vectorworks 2016", 2015, "VW21, format 186", "part", "no", "2D, extrudes and sweeps"),
   row("2017", "Vectorworks 2017", 2016, "VW22, format 191", "part", "no", "reads; record data, images, worksheets and textures are left out"),
-  vw(2018, 2017, "VW23, format 195", "yes"),
-  vw(2019, 2018, "VW24, format 199", "yes"),
+  vw(2018, 2017, "VW23, format 195", "yes", "public files Vectorworks exported for 2018 read; no file saved by 2018 itself seen"),
+  vw(2019, 2018, "VW24, format 199", "yes", "a public file saved by Vectorworks 2019 reads"),
   vw(2020, 2019, "VW25", "untested", "no file seen"),
-  vw(2021, 2020, "VW26, format 210", "yes"),
+  vw(2021, 2020, "VW26, format 210", "yes", "a public file saved by Vectorworks 2021 reads"),
   vw(2022, 2021, "VW27, format 214", "yes"),
   vw(2023, 2022, "VW28, format 217", "yes"),
   vw(2024, 2023, "VW29, format 220", "yes"),
@@ -125,8 +125,20 @@ const acad = (read: (code: string) => Support, write: (id: string) => Support, n
 
 /** The DWG versions the reader takes: Release 13 on. Each read its sample files (LibreDWG's test data). */
 const DWG_READ = new Set(["AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]);
-/** The ASCII DXF versions whose sample files read: Release 9 on. Older ones use a layout the reader refuses. */
-const DXF_READ = new Set(["AC1004", "AC1006", "AC1009", "AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"]);
+/**
+ * How the ASCII DXF versions read, by marker (dwg.check.ts, LibreDWG's sample files): from 2.6 on as
+ * they should; 2.10's file in part; 1.4's file isn't in group codes; 2.0 and 2.5 have no file to try.
+ * The reader never looks at the marker: a file of any release is read by the same rules.
+ */
+const DXF_READ: Record<string, Support> = { "AC1.50": "untested", "AC2.10": "part", AC1002: "untested", AC1003: "yes", AC1004: "yes", AC1006: "yes", AC1009: "yes", AC1012: "yes", AC1014: "yes", AC1015: "yes", AC1018: "yes", AC1021: "yes", AC1024: "yes", AC1027: "yes", AC1032: "yes" };
+/** What a DXF version's note says. */
+const DXF_NOTE: Record<string, string> = {
+  "r1.4": "the one file tried isn't in group codes, the layout every later DXF has",
+  "r2.0": "no file seen",
+  "r2.10": "its REPEAT arrays come in as their first item",
+  "r2.5": "no file seen",
+  r12: "text beyond ASCII is written as UTF-8, which Release 12 readers show wrongly",
+};
 /** The DXF versions written, each audited by ezdxf (dxf.ts DXF_VERSIONS). */
 const DXF_WRITE = new Set(["2000", "2004", "2007", "2010", "2013", "2018"]);
 
@@ -138,7 +150,11 @@ const REVIT: readonly VersionRow[] = [
 const ARCHICAD: readonly VersionRow[] = [
   ...[8, 9, 10, 11, 12, 13, 14, 15, 16].map((v) => row(String(v), `Archicad ${v}`, 1994 + v, undefined, "no", "no")),
   ...[17, 18, 19, 20, 21, 22, 23, 24].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "untested", "no")),
-  ...[25, 26, 27, 28, 29].map((v) => row(String(v), `Archicad ${v}`, 1996 + v, undefined, "yes", "no")),
+  row("25", "Archicad 25", 2021, undefined, "yes", "no"),
+  row("26", "Archicad 26", 2022, undefined, "untested", "no", "no file saved by 26 seen"),
+  row("27", "Archicad 27", 2023, undefined, "yes", "no"),
+  row("28", "Archicad 28", 2024, undefined, "part", "no", "Graphisoft Japan's public 28 sample opens without its walls, slabs and openings: 28 adds a block to every element that the reader doesn't skip yet"),
+  row("29", "Archicad 29", 2025, undefined, "yes", "no"),
 ];
 
 /** SketchUp from 2021 on: one zip format, whose model revision (in the header and meta/meta.dat) is what a SketchUp checks; SketchUp 2027 opens revisions up to 18 and refuses higher ones (github.com/hew3d/skpwright) */
@@ -169,12 +185,16 @@ const RHINO: readonly VersionRow[] = [
 ];
 
 const BLENDER: readonly VersionRow[] = [
-  row("2.4", "Blender 2.4x", 2005, "BLENDER_v24x", "no", "no", "scenes kept their objects another way before 2.80"),
-  row("2.5", "Blender 2.5 to 2.7x", 2011, "BLENDER-v25x to v27x", "no", "no", "as 2.4x"),
-  row("2.8", "Blender 2.8 to 2.9x", 2019, "BLENDER-v28x, v29x", "yes", "no"),
-  row("3", "Blender 3.x", 2021, "BLENDER-v30x to v36x", "yes", "no", "zstd-packed from 3.0"),
-  row("4", "Blender 4.x", 2023, "BLENDER-v40x to v45x", "yes", "no"),
-  row("5", "Blender 5.x", 2025, "BLENDER17-01v05xx", "untested", "no", "the longer header is read; the two files tried held nothing Rodeo draws"),
+  row("2.4", "Blender 2.4x", 2005, "BLENDER_v24x", "no", "no", "scenes kept their objects another way before 2.80; a public 2.48 file is refused"),
+  row("2.5", "Blender 2.5 to 2.7x", 2011, "BLENDER-v25x to v27x", "no", "no", "as 2.4x; public files from 2.52 to 2.79 are refused"),
+  row("2.8", "Blender 2.8 to 2.9x", 2019, "BLENDER-v28x, v29x", "yes", "no", "files saved by 2.80, 2.82, 2.83 and 2.91 read with the objects and faces Blender 4.4 finds in them"),
+  row("3", "Blender 3.0 to 3.4", 2021, "BLENDER-v300 to v304", "yes", "no", "zstd-packed from 3.0; a public 3.2 file reads with the objects and faces Blender 4.4 finds in it"),
+  row("3.5", "Blender 3.5 and 3.6", 2023, "BLENDER-v305, v306", "untested", "no", "meshes keep their positions and corners as attributes from here, as 4.x's do; no file of these tried"),
+  row("4", "Blender 4.0 to 4.2", 2023, "BLENDER-v400 to v402", "untested", "no", "no file of these tried; 4.3 and 4.4 files read"),
+  row("4.3", "Blender 4.3", 2024, "BLENDER-v403", "yes", "no", "two public files and the brushes Blender 4.4 ships read with the objects and faces Blender finds in them"),
+  row("4.4", "Blender 4.4", 2025, "BLENDER-v404", "yes", "no", "Blender 4.4 saves the check's own files, and they read with its counts"),
+  row("4.5", "Blender 4.5", 2025, "BLENDER-v405", "untested", "no"),
+  row("5", "Blender 5.x", 2025, "BLENDER17-01v05xx", "untested", "no", "the longer header and its blocks are read; two public 5.x files with a mesh in each came in empty, and with no Blender 5 here, what they should give is unknown"),
 ];
 
 const IFC: readonly VersionRow[] = [
@@ -190,26 +210,26 @@ const IFC: readonly VersionRow[] = [
 ];
 
 const STEP: readonly VersionRow[] = [
-  row("ap203", "AP203 (configuration controlled design)", 1994, "CONFIG_CONTROL_DESIGN", "yes", "yes", "this schema has no colours or layers, so they are left out"),
-  row("ap214", "AP214 (automotive design)", 2001, "AUTOMOTIVE_DESIGN", "yes", "yes"),
+  row("ap203", "AP203 (configuration controlled design)", 1994, "CONFIG_CONTROL_DESIGN", "yes", "yes", "the CAx-IF's AS1 assembly in AP203 edition 2 reads; written as edition 1, which has no colours or layers, so they are left out"),
+  row("ap214", "AP214 (automotive design)", 2001, "AUTOMOTIVE_DESIGN", "yes", "yes", "the CAx-IF's AS1 assembly and an Inventor assembly read"),
   row("ap242", "AP242 edition 1 (managed model-based 3D engineering)", 2014, "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF", "part", "yes", "Rodeo's own AP242 files read back; the one outside file tried held no shapes"),
 ];
 
 const IGES: readonly VersionRow[] = [
   row("4.0", "IGES 4.0", 1988, "version flag 6", "untested", "no"),
   row("5.1", "IGES 5.1", 1991, "version flag 9", "untested", "no"),
-  row("5.2", "IGES 5.2", 1993, "version flag 10", "untested", "no"),
-  row("5.3", "IGES 5.3", 1996, "version flag 11", "yes", "part"),
+  row("5.2", "IGES 5.2", 1993, "version flag 10", "part", "no", "one public file Rhino wrote reads, not compared with another reader"),
+  row("5.3", "IGES 5.3", 1996, "version flag 11", "yes", "part", "Inventor 2019's 10 mm cube reads; the files written are read back by OpenCascade only"),
 ];
 
 const FBX: readonly VersionRow[] = [
   row("6.1", "FBX 6.1 (2006 to 2010)", 2006, "6100", "no", "no", "an older layout of the same records"),
   row("7.1", "FBX 7.1 (2011)", 2010, "7100", "yes", "no"),
-  row("7.2", "FBX 7.2 (2012)", 2011, "7200", "yes", "yes"),
-  row("7.3", "FBX 7.3 (2013)", 2012, "7300", "yes", "yes"),
-  row("7.4", "FBX 7.4 (2014 and 2015)", 2013, "7400", "yes", "yes"),
-  row("7.5", "FBX 7.5 (2016 to 2019)", 2015, "7500", "yes", "yes", "64-bit record offsets from this version on"),
-  row("7.7", "FBX 7.7 (2020)", 2019, "7700", "yes", "yes"),
+  row("7.2", "FBX 7.2 (2012)", 2011, "7200", "yes", "yes", "Blender 4.4 imports Rodeo's file with each object where it should be"),
+  row("7.3", "FBX 7.3 (2013)", 2012, "7300", "yes", "yes", "as 7.2"),
+  row("7.4", "FBX 7.4 (2014 and 2015)", 2013, "7400", "yes", "yes", "as 7.2"),
+  row("7.5", "FBX 7.5 (2016 to 2019)", 2015, "7500", "yes", "yes", "64-bit record offsets from this version on; Blender 4.4 imports Rodeo's file"),
+  row("7.7", "FBX 7.7 (2020)", 2019, "7700", "yes", "yes", "as 7.2"),
   row("ascii", "ASCII FBX 7.x", undefined, "; FBX 7.x", "yes", "no"),
 ];
 
@@ -271,7 +291,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "mb", name: "Maya", extensions: ["ma", "mb"], group: "app", versions: single("any", "Maya", undefined, undefined, "no", "no") },
   // exchange formats
   { format: "dxf", name: "AutoCAD DXF", extensions: ["dxf"], group: "exchange", writes: "r12", check: "ezdxf's audit, LibreDWG, GDAL's ogrinfo", versions: [
-      ...acad((code) => (DXF_READ.has(code) ? "yes" : "no"), (id) => (DXF_WRITE.has(id) ? "yes" : id === "r12" ? "part" : "no"), (id) => (id === "r12" ? "text beyond ASCII is written as UTF-8, which Release 12 readers show wrongly" : undefined)),
+      ...acad((code) => DXF_READ[code] ?? "no", (id) => (DXF_WRITE.has(id) ? "yes" : id === "r12" ? "part" : "no"), (id) => DXF_NOTE[id]),
       row("binary", "Binary DXF (Release 10 on)", undefined, "AutoCAD Binary DXF", "no", "no"),
     ],
   },
@@ -279,9 +299,19 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "step", name: "STEP", extensions: ["stp", "step"], group: "exchange", writes: "ap214", check: "OpenCascade reads it back (occt-import-js, and the OCP Python package), and each entity is checked against the schema's EXPRESS", versions: STEP },
   { format: "iges", name: "IGES", extensions: ["igs", "iges"], group: "exchange", writes: "5.3", check: "OpenCascade reads it back", versions: IGES },
   { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: single("any", "Parasolid text and binary", undefined, undefined, "part", "no", "the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet") },
-  { format: "sat", name: "ACIS", extensions: ["sat", "sab"], group: "exchange", versions: [row("7", "ACIS 1.5 to 7.0", undefined, "400 to 700", "part", "no", "the solids inside DWG and DXF files are read; a .sat file on its own isn't opened yet"), row("r8", "ACIS R8 and newer", undefined, "20800 and up", "part", "no", "as above")] },
+  { format: "sat", name: "ACIS", extensions: ["sat", "sab"], group: "exchange", versions: [
+      row("7", "ACIS 1.6 to 7.0", undefined, "106 to 700", "part", "no", "106 (Release 13 and 14) and 400 (AutoCAD 2000) are read from public DWG and DXF files, 700 from the check's own; a .sat file on its own isn't opened yet"),
+      row("r8", "ACIS R8 and newer (Spatial)", undefined, "800 and up", "untested", "no", "no file saved by Spatial's ACIS tried"),
+      row("asm", "Autodesk ShapeManager (AutoCAD 2004 and newer)", undefined, "20800 to 22300", "part", "no", "every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat file on its own isn't opened yet"),
+    ],
+  },
   { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [row("8", "JT 8", undefined, undefined, "no", "no"), row("9", "JT 9", undefined, undefined, "no", "no"), row("10", "JT 10", undefined, undefined, "no", "no")] },
-  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", versions: [row("1.4", "MVR 1.4", undefined, undefined, "no", "no"), row("1.5", "MVR 1.5", undefined, undefined, "no", "no"), row("1.6", "MVR 1.6", undefined, undefined, "no", "no")] },
+  { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", versions: [
+      row("1.4", "MVR 1.4", undefined, 'verMajor="1" verMinor="4"', "untested", "no", "the reader doesn't look at the version; no 1.4 file tried"),
+      row("1.5", "MVR 1.5", undefined, 'verMajor="1" verMinor="5"', "part", "part", "Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer; its aim, the GDTF files, trusses and other scene objects are left out; checked only with Rodeo's own reader"),
+      row("1.6", "MVR 1.6", 2023, 'verMajor="1" verMinor="6"', "untested", "no", "no 1.6 file tried"),
+    ],
+  },
   { format: "gdtf", name: "GDTF", extensions: ["gdtf"], group: "exchange", versions: [row("1.0", "GDTF 1.0", undefined, undefined, "no", "no"), row("1.1", "GDTF 1.1", undefined, undefined, "no", "no"), row("1.2", "GDTF 1.2", undefined, undefined, "no", "no")] },
   { format: "shp", name: "ESRI Shapefile", extensions: ["shp"], group: "exchange", writes: "shp", check: "GDAL's ogrinfo", versions: single("shp", "Shapefile", 1998, undefined, "yes", "part", "the format has one version") },
   { format: "geojson", name: "GeoJSON", extensions: ["geojson"], group: "exchange", versions: single("rfc7946", "GeoJSON (RFC 7946)", 2016, undefined, "no", "no") },
@@ -293,7 +323,7 @@ export const LEDGER: readonly FormatVersions[] = [
   { format: "fbx", name: "Autodesk FBX", extensions: ["fbx"], group: "model", writes: "7.4", check: "Blender imports it from the command line", versions: FBX },
   { format: "dae", name: "Collada", extensions: ["dae"], group: "model", writes: "1.4.1", check: "xmllint against the Khronos schema; Blender", versions: COLLADA },
   { format: "glb", name: "glTF", extensions: ["glb", "gltf"], group: "model", writes: "2.0", check: "the Khronos glTF validator", versions: [row("1.0", "glTF 1.0", 2015, '"version": "1.0"', "no", "no", "retired"), row("2.0", "glTF 2.0", 2017, '"version": "2.0"', "yes", "part")] },
-  { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.7 to 0.10)", 2016, "PXR-USDC", "yes", "no"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
+  { format: "usdz", name: "USD", extensions: ["usdz", "usd", "usda", "usdc"], group: "model", writes: "usdz", check: "usdchecker", versions: [row("usda", "USD text (usda 1.0)", 2016, "#usda 1.0", "yes", "no"), row("usdc", "USD binary (crate 0.4 to 0.12)", 2016, "PXR-USDC", "yes", "no", "USD 25.02 writes a file in each crate version from 0.4.0 to 0.12.0, and each reads"), row("usdz", "USDZ package", 2018, undefined, "yes", "part")] },
   { format: "obj", name: "Wavefront OBJ", extensions: ["obj"], group: "model", writes: "obj", versions: single("obj", "OBJ", 1990, undefined, "yes", "part", "the format has one version") },
   { format: "stl", name: "STL", extensions: ["stl"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "STL text", 1987, "solid", "yes", "yes"), row("binary", "STL binary", 1987, undefined, "yes", "yes")] },
   { format: "ply", name: "PLY", extensions: ["ply"], group: "model", writes: "binary", check: "Blender imports it from the command line", versions: [row("ascii", "PLY 1.0 text", 1994, "format ascii 1.0", "yes", "yes"), row("binary", "PLY 1.0 binary", 1994, "format binary_little_endian 1.0", "yes", "yes")] },

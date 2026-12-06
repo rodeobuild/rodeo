@@ -6,11 +6,15 @@
 // the message the editor shows. With DWG_SAMPLES set to a folder of public DWG files (LibreDWG's test-data,
 // never committed), its r11/ACEB10.stp, an Autodesk Inventor assembly of seven named parts, reads as one
 // group of those seven parts, with extents and a triangle count in range.
+// Files from other programs that occt-import-js ships in its package (test/testfiles, so they come with
+// npm install): the CAx-IF's AS1 assembly saved as AP203 edition 2 and as AP214 reads as the same 18
+// parts filling the same 200 x 150 x 84 mm, and Inventor 2019's 10 mm cube reads from its IGES 5.3 file.
 
 import "../convert/node.ts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, formatOfName, formats, readAny } from "../convert/index.ts";
 import { exportIges } from "../export/iges.ts";
 import type { Model3D } from "../export/scene3d.ts";
@@ -186,6 +190,43 @@ const load = async () => occt;
     () => readStep(bytesOf("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('check'),'2;1');\nFILE_NAME('bare.stp','2026-11-08T00:00:00',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n"), load),
     "no shapes could be read from this STEP file",
   );
+}
+
+// files other programs saved, which occt-import-js ships for its own tests: the version each says it is, read
+{
+  const dir = join(dirname(createRequire(import.meta.url).resolve("occt-import-js/package.json")), "test/testfiles");
+  const fileOf = (rel: string): Uint8Array | undefined => (existsSync(join(dir, rel)) ? new Uint8Array(readFileSync(join(dir, rel))) : undefined);
+  const said = (b: Uint8Array, pattern: RegExp): string => new TextDecoder("latin1").decode(b.subarray(0, 4000)).replace(/\s+/g, " ").match(pattern)?.[1] ?? "";
+  const as1: Record<string, string[]> = {};
+  for (const [rel, schema] of [
+    ["cax-if/as1-tu-203.stp", "CONFIGURATION_CONTROL_3D_DESIGN_ED2_MIM_LF"],
+    ["cax-if/as1-oc-214.stp", "AUTOMOTIVE_DESIGN"],
+  ] as const) {
+    const bytes = fileOf(rel);
+    if (!bytes) {
+      console.log(`  skipped ${rel}: occt-import-js has no test files here`);
+      continue;
+    }
+    check(said(bytes, /FILE_SCHEMA ?\(\( ?'([A-Z0-9_]+)/) === schema, `${rel}: says it is ${schema}`);
+    const top = topOf(await readStep(bytes, load));
+    const parts = partsOf(top);
+    as1[rel] = parts.map((p) => p.name).sort();
+    check(top.groups.length === 1 && parts.length === 18, `${rel}: the AS1 assembly, one group of 18 parts (${top.groups.length} groups, ${parts.length} parts)`);
+    const e = extentOf(parts);
+    check(sameExtent(e.lo, [-10, 0, -4]) && sameExtent(e.hi, [190, 150, 80]), `${rel}: fills -10..190 x 0..150 x -4..80 mm (${e.lo.map((v) => v.toFixed(1)).join(", ")} to ${e.hi.map((v) => v.toFixed(1)).join(", ")})`);
+  }
+  const [a, b] = Object.values(as1);
+  if (a && b) check(a.join("|") === b.join("|"), `AS1: AP203 and AP214 name the same parts (${[...new Set(a)].join(", ")})`);
+  const cube = fileOf("cube-10x10mm/Cube 10x10.igs");
+  if (cube) {
+    // the global section's 23rd field is the IGES version: 11 is 5.3
+    const global = new TextDecoder("latin1").decode(cube).split(/\r?\n/).filter((l) => l[72] === "G").map((l) => l.slice(0, 72)).join("");
+    check(/,13HBest Computer,,11,/.test(global) && global.includes("22HAutodesk Inventor 2019"), "Cube 10x10.igs: Inventor 2019 says it is IGES 5.3 (version flag 11)");
+    const parts = partsOf(topOf(await readIges(cube, load)));
+    const e = extentOf(parts);
+    check(parts.length === 1 && triangles(parts) === 12, `Cube 10x10.igs: one solid of 12 triangles (${parts.length} parts, ${triangles(parts)} triangles)`);
+    check(sameExtent(e.lo, [-5, 0, -5]) && sameExtent(e.hi, [5, 10, 5]), `Cube 10x10.igs: a 10 mm cube (${e.lo.map((v) => v.toFixed(1)).join(", ")} to ${e.hi.map((v) => v.toFixed(1)).join(", ")})`);
+  }
 }
 
 // an Inventor assembly from LibreDWG's test data: its tree, its seven parts, the triangles and the extents
