@@ -152,7 +152,8 @@ export function exportIfcParts(
   // IFC2X3 needs an owner history on every rooted entity, so Rodeo makes one; from IFC4 it is optional
   let owner = "$";
   if (is2x3) {
-    const person = add("IFCPERSON('Rodeo',$,$,$,$,$,$,$)");
+    // IfcPerson needs a family or a given name (a rule of the EXPRESS schema), so the name is the family name
+    const person = add("IFCPERSON($,'Rodeo',$,$,$,$,$,$)");
     const org = add("IFCORGANIZATION($,'Rodeo',$,$,$)");
     const app = add(`IFCAPPLICATION(${org},'','Rodeo','Rodeo')`);
     const user = add(`IFCPERSONANDORGANIZATION(${person},${org},$)`);

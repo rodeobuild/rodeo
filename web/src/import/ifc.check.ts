@@ -375,6 +375,126 @@ ${box.lines}#101=IFCSPACE('GSP',$,'Room A',$,$,#100,#${box.shape},$,.ELEMENT.,$,
     check(ann.every((s) => s.group === "Ground"), "each annotation line is grouped under the storey that holds its annotation");
   }
 
+  // ---- surface features, a terrain, alignments, and a line web-ifc can't construct -----------
+  {
+    // IFC4X3_ADD2 in millimetres: a road in the storey, a line marking that only adheres to the road, a terrain (a
+    // triangulated irregular network in a solid stratum, in a facility under the site, coloured per triangle), and
+    // an alignment (a horizontal line then an arc, placed at (10 m, 20 m))
+    const ifc4x3 = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
+FILE_NAME('x.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4X3_ADD2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('PRJ',$,'Check',$,$,$,$,(#7),#8);
+#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#3=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+#8=IFCUNITASSIGNMENT((#2,#3));
+#5=IFCCARTESIANPOINT((0.,0.,0.));
+#6=IFCAXIS2PLACEMENT3D(#5,$,$);
+#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);
+#9=IFCLOCALPLACEMENT($,#6);
+#10=IFCSITE('GS',$,'Site',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);
+#11=IFCBUILDINGSTOREY('GST',$,'Ground',$,$,#9,$,$,.ELEMENT.,0.);
+#13=IFCRELAGGREGATES('GR1',$,$,$,#1,(#10));
+#14=IFCRELAGGREGATES('GR2',$,$,$,#10,(#11));
+#20=IFCBUILDINGELEMENTPROXY('RD',$,'Road',$,$,#9,#31,$,$);
+#31=IFCPRODUCTDEFINITIONSHAPE($,$,(#32));
+#32=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#33));
+#33=IFCTRIANGULATEDFACESET(#34,$,.T.,((1,2,3)),$);
+#34=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1000.,0.,0.),(0.,1000.,0.)),$);
+#15=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC1',$,$,$,(#20),#11);
+#21=IFCLOCALPLACEMENT($,#6);
+#22=IFCSURFACEFEATURE('SF',$,'Line marking',$,'linemarking',#21,#41,$,.LINEMARKING.);
+#41=IFCPRODUCTDEFINITIONSHAPE($,$,(#42));
+#42=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#43));
+#43=IFCTRIANGULATEDFACESET(#44,$,.T.,((1,2,3)),$);
+#44=IFCCARTESIANPOINTLIST3D(((2000.,0.,0.),(3000.,0.,0.),(2000.,1000.,0.)),$);
+#16=IFCRELADHERESTOELEMENT('ADH',$,$,$,#20,(#22));
+#50=IFCFACILITY('FAC',$,'tin',$,$,#9,$,$,.ELEMENT.);
+#51=IFCRELAGGREGATES('AGG2',$,$,$,#10,(#50));
+#52=IFCSOLIDSTRATUM('ST',$,'ground','12d Tin','Tin',#9,#53,$);
+#53=IFCPRODUCTDEFINITIONSHAPE($,$,(#54));
+#54=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#55));
+#55=IFCTRIANGULATEDIRREGULARNETWORK(#56,$,.F.,((1,2,3),(1,3,4)),$,$);
+#56=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1000.,0.,0.),(1000.,1000.,0.),(0.,1000.,0.)),$);
+#57=IFCINDEXEDCOLOURMAP(#55,$,#58,(1,2));
+#58=IFCCOLOURRGBLIST(((1.,0.,0.),(0.,0.,1.)));
+#17=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC2',$,$,$,(#52),#50);
+#60=IFCLOCALPLACEMENT($,#61);
+#61=IFCAXIS2PLACEMENT3D(#62,$,$);
+#62=IFCCARTESIANPOINT((10000.,20000.,0.));
+#63=IFCALIGNMENT('AL',$,'Road A',$,$,#60,$,$);
+#64=IFCALIGNMENTHORIZONTAL('HZ',$,'Horizontal',$,$,$,$,0.);
+#65=IFCRELNESTS('N1',$,$,$,#63,(#64));
+#66=IFCCARTESIANPOINT((0.,0.));
+#67=IFCALIGNMENTHORIZONTALSEGMENT($,$,#66,0.,0.,0.,48.555,$,.LINE.);
+#68=IFCALIGNMENTSEGMENT('S1',$,$,$,$,$,$,#67);
+#69=IFCCARTESIANPOINT((48.555,0.));
+#70=IFCALIGNMENTHORIZONTALSEGMENT($,$,#69,0.,150.,150.,99.118,$,.CIRCULARARC.);
+#71=IFCALIGNMENTSEGMENT('S2',$,$,$,$,$,$,#70);
+#72=IFCRELNESTS('N2',$,$,$,#64,(#68,#71));
+ENDSEC;
+END-ISO-10303-21;
+`;
+    const m = readScene(ifc4x3);
+    // the road's line marking: no storey of its own, so the storey its road adheres to (its group)
+    const marking = m.parts.find((p) => p.tag === "IfcSurfaceFeature");
+    check(marking?.group === "Ground", `a surface feature that only adheres to a road takes the road's storey (group ${marking?.group ?? "none"})`);
+    // the terrain: two triangles, coloured by the index map, in the facility under the site (its group the site's name)
+    const terrain = m.parts.filter((p) => p.tag === "IfcSolidStratum");
+    check(terrain.length === 2 && terrain.every((p) => p.faces.length === 1), `a terrain comes in as one part per colour, one triangle each (${terrain.length} parts)`);
+    check(terrain.every((p) => p.group === "Site"), "a terrain in a facility under the site is grouped under the site");
+    const red = terrain.find((p) => p.color?.r === 1 && p.color?.b === 0);
+    const f = red?.faces[0] ?? [];
+    // mesh axes are x, z and -y of the file's, in metres: (0,0,0), (1,0,0), (1,0,-1) for the corners of the triangle (1,2,3)
+    check(red !== undefined && [0, 0, 0, 1, 0, 0, 1, 0, -1].every((v, i) => near(f[i], v)), `the red triangle's corners are the file's (0,0,0), (1000,0,0), (1000,1000,0) mm as (0,0,0), (1,0,0), (1,0,-1) m, y up (${JSON.stringify(f.slice(0, 9))})`);
+    // the alignment: a line of 48.555 mm then an arc of radius 150 mm for 99.118 mm, both placed at (10000, 20000)
+    const align = (m.shapes ?? []).filter((s) => s.tag === "IfcAlignment" && s.shape.kind === "polyline");
+    check(align.length === 2, `an alignment's horizontal segments come in as two polylines (${align.length})`);
+    const pts = align.map((s) => (s.shape.kind === "polyline" ? s.shape.points : []));
+    check(pts.length === 2 && near(pts[0][0].x, 10000, 1e-6) && near(pts[0][0].y, 20000, 1e-6) && near(pts[0][pts[0].length - 1].x, 10048.555, 1e-3), "the line runs from (10000, 20000) mm, 48.555 mm along x");
+    const theta = 99.118 / 150;
+    const endX = 10048.555 + 150 * Math.sin(theta);
+    const endY = 20000 + 150 - 150 * Math.cos(theta);
+    const arcEnd = pts[1]?.[pts[1].length - 1];
+    check(pts[1] !== undefined && pts[1][0].x > 10048.5 && Math.abs(pts[1][0].x - 10048.555) < 1e-3 && arcEnd !== undefined && Math.abs(arcEnd.x - endX) < 0.05 && Math.abs(arcEnd.y - endY) < 0.05, `the arc turns left to (${endX.toFixed(3)}, ${endY.toFixed(3)}) mm (${arcEnd?.x.toFixed(3)}, ${arcEnd?.y.toFixed(3)})`);
+    check(m.skipped["line whose attributes web-ifc can't read"] === undefined, `a terrain's product web-ifc can't construct is read from its text, not counted unread (skipped ${JSON.stringify(m.skipped)})`);
+
+    // IFC4X2: a slab-standard-case line web-ifc can't construct: read as its geometry, its attributes counted as unread
+    const ifc4x2 = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('x.ifc','',(''),(''),'','','');
+FILE_SCHEMA(('IFC4x2'));
+ENDSEC;
+DATA;
+#1=IFCPROJECT('PRJ',$,'Check',$,$,$,$,(#7),#8);
+#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#8=IFCUNITASSIGNMENT((#2));
+#5=IFCCARTESIANPOINT((0.,0.,0.));
+#6=IFCAXIS2PLACEMENT3D(#5,$,$);
+#7=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,#6,$);
+#9=IFCLOCALPLACEMENT($,#6);
+#11=IFCBUILDINGSTOREY('GST',$,'Ground',$,$,#9,$,$,.ELEMENT.,0.);
+#12=IFCSITE('GS',$,'Site',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);
+#13=IFCRELAGGREGATES('GR1',$,$,$,#1,(#12));
+#14=IFCRELAGGREGATES('GR2',$,$,$,#12,(#11));
+#21=IFCSLABSTANDARDCASE('SL',$,$,$,$,#9,#31,$,$);
+#31=IFCPRODUCTDEFINITIONSHAPE($,$,(#32));
+#32=IFCSHAPEREPRESENTATION(#7,'Body','Tessellation',(#33));
+#33=IFCTRIANGULATEDFACESET(#34,$,.T.,((1,2,3)),$);
+#34=IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(1000.,0.,0.),(0.,1000.,0.)),$);
+#15=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC1',$,$,$,(#21),#11);
+ENDSEC;
+END-ISO-10303-21;
+`;
+    const slab = readScene(ifc4x2);
+    check(slab.parts.length === 1 && slab.parts[0].group === "Ground", `an IFC4X2 slab-standard-case that web-ifc can't construct is read as its triangles, grouped under its storey (${slab.parts.length} part)`);
+    check(slab.skipped["line whose attributes web-ifc can't read"] === 1, "its attributes count as unread, not a crash");
+  }
+
   // ---- public files, when a folder is named -------------------------------
   const folder = process.env.IFC_SAMPLES;
   if (folder) {

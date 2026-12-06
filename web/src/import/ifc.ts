@@ -254,6 +254,43 @@ function colourMapsOf(api: IfcAPI, lib: WebIfc, model: number): Map<number, Colo
 }
 
 /**
+ * The argument tokens of a STEP line, read from the file's text as written (top level only, quotes
+ * respected): for a line web-ifc can't construct (an IfcSolidStratum in IFC4X3) it is the only way to
+ * its attributes. Null when the file has no such line.
+ */
+function stepTokens(src: string, id: number): string[] | null {
+  const m = new RegExp(`(?:^|\\n)#${id}\\s*=\\s*[A-Z0-9_]+\\(`).exec(src);
+  if (!m) return null;
+  const out: string[] = [];
+  let cur = "";
+  let depth = 0;
+  let quoted = false;
+  for (let i = m.index + m[0].length; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      cur += ch;
+      if (ch === "'") quoted = false;
+      continue;
+    }
+    if (ch === "'") quoted = true;
+    if (ch === "(") depth++;
+    if (ch === ")" && depth === 0) {
+      out.push(cur.trim());
+      return out;
+    }
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    if (ch === ";") break;
+    cur += ch;
+  }
+  return null;
+}
+
+/**
  * The IFC file's elements as parts, in metres and y up as web-ifc places them (the file's length
  * unit already applied, so `frame` is 1000 mm to the unit).
  */
@@ -275,11 +312,25 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
     throw new Error("it isn't an IFC file");
   }
   const model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
+  // the file's text, for the lines web-ifc can't construct (see stepTokens): decoded only when a terrain needs it,
+  // since a big model's text would double what the reader holds
+  let sourceText: string | undefined;
+  const source = (): string => (sourceText ??= new TextDecoder().decode(bytes));
   try {
     if (!/^IFC/i.test(api.GetModelSchema(model) ?? "") || api.GetLineIDsWithType(model, lib.IFCPROJECT).size() === 0) {
       throw new Error("it isn't an IFC file");
     }
-    const line = (id: number): Line => api.GetLine(model, id) as Line;
+    // a line web-ifc has no constructor for (IFC4X2's IfcSlabStandardCase, in slab-openings.ifc) makes web-ifc
+    // throw on GetLine; its attributes are read as none (its class still comes from its type), and it is counted
+    const unreadLines = new Set<number>();
+    const line = (id: number): Line => {
+      try {
+        return api.GetLine(model, id) as Line;
+      } catch {
+        unreadLines.add(id);
+        return {};
+      }
+    };
     const ids = (type: number): number[] => {
       const v = api.GetLineIDsWithType(model, type);
       const out: number[] = [];
@@ -318,6 +369,14 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       if (at === null) continue;
       for (const k of refs(rel.RelatedObjects)) whole.set(k, at);
     }
+    // a surface feature (a road's line marking) adheres to the element it is painted on, and takes its group from it
+    const adheres = new Map<number, number>();
+    for (const id of ids(lib.IFCRELADHERESTOELEMENT)) {
+      const rel = line(id);
+      const at = ref(rel.RelatingElement);
+      if (at === null) continue;
+      for (const k of refs(rel.RelatedSurfaceFeatures)) adheres.set(k, at);
+    }
     const storeys = new Map<number, string>();
     for (const id of ids(lib.IFCBUILDINGSTOREY)) storeys.set(id, text(line(id).Name) || `Storey ${storeys.size + 1}`);
     // the site and the building an element can be held by with no storey, under their own names
@@ -328,7 +387,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
     const groupOf = (id: number): string | undefined => {
       const seen = new Set<number>();
       let held: string | undefined;
-      for (let at: number | undefined = id; at !== undefined && !seen.has(at); at = container.get(at) ?? whole.get(at)) {
+      for (let at: number | undefined = id; at !== undefined && !seen.has(at); at = container.get(at) ?? whole.get(at) ?? adheres.get(at)) {
         seen.add(at);
         const name = storeys.get(at);
         if (name !== undefined) return name;
@@ -471,10 +530,13 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       return added;
     };
 
+    // the products web-ifc streamed, so a terrain of one of them isn't read twice
+    const streamed = new Set<number>();
     api.StreamAllMeshes(model, (mesh) => {
       const type = api.GetNameFromTypeCode(api.GetLineType(model, mesh.expressID));
       // an opening is a void cut from what it opens, and a space comes in below from its flat mesh
       if (/^IfcOpening/.test(type) || type === "IfcSpace") return;
+      streamed.add(mesh.expressID);
       addParts(mesh.expressID, type, mesh.geometries, line(mesh.expressID));
     });
     // spaces: web-ifc doesn't stream them, but their flat meshes have their geometry
@@ -483,6 +545,121 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
       if (addParts(id, "IfcSpace", api.GetFlatMesh(model, id).geometries, line(id)) === 0) spacesWithout++;
     }
 
+    // IfcTriangulatedIrregularNetwork (a terrain, IFC4X3): web-ifc doesn't mesh it, so its triangles come from
+    // its own lines. It is an item of a product's shape (a solid stratum), placed by that product's placement;
+    // its points are in the file's length unit, and its CoordIndex triangles index them (through PnIndex when
+    // the file gives one). Its colours come from its IfcIndexedColourMap, one index per triangle.
+    const tins = ids(lib.IFCTRIANGULATEDIRREGULARNETWORK);
+    const repOfItem = new Map<number, number>();
+    const pdsOfRep = new Map<number, number>();
+    if (tins.length) {
+      for (const sr of ids(lib.IFCSHAPEREPRESENTATION)) for (const item of refs(line(sr).Items)) repOfItem.set(item, sr);
+      for (const pds of ids(lib.IFCPRODUCTDEFINITIONSHAPE)) for (const sr of refs(line(pds).Representations)) pdsOfRep.set(sr, pds);
+    }
+    // a product's ObjectPlacement and Representation are its 6th and 7th attributes, read from the text for
+    // the products web-ifc can't construct (an IfcSolidStratum), else from web-ifc's line
+    const rawOf = new Map<number, string[] | null>();
+    const raw = (id: number): string[] | null => {
+      if (!rawOf.has(id)) rawOf.set(id, stepTokens(source(), id));
+      return rawOf.get(id) ?? null;
+    };
+    const refToken = (tok: string | undefined): number | null => {
+      const m = tok === undefined ? null : /^#(\d+)$/.exec(tok);
+      return m ? Number(m[1]) : null;
+    };
+    // web-ifc's line first; the text only for a product web-ifc couldn't read (scanning the text is slow on a big file)
+    const productOfPds = new Map<number, number>();
+    if (tins.length) {
+      for (const k of container.keys()) {
+        const pds = ref(line(k).Representation) ?? (unreadLines.has(k) ? refToken(raw(k)?.[6]) : null);
+        if (pds !== null) productOfPds.set(pds, k);
+      }
+    }
+    let tinsWithout = 0;
+    for (const t of tins) {
+      const sr = repOfItem.get(t);
+      const pds = sr === undefined ? undefined : pdsOfRep.get(sr);
+      const product = pds === undefined ? undefined : productOfPds.get(pds);
+      if (product === undefined) {
+        tinsWithout++;
+        continue;
+      }
+      if (streamed.has(product)) continue;
+      const placed = ref(line(product).ObjectPlacement) ?? (unreadLines.has(product) ? refToken(raw(product)?.[5]) : null);
+      const frame: Frame | null = placed === null ? IDENTITY : curves.frame(placed);
+      const tl = line(t);
+      const pl = ref(tl.Coordinates);
+      const rows = pl === null ? [] : (line(pl).CoordList as unknown[]);
+      if (!frame || !Array.isArray(rows)) {
+        tinsWithout++;
+        continue;
+      }
+      // the points in millimetres, file axes (z up)
+      const points: number[][] = [];
+      for (const row of rows) {
+        const c = (Array.isArray(row) ? row : []).map(numberOf);
+        if (c.length >= 3 && c.every((n) => n !== null)) points.push([c[0]! * scales.length, c[1]! * scales.length, c[2]! * scales.length]);
+      }
+      const pn = Array.isArray(tl.PnIndex) ? (tl.PnIndex as unknown[]).map(numberOf) : null;
+      const at = (i: number | null): number[] | undefined => {
+        if (i === null || !Number.isInteger(i) || i < 1) return undefined;
+        const k = pn ? pn[i - 1] : i;
+        return k === null || k === undefined || !Number.isInteger(k) ? undefined : points[k - 1];
+      };
+      const map = colourMaps.get(t);
+      // the class as the text writes it, in IFC's case, for a class web-ifc doesn't know
+      const unread = unreadLines.has(product);
+      const written = unread ? (new RegExp(`(?:^|\\n)#${product}\\s*=\\s*([A-Z0-9_]+)\\(`).exec(source())?.[1] ?? "") : "";
+      const productClass = /^IfcSolidStratum$/i.test(written) ? "IfcSolidStratum" : api.GetNameFromTypeCode(api.GetLineType(model, product));
+      const groupName = groupOf(product);
+      const groupList = groupsOf.get(product);
+      const quoted = (tok: string | undefined): string => (tok && /^'.*'$/s.test(tok) ? tok.slice(1, -1).replace(/''/g, "'") : "");
+      const extras: IfcExtras = {
+        type: productClass,
+        globalId: unread ? quoted(raw(product)?.[0]) : text(line(product).GlobalId),
+        name: unread ? quoted(raw(product)?.[2]) : text(line(product).Name),
+        psets: setsOf.get(product) ?? {},
+        ...(groupList ? { groups: groupList } : {}),
+      };
+      const byColour = new Map<string, MeshPart>();
+      const tris = Array.isArray(tl.CoordIndex) ? (tl.CoordIndex as unknown[]) : [];
+      tris.forEach((row, k) => {
+        const corners = (Array.isArray(row) ? row : []).map(numberOf);
+        const pts = corners.map((i) => at(i));
+        if (corners.length < 3 || pts.some((p) => p === undefined)) return;
+        // a point in the file's axes (z up) is web-ifc's frame's: x, z and -y, in metres
+        const f: number[] = [];
+        for (const p of pts) {
+          const w = applyFrame(frame, p as number[]);
+          f.push(w[0] / 1000, w[2] / 1000, -w[1] / 1000);
+        }
+        if (flat(f.slice(0, 9))) return;
+        let rgba = [0.6, 0.6, 0.6, 1];
+        if (map) {
+          const idx = map.index[k];
+          const rgb = idx !== undefined && Number.isInteger(idx) && idx >= 1 ? map.colours[idx - 1] : undefined;
+          if (rgb) rgba = [rgb[0], rgb[1], rgb[2], map.opacity ?? 1];
+        }
+        const key = rgba.map((n) => Math.round(n * 255)).join(",");
+        let part = byColour.get(key);
+        if (!part) {
+          part = {
+            name: extras.name || productClass,
+            faces: [],
+            color: { r: rgba[0], g: rgba[1], b: rgba[2] },
+            tag: productClass,
+            extras: { ifc: extras },
+            ...(rgba[3] < 1 ? { opacity: rgba[3] } : {}),
+            ...(groupName !== undefined ? { group: groupName } : {}),
+          };
+          byColour.set(key, part);
+          parts.push(part);
+        }
+        part.faces.push(f);
+      });
+      // a product read from the file's text has been read after all
+      if (unread) unreadLines.delete(product);
+    }
     // 2D lines: grid axes and annotation curves, in plan (x and y of the file, in millimetres)
     const shapes: NonNullable<MeshFile["shapes"]> = [];
     const pt = (p: number[]): { x: number; y: number } => ({ x: p[0], y: p[1] });
@@ -558,8 +735,79 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader): MeshFile {
         }
       }
     }
+    // IfcAlignment (IFC4X3): web-ifc doesn't mesh it, so each horizontal segment is read from its design
+    // parameters: from its start point along its start direction for its length, turning at the curvature
+    // of its radii (1 over the radius, linear along the segment, so a clothoid is exact; a zero radius is
+    // straight; positive turns to the left). Drawn in plan on the alignment's tag, one polyline a segment.
+    // A segment of another kind (a blossom curve, a cubic spiral) is counted, not drawn.
+    const parentOf = new Map<number, number>();
+    for (const id of ids(lib.IFCRELNESTS)) {
+      const rel = line(id);
+      const at = ref(rel.RelatingObject);
+      if (at === null) continue;
+      for (const k of refs(rel.RelatedObjects)) parentOf.set(k, at);
+    }
+    let alignmentsSkipped = 0;
+    for (const seg of ids(lib.IFCALIGNMENTSEGMENT)) {
+      // the segment's alignment: its horizontal alignment's owner, found up the nesting
+      let owner = parentOf.get(seg);
+      for (let hops = 0; owner !== undefined && hops < 3 && api.GetNameFromTypeCode(api.GetLineType(model, owner)).toUpperCase() !== "IFCALIGNMENT"; hops++) owner = parentOf.get(owner);
+      const design = ref(line(seg).DesignParameters);
+      if (owner === undefined || design === null) continue;
+      const dl = line(design);
+      if (api.GetNameFromTypeCode(api.GetLineType(model, design)).toUpperCase() !== "IFCALIGNMENTHORIZONTALSEGMENT") continue;
+      const kindOf = text(dl.PredefinedType).replace(/\./g, "").toUpperCase();
+      if (!["LINE", "CIRCULARARC", "CLOTHOID"].includes(kindOf)) {
+        alignmentsSkipped++;
+        continue;
+      }
+      const sp = ref(dl.StartPoint);
+      const xy = sp === null ? [] : ((line(sp).Coordinates as unknown[]) ?? []).map(numberOf);
+      const start = [xy[0], xy[1]];
+      const startDir = numberOf(dl.StartDirection);
+      const len = numberOf(dl.SegmentLength);
+      if (start[0] == null || start[1] == null || startDir === null || len === null || len <= 0) {
+        alignmentsSkipped++;
+        continue;
+      }
+      const radStart = numberOf(dl.StartRadiusOfCurvature) ?? 0;
+      const radEnd = numberOf(dl.EndRadiusOfCurvature) ?? 0;
+      const mm = scales.length;
+      const k0 = kindOf === "LINE" || radStart === 0 ? 0 : 1 / (radStart * mm);
+      const k1 = kindOf === "LINE" || radEnd === 0 ? 0 : 1 / (radEnd * mm);
+      const length = len * mm;
+      // the heading at distance s is θ0 + k0·s + (k1 − k0)·s²/(2L); points step along it in short chords
+      const curved = k0 !== 0 || k1 !== 0;
+      const steps = curved ? Math.min(20000, Math.max(8, Math.ceil(length / 10))) : 1;
+      const ds = length / steps;
+      const th0 = startDir * ((scales.angle * Math.PI) / 180);
+      const local: number[][] = [[start[0] * mm, start[1] * mm, 0]];
+      let x = start[0] * mm;
+      let y = start[1] * mm;
+      for (let i = 0; i < steps; i++) {
+        const sm = (i + 0.5) * ds;
+        const th = th0 + k0 * sm + ((k1 - k0) * sm * sm) / (2 * length);
+        x += Math.cos(th) * ds;
+        y += Math.sin(th) * ds;
+        local.push([x, y, 0]);
+      }
+      const placed = ref(line(owner).ObjectPlacement);
+      const frame: Frame | null = placed === null ? IDENTITY : curves.frame(placed);
+      if (!frame) {
+        alignmentsSkipped++;
+        continue;
+      }
+      polyShape(
+        local.map((p) => applyFrame(frame, p)),
+        groupOf(owner),
+        "IfcAlignment",
+      );
+    }
     // what was left out: the spaces with no geometry, the openings, the grid lines that span nothing, and the curves the reader gave up on
     const skipped: Record<string, number> = {};
+    if (unreadLines.size) skipped["line whose attributes web-ifc can't read"] = unreadLines.size;
+    if (tinsWithout) skipped["triangulated terrain with no placed product"] = tinsWithout;
+    if (alignmentsSkipped) skipped["alignment segment of a kind Rodeo doesn't draw"] = alignmentsSkipped;
     if (spacesWithout) skipped.space = spacesWithout;
     const openings = ids(lib.IFCOPENINGELEMENT).length;
     if (openings) skipped.opening = openings;

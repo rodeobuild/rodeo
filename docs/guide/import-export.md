@@ -202,7 +202,7 @@ The file's units per metre and up axis are used unless the dialog re-scales or r
 
 Spaces come in as their room volumes on an IfcSpace class that starts hidden: show the class to see them. Grids come in as 2D lines with their axis labels, and annotation curves as 2D lines.
 
-**Limits:** opening elements are left out and counted; the elements come in as meshes, not as walls, slabs or doors; road and rail alignments and TIN terrain aren't meshed, so they don't come in; enumerated, list and bounded property values are left out. An IFC-XML file is refused with a message: save it as IFC (STEP) instead.
+**Limits:** opening elements are left out and counted; the elements come in as meshes, not as walls, slabs or doors; a terrain (TIN) comes in as a mesh coloured as the file says, and a road or rail alignment as 2D lines in plan (straights, arcs and clothoids; vertical alignments and other curve kinds are left out and counted); enumerated, list and bounded property values are left out. An IFC-XML file is refused with a message: save it as IFC (STEP) instead.
 
 ## Models from other design and 3D apps
 
