@@ -71,6 +71,8 @@ interface Placing {
 interface Into<D> {
   addFace(points: readonly Point3[], options?: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void;
   addPolyline(points: readonly Point3[], options?: { closed?: boolean }): void;
+  addCircle(center: Point3, normal: Point3, radius: number): void;
+  addArc(center: Point3, normal: Point3, radius: number, startAngle: number, endAngle: number, options?: { numSegments?: number }): void;
   addInstance(definition: D, options?: Placing): void;
   addGroupInstance(definition: D, options?: Placing): void;
 }
@@ -83,7 +85,7 @@ interface Builder<D> {
   addComponentDefinition(name: string, build: (def: D) => void, options?: { isGroup?: boolean }): D;
   addGroup(build: (def: D) => void, options: Placing): unknown;
   addInstance(definition: D, options?: Placing): void;
-  addConstructionPoint(position: Point3): void;
+  addConstructionPoint(position: Point3, options?: { layer?: number }): void;
   toBytes(): Uint8Array;
 }
 
@@ -115,6 +117,8 @@ export interface SkpFile {
 interface Chain {
   points: Vec[];
   closed: boolean;
+  /** a circle or an arc of a circle lying flat (mm and degrees), written as a true arc, not its straight edges */
+  arc?: { center: Vec; radius: number; start: number; sweep: number; segments: number };
 }
 
 /** A material written, and with a texture, how its image lies on faces. */
@@ -485,17 +489,21 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
     const def = defs[i.symbol];
     if (def) skp.addInstance(def, instanceOptions(i, tagOf(i.classIndex)));
   }
-  // 3D loci as guide points, which only the model itself holds (the groups, theirs too, are where the layers are)
+  // 3D loci as guide points on their class's tag, which only the model itself holds (the groups, theirs too, are where the layers are)
   for (const n of objects.flatMap(within)) {
-    for (const p of n.pieces) if (p.point) skp.addConstructionPoint([p.point[0] / MM_PER_INCH, p.point[1] / MM_PER_INCH, p.point[2] / MM_PER_INCH]);
+    for (const p of n.pieces) if (p.point) guidePoint([p.point[0] / MM_PER_INCH, p.point[1] / MM_PER_INCH, p.point[2] / MM_PER_INCH], tagOf(p.classIndex));
   }
-  // and 2D loci at their layer's elevation
+  // and 2D loci at their layer's elevation, on their class's tag
   for (const f of flat) {
     const p = f.shape.kind === "locus" ? f.shape.points[0] : undefined;
-    if (p) skp.addConstructionPoint([p.x / MM_PER_INCH, p.y / MM_PER_INCH, f.z / MM_PER_INCH]);
+    if (p) guidePoint([p.x / MM_PER_INCH, p.y / MM_PER_INCH, f.z / MM_PER_INCH], tagOf(classIndex.get(f.className) ?? none));
   }
 
   const textsLeftOut = flat.filter((f) => f.shape.kind === "text" && f.shape.text).length;
+  /** a guide point, on its tag when it has one (openskp's writer takes the tag as a layer) */
+  function guidePoint(at: Point3, tag: number | undefined): void {
+    skp.addConstructionPoint(at, tag === undefined ? undefined : { layer: tag });
+  }
   return { bytes: skp.toBytes(), components: defs.filter(Boolean).length, groups, faces, texturesLeftOut: texturesOut.size, lines, textsLeftOut };
 }
 
@@ -600,8 +608,8 @@ function writeNode<D extends Into<D>>(
 
 /**
  * A 2D object's linework, as chains of points in mm at its layer's elevation: a line's two ends, an outline's
- * rings (without the cuts a fill's outline makes to reach its holes), an arc as straight edges no further than
- * ARC_TOL from it, ARC_MIN to ARC_MAX a whole turn. None for what draws no line (a text, a locus, an arc of no size).
+ * rings (without the cuts a fill's outline makes to reach its holes), an arc as its true arc (a circle is one
+ * too), or as straight edges no further than ARC_TOL from it where it isn't a circle, ARC_MIN to ARC_MAX a whole turn. None for what draws no line (a text, a locus, an arc of no size).
  */
 function chainsOf(f: FlatObject): Chain[] {
   const s = f.shape;
@@ -632,7 +640,10 @@ function chainsOf(f: FlatObject): Chain[] {
         const a = ((a0 + (sweep * i) / n) * Math.PI) / 180;
         points.push([s.center.x + rx * Math.cos(a), s.center.y + ry * Math.sin(a), f.z]);
       }
-      chains = [{ points, closed: full }];
+      // a circle (or an arc of one) keeps its true arc, counter-clockwise from its start
+      const round = Math.abs(rx - ry) <= 1e-9 * Math.max(rx, 1);
+      const arc = round ? { center: [s.center.x, s.center.y, f.z] as Vec, radius: rx, start: sweep < 0 ? a0 + sweep : a0, sweep: Math.abs(sweep), segments: n } : undefined;
+      chains = [{ points, closed: full, ...(arc ? { arc } : {}) }];
       break;
     }
     default:
@@ -652,6 +663,17 @@ function writeChains<D>(target: Into<D>, chains: readonly Chain[]): number {
   const c = new Corners(1 / SHORTEST);
   const drawn = new Set<string>();
   let curves = 0;
+  // a true arc, as openskp writes it: its centre and radius in inches, its angles in radians
+  const arcOf = (a: NonNullable<Chain["arc"]>): void => {
+    const center: Point3 = [a.center[0] / MM_PER_INCH, a.center[1] / MM_PER_INCH, a.center[2] / MM_PER_INCH];
+    const normal: Point3 = [0, 0, 1];
+    const radius = a.radius / MM_PER_INCH;
+    const start = (a.start * Math.PI) / 180;
+    // a whole turn is an arc too (openskp's addCircle would make a face, which a line drawing must not)
+    // its edges are as many as the straight edges it replaces, so they hold to the same tolerance
+    target.addArc(center, normal, radius, start, start + (a.sweep * Math.PI) / 180, { numSegments: a.segments });
+    curves++;
+  };
   const put = (ks: readonly number[], closed: boolean): void => {
     target.addPolyline(
       ks.map((k) => c.point(k)),
@@ -661,6 +683,10 @@ function writeChains<D>(target: Into<D>, chains: readonly Chain[]): number {
   };
   const apart = (a: number, b: number): boolean => length(sub(c.at[a], c.at[b])) >= SHORTEST;
   for (const chain of chains) {
+    if (chain.arc) {
+      arcOf(chain.arc);
+      continue;
+    }
     // a point closer to the last than SketchUp keeps apart is that point
     const ks: number[] = [];
     for (const [x, y, z] of chain.points) {

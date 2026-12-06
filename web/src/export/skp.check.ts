@@ -151,7 +151,7 @@ const made = s.addMeshModel(
       parts: [[[0, -1000, 0, 500, -1000, 0, 500, -1000, 500, 0, -1000, 500]]],
       attrs: [paint(glass, 40)],
       lines: [{ points: [0, -2000, 0, 300, -2000, 0, 300, -2300, 100], closed: false }],
-      loci: [{ at: [10, 20, 30] }],
+      loci: [{ at: [10, 20, 30], classIndex: furniture }],
     },
   },
   none,
@@ -296,6 +296,7 @@ check(!!glassFace && near(glassFace.opacity!, 0.4) && near(glassFace.color!.r, 1
 const line = group.lines?.[0];
 check(group.lines?.length === 1 && !!line && line.points.length === 9 && near(line.points[8] * IN, 100, 1e-6), "the open 3D polygon a line of its three points");
 check(top.points?.length === 1 && [10, 20, 30].every((v, i) => near(top.points![0].at[i] * IN, v, 1e-6)), `the 3D locus a guide point where it was (${JSON.stringify(top.points)})`);
+check(top.points?.[0]?.tag === "Furniture", `the guide point comes back on its class's tag (${top.points?.[0]?.tag})`);
 
 // textures
 const tex = file.textures ?? [];
@@ -409,7 +410,8 @@ check(!!drumDef && sides > 8 && drumSoft === sides, `the cylinder's ${sides} sid
   const inner = g?.groups.find((x) => x.name === "Outline");
   const corners = (l: { points: number[] }) => new Set(Array.from({ length: l.points.length / 3 }, (_, i) => l.points.slice(3 * i, 3 * i + 3).map((v) => Math.round(v * IN)).join(","))).size;
   // the reader gives a loop of edges as a line back to its start
-  const loop = (l: { points: number[] }) => l.points.length >= 12 && [0, 1, 2].every((i) => l.points[i] === l.points[l.points.length - 3 + i]);
+  // (a written arc's last corner is its first to a millionth of an inch, its numbers rounded by the writer)
+  const loop = (l: { points: number[] }) => l.points.length >= 12 && [0, 1, 2].every((i) => Math.abs(l.points[i] - l.points[l.points.length - 3 + i]) < 1e-6);
   check(
     !!g && !g.tag && own.length === 1 && loop(own[0]) && corners(own[0]) === 4 && own[0].points.every((v, i) => i % 3 !== 2 || near(v * IN, 3000, 1e-6)),
     "2D only: a group named for the layer, its rectangle one closed curve of four corners 3 m up, the line along its side and the one too short to keep not drawn again",
@@ -432,6 +434,9 @@ check(!!drumDef && sides > 8 && drumSoft === sides, `the cylinder's ${sides} sid
     `2D only: the class's linework in a group on its tag; the circle one closed curve of ${circle ? corners(circle) : 0} corners within 2 mm, the 100 m arc ${long ? long.points.length / 3 - 1 : 0} edges within 7.6 mm (tag ${inner?.tag}, ${arcs.length} lines, off by ${circle ? onCircle(circle, 8000, 1500, 500).toFixed(2) : "-"} and ${long ? onCircle(long, 0, -100000, 100000).toFixed(2) : "-"} mm)`,
   );
   check(t.top.points?.length === 1 && [2000, 1500, 3000].every((v, i) => near(t.top.points![0].at[i] * IN, v, 1e-6)), "2D only: the locus a guide point 3 m up");
+  // the circle and the 100 m arc are true arcs in the file, not only their straight edges
+  const trueArcs = [...readModel(written.bytes.slice().buffer).definitions.values()].reduce((n, d) => n + d.arcs.size, 0);
+  check(trueArcs >= 2, `2D only: the circle and the 100 m arc written as true arcs (${trueArcs} arc curves)`);
   const plainModel = readModel(written.bytes.slice().buffer);
   const planDef = [...plainModel.definitions.values()].find((d) => d.isGroup && d.name === "Plan 2D");
   check(planDef?.edges.length === 4 && planDef.faces.length === 0, `2D only: the layer's group holds the rectangle's four edges and no faces (${planDef?.edges.length} edges)`);

@@ -16,17 +16,22 @@
 // and counted. Lines and guide points are all kept, however many a detailed model
 // holds (its loose edges once outnumbered its faces). An image is a group holding its one textured face,
 // lifted a millimetre off its plane so it shows over a face it is glued to (SketchUp draws it so).
-// Hidden faces and instances are left out as SketchUp leaves them out of view, and counted; things
-// on a hidden tag come in, and the file names the tag hidden. Texts (openskp doesn't read where
-// they are), dimensions, section planes, endless guide lines and scenes are left out and counted. A
+// Loose edges of a curve SketchUp drew as an arc come in as arcs where the arc lies flat on the
+// ground, else as lines. Texts come in as texts at their anchor, with a leader where the file has a
+// pushpin one, in 12 point (the file's font size is not read); their height is left out, and they
+// lie flat in plan. Scenes and the model's camera come in as named views. A face on a tag of its own
+// keeps it. Unpainted faces take the file's front colour. Hidden faces and instances are left out as
+// SketchUp leaves them out of view, and counted; things on a hidden tag come in, and the file names
+// the tag hidden. Dimensions, section planes and endless guide lines are left out and counted. A
 // textured material's image (PNG or JPEG) is a texture its parts show, each face's corners placed
 // on it as SketchUp places them (the side's own positioning, else the face's plane at the
 // material's tile size), recoloured as SketchUp colorizes it; a face showing an instance's paint
 // takes the plain placement.
 
 import earcut from "earcut";
-import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type Definition, type Edge, type Face, type Material, type SkpModel, type Vertex } from "openskp";
-import { type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
+import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Edge, type Face, type Material, type SkpModel, type TextEntity, type Vertex } from "openskp";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { skpView } from "./skpViews.ts";
 
 /** SketchUp's own name for Untagged */
 const UNTAGGED = "Layer0";
@@ -40,6 +45,12 @@ const GUIDES = "Guides";
 const MAX_LINE_POINTS = 60_000;
 /** how far an image's face is lifted along its normal, in inches (a millimetre) */
 const IMAGE_LIFT = 1 / 25.4;
+/** millimetres in an inch */
+const MM = 25.4;
+/** a text's size in points on paper, SketchUp's default (openskp's typings don't give a text's font size) */
+const TEXT_POINTS = 12;
+/** how near to zero a plane's or a point's height must be to count as on the ground, in inches */
+const GROUND = 1e-6;
 
 /** x' = m[0]x + m[1]y + m[2]z + m[3], and so on for y' (m[4..7]) and z' (m[8..11]) */
 type Affine = readonly number[];
@@ -50,6 +61,8 @@ interface Geometry {
   loops: Map<Face, number[][]>;
   /** shown edges no face's loop runs along, joined end to end, each run's points */
   lines: number[][];
+  /** a curve SketchUp drew as an arc, every shown edge of it loose: the arc, and its runs' points as lines */
+  arcs: { arc: ArcCurve; lines: number[][] }[];
 }
 
 /** A SketchUp file: its components as symbols, placed, and the rest as groups and meshes. */
@@ -99,7 +112,25 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
       loops.set(f, out);
     }
     // soft, smooth and hidden edges don't show in SketchUp either
-    g = { loops, lines: chains(d.edges.filter((e) => !used.has(e.id) && isDrawableEdge(e)), verts) };
+    const loose = d.edges.filter((e) => !used.has(e.id) && isDrawableEdge(e));
+    // an arc's loose edges stay together as one arc, if all of its shown edges are loose and on its circle
+    const byCurve = new Map<number, Edge[]>();
+    for (const e of d.edges) {
+      if (e.curveId == null || !d.arcs.has(e.curveId)) continue;
+      let list = byCurve.get(e.curveId);
+      if (!list) byCurve.set(e.curveId, (list = []));
+      list.push(e);
+    }
+    const arcs: Geometry["arcs"] = [];
+    const inArc = new Set<Edge>();
+    for (const [curveId, all] of byCurve) {
+      const shown = all.filter((e) => isDrawableEdge(e));
+      const arc = d.arcs.get(curveId)!;
+      if (!shown.length || shown.some((e) => used.has(e.id)) || !onArc(shown, verts, arc)) continue;
+      arcs.push({ arc, lines: chains(shown, verts) });
+      for (const e of shown) inArc.add(e);
+    }
+    g = { loops, lines: chains(loose.filter((e) => !inArc.has(e)), verts), arcs };
     geometry.set(d, g);
     return g;
   };
@@ -121,6 +152,11 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     return k;
   };
 
+  // the colour an unpainted face shows on its front, as SketchUp draws it (none when the file doesn't say)
+  const plain = model.faceFrontColor ? { r: model.faceFrontColor[0] / 255, g: model.faceFrontColor[1] / 255, b: model.faceFrontColor[2] / 255 } : null;
+  // SketchUp's text and leader are left out of symbols: a symbol's parts are placed, its 2D objects are not
+  let inSymbol = 0;
+
   // each node's parts, by tag and material
   const partsOf = new Map<MeshTreeNode, Map<string, MeshPart>>();
   const partFor = (n: MeshTreeNode, tag: string, material: Material | null): MeshPart => {
@@ -130,6 +166,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     let p = byKey.get(key);
     if (!p) {
       p = { name: material?.name ?? "", faces: [], ...(tag ? { tag } : {}) };
+      if (!material && plain) p.color = plain;
       if (material) {
         const { r, g, b } = material.color;
         p.color = { r: r / 255, g: g / 255, b: b / 255 };
@@ -150,6 +187,9 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
   };
   const addLine = (n: MeshTreeNode, line: MeshLine): void => {
     (n.lines ??= []).push(line);
+  };
+  const addShape = (n: MeshTreeNode, shape: NonNullable<MeshTreeNode["shapes"]>[number]): void => {
+    (n.shapes ??= []).push(shape);
   };
   const addPoint = (n: MeshTreeNode, at: number[], tag: string): void => {
     (n.points ??= []).push({ at, tag });
@@ -206,7 +246,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
   const made = new Map<string, number>();
   const making = new Set<Definition>();
   const filled = new Set<Definition>();
-  const empty = (n: MeshTreeNode): boolean => !n.parts.length && !n.groups.length && !n.instances.length && !n.lines?.length && !n.points?.length;
+  const empty = (n: MeshTreeNode): boolean => !n.parts.length && !n.groups.length && !n.instances.length && !n.lines?.length && !n.points?.length && !n.shapes?.length;
 
   /** The symbol of `d` with unpainted faces in `paint` (when it takes paint): made once, its contents before it. */
   const symbolOf = (d: Definition, paint: Material | null, depth: number): number => {
@@ -219,7 +259,9 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     making.add(d);
     const content: MeshTreeNode = { parts: [], groups: [], instances: [] };
     // what a definition leaves out is counted once, not again for each paint
+    inSymbol++;
     fill(content, d, IDENTITY, "", own, depth, filled.has(d));
+    inSymbol--;
     filled.add(d);
     making.delete(d);
     const base = d.name || "Component";
@@ -247,7 +289,9 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
       const back = !front && f.backMaterialId !== null ? model.materialsById.get(f.backMaterialId) : undefined;
       const own = front ?? back;
       const material = own ?? painted;
-      const p = partFor(n, tag, material);
+      // a face on a tag of its own keeps it; one on the default tag takes its object's
+      const ftag = f.layer && f.layer !== UNTAGGED ? f.layer : tag;
+      const p = partFor(n, ftag, material);
       // a texture's place on the face, worked out where the face is drawn in its definition
       const uvsOf = p.uvs && material?.texture ? faceUvs(f, front ? f.uvTransform : back ? f.uvTransformBack : null, material.texture) : null;
       for (const corners of loops.length === 1 ? loops : cut(loops, f.normal)) {
@@ -257,6 +301,12 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     }
     // a loop of edges is no face, so it isn't closed (a closed 3D polygon shows filled): it runs back to its start
     for (const line of g.lines) addLine(n, { points: placed(line, m, false), closed: false, ...(tag ? { tag } : {}) });
+    // an arc lying flat on the ground comes in as an arc, where the 2D objects are; any other as its lines
+    for (const a of g.arcs) {
+      const flat = inSymbol === 0 ? arcOnGround(a.arc, m) : null;
+      if (flat) addShape(n, { shape: { kind: "arc", ...flat }, ...(tag ? { tag } : {}) });
+      else for (const line of a.lines) addLine(n, { points: placed(line, m, false), closed: false, ...(tag ? { tag } : {}) });
+    }
     for (const c of d.constructionLines) {
       if (c.hidden) skip("hidden guide");
       else if (c.start && c.end) addLine(n, { points: placed([...c.start, ...c.end], m, false), closed: false, tag: guideTag(c) });
@@ -266,7 +316,11 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
       if (c.hidden) skip("hidden guide");
       else addPoint(n, placed(c.position, m, false), guideTag(c));
     }
-    skip("text", d.texts.length);
+    for (const t of d.texts) {
+      if (t.hidden) skip("hidden text");
+      else if (inSymbol || !t.point) skip("text");
+      else addText(n, t, m, tag);
+    }
     skip("dimension", d.dimensions.length);
     skip("section plane", d.sectionPlanes.length);
     for (const inst of d.instances) {
@@ -301,15 +355,44 @@ export function parseSkp(bytes: Uint8Array): MeshFile {
     }
   };
 
+  /** a text at its anchor (its label at the pushpin leader's end, with the leader as a line), in its tag, in plan */
+  const addText = (n: MeshTreeNode, t: TextEntity, m: Affine, tag: string): void => {
+    const at = t.point!;
+    const anchor = placedPoint(at, m);
+    const pushpin = t.leaderType === 2 && t.leader ? t.leader : null;
+    const label = pushpin ? placedPoint([at[0] + pushpin[0], at[1] + pushpin[1], at[2] + pushpin[2]], m) : anchor;
+    const ftag = t.layer && t.layer !== UNTAGGED ? t.layer : tag;
+    const color = t.materialId != null ? model.materialsById.get(t.materialId)?.color : undefined;
+    const tint = color ? { color: { r: color.r / 255, g: color.g / 255, b: color.b / 255 } } : {};
+    const tagged = ftag ? { tag: ftag } : {};
+    const height = (TEXT_POINTS * MM) / 72;
+    addShape(n, { shape: { kind: "text", at: { x: label[0] * MM, y: label[1] * MM }, text: t.text, height }, points: TEXT_POINTS, ...tint, ...tagged });
+    if (pushpin && label !== anchor) {
+      addShape(n, { shape: { kind: "line", a: { x: anchor[0] * MM, y: anchor[1] * MM }, b: { x: label[0] * MM, y: label[1] * MM } }, ...tint, ...tagged });
+    }
+  };
+
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   fill(top, model.root, IDENTITY, "", null, 0);
   // (model.dimensions, the 2021-on dimensions again in the model's frame, would count them twice)
-  count("scene", model.pages.length);
+  if (model.unreadRootEntities > 0) count("root entity it couldn't read", model.unreadRootEntities);
+  // each scene with a view, and the model's own camera, as a named view; a scene with none is left out
+  const named: MeshView[] = [];
+  for (const page of model.pages) {
+    const view = skpView(page.name || "Scene", page);
+    if (view) named.push(view);
+    else count("scene without a view");
+  }
+  if (model.camera) {
+    const view = skpView("Model view", model.camera);
+    if (view) named.push(view);
+  }
   return {
     parts: [],
     skipped,
-    frame: { mm: 25.4, yUp: false },
+    frame: { mm: MM, yUp: false },
     tree: { symbols, top },
+    ...(named.length ? { views: { named, model: [] } } : {}),
     ...(textures.length ? { textures } : {}),
     ...(hiddenTags.size ? { hiddenTags: [...hiddenTags] } : {}),
   };
@@ -444,4 +527,65 @@ function cut(loops: readonly number[][], normal: readonly number[]): number[][] 
     out.push(facing < 0 ? [...a, ...c, ...b] : [...a, ...b, ...c]);
   }
   return out;
+}
+
+/** a point placed by m (inches) */
+function placedPoint(p: readonly number[], m: Affine): [number, number, number] {
+  return [m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3], m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7], m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]];
+}
+
+/** a direction placed by m, without its offset */
+function placedVector(v: readonly number[], m: Affine): [number, number, number] {
+  return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[4] * v[0] + m[5] * v[1] + m[6] * v[2], m[8] * v[0] + m[9] * v[1] + m[10] * v[2]];
+}
+
+/** whether every corner of the edges lies on the arc's circle, in its plane, to a thousandth of an inch */
+function onArc(edges: readonly Edge[], verts: ReadonlyMap<number, Vertex>, arc: ArcCurve): boolean {
+  const tol = 1e-3;
+  const c = arc.center;
+  const n = arc.normal;
+  for (const e of edges) {
+    for (const id of [e.v1Id, e.v2Id]) {
+      const v = verts.get(id);
+      if (!v) return false;
+      const d = [v.x - c[0], v.y - c[1], v.z - c[2]];
+      const r = Math.hypot(d[0], d[1], d[2]);
+      if (Math.abs(r - arc.radius) > tol || Math.abs(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) > tol) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * An arc placed by m as a 2D arc (centre in millimetres, radius, start and sweep in degrees, counter-clockwise in
+ * plan), when it is a true circle lying flat on the ground (z zero); null for one tilted, elevated or elliptical,
+ * which stays as lines.
+ */
+function arcOnGround(arc: ArcCurve, m: Affine): { center: { x: number; y: number }; radius: number; startAngle: number; sweepAngle: number } | null {
+  const c = placedPoint(arc.center, m);
+  if (Math.abs(c[2]) > GROUND) return null;
+  const x = placedVector(arc.xAxis, m);
+  const y = placedVector(arc.yAxis, m);
+  const lx = Math.hypot(...x);
+  const ly = Math.hypot(...y);
+  if (lx < 1e-12 || Math.abs(lx - ly) > 1e-6 * lx) return null;
+  if (Math.abs(x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) > 1e-6 * lx * ly) return null;
+  const nx = x[1] * y[2] - x[2] * y[1];
+  const ny = x[2] * y[0] - x[0] * y[2];
+  const nz = x[0] * y[1] - x[1] * y[0];
+  // flat: the plane's normal is vertical
+  if (Math.abs(nx) + Math.abs(ny) > 1e-6 * lx * ly) return null;
+  const turn = 2 * Math.PI;
+  // the angle the arc's parameter sweeps (a full circle is a whole turn)
+  const sweep = arc.isFullCircle ? turn : ((((arc.endAngle - arc.startAngle) % turn) + turn) % turn) || turn;
+  const a0 = Math.atan2(x[1], x[0]);
+  // the parameter runs against the angle in plan when the plane's normal points down
+  const start = nz > 0 ? a0 + arc.startAngle : a0 - arc.startAngle - sweep;
+  const deg = 180 / Math.PI;
+  return {
+    center: { x: c[0] * MM, y: c[1] * MM },
+    radius: lx * MM,
+    startAngle: ((((start * deg) % 360) + 360) % 360),
+    sweepAngle: sweep * deg,
+  };
 }

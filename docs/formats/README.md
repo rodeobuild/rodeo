@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3583 parts: 278 ✅, 2114 🟡, 289 🟠, 902 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3582 parts: 279 ✅, 2116 🟡, 289 🟠, 898 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -86,7 +86,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [IGES (.igs, .iges)](iges.md) | 48 | 0 | 19 | 5 | 24 | 0% | 40% | 2026-12-06 | Read IGES 5.3 on import in Rodeo for the writer's own entities (110, 126, 128, 142, 144, 186, 502 to 514), so… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
-| [My Virtual Rig (.mvr)](mvr.md) | 39 | 0 | 14 | 3 | 22 | 0% | 36% | 2026-12-06 | Move MVR 1.5 to ✅ in docs/VERSIONS.md (and try a 1.4 and a 1.6 file) by testing Rodeo's 1.5 export in pymvr (… |
+| [My Virtual Rig (.mvr)](mvr.md) | 38 | 1 | 16 | 3 | 18 | 3% | 45% | 2026-12-06 | Check Rodeo's 1.5 export against `mvr.xsd` (the 1.6 schema, with its 1.5 comments in mind) and read it with p… |
 | [GDTF (.gdtf)](gdtf.md) | 35 | 0 | 15 | 6 | 14 | 0% | 43% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
 | [JT (.jt)](jt.md) | 23 | 0 | 0 | 0 | 23 | 0% | 0% | 2026-12-06 | Read Siemens' JT v10 file format reference rev B (published) for the header, the TOC and the segment headers,… |

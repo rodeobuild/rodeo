@@ -217,8 +217,8 @@ Checked without the program by: skpwright's verify (github.com/hew3d/skpwright) 
 | SketchUp 2019 | {19.0.x} | 2018 | ✅ | ⬜ |  |  |
 | SketchUp 2020 | {20.0.x} | 2019 | ✅ | ⬜ |  |  |
 | SketchUp 2021 | {21.x.x}, model revision 8 to 11 | 2020 | ✅ | ⬜ |  | a zip container from this version on; SketchUp's own test files (github.com/SketchUp/testup-2) read |
-| SketchUp 2022 | {22.x.x}, model revision 13 | 2021 | ❔ | ⬜ |  |  |
-| SketchUp 2023 | {23.x.x} | 2022 | ❔ | ⬜ |  |  |
+| SketchUp 2022 | {22.x.x}, model revision 13 | 2021 | 🟡 | ⬜ |  | one public file read (SketchUp's testup-2 skp-vff-soft-block.skp, {22.0.0}); not compared with SketchUp |
+| SketchUp 2023 | {23.x.x} | 2022 | 🟡 | ⬜ |  | one public file read (openskp's openskptestcube_1_2023.skp, {23.1.315}); not compared with SketchUp |
 | SketchUp 2024 | {24.x.x}, model revision 14 | 2023 | ✅ | ⬜ |  |  |
 | SketchUp 2025 | {25.x.x}, model revision 17 | 2024 | ✅ | ✅ | `2025` | written as {25.0.571}, revision 17, the revision SketchUp 2026 saves too: skpwright reads back every record and the same faces and edges as Rodeo's reader; not yet opened in SketchUp, and whether SketchUp 2021 to 2024 open it is untested |
 | SketchUp 2026 | {26.x.x}, model revision 17 | 2025 | ✅ | ⬜ |  |  |

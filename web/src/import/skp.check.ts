@@ -8,8 +8,8 @@
 // taking its back's paint; edges no face uses joined into lines (a loop open, back to its start, as
 // it is no face), guide lines and points tagged
 // Guides or on their own tag (hidden ones left out, those in a group placed with it), an image a group of its textured face, an instance on a hidden tag read and the tag
-// named hidden; hidden instances, texts, endless guide lines, dimensions and section planes left
-// out and counted. Unfolded, every face lands where SketchUp shows it. Put into a blank drawing,
+// named hidden; hidden instances, endless guide lines, dimensions and section planes left
+// out and counted; a text comes in as text at its label with its leader, and a flat arc as an arc. Unfolded, every face lands where SketchUp shows it. Put into a blank drawing,
 // the symbols are made, the instances placed in their tags' classes, the lines made 3D polygons
 // and the points 3D loci, and the 3D view shows the same faces. Bytes that aren't SketchUp are refused. With SKP_DIR set to a folder of .skp files
 // (SketchUp's own public test models, say, from github.com/SketchUp/testup-2), each is read or
@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { buildScene, create, type Matrix3x3 } from "openskp";
+import { buildScene, create, createVff, type Matrix3x3 } from "openskp";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type MeshNode } from "../core/index.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode } from "./mesh.ts";
@@ -166,6 +166,8 @@ skp.addPolyline(
   { closed: true },
 );
 skp.addText("note", [0, 0, 0]);
+// an arc lying flat on the ground
+skp.addArc([0, -400, 0], [0, 0, 1], 2, 0, Math.PI / 2);
 skp.addConstructionLine([0, 0, 0], { direction: [1, 0, 0] });
 skp.addConstructionLine([0, 0, 0], { point2: [0, 0, 40] });
 skp.addConstructionPoint([1, 2, 3]);
@@ -235,7 +237,7 @@ check(
 );
 check(named("Cube") < named("Pair"), "a symbol made before any that place it");
 const cubeParts = tree.symbols[named("Cube")].content.parts;
-check(cubeParts.length === 1 && cubeParts[0].faces.length === 6 && !cubeParts[0].color && !cubeParts[0].tag, "the symbol's own faces once, unpainted and untagged");
+check(cubeParts.length === 1 && cubeParts[0].faces.length === 6 && !!cubeParts[0].color && near(cubeParts[0].color.r, 242 / 255) && !cubeParts[0].tag, `the symbol's own faces once, unpainted and untagged, in the file's front colour (${JSON.stringify(cubeParts[0].color)})`);
 check(top.groups.map((g) => g.name).join() === "Plate", "a group placed as a group of its own contents");
 check(
   top.lines?.length === 3 && top.lines.every((l) => !l.tag || l.tag === "Guides"),
@@ -266,7 +268,7 @@ check(facesOut(a), "its faces face out");
 const m = byGroup("Box 2");
 check(boxIs(m, [190, 0, 0], [200, 10, 10]), "a mirrored instance placed mirrored");
 check(facesOut(m), "its faces turned back to face out");
-check(m.every((p) => !p.color && !p.tag), "unpainted and untagged: no colour and no tag");
+check(m.every((p) => !!p.color && near(p.color.r, 242 / 255) && !p.tag), "unpainted and untagged: the file's front colour, no tag");
 
 check(boxIs(byGroup("Cube"), [300, 0, 0], [320, 20, 20]), "a scaled instance scaled");
 
@@ -292,9 +294,64 @@ check(!!loose[1].color && near(loose[1].color.r, 1) && loose[1].name === "Red", 
 const sk = read.skipped;
 check(sk["hidden face"] === 6, `the hidden instance's faces left out (${sk["hidden face"]})`);
 check(
-  sk.text === 1 && sk["endless guide line"] === 1 && sk.dimension === 1 && sk["section plane"] === 1 && !sk.line && !sk.guide && !sk.image,
-  `a text, an endless guide line, a dimension and a section plane counted once, nothing else (${JSON.stringify(sk)})`,
+  sk.text === undefined && sk["endless guide line"] === 1 && sk.dimension === 1 && sk["section plane"] === 1 && !sk.line && !sk.guide && !sk.image,
+  `an endless guide line, a dimension and a section plane counted once, nothing else (${JSON.stringify(sk)})`,
 );
+// the text at the origin comes in as text, its pushpin leader (openskp's writer gives one) as a line to the label, 12 points
+const textShape = top.shapes?.find((x) => x.shape.kind === "text" && x.shape.text === "note");
+check(!!textShape && near(textShape.shape.kind === "text" ? textShape.shape.at.x : 1, 381) && textShape.points === 12, `a text comes in as text at its label, 12 points (${JSON.stringify(textShape)})`);
+check(!!top.shapes?.find((x) => x.shape.kind === "line" && near(x.shape.a.x, 0) && near(x.shape.a.y, 0)), "its pushpin leader as a line from the anchor to the label");
+// the arc lying flat on the ground comes in as an arc (centre, radius, angles in degrees); the arc standing up stays lines
+check(
+  (top.shapes ?? []).filter((x) => x.shape.kind === "arc").length === 1 && (top.shapes ?? []).some((x) => x.shape.kind === "arc" && near(x.shape.center.x, 0) && near(x.shape.center.y, -400 * 25.4) && near(x.shape.radius, 50.8) && near(x.shape.startAngle, 0) && near(x.shape.sweepAngle, 90)),
+  "an arc lying flat comes in as an arc: centre, 2 inches radius, 0 to 90 degrees",
+);
+
+
+// a second model for what the first doesn't hold: a standing arc (lines), a face on a tag of its own, a
+// text in a group (placed with it) and one in a component (left out, a symbol holds no 2D objects), and
+// the scene's camera as a named view
+const more = create();
+const wall = more.addLayer("Walls");
+const labelled = more.addComponentDefinition("Labelled", (d) => {
+  d.addText("in component", [0, 0, 0]);
+});
+more.addGroup(
+  (d) => {
+    d.addText("in group", [0, 0, 0]);
+  },
+  { name: "Labels", translation: [0, 400, 0] },
+);
+more.addInstance(labelled, { translation: [0, 300, 0] });
+more.addFace(
+  [
+    [0, 0, 0],
+    [10, 0, 0],
+    [10, 10, 0],
+  ],
+  { layer: wall },
+);
+more.addArc([0, -500, 0], [0, 1, 0], 2, 0, Math.PI / 2);
+const extra = parseSkp(more.toBytes());
+const extraTop = extra.tree!.top;
+check(!!extraTop.lines?.some((l) => l.points.length >= 9) && !extraTop.shapes?.some((x) => x.shape.kind === "arc"), "an arc standing up stays as lines, not an arc");
+const wallParts = extraTop.parts.filter((p) => p.tag === "Walls");
+check(wallParts.length === 1 && wallParts[0].faces.length === 1, `a face on a tag of its own keeps its tag (${extraTop.parts.map((p) => p.tag ?? "-").join()})`);
+const grp = extraTop.groups.find((g) => g.name === "Labels");
+const leader = grp?.shapes?.find((x) => x.shape.kind === "line");
+check(!!grp?.shapes?.some((x) => x.shape.kind === "text" && x.shape.text === "in group") && leader?.shape.kind === "line" && near(leader.shape.a.y, 400 * 25.4), "a text in a group comes in with its group, its leader's anchor placed through the group");
+check(extra.skipped.text === 1 && !extraTop.shapes?.some((x) => x.shape.kind === "text" && x.shape.text === "in component"), `a text in a component is left out and counted (${JSON.stringify(extra.skipped)})`);
+check(!!read.views?.named.some((v) => v.name === "Model view" && near(v.location[0], 90 * 25.4) && near(v.location[1], -120 * 25.4) && near(v.location[2], 80 * 25.4)), `the model's camera comes in as a named view at its eye (${read.views?.named.map((v) => v.name).join()})`);
+// a 2025 file's scene, as a named view too
+const vff = createVff();
+vff.addFace([
+  [0, 0, 0],
+  [10, 0, 0],
+  [10, 10, 0],
+]);
+vff.addScene("Front", [0, -1000, 50], [0, 0, 0], [0, 0, 1], { perspective: true, fov: 50 });
+const scened = parseSkp(vff.toBytes()).views?.named.find((v) => v.name === "Front");
+check(!!scened && scened.projection === "perspective" && near(scened.location[1], -1000 * 25.4) && near(scened.frustum.top / scened.frustum.right, 0.75) && near(scened.frustum.top / scened.frustum.near, Math.tan((25 * Math.PI) / 180)), `a scene comes in as a named view at its eye, 4 by 3, its 50 degrees up the window's height (${scened?.projection})`);
 
 // into a blank drawing, as File > Import SketchUp puts it: symbols made, instances in their tags' classes
 {
@@ -546,11 +603,16 @@ for (const [bytes, what] of [
 
 // ---- SketchUp's own files ------------------------------------------------------------------
 
+/** the .skp files under a folder, its subfolders too, as paths relative to it */
+function skpFiles(folder: string, within = ""): string[] {
+  return readdirSync(join(folder, within), { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((e) => (e.isDirectory() ? skpFiles(folder, join(within, e.name)) : /\.skp$/i.test(e.name) ? [join(within, e.name)] : []));
+}
+
 const dir = process.env.SKP_DIR;
 if (dir) {
-  const files = readdirSync(dir)
-    .filter((f) => /\.skp$/i.test(f))
-    .sort();
+  const files = skpFiles(dir);
   let read = 0;
   for (const name of files) {
     const bytes = new Uint8Array(readFileSync(join(dir, name)));
