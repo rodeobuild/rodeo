@@ -112,43 +112,8 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     };
 
     // a record format per property set, its fields every property any element gives it
-    const formats = new Map<string, { index: number; kinds: Map<string, Property["kind"]>; names: Map<string, string> }>();
     const elements = [...model.walls, ...model.slabs, ...model.openings, ...model.objects, ...(model.rooms ?? [])];
-    const fieldsOf = new Map<string, Map<string, Property["kind"]>>();
-    for (const e of elements)
-      for (const [set, props] of Object.entries(e.properties)) {
-        const kinds = fieldsOf.get(set) ?? fieldsOf.set(set, new Map()).get(set)!;
-        for (const p of props) if (!kinds.has(p.name)) kinds.set(p.name, p.kind);
-      }
-    const ftin = model.units === "ftin";
-    for (const [set, kinds] of fieldsOf) {
-      // a field per property, named for it (with its unit when the number doesn't say), each name
-      // short enough and unlike the others whatever their case
-      const names = new Map<string, string>();
-      const taken = new Set<string>();
-      const fields: RecordFieldSpec[] = [];
-      for (const [name, kind] of kinds) {
-        const unit = kind === "area" ? (ftin ? " (sq ft)" : " (m²)") : kind === "volume" ? (ftin ? " (cu ft)" : " (m³)") : "";
-        const base = (name.trim() || "Value").slice(0, MAX_FIELD_NAME - unit.length - 4) + unit;
-        let field = base;
-        for (let n = 2; taken.has(field.toLowerCase()); n++) field = `${base} ${n}`;
-        taken.add(field.toLowerCase());
-        names.set(name, field);
-        fields.push({ name: field, kind: FIELD_KIND[kind], value: blank(kind) });
-      }
-      formats.set(set, { index: named(set.slice(0, MAX_FIELD_NAME - 4), (n) => s.createRecordFormat(n, fields)), kinds, names });
-    }
-    /** the records the objects made wait for, attached at the end in one change */
-    const records: { id: string; format: number; fields: Record<string, RecordValue> }[] = [];
-    const carry = (id: string, properties: PropertySets): void => {
-      for (const [set, props] of Object.entries(properties)) {
-        const f = formats.get(set);
-        if (!f) continue;
-        const fields: Record<string, RecordValue> = {};
-        for (const p of props) if (f.kinds.get(p.name) === p.kind) fields[f.names.get(p.name)!] = fieldValue(p, ftin);
-        records.push({ id, format: f.index, fields });
-      }
-    };
+    const { carry, attach } = propertyRecords(s, elements.map((e) => e.properties), model.units === "ftin");
 
     progress?.("Making the walls");
     // each wall's openings: a hole in its elevation, along its line from its start and up from its
@@ -447,7 +412,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     }
 
     progress?.("Attaching the parameters");
-    if (records.length) s.attachRecords(records);
+    attach();
     return { layers, walls, slabs, openings, objects, symbols, drawing, rooms, failed };
   });
 }
@@ -594,6 +559,54 @@ function alikeCorners(a: readonly number[][], b: readonly number[][]): boolean {
 }
 
 /** A property's value as its field holds it: areas in m² or square feet, volumes in m³ or cubic feet. */
+/**
+ * Record formats for property sets (a Revit element's parameters, an IFC element's property sets): a
+ * format per set, named for it, its fields every property any of `all` gives it, each named for its
+ * property (with its unit when the number doesn't say), short enough and unlike the others whatever
+ * their case. `carry` queues an object's values, `attach` attaches every queued record in one change.
+ */
+export function propertyRecords(s: EditSession, all: Iterable<PropertySets>, ftin: boolean): { carry(id: string, properties: PropertySets): void; attach(): void } {
+  const formats = new Map<string, { index: number; kinds: Map<string, Property["kind"]>; names: Map<string, string> }>();
+  const fieldsOf = new Map<string, Map<string, Property["kind"]>>();
+  for (const sets of all)
+    for (const [set, props] of Object.entries(sets)) {
+      const kinds = fieldsOf.get(set) ?? fieldsOf.set(set, new Map()).get(set)!;
+      for (const p of props) if (!kinds.has(p.name)) kinds.set(p.name, p.kind);
+    }
+  for (const [set, kinds] of fieldsOf) {
+    const names = new Map<string, string>();
+    const taken = new Set<string>();
+    const fields: RecordFieldSpec[] = [];
+    for (const [name, kind] of kinds) {
+      const unit = kind === "area" ? (ftin ? " (sq ft)" : " (m²)") : kind === "volume" ? (ftin ? " (cu ft)" : " (m³)") : "";
+      const base = (name.trim() || "Value").slice(0, MAX_FIELD_NAME - unit.length - 4) + unit;
+      let field = base;
+      for (let n = 2; taken.has(field.toLowerCase()); n++) field = `${base} ${n}`;
+      taken.add(field.toLowerCase());
+      names.set(name, field);
+      fields.push({ name: field, kind: FIELD_KIND[kind], value: blank(kind) });
+    }
+    formats.set(set, { index: named(set.slice(0, MAX_FIELD_NAME - 4), (n) => s.createRecordFormat(n, fields)), kinds, names });
+  }
+  /** the records the objects made wait for, attached at the end in one change */
+  const records: { id: string; format: number; fields: Record<string, RecordValue> }[] = [];
+  return {
+    carry(id, properties) {
+      for (const [set, props] of Object.entries(properties)) {
+        const f = formats.get(set);
+        if (!f) continue;
+        const fields: Record<string, RecordValue> = {};
+        for (const p of props) if (f.kinds.get(p.name) === p.kind) fields[f.names.get(p.name)!] = fieldValue(p, ftin);
+        records.push({ id, format: f.index, fields });
+      }
+    },
+    attach() {
+      if (records.length) s.attachRecords(records);
+      records.length = 0;
+    },
+  };
+}
+
 function fieldValue(p: Property, ftin: boolean): RecordValue {
   if (typeof p.value !== "number") return p.value;
   if (p.kind === "area") return p.value / (ftin ? 304.8 ** 2 : 1e6);

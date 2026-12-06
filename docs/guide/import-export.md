@@ -170,9 +170,9 @@ The file's units per metre and up axis are used unless the dialog re-scales or r
 
 ### IFC
 
-**File › Import › Import IFC…** (or dropping a `.ifc`) brings a building model in the same way, read with [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0, loaded only when a file is imported). It reads IFC2X3, IFC4 and IFC4X3, in the file's own units. Each element is a mesh, split by colour, grouped by the building storey that holds it, each storey's group named after it.
+**File › Import › Import IFC…** (or dropping a `.ifc`, or an IFC-ZIP `.ifczip`) brings a building model in the same way, read with [web-ifc](https://github.com/ThatOpen/engine_web-ifc) (MPL-2.0, loaded only when a file is imported). It reads IFC2X3, IFC4 and IFC4X3, in the file's own units (millimetres, metres, inches or feet, as its unit assignment says). Each element is a mesh, split by colour, grouped by the building storey that holds it, each storey's group named after it, and in a class named for its IFC class (IfcWall, IfcSlab…). Its property sets and quantities come with it as records, one record format per set, so Object Info and worksheets show them. Openings are cut out of their walls and slabs.
 
-**Limits:** spaces are left out and counted; the elements come in as meshes, not as walls, slabs or doors, and their property sets aren't carried over.
+**Limits:** spaces and opening elements are left out and counted; the elements come in as meshes, not as walls, slabs or doors; colours given face by face (an indexed colour map) come in as one colour; enumerated, list and bounded property values and property sets on types are left out. An IFC-XML file is refused with a message: save it as IFC (STEP) instead.
 
 ## Models from other design and 3D apps
 

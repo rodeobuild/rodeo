@@ -28,6 +28,8 @@
 
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
 import { ifcReader, parseIfc, releaseIfc } from "../import/ifc.ts";
+import { propertyRecords } from "./buildingWrite.ts";
+import type { PropertySets } from "../import/building.ts";
 import { countOf, parse3ds, parseGltf, parseObj, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "../import/mesh.ts";
 import { occtLib, releaseOcct } from "../import/occt.ts";
 import { releaseRhino, rhinoLib } from "../import/rhino3dm.ts";
@@ -53,6 +55,8 @@ export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | 
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
+/** a mesh's object type */
+const MESH_TYPE = 40;
 /** faces and 2D objects from which placing a model shows the loading card, its bar running for as long as placing should take */
 const BIG_PLACE = 100_000;
 /** how long a reader's steps run between the frames that let the card show how far it has got (ms) */
@@ -128,7 +132,7 @@ const ACCEPT: Record<Format, string> = {
   gltf: ".glb,.gltf,model/gltf-binary,model/gltf+json",
   "3ds": ".3ds",
   stl: ".stl,model/stl",
-  ifc: ".ifc",
+  ifc: ".ifc,.ifczip,.ifcxml",
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
   "3dm": ".3dm",
   fbx: ".fbx",
@@ -148,7 +152,8 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["gltf", /\.(glb|gltf)$/i],
   ["3ds", /\.3ds$/i],
   ["stl", /\.stl$/i],
-  ["ifc", /\.ifc$/i],
+  // an IFC-ZIP is read from its one .ifc; an IFC-XML is refused by name
+  ["ifc", /\.ifc(zip|xml)?$/i],
   ["usd", /\.usd[acz]?$/i],
   ["3dm", /\.3dm$/i],
   ["fbx", /\.fbx$/i],
@@ -661,6 +666,8 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
         if (tops.length === 0) throw new Error("none of its objects could be added");
         made = { count, top: tops.length < 2 ? tops[0] : outer(tops) };
       }
+      // each part's property sets (an IFC element's) as records on the mesh it made, in the same change
+      if (!symbol && shapes.length === 0) carryProperties(s, layerId, made.top, [...groups.values()].flatMap((g) => g.parts.map((i) => model.parts[i])));
       // as a symbol: its insertion point at the origin, so the instance stands where the model was
       return symbol ? { count: made.count, top: s.createSymbol([made.top], symbol, { x: 0, y: 0 }) } : made;
     }),
@@ -811,6 +818,34 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
   if (loose.shapes > flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + loose.shapes - flat;
   toast(`Imported ${file.name}: ${said.join(", ")}${leftOutOf(skipped)}.`, "info");
   fileIn(file, file.name);
+}
+
+/** A part's property sets, where its reader gave them (an IFC element's, as `extras.ifc.psets`). */
+function propertiesOf(p: MeshPart): PropertySets | undefined {
+  const sets = (p.extras as { ifc?: { psets?: PropertySets } } | undefined)?.ifc?.psets;
+  return sets && Object.keys(sets).length ? sets : undefined;
+}
+
+/**
+ * The property sets of `placed` (the parts with faces, in the order their meshes were made) as records on
+ * those meshes, the ones in the group `top` holds, in document order. Nothing is attached when the meshes
+ * can't be paired with the parts one to one.
+ */
+function carryProperties(s: NonNullable<typeof store.session>, layerId: string, top: string, placed: readonly MeshPart[]): void {
+  const sets = placed.map(propertiesOf);
+  if (!sets.some(Boolean)) return;
+  const inTop = (id: string | null): boolean => {
+    for (let at = id; at; at = s.doc.object(at)?.parentId ?? null) if (at === top) return true;
+    return false;
+  };
+  const meshes = s.doc.objects(layerId).filter((o) => o.type === MESH_TYPE && (o.id === top || inTop(o.parentId)));
+  if (meshes.length !== placed.length) return;
+  const records = propertyRecords(s, sets.filter((x): x is PropertySets => !!x), false);
+  meshes.forEach((m, i) => {
+    const set = sets[i];
+    if (set) records.carry(m.id, set);
+  });
+  records.attach();
 }
 
 /** Whether no layer of the drawing holds anything yet (a drawing just made for the file being opened). */

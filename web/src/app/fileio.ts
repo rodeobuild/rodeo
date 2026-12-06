@@ -54,7 +54,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "Rhino model", accept: { "application/octet-stream": [".3dm"] } },
   { description: "SketchUp model", accept: { "application/octet-stream": [".skp"] } },
   { description: "Allplan drawing file", accept: { "application/octet-stream": [".ndw"] } },
-  { description: "IFC model", accept: { "application/octet-stream": [".ifc"] } },
+  { description: "IFC model", accept: { "application/octet-stream": [".ifc", ".ifczip", ".ifcxml"] } },
   { description: "STEP or IGES model", accept: { "model/step": [".stp", ".step"], "model/iges": [".igs", ".iges"] } },
   { description: "CAD part", accept: { "application/octet-stream": [".sldprt", ".ipt", ".fcstd", ".f3d", ".prt"] } },
   { description: "FBX, Collada or Google Earth model", accept: { "application/octet-stream": [".fbx", ".dae", ".kmz"] } },
