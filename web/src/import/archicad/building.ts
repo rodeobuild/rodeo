@@ -1276,13 +1276,13 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
 
   // ---- notes -------------------------------------------------------------------------------------
   const notes = [...approximated.keys()];
-  // a file can keep every layer that holds elements turned off (a sample project saved with only an
-  // empty layer showing); it would open as an empty model, so those layers start shown
-  const used = new Set<number>([...walls, ...slabs, ...openings, ...objects, ...drawing].map((e) => e.category));
+  // a file can keep every layer that holds model elements turned off (a sample project saved with only a
+  // layer of 2D drawing showing); its 3D would open empty, so those layers start shown
+  const used = new Set<number>([...walls, ...slabs, ...openings, ...objects].map((e) => e.category));
   const usedCategories = [...used].map((i) => categories[i]).filter(Boolean);
   if (usedCategories.length && usedCategories.every((c) => c.hidden)) {
     for (const c of usedCategories) c.hidden = undefined;
-    notes.push("Every layer with elements was hidden in the file; they're shown");
+    notes.push("Every layer with model elements was hidden in the file; they're shown");
   }
   const problems = Object.values({ ...a.problems, ...c.problems, ...st.problems, ...d.problems, ...lp.problems }).reduce((s, n) => s + n, 0);
   if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);

@@ -379,10 +379,13 @@ check(model.categories[1]?.hidden === true && model.categories.some((c) => c.nam
   const allHidden = archicadBuilding({ ...read, attributes: { ...attributes, layers: [...attributes.layers, { ...attributes.layers[0], index: 99 }, { ...attributes.layers[0], index: 0 }].map((l) => ({ ...l, hidden: true })) } }, "Hidden.pla", palette);
   const used = new Set([...allHidden.walls, ...allHidden.objects].map((e) => e.category));
   check(
-    [...used].every((i) => !allHidden.categories[i]?.hidden) && allHidden.notes.some((n) => /Every layer with elements was hidden/.test(n)),
+    [...used].every((i) => !allHidden.categories[i]?.hidden) && allHidden.notes.some((n) => /Every layer with model elements was hidden/.test(n)),
     "a file with every layer that holds elements hidden opens with those layers shown, and says so",
   );
-  check(!model.notes.some((n) => /Every layer with elements was hidden/.test(n)), "a file with a layer of elements showing keeps its hidden layers hidden");
+  // only 2D drawing on the one layer showing: the model's layers still start shown
+  const drawingOnly = archicadBuilding({ ...read, attributes: { ...attributes, layers: [...attributes.layers, { ...attributes.layers[0], index: 99 }, { ...attributes.layers[0], index: 0 }].map((l) => ({ ...l, hidden: true })).concat({ ...attributes.layers[0], index: 7, name: "Notes", hidden: false }) }, drafting: { ...drafting, lines: drafting.lines.map((l) => ({ ...l, layer: 7 })) } as Drafting }, "Notes.pla", palette);
+  check(drawingOnly.notes.some((n) => /Every layer with model elements was hidden/.test(n)), "a layer of only 2D drawing showing doesn't keep the model's layers hidden");
+  check(!model.notes.some((n) => /Every layer with model elements was hidden/.test(n)), "a file with a layer of elements showing keeps its hidden layers hidden");
 }
 
 const w = model.walls.find((x) => x.name === "WALL");
