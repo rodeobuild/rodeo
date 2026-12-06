@@ -44,15 +44,15 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3634 parts: 304 ✅, 2167 🟡, 297 🟠, 866 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3634 parts: 306 ✅, 2165 🟡, 298 🟠, 865 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [Vectorworks objects (.vwx)](vwx-objects.md) | 251 | 2 | 212 | 19 | 18 | 1% | 85% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
+| [Vectorworks objects (.vwx)](vwx-objects.md) | 251 | 2 | 212 | 20 | 17 | 1% | 85% | 2026-12-06 | Line markers and drop shadow bytes (125 bytes +1, +5, +6; 101 blur against offset): a private drawing with ea… |
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 160 | 1 | 122 | 16 | 21 | 1% | 77% | 2026-12-06 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
-| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 29 | 96 | 18 | 11 | 19% | 81% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
+| [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-06 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [AutoCAD DWG (.dwg)](dwg.md) | 146 | 8 | 102 | 18 | 18 | 5% | 75% | 2026-12-06 | Read the pre-R13 DIMENSION's anonymous block (`*D2`), so the dimension line is drawn as the twins draw it. Th… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-06 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
 | [Rhino (.3dm)](3dm.md) | 96 | 5 | 58 | 9 | 24 | 5% | 66% | 2026-12-06 | Hatch line patterns as lines (ON_HatchPattern's lines per pattern name, the pattern table's fill-type field,… |

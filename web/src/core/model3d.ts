@@ -1213,38 +1213,49 @@ const SWEEP = 34;
 const SWEEP_SEGMENT = 0x148;
 /** f64 degrees the profile is swept through (360, or 180) */
 const SWEEP_ARC = 0x158;
-/** f64s that are 0 in every demo sweep: its start angle and pitch, in some order */
-const SWEEP_START_OR_PITCH = [0x140, 0x150];
+/** f64 the profile rises along the axis in one whole turn (VectorScript BeginSweep's pitch; a helix when not 0) */
+const SWEEP_PITCH = 0x140;
+/** f64 degrees the sweep starts at (BeginSweep's start angle) */
+const SWEEP_START = 0x150;
 const DEFAULT_SEGMENT = 5.625;
+/** Most turns a helical sweep (one with a pitch) is drawn through. */
+const MAX_SWEEP_TURNS = 16;
 /** where a 2D locus a sweep holds beside its profile has its x, the axis running through it */
 const LOCUS_X = 0x70;
 const MAX_SWEEP_STEPS = 256;
 
-let sweepCache = new WeakMap<Uint8Array, { arc: number; segment: number; axis: number; holes: Uint8Array[]; g: BodyGeometry | null }>();
+let sweepCache = new WeakMap<Uint8Array, { arc: number; segment: number; axis: number; start: number; pitch: number; holes: Uint8Array[]; g: BodyGeometry | null }>();
 
 /**
  * A sweep, from its profile: in its own frame, turned about the line parallel to its y axis through
  * the 2D locus it holds, or without one through the profile's left edge. A point `dx` right of that line goes to
- * (x0 + dx sin θ, y, −dx cos θ) for θ from 0 to the arc, which puts the profile's own plane in the
- * middle of a half sweep (FORMAT.md §3D). Null for one with a start angle or pitch, which aren't
- * told apart.
+ * (x0 + dx sin θ, y + pitch θ / 360°, dx cos θ) for θ from the start angle through the arc, which puts the
+ * profile's own plane in the middle of a half sweep (FORMAT.md §3D). A pitch makes it a helix that may run
+ * past one turn. The sense (θ from own +z toward +x) and the lift toward +y are Vectorworks' own: its STEP
+ * export of the public rosetta case spatial.sweep.asym (start 12.5, arc 287.5, pitch 4.25) starts its cap at
+ * (x0 + r sin 12.5, 2.5, r cos 12.5) and ends it 3.39 higher at 300 degrees.
  */
 function sweepGeometry(r: Rec): BodyGeometry | null {
   // after the aux records, among which a bodied sweep keeps its body
   const parts = objectChildren(r);
   const profile = parts.find((c) => !NOT_GEOMETRY.has(c.type) && c.type !== LOCUS);
   const locus = parts.find((c) => c.type === LOCUS && c.data.length >= LOCUS_X + 8);
-  if (!profile || r.data.length < SWEEP_ARC + 8 || SWEEP_START_OR_PITCH.some((o) => f64(r.data, o) !== 0)) return null;
+  if (!profile || r.data.length < SWEEP_ARC + 8) return null;
   const rawArc = f64(r.data, SWEEP_ARC);
   const rawSegment = f64(r.data, SWEEP_SEGMENT);
-  const arc = rawArc > 0 && rawArc < 360 ? rawArc : 360;
+  const rawPitch = f64(r.data, SWEEP_PITCH);
+  const rawStart = f64(r.data, SWEEP_START);
+  const pitch = Number.isFinite(rawPitch) ? rawPitch : 0;
+  const start = Number.isFinite(rawStart) ? rawStart : 0;
+  // a helix may turn more than once; a plain sweep stops at one whole turn
+  const arc = pitch !== 0 ? (rawArc > 0 ? Math.min(rawArc, 360 * MAX_SWEEP_TURNS) : 360) : rawArc > 0 && rawArc < 360 ? rawArc : 360;
   const segment = rawSegment > 0 && rawSegment <= 90 ? rawSegment : DEFAULT_SEGMENT;
   const inner = profile.children.filter((c) => c.type === POLYLINE || c.type === POLYGON);
   const holes = inner.map((c) => c.data);
   const x0 = locus ? f64(locus.data, LOCUS_X) : decodeShape(profile)?.bbox?.x0;
   if (x0 === undefined || !Number.isFinite(x0)) return null;
   const hit = sweepCache.get(profile.data);
-  if (hit && hit.arc === arc && hit.segment === segment && hit.axis === x0 && hit.holes.length === holes.length && hit.holes.every((h, i) => h === holes[i])) return hit.g;
+  if (hit && hit.arc === arc && hit.segment === segment && hit.axis === x0 && hit.start === start && hit.pitch === pitch && hit.holes.length === holes.length && hit.holes.every((h, i) => h === holes[i])) return hit.g;
   let g: BodyGeometry | null = null;
   const outer = profileRing(profile);
   if (outer) {
@@ -1253,12 +1264,16 @@ function sweepGeometry(r: Rec): BodyGeometry | null {
       const hole = profileRing(c);
       if (hole) rings.push(hole);
     }
-    const full = arc >= 360;
-    const steps = Math.min(MAX_SWEEP_STEPS, Math.max(1, Math.ceil(arc / segment - 1e-9)));
+    // a helix's ends do not meet, so it is capped at both like a part sweep
+    const full = arc >= 360 && pitch === 0;
+    const turns = Math.max(1, Math.ceil(arc / 360));
+    const steps = Math.min(MAX_SWEEP_STEPS * turns, Math.max(1, Math.ceil(arc / segment - 1e-9)));
     const turn = (arc * Math.PI) / 180;
-    const sin = Array.from({ length: steps + 1 }, (_, k) => Math.sin((turn * k) / steps));
-    const cos = Array.from({ length: steps + 1 }, (_, k) => Math.cos((turn * k) / steps));
-    const at = (x: number, y: number, k: number): [number, number, number] => [x0 + (x - x0) * sin[k], y, -(x - x0) * cos[k]];
+    const first = (start * Math.PI) / 180;
+    const sin = Array.from({ length: steps + 1 }, (_, k) => Math.sin(first + (turn * k) / steps));
+    const cos = Array.from({ length: steps + 1 }, (_, k) => Math.cos(first + (turn * k) / steps));
+    const rise = Array.from({ length: steps + 1 }, (_, k) => (pitch * (arc * k)) / steps / 360);
+    const at = (x: number, y: number, k: number): [number, number, number] => [x0 + (x - x0) * sin[k], y + rise[k], (x - x0) * cos[k]];
     const tris: number[] = [];
     const edges: number[] = [];
     if (!full) {
@@ -1287,7 +1302,7 @@ function sweepGeometry(r: Rec): BodyGeometry | null {
     }
     if (tris.length) g = { triangles: Float64Array.from(tris), edges: Float64Array.from(edges) };
   }
-  sweepCache.set(profile.data, { arc, segment, axis: x0, holes, g });
+  sweepCache.set(profile.data, { arc, segment, axis: x0, start, pitch, holes, g });
   return g;
 }
 

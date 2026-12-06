@@ -815,6 +815,8 @@ for the same font (69 "Arial", 412 "Helvetica", 80 "Arial Narrow" in the sample;
 names its font by its place in the list (+0x118 above). openvwx adds a font the
 list lacks as a new last entry, id one above the largest, u8 1, the rest 0.
 
+Public entries, measured 2026-12-06 (344 entries in 343 files; Arial, Meiryo UI, Helvetica Neue, Osaka): the u8 at +0x204 (the entry's +516) is 1 in every entry, and the u16 at +0x202 and the last u8 at +0x205 (+514 and +517) are 0 in every entry but one. That one is a 2022 Ladybug drawing's Meiryo UI entry, where those bytes and the rest of the entry after the name hold 8-byte pointers from the program's memory. They are padding the file keeps, not fields.
+
 ### 4.2 Common attribute block (drawables)
 
 | Offset | Meaning | |
@@ -879,6 +881,8 @@ RGB = 255 × (1 − C)(1 − K), etc. Index 256 is (0,0,0,0) white and 257 is
 (0,0,0,1) black: the default fill and pen on almost every object. Entry 286
 converts to #000011, exactly entry 1 of the classic RGB16 palette stored in
 the type-80 record, which is how the CMYK reading was confirmed.
+
+Public files, measured 2026-12-06 (`web/src/core/vwxMeasure.ts`; all 346 files of the rosetta corpus and the Ladybug drawings): section 1 is the number of slots in use (1,236 in a default palette, 1,237 to 1,261 once a drawing adds colours), and it counts the slots whose name length is above 0 in every file. Section 6 is a flag per slot: 1 on 256 and 257 in every file, and on the slots a drawing adds past 1,235 (27 files), 0 elsewhere. Sections 7 and 8 give each slot's name as a byte offset and length in the pool (section 10, UTF-16LE, 2,594 bytes in every file); a length of 2 is an unnamed slot and 0 a free one. Section 9 is the pool's bytes in use, the end of the last name, in every file. What the flag means on an added slot, and why about 16 slots in each file are named "1", are not known.
 
 **Line types** (dash styles) are type-96 records beside the class records
 (under the type-57 list), named through the name table: style −13 is the
@@ -1311,6 +1315,8 @@ bodiless like the demos' (an extrude's aux records, the profile, 0xffffffff
 at +0x160), the profile stood up (frame rows x, z and −y, offset
 (0, the profile's middle y, −its low y)) so it stands on the layer and turns
 about the upright through its left edge.
+
+Public sweeps, measured 2026-12-06 (`web/src/core/vwxMeasure.ts`): the f64 at +0x140 is the pitch and the one at +0x150 the start angle, not the other way round. `spatial.sweep.asym` is recorded as `vs.BeginSweep(12.5, 287.5, 7.5, 4.25)`, titled "Sweep of 287.5 degrees with pitch 4.25"; its 2027 source and 2023 save hold 4.25 at +0x140, 12.5 at +0x150, 7.5 at +0x148 and 287.5 at +0x158. The case's title and argument order (start, arc, segment, pitch) say so, `solid.sweep.circle` (0, 360, 7.5, 0) agrees, and Vectorworks' STEP export of `spatial.sweep.asym` settles the sense: the turn runs from the sweep's own +z toward +x, starting at the start angle, and the profile rises along the axis by the pitch each whole turn (its start cap's outer corner is at (19.89, 2.5, 8.54), 12.5 degrees from +z, and its top is 3.39 higher at 300 degrees). The segment angle at +0x148 takes 3.6, 5, 6, 7.5, 10 and 18 in the public sweeps, and the arc at +0x158 takes 90, 180, 287.5 and 360.
 
 Meshes (40)
 are drawn face by face with each face's own colour and texture. A design

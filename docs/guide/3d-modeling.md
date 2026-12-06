@@ -34,7 +34,7 @@ Vectorworks makes an editable Extrude Along Path object.
 
 **Model › Sweep…** stands each of the shapes Extrude takes up on its layer and turns it about the upright through its left edge, through the arc given, in segments of the angle given. It copies settings from an extrude and has no cached body, as Vectorworks saves some sweeps.
 
-The 3D view draws every sweep turned from its profile, about the 2D locus it holds where it has one. Top/Plan shows a standing sweep's profile edge-on, as it does a standing extrude's.
+The 3D view draws every sweep turned from its profile, about the 2D locus it holds where it has one, from its start angle, and a sweep with a pitch as the helix it makes, rising by the pitch each turn (a spiral stair's stringer, a thread, a spring). Top/Plan shows a standing sweep's profile edge-on, as it does a standing extrude's.
 
 ### Chain Extrude tool
 

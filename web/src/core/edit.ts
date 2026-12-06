@@ -9238,7 +9238,7 @@ function standExtrude(made: Uint8Array[], r: Rec, box: BBox, height: number, low
 }
 
 const SWEEP_HEADER = 356;
-/** where a sweep's header goes on from an extrude's: start angle or pitch (both 0 in the demos) */
+/** where a sweep's header goes on from an extrude's: its pitch (0x140) then, after the segment, its start angle (0x150); both 0 for a new sweep */
 const SWEEP_START = 0x140;
 const SWEEP_SEGMENT = 0x148;
 const SWEEP_ARC = 0x158;
@@ -9258,15 +9258,15 @@ function standSweep(made: Uint8Array[], r: Rec, box: BBox, arc: number): void {
   // own x stays x, own y goes up, own z goes towards −y
   [1, 0, 0, 0, 0, 1, 0, -1, 0].forEach((v, i) => setF64(d, FRAME_ROWS + 8 * i, v));
   [0, cy, -box.y0].forEach((v, i) => setF64(d, FRAME_OFFSET + 8 * i, v));
-  // the turn's reach: x0 + dx sin θ and −dx cos θ for dx from 0 to the profile's width
+  // the turn's reach: x0 + dx sin θ and dx cos θ for dx from 0 to the profile's width (θ from own +z toward +x, as Vectorworks turns)
   const reach = box.x1 - box.x0;
   const angles = [0, arc, ...[90, 180, 270].filter((a) => a < arc)].map((a) => (a * Math.PI) / 180);
   const sin = angles.map(Math.sin);
   const cos = angles.map(Math.cos);
   const x0 = box.x0 + reach * Math.min(0, ...sin);
   const x1 = box.x0 + reach * Math.max(0, ...sin);
-  const z0 = -reach * Math.max(0, ...cos);
-  const z1 = -reach * Math.min(0, ...cos);
+  const z0 = reach * Math.min(0, ...cos);
+  const z1 = reach * Math.max(0, ...cos);
   [x1, box.y1, z1, x0, box.y0, z0].forEach((v, i) => setF64(d, BOX_3D + 8 * i, v));
   // in plan: own x is x, own z is cy − z
   writeBBox(d, { x0, y0: cy - z1, x1, y1: cy - z0 });
