@@ -15,9 +15,9 @@ import { join } from "node:path";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
 import type { BBox, Pt, VwxDocument } from "../core/types.ts";
-import { type DxfDrawing, type DxfLayout, type DxfShape, parseDxf } from "../import/dxf.ts";
+import { type DxfDrawing, type DxfLayout, type DxfLayoutViewport, type DxfShape, parseDxf } from "../import/dxf.ts";
 import { exportDxf } from "./dxf.ts";
-import { exportDwg } from "./dwgWrite.ts";
+import { dwgFromDxf, exportDwg } from "./dwgWrite.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { paperViewportsOf } from "./dxfLayouts.ts";
 
@@ -104,6 +104,44 @@ function sameSegments(a: [Pt, Pt][], b: [Pt, Pt][]): boolean {
 const close = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 const ptClose = (a: Pt, b: Pt, tol = 1e-6): boolean => close(a.x, b.x, tol) && close(a.y, b.y, tol);
 
+/** The strings and numbers of a value in key order, so two read-backs of one shape can be compared leaf by leaf. */
+function leavesOf(v: unknown, out: (string | number | boolean)[] = []): (string | number | boolean)[] {
+  if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) leavesOf(x, out);
+  else if (v && typeof v === "object") for (const k of Object.keys(v).sort()) leavesOf((v as Record<string, unknown>)[k], out);
+  return out;
+}
+
+/** Two leaf lists agree: numbers within 1e-6, everything else exactly. */
+function sameLeaves(a: readonly (string | number | boolean)[], b: readonly (string | number | boolean)[]): boolean {
+  return a.length === b.length && a.every((x, i) => (typeof x === "number" && typeof b[i] === "number" ? close(x, b[i] as number) : x === b[i]));
+}
+
+/** Each object of one list matched by one of the other (its layer and shape leaves), with none left over. */
+function sameObjects(a: readonly { layer: string; shape: unknown }[], b: readonly { layer: string; shape: unknown }[]): boolean {
+  if (a.length !== b.length) return false;
+  const left = b.map((e) => leavesOf([e.layer, e.shape]));
+  for (const e of a) {
+    const want = leavesOf([e.layer, e.shape]);
+    const at = left.findIndex((l) => sameLeaves(want, l));
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return left.length === 0;
+}
+
+/** Each viewport of one sheet matched by one of the other: centre, size, model point, scale and frozen layers. */
+function sameViewports(a: readonly DxfLayoutViewport[], b: readonly DxfLayoutViewport[]): boolean {
+  if (a.length !== b.length) return false;
+  const left = [...b];
+  for (const v of a) {
+    const at = left.findIndex((g) => ptClose(g.centre, v.centre) && close(g.width, v.width) && close(g.height, v.height) && ptClose(g.at, v.at) && close(g.scale, v.scale) && JSON.stringify(g.frozen) === JSON.stringify(v.frozen));
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return left.length === 0;
+}
+
 /** The handles a file names: its own (group 5, except the header's $HANDSEED) and the ones its groups 330, 331, 340 and 350 point at. */
 function handleProblems(text: string): string[] {
   const own = new Map<string, number>();
@@ -140,6 +178,49 @@ for name in doc.layouts.names_in_taborder():
                            "entities": len(list(lo.entity_space)), "viewports": vps})
 print(json.dumps(out))
 `;
+
+/**
+ * The DXF text with new groups in one VIEWPORT record (the one whose ID, group 69, is `id`, and whose centre's X, group 10,
+ * is `centreX`: each sheet has a viewport 2): a code the record has is replaced, one it lacks is added at its end.
+ */
+function patchViewport(text: string, id: string, centreX: string, values: Readonly<Record<number, string>>): string {
+  const groups: { code: string; value: string }[] = [];
+  const lines = text.split("\n");
+  for (let i = 0; i + 1 < lines.length; i += 2) groups.push({ code: lines[i].trim(), value: lines[i + 1] });
+  for (let k = 0; k < groups.length; k++) {
+    if (groups[k].code !== "0" || groups[k].value.trim() !== "VIEWPORT") continue;
+    let e = k + 1;
+    while (e < groups.length && groups[e].code !== "0") e++;
+    const rec = groups.slice(k, e);
+    if (rec.find((g) => g.code === "69")?.value.trim() !== id || rec.find((g) => g.code === "10")?.value.trim() !== centreX) continue;
+    for (const [code, value] of Object.entries(values)) {
+      const at = rec.findIndex((g) => g.code === code);
+      if (at >= 0) rec[at] = { code, value };
+      else rec.push({ code, value });
+    }
+    groups.splice(k, e - k, ...rec);
+    return groups.map((g) => `${g.code}\n${g.value}\n`).join("");
+  }
+  throw new Error(`no VIEWPORT with id ${id}`);
+}
+
+/** The groups of one VIEWPORT record of DXF text (by its ID and centre's X), as code and value lists. */
+function viewportGroupsOf(text: string, id: string, centreX: string): Map<number, string[]> {
+  const lines = text.split("\n");
+  const groups: { code: number; value: string }[] = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) groups.push({ code: Number(lines[i].trim()), value: lines[i + 1].trim() });
+  for (let k = 0; k < groups.length; k++) {
+    if (groups[k].code !== 0 || groups[k].value !== "VIEWPORT") continue;
+    let e = k + 1;
+    while (e < groups.length && groups[e].code !== 0) e++;
+    const rec = groups.slice(k, e);
+    if (rec.find((g) => g.code === 69)?.value !== id || rec.find((g) => g.code === 10)?.value !== centreX) continue;
+    const out = new Map<number, string[]>();
+    for (const g of rec) out.set(g.code, [...(out.get(g.code) ?? []), g.value]);
+    return out;
+  }
+  return new Map();
+}
 
 const ezdxfPython = process.env.EZDXF_PY;
 
@@ -281,14 +362,45 @@ for (const version of VERSIONS) {
   check(/\n0\nVIEWPORT\n/.test(second) && /\n67\n1\n/.test(second), "the *Paper_Space0 block holds the second sheet's entities and its viewports");
 }
 
-// the DWG writer takes the first layout as its paper space, named after the sheet, and leaves the second out, counted
+// the DWG writer: both sheets come back as layouts, with the DXF read's names, pages, objects and viewports, and nothing skipped
 {
+  const dxfDrawing = parseDxf(exportDxf(built.doc, { version: "2000" }));
   const { bytes, report } = exportDwg(built.doc);
-  const read = parseDwg(bytes, new Map(), new Map(), { strictCrc: true });
-  check(report.skipped["layout after the first"] === 1 && (report.skipped["entity on a later layout"] ?? 0) >= 3,
-    `DWG: the second sheet is counted as left out (${JSON.stringify(report.skipped)})`);
-  const names = (read.layouts ?? []).map((l) => l.name);
-  check(names.includes("Sheet A"), `DWG: the first sheet reads back as a layout named after it (${names.join(", ")})`);
+  const dwg = parseDwg(bytes, new Map(), new Map(), { strictCrc: true });
+  check(Object.keys(report.skipped).length === 0, `DWG: nothing is skipped (${JSON.stringify(report.skipped)})`);
+  const want = dxfDrawing.layouts ?? [];
+  const got = dwg.layouts ?? [];
+  check(want.length === 2 && got.length === 2, `DWG: both sheets come back as layouts (${got.map((l) => l.name).join(", ")})`);
+  want.forEach((a, i) => {
+    const b = got[i];
+    if (!b) return;
+    check(a.name === b.name, `DWG: sheet ${i + 1} is named as the DXF's (${b.name})`);
+    check(close(a.width, b.width) && close(a.height, b.height), `DWG: ${a.name}'s page is the DXF's (${b.width} by ${b.height} mm)`);
+    check(sameObjects(a.paper.entities, b.paper.entities), `DWG: ${a.name}'s objects read back as the DXF's (kind, layer and coordinates to 1e-6, ${b.paper.entities.length})`);
+    check(sameViewports(a.viewports, b.viewports), `DWG: ${a.name}'s viewports read back as the DXF's (centre, size, model point, scale and frozen layers, ${b.viewports.length})`);
+  });
+  // sheet A's viewport with the fields the app does not set (twist, lens, clips, snap angle), given in its DXF: the DWG keeps
+  // them and reads each back as the DXF has it (the angles in degrees, as the DXF does). It is the first sheet's, whose
+  // viewports the reader gives on the drawing (the later sheets' are on their own layouts)
+  const centreA = String(wantA.centre.x);
+  const patched = patchViewport(exportDxf(built.doc, { version: "2000" }), "2", centreA, { 42: "35", 43: "2.5", 44: "-1.75", 50: "7.5", 51: "15" });
+  const dxfVp = viewportGroupsOf(patched, "2", centreA);
+  const dwgPatched = parseDwg(dwgFromDxf(patched).bytes, new Map(), new Map(), { strictCrc: true });
+  const dwgVp = (dwgPatched.viewports ?? []).map((pairs) => {
+    const out = new Map<number, string[]>();
+    for (const p of pairs) out.set(p.code, [...(out.get(p.code) ?? []), p.value]);
+    return out;
+  });
+  const matching = dwgVp.filter((vp) => close(Number(vp.get(40)?.[0]), wantA.width) && close(Number(vp.get(41)?.[0]), wantA.height));
+  const codes = [10, 20, 40, 41, 12, 22, 16, 26, 36, 17, 27, 37, 42, 43, 44, 45, 50, 51];
+  const missing = codes.filter((c) => {
+    const want = dxfVp.get(c)?.[0];
+    const got = matching[0]?.get(c)?.[0];
+    return want === undefined || got === undefined || !close(Number(want), Number(got), 1e-6);
+  });
+  check(matching.length === 1 && missing.length === 0, `DWG: sheet A's viewport keeps its twist, lens, clips and snap angle as its DXF gives them (${missing.join(", ") || "all equal"})`);
+  const modelLayers = new Set(dwg.entities.map((e) => e.layer));
+  check(modelLayers.has(planName) && modelLayers.has(detailName) && !modelLayers.has("Sheet A") && !modelLayers.has("Sheet B"), `DWG: model space holds the design layers only (${[...modelLayers].join(", ")})`);
 }
 
 const rosetta = process.env.ROSETTA_DIR;

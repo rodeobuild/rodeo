@@ -32,6 +32,7 @@ import { DIM_FIELDS, DIM_HANDLE_CODES, DIM_TEXT_FIELDS } from "./dwgDimStyle.ts"
 import { BitWriter, HANDLE, SENTINEL, crc16 } from "./dwgBits.ts";
 import { threePointAngle, twoLineAngle } from "./dwgDimension.ts";
 import { dwgFromDxf, exportDwg, parseDxf as dxfGroups } from "./dwgWrite.ts";
+import { type ViewportFields, viewportData, viewportHandles } from "./dwgViewport.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -1288,6 +1289,67 @@ function dimensionsDxf(): { text: string; cases: typeof DIM_CASES } {
     }
     check(types.size > 0, `example_2000.dwg holds DIMENSIONs of types ${[...types.keys()].sort((x, y) => x - y).join(", ")} (${[...types.values()].join(", ")} each)`);
   }
+}
+
+// ---- 11. VIEWPORT (type 34): every field of the R2000 order, read back with the exported Bits -------------------------
+// Each field has its own value, so a field read from the wrong place shows. The data stream is read in the order of
+// LibreDWG's dwg.spec (VIEWPORT, the non-DXF branch), then the handle stream: the frozen layers (hard pointers), the clip
+// boundary, the viewport entity header, and the named and base UCS (all null here).
+{
+  const f: ViewportFields = {
+    centre: { x: 133.25, y: 101.5, z: 0 },
+    width: 428.25,
+    height: 228.5,
+    target: { x: 12.5, y: -4, z: 0 },
+    direction: { x: 0, y: 0, z: 1 },
+    twist: 0.25,
+    viewHeight: 228.5,
+    lens: 50,
+    front: 2.5,
+    back: -1.75,
+    snapAngle: 0.5,
+    viewCentre: [2000, 1500],
+    snapBase: [3, 4],
+    snapUnit: [10, 20],
+    gridUnit: [5, 6],
+    circleZoom: 1000,
+    status: 32800,
+    frozen: [0x2a, 0x3b],
+  };
+  const d = readerOf(viewportData(f).finish());
+  const near1 = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-12;
+  const p3 = (p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }): boolean => near1(p.x, q.x) && near1(p.y, q.y) && near1(p.z, q.z);
+  const pr = (p: { x: number; y: number }, q: readonly [number, number]): boolean => near1(p.x, q[0]) && near1(p.y, q[1]);
+  const got = {
+    centre: p3(d.bd3(), f.centre),
+    size: near1(d.bd(), f.width) && near1(d.bd(), f.height),
+    target: p3(d.bd3(), f.target),
+    direction: p3(d.bd3(), f.direction),
+    twist: near1(d.bd(), f.twist),
+    viewHeight: near1(d.bd(), f.viewHeight),
+    lens: near1(d.bd(), f.lens),
+    clips: near1(d.bd(), f.front) && near1(d.bd(), f.back),
+    snapAngle: near1(d.bd(), f.snapAngle),
+    viewCentre: pr(d.rd2(), f.viewCentre),
+    snapBase: pr(d.rd2(), f.snapBase),
+    snapUnit: pr(d.rd2(), f.snapUnit),
+    gridUnit: pr(d.rd2(), f.gridUnit),
+    circleZoom: d.bs() === f.circleZoom,
+    frozenCount: d.bl() === f.frozen.length,
+    status: d.bl() === f.status,
+  };
+  d.tv(); // the style sheet (empty)
+  const render = d.byte();
+  const ucsAtOrigin = d.bit();
+  const ucsOn = d.bit();
+  const ucsOk = p3(d.bd3(), { x: 0, y: 0, z: 0 }) && p3(d.bd3(), { x: 1, y: 0, z: 0 }) && p3(d.bd3(), { x: 0, y: 1, z: 0 }) && near1(d.bd(), 0) && d.bs() === 0;
+  const dataEnd = d.pos;
+  const bad = Object.entries(got).filter(([, ok]) => !ok).map(([k]) => k);
+  check(bad.length === 0 && render === 0 && ucsAtOrigin === 0 && ucsOn === 1 && ucsOk, `a VIEWPORT's data reads back field by field in the R2000 order (${bad.join(", ") || "every field equal"})`);
+  check(dataEnd === viewportData(f).length, `a VIEWPORT's data ends where it was written (bit ${dataEnd})`);
+  const h = readerOf(viewportHandles(f.frozen).finish());
+  const handles = [h.handle(), h.handle(), h.handle(), h.handle(), h.handle(), h.handle()];
+  check(handles[0] === 0x2a && handles[1] === 0x3b && handles.slice(2).every((x) => x === 0), `a VIEWPORT's handles are its frozen layers, then clip boundary, entity header, named and base UCS (${handles.map((x) => x.toString(16)).join(", ")})`);
 }
 
 console.log(failures === 0 ? "all dwg checks passed" : `${failures} check(s) failed`);

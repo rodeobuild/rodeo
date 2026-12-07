@@ -4,7 +4,9 @@
 // field in the bit form the DWG reader (import/dwg.ts) reads for R2000. The DIMSTYLE table entries (dwgDimStyle.ts)
 // and the DIMENSION objects of types 20 to 26 (dwgDimension.ts) are encoded too; an object not encoded here (VPORT
 // entries other than *Active, the class dimensions ARC_DIMENSION and LARGE_RADIAL_DIMENSION, and the rest) is counted
-// in the report, and nothing else is dropped silently.
+// in the report, and nothing else is dropped silently. Each sheet layer is a layout: its paper space block (the first
+// sheet's entities in the ENTITIES section, the later ones' in their blocks), its LAYOUT object and its VIEWPORTs
+// (dwgViewport.ts).
 
 import type { VwxDocument } from "../core/types.ts";
 import { type HeaderItem, headerItemsFor } from "../import/dwgHeader.ts";
@@ -13,6 +15,7 @@ import { BitWriter, HANDLE, SENTINEL, type Vec3, crc16 } from "./dwgBits.ts";
 import { DIM_FIELDS, DIM_HANDLE_CODES, DIM_ENTRY_FLAG, DIM_TEXT_FIELDS, dimStyleData, dimStyleHandles } from "./dwgDimStyle.ts";
 import { dimensionData, dimensionFlags, dimensionParts, dimensionTypeOf, measurementOf } from "./dwgDimension.ts";
 import { DWG_HEADER_DEFAULTS } from "./dwgHeaderDefaults.ts";
+import { VIEWPORT_DEFAULTS, type ViewportFields, viewportData, viewportHandles } from "./dwgViewport.ts";
 
 const DEG = Math.PI / 180;
 const MARKER = "AC1015";
@@ -42,6 +45,7 @@ const TYPE = {
   LWPOLYLINE: 77,
   SEQEND: 6,
   SPLINE: 36,
+  VIEWPORT: 34,
   HATCH: 78,
   MTEXT: 44,
   DICTIONARY: 42,
@@ -79,7 +83,7 @@ const CLASSES: readonly (readonly [number, string, string])[] = [
 /** The object class of every custom class here (0x1F3: a non-graphic object). */
 const OBJECT_CLASS_ID = 499;
 /** The entity types stage 1 encodes, by DXF name. */
-const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT", "HATCH", "MTEXT", "SPLINE", "DIMENSION"]);
+const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT", "HATCH", "MTEXT", "SPLINE", "DIMENSION", "VIEWPORT"]);
 
 /** What a write made and what it left out, by object type name. */
 export interface DwgWriteReport {
@@ -959,7 +963,7 @@ export function exportDwg(doc: VwxDocument): { bytes: Uint8Array; report: DwgWri
 /** The DWG 2000 file of an AutoCAD 2000 DXF text (what exportDxf writes with version "2000"). */
 export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteReport } {
   const enc = new Encoder();
-  const dxf = withoutLaterLayouts(parseDxf(text), enc);
+  const dxf = parseDxf(text);
   const tables = tablesOf(dxf);
   const blocks = blocksOf(dxf);
   const modelEntities = (dxf.sections.get("ENTITIES") ?? []).filter((e) => num(e, 67) !== 1);
@@ -995,8 +999,8 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     const units = unitsOf(space ? space.list : (parts?.entities ?? [])).filter((u) => unitEncodable(u, blockHandles));
     const listHandles = units.map((u) => handle(u.head, 5));
     const inserts = placed.get(name) ?? [];
-    // the layout of model space and of paper space (Layout1); a block has none
-    const layout = name === "*MODEL_SPACE" ? fresh.layoutModel : name === "*PAPER_SPACE" ? fresh.layoutPaper : 0;
+    // the layout of model space and of each sheet's paper space; a block has none
+    const layout = name === "*MODEL_SPACE" ? fresh.layoutModel : (fresh.sheets.find((s) => s.name === name)?.layout ?? 0);
     const d = objectData();
     tableEntryHead(d, first(r, 2) ?? "");
     // an anonymous block (a dimension's *D block) has group 70's bit 1, as the DXF gives it
@@ -1026,7 +1030,7 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     encodeUnits(enc, units, space ? space.mode : 0, recordHandle, tables, blockHandles, layer0);
   }
 
-  writeLayoutObjects(dxf, enc, fresh, blockHandles.get("*MODEL_SPACE") ?? 0, blockHandles.get("*PAPER_SPACE") ?? 0);
+  writeLayoutObjects(dxf, enc, fresh, blockHandles.get("*MODEL_SPACE") ?? 0);
   writeDictionaries(dxf, enc, fresh);
   // what stage 1 leaves out is counted by type, in the model space, the paper space and the blocks
   for (const list of [modelEntities, paperEntities, ...[...blocks.values()].map((b) => b.entities)]) countSkips(list, blockHandles, enc);
@@ -1045,31 +1049,29 @@ interface Tables {
   readonly styles: ReadonlyMap<string, number>;
 }
 
-/** A layout's paper space block after the first (*Paper_Space0, *Paper_Space1 ...: a sheet of the drawing past its first). */
+/** A sheet's paper space block after the first (*Paper_Space0, *Paper_Space1 ...: the writer's name for a later sheet). */
 const LATER_LAYOUT = /^\*PAPER_SPACE\d+$/i;
 
 /**
- * The DXF without the layouts after the first: the writer gives the drawing one paper space (Layout1, holding the
- * ENTITIES flagged 67), so a later layout's block record, its block and its entities are left out and counted, each
- * entity as "entity on a later layout", and the layout as "layout after the first".
+ * The paper space block records of the drawing's sheets in tab order: *Paper_Space (the first sheet), then *Paper_Space0,
+ * *Paper_Space1 ... as dxf.ts names them. Each gives its block record's handle, and the drawing always has the first.
  */
-function withoutLaterLayouts(dxf: DxfParts, enc: Encoder): DxfParts {
-  const tables = (dxf.sections.get("TABLES") ?? []).filter((r) => !(r.type === "BLOCK_RECORD" && LATER_LAYOUT.test(first(r, 2) ?? "")));
-  const blocks: Rec[] = [];
-  let dropping = false;
-  for (const r of dxf.sections.get("BLOCKS") ?? []) {
-    if (r.type === "BLOCK") {
-      dropping = LATER_LAYOUT.test(first(r, 2) ?? "");
-      if (dropping) enc.skip("layout after the first");
-    }
-    if (!dropping) blocks.push(r);
-    else if (r.type !== "BLOCK" && r.type !== "ENDBLK") enc.skip("entity on a later layout");
-    if (r.type === "ENDBLK") dropping = false;
+function sheetBlocksOf(dxf: DxfParts): { name: string; record: number }[] {
+  const order = (name: string): number => (name === "*PAPER_SPACE" ? 0 : Number(name.slice("*PAPER_SPACE".length)) + 1);
+  const found = new Map<string, number>();
+  for (const r of dxf.sections.get("TABLES") ?? []) {
+    if (r.type !== "BLOCK_RECORD") continue;
+    const name = (first(r, 2) ?? "").toUpperCase();
+    if (name === "*PAPER_SPACE" || LATER_LAYOUT.test(name)) found.set(name, handle(r, 5));
   }
-  const sections = new Map(dxf.sections);
-  sections.set("TABLES", tables);
-  sections.set("BLOCKS", blocks);
-  return { ...dxf, sections };
+  if (!found.has("*PAPER_SPACE")) found.set("*PAPER_SPACE", 0);
+  return [...found.entries()].map(([name, record]) => ({ name, record })).sort((a, b) => order(a.name) - order(b.name));
+}
+
+/** The DXF LAYOUT object whose paper space block record is `block` (its last group 330), or undefined. */
+function layoutRecOf(dxf: DxfParts, block: number): Rec | undefined {
+  if (block === 0) return undefined;
+  return (dxf.sections.get("OBJECTS") ?? []).find((r) => r.type === "LAYOUT" && all(r, 330).map((t) => parseInt(t, 16) || 0).at(-1) === block);
 }
 
 /** Reads the TABLES section into its controls and entries. */
@@ -1366,6 +1368,35 @@ function encodeKids(enc: Encoder, u: Unit, polyHandle: number, kind: PolyKind, t
   });
 }
 
+/**
+ * The fields of a DXF VIEWPORT in the units the DWG keeps (its angles in radians): the DXF's own groups, and AutoCAD's
+ * defaults (dwgViewport.ts) where the DXF gives none. The DWG keeps no viewport ID (69) or stacking order (68): the reader
+ * numbers the viewports by their order in the paper space, so the paper's own viewport must be the first one written.
+ */
+function viewportFieldsOf(e: Rec): ViewportFields {
+  const spacing = VIEWPORT_DEFAULTS.spacing;
+  return {
+    centre: vec(e, 10),
+    width: num(e, 40),
+    height: num(e, 41),
+    target: vec(e, 17),
+    direction: vec(e, 16, UP),
+    twist: num(e, 51) * DEG,
+    viewHeight: num(e, 45),
+    lens: num(e, 42, VIEWPORT_DEFAULTS.lens),
+    front: num(e, 43),
+    back: num(e, 44),
+    snapAngle: num(e, 50) * DEG,
+    viewCentre: [num(e, 12), num(e, 22)],
+    snapBase: [num(e, 13), num(e, 23)],
+    snapUnit: [num(e, 14, spacing), num(e, 24, spacing)],
+    gridUnit: [num(e, 15, spacing), num(e, 25, spacing)],
+    circleZoom: num(e, 72, VIEWPORT_DEFAULTS.circleZoom),
+    status: num(e, 90, VIEWPORT_DEFAULTS.status),
+    frozen: all(e, 331).map((v) => parseInt(v, 16) || 0),
+  };
+}
+
 /** The colour index a DXF entity gives (62), or by layer when it has none; a true colour (420) is written by layer. */
 function colourOf(e: Rec): number {
   const v = num(e, 62, 256);
@@ -1441,6 +1472,12 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
       hs.h(HANDLE.hardPointer, blocks.get((first(e, 2) ?? "").toUpperCase()) ?? 0);
       return type;
     }
+    case "VIEWPORT": {
+      const f = viewportFieldsOf(e);
+      data.append(viewportData(f));
+      hs.append(viewportHandles(f.frozen));
+      return TYPE.VIEWPORT;
+    }
     default:
       throw new Error(`stage 1 does not encode ${e.type}`);
   }
@@ -1449,7 +1486,6 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
 /** The handles of the objects the writer adds beyond the DXF's: the two layouts, the mline style, the plot style names. */
 interface Fresh {
   readonly layoutModel: number;
-  readonly layoutPaper: number;
   readonly dictLayout: number;
   readonly dictMline: number;
   readonly mline: number;
@@ -1457,6 +1493,8 @@ interface Fresh {
   readonly dictPlotStyle: number;
   readonly plotNormal: number;
   readonly vpEntHdr: number;
+  /** each sheet's paper space block name and record, with the LAYOUT object written for it */
+  readonly sheets: readonly { name: string; record: number; layout: number }[];
 }
 
 /** Fresh handles, above every handle the DXF holds (group 5 and the owner and reference groups 330 to 369). */
@@ -1469,9 +1507,8 @@ function freshHandles(dxf: DxfParts): Fresh {
   for (const pairs of dxf.header.values()) scan(pairs);
   let next = top;
   const take = (): number => ++next;
-  return {
+  const fixed = {
     layoutModel: take(),
-    layoutPaper: take(),
     dictLayout: take(),
     dictMline: take(),
     mline: take(),
@@ -1480,6 +1517,7 @@ function freshHandles(dxf: DxfParts): Fresh {
     plotNormal: take(),
     vpEntHdr: take(),
   };
+  return { ...fixed, sheets: sheetBlocksOf(dxf).map((s) => ({ ...s, layout: take() })) };
 }
 
 /** The handle of the root (named objects) dictionary: the DICTIONARY whose owner is 0. */
@@ -1510,16 +1548,6 @@ function putDefaultDictionary(enc: Encoder, h: number, owner: number, entries: r
   for (const [, t] of entries) hs.h(HANDLE.softOwner, t);
   hs.h(HANDLE.hardPointer, dflt);
   enc.put(h, "DICTIONARYWDFLT", objectBytes(TYPE.DICTIONARYWDFLT, h, false, d, hs));
-}
-
-/**
- * The name the DXF's LAYOUT object gives the layout whose paper space block record is `paperBlock` (its AcDbLayout name,
- * the last group 1, the first being the plot settings' page setup name), or undefined when the DXF has none.
- */
-function paperLayoutName(dxf: DxfParts, paperBlock: number): string | undefined {
-  const layout = (dxf.sections.get("OBJECTS") ?? []).find((r) => r.type === "LAYOUT" && paperBlock !== 0 && all(r, 330).map((t) => parseInt(t, 16) || 0).at(-1) === paperBlock);
-  const name = layout ? all(layout, 1).at(-1) : undefined;
-  return name ? name : undefined;
 }
 
 /**
@@ -1574,6 +1602,8 @@ interface PlotSettings {
   readonly canonical: string;
   readonly rotation: number;
   readonly plotType: number;
+  /** the paper unit (72): 0 inches, 1 millimetres */
+  readonly paperUnit: number;
   readonly paperUnits: number;
   readonly drawingUnits: number;
   readonly stdScaleType: number;
@@ -1589,6 +1619,7 @@ const PLOT_MODEL: PlotSettings = {
   canonical: "ANSI_A_(8.50_x_11.00_Inches)",
   rotation: 1,
   plotType: 0,
+  paperUnit: 0,
   paperUnits: 1,
   drawingUnits: 78.436453180766,
   stdScaleType: 0,
@@ -1604,11 +1635,27 @@ const PLOT_LAYOUT: PlotSettings = {
   canonical: "",
   rotation: 0,
   plotType: 5,
+  paperUnit: 0,
   paperUnits: 1,
   drawingUnits: 1,
   stdScaleType: 16,
   stdScale: 1,
 };
+
+/**
+ * A sheet's plot settings: the sample's values with the paper's size (44, 45), its paper unit (72) and its turn (73) as
+ * the DXF LAYOUT gives them. Without a LAYOUT the sample's values stand.
+ */
+function plotOf(rec: Rec | undefined, base: PlotSettings): PlotSettings {
+  if (!rec) return base;
+  return {
+    ...base,
+    paperW: num(rec, 44, base.paperW),
+    paperH: num(rec, 45, base.paperH),
+    paperUnit: num(rec, 72, base.paperUnit),
+    rotation: num(rec, 73, base.rotation),
+  };
+}
 
 /** A 2D point from a DXF header variable (codes 10 and 20), or the default. */
 function point2(dxf: DxfParts, name: string, dflt: readonly [number, number]): [number, number] {
@@ -1631,7 +1678,7 @@ function putLayout(enc: Encoder, h: number, owner: number, name: string, tab: nu
   d.tv(plot.canonical);
   d.bd(0);
   d.bd(0); // plot origin
-  d.bs(0); // paper unit
+  d.bs(plot.paperUnit);
   d.bs(plot.rotation);
   d.bs(plot.plotType);
   d.bd(0);
@@ -1673,18 +1720,23 @@ function putLayout(enc: Encoder, h: number, owner: number, name: string, tab: nu
  * Writes the objects the writer adds to the DXF: the Model and Layout1 layouts and their dictionary, the STANDARD mline
  * style and its dictionary, the empty plot settings dictionary, and the plot style names with their Normal placeholder.
  */
-function writeLayoutObjects(dxf: DxfParts, enc: Encoder, fresh: Fresh, modelBlock: number, paperBlock: number): void {
+function writeLayoutObjects(dxf: DxfParts, enc: Encoder, fresh: Fresh, modelBlock: number): void {
   const root = rootOf(dxf);
   const rootHandle = root ? handle(root, 5) : 0;
   const lim: [[number, number], [number, number]] = [point2(dxf, "$LIMMIN", [0, 0]), point2(dxf, "$LIMMAX", [12, 9])];
   putLayout(enc, fresh.layoutModel, fresh.dictLayout, "Model", 0, PLOT_MODEL, modelBlock, lim);
-  // the paper layout is named as the DXF's LAYOUT for *Paper_Space names it (a sheet's name), else Layout1
-  const paperName = paperLayoutName(dxf, paperBlock) ?? "Layout1";
-  putLayout(enc, fresh.layoutPaper, fresh.dictLayout, paperName, 1, PLOT_LAYOUT, paperBlock, lim);
-  putDictionary(enc, fresh.dictLayout, rootHandle, [
-    [paperName, fresh.layoutPaper],
-    ["Model", fresh.layoutModel],
-  ]);
+  const entries: [string, number][] = [["Model", fresh.layoutModel]];
+  // each sheet is a layout: named, tabbed, paged and limited as the DXF's LAYOUT object for its paper block gives it (the
+  // sheet's own edges as its limits); without one, Layout1 for the first sheet and Layout2 ... after
+  fresh.sheets.forEach((s, i) => {
+    const rec = layoutRecOf(dxf, s.record);
+    const name = (rec ? all(rec, 1).at(-1) : undefined) || (i === 0 ? "Layout1" : `Layout${i + 1}`);
+    const tab = rec ? num(rec, 71, i + 1) : i + 1;
+    const limits: [[number, number], [number, number]] = rec ? [[num(rec, 10), num(rec, 20)], [num(rec, 11), num(rec, 21)]] : lim;
+    putLayout(enc, s.layout, fresh.dictLayout, name, tab, plotOf(rec, PLOT_LAYOUT), s.record, limits);
+    entries.push([name, s.layout]);
+  });
+  putDictionary(enc, fresh.dictLayout, rootHandle, entries);
   // STANDARD: a 2-line mline style (offsets 0.5 and -0.5, colour by layer), its angles 90 degrees, its lines' line types null
   const d = objectData();
   d.tv("STANDARD");
