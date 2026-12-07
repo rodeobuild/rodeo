@@ -143,7 +143,7 @@ export const RELEASES: readonly Release[] = [
 - Ovals drawn with Vectorworks' Oval tool show in plan, on their own and inside symbols and plug-in objects such as plants, and move, turn and mirror as rectangles do; the shapes of a symbol placed inside another symbol keep their own fill.
 - Vectorworks text with a fill shows its fill behind it, and Vectorworks dimensions show the slash ticks at their ends, where before both were missing.
 - Progressive JPEG pictures, common in photos from phones and the web, are written into Export Metafile and come in from PDFs that need them decoded (CMYK, inverted or colour-keyed ones), where before they were left out.
-- Export DXF writes Vectorworks linear dimensions as AutoCAD dimensions, which AutoCAD can edit and re-measure, in every version from Release 12 to 2018.
+- Export DXF writes Vectorworks linear dimensions as AutoCAD dimensions, which AutoCAD can edit and re-measure, in every version from Release 12 to 2018, and angular, radius and diameter dimensions too.
 - IFC exports with doors and windows pass IFC's own rules in 2x3, 4 and 4.3, as ifcopenshell's validator checks them, and faces in several pieces with holes go out as polygons with voids instead of triangles.
 - Blender NURBS surfaces come in as meshes, as Blender draws them, where before they were left out.
 - Blender curves with a round bevel come in as their tubes and extruded curves as their sheets, and hair curves come in as 3D lines, where before all were left out.

@@ -21,8 +21,8 @@ import type { ObjectInfo, Pt, VwxDocument } from "../core/types.ts";
 import { type DxfDrawing, type DxfShape, parseDxf } from "../import/dxf.ts";
 import { parseDwg } from "../import/dwg.ts";
 import { DXF_DEFAULT, DXF_VERSIONS, type DxfVersion, exportDxf } from "./dxf.ts";
-import { type DimensionFacts, dimensionLayout } from "./dxfDimension.ts";
-import { linearDimensionFacts } from "../core/vwxDimension.ts";
+import { type AnyDimensionFacts, type AnyDimensionLayout, anyDimensionLayout } from "./dxfDimension.ts";
+import { dimensionFactsOf } from "../core/vwxDimension.ts";
 import { modelOf } from "./scene3d.ts";
 import { shapeBounds } from "./svg.ts";
 import { placeMesh } from "../convert/place.ts";
@@ -650,14 +650,16 @@ function sameInserts(read: Placed[], want: Placed[]): boolean {
 }
 
 // ---- dimensions ---------------------------------------------------------------------------------
-// A linear dimension goes out as a DIMENSION naming its anonymous block (*D1, *D2 ...), which holds the lines and
-// text it is drawn with. The built-in drawing has three dimensions made in code (an aligned one, and rotated ones at
-// 0 and 90 degrees): their lines and text are drawn on the layer and then taken over as each dimension's children,
-// so the same document can be written as dimensions (it gives their facts) or flat (it does not), and the two
-// read back to the same drawing. With EZDXF_PY the files are audited and read by ezdxf. With ROSETTA_DIR the
+// A dimension goes out as a DIMENSION naming its anonymous block (*D1, *D2 ...), which holds the lines, arcs and text
+// it is drawn with: a linear one (its type 0 or 1), a three-point angular one (5), a radius (4) and a diameter (3).
+// The built-in drawing has six dimensions made in code (an aligned one, rotated ones at 0 and 90 degrees, and one of
+// each other kind): their lines, arcs and text are drawn on the layer and then taken over as each dimension's
+// children, so the same document can be written as dimensions (it gives their facts) or flat (it does not), and the
+// two read back to the same drawing. With EZDXF_PY the files are audited and read by ezdxf. With ROSETTA_DIR the
 // public Vectorworks cases with dimensions are written too, and their DIMENSION points are compared with the DWG
 // Vectorworks exports of the same drawing.
 
+/** A linear dimension made in code: its measured points, its direction, its offset and the text it shows. */
 interface DimSpec {
   a: Pt;
   b: Pt;
@@ -674,17 +676,29 @@ const DIM_SPECS: DimSpec[] = [
 
 interface DimPart {
   id: string;
-  facts: DimensionFacts;
+  facts: AnyDimensionFacts;
   kids: string[];
   /** the text's box as the drawing has it, its middle is the DIMENSION's group 11 */
   textBox: { x0: number; y0: number; x1: number; y1: number } | null;
 }
 
-/** The blank drawing with the DIM_SPECS dimensions drawn on its first layer, each one's lines and text as children. */
+type Session = ReturnType<typeof openVwx>;
+type NewShape = Parameters<Session["addObject"]>[1];
+
+/** A dimension part whose children are the given shapes on the ground layer (the last text one is its text). */
+function addPart(s: Session, ground: string, id: string, facts: AnyDimensionFacts, shapes: NewShape[]): DimPart {
+  const kids = shapes.map((sh) => s.addObject(ground, sh));
+  const textId = kids.filter((_, i) => shapes[i].kind === "text").pop();
+  const textObj = textId ? s.doc.objects(ground).find((o) => o.id === textId) : undefined;
+  const box = textObj?.shape ? shapeBounds(textObj.shape) : null;
+  return { id, facts, kids, textBox: box ? { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 } : null };
+}
+
+/** The blank drawing with the dimensions drawn on its first layer, each one's lines, arcs and text as children. */
 function dimensionDrawing(): { base: VwxDocument; ground: string; parts: DimPart[] } {
   const s = openVwx(blankDrawing("mm"), "dimension-check.vwx");
   const ground = s.doc.layers()[0].id;
-  const parts = DIM_SPECS.map((d, i): DimPart => {
+  const linear = DIM_SPECS.map((d, i): DimPart => {
     const n = { x: -d.u.y, y: d.u.x };
     const along = (p: Pt, v: Pt, k: number): Pt => ({ x: p.x + v.x * k, y: p.y + v.y * k });
     const foot = (p: Pt): Pt => along(d.a, d.u, (p.x - d.a.x) * d.u.x + (p.y - d.a.y) * d.u.y);
@@ -693,22 +707,36 @@ function dimensionDrawing(): { base: VwxDocument; ground: string; parts: DimPart
     const fb = along(foot(d.b), n, d.offset);
     const len = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y);
     const textAt = along(along(fa, d.u, len / 2), n, side * 350);
-    const kids = [
-      s.addObject(ground, { kind: "line", a: along(d.a, n, side * 100), b: along(fa, n, side * 300) }),
-      s.addObject(ground, { kind: "line", a: along(d.b, n, side * 100), b: along(fb, n, side * 300) }),
-      s.addObject(ground, { kind: "line", a: along(fa, d.u, -200), b: along(fb, d.u, 200) }),
-      s.addObject(ground, { kind: "text", at: textAt, text: d.value, height: 250 }),
-    ];
-    const textObj = s.doc.objects(ground).find((o) => o.id === kids[3]);
-    const box = textObj?.shape ? shapeBounds(textObj.shape) : null;
-    return {
-      id: `dimension-${i + 1}`,
-      facts: { a: d.a, b: d.b, u: d.u, offset: d.offset },
-      kids,
-      textBox: box ? { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 } : null,
-    };
+    return addPart(s, ground, `dimension-${i + 1}`, { a: d.a, b: d.b, u: d.u, offset: d.offset }, [
+      { kind: "line", a: along(d.a, n, side * 100), b: along(fa, n, side * 300) },
+      { kind: "line", a: along(d.b, n, side * 100), b: along(fb, n, side * 300) },
+      { kind: "line", a: along(fa, d.u, -200), b: along(fb, d.u, 200) },
+      { kind: "text", at: textAt, text: d.value, height: 250 },
+    ]);
   });
-  return { base: s.doc, ground, parts };
+  // a three-point angular dimension: the vertex (12000, 8000), its two measured points on the lines through it and the
+  // arc of radius 3000 whose point at 45 degrees is the arc point (group 10)
+  const k = Math.SQRT1_2;
+  const v = { x: 12000, y: 8000 };
+  const angular = addPart(s, ground, "dimension-4", { kind: "angular", a: { x: 16000, y: 8000 }, b: { x: 12000, y: 12000 }, vertex: v, arc: { x: v.x + 3000 * k, y: v.y + 3000 * k } }, [
+    { kind: "line", a: { x: 13000, y: 8000 }, b: { x: 16500, y: 8000 } },
+    { kind: "line", a: { x: 12000, y: 9000 }, b: { x: 12000, y: 12500 } },
+    { kind: "arc", center: v, radius: 3000, startAngle: 0, sweepAngle: 90 },
+    { kind: "text", at: { x: 14600, y: 10200 }, text: "90", height: 250 },
+  ]);
+  // a radius: the circle's centre (20000, 4000) is the first point and the point on it (25000, 4000) the second
+  const radius = addPart(s, ground, "dimension-5", { kind: "radial", diameter: false, a: { x: 20000, y: 4000 }, b: { x: 25000, y: 4000 } }, [
+    { kind: "line", a: { x: 25000, y: 4000 }, b: { x: 26500, y: 4000 } },
+    { kind: "line", a: { x: 26500, y: 4000 }, b: { x: 28000, y: 4000 } },
+    { kind: "text", at: { x: 27000, y: 4250 }, text: "5000", height: 250 },
+  ]);
+  // a diameter: two points on the circle (35000, 4000) and (45000, 4000), opposite each other
+  const diameter = addPart(s, ground, "dimension-6", { kind: "radial", diameter: true, a: { x: 35000, y: 4000 }, b: { x: 45000, y: 4000 } }, [
+    { kind: "line", a: { x: 45000, y: 4000 }, b: { x: 46500, y: 4000 } },
+    { kind: "line", a: { x: 46500, y: 4000 }, b: { x: 48000, y: 4000 } },
+    { kind: "text", at: { x: 47000, y: 4250 }, text: "10000", height: 250 },
+  ]);
+  return { base: s.doc, ground, parts: [...linear, angular, radius, diameter] };
 }
 
 /**
@@ -728,7 +756,7 @@ function withDimensions(base: VwxDocument, ground: string, parts: DimPart[], wit
     objects: (layerId: string): ObjectInfo[] =>
       layerId === ground ? [...base.objects(layerId).filter((o) => !childIds.has(o.id)), ...synthetic] : base.objects(layerId),
   };
-  if (withFacts) extra.dimensionOf = (id: string): DimensionFacts | null => parts.find((p) => p.id === id)?.facts ?? null;
+  if (withFacts) extra.dimensionOf = (id: string): AnyDimensionFacts | null => parts.find((p) => p.id === id)?.facts ?? null;
   return new Proxy(base, {
     get(target, prop) {
       if (prop in extra) return extra[prop];
@@ -786,8 +814,8 @@ dims = []
 for e in doc.modelspace().query("DIMENSION"):
     d = e.dxf
     dims.append({"block": d.get("geometry", ""), "defpoint": [d.defpoint.x, d.defpoint.y], "defpoint2": [d.defpoint2.x, d.defpoint2.y],
-                 "defpoint3": [d.defpoint3.x, d.defpoint3.y], "dimtype": d.get("dimtype", 0), "angle": d.get("angle", None),
-                 "measurement": d.get("actual_measurement", None), "get_measurement": e.get_measurement()})
+                 "defpoint3": [d.defpoint3.x, d.defpoint3.y], "defpoint4": [d.defpoint4.x, d.defpoint4.y], "dimtype": d.get("dimtype", 0), "angle": d.get("angle", None),
+                 "leader_length": d.get("leader_length", None), "measurement": d.get("actual_measurement", None), "get_measurement": e.get_measurement()})
 print(json.dumps({"version": doc.dxfversion, "errors": len(auditor.errors), "anonymous": sorted(b.name for b in doc.blocks if b.name.startswith("*D")), "dims": dims}))
 `;
 
@@ -796,8 +824,10 @@ interface EzdxfDim {
   defpoint: [number, number];
   defpoint2: [number, number];
   defpoint3: [number, number];
+  defpoint4: [number, number];
   dimtype: number;
   angle: number | null;
+  leader_length: number | null;
   measurement: number | null;
   get_measurement: number | null;
 }
@@ -809,16 +839,42 @@ interface EzdxfDims {
   dims: EzdxfDim[];
 }
 
-/** What a DIMENSION should read as: its layout's points, its type, its measurement and its angle. */
+/**
+ * What a DIMENSION should read as: its block, its type (group 70 without the own-block bit), its points (10, and 13 to 15
+ * where the kind has them), its measurement (group 42 when written, what ezdxf measures), its angle (50), its leader
+ * length (40) and its subclass markers.
+ */
 interface WantDim {
   block: string;
-  line: Pt;
-  a: Pt;
-  b: Pt;
-  length: number;
-  aligned: boolean;
-  angle: number;
+  /** 0 rotated linear, 1 aligned, 3 diameter, 4 radius, 5 three-point angular */
+  type: number;
+  p10: Pt;
+  /** group 11, checked when given */
   text: Pt | null;
+  p13?: Pt;
+  p14?: Pt;
+  p15?: Pt;
+  /** group 42, written for a linear dimension only */
+  length?: number;
+  /** group 50, written for a rotated linear dimension only */
+  angle?: number;
+  /** group 40, written for a radius and a diameter only */
+  leader?: number;
+  /** what ezdxf's get_measurement gives: a length, or an angle in degrees for the angular kind */
+  measure: number;
+  markers: string[];
+}
+
+/** The DIMENSION a layout is written as, with the groups and markers the writer gives it. */
+function wantOf(block: string, l: AnyDimensionLayout, text: Pt | null): WantDim {
+  const base = ["AcDbEntity", "AcDbDimension"];
+  if (l.kind === "linear") {
+    return { block, type: l.aligned ? 1 : 0, p10: l.line, text, p13: l.b, p14: l.a, length: l.length, angle: l.aligned ? undefined : l.angle, measure: l.length, markers: [...base, l.aligned ? "AcDbAlignedDimension" : "AcDbRotatedDimension"] };
+  }
+  if (l.kind === "angular") {
+    return { block, type: 5, p10: l.arc, text, p13: l.a, p14: l.b, p15: l.vertex, measure: l.angle, markers: [...base, "AcDb3PointAngularDimension"] };
+  }
+  return { block, type: l.diameter ? 3 : 4, p10: l.a, text, p15: l.b, leader: 0, measure: l.length, markers: [...base, l.diameter ? "AcDbDiametricDimension" : "AcDbRadialDimension"] };
 }
 
 /** Whether the DIMENSIONs of a written file are the ones wanted, in order, each group within 1e-6 mm. */
@@ -835,15 +891,20 @@ function dimensionsAsWanted(text: string, wanted: WantDim[], version: DxfVersion
     if (groupOf(ps, 2) !== w.block) problems.push(`#${i}: block ${groupOf(ps, 2)} not ${w.block}`);
     if (!names.has(w.block)) problems.push(`#${i}: block ${w.block} is not in BLOCKS`);
     if (version !== "r12" && !records.has(w.block)) problems.push(`#${i}: block ${w.block} has no BLOCK_RECORD`);
-    if (!near(pointOf(ps, 10), w.line)) problems.push(`#${i}: point 10 ${JSON.stringify(pointOf(ps, 10))}`);
-    if (!near(pointOf(ps, 13), w.b) || !near(pointOf(ps, 14), w.a)) problems.push(`#${i}: points 13 and 14 are not the measured points (b, a)`);
-    if (Math.abs(Number(groupOf(ps, 42)) - w.length) > 1e-6) problems.push(`#${i}: measurement ${groupOf(ps, 42)} not ${w.length}`);
-    if (groupOf(ps, 70) !== String((w.aligned ? 1 : 0) | 32)) problems.push(`#${i}: type ${groupOf(ps, 70)}`);
+    if (!near(pointOf(ps, 10), w.p10)) problems.push(`#${i}: point 10 ${JSON.stringify(pointOf(ps, 10))}`);
+    if (w.p13 && !near(pointOf(ps, 13), w.p13)) problems.push(`#${i}: point 13 ${JSON.stringify(pointOf(ps, 13))}`);
+    if (w.p14 && !near(pointOf(ps, 14), w.p14)) problems.push(`#${i}: point 14 ${JSON.stringify(pointOf(ps, 14))}`);
+    if (w.p15 && !near(pointOf(ps, 15), w.p15)) problems.push(`#${i}: point 15 ${JSON.stringify(pointOf(ps, 15))}`);
+    const length = groupOf(ps, 42);
+    if (w.length === undefined ? length !== undefined : Math.abs(Number(length) - w.length) > 1e-6) problems.push(`#${i}: measurement ${length} not ${w.length ?? "absent"}`);
+    if (groupOf(ps, 70) !== String(w.type | 32)) problems.push(`#${i}: type ${groupOf(ps, 70)}`);
     if (w.text && !near(pointOf(ps, 11), w.text)) problems.push(`#${i}: text point 11 is not the text's middle`);
     const angle = groupOf(ps, 50);
-    if (w.aligned ? angle !== undefined : angle === undefined || Math.abs(Number(angle) - w.angle) > 1e-6) problems.push(`#${i}: angle ${angle}, wanted ${w.aligned ? "none" : w.angle}`);
+    if (w.angle === undefined ? angle !== undefined : angle === undefined || Math.abs(Number(angle) - w.angle) > 1e-6) problems.push(`#${i}: angle ${angle}, wanted ${w.angle ?? "none"}`);
+    const leader = groupOf(ps, 40);
+    if (w.leader === undefined ? leader !== undefined : leader === undefined || Number(leader) !== w.leader) problems.push(`#${i}: leader length ${leader}`);
     const markers = ps.filter(([c]) => c === 100).map(([, v]) => v);
-    const want = version === "r12" ? [] : ["AcDbEntity", "AcDbDimension", w.aligned ? "AcDbAlignedDimension" : "AcDbRotatedDimension"];
+    const want = version === "r12" ? [] : w.markers;
     if (JSON.stringify(markers) !== JSON.stringify(want)) problems.push(`#${i}: subclass markers ${markers.join(",") || "none"}`);
   });
   return problems;
@@ -852,8 +913,8 @@ function dimensionsAsWanted(text: string, wanted: WantDim[], version: DxfVersion
 /** The wanted DIMENSIONs of the built-in drawing: each part's facts with its layout, in the order they are written. */
 function builtinWanted(parts: DimPart[]): WantDim[] {
   return parts.map((p, i): WantDim => {
-    const l = dimensionLayout(p.facts, p.textBox ? { x: (p.textBox.x0 + p.textBox.x1) / 2, y: (p.textBox.y0 + p.textBox.y1) / 2 } : null);
-    return { block: `*D${i + 1}`, line: l.line, a: l.a, b: l.b, length: l.length, aligned: l.aligned, angle: l.angle, text: l.text };
+    const l = anyDimensionLayout(p.facts, p.textBox ? { x: (p.textBox.x0 + p.textBox.x1) / 2, y: (p.textBox.y0 + p.textBox.y1) / 2 } : null);
+    return wantOf(`*D${i + 1}`, l, l.text);
   });
 }
 
@@ -877,12 +938,15 @@ function ezdxfDimensionProblems(python: string, dir: string, text: string, versi
     const near = (p: number[], q: Pt): boolean => Math.hypot(p[0] - q.x, p[1] - q.y) <= 1e-6;
     if (!d) return;
     if (d.block !== w.block) problems.push(`block ${d.block}`);
-    if (!near(d.defpoint, w.line)) problems.push(`defpoint ${d.defpoint}`);
-    if (!near(d.defpoint2, w.b) || !near(d.defpoint3, w.a)) problems.push(`defpoint2/3 ${d.defpoint2}/${d.defpoint3}`);
-    if (d.measurement === null || Math.abs(d.measurement - w.length) > 1e-6) problems.push(`measurement ${d.measurement}`);
-    if (d.get_measurement === null || Math.abs(d.get_measurement - w.length) > 1e-6) problems.push(`get_measurement ${d.get_measurement}`);
-    if ((d.dimtype & 7) !== (w.aligned ? 1 : 0) || (d.dimtype & 32) === 0) problems.push(`dimtype ${d.dimtype}`);
-    if (!w.aligned && (d.angle === null || Math.abs(d.angle - w.angle) > 1e-6)) problems.push(`angle ${d.angle}`);
+    if (!near(d.defpoint, w.p10)) problems.push(`defpoint ${d.defpoint}`);
+    if (w.p13 && !near(d.defpoint2, w.p13)) problems.push(`defpoint2 ${d.defpoint2}`);
+    if (w.p14 && !near(d.defpoint3, w.p14)) problems.push(`defpoint3 ${d.defpoint3}`);
+    if (w.p15 && !near(d.defpoint4, w.p15)) problems.push(`defpoint4 ${d.defpoint4}`);
+    if (w.length !== undefined && (d.measurement === null || Math.abs(d.measurement - w.length) > 1e-6)) problems.push(`measurement ${d.measurement}`);
+    if (d.get_measurement === null || Math.abs(d.get_measurement - w.measure) > 1e-6) problems.push(`get_measurement ${d.get_measurement}, wanted ${w.measure}`);
+    if ((d.dimtype & 7) !== (w.type & 7) || (d.dimtype & 32) === 0) problems.push(`dimtype ${d.dimtype}`);
+    if (w.angle !== undefined && (d.angle === null || Math.abs(d.angle - w.angle) > 1e-6)) problems.push(`angle ${d.angle}`);
+    if (w.leader !== undefined && (d.leader_length === null || Math.abs(d.leader_length - w.leader) > 1e-6)) problems.push(`leader_length ${d.leader_length}`);
   });
   return problems;
 }
@@ -894,7 +958,9 @@ function ezdxfDimensionProblems(python: string, dir: string, text: string, versi
   const asDims = withDimensions(built.base, built.ground, built.parts, true);
   const flat = withDimensions(built.base, built.ground, built.parts, false);
   const wanted = builtinWanted(built.parts);
-  check(wanted.length === DIM_SPECS.length && wanted.filter((w) => w.aligned).length === 1, "built-in: one aligned and two rotated dimensions are laid out");
+  const kinds = wanted.map((w) => w.type);
+  check(wanted.length === 6 && kinds.filter((t) => t === 0).length === 2 && kinds.includes(1) && kinds.includes(5) && kinds.includes(3) && kinds.includes(4),
+    "built-in: two rotated, one aligned, one three-point angular, one radius and one diameter are laid out");
   const ezdxfPython = process.env.EZDXF_PY;
   const dir = ezdxfPython ? mkdtempSync(join(tmpdir(), "rodeo-dims-")) : null;
   try {
@@ -920,13 +986,16 @@ function ezdxfDimensionProblems(python: string, dir: string, text: string, versi
   }
 }
 
-// (2) the public Vectorworks cases: each linear dimension record's points read through linearDimensionFacts are the
-// DIMENSION's 13 and 14, and its definition point 10 is the DWG's 10, against the DWG export of the same case.
+// (2) the public Vectorworks cases: each dimension record's facts (by its kind, dimensionFactsOf) are the DWG's own
+// DIMENSION points: a linear one's 13 and 14 with 10, a three-point angular one's 13, 14, 15 and 10, a radius's or
+// diameter's 10 and 15 with the DWG kind that says which. The DIMENSIONs written from the records are read back and
+// audited the same way.
 const rosettaDir = process.env.ROSETTA_DIR;
 if (rosettaDir && ROSETTA_CASES.length) {
-  let linear = 0, matched = 0, withTen = 0, tenMatched = 0;
+  const matched: Record<string, [number, number]> = { linear: [0, 0], angular: [0, 0], radial: [0, 0] };
   const ezdxfPython = process.env.EZDXF_PY;
   const rdir = ezdxfPython ? mkdtempSync(join(tmpdir(), "rodeo-rosetta-dims-")) : null;
+  const kindOf = (f: AnyDimensionFacts): string => ("kind" in f ? f.kind : "linear");
   for (const c of ROSETTA_CASES) {
     const dir = `${rosettaDir}/files/${c}`;
     const vwxPath = `${dir}/${c}.v2023.vwx`;
@@ -938,19 +1007,26 @@ if (rosettaDir && ROSETTA_CASES.length) {
       r.children.forEach(walk);
     };
     roots.forEach(walk);
-    const facts = (id: string): DimensionFacts | null => {
+    const facts = (id: string): AnyDimensionFacts | null => {
       const r = recs.get(id);
-      return r ? linearDimensionFacts(r.data, r.children.map((k) => k.type)) : null;
+      return r ? dimensionFactsOf(r.data, r.children) : null;
     };
     const session = openVwx(bytes, `${c}.v2023.vwx`);
-    // the opened drawing gives its dimensions' facts itself (Model.dimensionOf); they must be the record's
-    const withRecords = session.doc as VwxDocument & { dimensionOf?(id: string): DimensionFacts | null };
-    const own = (id: string): DimensionFacts | null => withRecords.dimensionOf?.(id) ?? null;
-    const sameFacts = (x: DimensionFacts | null, y: DimensionFacts | null): boolean => JSON.stringify(x) === JSON.stringify(y);
+    // the opened drawing gives its linear dimensions' facts itself (Model.dimensionOf); they must be the record's
+    const withModel = session.doc as VwxDocument & { dimensionOf?(id: string): AnyDimensionFacts | null };
     const docIds = session.doc.layers().flatMap((l) => session.doc.objects(l.id).filter((o) => o.type === 63).map((o) => o.id));
-    check(typeof withRecords.dimensionOf === "function" && docIds.every((id) => sameFacts(own(id), facts(id))),
-      `rosetta ${c}: the opened drawing gives each dimension's facts as its record holds them (${docIds.length})`);
-    // the same drawing with no facts given: its dimensions go out flat, as before
+    const linearIds = docIds.filter((id) => facts(id) && kindOf(facts(id) as AnyDimensionFacts) === "linear");
+    check(typeof withModel.dimensionOf === "function" && linearIds.every((id) => JSON.stringify(withModel.dimensionOf?.(id) ?? null) === JSON.stringify(facts(id))),
+      `rosetta ${c}: the opened drawing gives each linear dimension's facts as its record holds them (${linearIds.length})`);
+    // the export reads each dimension's facts from its record, so the kinds other than linear are written as DIMENSIONs
+    // even where the opened drawing's dimensionOf gives only the linear ones
+    const fromRecords = new Proxy(session.doc, {
+      get(target, prop) {
+        if (prop === "dimensionOf") return facts;
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as VwxDocument;
     const flatRecords = new Proxy(session.doc, {
       get(target, prop) {
         if (prop === "dimensionOf") return undefined;
@@ -958,10 +1034,7 @@ if (rosettaDir && ROSETTA_CASES.length) {
         return typeof value === "function" ? value.bind(target) : value;
       },
     }) as VwxDocument;
-    const dimensionIds = session.doc.layers().flatMap((l) => session.doc.objects(l.id).filter((o) => o.type === 63).map((o) => o.id));
-    const wantedAll = dimensionIds.map((id) => facts(id)).filter((f): f is DimensionFacts => f !== null);
-    // only a case with a DWG of its own has DWG points to compare with
-    if (existsSync(`${dir}/${c}.visible-only.dwg`)) linear += wantedAll.length;
+    const all = docIds.map((id) => facts(id)).filter((f): f is AnyDimensionFacts => f !== null);
     // the DWG's own DIMENSION points, in the drawing's units (the case name says them, as dimension63.check.ts reads them)
     const unit = c.endsWith(".cm") ? 10 : c.endsWith(".m") ? 1000 : c.endsWith(".inch") || c.endsWith(".feet_inch") ? 25.4 : 1;
     const dwgPath = `${dir}/${c}.visible-only.dwg`;
@@ -973,28 +1046,33 @@ if (rosettaDir && ROSETTA_CASES.length) {
         const y = pairs.find((p) => p.code === code + 10);
         if (x && y) pts.set(code, { x: Number(x.value) * unit, y: Number(y.value) * unit });
       }
-      return { pts, length: Number(pairs.find((p) => p.code === 42)?.value ?? NaN) * unit };
+      return { pts, type: Number(pairs.find((p) => p.code === 70)?.value ?? NaN) & 7 };
     });
     const near = (p: Pt, q: Pt | undefined): boolean => !!q && Math.hypot(p.x - q.x, p.y - q.y) <= 1e-6;
-    for (const f of wantedAll) {
-      const dwgMatch = dwgDims.find((dd) => near(f.b, dd.pts.get(13)) && near(f.a, dd.pts.get(14)));
-      if (dwgMatch) {
-        matched++;
-        const ten = dwgMatch.pts.get(10);
-        if (ten) {
-          withTen++;
-          const l = dimensionLayout(f, null);
-          if (near(l.line, ten)) tenMatched++;
-        }
+    for (const f of all) {
+      // a case with no DWG of its own has no DWG points to compare with
+      if (!dwg) continue;
+      const kind = kindOf(f);
+      const l = anyDimensionLayout(f, null);
+      let ok = false;
+      if (l.kind === "linear") {
+        const d = dwgDims.find((dd) => near(l.b, dd.pts.get(13)) && near(l.a, dd.pts.get(14)));
+        ok = !!d && near(l.line, d.pts.get(10));
+      } else if (l.kind === "angular") {
+        const d = dwgDims.find((dd) => dd.type === 5 && near(l.a, dd.pts.get(13)) && near(l.b, dd.pts.get(14)));
+        ok = !!d && near(l.vertex, d.pts.get(15)) && near(l.arc, d.pts.get(10));
+      } else {
+        const d = dwgDims.find((dd) => (dd.type === 3 || dd.type === 4) && near(l.a, dd.pts.get(10)) && near(l.b, dd.pts.get(15)));
+        ok = !!d && d.type === (l.diameter ? 3 : 4);
       }
+      const m = matched[kind];
+      m[1]++;
+      if (ok) m[0]++;
     }
-    // what each DIMENSION should read as: its record's points, with its text's place left to the exporter
-    const rows: WantDim[] = wantedAll.map((f, i) => {
-      const l = dimensionLayout(f, null);
-      return { block: `*D${i + 1}`, line: l.line, a: l.a, b: l.b, length: l.length, aligned: l.aligned, angle: l.angle, text: null };
-    });
+    // what each DIMENSION should read as: its record's facts, with its text's place left to the exporter
+    const rows: WantDim[] = all.map((f, i) => wantOf(`*D${i + 1}`, anyDimensionLayout(f, null), null));
     for (const version of DXF_VERSIONS) {
-      const text = exportDxf(withRecords, { version });
+      const text = exportDxf(fromRecords, { version });
       const back = drawnOf(text);
       const flatBack = drawnOf(exportDxf(flatRecords, { version }));
       check(back.segments.length === flatBack.segments.length && sameSegments(back.segments, flatBack.segments),
@@ -1008,8 +1086,9 @@ if (rosettaDir && ROSETTA_CASES.length) {
     }
   }
   if (rdir) rmSync(rdir, { recursive: true, force: true });
-  check(linear > 0 && matched === linear, `rosetta: each linear dimension's 13 and 14 are the DWG's measured points (${matched} of ${linear})`);
-  check(withTen > 0 && tenMatched === withTen, `rosetta: each linear dimension's 10 is the DWG's definition point 10 (${tenMatched} of ${withTen})`);
+  check(matched.linear[1] > 0 && matched.linear[0] === matched.linear[1], `rosetta: each linear dimension's 13, 14 and 10 are the DWG's (${matched.linear[0]} of ${matched.linear[1]})`);
+  check(matched.angular[1] > 0 && matched.angular[0] === matched.angular[1], `rosetta: each angular dimension's 13, 14, 15 and 10 are the DWG's three-point angular DIMENSION (${matched.angular[0]} of ${matched.angular[1]})`);
+  check(matched.radial[1] > 0 && matched.radial[0] === matched.radial[1], `rosetta: each radius and diameter's 10 and 15 are the DWG's, with its kind (${matched.radial[0]} of ${matched.radial[1]})`);
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

@@ -8,7 +8,7 @@
 // another size give no ticks.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { dimensionTicks, linearDimensionFacts } from "./vwxDimension.ts";
+import { angularDimensionFacts, dimensionFactsOf, dimensionKindOf, dimensionTicks, linearDimensionFacts, radialDimensionFacts } from "./vwxDimension.ts";
 import { Model, objectChildren } from "./model.ts";
 import { parseDwg } from "../import/dwg.ts";
 import type { Pt, Shape } from "./types.ts";
@@ -237,6 +237,125 @@ if (rosetta) {
   }
   check(rows > 0, `rosetta: ${rows} linear dimensions read`);
   check(bad === 0, `rosetta: every linear dimension's pieces are the DWG's dimension-line LINEs (${bad} differ)`);
+}
+
+
+// ---- angular, radius and diameter records --------------------------------------------------------------
+// The kind at +0x9c tells them apart (0 linear, 3 radius, 4 diameter, 5 three-point angular). The built records below
+// are the rosetta cases' own layouts, typed here: a three-point angular one with its vertex (0, 0) (the centre of its
+// two arcs, stored (y, x) at +0xb0 of each arc), its measured points (40, 0) and (0, 40) and offset 25 along (-1, 0);
+// a radius from (10, 10), the centre, to (20, 10) on the circle; and a diameter from (0, 10) to (20, 10).
+
+/** A child record with the given type and a body holding `centre` (y, x) at +0xb0 when it is an arc. */
+function arcChild(centre: Pt): { type: number; data: Uint8Array } {
+  const d = new Uint8Array(210);
+  const dv = new DataView(d.buffer);
+  dv.setFloat64(0xb0, centre.y, true);
+  dv.setFloat64(0xb8, centre.x, true);
+  return { type: 6, data: d };
+}
+
+/** A dimension record of `kind` at +0x9c, with its fixed fields set as dimensionRecord sets them. */
+function kindRecord(kind: number, p1: Pt, p2: Pt, offset: number, dir: Pt): Uint8Array {
+  const d = dimensionRecord(p1, p2, offset, dir, 79.375);
+  new DataView(d.buffer).setUint16(0x9c, kind, true);
+  return d;
+}
+
+{
+  // the kind is the u16 before the first point: a point whose low bytes are not zero (y 0.1 is 9a 99 ... in its first two
+  // bytes) leaves it as it is, where a u32 would read 0x999a0005; private samples' points are mostly of this kind
+  const rec = kindRecord(5, { x: 40.123456789, y: 0.1 }, { x: 0, y: 40 }, 25, { x: 0, y: 1 });
+  check(dimensionKindOf(rec) === 5 && new DataView(rec.buffer).getUint32(0x9c, true) !== 5, "the kind is a u16: a first point with non-zero low bytes leaves it 5");
+  check(dimensionKindOf(kindRecord(0, { x: 1.1, y: 2.2 }, { x: 3.3, y: 2.2 }, 1, { x: 1, y: 0 })) === 0, "a linear record with non-round points reads kind 0");
+}
+
+{
+  const rec = kindRecord(5, { x: 40, y: 0 }, { x: 0, y: 40 }, 25, { x: 0, y: 1 });
+  const kids = [arcChild({ x: 0, y: 0 }), arcChild({ x: 0, y: 0 }), { type: 11, data: new Uint8Array(204) }];
+  check(dimensionKindOf(rec) === 5, "the three-point angular record's kind (+0x9c) reads as 5");
+  const f = angularDimensionFacts(rec, kids);
+  check(f !== null && f.kind === "angular", "a kind 5 record with arcs gives angular facts");
+  if (f && f.kind === "angular") {
+    check(f.a.x === 40 && f.a.y === 0 && f.b.x === 0 && f.b.y === 40, "the measured points (groups 13 and 14) read from +0x9e to +0xb6");
+    check(f.vertex.x === 0 && f.vertex.y === 0, "the vertex (group 15) is the arcs' centre");
+    check(Math.abs(f.arc.x + 25) < 1e-9 && Math.abs(f.arc.y) < 1e-9, "the arc point (group 10) is the vertex moved the offset along (-u.y, u.x), (-25, 0) as the DWG has it");
+  }
+  check(angularDimensionFacts(rec, [arcChild({ x: 0, y: 0 }), arcChild({ x: 1, y: 0 })]) === null, "arcs with different centres give no angular facts");
+  check(angularDimensionFacts(rec, [{ type: 11, data: new Uint8Array(204) }]) === null, "a kind 5 record with no arc gives no angular facts");
+  check(angularDimensionFacts(kindRecord(0, { x: 40, y: 0 }, { x: 0, y: 40 }, 25, { x: 0, y: 1 }), kids) === null, "a linear kind (0) is not angular, even with arcs");
+  check(angularDimensionFacts(rec, [{ type: 2, data: new Uint8Array(140) }, arcChild({ x: 0, y: 0 })]) !== null, "a line child beside the arc does not stop the angular facts");
+  const viaKind = dimensionFactsOf(rec, kids);
+  check(viaKind !== null && "kind" in viaKind && viaKind.kind === "angular", "dimensionFactsOf gives the angular facts for kind 5");
+}
+
+{
+  // a radius: the first point is the centre and the second is on the circle; the leaders are two lines
+  const rad = kindRecord(3, { x: 10, y: 10 }, { x: 20, y: 10 }, 5, { x: 1, y: 0 });
+  const dia = kindRecord(4, { x: 0, y: 10 }, { x: 20, y: 10 }, 5, { x: 1, y: 0 });
+  const lines = [2, 2, 11, 0];
+  const r = radialDimensionFacts(rad, lines);
+  check(r !== null && r.kind === "radial" && r.diameter === false, "kind 3 gives a radius");
+  check(r !== null && r.a.x === 10 && r.a.y === 10 && r.b.x === 20 && r.b.y === 10, "a radius's points (groups 10 and 15) read as the record stores them");
+  const d = radialDimensionFacts(dia, lines);
+  check(d !== null && d.kind === "radial" && d.diameter === true, "kind 4 gives a diameter");
+  check(d !== null && d.a.x === 0 && d.b.x === 20, "a diameter's two points read the same way");
+  check(radialDimensionFacts(rad, [2, 11, 0]) === null, "a radial record with one leader gives no radial facts");
+  check(radialDimensionFacts(rad, [2, 2, 6, 11]) === null, "a radial record with an arc child gives no radial facts");
+  check(radialDimensionFacts(kindRecord(3, { x: 1, y: 1 }, { x: 1, y: 1 }, 5, { x: 1, y: 0 }), lines) === null, "coincident points give no radial facts");
+  check(radialDimensionFacts(kindRecord(5, { x: 10, y: 10 }, { x: 20, y: 10 }, 5, { x: 1, y: 0 }), lines) === null, "kind 5 is not radial");
+  const viaRadial = dimensionFactsOf(rad, [{ type: 2, data: new Uint8Array(140) }, { type: 2, data: new Uint8Array(140) }]);
+  check(viaRadial !== null && "kind" in viaRadial && viaRadial.kind === "radial", "dimensionFactsOf gives the radial facts for kind 3");
+  const lin = dimensionRecord({ x: 5.5, y: 3.25 }, { x: 47, y: 11.75 }, 6.5, { x: 1, y: 0 }, 79.375);
+  const linKids = LINEAR_CHILDREN.map((t) => ({ type: t, data: new Uint8Array(4) }));
+  const linFacts = dimensionFactsOf(lin, linKids);
+  check(linFacts !== null && !("kind" in linFacts) && JSON.stringify(linFacts) === JSON.stringify(linearDimensionFacts(lin, LINEAR_CHILDREN)), "a linear record (kind 0) still gives the linear facts");
+  check(dimensionKindOf(new Uint8Array(847)) === null, "a record that is not 848 bytes has no kind");
+}
+
+{
+  // the rosetta cases: every angular and radius or diameter record's points are its DWG DIMENSION's, and a radius is
+  // kind 3 beside the DWG's kind 4 (radius) and a diameter kind 4 beside the DWG's 3 (diameter)
+  const rosetta = process.env.ROSETTA_DIR;
+  if (rosetta) {
+    const filesDir = `${rosetta}/files`;
+    const cases = readdirSync(filesDir).filter((c) => existsSync(`${filesDir}/${c}/${c}.visible-only.dwg`) && existsSync(`${filesDir}/${c}/${c}.v2023.vwx`));
+    let angularN = 0, angularOk = 0, radialN = 0, radialOk = 0;
+    for (const c of cases) {
+      const file = `${filesDir}/${c}/${c}.v2023.vwx`;
+      const model = new Model(new Uint8Array(readFileSync(file)), file);
+      const dwg = parseDwg(new Uint8Array(readFileSync(`${filesDir}/${c}/${c}.visible-only.dwg`)));
+      const k = dwg.mmPerUnit ?? 1;
+      const dwgDims = ((dwg as unknown as { dimensions?: { code: number; value: string }[][] }).dimensions ?? []).map((pairs) => {
+        const pt = (code: number): Pt | undefined => {
+          const x = pairs.find((p) => p.code === code);
+          const y = pairs.find((p) => p.code === code + 10);
+          return x && y ? { x: Number(x.value) * k, y: Number(y.value) * k } : undefined;
+        };
+        return { type: Number(pairs.find((p) => p.code === 70)?.value ?? NaN) & 7, p10: pt(10), p13: pt(13), p14: pt(14), p15: pt(15) };
+      });
+      const near = (p: Pt, q: Pt | undefined): boolean => !!q && Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+      for (const layer of model.layers()) for (const o of model.objects(layer.id)) {
+        if (o.type !== 63) continue;
+        const r = model.rec(o.id);
+        if (!r) continue;
+        const f = dimensionFactsOf(r.data, objectChildren(r));
+        if (!f || !("kind" in f)) continue;
+        if (f.kind === "angular") {
+          angularN++;
+          const d = dwgDims.find((dd) => dd.type === 5 && near(f.a, dd.p13) && near(f.b, dd.p14));
+          if (d && near(f.vertex, d.p15) && near(f.arc, d.p10)) angularOk++;
+        } else {
+          radialN++;
+          const d = dwgDims.find((dd) => (dd.type === 3 || dd.type === 4) && near(f.a, dd.p10) && near(f.b, dd.p15));
+          if (d && d.type === (f.diameter ? 3 : 4)) radialOk++;
+        }
+      }
+    }
+    console.log(`rows: ${cases.length} cases, ${angularN} angular and ${radialN} radius or diameter records`);
+    check(angularN > 0 && angularOk === angularN, `rosetta: each angular record's 13, 14, 15 and 10 are its DWG DIMENSION's (${angularOk} of ${angularN})`);
+    check(radialN > 0 && radialOk === radialN, `rosetta: each radius or diameter's 10 and 15 are its DWG DIMENSION's, with the DWG kind it says (${radialOk} of ${radialN})`);
+  }
 }
 
 if (failures) {

@@ -1,26 +1,26 @@
-// A linear Vectorworks dimension as an AutoCAD DIMENSION entity. AutoCAD draws a DIMENSION from its anonymous
-// block (named *D1, *D2 ...), which holds the lines, arrowheads and text the dimension is drawn with, and keeps
-// its definition points, its measurement and its type beside it, so the dimension can be edited, restyled and
-// re-measured. This file lays out the DIMENSION's groups from a dimension's measured points, which the document
-// gives (Model.dimensionOf, from core/vwxDimension.ts's linearDimensionFacts); dxf.ts writes the block and the
-// entity. Angular and radial dimensions are not given points, so they go out as their lines and text.
+// A Vectorworks dimension as an AutoCAD DIMENSION entity. AutoCAD draws a DIMENSION from its anonymous block (named
+// *D1, *D2 ...), which holds the lines, arrowheads and text the dimension is drawn with, and keeps its definition
+// points, its measurement and its type beside it, so the dimension can be edited, restyled and re-measured. This file
+// lays out the DIMENSION's groups from a dimension's facts, which the document gives (Model.dimensionOf, from
+// core/vwxDimension.ts: linear, three-point angular, radius and diameter); dxf.ts writes the block and the entity.
 
 import type { Pt } from "../core/types.ts";
-import type { DimensionFacts } from "../core/vwxDimension.ts";
+import type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts } from "../core/vwxDimension.ts";
 import { preciseNum } from "./dxfBlocks.ts";
 
-export type { DimensionFacts };
+export type { AnyDimensionFacts, AngularDimensionFacts, DimensionFacts, RadialDimensionFacts };
 
 /** Anything the DXF writer can ask for a dimension's facts: a document that gives them (null for one it does not read). */
 export interface DimensionSource {
-  dimensionOf(id: string): DimensionFacts | null;
+  dimensionOf(id: string): AnyDimensionFacts | null;
 }
 
 /** The DIMENSION type bit (70, 32): the block is the dimension's own, as Vectorworks' dimensions are. */
 const OWN_BLOCK = 32;
 
-/** A DIMENSION's groups worked out from its facts: where its dimension line and text are, and what it measures. */
+/** A linear DIMENSION's groups worked out from its facts: where its dimension line and text are, and what it measures. */
 export interface DimensionLayout {
+  kind: "linear";
   /** the measured points, the second further along the line */
   a: Pt;
   b: Pt;
@@ -36,8 +36,40 @@ export interface DimensionLayout {
   angle: number;
 }
 
+/** A three-point angular DIMENSION: points 13, 14 and 15 and the arc point 10, as Vectorworks' DWG export writes them. */
+export interface AngularLayout {
+  kind: "angular";
+  /** group 13 and 14: the measured points */
+  a: Pt;
+  b: Pt;
+  /** group 15: the vertex */
+  vertex: Pt;
+  /** group 10: the arc point */
+  arc: Pt;
+  /** group 11: the middle of the text */
+  text: Pt;
+  /** the angle between the two lines in degrees, from the vertex through `a` and `b` */
+  angle: number;
+}
+
+/** A radius or diameter DIMENSION: point 10 and 15 (no 42, as the DWG has none), with the leader length 40 at 0. */
+export interface RadialLayout {
+  kind: "radial";
+  diameter: boolean;
+  /** group 10 */
+  a: Pt;
+  /** group 15 */
+  b: Pt;
+  /** group 11: the middle of the text */
+  text: Pt;
+  /** the distance from `a` to `b`, which is the radius or the diameter */
+  length: number;
+}
+
+export type AnyDimensionLayout = DimensionLayout | AngularLayout | RadialLayout;
+
 /**
- * The layout of a dimension from its facts. `text` is where the value's text sits (the middle of its drawn
+ * The layout of a linear dimension from its facts. `text` is where the value's text sits (the middle of its drawn
  * text), or null to put it at the middle of the dimension line.
  */
 export function dimensionLayout(f: DimensionFacts, text: Pt | null): DimensionLayout {
@@ -53,7 +85,30 @@ export function dimensionLayout(f: DimensionFacts, text: Pt | null): DimensionLa
   const aligned = Math.abs(f.u.x * dy - f.u.y * dx) <= 1e-9 * Math.max(1, span);
   const angle = (((Math.atan2(f.u.y, f.u.x) * 180) / Math.PI) % 360 + 360) % 360;
   const mid = { x: line.x + (f.u.x * length) / 2, y: line.y + (f.u.y * length) / 2 };
-  return { a: f.a, b: f.b, line, text: text ?? mid, length, aligned, angle };
+  return { kind: "linear", a: f.a, b: f.b, line, text: text ?? mid, length, aligned, angle };
+}
+
+/** A three-point angular dimension's layout: its points as the record gives them, the angle between its two lines. */
+export function angularLayout(f: AngularDimensionFacts, text: Pt | null): AngularLayout {
+  const p = { x: f.a.x - f.vertex.x, y: f.a.y - f.vertex.y };
+  const q = { x: f.b.x - f.vertex.x, y: f.b.y - f.vertex.y };
+  const cos = (p.x * q.x + p.y * q.y) / (Math.hypot(p.x, p.y) * Math.hypot(q.x, q.y));
+  const angle = (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+  const mid = { x: (f.arc.x + f.vertex.x) / 2, y: (f.arc.y + f.vertex.y) / 2 };
+  return { kind: "angular", a: f.a, b: f.b, vertex: f.vertex, arc: f.arc, text: text ?? mid, angle };
+}
+
+/** A radius's or diameter's layout: its two points and the distance between them. */
+export function radialLayout(f: RadialDimensionFacts, text: Pt | null): RadialLayout {
+  const length = Math.hypot(f.b.x - f.a.x, f.b.y - f.a.y);
+  const mid = { x: (f.a.x + f.b.x) / 2, y: (f.a.y + f.b.y) / 2 };
+  return { kind: "radial", diameter: f.diameter, a: f.a, b: f.b, text: text ?? mid, length };
+}
+
+/** The layout of any dimension's facts, by its kind (see AnyDimensionFacts). */
+export function anyDimensionLayout(f: AnyDimensionFacts, text: Pt | null): AnyDimensionLayout {
+  if ("kind" in f) return f.kind === "angular" ? angularLayout(f, text) : radialLayout(f, text);
+  return dimensionLayout(f, text);
 }
 
 /**
@@ -61,20 +116,39 @@ export function dimensionLayout(f: DimensionFacts, text: Pt | null): DimensionLa
  * caller). `block` is the name of its anonymous block. `modern` is a file of AutoCAD 2000 or later, which also has
  * the subclass markers; R12 has none. Points and numbers are written as preciseNum writes them.
  */
-export function dimensionPairs(l: DimensionLayout, block: string, modern: boolean): [number, string][] {
+export function dimensionPairs(l: AnyDimensionLayout, block: string, modern: boolean): [number, string][] {
   const out: [number, string][] = [];
   const point = (code: number, p: Pt): void => {
     out.push([code, preciseNum(p.x)], [code + 10, preciseNum(p.y)], [code + 20, "0"]);
   };
   if (modern) out.push([100, "AcDbDimension"]);
   out.push([2, block]);
-  point(10, l.line);
-  point(11, l.text);
-  out.push([70, String((l.aligned ? 1 : 0) | OWN_BLOCK)], [3, "Standard"], [42, preciseNum(l.length)]);
-  if (modern) out.push([100, l.aligned ? "AcDbAlignedDimension" : "AcDbRotatedDimension"]);
-  // the second measured point is group 13 and the first is group 14, the order Vectorworks' DWG export writes them in
-  point(13, l.b);
-  point(14, l.a);
-  if (!l.aligned) out.push([50, preciseNum(l.angle)]);
+  if (l.kind === "linear") {
+    point(10, l.line);
+    point(11, l.text);
+    out.push([70, String((l.aligned ? 1 : 0) | OWN_BLOCK)], [3, "Standard"], [42, preciseNum(l.length)]);
+    if (modern) out.push([100, l.aligned ? "AcDbAlignedDimension" : "AcDbRotatedDimension"]);
+    // the second measured point is group 13 and the first is group 14, the order Vectorworks' DWG export writes them in
+    point(13, l.b);
+    point(14, l.a);
+    if (!l.aligned) out.push([50, preciseNum(l.angle)]);
+  } else if (l.kind === "angular") {
+    // type 5, the three-point angular: the arc point is group 10, the measured points 13 and 14, the vertex 15
+    point(10, l.arc);
+    point(11, l.text);
+    out.push([70, String(5 | OWN_BLOCK)], [3, "Standard"]);
+    if (modern) out.push([100, "AcDb3PointAngularDimension"]);
+    point(13, l.a);
+    point(14, l.b);
+    point(15, l.vertex);
+  } else {
+    // type 4 radius or 3 diameter: the first point is group 10 and the second 15, with the leader length 40 at 0 as the DWG has it
+    point(10, l.a);
+    point(11, l.text);
+    out.push([70, String((l.diameter ? 3 : 4) | OWN_BLOCK)], [3, "Standard"]);
+    if (modern) out.push([100, l.diameter ? "AcDbDiametricDimension" : "AcDbRadialDimension"]);
+    point(15, l.b);
+    out.push([40, "0"]);
+  }
   return out;
 }

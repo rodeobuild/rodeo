@@ -28,7 +28,7 @@ import { type Loop, fillLoops, roundRectLoop, smoothSpline, solidFill } from "./
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
-import { type DimensionFacts, type DimensionLayout, type DimensionSource, dimensionLayout, dimensionPairs } from "./dxfDimension.ts";
+import { type AnyDimensionFacts, type AnyDimensionLayout, type DimensionSource, anyDimensionLayout, dimensionPairs } from "./dxfDimension.ts";
 
 /** The DXF versions exportDxf writes, oldest first. */
 export const DXF_VERSIONS = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"] as const;
@@ -215,8 +215,9 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     return block;
   };
 
-  // Linear dimensions go out as DIMENSION entities when the document gives their measured points (DimensionSource);
-  // a document that does not gives none, and its dimensions are drawn as their lines and text, as before.
+  // Linear, three-point angular, radius and diameter dimensions go out as DIMENSION entities when the document gives
+  // their facts (DimensionSource); a document that does not gives none, and its dimensions are drawn as their lines
+  // and text, as before.
   const dimSource = typeof (doc as Partial<DimensionSource>).dimensionOf === "function" ? (doc as VwxDocument & DimensionSource) : null;
   let dimCount = 0;
 
@@ -237,11 +238,11 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     }
     // the dimensions of a design layer that go out as DIMENSIONs, and the objects each one is drawn with (its children,
     // groups included): those are written in the dimension's anonymous block, not on the layer
-    const dims = new Map<string, { block: string; layout: DimensionLayout; layerName: string }>();
+    const dims = new Map<string, { block: string; layout: AnyDimensionLayout; layerName: string }>();
     const within = new Map<string, string>();
     if (dimSource && layer.kind === "design") {
       const byId = new Map(objs.map((o): [string, ObjectInfo] => [o.id, o]));
-      const facts = new Map<string, DimensionFacts>();
+      const facts = new Map<string, AnyDimensionFacts>();
       for (const o of objs) {
         if (o.type !== DIMENSION_TYPE || (o.parentId !== null && inserts.has(o.parentId))) continue;
         const f = dimSource.dimensionOf(o.id);
@@ -267,7 +268,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
         const kids = kidsOf.get(dimId) ?? [];
         const text = kids.find((o) => o.shape?.kind === "text");
         const textBox = text?.shape ? shapeBounds(text.shape) : null;
-        const layout = dimensionLayout(f, textBox ? { x: (textBox.x0 + textBox.x1) / 2, y: (textBox.y0 + textBox.y1) / 2 } : null);
+        const layout = anyDimensionLayout(f, textBox ? { x: (textBox.x0 + textBox.x1) / 2, y: (textBox.y0 + textBox.y1) / 2 } : null);
         const record = ctx ? ctx.handles.next() : "";
         const body = new Writer(ctx ? { ...ctx, owner: record } : null);
         let pieces = 0;
@@ -438,8 +439,8 @@ function insert(w: Writer, name: string, layer: string, at: InsertAt): void {
     .pair(41, preciseNum(at.sx)).pair(42, preciseNum(at.sy)).pair(43, "1").pair(50, preciseNum(at.rot));
 }
 
-/** A linear dimension's DIMENSION entity on a layer, naming its anonymous block: the entity's own groups, then dimensionPairs. */
-function dimensionEntity(w: Writer, layer: string, block: string, layout: DimensionLayout): void {
+/** A dimension's DIMENSION entity on a layer, naming its anonymous block: the entity's own groups, then dimensionPairs. */
+function dimensionEntity(w: Writer, layer: string, block: string, layout: AnyDimensionLayout): void {
   start(w, "DIMENSION", layer, null);
   for (const [code, value] of dimensionPairs(layout, block, w.ctx !== null)) w.pair(code, value);
 }
