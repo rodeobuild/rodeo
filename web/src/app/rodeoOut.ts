@@ -6,7 +6,7 @@
 // the new file's model from then on.
 
 import { blobSource, type ByteSource, type EditSession, FileStream, heldTables, type Written } from "../core/index.ts";
-import { MemorySink, readExtras, readRodeoIndex, type RodeoSink, type RodeoSourceInput, type RodeoWritten, writeRodeo } from "../core/rodeoFile.ts";
+import { checkEntry, MemorySink, readExtras, readRodeoIndex, type RodeoSink, type RodeoSourceInput, type RodeoWritten, writeRodeo } from "../core/rodeoFile.ts";
 import { deflater, inflater } from "./inflate.ts";
 import { type DrawingSource, dropSources, replaceSourceBlob, sourcesOf } from "./drawingSources.ts";
 import { toast } from "./toast.ts";
@@ -130,6 +130,9 @@ export async function writeRodeoToFile(session: EditSession, handle: FileSystemF
   }
 }
 
+/** The biggest model or kept file whose CRC-32 is checked when a .rodeo file is opened. */
+const CHECKED_UP_TO = 256 << 20;
+
 /** A .rodeo file opened: the drawing's model (a slice of the file), its kept files, and the model read again. */
 export interface RodeoOpen {
   readonly model: Blob;
@@ -144,9 +147,13 @@ export interface RodeoOpen {
  */
 export async function readRodeoFile(file: File, handle: FileSystemFileHandle | null): Promise<RodeoOpen> {
   const index = await readRodeoIndex(blobSource(file));
+  // the model and kept files are slices of the file, read when needed: each is read through once here to check its
+  // CRC-32, up to CHECKED_UP_TO (a bigger one would hold the open up while it is read through)
+  if (index.model.size <= CHECKED_UP_TO) await checkEntry(blobSource(file), index.model);
   const sources: DrawingSource[] = [];
   for (const info of index.manifest.sources) {
     const entry = index.entries.get(info.path)!;
+    if (entry.size <= CHECKED_UP_TO) await checkEntry(blobSource(file), entry);
     sources.push({
       id: info.id,
       name: info.name,

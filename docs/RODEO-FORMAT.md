@@ -15,6 +15,7 @@ A `.rodeo` file is a ZIP archive, so any unzip tool can list and extract what is
 - Every entry but `mimetype` carries ZIP64 sizes (extra field `0x0001` in its local header with both sizes, and in its central directory entry with both sizes and its local header's offset; the 32-bit fields hold `0xFFFFFFFF`), and the archive ends with a ZIP64 end of central directory record and locator before the classic end record. So there's one layout at every size, past 4 GB too.
 - No data descriptors: a local header is written first with its sizes and CRC as zero and patched once its entry is written.
 - CRC-32s are correct for every entry, so `unzip -t` and Python's `zipfile` test the archive clean.
+- A reader checks each entry it reads against its CRC-32 and refuses a damaged one by its path. Rodeo checks the model and each kept file up to 256 MB when it opens the file, and every entry it reads into memory.
 
 ## Entries
 

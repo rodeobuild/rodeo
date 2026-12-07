@@ -493,9 +493,31 @@ export function sliceSource(src: ByteSource, at: number, size: number): ByteSour
   };
 }
 
-/** An entry's bytes. */
-export function readEntry(src: ByteSource, entry: RodeoEntry): Promise<Uint8Array> {
-  return src.read(entry.at, entry.at + entry.size);
+/** The error for an entry whose bytes aren't the ones its directory's CRC-32 is of. */
+function damaged(entry: RodeoEntry): Error {
+  return new Error(`${entry.path} in this Rodeo file is damaged: its bytes don't match the CRC-32 kept for it`);
+}
+
+/** An entry's bytes, checked against its CRC-32 (throws naming the entry when they differ). */
+export async function readEntry(src: ByteSource, entry: RodeoEntry): Promise<Uint8Array> {
+  const bytes = await src.read(entry.at, entry.at + entry.size);
+  if (bytes.length !== entry.size || crc32(bytes) !== entry.crc32) throw damaged(entry);
+  return bytes;
+}
+
+/**
+ * Reads an entry through, a piece at a time, and throws naming it when its bytes don't match its CRC-32 (for an
+ * entry kept as a slice of the file rather than read into memory).
+ */
+export async function checkEntry(src: ByteSource, entry: RodeoEntry, signal?: AbortSignal): Promise<void> {
+  let crc = 0;
+  for (let o = 0; o < entry.size; o += PIECE) {
+    signal?.throwIfAborted();
+    const piece = await src.read(entry.at + o, entry.at + Math.min(entry.size, o + PIECE));
+    if (piece.length !== Math.min(PIECE, entry.size - o)) throw damaged(entry);
+    crc = crc32Update(crc, piece);
+  }
+  if (crc !== entry.crc32) throw damaged(entry);
 }
 
 /**
@@ -563,9 +585,10 @@ export async function readRodeoIndex(src: ByteSource): Promise<RodeoIndex> {
   }
   const manifestEntry = entries.get(RODEO_MANIFEST_PATH);
   if (!manifestEntry) throw notOne("it has no rodeo.json");
+  const manifestBytes = await readEntry(src, manifestEntry);
   let manifest: RodeoManifest;
   try {
-    manifest = JSON.parse(decoder.decode(await readEntry(src, manifestEntry))) as RodeoManifest;
+    manifest = JSON.parse(decoder.decode(manifestBytes)) as RodeoManifest;
   } catch {
     throw notOne("its rodeo.json isn't JSON");
   }

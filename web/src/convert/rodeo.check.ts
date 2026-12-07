@@ -13,7 +13,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import rhino3dm from "rhino3dm";
 import { blankDrawing } from "../core/blank.ts";
+import { crc32 } from "../core/bytes.ts";
+import { bytesSource } from "../core/container.ts";
 import { openVwx } from "../core/index.ts";
+import { readRodeoIndex } from "../core/rodeoFile.ts";
 import { describe, formats, readAny, writeAs, type HeadlessDrawing } from "./index.ts";
 
 let failures = 0;
@@ -24,6 +27,22 @@ function check(ok: boolean, what: string): void {
 
 /** Whether two files are the same bytes. */
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** Writes `path`'s CRC-32 again in its local header and directory record, once its bytes (at `at`, `size` long) were edited in place. */
+function restamp(file: Uint8Array, path: string, at: number, size: number): void {
+  const crc = crc32(file.subarray(at, at + size));
+  const name = new TextEncoder().encode(path);
+  const dv = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  for (let p = 0; p + 46 <= file.length; p++) {
+    const sig = dv.getUint32(p, true);
+    const local = sig === 0x04034b50;
+    if (!local && sig !== 0x02014b50) continue;
+    const head = local ? 30 : 46;
+    if (dv.getUint16(p + (local ? 26 : 28), true) !== name.length) continue;
+    if (!name.every((b, k) => file[p + head + k] === b)) continue;
+    dv.setUint32(p + (local ? 14 : 16), crc, true);
+  }
+}
 
 /** The public samples, read by path. */
 const SAMPLES = join(homedir(), "Desktop/openvwx-scratch/version-samples");
@@ -154,6 +173,8 @@ if (vwxBytes) {
   }
   const newer = rodeo.slice();
   newer[at + needle.length - 1] = 0x32;
+  const manifest = (await readRodeoIndex(bytesSource(rodeo))).entries.get("rodeo.json")!;
+  restamp(newer, "rodeo.json", manifest.at, manifest.size);
   const reading = (name: string) => readAny(newer, name).then(
     () => "read",
     (err: Error) => err.message,

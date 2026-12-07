@@ -8,11 +8,11 @@ The Rodeo file is Rodeo's own drawing file, and the only format here whose spec 
 | Extensions | `.rodeo` |
 | Versions | [docs/VERSIONS.md](../VERSIONS.md#rodeo-file-rodeo-rodeo) has the import/export tick for version 1 |
 | Byte notes | [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md) is the specification; the model's records are in [FORMAT.md](../../FORMAT.md) |
-| Rodeo code | read and write: `web/src/core/rodeoFile.ts` (`writeRodeo`, `readRodeoIndex`, `readEntry`, `readExtras`); the model's own writer is `writeVwx` in `web/src/core/container.ts`; the write-back rule for kept sources is `web/src/export/rhinoTrip.ts` (Rhino) and the export paths |
-| Checks | `web/src/core/rodeoFile.check.ts` (container, manifest, sources, extras, refusals, a real blank drawing; Python's `zipfile` and `unzip -t` when present) |
+| Rodeo code | read and write: `web/src/core/rodeoFile.ts` (`writeRodeo`, `readRodeoIndex`, `readEntry`, `checkEntry`, `readExtras`); the app opens one in `web/src/app/rodeoOut.ts` (`readRodeoFile`); the model's own writer is `writeVwx` in `web/src/core/container.ts`; the write-back rule for kept sources is `web/src/export/rhinoTrip.ts` (Rhino) and the export paths |
+| Checks | `web/src/core/rodeoFile.check.ts` (container, manifest, sources, extras, refusals, damaged entries, a real blank drawing; Python's `zipfile` and `unzip -t` when present) |
 | References | [docs/RODEO-FORMAT.md](../RODEO-FORMAT.md); PKWARE's APPNOTE.TXT for the ZIP and ZIP64 records (the spec's field layout); the `mimetype` convention of ODF and EPUB, which the spec follows |
 | Test files | Rodeo's own files, written by the check; a blank drawing from the core's own blank template |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Last swept | 2026-12-07 against `bebfbfcb` |
 
 ## Versions
 
@@ -36,7 +36,7 @@ Code: `web/src/core/rodeoFile.ts` (`writeRodeo`, `localHeader`, `whole`, `patchL
 - [x] ✅ **Classic end of central directory (22 bytes)** — 1 — Rodeo: writes, reads — entries capped at 0xFFFF and the directory size and offset at 0xFFFFFFFF when they don't fit; no comment; the reader finds it by scanning back through the last 22 + 65,535 + 20 bytes
 - [x] ✅ **Names (UTF-8, flag bit 11)** — 1 — Rodeo: writes, reads — every path is UTF-8; a source's name is made one safe segment (`entryName`: slashes and control characters become `_`, and `.`, `..` or an empty name become `file`)
 - [x] ✅ **No data descriptors** — 1 — Rodeo: writes — the model's and the sources' local headers are written with zeros and patched in place once their sizes and CRCs are known (`patchLocal`), so no data descriptor follows any entry
-- [ ] 🟡 **CRC-32 of each entry** — 1 — Rodeo: writes — written correct for every entry (`crc32`, and `crc32Combine` for a model patched after its rest is written); the reader carries it into `RodeoEntry` but never checks it when reading (`readEntry` returns the bytes as they are). `zipfile` and `unzip -t` check it in the check
+- [x] ✅ **CRC-32 of each entry** — 1 — Rodeo: writes, reads — written correct for every entry (`crc32`, and `crc32Combine` for a model patched after its rest is written). Read: `readEntry` checks the bytes it reads against the directory's CRC-32 and refuses a damaged entry by its path, so the manifest, extras, and the CLI's model and kept files are all checked; `checkEntry` reads an entry through a piece (8 MB) at a time, and the app runs it on the model and each kept file up to 256 MB when it opens a .rodeo file (a bigger one is read when needed, unchecked, so opening stays quick). The check flips one byte in a kept file and in rodeo.json; `zipfile` and `unzip -t` test the writer's CRCs
 - [x] ✅ **Entry order** — 1 — Rodeo: writes — `mimetype`, `model/drawing`, then for each source its `sources/<id>/…` entry followed by its `extras/<id>/…` entries, then `rodeo.json`, then the central directory. Readers find entries through the directory, not by position, except `mimetype`
 - [x] ✅ **Read by range** — 1 — Rodeo: reads — the tail is read once (the end record, the locator, the ZIP64 record and the directory), each local header is read for its data start, and an entry's bytes are one range (`readEntry`); `sliceSource` gives the model's range as a file of its own
 - [x] ✅ **Unknown entries** — 1 — Rodeo: reads — entries not listed in the spec are ignored by the reader; the writer writes only the entries it has, so an entry another program added is not kept on save
@@ -84,7 +84,7 @@ Code: `web/src/core/rodeoFile.ts` (`RodeoManifest`, `readRodeoIndex`)
 
 ## Open questions
 
-- The reader doesn't check CRC-32s, so a damaged entry that keeps its directory and size reads back as damaged bytes. The check covers only the writer's CRCs (with `zipfile` and `unzip -t`).
+- The app checks the CRC-32 of a model or kept file only up to 256 MB when it opens a .rodeo file; a bigger one that was damaged reads back as damaged bytes. Checking it in the background after the open, and warning then, would cover it without slowing the open.
 - The spec says the reader takes the last 64 KB plus 22 bytes; the code takes the last 22 + 65,535 + 20 bytes. The difference is the locator's room, and it doesn't change what is read, but the spec and the code should agree.
 - Source ids are letters, digits, `_` and `-`, and the spec says they are unique, but nothing stops a manifest from listing a source whose entry is in the directory twice; the reader keeps the last.
 - A `format` id is the converter's name for a format (`web/src/convert/formats.ts`). If one were renamed, every file saved under the old id would read as a format the converter doesn't know. Whether ids are fixed is not written down.
@@ -93,10 +93,10 @@ Code: `web/src/core/rodeoFile.ts` (`RodeoManifest`, `readRodeoIndex`)
 
 ## Next
 
-1. Check the CRC-32 of each entry when reading, and refuse a damaged one with its name (the CRC-32 line).
-2. Write the spec's reading rule to match the code's tail read (the open question about 64 KB), and say in RODEO-FORMAT.md which bytes the directory search covers.
-3. Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist for (the ZIP64 lines are ✅ on their layout alone).
-4. Write down the extras keys each exporter uses and their JSON shape in RODEO-FORMAT.md, so the extras lines can move from 🟡 to ✅ per exporter.
-5. Make the model's record store cite its own version number and FORMAT.md section, so a later `vwx-records` change can be told apart in the manifest (the model's contents line).
-6. Test the write-back rule for every opened source format in the file's own format, with `edited` false (the write-back line).
-7. Decide whether a preview entry belongs in version 2, and record the decision here either way (the preview line).
+1. Write the spec's reading rule to match the code's tail read (the open question about 64 KB), and say in RODEO-FORMAT.md which bytes the directory search covers.
+2. Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist for (the ZIP64 lines are ✅ on their layout alone).
+3. Write down the extras keys each exporter uses and their JSON shape in RODEO-FORMAT.md, so the extras lines can move from 🟡 to ✅ per exporter.
+4. Make the model's record store cite its own version number and FORMAT.md section, so a later `vwx-records` change can be told apart in the manifest (the model's contents line).
+5. Test the write-back rule for every opened source format in the file's own format, with `edited` false (the write-back line).
+6. Decide whether a preview entry belongs in version 2, and record the decision here either way (the preview line).
+7. Check the CRC-32 of a model or kept file over 256 MB in the background after the open, and say so if it is damaged (the CRC-32 line).

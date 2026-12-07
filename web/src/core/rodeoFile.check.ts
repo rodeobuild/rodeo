@@ -4,7 +4,8 @@
 // patches its header, a source in bytes and one in a blob, and extras reads back entry for entry with its
 // manifest; a real blank drawing written by its own writer (EditSession.doc.write) as the model opens again
 // from the model's byte range; the file is sniffed by its first bytes; a newer version, a compressed entry and
-// a plain ZIP are refused with a plain reason; Python's zipfile and unzip -t (when there) test it clean.
+// a plain ZIP are refused with a plain reason, and a damaged byte in a kept file or the manifest is refused by
+// the entry's name (its CRC-32 differs); Python's zipfile and unzip -t (when there) test it clean.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ import { crc32, crc32Update } from "./bytes.ts";
 import { bytesSource } from "./container.ts";
 import { openVwx } from "./index.ts";
 import {
+  checkEntry,
   crc32Combine,
   looksLikeRodeo,
   MemorySink,
@@ -44,6 +46,22 @@ function bytesOf(n: number, seed: number): Uint8Array {
     b[i] = s >>> 24;
   }
   return b;
+}
+
+/** Writes `path`'s CRC-32 again in its local header and directory record, once its bytes (at `at`, `size` long) were edited in place. */
+function restamp(file: Uint8Array, path: string, at: number, size: number): void {
+  const crc = crc32(file.subarray(at, at + size));
+  const name = new TextEncoder().encode(path);
+  const dv = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  for (let p = 0; p + 46 <= file.length; p++) {
+    const sig = dv.getUint32(p, true);
+    const local = sig === 0x04034b50;
+    if (!local && sig !== 0x02014b50) continue;
+    const head = local ? 30 : 46;
+    if (dv.getUint16(p + (local ? 26 : 28), true) !== name.length) continue;
+    if (!name.every((b, k) => file[p + head + k] === b)) continue;
+    dv.setUint32(p + (local ? 14 : 16), crc, true);
+  }
 }
 
 // ---- CRC-32
@@ -142,10 +160,27 @@ check(written.sources.get("s2")?.at === index.entries.get(s2.path)?.at, "each so
   const m = index.entries.get("rodeo.json")!;
   const text = new TextDecoder().decode(newer.subarray(m.at, m.at + m.size)).replace('"version": 1', '"version": 9');
   newer.set(new TextEncoder().encode(text), m.at);
+  restamp(newer, "rodeo.json", m.at, m.size);
   const why3 = await readRodeoIndex(bytesSource(newer)).then(() => "", (e: unknown) => String(e));
   check(/newer Rodeo/.test(why3), `a file from a newer Rodeo is refused: ${why3}`);
   const why4 = await readRodeoIndex(bytesSource(bytesOf(5000, 9))).then(() => "", (e: unknown) => String(e));
   check(/isn't a ZIP/.test(why4), `random bytes are refused: ${why4}`);
+  // a damaged byte in a kept file: its index still reads, but reading or checking it is refused with its name
+  const hurt = file.slice();
+  const e2 = index.entries.get(s2.path)!;
+  hurt[e2.at + 1234] ^= 0x40;
+  const hurtIndex = await readRodeoIndex(bytesSource(hurt));
+  const why5 = await readEntry(bytesSource(hurt), hurtIndex.entries.get(s2.path)!).then(() => "", (e: unknown) => String(e));
+  check(why5.includes(s2.path) && /damaged/.test(why5), `a kept file with a damaged byte is refused by name: ${why5}`);
+  const why6 = await checkEntry(bytesSource(hurt), hurtIndex.entries.get(s2.path)!).then(() => "", (e: unknown) => String(e));
+  check(why6.includes(s2.path) && /damaged/.test(why6), "checkEntry, reading it a piece at a time, refuses it by name too");
+  const fine = await checkEntry(bytesSource(file), index.entries.get(s2.path)!).then(() => "ok", (e: unknown) => String(e));
+  check(fine === "ok", "checkEntry passes the same kept file undamaged (over 3 pieces)");
+  // a damaged manifest is refused as damaged, not as something that isn't JSON
+  const hurtManifest = file.slice();
+  hurtManifest[m.at + 3] ^= 0x01;
+  const why7 = await readRodeoIndex(bytesSource(hurtManifest)).then(() => "", (e: unknown) => String(e));
+  check(/rodeo\.json in this Rodeo file is damaged/.test(why7), `a damaged rodeo.json is refused as damaged: ${why7}`);
 }
 
 // ---- MemorySink patches across pieces
