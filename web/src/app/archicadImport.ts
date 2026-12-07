@@ -8,9 +8,11 @@
 
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx, type EditSession } from "../core/index.ts";
-import { archicadBuilding, type ArchicadCamera, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
+import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadView, type PaletteOf } from "../import/archicad/building.ts";
+import type { DashedLine } from "../import/archicad/lineTypes.ts";
 import { imageFillColors, surfaceTextureImages } from "../import/archicad/imageColors.ts";
 import { readArchicad } from "../import/archicad/read.ts";
+import { lineStyleMaker } from "../import/dashes.ts";
 import { isRof, type ReadRange } from "../import/pln.ts";
 import { addGradientFilled, type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 import type { RangeSource } from "./rangePort.ts";
@@ -27,6 +29,8 @@ export interface ArchicadDrawing {
   notes: string[];
   /** the project's cameras, for the drawing's saved views */
   cameras: ArchicadCamera[];
+  /** how many drawn lines took a dashed style, and how many of the symbol line types' lines were drawn as runs or solid */
+  lines: ArchicadLineCounts;
 }
 
 /** What the worker is sent (the file, or a port to read it through: rangePort.ts) and answers. */
@@ -82,17 +86,43 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
   const textureImages = await surfaceTextureImages(r);
   const s = openVwx(blankDrawing("mm"));
   const model = archicadBuilding(r, fileName, paletteOf(s), imageColors, textureImages);
+  // the dashed line types are made in the drawing first, then each dashed shape takes its style
+  const styleOf = lineStylesOf(s);
+  const planScale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
+  for (const item of model.drawing) if (item.lineType) item.attrs = { ...item.attrs, lineStyle: styleOf(item.lineType, planScale) };
   const written = writeBuilding(s, model, progress);
   if (model.views.length) {
     progress?.("Drawing the views");
-    written.drawing += writeViews(s, model.views, model.categories, written.failed);
+    written.drawing += writeViews(s, model.views, model.categories, written.failed, styleOf);
   }
   progress?.("Saving the drawing");
-  return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes, cameras: model.cameras };
+  return { bytes: s.doc.toBytes(), name: model.name, written, skipped: model.skipped, notes: model.notes, cameras: model.cameras, lines: model.lineCounts };
+}
+
+/**
+ * The line style of each dashed line type (lineTypes.ts), made in the drawing. A fixed line type's dashes are paper
+ * millimetres; a model-scaled one's are model millimetres, laid on paper at the scale the line is drawn at (a plan's
+ * or a design view's, 1:scale; a sheet is drawn at 1). The makers are kept per scale, so each line type is made once.
+ */
+function lineStylesOf(s: EditSession): (line: DashedLine, scale: number) => number {
+  const fixed = lineStyleMaker(s, 1, 1);
+  const scaled = new Map<number, (line: DashedLine) => number>();
+  return (line, scale) => {
+    if (!line.scaled) return fixed(line);
+    let styleOf = scaled.get(scale);
+    if (!styleOf) scaled.set(scale, (styleOf = lineStyleMaker(s, 1, scale)));
+    return styleOf(line);
+  };
 }
 
 /** Each view's drafting on a layer of its own, in its categories' classes, as one change; how many objects were made. */
-function writeViews(s: EditSession, views: readonly ArchicadView[], categories: readonly { name: string }[], failed: Record<string, number>): number {
+function writeViews(
+  s: EditSession,
+  views: readonly ArchicadView[],
+  categories: readonly { name: string }[],
+  failed: Record<string, number>,
+  styleOf: (line: DashedLine, scale: number) => number,
+): number {
   const classes = new Map(s.doc.classes().map((c) => [c.name, c.index]));
   const taken = new Set(s.doc.layers().map((l) => l.name));
   const scale = s.doc.layers().find((l) => l.kind === "design")?.scale ?? 100;
@@ -108,8 +138,9 @@ function writeViews(s: EditSession, views: readonly ArchicadView[], categories: 
       if (!view.sheet) s.setLayerVisibility(layer, "hidden");
       const byCategory = new Map<number, ArchicadView["items"]>();
       for (const item of view.items) {
+        const attrs = item.lineType ? { ...item.attrs, lineStyle: styleOf(item.lineType, view.sheet ? 1 : scale) } : item.attrs;
         if (item.gradient) {
-          if (addGradientFilled(s, gradients, layer, item.shape, classes.get(categories[item.category]?.name ?? ""), item.attrs, item.gradient)) made++;
+          if (addGradientFilled(s, gradients, layer, item.shape, classes.get(categories[item.category]?.name ?? ""), attrs, item.gradient)) made++;
           else failed["2D objects"] = (failed["2D objects"] ?? 0) + 1;
           continue;
         }
@@ -122,7 +153,7 @@ function writeViews(s: EditSession, views: readonly ArchicadView[], categories: 
             layer,
             items.map((i) => i.shape),
             cls,
-            items.map((i) => i.attrs),
+            items.map((i) => (i.lineType ? { ...i.attrs, lineStyle: styleOf(i.lineType, view.sheet ? 1 : scale) } : i.attrs)),
           ).length;
         } catch {
           for (const i of items) {

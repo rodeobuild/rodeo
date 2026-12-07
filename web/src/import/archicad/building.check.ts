@@ -521,6 +521,17 @@ check(chair?.bodies[0].box === true && model.skipped["stair and railing parts wh
 
 const line = model.drawing.find((d) => d.shape.kind === "line" && d.attrs?.penFore === 255);
 check(line?.attrs?.lineWeight === Math.round(0.5 / 0.0254), "a plan line has its pen's colour and weight");
+{
+  // a plan line in a dashed line type takes its dashes (lineTypes.ts), in its own view too; a solid type gives none
+  const dashedType = { guid: "dash", index: 1, name: "Dashed", kind: "dashed", scaled: false, defineScale: 1, period: 6, height: 0, segments: [{ start: 0, length: 4 }], symbol: null };
+  const dashed = archicadBuilding({ ...read, attributes: { ...attributes, lineTypes: [dashedType] } as unknown as ArchicadAttributes }, "Dashes.pla", palette);
+  const dashedLine = dashed.drawing.find((d) => d.shape.kind === "line" && d.attrs?.penFore === 255);
+  check(JSON.stringify(dashedLine?.lineType) === JSON.stringify({ name: "Dashed", dashes: [4, -2], scaled: false }), "a plan line in a dashed line type carries its dashes: 4 mm, a 2 mm gap");
+  const dashedSection = dashed.views.flatMap((v) => v.items).find((i) => i.shape.kind === "line");
+  check(dashedSection?.lineType?.name === "Dashed", "a section's line in a dashed line type carries its dashes too");
+  check(dashed.lineCounts.dashed >= 2 && dashed.lineCounts.symbols === 0, "the model counts the dashed lines it gave a style");
+  check(!line?.lineType && model.lineCounts.dashed === 0, "a plan line whose line type is solid, or missing, has no dashes");
+}
 check(model.views.length === 1 && model.views[0].name === "Section 1" && !model.views[0].sheet && model.views[0].items.length === 2, "a section's line goes on the section's own layer");
 check(!model.objects.some((o) => o.name === "STAMP") && model.drawing.some((d) => d.storey === 1 && d.shape.kind === "text" && d.shape.text.startsWith("Kitchen")), "a zone's stamp, which the file puts on no story, isn't an object on the ground story; the zone is labelled on its own story");
 check(model.cameras.length === 1 && model.cameras[0].eye.join() === "1000,2000,1550" && model.cameras[0].viewCone === 90 && model.notes.some((n) => n.startsWith("cameras are saved views")), "a camera is kept in mm for a saved view, and said so");

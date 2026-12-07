@@ -7,6 +7,7 @@
 
 import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
 import { isRof } from "../import/pln.ts";
 import { archicadDrawing, olderArchicadVersion } from "./archicadImport.ts";
@@ -73,6 +74,12 @@ if (folder) {
     // the classification each element is filed under comes back as its own record (classifications.ts)
     const classed = layers.reduce((n, l) => n + again.doc.objects(l.id).filter((o) => again.doc.records(o.id).some((r) => r.name === "Archicad Classification")).length, 0);
     console.log(`     ${classed} objects carry an Archicad Classification record`);
+    // the dashed line types the file's lines made (lineTypes.ts, archicadImport.ts): new ones, and the shapes that take them
+    const dashedTypes = (doc: typeof again.doc) => doc.lineTypes().filter((t) => t.dashes.length > 0);
+    const made = dashedTypes(again.doc).length - dashedTypes(openVwx(blankDrawing("mm")).doc).length;
+    const styles = new Set(dashedTypes(again.doc).map((t) => t.style));
+    const dashed = again.doc.layers().reduce((n, l) => n + again.doc.objects(l.id).filter((o) => o.attrs !== null && styles.has(o.attrs.lineStyle)).length, 0);
+    console.log(`     line types made ${made}; shapes given a dashed style ${dashed}; symbol lines drawn as dashes ${d.lines.symbols}, drawn solid ${d.lines.solidSymbols} (their symbols left out)`);
     const failed = Object.entries(w.failed);
     if (failed.length) console.log(`     couldn't make: ${failed.map(([k, n]) => `${k} ${n}`).join(", ")}`);
     const skipped = Object.entries(d.skipped);

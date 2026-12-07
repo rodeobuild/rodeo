@@ -31,6 +31,7 @@ import type { Attributes, NewShape, Pt } from "../../core/types.ts";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "../building.ts";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
 import type { PropertyDefinition } from "./properties.ts";
+import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
 import { patternStrokes, type PatternLine } from "../dxf.ts";
 import { imageFileKey } from "./imageColors.ts";
 import { arcBetween, area2, boxFaces, cleanRing, contourWithArcs, flatPrism, keyhole, memberBox, memberCylinder, memberSection, prismFaces, sheetFaces, terrainFaces, type Vec } from "./bodies.ts";
@@ -80,7 +81,7 @@ export interface ArchicadView {
   name: string;
   /** a layout, drawn at paper size on a sheet layer; the rest are design layers */
   sheet: boolean;
-  items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient }[];
+  items: { category: number; shape: NewShape; attrs?: Partial<Attributes>; gradient?: DrawnGradient; lineType?: DashedLine }[];
 }
 
 /** A building model with the views' drafting, which a building model has no place for. */
@@ -92,7 +93,20 @@ export interface ArchicadCamera {
   readonly viewCone: number;
 }
 
+/** A drawn shape of the model: a BuildingModel drawing item, with the line type its line is dashed in (lineTypes.ts). */
+export type ArchicadDrawingItem = BuildingModel["drawing"][number] & { lineType?: DashedLine };
+
+/** How many drawn lines the file's line types gave a style: dashed, and of the symbol line types, drawn as runs or solid. */
+export interface ArchicadLineCounts {
+  readonly dashed: number;
+  readonly symbols: number;
+  readonly solidSymbols: number;
+}
+
 export interface ArchicadModel extends BuildingModel {
+  drawing: ArchicadDrawingItem[];
+  /** the line types' effect on the drawing (lineOf in archicadBuilding) */
+  lineCounts: ArchicadLineCounts;
   views: ArchicadView[];
   /** the project's cameras (each a saved view once the drawing is open) */
   cameras: ArchicadCamera[];
@@ -101,7 +115,7 @@ export interface ArchicadModel extends BuildingModel {
 /** Where drafting goes, and the scale its paper sizes are drawn at. */
 interface Sink {
   scale: number;
-  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient) => void;
+  put: (category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine) => void;
 }
 
 const VIEW_NAMES: Readonly<Record<string, string>> = {
@@ -236,6 +250,25 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     }
     return at;
   };
+  // a line type's dashes (lineTypes.ts), by its index; a solid one, or one that names no line type, is drawn solid
+  const lineTypes = new Map(a.lineTypes.map((t) => [t.index, dashesOfLineType(t)]));
+  const lineCounts = { dashed: 0, symbols: 0, solidSymbols: 0 };
+  const lineOf = (index: number): DashedLine | undefined => {
+    const t = lineTypes.get(index);
+    if (!t) return undefined;
+    if (t.symbols) {
+      if (t.line) {
+        lineCounts.symbols++;
+        approx("symbol line types: their runs drawn as dashes, their symbols left out");
+      } else {
+        lineCounts.solidSymbols++;
+        approx(t.solidBecause === "symbols only" ? "symbol line types with no runs: drawn solid" : "symbol line types whose runs fill their period: drawn solid");
+      }
+    }
+    if (!t.line && t.solidBecause === "too many dashes") approx("line types with more than five dash pairs: drawn solid");
+    if (t.line) lineCounts.dashed++;
+    return t.line ?? undefined;
+  };
   const colorOfPen = (pen: number): number | undefined => {
     const p = pens.get(pen);
     return p ? palette(p.color) : undefined;
@@ -283,8 +316,9 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const slabs: Slab[] = [];
   const openings: Opening[] = [];
   const objects: BuildingObject[] = [];
-  const drawing: BuildingModel["drawing"] = [];
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient): void => void drawing.push({ storey, category, shape, attrs, ...(gradient ? { gradient } : {}) });
+  const drawing: ArchicadDrawingItem[] = [];
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine): void =>
+    void drawing.push({ storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}) });
   const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
 
   // ---- walls -------------------------------------------------------------------------------------
@@ -1212,33 +1246,33 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
         views.set(p.owner, view);
       }
       const items = view.items;
-      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs, gradient) => void items.push({ category, shape, attrs, ...(gradient ? { gradient } : {}) }) };
+      return { scale: view.sheet ? 1 : PLAN_SCALE, put: (category, shape, attrs, gradient, line) => void items.push({ category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}) }) };
     }
     const storey = storeyOf(p.floor, p.story);
     if (storey === null) return null;
     let sink = planSinks.get(storey);
-    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient) => draw(storey, category, shape, attrs, gradient) }));
+    if (!sink) planSinks.set(storey, (sink = { scale: PLAN_SCALE, put: (category, shape, attrs, gradient, line) => draw(storey, category, shape, attrs, gradient, line) }));
     return sink;
   };
   const pt = (x: number, y: number): Pt => ({ x: x * M, y: y * M });
 
   for (const l of d.lines) {
     const out = sinkOf(l);
-    if (out) out.put(categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen));
+    if (out) out.put(categoryOf(l.layer), { kind: "line", a: pt(l.begin.x, l.begin.y), b: pt(l.end.x, l.end.y) }, penOf(l.pen), undefined, lineOf(l.lineType));
   }
   for (const arc of d.arcs) {
     const out = sinkOf(arc);
-    if (out) out.put(categoryOf(arc.layer), arcShape(arc), penOf(arc.pen));
+    if (out) out.put(categoryOf(arc.layer), arcShape(arc), penOf(arc.pen), undefined, lineOf(arc.lineType));
   }
   for (const pl of d.polylines) {
     const out = sinkOf(pl);
     if (!out) continue;
     const runs = draftRings(pl.shape, !pl.closed);
-    for (const run of runs) if (run.length >= 2) out.put(categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 });
+    for (const run of runs) if (run.length >= 2) out.put(categoryOf(pl.layer), { kind: "polygon", points: run, closed: pl.closed }, { ...penOf(pl.pen), fillPattern: 0 }, undefined, lineOf(pl.lineType));
   }
   for (const sp of d.splines) {
     const out = sinkOf(sp);
-    if (out && sp.points.length >= 4) out.put(categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 });
+    if (out && sp.points.length >= 4) out.put(categoryOf(sp.layer), { kind: "polygon", points: splinePoints(sp.points, sp.handles), closed: false }, { ...penOf(sp.pen), fillPattern: 0 }, undefined, lineOf(sp.lineType));
   }
   const fills = new Map(a.fills.map((f) => [f.index, f]));
   let hatched = 0;
@@ -1262,11 +1296,12 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const gradient = kind === "linear-gradient" || kind === "radial-gradient" ? gradientOf(def!, f, contours) : undefined;
     if (kind !== "solid" && kind !== "empty" && kind !== "symbol" && !strokes && !gradient && !imageColor) hatched++;
     const contour = f.contourShown ? penOf(f.contourPen) : null;
+    const contourLine = f.contourShown ? lineOf(f.contourLineType) : undefined;
     if (fillColor !== undefined) {
       const shape = contours.length > 1 ? keyhole(contours[0], contours.slice(1)) : contours[0];
-      out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) }, gradient);
-      if (contour && contours.length > 1) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
-    } else if (contour) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 });
+      out.put(category, { kind: "polygon", points: shape, closed: true }, { fillPattern: 1, fillFore: fillColor, fillBack: fillColor, lineStyle: contour && contours.length === 1 ? 2 : 0, ...(contour && contours.length === 1 ? contour : {}) }, gradient, contour && contours.length === 1 ? contourLine : undefined);
+      if (contour && contours.length > 1) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 }, undefined, contourLine);
+    } else if (contour) for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, { ...contour, fillPattern: 0 }, undefined, contourLine);
     // a symbol fill's filled shapes, in its pen
     for (const sh of symbol?.filled ?? []) {
       const color = colorOfPen(f.pen);
@@ -1485,6 +1520,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     notes,
     views: [...views.values()].filter((v) => v.items.length),
     cameras,
+    lineCounts,
   };
 }
 
