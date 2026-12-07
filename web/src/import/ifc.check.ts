@@ -9,10 +9,13 @@
 // openings seen, what was skipped, and whether it read or was refused.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { IfcAPI } from "web-ifc";
 import type { MeshFile } from "./mesh.ts";
-import { ifcUnit, parseIfc, type IfcExtras, type IfcReader } from "./ifc.ts";
+import { ifcUnit, parseIfc, type IfcExtras, type IfcMeshFile, type IfcReader } from "./ifc.ts";
+import type { SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import type { MeshPart } from "./mesh.ts";
 import { zipFiles } from "../export/zip.ts";
 import { encodePng } from "./ifcTextures.ts";
@@ -23,6 +26,12 @@ function check(ok: boolean, what: string): void {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
   if (!ok) failures++;
 }
+
+/** The space boundary oracle (ifcBoundaries.oracle.py): ifcopenshell's reading of each IfcRelSpaceBoundary, in m². */
+const ORACLE = fileURLToPath(new URL("./ifcBoundaries.oracle.py", import.meta.url));
+interface OracleBoundary { rel: number; level: number; space: number | null; area_m2: number | null; reason: string | null }
+/** The public files with space boundaries, collected while the folder is walked, for the table after it. */
+const boundaryFiles: { name: string; path: string; boundaries: SpaceBoundaryRead[] }[] = [];
 
 const near = (a: number, b: number, eps = 1e-6): boolean => Math.abs(a - b) <= eps;
 
@@ -316,7 +325,7 @@ END-ISO-10303-21;
       lines: `#${id}=IFCRECTANGLEPROFILEDEF(.AREA.,$,#51,${x},${y});\n#${id + 1}=IFCEXTRUDEDAREASOLID(#${id},#17,#16,${z});\n#${id + 2}=IFCSHAPEREPRESENTATION(#7,'Body','SweptSolid',(#${id + 1}));\n#${id + 3}=IFCPRODUCTDEFINITIONSHAPE($,$,(#${id + 2}));\n`,
       shape: id + 3,
     });
-  const readScene = (text: string): MeshFile => parseIfc(enc(text), reader);
+  const readScene = (text: string): IfcMeshFile => parseIfc(enc(text), reader);
 
   // type property sets: the type's set comes with each element of the type, into the set of the same name; the element's own
   // value of a property wins over the type's, and the type's other properties are added beside it
@@ -592,6 +601,61 @@ ${room.lines}#106=IFCSPACE('GSP',$,'Room B',$,$,#103,#${room.shape},$,.ELEMENT.,
     check(m.skipped["IfcRoof with no shape"] === 1 && m.skipped["IfcVirtualElement with no shape"] === 1, `a roof and a virtual element with no representation and no parts are counted by class (${JSON.stringify(m.skipped)})`);
     check(m.parts.some((p) => p.name === "Wall C"), "a roof whose part (Wall C) carries its shape is drawn by it, not counted (Roof B; Roof A, with no parts, is the one roof counted)");
     check(m.skipped["IfcTextLiteral with no text or placement"] === undefined, "a text with its placement is not counted as left out");
+  }
+
+  // space boundary surfaces (IFC4, built here): a first-level boundary on a face-based surface model (a 6 m² polygon less a
+  // 0.5 m² hole) and a second-level boundary on a curve-bounded plane (an 8 m² outline less a 1 m² one), each read as its
+  // own area; the second level counts apart from the first in Object Info, and its parent is the first-level boundary
+  {
+    const roomBox = boxShape(300, 4000, 3000, 300);
+    const wall = boxShape(350, 200, 200, 2000);
+    const m = readScene(sceneText(`${roomBox.lines}${wall.lines}#103=IFCLOCALPLACEMENT(#9,#6);
+#304=IFCSPACE('GSS',$,'Room C',$,$,#103,#${roomBox.shape},$,.ELEMENT.,.SPACE.,$);
+#360=IFCWALL('GWD',$,'Wall D',$,$,#103,#${wall.shape},$,$);
+#310=IFCCARTESIANPOINT((0.,0.,0.));
+#311=IFCCARTESIANPOINT((2000.,0.,0.));
+#312=IFCCARTESIANPOINT((2000.,3000.,0.));
+#313=IFCCARTESIANPOINT((0.,3000.,0.));
+#314=IFCPOLYLOOP((#310,#311,#312,#313));
+#315=IFCFACEOUTERBOUND(#314,.T.);
+#316=IFCCARTESIANPOINT((500.,500.,0.));
+#317=IFCCARTESIANPOINT((1500.,500.,0.));
+#318=IFCCARTESIANPOINT((1500.,1000.,0.));
+#319=IFCCARTESIANPOINT((500.,1000.,0.));
+#320=IFCPOLYLOOP((#316,#317,#318,#319));
+#321=IFCFACEBOUND(#320,.T.);
+#322=IFCFACE((#315,#321));
+#323=IFCCONNECTEDFACESET((#322));
+#324=IFCFACEBASEDSURFACEMODEL((#323));
+#325=IFCCONNECTIONSURFACEGEOMETRY(#324,$);
+#326=IFCRELSPACEBOUNDARY1STLEVEL('GB1',$,'Boundary one',$,#304,#360,#325,.PHYSICAL.,.INTERNAL.,$);
+#331=IFCCARTESIANPOINT((0.,0.));
+#332=IFCCARTESIANPOINT((4000.,0.));
+#333=IFCCARTESIANPOINT((4000.,2000.));
+#334=IFCCARTESIANPOINT((0.,2000.));
+#335=IFCPOLYLINE((#331,#332,#333,#334));
+#336=IFCCARTESIANPOINT((1000.,500.));
+#337=IFCCARTESIANPOINT((2000.,500.));
+#338=IFCCARTESIANPOINT((2000.,1500.));
+#339=IFCCARTESIANPOINT((1000.,1500.));
+#340=IFCPOLYLINE((#336,#337,#338,#339));
+#341=IFCPLANE(#17);
+#342=IFCCURVEBOUNDEDPLANE(#341,#335,(#340));
+#343=IFCCONNECTIONSURFACEGEOMETRY(#342,$);
+#344=IFCRELSPACEBOUNDARY2NDLEVEL('GB2',$,'Boundary two',$,#304,#360,#343,.VIRTUAL.,.EXTERNAL.,#326,$);`));
+    const roomPart = m.parts.find((p) => p.name === "Room C");
+    const roomInfo = (roomPart?.extras as { ifc?: IfcExtras } | undefined)?.ifc;
+    const sets = roomInfo?.psets["Space boundaries"] ?? [];
+    const value = (name: string): number | undefined => sets.find((x) => x.name === name)?.value as number | undefined;
+    const sb = m.spaceBoundaries ?? [];
+    const first = sb.find((b) => b.rel === 326);
+    const second = sb.find((b) => b.rel === 344);
+    check(sb.length === 2 && first?.level === 1 && second?.level === 2 && second.parent === 326 && second.corresponding === null, `both boundaries are read, the first level (#326) and the second (#344, whose ParentBoundary is #326) (${JSON.stringify(sb.map((b) => [b.rel, b.level, b.parent]))})`);
+    check(first?.mm2 != null && Math.abs(first.mm2 - 5.5e6) < 1e-3 && second?.mm2 != null && Math.abs(second.mm2 - 7e6) < 1e-3, `a face-based surface model of a 6 m² face less its 0.5 m² hole reads 5.5 m², and a curve-bounded plane of 8 m² less 1 m² reads 7 m² (${first?.mm2}, ${second?.mm2} mm²)`);
+    check(value("Wall D (physical, internal)") === 1 && value("Wall D (virtual, external, second level)") === 1, `the second-level boundary is counted apart from the first (${JSON.stringify(sets.map((x) => `${x.name}=${x.value}`))})`);
+    check(value("Area (physical, internal)") !== undefined && Math.abs((value("Area (physical, internal)") ?? 0) - 5.5e6) < 1e-3 && Math.abs((value("Area (virtual, external, second level)") ?? 0) - 7e6) < 1e-3, "Object Info gives each level's area: 5.5 m² first-level physical-internal, 7 m² second-level virtual-external");
+    const wallSets = (m.parts.find((p) => p.name === "Wall D")?.extras as { ifc?: IfcExtras } | undefined)?.ifc?.psets["Space boundaries"] ?? [];
+    check(wallSets.length === 2 && wallSets.some((x) => x.value === "Room C (virtual, second level)"), `the wall's space list says which level each boundary is (${JSON.stringify(wallSets.map((x) => x.value))})`);
   }
 
   // ---- surface features, a terrain, alignments, and a line web-ifc can't construct -----------
@@ -955,6 +1019,7 @@ ${styleWith(texture)}`;
       }
       try {
         const sm = parseIfc(bytes, reader);
+        if (sm.spaceBoundaries?.length) boundaryFiles.push({ name, path, boundaries: sm.spaceBoundaries });
         const tris = sm.parts.reduce((n, p) => n + p.faces.length, 0);
         const withSets = sm.parts.filter((p) => Object.keys((p.extras as { ifc?: IfcExtras } | undefined)?.ifc?.psets ?? {}).length).length;
         const bad = sm.parts.filter((p) => p.tag === "IfcOpeningElement" || p.faces.length === 0).length;
@@ -1034,6 +1099,66 @@ ${styleWith(texture)}`;
       } catch (err) {
         console.log(`${name} | ${schema} | ${unit} | ${storeys} | - | - | - | - | - | ${openings} | - | refused: ${String(err)}`);
       }
+    }
+  }
+
+  // space boundaries against ifcopenshell, one row per public file: the counts by level, the measured areas, and the largest
+  // difference of any boundary both readings measure (in m², the oracle's ConnectionGeometry triangulated by the kernel)
+  if (process.env.IFC_SAMPLES && boundaryFiles.length) {
+    const python = process.env.IFC_PYTHON;
+    console.log(`\nspace boundaries (${boundaryFiles.length} file(s)): boundaries, first and second level, measured by Rodeo / ifcopenshell, area sum m² (Rodeo | ifcopenshell), largest per-boundary difference m², spaces whose sums agree`);
+    if (!python) console.log("space boundary oracle not run: set IFC_PYTHON to a Python with ifcopenshell (the counts and areas are Rodeo's only)");
+    for (const bf of boundaryFiles) {
+      const rodeo = bf.boundaries;
+      const levels = [0, 1, 2].map((l) => rodeo.filter((b) => b.level === l).length);
+      const rodeoSum = rodeo.reduce((n, b) => n + (b.mm2 ?? 0), 0) / 1e6;
+      const rodeoMeasured = rodeo.filter((b) => b.mm2 !== null).length;
+      if (!python) {
+        console.log(`${bf.name} | ${rodeo.length} | ${levels[1] + levels[0]} | ${levels[2]} | ${rodeoMeasured} / - | ${rodeoSum.toFixed(6)} | - | - | -`);
+        continue;
+      }
+      let oracle: OracleBoundary[];
+      try {
+        oracle = (JSON.parse(execFileSync(python, ["-I", ORACLE, bf.path], { encoding: "utf8", maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] })) as { boundaries: OracleBoundary[] }).boundaries;
+      } catch (err) {
+        // ifcopenshell 0.9 doesn't open every schema (IFC2X_FINAL, for one): said per file, not counted as a failure
+        const why = String((err as { stderr?: unknown }).stderr ?? err).split("\n").filter((l) => /Error/.test(l)).pop() ?? "refused";
+        console.log(`${bf.name} | ${rodeo.length} | ${levels[0] + levels[1]} | ${levels[2]} | ${rodeoMeasured} / - | ${rodeoSum.toFixed(6)} | - | oracle refused: ${why.slice(0, 120)} | -`);
+        continue;
+      }
+      const byRel = new Map(oracle.map((o) => [o.rel, o]));
+      const oLevels = [0, 1, 2].map((l) => oracle.filter((o) => o.level === l).length);
+      const oracleSum = oracle.reduce((n, o) => n + (o.area_m2 ?? 0), 0);
+      const oracleMeasured = oracle.filter((o) => o.area_m2 !== null).length;
+      // the largest difference over the boundaries both read, and the boundaries one reads and the other does not
+      let worst = 0;
+      let worstRel = -1;
+      let bothOnly = 0;
+      for (const b of rodeo) {
+        const o = byRel.get(b.rel);
+        if (!o || b.mm2 === null || o.area_m2 === null) continue;
+        bothOnly++;
+        const d = Math.abs(b.mm2 / 1e6 - o.area_m2);
+        if (d > worst) {
+          worst = d;
+          worstRel = b.rel;
+        }
+      }
+      // each space's sum over the boundaries both readings measure, Rodeo's against the oracle's
+      const spaceSums = new Map<number, { rodeo: number; oracle: number }>();
+      for (const b of rodeo) {
+        const o = byRel.get(b.rel);
+        if (!o || b.mm2 === null || o.area_m2 === null) continue;
+        const s = spaceSums.get(b.space) ?? { rodeo: 0, oracle: 0 };
+        s.rodeo += b.mm2 / 1e6;
+        s.oracle += o.area_m2;
+        spaceSums.set(b.space, s);
+      }
+      const spaces = [...spaceSums.values()];
+      const agree = spaces.filter((s) => Math.abs(s.rodeo - s.oracle) <= 1e-6).length;
+      console.log(`${bf.name} | ${rodeo.length} | ${levels[0] + levels[1]} | ${levels[2]} | ${rodeoMeasured} / ${oracleMeasured} | ${rodeoSum.toFixed(6)} | ${oracleSum.toFixed(6)} | ${worst.toExponential(2)}${worstRel >= 0 ? ` (#${worstRel})` : ""} | ${agree} of ${spaces.length}`);
+      check(levels[0] + levels[1] === oLevels[0] + oLevels[1] && levels[2] === oLevels[2], `${bf.name}: the first and second level counts equal ifcopenshell's (${levels[0] + levels[1]} and ${levels[2]}; ${oLevels[0] + oLevels[1]} and ${oLevels[2]})`);
+      check(bothOnly > 0 && worst <= 1e-6, `${bf.name}: every boundary both readings measure agrees to 1e-6 m² (${bothOnly} boundaries, largest difference ${worst.toExponential(2)} m²${worstRel >= 0 ? ` at #${worstRel}` : ""})`);
     }
   }
 

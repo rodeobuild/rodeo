@@ -1,7 +1,8 @@
 // IFC space boundaries' surfaces, read for their areas: an IfcRelSpaceBoundary's ConnectionGeometry gives the surface
-// the boundary lies on, and two forms of it are measured here: an IfcCurveBoundedPlane (its outer boundary's area, less
-// its inner boundaries') and an IfcSurfaceOfLinearExtrusion of an open profile's curve (the curve's length times the
-// depth). Any other surface is named by its class, so the import can say it was not measured. The curves are read by
+// the boundary lies on, and three forms of it are measured here: an IfcCurveBoundedPlane (its outer boundary's area, less
+// its inner boundaries'), an IfcSurfaceOfLinearExtrusion of an open profile's curve (the curve's length times the
+// depth), and an IfcFaceBasedSurfaceModel of polygon faces (each face's outer loop's area, less its holes'). Any other
+// surface is named by its class, so the import can say it was not measured. The curves are read by
 // ifcCurves.ts, in millimetres; the areas come out in square millimetres. Pure functions of the points, so the check
 // runs them under Node.
 
@@ -54,6 +55,25 @@ function pointsOf(curves: readonly Curve[]): { points: number[][]; closed: boole
 export type SurfaceArea = { mm2: number } | { unmeasured: string };
 
 /**
+ * One space boundary as the file gives it, for the check and for Object Info: the relation's step id, the space it
+ * bounds, the element it lies on (null when none), its level (0 for an IfcRelSpaceBoundary of IFC2X3 or IFC4 with no
+ * level, 1 or 2 for IFC4's 1stLevel and 2ndLevel subtypes), its physical and internal kinds, the ParentBoundary and
+ * CorrespondingBoundary ids (null when unset), and its area in mm² when its surface is measured, else why not.
+ */
+export interface SpaceBoundaryRead {
+  rel: number;
+  space: number;
+  element: number | null;
+  level: 0 | 1 | 2;
+  physical: string;
+  internal: string;
+  parent: number | null;
+  corresponding: number | null;
+  mm2: number | null;
+  unmeasured?: string;
+}
+
+/**
  * The area of the surface an IfcRelSpaceBoundary's ConnectionGeometry names (its SurfaceOnRelatingElement), in mm².
  * `line` reads a line safely (see ifc.ts); `className` gives a line's class in upper case; `mmPerLength` is the
  * file's length unit in millimetres. A surface whose outer boundary or profile curve is not read as polylines is
@@ -93,5 +113,63 @@ export function surfaceArea(
     if (!run) return { unmeasured: `${cls} of a profile curve Rodeo doesn't read as a polyline` };
     return { mm2: runLength(run.points, false) * depth * mmPerLength };
   }
+  if (cls === "IFCFACEBASEDSURFACEMODEL") return faceBasedArea(s, cls, line, className, mmPerLength);
   return { unmeasured: cls.replace(/^IFC/, "") };
+}
+
+/**
+ * The area of an IfcFaceBasedSurfaceModel: the sum of its faces' areas, each face's outer loop less its inner loops.
+ * Only polygon loops (IfcPolyLoop, of straight edges) are measured; a face with an edge loop, or with no outer bound,
+ * makes the whole surface unmeasured, named by what it has. The faces are taken as planar, which is how a boundary's
+ * polygons are drawn in the file.
+ */
+function faceBasedArea(s: Line, cls: string, line: (id: number) => Line, className: (id: number) => string, mmPerLength: number): SurfaceArea {
+  const pointAt = (id: number | null): number[] | null => {
+    if (id === null) return null;
+    const c = line(id).Coordinates;
+    const xs = Array.isArray(c) ? c.map(numberOf) : [];
+    if (xs.length < 2 || xs.some((v) => v === null)) return null;
+    const v = xs as number[];
+    return [v[0] * mmPerLength, v[1] * mmPerLength, (v[2] ?? 0) * mmPerLength];
+  };
+  // a face bound's loop, its points in mm, or the reason the surface is not measured
+  const loopOf = (bound: number): { points: number[][] } | { unmeasured: string } => {
+    const lid = refId(line(bound).Bound);
+    if (lid === null) return { unmeasured: `${cls} with a face bound of no loop` };
+    const lcls = className(lid);
+    if (lcls !== "IFCPOLYLOOP") return { unmeasured: `${cls} with a face loop of a ${lcls.replace(/^IFC/, "")}` };
+    const pts: number[][] = [];
+    for (const pid of Array.isArray(line(lid).Polygon) ? (line(lid).Polygon as unknown[]) : []) {
+      const p = pointAt(refId(pid));
+      if (!p) return { unmeasured: `${cls} with a polygon point Rodeo doesn't read` };
+      pts.push(p);
+    }
+    return pts.length >= 3 ? { points: pts } : { unmeasured: `${cls} with a loop of fewer than three points` };
+  };
+  let mm2 = 0;
+  for (const setRef of Array.isArray(s.FbsmFaces) ? (s.FbsmFaces as unknown[]) : []) {
+    const set = line(refId(setRef) ?? -1);
+    for (const faceRef of Array.isArray(set.CfsFaces) ? (set.CfsFaces as unknown[]) : []) {
+      const face = line(refId(faceRef) ?? -1);
+      let outer: number[][] | null = null;
+      const inner: number[][][] = [];
+      for (const bRef of Array.isArray(face.Bounds) ? (face.Bounds as unknown[]) : []) {
+        const bid = refId(bRef);
+        if (bid === null) return { unmeasured: `${cls} with a face bound Rodeo can't read` };
+        const loop = loopOf(bid);
+        if ("unmeasured" in loop) return loop;
+        if (className(bid) === "IFCFACEOUTERBOUND") {
+          if (outer) return { unmeasured: `${cls} with two outer bounds on a face` };
+          outer = loop.points;
+        } else inner.push(loop.points);
+      }
+      // a face whose one bound is a plain IfcFaceBound takes it as its outer loop, as the schema allows
+      if (!outer && inner.length === 1) outer = inner.pop()!;
+      if (!outer) return { unmeasured: `${cls} with a face that has no outer bound` };
+      let faceMm2 = loopArea(outer);
+      for (const hole of inner) faceMm2 -= loopArea(hole);
+      mm2 += Math.max(0, faceMm2);
+    }
+  }
+  return { mm2 };
 }

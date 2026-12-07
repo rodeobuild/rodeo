@@ -17,7 +17,7 @@ import type { NewShape } from "../core/types.ts";
 import type { PropertySets, Property } from "./building.ts";
 import type { MeshFile, MeshPart, MeshTexture } from "./mesh.ts";
 import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
-import { surfaceArea } from "./ifcBoundaries.ts";
+import { surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import { pictureOf, pixelTexturePng, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "./zip.ts";
 
@@ -89,7 +89,7 @@ export interface IfcAlignmentRead {
 }
 
 /** What a file reads to: the mesh file, the georeference when the file has one, and its alignments when it has any. */
-export type IfcMeshFile = MeshFile & { georeference?: IfcGeoreference; alignments?: IfcAlignmentRead[] };
+export type IfcMeshFile = MeshFile & { georeference?: IfcGeoreference; alignments?: IfcAlignmentRead[]; spaceBoundaries?: SpaceBoundaryRead[] };
 
 let loading: Promise<IfcReader> | null = null;
 
@@ -601,43 +601,61 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       addSet(k, set, [{ name: `${label} ${n}`, kind: "text", value }]);
     };
     // per space: each element label and kind with its count, and each physical/internal kind's measured area
-    const boundariesOf = new Map<number, Map<string, { label: string; phys: string; inner: string; count: number }>>();
+    // the first-level boundaries (IfcRelSpaceBoundary, and IFC4's 1stLevel subtype) and the second-level ones (IFC4's
+    // IfcRelSpaceBoundary2ndLevel, which bound a first-level boundary's surface again): both are listed, the second level
+    // by its own ", second level" kind so its counts and areas never mix with the first level's
+    const boundariesOf = new Map<number, Map<string, { label: string; kind: string; count: number }>>();
     const areasOf = new Map<number, Map<string, { mm2: number; measured: number; unmeasured: number }>>();
     const boundarySkips = new Map<string, number>();
-    for (const id of ids(lib.IFCRELSPACEBOUNDARY)) {
+    const boundariesRead: SpaceBoundaryRead[] = [];
+    for (const id of ids(lib.IFCRELSPACEBOUNDARY, true)) {
       const rel = line(id);
       const space = ref(rel.RelatingSpace);
       const el = ref(rel.RelatedBuildingElement);
       const phys = kindOf(rel.PhysicalOrVirtualBoundary);
       const inner = kindOf(rel.InternalOrExternalBoundary);
       if (space === null) continue;
+      const cls = className(id);
+      const level: 0 | 1 | 2 = cls === "IFCRELSPACEBOUNDARY2NDLEVEL" ? 2 : cls === "IFCRELSPACEBOUNDARY1STLEVEL" ? 1 : 0;
+      const kind = `${phys}, ${inner}${level === 2 ? ", second level" : ""}`;
       const label = el === null ? "no element" : nameOfLine(el);
-      const bkey = `${label}|${phys}|${inner}`;
+      const bkey = `${label}|${kind}`;
       const bs = boundariesOf.get(space) ?? new Map();
-      const b = bs.get(bkey) ?? { label, phys, inner, count: 0 };
+      const b = bs.get(bkey) ?? { label, kind, count: 0 };
       b.count++;
       bs.set(bkey, b);
       boundariesOf.set(space, bs);
       const cg = ref(rel.ConnectionGeometry);
       const surface = cg === null ? null : ref(line(cg).SurfaceOnRelatingElement);
       const area = surface === null ? { unmeasured: "no surface" } : surfaceArea(surface, line, className, curves, scales.length);
-      const akey = `${phys}, ${inner}`;
+      boundariesRead.push({
+        rel: id,
+        space,
+        element: el,
+        level,
+        physical: phys,
+        internal: inner,
+        parent: ref(rel.ParentBoundary),
+        corresponding: ref(rel.CorrespondingBoundary),
+        mm2: "mm2" in area ? area.mm2 : null,
+        ...("unmeasured" in area ? { unmeasured: area.unmeasured } : {}),
+      });
       const as = areasOf.get(space) ?? new Map();
-      const a = as.get(akey) ?? { mm2: 0, measured: 0, unmeasured: 0 };
+      const a = as.get(kind) ?? { mm2: 0, measured: 0, unmeasured: 0 };
       if ("mm2" in area) {
         a.mm2 += area.mm2;
         a.measured++;
       } else {
         a.unmeasured++;
-        const why = `space boundary whose surface Rodeo doesn't measure (${area.unmeasured})`;
+        const why = `surface of a space boundary not measured (${area.unmeasured})`;
         boundarySkips.set(why, (boundarySkips.get(why) ?? 0) + 1);
       }
-      as.set(akey, a);
+      as.set(kind, a);
       areasOf.set(space, as);
-      if (el !== null) numbered(el, "Space boundaries", "Space", `${nameOfLine(space)} (${phys})`);
+      if (el !== null) numbered(el, "Space boundaries", "Space", `${nameOfLine(space)} (${phys}${level === 2 ? ", second level" : ""})`);
     }
     for (const [space, bs] of boundariesOf) {
-      const props: Property[] = [...bs.values()].map((b) => ({ name: `${b.label} (${b.phys}, ${b.inner})`, kind: "integer" as const, value: b.count }));
+      const props: Property[] = [...bs.values()].map((b) => ({ name: `${b.label} (${b.kind})`, kind: "integer" as const, value: b.count }));
       for (const [akey, a] of areasOf.get(space) ?? []) {
         if (a.measured) props.push({ name: `Area (${akey})`, kind: "area", value: a.mm2 });
         if (a.unmeasured) props.push({ name: `Boundaries with no area read (${akey})`, kind: "integer", value: a.unmeasured });
@@ -1539,6 +1557,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       ...(warnings.length ? { warnings } : {}),
       ...(Object.keys(georef).length ? { georeference: georef } : {}),
       ...(alignments.length ? { alignments } : {}),
+      ...(boundariesRead.length ? { spaceBoundaries: boundariesRead } : {}),
       ...(textures.length ? { textures } : {}),
     };
   } finally {
