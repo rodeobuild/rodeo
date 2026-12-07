@@ -49,6 +49,7 @@ export const RELEASES: readonly Release[] = [
 - BCF issue files (.bcf, .bcfzip; 2.0, 2.1 and 3.0) import (File › Import › Import BCF…): each issue's view becomes a saved view that opens where it was raised on the IFC model, and the issues and their comments are listed in a worksheet.
 - AutoCAD 1.4 drawings (1983) open: lines, points, circles, arcs, traces, solids, text and block inserts.
 - IFC spaces list their second-level space boundaries apart from the first level, IFC4's first-level boundaries are no longer missed, and boundaries drawn as face sets are measured too.
+- An imported IFC model keeps each element's GlobalId and class (in Object Info), and exporting it as IFC writes each element back with its own id and class, not the whole model as one object.
 - Targa (.tga) pictures picked with an OBJ, Collada, DirectX, AC3D, MilkShape, LightWave, PLY or VRML model now show as its textures, and a .dae picked with its pictures takes them.
 - Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.

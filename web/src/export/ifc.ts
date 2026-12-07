@@ -117,6 +117,16 @@ const CLASSES: readonly { readonly test: RegExp; readonly entity: string; readon
   { test: /beam|joist/i, entity: "IFCBEAM", tail: ",$", tail2x3: "" },
   { test: /railing|handrail/i, entity: "IFCRAILING", tail: ",$", tail2x3: ",$" },
 ];
+/**
+ * The classes an element brought in from an IFC is written back as, by the class it kept, besides CLASSES: none is
+ * taken from a plug-in's name. The tails as CLASSES' (the PredefinedType each schema adds after the Tag).
+ */
+const KEPT_ONLY: readonly { readonly test: RegExp; readonly entity: string; readonly tail: string; readonly tail2x3: string }[] = [
+  { test: /(?!)/, entity: "IFCMEMBER", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCPLATE", tail: ",$", tail2x3: "" },
+  { test: /(?!)/, entity: "IFCCOVERING", tail: ",$", tail2x3: ",$" },
+  { test: /(?!)/, entity: "IFCFURNISHINGELEMENT", tail: "", tail2x3: "" },
+];
 const WALL_TYPE = 68;
 
 /** The triangles (9 floats each, mm, z up) of a prism over `ring` from `z0` up to `z1`: each of its faces cut by earcut. */
@@ -208,6 +218,14 @@ export function exportIfcParts(
     for (const sp of list) spaces.set(sp.id, sp);
   }
 
+  /** the GlobalId an object brought in from an IFC keeps in its "IFC" record (meshImport.ts), when it is one */
+  const keptGuid = (objectId: string): string | undefined => {
+    const value = doc.records(objectId).find((r) => r.name === "IFC")?.fields.find((f) => f.name === "GlobalId")?.value;
+    return typeof value === "string" && /^[0-3][0-9A-Za-z_$]{21}$/.test(value) ? value : undefined;
+  };
+  // the parts of one group that keep one GlobalId (an IFC element the import split by colour) are one element again,
+  // filed under the first of them; a copy of the group is another group, so its parts make elements of their own
+  const firstOf = new Map<string, string>();
   /** each door or window set in a wall: the wall's id, by its own */
   const wallOf = new Map<string, string>();
   // each object's pieces (one per colour), by layer in model order; a Space's volume is filed under the Space
@@ -216,10 +234,16 @@ export function exportIfcParts(
     if (!layerIds.has(m.layerId) || m.triangles.length < 9) continue;
     let objects = byLayer.get(m.layerId);
     if (!objects) byLayer.set(m.layerId, (objects = new Map()));
-    const parent = doc.object(m.objectId)?.parentId;
+    // the object the faces are of: inside a plain group (a model brought in from a file), the part in it, so each is an
+    // element of its own and not the whole group one element
+    const guid = m.partId ? keptGuid(m.partId) : undefined;
+    const whole = guid ? `${m.objectId}/${guid}` : null;
+    if (whole && !firstOf.has(whole)) firstOf.set(whole, m.partId!);
+    const own = (whole && firstOf.get(whole)) || m.partId || m.objectId;
+    const parent = doc.object(own)?.parentId;
     // a door or window set in a wall has its faces filed under the wall: it is its own element, set in that wall
-    const key = m.insertId ?? (parent && spaces.has(parent) ? parent : m.objectId);
-    if (m.insertId) wallOf.set(m.insertId, m.objectId);
+    const key = m.insertId ?? (parent && spaces.has(parent) ? parent : own);
+    if (m.insertId) wallOf.set(m.insertId, own);
     const pieces = objects.get(key);
     if (pieces) pieces.push(m);
     else objects.set(key, [m]);
@@ -326,9 +350,27 @@ export function exportIfcParts(
     return set;
   };
 
-  // an object's records as property sets, each linked to its element: one per record with a named field
+  // an object imported from an IFC keeps its GlobalId in its "IFC" record (meshImport.ts), so the element written for it
+  // takes that id back; an id seen already (a copied object, or an element the import split by colour) is not used twice
+  const usedGuids = new Set<string>();
+  // the class an imported element kept in its "IFC" record, as one the writer writes (a standard or elemented case as its plain class)
+  const keptClass = (objectId: string): (typeof CLASSES)[number] | undefined => {
+    const value = doc.records(objectId).find((r) => r.name === "IFC")?.fields.find((f) => f.name === "Class")?.value;
+    if (typeof value !== "string") return undefined;
+    const entity = value.toUpperCase().replace(/(STANDARDCASE|ELEMENTEDCASE)$/, "");
+    return CLASSES.find((c) => c.entity === entity) ?? KEPT_ONLY.find((c) => c.entity === entity);
+  };
+  const guidOf = (objectId: string): string => {
+    const kept = keptGuid(objectId);
+    const guid = kept && !usedGuids.has(kept) ? kept : ifcGuid(objectId);
+    usedGuids.add(guid);
+    return guid;
+  };
+  // an object's records as property sets, each linked to its element: one per record with a named field, but not the
+  // "IFC" record of an imported element's identity, which its GlobalId already carries
   const propertySets = (objectId: string, element: string): void => {
     for (const record of doc.records(objectId)) {
+      if (record.name === "IFC" && record.fields.some((f) => f.name === "GlobalId")) continue;
       const props: string[] = [];
       for (const f of record.fields) {
         if (f.name) props.push(add(`IFCPROPERTYSINGLEVALUE(${stepString(f.name)},$,${ifcValue(f)},$)`));
@@ -633,8 +675,9 @@ export function exportIfcParts(
       const origin = at ? add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},$,${add(`IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`)})`) : placement;
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
       const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
-      // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it
-      const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : undefined;
+      // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it; an element brought in
+      // from an IFC is the class it kept, when the writer writes that class
+      const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : keptClass(objectId);
       // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
       const wallInfo = o?.type === WALL_TYPE ? doc.wall(objectId) : null;
       const slabInfo = doc.slab(objectId);
@@ -642,7 +685,7 @@ export function exportIfcParts(
       const usage = built?.usage ?? null;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
-      const head = `${root(ifcGuid(objectId))},${name},$,${type},${place},${shape},$`;
+      const head = `${root(guidOf(objectId))},${name},$,${type},${place},${shape},$`;
       // a door's or window's OverallHeight and OverallWidth come after its Tag, from its own parameters
       const size = insert && kind ? sizeOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
       const rest = kind ? (is2x3 ? kind.tail2x3 : kind.tail) : "";

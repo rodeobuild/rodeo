@@ -98,7 +98,7 @@ Code: `web/src/import/bcfViews.ts`, `web/src/app/bcfImport.ts`
 - [x] ✅ **`AspectRatio` and a narrower view** — all — Rodeo: places — when the drawing area is narrower than the camera's aspect ratio (1 for a 2.x file, as BCF 3.0's notes say), the view is made taller so the camera's width stays in sight (BCF 3.0's `AdjustToRatio`); a wider area shows more at the sides
 - [ ] 🟡 **`CameraUpVector`** — all — Rodeo: — — squared to the direction and kept on the named view, but Rodeo's 3D view keeps z up, so a camera's roll is lost: the 3.0 orthogonal test looks straight down with x as its up and comes in with y up. The orbit point is 10 m ahead of the camera (BCF gives a direction, not a point)
 - [x] ✅ **Topics and comments in a worksheet** — all — Rodeo: places — a "BCF Issues" worksheet (`BCF Issues 2`… when one exists), opened after the import: a row per topic (title, status, priority, assigned to, due day, author, day, its saved views), its description beneath, then a row per comment (the text in quotes, author, day, and the saved view of its viewpoint). Empty comments are left out
-- [ ] ⬜ **Selection, visibility and colouring applied to the model** — all — Rodeo: — — counted in the message ("component selection", "visibility list", "colouring"). They name components by IfcGuid, and Rodeo's objects do not keep the IFC GlobalId yet (`IfcExtras.globalId` is read but not put on the object's record)
+- [ ] ⬜ **Selection, visibility and colouring applied to the model** — all — Rodeo: — — counted in the message ("component selection", "visibility list", "colouring"). They name components by IfcGuid; Rodeo's imported IFC objects keep the GlobalId on their `IFC` record (see [ifc.md](ifc.md)), so they can be found, but nothing is applied yet
 - [ ] ⬜ **Lines, clipping planes, snapshots and bitmaps in the drawing** — all — Rodeo: — — counted in the message ("line", "clipping plane", "snapshot"); none drawn
 
 ### Files not yet read (3.0 and later)
@@ -124,7 +124,7 @@ Things seen in files that nobody has explained yet, with where they were seen (a
 
 The most useful work left on this format, best first. Each names the ledger lines it would move.
 
-1. Keep the IFC GlobalId on imported objects (a field of the IFC record), then select, show, hide and colour a viewpoint's components when its saved view opens. Moves the selection, visibility and colouring placing line from ⬜, and needs the 2.0 visibility rule below
+1. Select, show, hide and colour a viewpoint's components when its saved view opens, finding them by the GlobalId each imported IFC object keeps on its `IFC` record. Moves the selection, visibility and colouring placing line from ⬜, and needs the 2.0 visibility rule below
 2. Settle the 2.0 visibility rule (the open question above) against the 2.1 and 3.0 pairs, or in a viewer, before 2.0 visibility is shown. Moves the 2.0 Visible-flag line from 🟡 to ✅
 3. Check every IfcGuid the public files select or except against the IFC bundled in the same zip (`IfcPile_01.ifc`, `Estructura.ifc`), with the IFC reader or ifcopenshell in the venv. Moves the selection and visibility lines from 🟡 toward ✅, and tells the planner whether a topic can be matched to the model
 4. Read `Header > File` `IfcProject` and `Filename` into the topic, and `BimSnippet` as text. Moves the header and BimSnippet lines from 🟠 to 🟡

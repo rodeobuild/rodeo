@@ -1153,7 +1153,11 @@ function propertiesOf(p: MeshPart): PropertySets | undefined {
   if (stepSets) return { ...stepSets };
   const ifc = (p.extras as { ifc?: Partial<IfcExtras> } | undefined)?.ifc;
   if (!ifc) return undefined;
-  const sets: PropertySets = { ...(ifc.psets ?? {}) };
+  // first its identity, the GlobalId and class, which the IFC writer takes back (export/ifc.ts), so a model written out
+  // again names its elements as the file did and a BCF issue's components can be found; a file's own set named "IFC" wins
+  const own = ifc.psets ?? {};
+  const sets: PropertySets = ifc.globalId && !("IFC" in own) ? { IFC: [{ name: "GlobalId", kind: "text", value: ifc.globalId }, ...(ifc.type ? [{ name: "Class", kind: "text" as const, value: ifc.type }] : [])] } : {};
+  Object.assign(sets, own);
   // an IFC element's materials and classifications are relations, not property sets; they show the same way
   const named = (base: string): string => (base in sets ? `IFC ${base}` : base);
   // a few fixed fields, so every element's record has the same short form however many layers it has

@@ -692,6 +692,49 @@ for (const version of IFC_VERSIONS) {
   check(onUpper === 4 && parts.length - onUpper === 8, `parts by storey: 4 on Upper (door, panel, window, beam), 8 on Design Layer-1 (${onUpper} on Upper)`);
 }
 
+// ---- an imported IFC element's GlobalId (its "IFC" record) is written back ----
+{
+  console.log("kept GlobalIds");
+  const kept = "2O2Fr$t4X7Zf8NOew3FLOH";
+  const identity = (guid: string): ObjectRecord => ({ format: 3, name: "IFC", parametric: false, fields: [{ name: "GlobalId", kind: "text", value: guid }, { name: "Class", kind: "text", value: "IfcWall" }] });
+  const imported = new Map<string, ObjectRecord[]>([
+    [wall, [plugin("Wall"), identity(kept)]],
+    // a copy of it holds the same id, which may name one element only
+    [column, [plugin("Column"), identity(kept)]],
+    // not an IFC GlobalId: a new one is made
+    [railing, [plugin("Railing"), identity("not a guid")]],
+  ]);
+  // a model brought in from a file: one plain group whose parts are a slab and a beam, each with its "IFC" record
+  const slabGuid = "1hOSvn6df7F8_7GcBWlRGQ";
+  const beamGuid = "3Kl0$RRKH4M9e0BQVPnmXe";
+  imported.set("imported-slab", [{ ...identity(slabGuid), fields: [{ name: "GlobalId", kind: "text", value: slabGuid }, { name: "Class", kind: "text", value: "IfcSlabStandardCase" }] }]);
+  imported.set("imported-beam", [{ ...identity(beamGuid), fields: [{ name: "GlobalId", kind: "text", value: beamGuid }, { name: "Class", kind: "text", value: "IfcBeam" }] }]);
+  const groupMeshes: Mesh3D[] = [
+    { ...mesh(ground, "imported-group", box(0, 5000, 0, 4000, 6000, 200)), partId: "imported-slab" },
+    { ...mesh(ground, "imported-group", box(0, 5000, 200, 4000, 5100, 400)), partId: "imported-beam" },
+    // the slab's second colour: the import made it a part of its own, holding the same GlobalId
+    { ...mesh(ground, "imported-group", box(0, 6000, 0, 4000, 6100, 200)), partId: "imported-slab-2", color: "#335577" },
+  ];
+  imported.set("imported-slab-2", imported.get("imported-slab")!);
+  const keptDoc = new Proxy(doc, {
+    get(target, key) {
+      if (key === "model3d") return () => [...target.model3d(), ...groupMeshes];
+      if (key === "records") return (id: string) => imported.get(id) ?? target.records(id);
+      const v = Reflect.get(target, key, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  }) as VwxDocument;
+  const text = exportIfc(keptDoc, new Set([ground, upper]), "ifc-check.vwx", when, "4");
+  const guidOn = (entity: string): string | undefined => text.match(new RegExp(`=${entity}\\('([^']{22})'`))?.[1];
+  check(guidOn("IFCWALL") === kept, `a wall imported from an IFC is written with its own GlobalId (${guidOn("IFCWALL")})`);
+  check(text.split(`'${kept}'`).length === 2, "a copy holding the same GlobalId is written with an id of its own");
+  check(guidOn("IFCCOLUMN") === ifcGuid(column) && guidOn("IFCRAILING") === ifcGuid(railing), "the copy and an object whose id isn't a GlobalId take the id made from their object");
+  check(!/IFCPROPERTYSET\([^)]*'IFC',/.test(text), "the IFC identity record is not written as a property set");
+  check(new RegExp(`=IFCSLAB\\('${slabGuid.replace(/\$/g, "\\$")}'`).test(text) && new RegExp(`=IFCBEAM\\('${beamGuid.replace(/\$/g, "\\$")}'`).test(text), "a group's parts brought in from an IFC are an element each, of the class they kept (a standard case as its plain class), with their GlobalIds");
+  check(!text.includes(`'${ifcGuid("imported-group")}'`), "the group holding them is not written as an element of its own");
+  check(!text.includes(`'${ifcGuid("imported-slab-2")}'`) && (text.match(/=IFCSLAB\(/g) ?? []).length === 2, "the parts of one group keeping one GlobalId (an element the import split by colour) are one element again (the drawing's own slab and this one)");
+}
+
 if (failures > 0) {
   console.log(`${failures} check(s) failed`);
   process.exit(1);
