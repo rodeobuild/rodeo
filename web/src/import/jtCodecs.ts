@@ -192,7 +192,7 @@ function readProbabilityTables(src: CdpSource): ProbEntry[][] {
 }
 
 /** The codetext bits of a CDP: MSB first, read 32 at a time with zero bits past its end (as svr2kos2's driver does). */
-class CodeTextBits {
+export class CodeTextBits {
   private readonly reader: JtBitReader;
   private read_ = 0;
   constructor(bytes: Uint8Array, readonly bitLength: number) {
@@ -309,7 +309,7 @@ function finishHuffman(out: number[], valueCount: number): number[] {
  * symbols go. Escape symbols found in a table after the first are not emitted (svr2kos2 does the same). Follows
  * svr2kos2 (MIT) Codec/ArithmeticDecoder.cs.
  */
-function arithmeticSymbols(tables: ProbEntry[][], bits: CodeTextBits, oob: number[], symbolCount: number, valueCount: number): number[] {
+export function arithmeticSymbols(tables: ProbEntry[][], bits: CodeTextBits, oob: number[], symbolCount: number, valueCount: number): number[] {
   // Per table: the cumulative counts (keyed by the last count each entry reaches), sorted by that key, and the total.
   const lists: { key: number; entry: number }[][] = [];
   const totals: number[] = [];

@@ -329,7 +329,7 @@ export const LEDGER: readonly FormatVersions[] = [
   },
   { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [
     row("8", "JT 8", undefined, "Version 8.0 / 8.1 in the 80-byte header", "part", "no", "three public 8.0 and 8.1 files read: the scene graph with its transforms, names, colours and units, and tri-strip shapes plain or packed (bitlength, Huffman, arithmetic); B-rep, PMI and line sets left out"),
-    row("9", "JT 9", undefined, "Version 9.5 in the 80-byte header", "no", "no", "the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry"),
+    row("9", "JT 9", undefined, "Version 9.5 in the 80-byte header", "part", "no", "the scene graph reads and the tri-strip shapes of the topologically compressed rep decode to positions and faces: example_block matches the 8.1 block (12 triangles, same box); the plate's parts are closed with the 8.0 boxes; normals, colours and texture coordinates are not read. JT 9 files are not exported"),
     row("10", "JT 10", undefined, "Version 10.x in the 80-byte header", "no", "no", "segments in XZ (LZMA2) read and the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry"),
   ] },
   { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: [

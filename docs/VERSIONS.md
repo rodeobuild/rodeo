@@ -449,7 +449,7 @@ Checked without the program by: OpenCascade reads it back.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | JT 8 | Version 8.0 / 8.1 in the 80-byte header |  | 🟡 | ⬜ |  | three public 8.0 and 8.1 files read: the scene graph with its transforms, names, colours and units, and tri-strip shapes plain or packed (bitlength, Huffman, arithmetic); B-rep, PMI and line sets left out |
-| JT 9 | Version 9.5 in the 80-byte header |  | ⬜ | ⬜ |  | the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry |
+| JT 9 | Version 9.5 in the 80-byte header |  | 🟡 | ⬜ |  | the scene graph reads and the tri-strip shapes of the topologically compressed rep decode to positions and faces: example_block matches the 8.1 block (12 triangles, same box); the plate's parts are closed with the 8.0 boxes; normals, colours and texture coordinates are not read. JT 9 files are not exported |
 | JT 10 | Version 10.x in the 80-byte header |  | ⬜ | ⬜ |  | segments in XZ (LZMA2) read and the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry |
 
 ### My Virtual Rig (.mvr)

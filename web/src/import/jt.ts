@@ -16,6 +16,7 @@ import { inflate } from "../export/flate.ts";
 import { decodeXz } from "./lzma.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 import { readVec, type JtPredictor } from "./jtCodecs.ts";
+import { readTopoMesh9 } from "./jtTopoMesh.ts";
 
 /** The segment types whose data may be compressed (Table 6 of the reference). */
 const COMPRESSIBLE = new Set([1, 2, 3, 4, 17, 18, 20, 24, 30]);
@@ -713,7 +714,7 @@ export function parseJt(bytes: Uint8Array): MeshFile {
     }
     if (seg.compression === "unknown") skip("segment of a type or packing not known", 1);
   }
-  if (file.major >= 9) warnings.push(`JT ${file.version}: the shape LODs are topologically compressed or quantised, not read yet`);
+  if (file.major >= 10) warnings.push(`JT ${file.version}: the shape LODs are topologically compressed or quantised, not read yet`);
   const lsg = file.bySegmentId.get(file.lsgSegmentId);
   if (!lsg || !lsg.payload) throw new Error("this JT file's logical scene graph is missing or compressed with LZMA, which Rodeo cannot read");
 
@@ -839,8 +840,9 @@ export function parseJt(bytes: Uint8Array): MeshFile {
         try {
           const el = seg.elements.find((e) => e.typeId === "10dd10ab-2ac8-11d1-9b6b-0080c7bb5997");
           if (!el) throw new ShapeSkip("shape with no tri-strip mesh");
-          if (file.major !== 8) throw new ShapeSkip("shape with a topologically compressed mesh (JT 9.5 and newer)");
-          faces = readTriStripJt8(el.data);
+          if (file.major === 8) faces = readTriStripJt8(el.data);
+          else if (file.major === 9) faces = readTopoMesh9(el.data);
+          else throw new ShapeSkip("shape with a topologically compressed mesh (JT 10)");
         } catch (e) {
           if (e instanceof ShapeSkip) skip(e.message, 1);
           else {

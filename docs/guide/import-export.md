@@ -322,7 +322,7 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Import JT…** reads Siemens JT files (`.jt`): each part of the assembly comes in as a mesh in its colour, placed by the assembly's transforms and named from it, in the file's own unit. A JT file also opens with **File › Open** or a drop.
 
-**Limits:** JT 8 files draw. JT 9.5 and 10 files keep their meshes in a compressed form Rodeo doesn't decode yet, so they come in empty and the message says so; export JT 8 or STEP from the program that made them for now. Exact B-rep, PMI annotations and line sets are left out.
+**Limits:** JT 8 and JT 9.5 files draw. JT 10 files keep their meshes in a newer compressed form Rodeo doesn't decode yet, so they come in empty and the message says so; export JT 9 or STEP from the program that made them for now. Smooth-shading normals and textures in a JT 9.5 file aren't read. Exact B-rep, PMI annotations and line sets are left out.
 
 ### 3ds Max
 
