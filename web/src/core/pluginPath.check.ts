@@ -1,7 +1,8 @@
 // Checks a new plug-in object's path group (setPluginPath), on a blank drawing. Run from web/:
 //   npx tsx src/core/pluginPath.check.ts
-// The path goes into a group marked gtap inside the plug-in, where pluginPath finds it; it is shown
-// neither as the plug-in's drawing nor lost when the drawing is replaced; reshaping it is
+// The path goes into a group marked gtap inside the plug-in, where pluginPath finds it; it is found by
+// its id but not listed on its layer (so not drawn), neither the plug-in's drawing nor lost when the
+// drawing is replaced; reshaping it is
 // setGeometry; undo takes it out again; and the file reopens with it.
 
 import { blankDrawing } from "./blank.ts";
@@ -44,7 +45,10 @@ for (let i = 0; i < 2; i++) {
 }
 check(s.doc.pluginPath(id) === shape, "replacing its drawing keeps the path");
 const kids = s.doc.objects(layer).filter((o) => o.parentId === id);
-check(kids.filter((o) => o.kind === "group").length === 1 && kids.filter((o) => o.shape?.kind === "polygon").length === 1, `it holds its path group and one drawn polygon (${kids.map((o) => o.kind).join(" ")})`);
+check(kids.length === 1 && kids[0].shape?.kind === "polygon", `it lists one drawn polygon, not its path (${kids.map((o) => o.kind).join(" ")})`);
+// the path group is found through the path, by its id, and left out of the layer's list (not drawn, picked or exported)
+const group = s.doc.object(s.doc.object(shape)?.parentId ?? "");
+check(group?.kind === "group" && group.parentId === id && !s.doc.objects(layer).some((o) => o.id === group.id || o.id === shape), `its path group is found by id and not listed (${group?.kind})`);
 
 s.setGeometry(shape, { kind: "polygon", points: [...ring, { x: -500, y: 1500 }], closed: true });
 check(s.doc.object(s.doc.pluginPath(id)!)?.shape?.points?.length === 5, "reshaping the path is setGeometry on it");

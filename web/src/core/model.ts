@@ -1450,6 +1450,7 @@ export class Model implements VwxDocument {
         upright: boolean,
         plan: boolean,
         held: Held,
+        unlisted: boolean,
         only?: Rec,
       ) => {
         const kids = only ? [only] : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
@@ -1460,6 +1461,8 @@ export class Model implements VwxDocument {
           if (c.type === MESH_FACE && parent.type === MESH) continue;
           if (this.notInPlan(parent, c)) continue;
           if (plan && !this.isPlanPart(c)) continue;
+          // a plug-in's path, and all it holds, is found by its id but not drawn (unlistedPath)
+          const hidden = unlisted || this.unlistedPath(parent, c);
           const onSheet = sheet && onViewportSheet(c);
           const cached = cachedTextPlacement(c);
           const m = onSheet ? sheet.m : cached ? composeAffine(inView, cached) : inView;
@@ -1483,7 +1486,7 @@ export class Model implements VwxDocument {
           const follows = OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS);
           const inner = follows ? outer : [...outer, c.classIndex];
           // its faces count in their classes with it (AddObject)
-          add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined);
+          add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined, hidden);
           // a linear dimension's two ticks are not stored: they are made from its record (vwxDimension.ts) and
           // listed after it as lines of its own, read-only, in its pen
           if (c.type === DIMENSION) {
@@ -1493,7 +1496,7 @@ export class Model implements VwxDocument {
               const tick = { ...t, points, bbox: bboxOfPoints(points) };
               const part: ObjectInfo = { ...info, id: `${id}/tick${n}`, type: LINE, typeName: TYPE_NAMES[LINE], kind: kindOf(LINE, tick), parentId: id, shape: tick };
               delete part.name;
-              add(part, null);
+              add(part, null, undefined, hidden);
             });
           }
           if (c.type === 15 || c.type === WORKSHEET_IMAGE) {
@@ -1504,26 +1507,26 @@ export class Model implements VwxDocument {
               // a part of a nested symbol is also in the classes of the instances it is placed through
               s.inClasses = s.inClasses?.length ? [...inner, ...s.inClasses] : inner;
               hold(s, gives);
-              add(s, null);
+              add(s, null, undefined, hidden);
             }
           } else if (c.type === VIEWPORT) {
             const vp = viewportPlacement(c);
             const onIt = vp && composeAffine(m, vp.sheet);
-            if (vp && onIt) visit(c, id, composeAffine(m, vp.m), viewportCrop(c, onIt, vp.clip), { m: onIt, clip: vp.clip }, inner, upright, plan, held);
-            else visit(c, id, m, clip, undefined, inner, upright, plan, held);
+            if (vp && onIt) visit(c, id, composeAffine(m, vp.m), viewportCrop(c, onIt, vp.clip), { m: onIt, clip: vp.clip }, inner, upright, plan, held, hidden);
+            else visit(c, id, m, clip, undefined, inner, upright, plan, held, hidden);
           } else if (c.type === PLUGIN) {
             // a plug-in object's drawing is in its own coordinates, placed by its matrix
-            visit(c, id, composeAffine(m, readPluginMatrix(c.data)), clip, undefined, inner, true, plan || this.hasPlanGeometry(c), gives);
+            visit(c, id, composeAffine(m, readPluginMatrix(c.data)), clip, undefined, inner, true, plan || this.hasPlanGeometry(c), gives, hidden);
           } else if (OWN_FRAME.has(c.type)) {
             // an extrude's profile and a solid's operands are in its own frame
             const f = planFrame(c.data, c.type);
-            visit(c, id, f ? composeAffine(m, f) : m, clip, undefined, inner, upright, plan, gives);
+            visit(c, id, f ? composeAffine(m, f) : m, clip, undefined, inner, upright, plan, gives, hidden);
           } else if (parent.type !== VIEWPORT || viewportGroupDrawn(c)) {
-            visit(c, id, m, clip, undefined, inner, upright, plan, gives);
+            visit(c, id, m, clip, undefined, inner, upright, plan, gives, hidden);
           }
         }
       };
-      return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, top);
+      return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
     return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, visitor };
   }
@@ -1631,7 +1634,7 @@ export class Model implements VwxDocument {
     if (depth > 8) return found;
     const collect = (parent: Rec, m: Affine, plan: boolean) => {
       for (const c of objectChildren(parent)) {
-        if (this.notInPlan(parent, c)) continue;
+        if (this.notInPlan(parent, c) || this.unlistedPath(parent, c)) continue;
         if (plan && !this.isPlanPart(c)) continue;
         // a symbol's light objects are part of its 3D model (a light fixture's): Edit Symbol shows them
         if (c.type === LIGHT) continue;
@@ -1677,8 +1680,8 @@ export class Model implements VwxDocument {
    * Whether `c`, a child of `parent`, is something plan leaves out: a roof's own lines (the edges it was
    * made from), or a plug-in's group: its profile group, its selection group when it draws something
    * else in plan (a wall feature draws only that), or a Landmark plant's path (the line its plants are
-   * spread along) unless its Poly Display shows it. Other plug-ins' path groups stay listed, so their
-   * path can be reshaped (pluginPath), though Vectorworks doesn't draw them (vwx-objects.md 86).
+   * spread along) unless its Poly Display shows it. Other plug-ins' path groups are kept unlisted
+   * (unlistedPath).
    */
   private notInPlan(parent: Rec, c: Rec): boolean {
     // Vectorworks' DWG export of both public roofs (two_edges, hip) leaves out the four lines under the
@@ -1697,6 +1700,16 @@ export class Model implements VwxDocument {
       this.planBesides.set(parent.data, besides);
     }
     return besides;
+  }
+
+  /**
+   * Whether `c`, a child of `parent`, is a plug-in's path group that is indexed unlisted: found by its
+   * id, so the plug-in can be reshaped through it (pluginPath), and not drawn, picked or exported, as
+   * Vectorworks doesn't draw it (vwx-objects.md 86: its DWG export of a slab, a slab style and a site
+   * model leaves it out). A Landmark plant's path is notInPlan's.
+   */
+  private unlistedPath(parent: Rec, c: Rec): boolean {
+    return parent.type === PLUGIN && isPathGroup(c) && this.pluginName(parent) !== LANDMARK_PLANT;
   }
 
   /**

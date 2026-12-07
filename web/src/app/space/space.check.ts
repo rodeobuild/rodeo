@@ -73,7 +73,7 @@ s.batch(() => {
 });
 sp = spaceOf(s.doc, id)!;
 check(near(measured(sp, F.area, "Millimeters"), 18e6) && near(measured(sp, F.volume, "Millimeters"), 18e6 * 3000) && sp.num("11_Net Height") === 3000, `reshaped and raised, it measures 18 m² and 54 m³ (${sp.num(F.area)})`);
-check(kids().filter((k) => k.shape === "polygon").length === 1 && kids().filter((k) => k.kind === "group").length === 1, "and holds one boundary and its path group still");
+check(kids().filter((k) => k.shape === "polygon").length === 1 && s.doc.object(s.doc.object(pathId)?.parentId ?? "")?.kind === "group", "and holds one boundary and its path group still");
 
 // label off
 s.batch(() => {

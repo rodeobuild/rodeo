@@ -25,8 +25,10 @@ export interface Index {
  * `parts`: records it holds that are its own data, not objects (a mesh's faces: a model of a
  * million triangles has several hundred thousand). They are counted in their classes with it,
  * so a class only they are in still counts as used, and are found through the object, not by id.
+ * `unlisted`: found by its id but left out of its layer's list, which drawing, picking and the
+ * exports go by (a plug-in's path, which the plug-in is reshaped through and nothing draws).
  */
-export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec[]) => void;
+export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec[], unlisted?: boolean) => void;
 
 /** What the index is built from. */
 export interface IndexSource {
@@ -51,6 +53,8 @@ interface Layer {
   readonly start: number;
   readonly end: number;
   readonly list: ObjectInfo[];
+  /** `list` less its unlisted objects (AddObject): the layer's objects as Model.objects() gives them; `list` itself when it has none */
+  readonly shown: ObjectInfo[];
   /**
    * Three numbers per object directly on the layer: its record and the last record it holds,
    * counted from the layer's, and where its objects start in `list`.
@@ -104,6 +108,8 @@ export class ObjectIndex {
   private partClasses = new WeakMap<ObjectInfo, Int32Array>();
   /** a patch found something it can't keep: the index is built whole */
   private bail = false;
+  /** objects added unlisted (AddObject), kept in their layer's `list` so a patch finds them, and left out of its `shown` */
+  private unlisted = new WeakSet<ObjectInfo>();
   /** objects with records added, and how many of those had an id already added */
   private own = 0;
   private clashes = 0;
@@ -119,6 +125,7 @@ export class ObjectIndex {
     this.dupIds = new Set();
     this.dupRecs = new WeakMap();
     this.partClasses = new WeakMap();
+    this.unlisted = new WeakSet();
     this.bail = false;
     this.own = 0;
     this.clashes = 0;
@@ -137,8 +144,9 @@ export class ObjectIndex {
         runs[3 * k + 2] = list.length;
         visit(c);
       }
-      idx.byLayer.set(l.id, list);
-      layers.push({ id: l.id, start, end: lastOf(l.rec), list, runs });
+      const shown = this.shownOf(list);
+      idx.byLayer.set(l.id, shown);
+      layers.push({ id: l.id, start, end: lastOf(l.rec), list, shown, runs });
     }
     // an object with a layer's id took its place among the records: keep nothing next time
     if (idx.recs.size !== layers.length + this.own - this.clashes) this.bail = true;
@@ -151,8 +159,9 @@ export class ObjectIndex {
    */
   private adder(idx: Index, list: ObjectInfo[], counted: boolean, recheck: Set<string> | null): AddObject {
     const { objects, recs, classCounts } = idx;
-    return (info, rec, parts) => {
+    return (info, rec, parts, unlisted) => {
       list.push(info);
+      if (unlisted) this.unlisted.add(info);
       const id = info.id;
       const had = objects.get(id);
       if (rec) this.own++;
@@ -236,7 +245,7 @@ export class ObjectIndex {
       }
       if (!next || this.bail) return null;
       layers.push(next);
-      idx.byLayer.set(l.id, next.list);
+      idx.byLayer.set(l.id, next.shown);
     }
     if (recheck.size && !this.relink(layers, recheck, idx)) return null;
     return { recs: after, header: src.header, context: src.context, idx, layers };
@@ -301,7 +310,12 @@ export class ObjectIndex {
       out[w + 2] = runs[r + 2] + moved;
     }
     const list = from === 0 && to === p.list.length ? mid : p.list.slice(0, from).concat(mid, p.list.slice(to));
-    return { id: p.id, start, end: p.end + delta, list, runs: out };
+    return { id: p.id, start, end: p.end + delta, list, shown: this.shownOf(list), runs: out };
+  }
+
+  /** `list` less its unlisted objects; `list` itself when it has none, as nearly every layer has. */
+  private shownOf(list: ObjectInfo[]): ObjectInfo[] {
+    return list.some((o) => this.unlisted.has(o)) ? list.filter((o) => !this.unlisted.has(o)) : list;
   }
 
   /** Takes an object the edit replaced out of the lookups. */
