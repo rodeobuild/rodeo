@@ -62,8 +62,8 @@ export function decodePicture(bytes: Uint8Array): DecodedPicture | "not PNG or J
  * a rectangle along the axes). Null when the canvas has no area; the caller has already ruled out a clip that leaves
  * nothing (pictureCanvas returns "clipped away" for that, which the caller counts first).
  */
-export function drawPicture(pic: DecodedPicture, corners: readonly Pt[], clip: readonly Pt[] | null): RasterPicture | null {
-  const g: PictureCanvas | "clipped away" | null = pictureCanvas(corners, clip, pic.width, pic.height);
+export function drawPicture(pic: DecodedPicture, corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): RasterPicture | null {
+  const g: PictureCanvas | "clipped away" | null = pictureCanvas(corners, clip, pic.width, pic.height, undefined, undefined, inverted);
   if (!g || g === "clipped away") return null;
   return rasterPicture(pic, g);
 }
@@ -106,12 +106,18 @@ export function cutPicture(pic: DecodedPicture, fit: PictureFit): RasterPicture 
 /**
  * Draws a picture into a PNG of `canvas`'s size: `affine` maps the picture's pixel corners to the canvas as
  * CanvasRenderingContext2D.setTransform takes them (a picture pixel (px, py) counted from its top-left lands at
- * (a·px + c·py + e, b·px + d·py + f)), and `clip` is the clip polygon in canvas pixels. Null when the affine has no
- * inverse.
+ * (a·px + c·py + e, b·px + d·py + f)), and `clip` is the clip polygon in canvas pixels. `inverted` shows the picture
+ * outside the clip and hides it inside (clip mode 1). Null when the affine has no inverse.
  */
 export function rasterPicture(
   pic: DecodedPicture,
-  canvas: { readonly width: number; readonly height: number; readonly affine: readonly number[]; readonly clip: readonly Pt[] | null },
+  canvas: {
+    readonly width: number;
+    readonly height: number;
+    readonly affine: readonly number[];
+    readonly clip: readonly Pt[] | null;
+    readonly inverted?: boolean;
+  },
 ): RasterPicture | null {
   const [a, b, c, d, e, f] = canvas.affine;
   const det = a * d - b * c;
@@ -122,13 +128,15 @@ export function rasterPicture(
   const out = new Uint8Array(width * height * 4);
   const tap = new Float64Array(4);
   const clip = canvas.clip;
+  // an inverted clip hides what is inside its polygon, so the picture shows where the polygon test is false
+  const inverted = canvas.inverted === true;
   /** Whether a canvas point lies on the picture and inside the clip. */
   const inside = (px: number, py: number): boolean => {
     const dx = px - e;
     const dy = py - f;
     const u = (d * dx - c * dy) / det;
     const v = (-b * dx + a * dy) / det;
-    return u >= 0 && u <= W && v >= 0 && v <= H && (!clip || insideNonZero(px, py, clip));
+    return u >= 0 && u <= W && v >= 0 && v <= H && (!clip || insideNonZero(px, py, clip) !== inverted);
   };
   // the pixels the picture's edges and the clip's pass through, each measured; every other pixel lies wholly inside or
   // wholly outside, which its centre tells (a thin wedge of the clip between a pixel's corners is still measured)

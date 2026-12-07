@@ -725,6 +725,20 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   const fullPic = full.entities.find((e) => e.type === "IMAGE")?.shape;
   const offPic = off.entities.find((e) => e.type === "IMAGE")?.shape;
   check(fullPic?.kind === "picture" && fullPic.clip === null && offPic?.kind === "picture" && offPic.clip === null, "a boundary round the whole picture, or clipping off, is no clip");
+
+  // the display fields: brightness (281), contrast (282), fade (283), clip mode 290 and the transparency bit (70 bit 8).
+  // The inverted clip (290 = 1) keeps its boundary; brightness, contrast and transparency are read onto the shape.
+  const shown = (clip: [number, number][], extra: [number, string][], flags: string): DxfShape | undefined =>
+    parseDxf(doc(...image(clip).map(([c, v]): [number, string] => (c === 70 ? [70, flags] : [c, v])), ...extra), new Map(), new Map([["PHOTO.PNG", bytes]])).entities.find((e) => e.type === "IMAGE")?.shape;
+  const tri: [number, number][] = [[0, 0], [4, 0], [0, 2]];
+  const inv = shown(tri, [[290, "1"], [281, "75"], [282, "30"], [283, "40"]], "9");
+  check(inv?.kind === "picture" && inv.inverted === true && inv.fade === 40 && inv.brightness === 75 && inv.contrast === 30 && inv.transparent === true && inv.clip?.length === 3,
+    `an IMAGE with 290 1, 281 75, 282 30, 283 40 and 70 bit 8 reads inverted, fade 40, brightness 75, contrast 30, transparent (${inv?.kind === "picture" ? JSON.stringify([inv.inverted, inv.fade, inv.brightness, inv.contrast, inv.transparent]) : "no picture"})`);
+  const plain = shown(tri, [], "1");
+  check(plain?.kind === "picture" && plain.inverted === false && plain.fade === 0 && plain.brightness === 50 && plain.contrast === 50 && plain.transparent === false,
+    "an IMAGE with none of the display groups reads the defaults: not inverted, fade 0, brightness and contrast 50, not transparent");
+  const wholeInv = shown([[-0.5, -0.5], [3.5, 1.5]], [[290, "1"]], "1");
+  check(wholeInv?.kind === "picture" && wholeInv.inverted === true && wholeInv.clip?.length === 4, "an inverted clip round the whole picture is kept, so it hides all of it");
 }
 
 // ---- PDF underlays: the clip outline drawn, its file name kept, the page not drawn; live sections as lines ----

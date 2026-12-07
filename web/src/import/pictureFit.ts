@@ -19,9 +19,11 @@ export interface PictureFit {
 /**
  * How an IMAGE's picture is placed from its corners (pixel (0, 0) first, then along its rows, then the far
  * corner, then along its columns) and its clip: "turned" when its rows don't run along x or its columns along
- * y (Rodeo's image is square to the axes), "clipped away" when its clip leaves none of it.
+ * y (Rodeo's image is square to the axes), "clipped away" when its clip leaves none of it. An inverted clip
+ * (`inverted`: clip mode 1, "inside mode", which hides the part inside the boundary) is a picture with a hole,
+ * so it is never cut to a rectangle: it is `wholeForClip`, and `show` is the whole picture's box.
  */
-export function pictureFit(corners: readonly Pt[], clip: readonly Pt[] | null): PictureFit | "turned" | "clipped away" {
+export function pictureFit(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): PictureFit | "turned" | "clipped away" {
   const [c0, c1, , c3] = corners;
   const u = { x: c1.x - c0.x, y: c1.y - c0.y };
   const v = { x: c3.x - c0.x, y: c3.y - c0.y };
@@ -35,7 +37,7 @@ export function pictureFit(corners: readonly Pt[], clip: readonly Pt[] | null): 
   let wholeForClip = false;
   if (clip) {
     const cb = clip.length === 4 ? axisBox(clip) : null;
-    if (!cb) wholeForClip = true;
+    if (inverted || !cb) wholeForClip = true;
     else {
       show = { x0: Math.max(box.x0, cb.x0), y0: Math.max(box.y0, cb.y0), x1: Math.min(box.x1, cb.x1), y1: Math.min(box.y1, cb.y1) };
       if (!(show.x1 - show.x0 > tol && show.y1 - show.y0 > tol)) return "clipped away";
@@ -102,6 +104,8 @@ export interface PictureCanvas {
   affine: [number, number, number, number, number, number];
   /** the clip polygon in canvas pixels, or null when there is no clip */
   clip: Pt[] | null;
+  /** true for an inverted clip: the picture shows outside the clip polygon and is hidden inside it */
+  inverted: boolean;
   /** canvas pixels per picture pixel along the denser of the picture's two directions: 1 when the canvas keeps the picture's density, less when it was capped */
   scale: number;
   /** true when the canvas was scaled down to the size caps */
@@ -109,18 +113,35 @@ export interface PictureCanvas {
 }
 
 /** True when a picture has to be redrawn on a canvas: it is turned, or its clip isn't an axis rectangle. */
-export function needsCanvas(corners: readonly Pt[], clip: readonly Pt[] | null): boolean {
-  const fit = pictureFit(corners, clip);
+export function needsCanvas(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): boolean {
+  const fit = pictureFit(corners, clip, inverted);
   return fit === "turned" || (typeof fit === "object" && fit.wholeForClip);
+}
+
+/**
+ * The opacity a picture is drawn at for an IMAGE's fade (group 283, 0 to 100): 100 less the fade, as an underlay's
+ * opacity is (underlayFrame.ts `fadeOpacity`). Over the paper this is the picture mixed toward the background. The
+ * picture's pixels are kept as they are: the image object is given this opacity (its "Photoshop Layer" record, as a
+ * see-through PDF picture is), so it can be changed after.
+ */
+export function pictureOpacity(fade: number): number {
+  return Math.max(0, Math.min(100, 100 - fade)) / 100;
 }
 
 /**
  * The rectangle a picture is placed as when it is redrawn on a canvas: the axis box of its corners, cut to the box of
  * its clip. "clipped away" when the clip and the picture don't overlap, or leave a sliver with no width or height.
  */
-export function pictureShow(corners: readonly Pt[], clip: readonly Pt[] | null): PictureBox | "clipped away" {
+export function pictureShow(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): PictureBox | "clipped away" {
   const box = boundsOf(corners);
   if (!clip) return box;
+  if (inverted) {
+    // a hole in the picture is no cut: the picture keeps its whole box, unless its corners all lie inside the boundary
+    // (the hole covers it), which is taken as clipped away; an edge that crosses the box between its corners is not
+    // looked for, so such a picture is placed whole with the hole drawn through it
+    const cornerPts = [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }];
+    return cornerPts.every((p) => insideEvenOdd(p, clip)) ? "clipped away" : box;
+  }
   if (!polygonsOverlap(corners, clip)) return "clipped away";
   const cb = boundsOf(clip);
   const show = { x0: Math.max(box.x0, cb.x0), y0: Math.max(box.y0, cb.y0), x1: Math.min(box.x1, cb.x1), y1: Math.min(box.y1, cb.y1) };
@@ -147,9 +168,10 @@ export function pictureCanvas(
   pixelsHigh: number,
   maxSide = CANVAS_MAX_SIDE,
   maxPixels = CANVAS_MAX_PIXELS,
+  inverted = false,
 ): PictureCanvas | "clipped away" | null {
   if (!(pixelsWide >= 1 && pixelsHigh >= 1)) return null;
-  const show = pictureShow(corners, clip);
+  const show = pictureShow(corners, clip, inverted);
   if (show === "clipped away") return show;
   const [c0, c1, , c3] = corners;
   const U = { x: c1.x - c0.x, y: c1.y - c0.y };
@@ -186,6 +208,7 @@ export function pictureCanvas(
     perUnit: { x: sx, y: sy },
     affine,
     clip: clip ? clip.map(toCanvas) : null,
+    inverted,
     scale: f,
     capped,
   };

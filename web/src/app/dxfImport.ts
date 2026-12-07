@@ -37,7 +37,8 @@ import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } fro
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
-import { needsCanvas, pictureCanvas, pictureFit, pictureShow, type PictureFit } from "../import/pictureFit.ts";
+import { setLayerProps } from "./raster/layerProps.ts";
+import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "../import/pictureFit.ts";
 import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { placeLayoutSheets } from "./dxfLayouts.ts";
@@ -379,10 +380,12 @@ async function cutPicture(pic: Picture, fit: PictureFit): Promise<Picture> {
 /**
  * A picture redrawn on a canvas at its angle, or cut to a clip that isn't a rectangle: the canvas covers the box the
  * picture is placed as, the picture is drawn into it with its pixels mapped to its corners (pictureCanvas), and the
- * clip is the canvas's clip path, so what lies outside it stays see-through. Null when nothing shows.
+ * clip is the canvas's clip path, so what lies outside it stays see-through. An inverted clip is the canvas's whole
+ * rectangle with the boundary inside it, filled even-odd, so the picture shows outside the boundary. Null when nothing
+ * shows.
  */
-async function drawPicture(pic: Picture, corners: readonly Pt[], clip: readonly Pt[] | null): Promise<Picture | null> {
-  const g = pictureCanvas(corners, clip, pic.width, pic.height);
+async function drawPicture(pic: Picture, corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): Promise<Picture | null> {
+  const g = pictureCanvas(corners, clip, pic.width, pic.height, undefined, undefined, inverted);
   if (!g || g === "clipped away") return null;
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(pic.bytes)], { type: pic.mime }));
   try {
@@ -391,9 +394,16 @@ async function drawPicture(pic: Picture, corners: readonly Pt[], clip: readonly 
     if (!ctx) throw new Error("no 2D canvas");
     if (g.clip) {
       ctx.beginPath();
+      if (g.inverted) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(g.width, 0);
+        ctx.lineTo(g.width, g.height);
+        ctx.lineTo(0, g.height);
+        ctx.closePath();
+      }
       g.clip.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.closePath();
-      ctx.clip();
+      ctx.clip(g.inverted ? "evenodd" : "nonzero");
     }
     const [a, b, c, d, e, f] = g.affine;
     ctx.setTransform(a, b, c, d, e, f);
@@ -417,11 +427,12 @@ async function fitPictures(drawing: DxfDrawing, pictures: ReadonlyMap<Uint8Array
     const s = e.shape;
     const pic = s.kind === "picture" ? pictures.get(s.bytes) : undefined;
     if (s.kind !== "picture" || !pic || out.has(s)) continue;
-    const fit = pictureFit(s.corners, s.clip);
+    const inverted = s.inverted === true;
+    const fit = pictureFit(s.corners, s.clip, inverted);
     try {
       if (typeof fit === "object" && !fit.wholeForClip) out.set(s, await cutPicture(pic, fit));
-      else if (needsCanvas(s.corners, s.clip)) {
-        const drawn = await drawPicture(pic, s.corners, s.clip);
+      else if (needsCanvas(s.corners, s.clip, inverted)) {
+        const drawn = await drawPicture(pic, s.corners, s.clip, inverted);
         if (drawn) out.set(s, drawn);
       }
     } catch {
@@ -561,15 +572,17 @@ function placeDrawing(
         // one, or one the browser can't open, stays its outline and is counted
         if (p.picture) {
           const pic = pictures.get(p.picture.source);
-          const fit = pictureFit(p.picture.corners, p.picture.clip);
-          // a picture square to the axes is the picture, cut to its rectangle; a turned one, or one whose clip isn't a
-          // rectangle, is the picture drawn on a canvas (fitPictures) and placed as the box of its clip
-          const canvas = needsCanvas(p.picture.corners, p.picture.clip);
+          const { inverted } = p.picture;
+          const fit = pictureFit(p.picture.corners, p.picture.clip, inverted);
+          // a picture square to the axes is the picture, cut to its rectangle; a turned one, one whose clip isn't a
+          // rectangle or an inverted clip is the picture drawn on a canvas (fitPictures) and placed as the box of its clip
+          // (the whole picture's box for an inverted clip)
+          const canvas = needsCanvas(p.picture.corners, p.picture.clip, inverted);
           if (pic && typeof fit === "object" && !canvas && s.canAdd("image")) {
             items.push({ p, entity, shape: { kind: "image", ...fit.show, bytes: pic.bytes, mime: pic.mime, width: pic.width, height: pic.height }, cls, attrs: {} });
             continue;
           }
-          const show = canvas ? pictureShow(p.picture.corners, p.picture.clip) : null;
+          const show = canvas ? pictureShow(p.picture.corners, p.picture.clip, inverted) : null;
           if (fit === "clipped away" || show === "clipped away") {
             skipped["IMAGE clipped away"] = (skipped["IMAGE clipped away"] ?? 0) + 1;
             continue;
@@ -620,6 +633,13 @@ function placeDrawing(
       keepXdata(s, drawing, idsOf);
       placeGroups(s, drawing, idsOf, ids);
       for (const id of placeLights(s, layerId, drawing, scale, classOf, skipped)) ids.push(id);
+      // a faded picture (283) is see-through by 100 less its fade, as an underlay's page is, its pixels kept as they are
+      const byFade = new Map<number, string[]>();
+      for (const it of items) {
+        const fade = it.p.picture?.fade ?? 0;
+        if (it.id && it.shape.kind === "image" && fade > 0) byFade.set(fade, [...(byFade.get(fade) ?? []), it.id]);
+      }
+      for (const [fade, faded] of byFade) setLayerProps(s, faded, { opacity: Math.round(pictureOpacity(fade) * 100) });
       // texts take their style's font, one call a font
       const byFont = new Map<string, string[]>();
       for (const it of items) if (it.id && it.p.text?.font) byFont.set(it.p.text.font, [...(byFont.get(it.p.text.font) ?? []), it.id]);

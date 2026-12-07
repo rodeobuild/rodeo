@@ -126,8 +126,25 @@ export type DxfShape =
   | { readonly kind: "line"; readonly a: Pt; readonly b: Pt; readonly z?: readonly [number, number] }
   /** z: each point's height, kept for a 3D polyline (flag 8); the plan is what is drawn */
   | { readonly kind: "polyline"; readonly points: readonly Pt[]; readonly closed: boolean; readonly z?: readonly number[] }
-  /** an IMAGE whose file was given beside the drawing: its four corners in world order (the picture's own rectangle), and its clip boundary when it has one (null for none) */
-  | { readonly kind: "picture"; readonly corners: readonly [Pt, Pt, Pt, Pt]; readonly clip: readonly Pt[] | null; readonly file: string; readonly bytes: Uint8Array }
+  /**
+   * an IMAGE whose file was given beside the drawing: its four corners in world order (the picture's own rectangle), and its
+   * clip boundary when it has one (null for none). `inverted` (group 290 = 1, clip mode "inside") shows the picture outside the
+   * boundary and hides it inside. `fade` (283, 0 to 100) fades it toward the paper. `brightness` (281) and `contrast` (282)
+   * are read and kept but not applied (AutoCAD's formula is not published). `transparent` is the transparency bit (70 bit 8),
+   * kept and not applied (AutoCAD applies it to a bitonal picture's background, which the file does not name).
+   */
+  | {
+      readonly kind: "picture";
+      readonly corners: readonly [Pt, Pt, Pt, Pt];
+      readonly clip: readonly Pt[] | null;
+      readonly file: string;
+      readonly bytes: Uint8Array;
+      readonly inverted?: boolean;
+      readonly fade?: number;
+      readonly brightness?: number;
+      readonly contrast?: number;
+      readonly transparent?: boolean;
+    }
   | {
       readonly kind: "arc";
       readonly center: Pt;
@@ -2932,12 +2949,21 @@ function imageEntity(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyl
   // clipping off (280 0), or a boundary that is the whole picture (what AutoCAD writes for an unclipped one), is no clip
   const boundary = numOf(e, 280, 1) === 0 ? [] : clipBoundary(e, size.y);
   const whole = boundary.length === 4 && boundary.every((p) => (near0(p.x) || near0(p.x - size.x)) && (near0(p.y) || near0(p.y - size.y)));
-  const clipped = boundary.length >= 3 && !whole ? boundary.map((p) => pixel(p.x, p.y)) : null;
+  // an inverted clip hides what its boundary holds, so a boundary that is the whole picture hides all of it: kept as a clip
+  const inverted = numOf(e, 290, 0) === 1;
+  const clipped = boundary.length >= 3 && (!whole || inverted) ? boundary.map((p) => pixel(p.x, p.y)) : null;
   const file = (rawOf(e, 1) ?? "").trim();
   const picture = file !== "" ? w.images.get(imageKey(file)) : undefined;
   if (file !== "" && picture) {
     const pts = corners.map((p) => applyPt(m, p)) as [Pt, Pt, Pt, Pt];
-    push(w, e.type, layer, { kind: "picture", corners: pts, clip: clipped ? clipped.map((p) => applyPt(m, p)) : null, file, bytes: picture }, style);
+    const display = {
+      inverted: clipped !== null && inverted,
+      fade: Math.min(100, Math.max(0, numOf(e, 283, 0))),
+      brightness: numOf(e, 281, 50),
+      contrast: numOf(e, 282, 50),
+      transparent: (numOf(e, 70, 1) & 8) !== 0,
+    };
+    push(w, e.type, layer, { kind: "picture", corners: pts, clip: clipped ? clipped.map((p) => applyPt(m, p)) : null, file, bytes: picture, ...display }, style);
     return;
   }
   if (file !== "") w.missing.add(file);
@@ -4773,7 +4799,17 @@ export interface DxfPlacement {
   readonly style: DxfStyle;
   readonly text?: TextTurn;
   /** an IMAGE's picture, its corners and clip in world units: `shape` is then its outline, for when it can't be placed */
-  readonly picture?: { readonly corners: readonly Pt[]; readonly clip: readonly Pt[] | null; readonly bytes: Uint8Array; readonly file: string; readonly source: DxfShape };
+  readonly picture?: {
+    readonly corners: readonly Pt[];
+    readonly clip: readonly Pt[] | null;
+    readonly bytes: Uint8Array;
+    readonly file: string;
+    readonly source: DxfShape;
+    /** the clip is inverted (shows outside the boundary) */
+    readonly inverted: boolean;
+    /** the fade, 0 to 100 (283) */
+    readonly fade: number;
+  };
   /** filled in its colour, with no pen: a solid hatch, a SOLID or a TRACE */
   readonly filled?: boolean;
   /** a fill's loops (even-odd), when it has holes or more than one loop; `shape` is then its first */
@@ -4833,7 +4869,7 @@ export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[
         return {
           ...base,
           shape: { kind: "polygon", points: outline, closed: true },
-          picture: { corners: s.corners.map(sc), clip: s.clip ? s.clip.map(sc) : null, bytes: s.bytes, file: s.file, source: s },
+          picture: { corners: s.corners.map(sc), clip: s.clip ? s.clip.map(sc) : null, bytes: s.bytes, file: s.file, source: s, inverted: s.inverted === true, fade: s.fade ?? 0 },
         };
       }
       case "strokes": {

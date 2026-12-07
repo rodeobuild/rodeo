@@ -3325,13 +3325,18 @@ function pictureOf(c: Ctx, type: string): Body {
   const size = m.rd2();
   const flags = m.bs();
   const clipping = m.bit();
-  m.byte(); // brightness
-  m.byte(); // contrast
-  m.byte(); // fade
-  if (c.f.v >= 1024) m.bit(); // clip mode
+  // brightness, contrast and fade (0 to 100 each) and, from R2010, the clip mode (0 outside, 1 inside): the DXF IMAGE's
+  // groups 281, 282, 283 and 290, so a DWG picture takes the same path as a DXF one (dxf.ts imageEntity)
+  const brightness = m.byte();
+  const contrast = m.byte();
+  const fade = m.byte();
+  const clipMode = c.f.v >= 1024 ? m.bit() : 0;
   const boundary = m.bs();
   const count = m.bl();
-  const pairs: Pair[] = [pair(90, version), ...at3(10, at0), ...at3(11, u), ...at3(12, v), ...at(13, size), pair(70, flags), pair(280, clipping), pair(71, boundary), pair(91, count)];
+  const pairs: Pair[] = [
+    pair(90, version), ...at3(10, at0), ...at3(11, u), ...at3(12, v), ...at(13, size), pair(70, flags), pair(280, clipping),
+    pair(281, brightness), pair(282, contrast), pair(283, fade), pair(290, clipMode), pair(71, boundary), pair(91, count),
+  ];
   for (let k = 0; k < count; k++) pairs.push(...at(14, m.rd2()));
   return { type, pairs };
 }

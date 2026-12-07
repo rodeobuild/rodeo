@@ -82,7 +82,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 97 | 1 | 15 | 3% | 86% | 2026-12-07 | IMAGE's display fields: brightness (281), contrast (282), fade (283), the transparency bit (70 bit 8) and the… |
+| [AutoCAD DXF (.dxf)](dxf.md) | 117 | 4 | 97 | 1 | 15 | 3% | 86% | 2026-12-07 | IMAGE's brightness (281) and contrast (282) (Open questions): a written formula would let them be applied in… |
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 90 | 0 | 77 | 3 | 10 | 0% | 86% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 87 | 1 | 75 | 2 | 9 | 1% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [ACIS (.sat, .sab)](sat.md) | 57 | 0 | 39 | 5 | 13 | 0% | 68% | 2026-12-07 | Read the procedural spline surfaces with no approximation (`rbblnsur`, `sweepsur`, `sumsur`, `skinsur`, `ref`… |

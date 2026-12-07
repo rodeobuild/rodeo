@@ -7,7 +7,7 @@
 // axis box of the corners, cut to the clip's box, and that a clip which misses the picture places nothing.
 
 import type { Pt } from "../core/types.ts";
-import { pictureCanvas, pictureFit, pictureShow, CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, needsCanvas, type PictureCanvas } from "./pictureFit.ts";
+import { pictureCanvas, pictureFit, pictureShow, CANVAS_MAX_PIXELS, CANVAS_MAX_SIDE, needsCanvas, pictureOpacity, type PictureCanvas } from "./pictureFit.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -156,6 +156,23 @@ const CANVAS_TOL = 1e-9;
   check(pictureCanvas(sq, null, 0, 4) === null, "a picture with no pixels gives no canvas");
   const flat = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }] as const;
   check(pictureCanvas(flat, null, 4, 4) === null, "corners that give no area give no canvas");
+}
+
+// ---- an inverted clip is a hole: never cut, the whole picture's box, and clipped away only when its boundary covers it
+
+{
+  const corners: Pt[] = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 6 }, { x: 0, y: 6 }];
+  const hole: Pt[] = [{ x: 3, y: 2 }, { x: 7, y: 2 }, { x: 7, y: 4 }, { x: 3, y: 4 }];
+  const fit = pictureFit(corners, hole, true);
+  check(typeof fit === "object" && fit.wholeForClip && fit.show.x0 === 0 && fit.show.x1 === 10 && fit.show.y1 === 6, "an inverted rectangle clip is a hole: the whole picture's box, never cut");
+  check(needsCanvas(corners, hole, true) && !needsCanvas(corners, hole, false), "an inverted clip takes the canvas path (a plain rectangle clip does not)");
+  check(pictureShow(corners, hole, true) !== "clipped away" && pictureShow(corners, hole, false) !== "clipped away", "an inverted clip inside the picture leaves it showing");
+  const covering: Pt[] = [{ x: -1, y: -1 }, { x: 11, y: -1 }, { x: 11, y: 7 }, { x: -1, y: 7 }];
+  check(pictureShow(corners, covering, true) === "clipped away", "an inverted clip whose boundary covers the picture leaves none of it");
+  check(pictureShow(corners, covering, false) !== "clipped away", "a plain clip round the picture keeps it whole");
+  check(Math.abs(pictureOpacity(40) - 0.6) < 1e-12 && pictureOpacity(0) === 1 && pictureOpacity(100) === 0, `a picture's opacity is 100 less its fade (${pictureOpacity(40)}, ${pictureOpacity(0)}, ${pictureOpacity(100)})`);
+  const canvas = pictureCanvas(corners, hole, 10, 6, undefined, undefined, true);
+  check(canvas !== null && canvas !== "clipped away" && canvas.inverted === true, "a canvas for an inverted clip is marked inverted");
 }
 
 console.log(failures === 0 ? "all checks pass" : `${failures} failed`);

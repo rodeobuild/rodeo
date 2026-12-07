@@ -6,7 +6,8 @@
 import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "../core/index.ts";
 import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
 import { lineStyleMaker } from "../import/dashes.ts";
-import { pictureFit, pictureShow, type PictureBox } from "../import/pictureFit.ts";
+import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "../import/pictureFit.ts";
+import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "../import/pictureRaster.ts";
 import { pictureSize } from "../import/svgImage.ts";
 import { MAX_NESTED_SUBPATHS, opacityPercent, type PdfColor, type PdfPage } from "../import/pdf.ts";
@@ -201,9 +202,15 @@ type PictureOutcome =
  * turned one, or one whose clip isn't a rectangle, is drawn on a canvas at its angle (drawPicture). Both drawn kinds are
  * PNG, and go in at the box the app uses: the cut rectangle, or the axis box of the corners cut to the clip's box.
  */
-function pictureOf(picture: { readonly corners: readonly Pt[]; readonly clip: readonly Pt[] | null; readonly bytes: Uint8Array }): PictureOutcome {
+function pictureOf(picture: {
+  readonly corners: readonly Pt[];
+  readonly clip: readonly Pt[] | null;
+  readonly bytes: Uint8Array;
+  readonly inverted?: boolean;
+}): PictureOutcome {
   const { corners, clip, bytes } = picture;
-  const fit = pictureFit(corners, clip);
+  const inverted = picture.inverted === true;
+  const fit = pictureFit(corners, clip, inverted);
   if (fit === "clipped away") return { kind: "clipped away" };
   const square = typeof fit === "object" && !fit.wholeForClip;
   if (typeof fit === "object" && square) {
@@ -221,10 +228,10 @@ function pictureOf(picture: { readonly corners: readonly Pt[]; readonly clip: re
     box = fit.show;
     raster = cutPicture(decoded, fit);
   } else {
-    const show = pictureShow(corners, clip);
+    const show = pictureShow(corners, clip, inverted);
     if (show === "clipped away") return { kind: "clipped away" };
     box = show;
-    raster = drawPicture(decoded, corners, clip);
+    raster = drawPicture(decoded, corners, clip, inverted);
   }
   if (!raster) return { kind: "outline", why: "IMAGE picture has no area (drawn as its outline)" };
   return { kind: "placed", box, bytes: raster.bytes, mime: "image/png", width: raster.width, height: raster.height };
@@ -272,14 +279,14 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
     const leftOut = (p: DxfPlacement): void => {
       skipped[p.type] = (skipped[p.type] ?? 0) + 1;
     };
-    type Item = { p: DxfPlacement; shape: NewShape; cls: number | undefined; attrs: Partial<Attributes> };
+    type Item = { p: DxfPlacement; shape: NewShape; cls: number | undefined; attrs: Partial<Attributes>; id?: string };
     // each add rebuilds the document, so the objects go in as one add, each with its class and
     // attributes, in the file's order; when the document refuses an add, its two halves go in
     // apart, down to the one object it cannot hold, which is left out
     const place = (items: readonly Item[]): void => {
       if (items.length === 0) return;
       try {
-        s.addObjects(layerId, items.map((it) => it.shape), items.map((it) => it.cls), items.map((it) => it.attrs));
+        s.addObjects(layerId, items.map((it) => it.shape), items.map((it) => it.cls), items.map((it) => it.attrs)).forEach((id, k) => (items[k].id = id));
         count += items.length;
       } catch {
         if (items.length === 1) {
@@ -330,6 +337,13 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
       for (const shape of shapes) items.push({ p, shape, cls, attrs });
     }
     place(items);
+    // a faded picture (283) is see-through by 100 less its fade, its pixels kept, as the app gives it (app/dxfImport.ts)
+    const byFade = new Map<number, string[]>();
+    for (const it of items) {
+      const fade = it.p.picture?.fade ?? 0;
+      if (it.id && it.shape.kind === "image" && fade > 0) byFade.set(fade, [...(byFade.get(fade) ?? []), it.id]);
+    }
+    for (const [fade, faded] of byFade) setLayerProps(s, faded, { opacity: Math.round(pictureOpacity(fade) * 100) });
     // the 3D surfaces (3DFACE, polyface and polygon meshes, MESH) are meshes, one per entity, filled in
     // their colour; one add per class, as the objects go, and a surface the document cannot hold is left out
     const attrsByColor = new Map<number, Partial<Attributes>>();

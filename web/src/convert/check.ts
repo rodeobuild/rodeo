@@ -197,6 +197,32 @@ await rejects("an empty DXF", () => readAny(new TextEncoder().encode("0\nSECTION
   check(!!tri && pixel(tri, 0, 0)[3] === 255 && pixel(tri, 3, 3)[3] === 0, `a triangle clip is opaque inside (top-left) and see-through outside (bottom-right) (${tri ? `${pixel(tri, 0, 0)[3]}, ${pixel(tri, 3, 3)[3]}` : "none"})`);
 }
 
+{
+  // an inverted triangle clip (290 1) over the top-left half, and a fade of 50 (283): the picture is hidden inside the
+  // triangle and shows outside it, its pixels kept, and the object is half see-through (its Photoshop Layer opacity)
+  const sq = encodePng(4, 4, 3, Uint8Array.from({ length: 48 }, (_, i) => (i * 5) & 255));
+  const dxf = [
+    "0", "SECTION", "2", "ENTITIES",
+    "0", "IMAGE", "8", "0", "340", "A2", "10", "0", "20", "0", "11", "1", "21", "0", "12", "0", "22", "1", "13", "4", "23", "4",
+    "70", "1", "280", "1", "281", "50", "282", "50", "283", "50", "290", "1",
+    "14", "-0.5", "24", "-0.5", "14", "3.5", "24", "-0.5", "14", "-0.5", "24", "3.5",
+    "0", "ENDSEC",
+    "0", "SECTION", "2", "OBJECTS",
+    "0", "IMAGEDEF", "5", "A2", "1", "sq.png",
+    "0", "ENDSEC", "0", "EOF",
+  ].join("\n");
+  const s = openVwx(blankDrawing("mm"));
+  const layer = designLayer(s);
+  placeDxf(s, layer, parseDxf(dxf, new Map(), new Map([["SQ.PNG", sq]])));
+  const obj = s.doc.objects(layer).find((o) => o.kind === "image" && o.shape !== null && o.shape.bbox !== null);
+  const png = decodePng(obj?.shape?.image ?? new Uint8Array());
+  const at = (x: number, y: number): number[] => [...png.rgba.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 4)];
+  check(!!obj && png.width === 4 && png.height === 4, `an inverted IMAGE is placed as a picture on its 4 by 4 box (${obj ? `${png.width} by ${png.height}` : "none"})`);
+  check(!!obj && at(0, 0)[3] === 0 && at(3, 3)[3] === 255, `an inverted triangle hides its corner and keeps the rest opaque in the picture (${obj ? `${at(0, 0)[3]}, ${at(3, 3)[3]}` : "none"})`);
+  const opacity = obj ? s.doc.records(obj.id).find((r) => r.name === "Photoshop Layer")?.fields.find((f) => f.name === "Opacity")?.value : undefined;
+  check(opacity === 50, `a fade of 50 makes the picture object 50% opaque (${String(opacity)})`);
+}
+
 // ---- the converter pages agree with the format table ----------------------------------------------------
 
 const pages = await import("./pages.ts").catch(() => null);

@@ -223,5 +223,57 @@ check(decodePicture(new Uint8Array([1, 2, 3])) === "not PNG or JPEG", "bytes tha
   check(decodePicture(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00])) === "not decoded", "a JPEG cut short is 'not decoded'");
 }
 
+// ---- inverted clip (clip mode 1: the picture shows outside the boundary and is hidden inside it)
+// An 8 by 8 picture whose pixel (x, y) is (10 + 20x, 10 + 20y, 100); its corners are the drawing's square 0 to 8, so canvas
+// pixel (x, y) is picture pixel (x, y). The boundary is the square 2 to 6 in drawing units.
+
+{
+  const N = 8;
+  const big = new Uint8Array(N * N * 3);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) big.set([10 + 20 * x, 10 + 20 * y, 100], 3 * (y * N + x));
+  const pic8 = decodePicture(encodePng(N, N, 3, big)) as DecodedPicture;
+  const corners: Pt[] = [{ x: 0, y: 0 }, { x: N, y: 0 }, { x: N, y: N }, { x: 0, y: N }];
+  const square: Pt[] = [{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 6 }, { x: 2, y: 6 }];
+  const triangle: Pt[] = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 0, y: 8 }];
+  const alphaAt = (png: { rgba: Uint8Array; width: number }, x: number, y: number): number[] => [...png.rgba.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 4)];
+  const decodeOut = (r: { bytes: Uint8Array } | null) => (r ? decodePng(r.bytes) : null);
+
+  // a plain clip cuts the canvas to its box (4 by 4 here), and every pixel of it is inside the clip
+  const plain = decodeOut(drawPicture(pic8, corners, square));
+  check(!!plain && plain.width === 4 && plain.height === 4 && [...plain.rgba.subarray(3)].filter((_, i) => i % 4 === 0).every((a) => a === 255), "a plain square clip is cut to its 4 by 4 box, opaque throughout");
+  const inv = decodeOut(drawPicture(pic8, corners, square, true));
+  check(!!inv && inv.width === N && inv.height === N, "an inverted square clip keeps the picture's whole 8 by 8 box");
+  // the picture with no clip, as the reference: the inverted clip's alpha must be 0 inside the boundary and 255 outside
+  const whole = decodeOut(drawPicture(pic8, corners, null));
+  if (inv && whole) {
+    const inside = alphaAt(inv, 3, 3);
+    const outside = alphaAt(inv, 0, 0);
+    const outBr = alphaAt(inv, 7, 7);
+    check(inside[3] === 0, `an inverted square clip hides the picture inside its boundary (pixel 3,3 alpha ${inside[3]})`);
+    check(outside[3] === 255 && outside[0] === 10 && outside[2] === 100 && outBr[3] === 255 && outBr[0] === 150, `and shows it outside, exact (pixel 0,0 ${outside.join(",")}, pixel 7,7 ${outBr.join(",")})`);
+    // away from the boundary's edges every pixel is the reference's colour or see-through, one or the other
+    let wrong = 0;
+    let shown = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const cx = x + 0.5;
+      const cy = y + 0.5;
+      const edgeNear = Math.min(Math.abs(cx - 2), Math.abs(cx - 6), Math.abs(cy - 2), Math.abs(cy - 6)) < 1;
+      if (edgeNear) continue;
+      const hidden = cx > 2 && cx < 6 && cy > 2 && cy < 6;
+      const got = alphaAt(inv, x, y);
+      if (hidden ? got[3] !== 0 : got[3] !== 255 || got[0] !== whole.rgba[4 * (y * N + x)]) wrong++;
+      if (!hidden) shown++;
+    }
+    check(wrong === 0 && shown > 0, `away from its edges the inverted clip is exact (${shown} pixels shown, ${wrong} wrong)`);
+  }
+
+  // a triangle boundary inverted: the picture shows in the corner the triangle leaves (drawing x + y > 8) and is hidden inside it
+  const tri = decodeOut(drawPicture(pic8, corners, triangle, true));
+  if (tri) {
+    check(alphaAt(tri, 1, 6)[3] === 0, `an inverted triangle clip hides the picture inside the triangle (pixel 1,6 alpha ${alphaAt(tri, 1, 6)[3]})`);
+    check(alphaAt(tri, 6, 1)[3] === 255, `and shows it where the triangle leaves it (pixel 6,1 alpha ${alphaAt(tri, 6, 1)[3]})`);
+  }
+}
+
 console.log(failures === 0 ? "\nall picture raster checks pass" : `\n${failures} check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);
