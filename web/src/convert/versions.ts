@@ -321,7 +321,11 @@ export const LEDGER: readonly FormatVersions[] = [
       row("asm", "Autodesk ShapeManager (AutoCAD 2004 and newer)", undefined, "20800 to 22300", "part", "no", "every number AutoCAD writes, from 2004's 20800 to 2018's 22300, read from public DWG and DXF files; a .sat or .sab file opens on its own, each body meshed by OpenCascade"),
     ],
   },
-  { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [row("8", "JT 8", undefined, undefined, "no", "no"), row("9", "JT 9", undefined, undefined, "no", "no"), row("10", "JT 10", undefined, undefined, "no", "no")] },
+  { format: "jt", name: "JT", extensions: ["jt"], group: "exchange", versions: [
+    row("8", "JT 8", undefined, "Version 8.0 / 8.1 in the 80-byte header", "part", "no", "three public 8.0 and 8.1 files read: the scene graph with its transforms, names, colours and units, and tri-strip shapes plain or packed (bitlength, Huffman, arithmetic); B-rep, PMI and line sets left out"),
+    row("9", "JT 9", undefined, "Version 9.5 in the 80-byte header", "no", "no", "the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry"),
+    row("10", "JT 10", undefined, "Version 10.x in the 80-byte header", "no", "no", "segments in XZ (LZMA2) read and the scene graph reads, but the topologically compressed shapes are not decoded yet: no geometry"),
+  ] },
   { format: "mvr", name: "My Virtual Rig", extensions: ["mvr"], group: "exchange", writes: "1.5", check: "mvr.xsd and gdtf.xsd (github.com/mvrdevelopment/tools) validate the scene and its GDTFs; pymvr and pygdtf (open-stage) read them", versions: [
       row("1.4", "MVR 1.4", undefined, 'verMajor="1" verMinor="4"', "part", "no", "two public files, 80 instruments: hanging point, unit, type, address, layer, and from the GDTF files inside each instrument's mode footprint, power, weight and beam"),
       row("1.5", "MVR 1.5", undefined, 'verMajor="1" verMinor="5"', "part", "part", "Stage's Import and Export MVR: each instrument's hanging point, unit, type, address and layer, with its mode footprint, power and beam from the GDTF files inside; export writes a GDTF per instrument type and passes the MVR and GDTF schemas and pymvr; its aim, trusses and other scene objects are left out; two public files read"),

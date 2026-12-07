@@ -34,6 +34,7 @@ export const RELEASES: readonly Release[] = [
 - Autodesk DWF and DWFx sheet sets open and import (File › Import › Import DWF…), each sheet a sheet layer with its lines, fills, text and colours.
 - Navisworks .nwc and .nwd models open and import (File › Import › Import Navisworks…) with their model tree, colours and properties.
 - Maya scenes (.ma and .mb) open and import (File › Import › Import Maya…): polygon meshes placed by their transforms and instances, in their shading colours, with Maya's primitives made from their settings.
+- JT 8 models open and import (File › Import › Import JT…) as their assembly, placed, named and coloured.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.

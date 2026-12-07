@@ -1,100 +1,123 @@
 # JT (.jt)
 
-Siemens' JT, the 3D visualisation and product-data exchange format, and the basis of ISO 14306. A JT file holds tessellated geometry (shape level-of-detail segments), the product structure (a logical scene graph), optional exact B-rep (XT B-Rep segments) and PMI (product and manufacturing information, the annotations on a model). It is a custom binary: a file header with the version as ASCII text, a table of contents of segments, then the data segments, compressed with zlib or LZMA in JT 10. The format is published: Siemens' JT v10 file format reference (rev B) is public, and ISO 14306 is paid. Rodeo has no JT reader or writer, and a `.jt` is refused by the converter, which has no reader for it.
+Siemens' JT, the 3D visualisation and product-data exchange format, and the basis of ISO 14306. A JT file holds tessellated geometry (shape level-of-detail segments), the product structure (a logical scene graph, LSG), optional exact B-rep (XT B-Rep segments) and PMI (product and manufacturing information). It is a custom binary: a header with the version as ASCII text, a table of contents (TOC) of segments, then the data segments, compressed with zlib (JT 8 and 9) or zlib or LZMA (JT 10).
 
 | | |
 |---|---|
 | Kind | exchange |
 | Extensions | `.jt` |
-| Versions | [docs/VERSIONS.md](../VERSIONS.md#jt-jt) has the import/export tick for every version |
-| Byte notes | none yet; the header and table of contents are in Siemens' JT reference documents (see References) |
-| Rodeo code | none yet. `.jt` is not in any extension table: the converter refuses it by name (`web/src/convert/read.ts` `refuse`) |
-| Checks | none |
-| References | Siemens, [JT v10 file format reference rev B](https://www.plm.automation.siemens.com/en_us/Images/JT-v10-file-format-reference-rev-B_tcm1023-233786.pdf) (published). JT-V10.5 Format Description, JT-v8.1 and JT-v95 references (cited by dxjt_toolkit; not opened). ISO 14306:2012 (JT 9.5), ISO 14306:2017 (JT 10.5 Rev-A), ISO 14306-3:2025 (Version 2), all paid. [ian-wigley/JT-Reader](https://github.com/ian-wigley/JT-Reader) (MIT; C#; JT 8.1, partial). [bitbybit3d/dxjt_toolkit](https://github.com/bitbybit3d/dxjt_toolkit) (closed prebuilt DLL, no source; reads JT 8.0 to 10.5, writes 8.1; its version list is a fact source). [cbsghost/oce-jt](https://github.com/cbsghost/oce-jt) (GPL-2.0; OCCT's JT reader fork, facts only). [Open-Cascade-SAS/JT-Assistant](https://github.com/Open-Cascade-SAS/JT-Assistant) (GPL-2.0; OCCT's own JT reader, facts only). Siemens JT Open toolkit (closed). |
-| Test files | none yet |
-| Last swept | 2026-12-06 against `baa91b41` |
+| Versions | [docs/VERSIONS.md](../VERSIONS.md#jt-jt) has the import/export tick for every version: JT 8 read in part; JT 9 and 10 read their scene graph but draw nothing until the topologically compressed shapes are decoded |
+| Byte notes | the header, TOC, segment headers and element headers are in this page's Versions and Ledger lines; the reference is Siemens' JT v10 file format reference rev B |
+| Rodeo code | `web/src/import/jt.ts` (reader: header, TOC, segments, elements, LSG, tri-strip shapes for JT 8), `web/src/import/jtCodecs.ts` (CDP codecs: NULL, BITLENGTH, JT 8 Huffman and arithmetic; the predictors), `web/src/import/lzma.ts` (LZMA, LZMA2 and the XZ container, from Pavlov's public-domain LzmaDec.c; no XZ check or index reading). Wired as the `jt` format in `web/src/app/meshImport.ts` (File › Import › Import JT…, File › Open, drop) and `web/src/convert/read.ts` (the converter). A shape in a zlib or XZ segment is read from its decoded payload (the first draft skipped every shape in a compressed segment; fixed by the planner, 2026-12-07). The skipped kinds are worded as nouns the import message counts ("44 shapes with a topologically compressed mesh (JT 9.5 and newer)"). Browser: san2 (850 parts, 1,543,195 triangles, a server rack cart with its drives and wheels, opens in 12.6 s), opening_protection_plate1 8.0 and example_block 8.1 draw; CoffeeMaker 9.5 says nothing could be imported and why |
+| Checks | `cd web && npx tsx src/import/jt.check.ts` (built-in: header, TOC, a segment, a hand-built tri-strip, BITLENGTH against hand-worked values, NULL and Huffman codecs on hand-built bytes, predictors, units). `JT_SAMPLES=<folder> npx tsx src/import/jt.check.ts` walks public files, one row per file. `cd web && npx tsx src/import/lzma.check.ts` (LZMA ALONE and RAW streams made by Python's lzma module, XZ with LZMA2 and CRC64 as JT 10 uses, LZMA2 stored chunks, refusals) |
+| References | Siemens, [JT v10 file format reference rev B](https://www.plm.automation.siemens.com/en_us/Images/JT-v10-file-format-reference-rev-B_tcm1023-233786.pdf) (published; read for the CDP bit order and BITLENGTH prefix, section 13.2.2). ISO 14306:2012 (JT 9.5), ISO 14306:2017 (JT 10.5), ISO 14306-3:2025: all paid, not read. [svr2kos2/JTReader](https://github.com/svr2kos2) (MIT, C#, JT 8 to 9.5; ported as facts for the element, node, attribute and codec layouts; licence in `web/public/licences/jtreader-svr2kos2.txt`). [ian-wigley/JT-Reader](https://github.com/ian-wigley/JT-Reader) (MIT, C#, JT 8.1; read, not ported). OCCT JT Assistant and oce-jt (GPL, facts only, not used). bitbybit3d/dxjt_toolkit (closed DLL; a source of samples and its version list only) |
+| Test files | 7 public files in `/Users/cal/Desktop/openvwx-scratch/version-samples/jt/`: JT 8.0 (2), 8.1 (1), 9.5 (3), 10.3 (1). `SOURCES.tsv` has each file's raw GitHub URL (bitbybit3d/dxjt_toolkit, `samples/`) and its git blob hash, matched to the local bytes. Licence: the repository's LICENSE covers the closed binary and says "All rights not explicitly granted above are reserved"; the samples are kept out of the repo and used for testing only |
+| Last swept | 2026-12-07 against `9b5abef2` |
 
 ## Versions
 
-How each version is told apart and what changed in its layout. Import/export ticks stay in docs/VERSIONS.md.
+How each version is told apart and what the reader sees in the public files. Import/export ticks stay in docs/VERSIONS.md.
 
-| Version | Marker in the file | What changes from the version before | Ledger |
+| Version | Marker in the file | What the reader sees | Ledger |
 |---|---|---|---|
-| JT 8.0 and 8.1 (about 2006 to 2010) | ASCII `Version 8.x` at the start of the file. Header layout in the JT 8.1 reference; not verified here | First layout in the survey; dxjt_toolkit writes 8.1 | ⬜ nothing read |
-| JT 9.5 (about 2010 to 2015) | ASCII `Version 9.5`. Per the JT 9.5 reference cited by dxjt_toolkit; not checked | ISO 14306:2012 is based on JT 9.5 | ⬜ nothing read |
-| JT 10.0 and 10.5 (about 2015 to 2026) | ASCII `Version 10.x`. JT 10 uses Move-to-Front decoding (dxjt_toolkit fixed it on 2023-06-15); 10.5 is the basis of ISO 14306:2017 | Segments compressed with zlib or LZMA; Move-to-Front vertex decoding | ⬜ nothing read |
-| JT Version 2 (ISO 14306-3:2025) | Not checked | Unknown; no open reader found | ⬜ nothing read |
+| JT 8.0 (san2, opening_protection_plate1) | ASCII `Version 8.0`; byte order U8 at 80 (0 = little-endian); TOC offset U32 at 85; LSG segment id at 89 | Header, TOC, all segments and elements read; LSG zlib; quantised shape LODs with BITLENGTH, Huffman and arithmetic CDPs (san2: the 94 shapes that were skipped now read) | 🟡 header, TOC, LSG and all three JT 8 CDP codecs read; Huffman and arithmetic are checked on hand-built data and on san2 only |
+| JT 8.1 (example_block) | ASCII `Version 8.1`, same layout | Header, TOC, LSG and one unquantised tri-strip read: 12 triangles | 🟡 geometry read for this file only |
+| JT 9.5 (CoffeeMaker, example_block, opening_protection_plate1) | ASCII `Version 9.5`; same header offsets as 8 | Header, TOC, LSG (zlib), groups, instances, parts, names read; every tri-strip LOD is topologically compressed or quantised, so counted in `skipped` (44, 1 and 2 shapes) | 🟡 structure read; shapes not |
+| JT 10.3 (example_block) | ASCII `Version 10.3`; TOC offset U64 at 85 and LSG id at 93; 32-byte TOC entries; header 109 bytes | Header and TOC read. Five segments (types 1, 3, 4 twice, 17) are XZ containers (magic `fd 37 7a 58 5a 00`, CRC64 check, one block with filter 0x21 = LZMA2): all five decode, the LSG to 6039 bytes. Type 31 is unknown. Shapes are topologically compressed: counted in `skipped` | 🟡 LSG and segments read; the TopoMesh shape is not |
+| JT Version 2 (ISO 14306-3:2025) | not seen | no file | ⬜ nothing read |
 
 ## Ledger
 
-Every part of the file, from the outside in. Nothing is read by Rodeo, so every line is ⬜.
+Every part of the file, from the outside in. Marks: ✅ understood and handled; 🟡 partly; ⬜ not read.
 
 ### File header and table of contents
 
-Code: none yet.
+Code: `readHeader`, `readJtFile` in `jt.ts`.
 
-- [ ] ⬜ **Version string** — all — Rodeo: — — ASCII `Version 8.x`, `9.5` or `10.x` at the start of the file (survey); exact field offsets are in Siemens' reference, not read here
-- [ ] ⬜ **Byte order and header fields** — all — Rodeo: — — byte-order flag and fixed header fields after the version string; not verified here
-- [ ] ⬜ **Table of contents (TOC) offset** — all — Rodeo: — — the header points at the TOC; its offset field not verified here
-- [ ] ⬜ **TOC entries (segment id, offset, length, attributes)** — all — Rodeo: — — each entry names one segment, its position and length, and its type attributes; layout in the Siemens reference
-- [ ] ⬜ **Segment ids (GUIDs)** — all — Rodeo: — — each segment type has a fixed GUID; the list of known ids is in the Siemens reference, not copied here
+- [ ] 🟡 **Version string** — 8.0, 8.1, 9.5, 10.3 — Rodeo: `readHeader` — checks: header (check 1) — `Version M.n`, versions 8 to 10 only; other versions refused by name.
+- [x] ✅ **Byte order** — 8, 9, 10 — Rodeo: `readHeader` — checks: header — byte 80 = 0 (little-endian); big-endian refused by name. Seen as 0 in all 7 public files.
+- [ ] 🟡 **Table of contents offset** — 8.x and 9.5 U32 at 85; 10.3 U64 at 85 — Rodeo: `readHeader` — checks: header, public walk — read on all 7 public files.
+- [ ] 🟡 **TOC entries** — 28-byte entries (8, 9), 32-byte (10) — Rodeo: `readJtFile` — checks: TOC (check 1), public walk — id, offset, length, attribute word; segment type is the top byte of the attribute word. Verified on all 7 files.
+- [ ] 🟡 **Segment ids (GUIDs)** — all — Rodeo: `readJtFile` — the TOC id must equal the segment's own id; checked on all 7 files, mismatch refused.
+
+### Segment headers
+
+Code: `readJtFile`.
+
+- [x] ✅ **Segment header (id, type, length)** — 8, 9, 10 — Rodeo: `readJtFile` — checks: segment (check 1) — 24 bytes; type and length must agree with the TOC entry, else refused.
+- [ ] 🟡 **Compression block (flag, length, algorithm byte)** — types 1, 2, 3, 4, 17, 18, 20, 24, 30 — Rodeo: `readJtFile` — flag 2 with algorithm 2 is zlib, read; flag 3 with algorithm 3 is LZMA, counted in `skipped`; algorithm 1 is raw. zlib seen on 8.x and 9.5 segments; LZMA seen on 10.3 (5 segments).
+- [x] ✅ **zlib segment data** — 8.0, 8.1, 9.5 — Rodeo: `inflate` from `export/flate.ts` (synchronous, Node and the browser; takes a whole zlib stream) — checks: walk over 6 public files.
+- [x] ✅ **LZMA segment data (XZ with LZMA2)** — 10.3 (5 segments, 7921 bytes) — Rodeo: `decodeXz` and `decodeLzma2` in `lzma.ts`, `readJtFile` — checks: lzma.check (XZ, CRC64 flag, LZMA2 stored and LZMA chunks, refusals); all 5 segments of 10.3 decode. A segment that fails to decode is counted in `skipped` with its reason. Not checked: multi-chunk LZMA2 streams (over 64 KB packed), which the public files do not contain.
+- [ ] 🟠 **Segment type 31** — 10.3 (one segment, compression not identified) — Rodeo: not walked, counted as unknown — seen in example_block_jt10.3.jt; the type is not named in the reference we read.
+
+JT 10 compresses segments with XZ, not with the 13-byte `.lzma` header or raw LZMA that the brief named. The compression block is flag 3 with algorithm 3; its data begins with the XZ stream header, then a block header whose filter is LZMA2 (chunks of stored or LZMA data, with reset flags). `lzma.ts` reads it (`decodeXz`).
+
+Segment types seen on the public files (count of segments): type 1 (LSG, one per file), 3 (meta), 4 (element list: nodes, attributes, property atoms), 6 (shape LOD, JT 9.5 and 8.x unquantised), 7, 8, 9, 10 (shape LODs in 8.x), 17 (XT B-Rep, 9.5 and 10.3), 31 (10.3, unknown).
+
+### Elements
+
+Code: `walkElements`, `readPropertyTable`, `censusJt`.
+
+- [x] ✅ **Element header (length, id, base type)** — 8, 9, 10 — Rodeo: `walkElements` — checks: walk over 6 files — length excludes its own four bytes; an end-of-elements marker is length 16; JT 8 has no element id in the header, JT 9 and up has it.
+- [x] ✅ **End-of-elements marker** — 8, 9, 10 — Rodeo: `walkElements` — the LSG has two (graph, then property atoms), read on 8.x and 9.5.
+- [ ] 🟡 **Object type ids (GUIDs)** — all — Rodeo: `TYPE_NAMES` in `jt.ts` — the names that appear on the public files, with counts from `censusJt`: Partition Node, Group Node, Instance Node, Part Node, Range LOD Node, Meta Data Node, Material Attribute, Geometric Transform Attribute, Tri-Strip Set Shape Node, Tri-Strip Set Shape LOD, Late Loaded Property Atom, String Property Atom, Floating Point Property Atom, Integer Property Atom, Date Property Atom, Property Proxy Meta Data, PMI Manager Meta Data, XT B-Rep. Other ids are counted as `unnamed <id>`.
 
 ### Logical scene graph (LSG)
 
-Code: none yet.
+Code: `readNode`, `walk`, `parseJt` in `jt.ts`.
 
-- [ ] ⬜ **LSG segment (product structure)** — all — Rodeo: — — the assembly tree of nodes: groups, parts, instances, with transforms and material and metadata references; not decoded
-- [ ] ⬜ **Group and part nodes** — all — Rodeo: — — node types of the LSG; not decoded
-- [ ] ⬜ **Instance and transform nodes** — all — Rodeo: — — instanced references and their placement matrices; not decoded
-- [ ] ⬜ **Property tables (material, colour, texture references)** — all — Rodeo: — — property atoms attached to LSG nodes; not decoded
+- [ ] 🟡 **Partition node (root)** — 8.0, 8.1, 9.5 — Rodeo: `readNode` — the root of the walk; its file name is kept as the model's name — checks: walk over 6 files.
+- [ ] 🟡 **Group node, instance node and part node** — 8.0, 8.1, 9.5 — Rodeo: `readNode`, `walk` — children of groups and instances placed by their transforms; a part's name comes from its property table; LOD nodes descend into their first (most detailed) child only. san2 gives 117 parts, CoffeeMaker 0 (shapes skipped).
+- [ ] 🟡 **Range LOD node** — 8.0, 8.1, 9.5 — Rodeo: `readNode` — first child only (highest detail).
+- [ ] 🟡 **Meta data node** — all — Rodeo: `readNode` — treated like a part for its children (a bug found and fixed in this round; the part was not reached before).
+- [ ] 🟡 **Geometric transform attribute (4×4)** — 8.x and 9.5 — Rodeo: `readTransform` — mask U16 with bit (15 − i) for element i; F64 or F32 by the remaining size; row-vector convention; world = local · parent (spec 6.1.2.10). Verified by placement of san2 parts (the caution label and daughter board sit where the file's bounding boxes put them).
+- [ ] 🟡 **Material attribute (diffuse colour)** — 8.x and 9.5 — Rodeo: `readDiffuse` — the diffuse RGBA of a part; ambient is read past. Seen on 8.0 and 8.1 parts.
+- [ ] 🟡 **Property tables (node id to key and value atoms)** — 8.x and 9.5 — Rodeo: `readPropertyTable`, `readAtom` — keys read by their name (JT_PROP_NAME gives part names); string and floating-point atoms read; date and integer atoms seen but not read into `extras`.
+- [x] ✅ **Units (JT_PROP_MEASUREMENT_UNITS)** — 8.0 (san2), 9.5 (CoffeeMaker) name inches; the others name nothing (taken as millimetres with a warning) — Rodeo: `jtUnitFactorMm` and `parseJt` — checks: units (jt.check) pin millimetres, metres, centimetres, inches, feet, mils and refuse an unknown name; `frame.mm` set from the file.
+- [ ] ⬜ **Late-loaded property atom links** — 8.x, 9.5 — Rodeo: followed by segment id and type to read the shape; the other links are not followed.
 
-### Shape level-of-detail (shape LOD) segments
+### Shape level of detail (shape LOD) segments
 
-Code: none yet.
+Code: `readTriStripJt8`, `readQuant`, `readList`, `dequantize`, `parseJt`.
 
-- [ ] ⬜ **Vertex shape (vertex data, normals, colours)** — all — Rodeo: — — vertex arrays of a shape; compressed in JT 10 (Move-to-Front decoding noted by dxjt_toolkit)
-- [ ] ⬜ **Tri-strip set shape** — all — Rodeo: — — triangle strips of a shape's tessellation; the main visual geometry
-- [ ] ⬜ **Polyline set shape** — all — Rodeo: — — polylines for edges and lines; not decoded
-- [ ] ⬜ **Point set shape** — all — Rodeo: — — point clouds in the model; not decoded
-- [ ] ⬜ **Per-vertex compression (quantisation and Move-to-Front)** — JT 10 — Rodeo: — — quantised values and Move-to-Front coding of vertex data; the fix in 2023 is noted by dxjt_toolkit, not the method
+- [ ] 🟡 **Tri-strip set shape LOD, JT 8, unquantised vertices** — 8.0, 8.1 — Rodeo: `readTriStripJt8` (bits per vertex 0: raw floats, lossless zlib or raw) — checks: check 2 (hand-built four-vertex strip gives two triangles with alternating winding); 8.1 example_block gives 12 triangles; opening_protection_plate1_jt8.0 gives 1012 triangles over 3 parts.
+- [ ] 🟡 **Tri-strip set shape LOD, JT 8, quantised vertices (BITLENGTH, Huffman and arithmetic CDP)** — 8.0 (san2) — Rodeo: `readTriStripJt8`, `readQuant`, `dequantize`, `readCdp` — dequantised value = code · (max − min) / (2^bits − 1) + min (spec 13.2.1). san2 now reads all shapes: 850 parts, 1,543,195 triangles, nothing skipped (was 117 parts and 2338 triangles with 94 shapes skipped). Checked: every Huffman and arithmetic CDP gives exactly its stated value count, and the strip indices fall inside their vertex count; the geometry is not compared with a reference renderer, and the dequantisation is checked by hand arithmetic only. The normal, texture and colour arrays of a quantised shape are read past and not kept.
+- [ ] 🟡 **Huffman CDP (codec 2), JT 8 probability tables** — 8.0 (san2, 88 shapes) — Rodeo: `readProbabilityTables`, `buildHuffmanTree`, `huffmanSymbols` in `jtCodecs.ts` — checks: a hand-built one-table Huffman CDP gives 11, 12, 11 (built-in); san2 reads its 88 shapes. Limits: a CDP with more than one probability table is refused, because the spec rev B has no Huffman codec and the order of several tables is not settled from the facts (svr2kos2 and the layout are the only source). Heap tie-breaking copied from svr2kos2 (MIT) so the tree shape matches.
+- [ ] 🟡 **Arithmetic CDP (codec 3), JT 8 probability contexts** — 8.0 (san2, 6 shapes) — Rodeo: `arithmeticSymbols` in `jtCodecs.ts` (16-bit range coder with cumulative counts, per svr2kos2's ArithmeticDecoder) — checks: san2's 6 shapes read with exact value counts and in-range indices; no hand-worked value test yet (the coder's state is long to work by hand). The spec rev B has the JT 10 form (ArithmeticCodec2, Annex B.3) and not this JT 8 form.
+- [ ] ⬜ **Tri-strip set shape LOD, JT 9.5** — 9.5 (CoffeeMaker 44, example_block 1, opening_protection_plate1 2) — Rodeo: counted in `skipped` as "a JT 9.5 tri-strip set (topologically compressed)". No 9.5 shape is read: the part and its name are kept, the geometry is not. Next lead: svr2kos2 `TopologicallyCompressedRepData` and `MeshDecoder`.
+- [ ] ⬜ **Tri-strip set shape LOD, JT 10 (topologically compressed)** — 10.3 (1 shape) — Rodeo: counted in `skipped`. Its LSG and all other segments now read (see Versions).
+- [ ] ⬜ **Polyline set, point set, primitive set shape LODs** — all — Rodeo: not read, not counted (the reader only meets tri-strip LODs in the public files).
+- [ ] 🟠 **Shape LOD types 6 to 16 (generic shape and LOD 0 to 9)** — 8.x, 9.5 — Rodeo: uncompressed segments carry their elements; only tri-strip LODs are read. Type 7 and 8 segments in 8.0 are shape LODs of other kinds (not identified in this round).
 
 ### B-rep segments
 
-Code: none yet.
-
-- [ ] ⬜ **XT B-Rep segment** — version not checked — Rodeo: — — exact B-rep carried as Parasolid XT data in the JT file; Rodeo's cadmpeg-xt already reads XT transmit files (for Vectorworks), so this is the closest route
-- [ ] ⬜ **JT B-Rep segment (topology and geometry)** — version not checked — Rodeo: — — JT's own B-rep (faces, loops, edges, surfaces); not decoded
-- [ ] ⬜ **B-rep attributes (per face and edge)** — JT — Rodeo: — — attributes attached to B-rep faces and edges; not decoded
+- [ ] ⬜ **XT B-Rep segment (type 17)** — 9.5 (2 in opening_protection_plate1, 1 in example_block); 10.3 (1, LZMA); none in CoffeeMaker — Rodeo: not decoded, counted as an element. Open: whether its bytes are a Parasolid transmit stream (header text `**PART`/`**ASSEMBLY` form); for a later session to hand to cadmpeg-xt. Not checked this round.
+- [ ] ⬜ **JT B-rep segment (topology and geometry)** — not in the public files — not read.
 
 ### PMI (product and manufacturing information)
 
-Code: none yet.
-
-- [ ] ⬜ **PMI segment (annotations)** — version not checked — Rodeo: — — dimensions, tolerances, notes and datums attached to the model; not decoded
-- [ ] ⬜ **PMI views and saved views** — JT — Rodeo: — — saved views and their settings for PMI; not decoded
-- [ ] ⬜ **PMI semantic data** — JT — Rodeo: — — machine-readable PMI, as opposed to text; not decoded
+- [ ] ⬜ **PMI Manager Meta Data** — 8.0 (1 in opening_protection_plate1, 55 in san2), 8.1 (1), 9.5 (1 in example_block, 2 in opening_protection_plate1) — Rodeo: seen by name in the census, not read.
 
 ### Meta data and compression
 
-Code: none yet.
-
-- [ ] ⬜ **Meta data segment (properties)** — all — Rodeo: — — key-value and property sets per node or part (names, part numbers, custom properties); not decoded
-- [ ] ⬜ **Zlib compressed segments** — JT 9.5 and up — Rodeo: — — segment data compressed with zlib; not decoded
-- [ ] ⬜ **LZMA compressed segments** — JT 10 — Rodeo: — — segment data compressed with LZMA (lzma linked statically in dxjt_toolkit since 2026); not decoded
+- [ ] 🟡 **Property proxy meta data** — 8.0, 8.1, 9.5 (up to 52 per file) — Rodeo: seen by name, not read.
+- [ ] ⬜ **Date property atom, integer property atom** — seen in CoffeeMaker and san2 — Rodeo: not read into `extras`.
 
 ## Open questions
 
-- The byte layout of the header, the TOC entries and the segment headers is in Siemens' PDFs, which were located but not opened in the survey. Every byte-level line above is therefore unverified.
-- JT 9.5 and 10.x sub-versions below 10.5 have no reader that was found to be tested. JT Version 2 (ISO 14306-3:2025) has no reader.
-- The Move-to-Front decoder in JT 10 was fixed in dxjt_toolkit in 2023; the method itself is not described in any source read.
-- Which segment kinds exist in JT 8.1 and in JT 9.5 but not in 10.x is not mapped.
-- No open JT writer exists for 9.x or 10.x; dxjt_toolkit writes 8.1 only and is closed.
+- Segment type 31 in JT 10.3 is not named in any reference read so far; it is counted as unknown and not walked.
+- JT 10 segments are XZ with LZMA2 (verified on 10.3). The spec rev B does not name the XZ container; the form was read from the file bytes (magic, CRC64 flag, LZMA2 filter id 0x21).
+- Units: san2 and CoffeeMaker name inches (25.4 mm each); a check of the converted sizes against a drawing of known size is still to do.
+- `frame.yUp` is set to false (Z up) and not verified against a file that states its up axis.
+- The dequantisation formula (spec 13.2.1) is checked by its own arithmetic in check 2 and by the san2 geometry placing in the caution label and daughter board; the file's bounding boxes were not compared numerically.
+- The JT 9.5 and JT 10 topologically compressed meshes are the largest gap: 44 + 1 + 2 shapes in the 9.5 files and 1 in 10.3 are skipped, so no 9.5 or 10 file draws geometry yet. The 8.1 block (example_block) and the 9.5 and 10.3 copies of the same block have the same triangle count and box, which is the test for the port.
 
 ## Next
 
-1. Read Siemens' JT v10 file format reference rev B (published) for the header, the TOC and the segment headers, and fill the first header and TOC lines from it, the only route to bytes without a clean-room reader.
-2. Read ian-wigley/JT-Reader (MIT) for the JT 8.1 header and segment layout, and check it against a JT 8.1 sample; that gives the first working header parse for the oldest version.
-3. Use the OCCT JT reader (JT-Assistant, GPL-2.0, facts only) and the oce-jt fork to see how a tri-strip set and an LSG node are decoded, and write Rodeo's own reader from the Siemens spec.
-4. Decode the tri-strip set shape for JT 9.5 and 10.x first: it is the visual geometry most JT files are made of, and it unlocks the shape LOD lines.
-5. Use cadmpeg-xt (already in `web/vendor/cadmpeg-xt`) to read the XT B-Rep segment, since it reads Parasolid XT transmit data; check that the segment's bytes are the same form before reusing it.
-6. Decode the LSG (product structure) so a JT import keeps its assembly tree and instance placements.
+1. Topologically Compressed Rep (JT 9.5 and 10 tri-strip LODs): the Dual VFMesh topology decoder, face and vertex records, positions and faces first (svr2kos2 TopoMesh and MeshDecoder, and the spec rev B reference code in Annex D.2: MeshCodec, MeshDecoder, DualVFMesh). It is the largest item: about 1,000 lines of reference code plus the chapter's field layouts. Check: example_block 9.5 and 10.3 against its 8.1 shape (same triangle count and box).
+2. The Int32 CDP2 and CDP3 codecs of JT 9 and 10 (spec 13.1.1, reference Annex B.1 to B.3 ArithmeticCodec2 and ProbContext2): needed by the TopoMesh decoder.
+3. The Deering normal codec and the normals and texture coordinates of the TopoMesh (may stay skipped and counted for the first pass).
+4. Find more public JT 9.x and 10.x files (JT2Go samples, OCCT JT test data, GitHub repositories with a licence). Blocked for now: the raw download needs disk space, and free space was under the brief's 8 GB floor (5.8 GB at the last check).
+5. Segment type 31 in JT 10.3: identify it from the reference and walk it.
+6. XT B-Rep segment (type 17): check whether its bytes are a Parasolid transmit stream, for cadmpeg-xt.
+7. Multi-table Huffman CDP: settle the table order from a file that has one, or drop the refusal if no file has it.

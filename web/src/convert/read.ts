@@ -319,6 +319,8 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/navisworks.ts")).navisworksModel(bytes, name);
     case "maya":
       return (await import("../import/maya.ts")).parseMaya(bytes, name);
+    case "jt":
+      return (await import("../import/jt.ts")).parseJt(bytes);
     case "gdtf":
       return (await import("../import/gdtf.ts")).parseGdtf(bytes).mesh;
     case "ndw":
