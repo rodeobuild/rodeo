@@ -60,7 +60,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-06 | Prove an arc's sweep and direction on a drawing: find a leaf line that starts at an arc's centre in a file wh… |
 | [MicroStation (.dgn)](dgn.md) | 44 | 0 | 26 | 8 | 10 | 0% | 59% | 2026-12-06 | Find a MicroStation-written V7 file (not DGNLib's) with a justified text, a rotated or scaled cell, a 3D arc… |
-| [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Write the spec's reading rule to match the code's tail read (the open question about 64 KB), and say in RODEO… |
+| [Rodeo file (.rodeo)](rodeo.md) | 33 | 26 | 5 | 0 | 2 | 79% | 94% | 2026-12-07 | Add a 4 GB file to the check, written and read by range, so the ZIP64 lines are tested at the size they exist… |
 | [3ds Max (.max)](max.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read BlenderMax's `file-structure.md` (in BlenderMax's docs) (GPL-3.0, so facts and a port of any logic, not… |
 | [Tekla Structures (.db1)](db1.md) | 29 | 0 | 0 | 0 | 29 | 0% | 0% | 2026-12-06 | Read tekla-db1-sdk's `src/container.cpp` (AGPL-3.0, so Rodeo can read it but porting needs the licence decisi… |
 | [CATIA (.CATPart, .CATProduct, .model)](catpart.md) | 27 | 0 | 0 | 0 | 27 | 0% | 0% | 2026-12-06 | Read cadmpeg's `catia.md` (Apache-2.0) for the nested V5_CFV2 container and the five variant families; that i… |

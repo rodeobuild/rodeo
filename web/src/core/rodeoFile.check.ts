@@ -5,7 +5,7 @@
 // manifest; a real blank drawing written by its own writer (EditSession.doc.write) as the model opens again
 // from the model's byte range; the file is sniffed by its first bytes; a newer version, a compressed entry and
 // a plain ZIP are refused with a plain reason, and a damaged byte in a kept file or the manifest is refused by
-// the entry's name (its CRC-32 differs); Python's zipfile and unzip -t (when there) test it clean.
+// the entry's name (its CRC-32 differs), as is a path listed twice; Python's zipfile and unzip -t (when there) test it clean.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -176,6 +176,10 @@ check(written.sources.get("s2")?.at === index.entries.get(s2.path)?.at, "each so
   check(why6.includes(s2.path) && /damaged/.test(why6), "checkEntry, reading it a piece at a time, refuses it by name too");
   const fine = await checkEntry(bytesSource(file), index.entries.get(s2.path)!).then(() => "ok", (e: unknown) => String(e));
   check(fine === "ok", "checkEntry passes the same kept file undamaged (over 3 pieces)");
+  // a path listed twice is refused, not read as whichever comes last
+  const twice = zipFiles([["mimetype", new TextEncoder().encode(RODEO_MIME)], ["sources/s1/a.txt", new TextEncoder().encode("one")], ["sources/s1/a.txt", new TextEncoder().encode("two")]], true);
+  const why8 = await readRodeoIndex(bytesSource(twice)).then(() => "", (e: unknown) => String(e));
+  check(/sources\/s1\/a\.txt is in it twice/.test(why8), `a path listed twice is refused: ${why8}`);
   // a damaged manifest is refused as damaged, not as something that isn't JSON
   const hurtManifest = file.slice();
   hurtManifest[m.at + 3] ^= 0x01;

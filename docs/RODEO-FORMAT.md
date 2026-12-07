@@ -61,7 +61,7 @@ UTF-8 JSON:
 
 - `version` is this specification's version. A reader refuses a file whose version is newer than it knows, saying so.
 - `model.encoding` names how `model/drawing` is written. Version 1 has one encoding, `vwx-records`: the record store Rodeo's drawing engine edits, written in the Vectorworks 2026 record layout (the layout `FORMAT.md` describes). It is an encoding of the model, not the file's format: a future encoding can replace it without changing the container, and readers go by this name.
-- `sources[].format` is the converter's id for the file's format (`convert/formats.ts`: "3dm", "pln", "rvt", "skp", "dwg"…), or "" when Rodeo doesn't know it.
+- `sources[].format` is the converter's id for the file's format (`convert/formats.ts`: "3dm", "pln", "rvt", "skp", "dwg"…), or "" when Rodeo doesn't know it. These ids are fixed: a format Rodeo renames keeps its id, so a file saved before still reads as that format.
 - `role` is `opened` (the drawing was made by opening this file) or `imported` (it came into a drawing that was already open, File › Import).
 - `edited` is whether the drawing has changed since this file came in (any edit, undone or not; only meaningful for `opened`). While it is false, saving the drawing in that file's own format writes the kept file as it is.
 - `at` is when it came in. `size` and `crc32` are the kept file's.
@@ -82,10 +82,11 @@ UTF-8 JSON:
 
 ## Reading
 
-1. Read the last 64 KB + 22 bytes; find the end of central directory record, then the ZIP64 locator and record before it.
-2. Read the central directory; for each entry, its local header's offset; read each local header (30 bytes, then its name and extra lengths) to find where its data starts.
-3. Read `rodeo.json`; check `format` and `version`.
-4. The model is the byte range of `model/drawing`; sources are the byte ranges of their paths.
+1. Read the last 65,535 + 22 + 20 bytes (the longest comment, the end of central directory record, and the ZIP64 locator before it). Search back from 22 bytes before the end for the end record's signature `PK\x05\x06`. If the 20 bytes before it are a ZIP64 locator (`PK\x06\x07`), read the ZIP64 end record where the locator points and take the entry count, directory size and directory offset from it.
+2. Read the central directory; for each entry, its local header's offset; read each local header (30 bytes, then its name and extra lengths) to find where its data starts. Refuse a file with a compressed entry, or with a path listed twice.
+3. Read `rodeo.json`; check its CRC-32, then `format` and `version`.
+4. Check each entry's CRC-32 when reading it, and refuse a damaged one by its path.
+5. The model is the byte range of `model/drawing`; sources are the byte ranges of their paths.
 
 ## Versions
 

@@ -522,7 +522,8 @@ export async function checkEntry(src: ByteSource, entry: RodeoEntry, signal?: Ab
 
 /**
  * Reads a Rodeo file's directory and manifest by range. Throws with a plain reason for a file that isn't
- * one, one a newer Rodeo wrote, or one whose entries were compressed (re-zipped by another tool).
+ * one, one a newer Rodeo wrote, one whose entries were compressed (re-zipped by another tool), one with a path
+ * listed twice, or one whose manifest is damaged (its CRC-32 differs).
  */
 export async function readRodeoIndex(src: ByteSource): Promise<RodeoIndex> {
   const notOne = (why: string): Error => new Error(`this isn't a Rodeo file Rodeo can read: ${why}`);
@@ -581,6 +582,7 @@ export async function readRodeoIndex(src: ByteSource): Promise<RodeoIndex> {
     if (lh.length < 30 || u32(lh, 0) !== LOCAL) throw notOne(`${path}'s entry is damaged`);
     const at = local + 30 + u16(lh, 26) + u16(lh, 28);
     if (at + size > src.size) throw notOne(`${path} runs past the file's end`);
+    if (entries.has(path)) throw notOne(`${path} is in it twice`);
     entries.set(path, { path, at, size, crc32: crc });
   }
   const manifestEntry = entries.get(RODEO_MANIFEST_PATH);
