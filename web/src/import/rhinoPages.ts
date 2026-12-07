@@ -7,8 +7,9 @@
 // The format, as openNURBS writes it: a 32-byte header ("3D Geometry File Format " and an 8-character
 // version), then chunks, each a 4-byte type code and a length (4 bytes before version 50, 8 after); a
 // code with the short bit carries its value in the length and has no body, and one with the CRC bit
-// ends its body with a 4-byte checksum. The settings table holds the view lists; the object table holds
-// one record per object, a detail's being an ON_DetailView class record holding its ON_3dmView.
+// ends its body with a 4-byte checksum. The settings table holds the view lists and the settings attributes (the
+// linetype display scale); the object table holds one record per object, a detail's being an ON_DetailView class
+// record holding its ON_3dmView.
 
 /** A camera as the file saves it, in the file's model units: Rhino's ON_Viewport. */
 export interface RhinoCamera {
@@ -48,6 +49,11 @@ export interface RhinoPages {
   readonly views: readonly RhinoView[];
   readonly named: readonly RhinoView[];
   readonly details: readonly RhinoDetail[];
+  /**
+   * the model's linetype display scale (ON_3dmSettings' m_linetype_display_scale), the first field of the settings
+   * attributes chunk that Rhino 4 and later write; null when the file has no such chunk (Rhino 3 and before)
+   */
+  readonly linetypeScale: number | null;
 }
 
 const SHORT = 0x80000000;
@@ -61,6 +67,8 @@ const VIEW_VIEWPORT = 0x2000823b;
 const VIEW_TARGET = 0x2000883b;
 const VIEW_NAME = 0x20008a3b;
 const VIEW_ATTRIBUTES = 0x20008c3b;
+/** TCODE_SETTINGS_ATTRIBUTES: a version byte (1.6 from Rhino 4 and 5, 1.7 from Rhino 6), then the linetype display scale */
+const SETTINGS_ATTRIBUTES = 0x20008134;
 const OBJECT_RECORD_TYPE = 0x82000071;
 const OPENNURBS_CLASS = 0x00027ffa;
 const CLASS_DATA = 0x0002fffc;
@@ -243,9 +251,14 @@ function read(b: Uint8Array, withDetails: boolean): RhinoPages | null {
   const views: RhinoView[] = [];
   const named: RhinoView[] = [];
   const details: RhinoDetail[] = [];
+  let linetypeScale: number | null = null;
   for (const table of kids(32, b.length)) {
     if (table.code === SETTINGS_TABLE) {
       for (const c of kids(table.start, table.body)) {
+        if (c.code === SETTINGS_ATTRIBUTES && c.body - c.start >= 9 && dv.getUint8(c.start) >> 4 === 1) {
+          const scale = dv.getFloat64(c.start + 1, true);
+          if (Number.isFinite(scale) && scale > 0) linetypeScale = scale;
+        }
         if (c.code !== VIEW_LIST && c.code !== NAMED_VIEW_LIST) continue;
         // the list's count, then a record per view
         const into = c.code === VIEW_LIST ? views : named;
@@ -274,7 +287,7 @@ function read(b: Uint8Array, withDetails: boolean): RhinoPages | null {
       }
     }
   }
-  return { views, named, details };
+  return { views, named, details, linetypeScale };
 }
 
 function unit(v: readonly number[]): [number, number, number] {

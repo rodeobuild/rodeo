@@ -444,6 +444,10 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
   }
   // the layouts, details and views, read from the file's own records (rhinoPages.ts)
   const chunks = readRhinoPages(bytes, s.details > 0);
+  // the model's linetype display scale is read but not applied: every public file has 1, and which dashes Rhino scales by
+  // it (printed ones shown in model views, or model-distance ones) is not settled (docs/formats/3dm.md, Open questions)
+  const scale = chunks?.linetypeScale ?? 1;
+  if (scale !== 1 && s.linetypes.some((lt) => lt.segments.some((seg) => !seg.line))) s.notes.push(`linetype display scale ${scale} not applied: dashes are drawn at scale 1`);
   const pages = pagesOf(s, chunks, name);
   const named = (chunks?.named ?? []).flatMap((v) => (v.camera ? [meshView(s, v.name, v.camera)] : []));
   const model = (chunks?.views ?? []).flatMap((v) => (v.kind === "model" && v.camera ? [meshView(s, v.name, v.camera)] : []));

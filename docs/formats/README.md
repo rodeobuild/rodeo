@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-81 pages, 4386 parts: 664 ✅, 2649 🟡, 389 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+81 pages, 4387 parts: 664 ✅, 2650 🟡, 389 🟠, 684 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -55,7 +55,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Archicad (.pln, .pla, .tpl)](pln.md) | 165 | 1 | 129 | 17 | 18 | 1% | 79% | 2026-12-07 | Wire the per-view element drawings (`geometry.ts`) into the import, so doors, windows, objects and stairs sho… |
 | [Vectorworks (.vwx, .sta, .mcd)](vwx.md) | 154 | 31 | 94 | 18 | 11 | 20% | 81% | 2026-12-07 | **Open a Rodeo-written 2026 or 2027 file in Vectorworks (or the free Vectorworks Viewer).** A Vectorworks 202… |
 | [Revit (.rvt, .rfa, .rte, .rft)](rvt.md) | 104 | 0 | 86 | 9 | 9 | 0% | 83% | 2026-12-07 | Open a 2010 to 2013 file end to end. Blocked: no public 2010 to 2013 sample found (see Open questions). The 2… |
-| [Rhino (.3dm)](3dm.md) | 98 | 7 | 71 | 9 | 11 | 7% | 80% | 2026-12-07 | Apply the model's linetype display scale (`m_linetype_display_scale`) to model-distance dashes, and read a pr… |
+| [Rhino (.3dm)](3dm.md) | 99 | 7 | 72 | 9 | 11 | 7% | 80% | 2026-12-07 | Read a printed hatch pattern at paper size (cut now only when it is model distances). Printed dashes are draw… |
 | [Blender (.blend)](blend.md) | 85 | 7 | 55 | 5 | 18 | 8% | 73% | 2026-12-07 | Compare the public 5.x files with Blender 5. Blender 4.4 cannot open them and no Blender 5 is installed. Need… |
 | [SketchUp (.skp)](skp.md) | 70 | 0 | 63 | 0 | 7 | 0% | 90% | 2026-12-06 | Elevated and tilted arcs as true 3D arcs: needs an arc kind in the 3D tree (moves the CArcCurve line; the tre… |
 | [Allplan (.ndw)](ndw.md) | 52 | 0 | 34 | 12 | 6 | 0% | 65% | 2026-12-07 | Arcs: no arc's end point meets a line or text in its file (0 of 44), so the sweep and its direction are still… |

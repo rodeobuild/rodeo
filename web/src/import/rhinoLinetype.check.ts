@@ -15,6 +15,7 @@ import { parse3dm, type RhinoMeshFile, type RhinoShape } from "./rhino.ts";
 import { readLinetypes } from "./rhinoLinetype.ts";
 import { readHatchPatterns } from "./rhinoHatch.ts";
 import { readProperties } from "./rhinoProperties.ts";
+import { readRhinoPages } from "./rhinoPages.ts";
 import { deflate, inflate } from "../export/flate.ts";
 
 let failures = 0;
@@ -332,6 +333,30 @@ const rhino: Rhino = await rhino3dm();
   f.destroy?.();
 }
 
+// --- the linetype display scale: the settings attributes chunk -----------------------------------------------------
+
+{
+  /** a file of only a settings table holding the given chunks, archive 70 (8-byte lengths) or 4 */
+  const fileOf = (archive: number, chunks: Uint8Array[]): Uint8Array => {
+    const wide = archive >= 50;
+    const head = new W().raw([..."3D Geometry File Format "].map((c) => c.charCodeAt(0))).raw([...String(archive).padStart(8, " ")].map((c) => c.charCodeAt(0)));
+    const end = wide ? new W().u32(0xffffffff).u32(0).u32(0).arr() : new W().u32(0xffffffff).u32(0).arr();
+    const table = chunk(0x10000015, Uint8Array.from(chunks.flatMap((c) => [...c]).concat([...end])), wide);
+    return new W().raw(head.arr()).raw(table).raw(end).arr();
+  };
+  // TCODE_SETTINGS_ATTRIBUTES: a version byte (major in the high nibble), the scale, then the plot colour and the rest
+  const attributes = (versionByte: number, scale: number, wide: boolean): Uint8Array =>
+    chunk(0x20008134, new W().u8(versionByte).f64(scale).u32(0).i32(0).i32(-1).i32(0).arr(), wide);
+  const v7 = readRhinoPages(fileOf(70, [attributes(0x17, 2.5, true)]), false);
+  check(v7?.linetypeScale === 2.5, `settings attributes 1.7 (archive 70): linetype display scale 2.5 (${v7?.linetypeScale})`);
+  const v4 = readRhinoPages(fileOf(4, [attributes(0x16, 0.25, false)]), false);
+  check(v4?.linetypeScale === 0.25, `settings attributes 1.6 (archive 4, 4-byte lengths): linetype display scale 0.25 (${v4?.linetypeScale})`);
+  const other = readRhinoPages(fileOf(70, [attributes(0x27, 3, true)]), false);
+  check(other !== null && other.linetypeScale === null, `settings attributes of another major version: not read (${other?.linetypeScale})`);
+  const none = readRhinoPages(fileOf(3, []), false);
+  check(none !== null && none.linetypeScale === null, `no settings attributes chunk (Rhino 3 and before): null (${none?.linetypeScale})`);
+}
+
 // --- the public files, when RHINO_SAMPLES names them --------------------------------------------------------------
 
 const dir = process.env.RHINO_SAMPLES;
@@ -347,8 +372,11 @@ if (dir) {
   walk(dir);
   let withTables = 0;
   let mismatches = 0;
+  const scales = new Map<string, number>();
   for (const p of list) {
     const bytes = new Uint8Array(readFileSync(p));
+    const scale = String(readRhinoPages(bytes, false)?.linetypeScale ?? "none");
+    scales.set(scale, (scales.get(scale) ?? 0) + 1);
     const mine = readLinetypes(bytes);
     const file = rhino.File3dm.fromByteArray(bytes);
     const t = file.linetypes();
@@ -371,6 +399,9 @@ if (dir) {
     file.destroy?.();
   }
   check(mismatches === 0, `public files: every linetype table agrees with rhino3dm (${list.length} files, ${withTables} with a table, ${mismatches} differ)`);
+  // every public file from Rhino 4 has the chunk, all with a scale of 1; none before has it
+  console.log(`     linetype display scales: ${[...scales].map(([k, n]) => `${k} ${n}`).join(", ")}`);
+  check([...scales.keys()].every((k) => k === "1" || k === "none"), "public files: every linetype display scale read is 1");
 }
 
 if (failures > 0) {
