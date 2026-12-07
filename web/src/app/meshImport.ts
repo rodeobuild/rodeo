@@ -29,7 +29,7 @@
 import { lineStyles, type NamedDashes } from "./lineStyles.ts";
 import { placeMeshLights } from "./meshLights.ts";
 import type { Attributes, ImageTextureSpec, MeshNode, NewShape } from "../core/index.ts";
-import { ifcReader, parseIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
+import { ifcReader, parseAnyIfc, releaseIfc, type IfcExtras } from "../import/ifc.ts";
 import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "../import/building.ts";
 import { countOf, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parse3dsZip, parseGltf, parseObj, parseObjZip, parseStl, treeFaces, treeLines, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeGroup, type MeshTreeNode, type MeshView } from "../import/mesh.ts";
@@ -194,7 +194,7 @@ const ACCEPT: Record<Format, string> = {
   gltf: ".glb,.gltf,.bin,.png,.jpg,.jpeg,.gif,.webp,.bmp,model/gltf-binary,model/gltf+json",
   "3ds": ".3ds,.png,.jpg,.jpeg,.gif,.bmp,.tga,.zip",
   stl: ".stl,model/stl",
-  ifc: ".ifc,.ifczip,.ifcxml",
+  ifc: ".ifc,.ifczip,.ifcxml,.ifcjson",
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
   "3dm": ".3dm",
   fbx: ".fbx",
@@ -246,7 +246,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["3ds", /\.3ds$/i],
   ["stl", /\.stl$/i],
   // an IFC-ZIP is read from its one .ifc; an IFC-XML is refused by name
-  ["ifc", /\.ifc(zip|xml)?$/i],
+  ["ifc", /\.ifc(zip|xml|json)?$/i],
   ["usd", /\.usd[acz]?$/i],
   ["3dm", /\.3dm$/i],
   ["fbx", /\.fbx$/i],
@@ -574,7 +574,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "ifc": {
       const reader = await ifcReader();
       try {
-        return parseIfc(bytes, reader);
+        return await parseAnyIfc(bytes, reader);
       } finally {
         releaseIfc();
       }

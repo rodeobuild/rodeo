@@ -10,7 +10,8 @@
 // Openings are voids already cut from what they open, so they are left out and counted. Grid axes and
 // annotation curves, which web-ifc doesn't mesh, come in as 2D lines (`shapes`), in plan. Each element's
 // property sets (its own and its type's) come with it as `extras.ifc`. An IFC-ZIP file is unzipped first;
-// IFC-XML is refused, as web-ifc does not read it. It reads what export/ifc.ts writes.
+// an IFC-XML or IFC-JSON file is turned into IFC-SPF text first (asIfcSpf, ifcText.ts), as web-ifc reads
+// neither. It reads what export/ifc.ts writes.
 
 import type { IfcAPI, PlacedGeometry, Vector } from "web-ifc";
 import type { NewShape } from "../core/types.ts";
@@ -347,6 +348,29 @@ function stepTokens(src: string, id: number): string[] | null {
 }
 
 /**
+ * An IFC-XML or IFC-JSON file's bytes as the IFC-SPF text parseIfc reads, with what the turning left out (inverse
+ * attributes, an assumed schema) as notes for the import's warnings; any other bytes as they are. The converter
+ * (ifcText.ts and its schema table) is loaded only for such a file. A file whose text starts with "<" or "{" but is
+ * not IFC is refused by the converter, with the reason.
+ */
+export async function asIfcSpf(bytes: Uint8Array): Promise<{ bytes: Uint8Array; notes: string[] }> {
+  const head = new TextDecoder().decode(bytes.subarray(0, 512)).replace(/^\uFEFF/, "").trimStart();
+  const xml = /^<(\?xml|ifcXML)/i.test(head);
+  if (!xml && !head.startsWith("{") && !head.startsWith("[")) return { bytes, notes: [] };
+  const text = new TextDecoder().decode(bytes);
+  const { ifcJsonToSpfWithNotes, ifcXmlToSpfWithNotes } = await import("./ifcText.ts");
+  const out = xml ? ifcXmlToSpfWithNotes(text) : ifcJsonToSpfWithNotes(text);
+  return { bytes: new TextEncoder().encode(out.spf), notes: [`read from IFC-${xml ? "XML" : "JSON"} through IFC-SPF`, ...out.notes] };
+}
+
+/** parseIfc for any of IFC's encodings: an IFC-XML or IFC-JSON file is turned into IFC-SPF first (asIfcSpf), its notes added to the warnings. */
+export async function parseAnyIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadOptions = {}): Promise<IfcMeshFile> {
+  const spf = await asIfcSpf(bytes);
+  const file = parseIfc(spf.bytes, reader, options);
+  return spf.notes.length ? { ...file, warnings: [...(file.warnings ?? []), ...spf.notes] } : file;
+}
+
+/**
  * The IFC file's elements as parts, in metres and y up as web-ifc places them (the file's length
  * unit already applied, so `frame` is 1000 mm to the unit).
  */
@@ -367,9 +391,10 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     }
     return parseIfc(zip.get(members[0])!(), reader, { ...options, files });
   }
-  // IFC-XML (.ifcxml) is the same schema in XML; web-ifc doesn't read it, so it is refused here
+  // IFC-XML (.ifcxml) is the same schema in XML; web-ifc doesn't read it, so it is turned into IFC-SPF before this
+  // (parseAnyIfc). Given here as it is, it is refused
   if (/^(﻿)?\s*(<\?xml|<ifcXML)/i.test(new TextDecoder().decode(bytes.subarray(0, 256)))) {
-    throw new Error("it is IFC-XML (.ifcxml), which Rodeo doesn't read; save it as IFC-SPF (.ifc) first");
+    throw new Error("it is IFC-XML (.ifcxml), which this reader takes only through parseAnyIfc");
   }
   // a STEP file, as IFC is, opens with its standard's number (after a byte order mark, maybe)
   if (!/^(﻿)?\s*ISO-10303-21;/.test(new TextDecoder().decode(bytes.subarray(0, 64)))) {

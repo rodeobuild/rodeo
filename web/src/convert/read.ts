@@ -20,7 +20,7 @@ import { parseHpgl } from "../import/hpgl.ts";
 import { dwfDrawing, readDwf } from "../import/dwf.ts";
 import { readEmf } from "../import/emf.ts";
 import { readWmf } from "../import/wmf.ts";
-import { parseIfc } from "../import/ifc.ts";
+import { parseAnyIfc } from "../import/ifc.ts";
 import { type MeshFile, jsonModelFormat, nearOrigin, objText, xmlModelFormat, parse3ds, parseGltf, parseObj, parseStl } from "../import/mesh.ts";
 import { openPdf, type PdfPage } from "../import/pdf.ts";
 import { looksLikeRodeo, readEntry, readExtras, readRodeoIndex } from "../core/rodeoFile.ts";
@@ -290,7 +290,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return parseStl(bytes, base);
     case "ifc":
       progress("Loading the IFC reader");
-      return parseIfc(bytes, await libraries().ifc());
+      return parseAnyIfc(bytes, await libraries().ifc());
     case "usdz":
       return parseUsd(bytes);
     case "3dm": {

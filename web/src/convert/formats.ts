@@ -24,7 +24,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "rvt", name: "Revit", long: "Revit project", readExtensions: ["rvt"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "pln", name: "Archicad", long: "Archicad project", readExtensions: ["pln", "pla", "tpl"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "ndw", name: "Allplan", long: "Allplan drawing file", readExtensions: ["ndw"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
-  { id: "ifc", name: "IFC", long: "IFC (BIM)", readExtensions: ["ifc", "ifczip", "ifcxml"], writeExtensions: ["ifc"], kind: "3d", mime: "application/x-step" },
+  { id: "ifc", name: "IFC", long: "IFC (BIM)", readExtensions: ["ifc", "ifczip", "ifcxml", "ifcjson"], writeExtensions: ["ifc"], kind: "3d", mime: "application/x-step" },
   { id: "skp", name: "SketchUp", long: "SketchUp model", readExtensions: ["skp"], writeExtensions: ["skp"], kind: "3d", mime: "application/vnd.sketchup.skp" },
   { id: "3dm", name: "Rhino", long: "Rhino 3DM", readExtensions: ["3dm"], writeExtensions: ["3dm"], kind: "3d", mime: "model/vnd.3dm" },
   { id: "glb", name: "glTF", long: "glTF binary", readExtensions: ["glb", "gltf"], writeExtensions: ["glb"], kind: "3d", mime: "model/gltf-binary" },
