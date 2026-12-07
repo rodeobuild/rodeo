@@ -18,6 +18,7 @@ import { textBaselines } from "../core/geometry.ts";
 import { type MarkerPath, markerPaths } from "../core/markers.ts";
 import { applyAffine, composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
+import { placedPlanLines } from "../core/planLines.ts";
 import { shadowOffset } from "../core/shadow.ts";
 import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import type {
@@ -437,7 +438,7 @@ function collect(
  * placing) when given, and cropped to `crop`.
  */
 function planItems(obj: ObjectInfo, m: Affine | null, crop: Clip | undefined, grayed: boolean, items: Item[], boxes: BBox[]): void {
-  const lines = obj.planLines;
+  const lines = placedPlanLines(obj);
   if (!lines) return;
   const at = (x: number, y: number): Pt => (m ? applyAffine(m, { x, y }) : { x, y });
   const attrs = drawnAttrs(obj, undefined);

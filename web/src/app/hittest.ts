@@ -3,7 +3,7 @@
 // locked, see scene.isLocked);
 // callers map the hit to the object they select with scene.unitOf().
 
-import type { BBox, ObjectInfo, Pt } from "../core/index.ts";
+import type { Affine, BBox, ObjectInfo, Pt } from "../core/index.ts";
 import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import {
@@ -89,7 +89,7 @@ function hitsObject(scene: Scene, view: View, obj: ObjectInfo, p: Pt, tol: numbe
   if (accept && !accept(obj)) return false;
   // a viewport's contents are cropped to its box, so nothing outside the box is hit
   if (obj.clip && outside(p, obj.clip, tol)) return false;
-  if (!obj.shape) return obj.planLines !== undefined && onPlanLines(obj.planLines, p, tol);
+  if (!obj.shape) return obj.planLines !== undefined && onPlanLines(obj.planLines, obj.planPlace, p, tol);
   const geom = scene.geometry(obj);
   if (!geom) return false;
   // a light object's mark is drawn round its point, a fixed size on screen
@@ -100,10 +100,13 @@ function hitsObject(scene: Scene, view: View, obj: ObjectInfo, p: Pt, tol: numbe
 }
 
 /** Whether `p` is within `tol` of the lines Top/Plan draws of a mesh, in pairs of points. */
-function onPlanLines(lines: Float64Array, p: Pt, tol: number): boolean {
+function onPlanLines(lines: Float64Array, m: Affine | undefined, p: Pt, tol: number): boolean {
+  // a symbol's mesh's lines are its own, placed by the instance (planPlace)
+  const x = (i: number): number => (m ? m.a * lines[i] + m.c * lines[i + 1] + m.e : lines[i]);
+  const y = (i: number): number => (m ? m.b * lines[i - 1] + m.d * lines[i] + m.f : lines[i]);
   for (let i = 0; i + 3 < lines.length; i += 4) {
-    const [ax, ay] = [lines[i], lines[i + 1]];
-    const [dx, dy] = [lines[i + 2] - ax, lines[i + 3] - ay];
+    const [ax, ay] = [x(i), y(i + 1)];
+    const [dx, dy] = [x(i + 2) - ax, y(i + 3) - ay];
     const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1)));
     if (Math.hypot(ax + t * dx - p.x, ay + t * dy - p.y) <= tol) return true;
   }

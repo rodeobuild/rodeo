@@ -7,7 +7,7 @@
 // None with the fill, pen and texture set here. Stood on a stage built in 3D (an extrude, a mesh or a
 // symbol with solids under the first click), it rises to the stage's top.
 
-import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "../../../core/index.ts";
+import { TEXTURE_BY_CLASS, TEXTURE_NONE, planLinesBox } from "../../../core/index.ts";
 import type { Attributes, EditSession, NewShape, Pt } from "../../../core/index.ts";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { placed } from "../../../app/detailShapes.ts";
@@ -139,7 +139,7 @@ export function stageTop(layerId: string, at: Pt, ground: number): number | null
   const seen = new Set<string>();
   let best: number | null = null;
   for (const obj of ctx.scene.index(layerId).objects) {
-    const box = obj.shape ? ctx.scene.geometry(obj)?.bbox : obj.planLines ? linesBox(obj.planLines) : null;
+    const box = obj.shape ? ctx.scene.geometry(obj)?.bbox : obj.planLines ? planLinesBox(obj) : null;
     if (!box || at.x < box.x0 || at.x > box.x1 || at.y < box.y0 || at.y > box.y1) continue;
     // a group's or symbol's parts all give the whole of it
     let top = obj;
@@ -155,19 +155,6 @@ export function stageTop(layerId: string, at: Pt, ground: number): number | null
     if (z !== null && (best === null || z > best)) best = z;
   }
   return best;
-}
-
-/** The box round a mesh's plan lines (four numbers a line); null for none. */
-function linesBox(lines: Float64Array): { x0: number; y0: number; x1: number; y1: number } | null {
-  if (lines.length < 2) return null;
-  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (let i = 0; i + 1 < lines.length; i += 2) {
-    box.x0 = Math.min(box.x0, lines[i]);
-    box.x1 = Math.max(box.x1, lines[i]);
-    box.y0 = Math.min(box.y0, lines[i + 1]);
-    box.y1 = Math.max(box.y1, lines[i + 1]);
-  }
-  return box;
 }
 
 const VIEWS: readonly { readonly view: PreviewView; readonly label: string }[] = [

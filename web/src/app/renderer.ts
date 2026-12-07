@@ -828,10 +828,18 @@ export class Renderer {
     const weightPx = attrs ? Math.max(1, attrs.lineWeight * 0.072) : 1;
     ctx.lineWidth = attrs && store.zoomLineThickness ? Math.max(1 / this.px, attrs.lineWeight * 0.0254 * layerScale) : weightPx / this.px;
     const [dx, dy] = [off?.dx ?? 0, off?.dy ?? 0];
+    // a symbol's mesh's lines are its own, placed by the instance (planPlace)
+    const m = obj.planPlace;
     ctx.beginPath();
     for (let i = 0; i + 3 < lines.length; i += 4) {
-      ctx.moveTo(lines[i] + dx, lines[i + 1] + dy);
-      ctx.lineTo(lines[i + 2] + dx, lines[i + 3] + dy);
+      if (m) {
+        const [ax, ay, bx, by] = [lines[i], lines[i + 1], lines[i + 2], lines[i + 3]];
+        ctx.moveTo(m.a * ax + m.c * ay + m.e + dx, m.b * ax + m.d * ay + m.f + dy);
+        ctx.lineTo(m.a * bx + m.c * by + m.e + dx, m.b * bx + m.d * by + m.f + dy);
+      } else {
+        ctx.moveTo(lines[i] + dx, lines[i + 1] + dy);
+        ctx.lineTo(lines[i + 2] + dx, lines[i + 3] + dy);
+      }
     }
     ctx.stroke();
     ctx.lineWidth = 1 / this.px;

@@ -26,6 +26,8 @@ import {
   composeAffine,
   isIdentity,
   readFillMapping,
+  SYMBOL_MATRIX,
+  instanceScale,
   readInstanceMatrix,
   readInstancePlacement,
   readPluginMatrix,
@@ -66,6 +68,7 @@ import { FONT_LIST, readFontList } from "./fonts.ts";
 import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
+import { planLinesBox } from "./planLines.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
@@ -377,13 +380,72 @@ const meshPlanCache = new WeakMap<Uint8Array, Float64Array | null>();
 function meshPlan(r: Rec): Float64Array | null {
   const cached = meshPlanCache.get(r.data);
   if (cached !== undefined) return cached;
+  const lines = meshPlanThrough(r, null);
+  meshPlanCache.set(r.data, lines);
+  return lines;
+}
+
+/**
+ * A 3D placement, as a symbol instance's matrix holds it: the images of the x, y and z axes, then where the origin
+ * goes, 12 numbers (p' = x·r0 + y·r1 + z·r2 + t).
+ */
+type Placement3 = readonly number[];
+
+const IDENTITY3: Placement3 = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+
+/** A symbol instance's 3D placement: its matrix, each axis scaled by the instance's own scale. */
+function instancePlacement3(d: Uint8Array): Placement3 {
+  if (d.length < SYMBOL_MATRIX + 96) return IDENTITY3;
+  const [sx, sy, sz] = instanceScale(d);
+  const k = [sx, sx, sx, sy, sy, sy, sz, sz, sz, 1, 1, 1];
+  return Array.from({ length: 12 }, (_, i) => f64(d, SYMBOL_MATRIX + 8 * i) * k[i]);
+}
+
+/** `inner` then `outer`: a point placed by inner, then by outer. */
+function composePlacement3(outer: Placement3, inner: Placement3): Placement3 {
+  const out: number[] = [];
+  // each of inner's rows (its axes, then its origin) carried by outer's axes; the origin also moved by outer's
+  for (let row = 0; row < 4; row++) {
+    const [x, y, z] = [inner[3 * row], inner[3 * row + 1], inner[3 * row + 2]];
+    for (let col = 0; col < 3; col++) out.push(x * outer[col] + y * outer[3 + col] + z * outer[6 + col] + (row === 3 ? outer[9 + col] : 0));
+  }
+  return out;
+}
+
+const placedMeshPlans = new WeakMap<Uint8Array, Map<string, Float64Array | null>>();
+
+/**
+ * A mesh's plan lines (meshPlan) as it shows placed by `p` (a symbol's mesh, placed by its instances): one that keeps
+ * z upright (turned about z, moved, scaled or mirrored) is its own plan, in its own frame (`upright`: the plan
+ * placement of `p` takes it to its place), shared by every such instance; one tilted is seen from above anew, placed.
+ */
+function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; upright: boolean } | null {
+  const size = Math.max(Math.hypot(p[0], p[1], p[2]), Math.hypot(p[3], p[4], p[5]), Math.hypot(p[6], p[7], p[8]));
+  const tol = 1e-9 * (size || 1);
+  if (Math.abs(p[2]) <= tol && Math.abs(p[5]) <= tol && Math.abs(p[6]) <= tol && Math.abs(p[7]) <= tol && Math.abs(p[8]) > tol) {
+    const own = meshPlan(r);
+    return own ? { lines: own, upright: true } : null;
+  }
+  let byPlace = placedMeshPlans.get(r.data);
+  if (!byPlace) placedMeshPlans.set(r.data, (byPlace = new Map()));
+  const key = p.join(",");
+  let lines = byPlace.get(key);
+  if (lines === undefined) byPlace.set(key, (lines = meshPlanThrough(r, p)));
+  return lines ? { lines, upright: false } : null;
+}
+
+/** meshPlan's lines with the mesh's points placed by `place` first (none: as stored). */
+function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
   const d = r.data;
   const n = d.length >= 0xd4 ? u32(d, 0xd0) : 0;
   let lines: Float64Array | null = null;
   if (n > 0 && 0xd4 + 28 * n <= d.length) {
     const at = (i: number): [number, number, number] => {
       const o = 0xd4 + 28 * i;
-      return [f64(d, o), f64(d, o + 8), f64(d, o + 16)];
+      const [x, y, z] = [f64(d, o), f64(d, o + 8), f64(d, o + 16)];
+      if (!place) return [x, y, z];
+      const m = place;
+      return [x * m[0] + y * m[3] + z * m[6] + m[9], x * m[1] + y * m[4] + z * m[7] + m[10], x * m[2] + y * m[5] + z * m[8] + m[11]];
     };
     // points at one place are one point, or a seam in a smooth mesh would read as its rim
     const places = new Map<string, number>();
@@ -435,7 +497,6 @@ function meshPlan(r: Rec): Float64Array | null {
     }
     lines = Float64Array.from(ends);
   }
-  meshPlanCache.set(r.data, lines);
   return lines;
 }
 
@@ -1591,11 +1652,53 @@ export class Model implements VwxDocument {
   private expandSymbol(inst: Rec, instId: string, layerId: string, outer: Affine = IDENTITY): ObjectInfo[] {
     const sym = this.symbols.get(u16(inst.data, 0x8e));
     if (!sym) return [];
-    return this.symbolDrawables(sym, composeAffine(outer, readInstancePlacement(inst.data)), 0).map(({ rec, shape, m, within }, n) => {
+    const out = this.symbolDrawables(sym, composeAffine(outer, readInstancePlacement(inst.data)), 0).map(({ rec, shape, m, within }, n) => {
       const info = this.info_(rec, `${instId}/${n}`, layerId, instId, shape, m);
       if (within.length) info.inClasses = within;
       return info;
     });
+    // the meshes of a definition with no 2D drawing show from above, as a mesh on a layer does (meshPlan)
+    for (const { rec, place, within } of this.symbolMeshes(sym, instancePlacement3(inst.data), 0)) {
+      const plan = placedMeshPlan(rec, place);
+      if (!plan?.lines.length) continue;
+      const m = composeAffine(outer, { a: place[0], b: place[1], c: place[3], d: place[4], e: place[9], f: place[10] });
+      const info = this.info_(rec, `${instId}/${out.length}`, layerId, instId, null, m);
+      // upright, the mesh's own lines with the placement to the layer; tilted, its lines seen from above, then outer
+      info.planLines = plan.lines;
+      const placeTo = plan.upright ? m : outer;
+      if (!isIdentity(placeTo)) info.planPlace = placeTo;
+      const box = planLinesBox(info);
+      if (box) info.bounds = box;
+      if (within.length) info.inClasses = within;
+      out.push(info);
+    }
+    return out;
+  }
+
+  /**
+   * The meshes a definition shows in Top/Plan, each with its 3D placement (`place`, the instances' matrices it is
+   * placed through) and `within` (as symbolDrawables gives it): those of a definition with no 2D drawing of its own
+   * (one with a 2D drawing shows only that), in it, its groups and the definitions it places, not those of a plug-in
+   * object or a light.
+   */
+  private symbolMeshes(sym: Rec, place: Placement3, depth: number): Array<{ rec: Rec; place: Placement3; within: number[] }> {
+    const found: Array<{ rec: Rec; place: Placement3; within: number[] }> = [];
+    if (depth > 8 || this.hasPlanGeometry(sym)) return found;
+    const collect = (parent: Rec): void => {
+      for (const c of objectChildren(parent)) {
+        if (this.notInPlan(parent, c) || this.unlistedPath(parent, c)) continue;
+        if (c.type === MESH) found.push({ rec: c, place, within: [] });
+        else if (c.type === GROUP) collect(c);
+        else if (c.type === 15) {
+          const inner = this.symbols.get(u16(c.data, 0x8e));
+          if (!inner) continue;
+          const own = this.names.get(c.classIndex) === NONE_CLASS ? [] : [c.classIndex];
+          for (const s of this.symbolMeshes(inner, composePlacement3(place, instancePlacement3(c.data)), depth + 1)) found.push({ ...s, within: [...own, ...s.within] });
+        }
+      }
+    };
+    collect(sym);
+    return found;
   }
 
   /**

@@ -21,7 +21,7 @@ import type {
   Visibility,
   VwxDocument,
 } from "../core/index.ts";
-import { imageBytes, withContainers } from "../core/index.ts";
+import { imageBytes, planLinesBox, withContainers } from "../core/index.ts";
 import { unionBBox } from "./geom.ts";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
@@ -73,19 +73,6 @@ class LiveEntry implements TopEntry {
   get visible(): boolean {
     return this.pickable(this.obj);
   }
-}
-
-/** The box round a mesh's plan lines (ObjectInfo.planLines: four numbers a line); null for none. */
-export function linesBox(lines: Float64Array): BBox | null {
-  if (lines.length < 2) return null;
-  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (let i = 0; i + 1 < lines.length; i += 2) {
-    if (lines[i] < box.x0) box.x0 = lines[i];
-    if (lines[i] > box.x1) box.x1 = lines[i];
-    if (lines[i + 1] < box.y0) box.y0 = lines[i + 1];
-    if (lines[i + 1] > box.y1) box.y1 = lines[i + 1];
-  }
-  return box;
 }
 
 export interface Selected {
@@ -484,7 +471,7 @@ export class Scene {
 
   /** Bounds of what is drawn of `obj`: its geometry's, cropped to its viewport; null when nothing shows. */
   private shownBox(obj: ObjectInfo): BBox | null {
-    const b = obj.planLines ? linesBox(obj.planLines) : (this.geometry(obj)?.bbox ?? null);
+    const b = obj.planLines ? planLinesBox(obj) : (this.geometry(obj)?.bbox ?? null);
     const c = obj.clip;
     if (!b || !c) return b;
     const x0 = Math.max(b.x0, c.x0);

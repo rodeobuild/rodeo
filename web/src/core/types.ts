@@ -495,6 +495,11 @@ export interface ObjectInfo {
    * model's meshes have a million of them.
    */
   planLines?: Float64Array;
+  /**
+   * where `planLines` are taken to on the layer, when they are a symbol's mesh's own (shared by the instances
+   * placing it upright); absent when they lie where they are. Read them placed with placedPlanLines (core/planLines.ts).
+   */
+  planPlace?: Affine;
   /** lines, arcs, polygons and polylines: the markers drawn at their first and last points (only those that show) */
   markers?: LineMarkers;
   /** the drop shadow it casts, when it casts one */

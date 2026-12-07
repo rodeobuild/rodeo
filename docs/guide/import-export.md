@@ -507,7 +507,7 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Scenes and the view the model was saved in become saved views.
 - A model placed with **Add Location** opens with its place and north as the drawing's georeferencing (**File › Document Settings › Georeferencing…**), unless the drawing already has one. Its shadow date and time aren't used.
 
-**Limits:** hidden geometry, dimensions and section planes are left out, and Rodeo says what it left out. Arcs that are raised or tilted come in as lines. A component's faces show in 3D but not in Top/Plan.
+**Limits:** hidden geometry, dimensions and section planes are left out, and Rodeo says what it left out. Arcs that are raised or tilted come in as lines.
 
 ### Archicad projects
 

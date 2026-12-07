@@ -13,6 +13,7 @@ import { isDerivedId } from "../../../app/scene.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage, toast } from "../../../app/toast.ts";
 import type { BBox, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue } from "../../../core/index.ts";
+import { placedPlanLines } from "../../../core/index.ts";
 import { placeKey } from "../docs/equipmentKey.ts";
 import type { Fixture } from "../fixture.ts";
 import { fixtures, writeFixtures } from "../instrument.ts";
@@ -153,7 +154,7 @@ function planLinesFor(s: EditSession, layerId: string, objects: readonly ObjectI
     if (drawn.has(o.id)) continue;
     const rims = parts.filter((c) => topOf(c).id === o.id && c.planLines?.length);
     for (const c of rims) {
-      const ends = c.planLines!;
+      const ends = placedPlanLines(c)!;
       for (let i = 0; i + 3 < ends.length; i += 4) line({ x: ends[i], y: ends[i + 1] }, { x: ends[i + 2], y: ends[i + 3] }, o);
     }
     const box = boxOf(o);
