@@ -312,12 +312,18 @@ export function pageEps(page: DrawnPage, title: string): Eps {
 
 /**
  * PostScript that defines each extra font of the page under its resource name (RodeoX1 and so on): a copy of
- * Helvetica in the face, with the glyph name of each code the font sets. CID fonts (CJK) are not written yet:
+ * Helvetica in the face, with the glyph name of each code the font sets, and a copy of Symbol for the arrows and
+ * maths signs. CID fonts (CJK) are not written yet:
  * their text is left out of the file's fonts (see the Eps type's charactersLeftOut).
  */
 function extraFontDefs(fonts: ReadonlyMap<string, FontSpec>): string[] {
   const out: string[] = [];
   for (const [name, spec] of fonts) {
+    if (spec.kind === "symbol") {
+      // Symbol in its own encoding, under the page's name for it
+      out.push(`/Rodeo${name} /Symbol findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall currentdict end definefont pop`);
+      continue;
+    }
     if (spec.kind !== "simple") continue;
     const base = FONTS[spec.face];
     const names = Array.from({ length: 256 }, (_, code) => (spec.names[code] ? `/${spec.names[code]}` : "/.notdef"));

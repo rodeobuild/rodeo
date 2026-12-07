@@ -31,7 +31,13 @@ export interface Piece {
 }
 
 /** What a writer needs to set an extra font: a simple font's glyph name for each code, or a CID font's collection. */
-export type FontSpec = { readonly kind: "simple"; readonly face: Face; readonly names: readonly (string | null)[] } | { readonly kind: "cid"; readonly collection: Collection };
+export type FontSpec =
+  | { readonly kind: "simple"; readonly face: Face; readonly names: readonly (string | null)[] }
+  | { readonly kind: "cid"; readonly collection: Collection }
+  | { readonly kind: "symbol" };
+
+/** The resource name of the Symbol font, one of the standard 14 every PDF viewer and PostScript printer has. */
+export const SYMBOL_FONT_NAME = "SY";
 
 /** The base faces' PostScript and PDF names. */
 export const BASE_FONT: Readonly<Record<Face, string>> = {
@@ -95,6 +101,47 @@ function collectionOf(u: number): Collection | "han" | null {
   return null;
 }
 
+/**
+ * The characters set in the Symbol font, by Unicode: [code in Symbol's built-in encoding, width from its AFM].
+ * Arrows, maths signs and the card suits, which no Helvetica has. Greek stays in the extra simple fonts.
+ */
+const SYMBOL_GLYPHS: ReadonlyMap<number, readonly [number, number]> = new Map<number, readonly [number, number]>([
+  [0x2190, [0xac, 987]], [0x2191, [0xad, 603]], [0x2192, [0xae, 987]], [0x2193, [0xaf, 603]], [0x2194, [0xab, 1042]], [0x21b5, [0xbf, 658]],
+  [0x21d0, [0xdc, 987]], [0x21d1, [0xdd, 603]], [0x21d2, [0xde, 987]], [0x21d3, [0xdf, 603]], [0x21d4, [0xdb, 1042]],
+  [0x2032, [0xa2, 247]], [0x2033, [0xb2, 411]], [0x2111, [0xc1, 686]], [0x2118, [0xc3, 987]], [0x211c, [0xc2, 795]], [0x2135, [0xc0, 823]],
+  [0x2200, [0x22, 713]], [0x2202, [0xb6, 494]], [0x2203, [0x24, 549]], [0x2205, [0xc6, 823]], [0x2207, [0xd1, 713]], [0x2208, [0xce, 713]],
+  [0x2209, [0xcf, 713]], [0x220b, [0x27, 439]], [0x220f, [0xd5, 823]], [0x2211, [0xe5, 713]], [0x2212, [0x2d, 549]], [0x2217, [0x2a, 500]],
+  [0x221a, [0xd6, 549]], [0x221d, [0xb5, 713]], [0x221e, [0xa5, 713]], [0x2220, [0xd0, 768]], [0x2227, [0xd9, 603]], [0x2228, [0xda, 603]],
+  [0x2229, [0xc7, 768]], [0x222a, [0xc8, 768]], [0x222b, [0xf2, 274]], [0x2234, [0x5c, 863]], [0x223c, [0x7e, 549]], [0x2245, [0x40, 549]],
+  [0x2248, [0xbb, 549]], [0x2260, [0xb9, 549]], [0x2261, [0xba, 549]], [0x2264, [0xa3, 549]], [0x2265, [0xb3, 549]], [0x2282, [0xcc, 713]],
+  [0x2283, [0xc9, 713]], [0x2284, [0xcb, 713]], [0x2286, [0xcd, 713]], [0x2287, [0xca, 713]], [0x2295, [0xc5, 768]], [0x2297, [0xc4, 768]],
+  [0x22a5, [0x5e, 658]], [0x22c5, [0xd7, 250]], [0x2329, [0xe1, 329]], [0x232a, [0xf1, 329]], [0x25ca, [0xe0, 494]],
+  [0x2660, [0xaa, 753]], [0x2663, [0xa7, 753]], [0x2665, [0xa9, 753]], [0x2666, [0xa8, 753]],
+]);
+
+/**
+ * Symbols the CJK collections have (every one of them is in the national standards their CMaps map: JIS X 0208,
+ * KS X 1001, GB 2312, CNS 11643) and the simple fonts don't: arrows, the reference mark, circled numbers, Roman
+ * numerals, the shapes, stars and maths signs of CJK text, and the squared units. In a line with CJK text they are
+ * set in its collection, so they match it; in a line without, those the Symbol font has (arrows, maths signs) are
+ * set in Symbol, and the rest (※, ①, ㎡) in the Japanese collection, as Han alone is.
+ */
+const CJK_SYMBOLS: ReadonlySet<number> = new Set<number>([
+  ...range(0x2190, 0x2199), 0x21d2, 0x21d4, // arrows, ⇒ ⇔
+  0x2025, 0x2032, 0x2033, 0x203b, // ‥ ′ ″ ※
+  0x2103, 0x2116, 0x2121, ...range(0x2160, 0x216b), ...range(0x2170, 0x217b), // ℃ № ℡, Roman numerals
+  0x2200, 0x2202, 0x2203, 0x2207, 0x2208, 0x220b, 0x221a, 0x221d, 0x221e, 0x2220, 0x2227, 0x2228, 0x2229, 0x222a, 0x222b, 0x222c, 0x2234, 0x2235, 0x223d,
+  0x2252, 0x2260, 0x2261, 0x2266, 0x2267, 0x226a, 0x226b, 0x2282, 0x2283, 0x2286, 0x2287, 0x22a5, 0x2312, // ∀ ∂ … ⊥ ⌒
+  ...range(0x2460, 0x2473), // ① to ⑳
+  0x25a0, 0x25a1, 0x25b2, 0x25b3, 0x25bc, 0x25bd, 0x25c6, 0x25c7, 0x25cb, 0x25ce, 0x25cf, 0x25ef, // ■ □ ▲ △ ▼ ▽ ◆ ◇ ○ ◎ ● ◯
+  0x2605, 0x2606, 0x2640, 0x2642, 0x266a, // ★ ☆ ♀ ♂ ♪
+  0x338e, 0x338f, 0x339c, 0x339d, 0x339e, 0x33a1, 0x33c4, // ㎎ ㎏ ㎜ ㎝ ㎞ ㎡ ㏄
+]);
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+
 /** A PDF literal string's byte: the character itself when printable ASCII, else its octal escape. */
 function escapeByte(b: number): string {
   if (b === 0x28 || b === 0x29 || b === 0x5c) return `\\${String.fromCharCode(b)}`;
@@ -128,8 +175,11 @@ interface Unit {
   font: string;
   inner: string;
   em: number;
-  /** a CJK character's collection, or "han" for an ideograph until its line's context resolves it */
-  cjk?: Collection | "han";
+  /**
+   * a CJK character's collection; "han" for an ideograph and "symbol" for one of CJK_SYMBOLS, until its line's
+   * context resolves it
+   */
+  cjk?: Collection | "han" | "symbol";
   u: number;
 }
 
@@ -141,6 +191,8 @@ interface Unit {
 export class PdfText {
   private readonly simple: SimpleFont[] = [];
   private readonly cjkChars = new Map<Collection, Set<number>>();
+  /** the characters set in the Symbol font */
+  private readonly symbols = new Set<number>();
   private readonly specs = new Map<string, FontSpec>();
   private page = new Set<string>();
   /** characters written as "?" because no font Rodeo writes has them */
@@ -164,7 +216,8 @@ export class PdfText {
   /**
    * A line set in `face` as pieces: each a font and the PDF string for the characters it sets, with their
    * widths. Tabs become spaces; other control characters are dropped. Each character that no font has
-   * (Arabic, Hebrew, emoji and the like) is written as "?" and, when `counted`, added to `unwritten`.
+   * (Arabic, Hebrew, emoji and the like, and CJK symbols in a line with no CJK text) is written as "?" and,
+   * when `counted`, added to `unwritten`.
    */
   pieces(line: string, face: Face, counted = true): Piece[] {
     const isBold = face === "F2" || face === "F4";
@@ -186,12 +239,15 @@ export class PdfText {
           const hi = (u >> 8) & 0xff;
           const lo = u & 0xff;
           units.push({ font: "", inner: escapeByte(hi) + escapeByte(lo), em: cjkEm(u), cjk: coll, u });
+        } else if (CJK_SYMBOLS.has(u) || SYMBOL_GLYPHS.has(u)) {
+          units.push({ font: "", inner: "", em: 0, cjk: "symbol", u });
         } else if (extraCapable(u)) {
           const slot = this.slotFor(face, u);
           units.push({ font: slot.name, inner: escapeByte(slot.code), em: glyphWidth(u, isBold) / 1000, u });
         } else this.unwrit(units, face, counted);
       }
     }
+    this.resolveSymbols(units);
     this.resolveHan(units);
     return this.merge(units);
   }
@@ -204,18 +260,39 @@ export class PdfText {
   }
 
   /**
-   * Ideographs take the collection of the nearest CJK character in their line that is not an ideograph (kana
-   * before or after, hangul, bopomofo), and Japanese when there is none: Han alone reads as Japanese.
+   * A symbol is set in Symbol when Symbol has it, unless its line has CJK text and its collection has it too;
+   * else it is a CJK character of two bytes, whose collection resolveHan gives as an ideograph's.
+   */
+  private resolveSymbols(units: Unit[]): void {
+    const cjkLine = units.some((unit) => unit.cjk !== undefined && unit.cjk !== "symbol");
+    units.forEach((unit, i) => {
+      if (unit.cjk !== "symbol") return;
+      const glyph = SYMBOL_GLYPHS.get(unit.u);
+      if (glyph && !(cjkLine && CJK_SYMBOLS.has(unit.u))) {
+        units[i] = { font: SYMBOL_FONT_NAME, inner: escapeByte(glyph[0]), em: glyph[1] / 1000, u: unit.u };
+        this.symbols.add(unit.u);
+        this.specs.set(SYMBOL_FONT_NAME, { kind: "symbol" });
+        return;
+      }
+      unit.inner = escapeByte((unit.u >> 8) & 0xff) + escapeByte(unit.u & 0xff);
+      unit.em = 1;
+    });
+  }
+
+  /**
+   * Ideographs and CJK symbols take the collection of the nearest CJK character in their line that is neither
+   * (kana before or after, hangul, bopomofo), and Japanese when there is none: Han alone reads as Japanese.
    */
   private resolveHan(units: Unit[]): void {
+    const named = (c: Unit["cjk"]): c is Collection => c !== undefined && c !== "han" && c !== "symbol";
     const pick = (i: number): Collection | null => {
-      for (let j = i - 1; j >= 0; j--) if (units[j].cjk && units[j].cjk !== "han") return units[j].cjk as Collection;
-      for (let j = i + 1; j < units.length; j++) if (units[j].cjk && units[j].cjk !== "han") return units[j].cjk as Collection;
+      for (let j = i - 1; j >= 0; j--) if (named(units[j].cjk)) return units[j].cjk as Collection;
+      for (let j = i + 1; j < units.length; j++) if (named(units[j].cjk)) return units[j].cjk as Collection;
       return null;
     };
     units.forEach((unit, i) => {
       if (unit.cjk === undefined) return;
-      const coll = unit.cjk === "han" ? (pick(i) ?? "JP") : unit.cjk;
+      const coll = named(unit.cjk) ? unit.cjk : (pick(i) ?? "JP");
       unit.font = coll;
       if (!this.cjkChars.has(coll)) this.cjkChars.set(coll, new Set());
       this.cjkChars.get(coll)?.add(unit.u);
@@ -281,6 +358,13 @@ export class PdfText {
           `/FirstChar ${FIRST_CODE} /LastChar 255 /Widths [${widths.join(" ")}] /ToUnicode %%${root + 1}%% 0 R >>`,
       );
       objects.push({ data: toUnicode(f.unicodes.flatMap((u, code) => (u === null ? [] : [[code, u] as const])), 1) });
+    }
+    if (this.symbols.size > 0) {
+      // a standard 14 font in its built-in encoding: nothing to embed or encode, a ToUnicode for text extraction
+      const root = objects.length;
+      roots.set(SYMBOL_FONT_NAME, root);
+      objects.push(`<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /ToUnicode %%${root + 1}%% 0 R >>`);
+      objects.push({ data: toUnicode([...this.symbols].map((u) => [SYMBOL_GLYPHS.get(u)?.[0] ?? 0, u] as const).sort((a, b) => a[0] - b[0]), 1) });
     }
     for (const coll of this.cjkChars.keys()) {
       const c = CJK[coll];

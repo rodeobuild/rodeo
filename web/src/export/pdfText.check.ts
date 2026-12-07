@@ -29,7 +29,8 @@ const LINES = [
   "Czech: ě ř ů ť ď ň",
   "Greek: Αθήνα αβγδ ΩΣ",
   "Cyrillic: Привет мир ё Ё",
-  "Japanese: 日本語のテキスト ひらがな カタカナ ｶﾀｶﾅ 全角ＡＢＣ",
+  "Japanese: 日本語のテキスト ひらがな カタカナ ｶﾀｶﾅ 全角ＡＢＣ ※→①㎡",
+  "Signs: A → B ⇒ C ≤ 5 ≠ 6 ∞ − 1 ♥",
   "Korean: 한국어 텍스트",
   "Traditional: 繁體中文 注音 ㄅㄆㄇ",
 ];
@@ -89,16 +90,30 @@ const one = (line: string, face: "F1" | "F2" | "F3" | "F4" = "F1") => t.pieces(l
 }
 {
   const before = t.unwritten;
-  const p = t.pieces("→", "F1");
-  check(t.unwritten === before + 1 && p[0].bytes === "(?)", "an arrow is written as ? and counted");
-  t.pieces("→", "F1", false);
+  const p = t.pieces("ب", "F1");
+  check(t.unwritten === before + 1 && p[0].bytes === "(?)", "an Arabic letter is written as ? and counted");
+  t.pieces("ب", "F1", false);
   check(t.unwritten === before + 1, "a drop shadow's repeat of a character is not counted again");
+  const jp = t.pieces("注意※ 北→", "F1");
+  check(jp.map((x) => x.font).join(" ") === "JP F1 JP" && jp[0].em === 3 && t.unwritten === before + 1, "※ and → in a Japanese line are set in JP, a full em each, and not counted");
+  const kr = t.pieces("한국 ①", "F1");
+  check(kr[kr.length - 1].font === "KR", "① in a Korean line takes the hangul collection");
+  check(t.pieces("日 ㎡", "F1").every((x) => x.font !== "F1" || x.bytes === "( )"), "㎡ beside Han alone takes JP");
+  const latin = t.pieces("N → ≤ ※", "F1");
+  check(latin.map((x) => x.font).join(" ") === "F1 SY F1 SY F1 JP", `→ and ≤ in a Latin line take Symbol, ※ the JP collection (${latin.map((x) => x.font).join(" ")})`);
+  check(latin[1].bytes === "(\\256)" && latin[1].em === 0.987 && latin[3].bytes === "(\\243)", "→ is Symbol's 0xAE, 987 wide; ≤ its 0xA3");
+  check(t.unwritten === before + 1, "Symbol and CJK symbols are not counted as unwritten");
+  const ja = t.pieces("北≤", "F1");
+  check(ja[1]?.font === "SY", "≤ (not among the CJK symbols) takes Symbol even in a Japanese line");
+  check(t.spec("SY")?.kind === "symbol", "the Symbol font's spec says so, for the EPS writer");
   check(one("a\tb").map((x) => x.bytes).join("") === "(a b)", "a tab is a space");
   check(one("a\u0001b").map((x) => x.bytes).join("") === "(ab)", "other control characters are dropped");
 }
 {
   const f = t.finish();
   check(f.roots.has("X1") && f.roots.has("JP"), "finish names the extra font and the JP collection");
+  const sy = f.objects[f.roots.get("SY") ?? 0];
+  check(typeof sy === "string" && sy.includes("/BaseFont /Symbol") && !sy.includes("/Encoding") && sy.includes("/ToUnicode %%"), "the Symbol font is the standard one in its own encoding, with a ToUnicode");
   const x1 = f.objects[f.roots.get("X1") ?? 0];
   check(typeof x1 === "string" && x1.includes("/Differences [32 /") && x1.includes("/ToUnicode %%"), "a simple font's dictionary has /Differences by glyph name and a ToUnicode reference");
   const jp = f.objects[f.roots.get("JP") ?? 0];

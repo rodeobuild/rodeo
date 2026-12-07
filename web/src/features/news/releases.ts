@@ -87,7 +87,7 @@ export const RELEASES: readonly Release[] = [
 - Export EPSF writes pictures and a preview layout programs show, and keeps see-through colours on printers that can draw them.
 - Opening a Photoshop document says which layers have effects, and reads text layers' font and size, vector masks, guides and slices.
 - 3D solids in DWG and DXF files bring their lofted, swept and blended faces, and edges along intersection curves, where those faces were left out before.
-- PDF export writes text in every European language, Greek, Cyrillic, Japanese, Korean and Chinese, and the euro sign, dashes and curly quotes, where before they came out as question marks.
+- PDF export writes text in every European language, Greek, Cyrillic, Japanese, Korean and Chinese, the euro sign, dashes and curly quotes, arrows, maths signs, ※, circled numbers and ㎡, where before they came out as question marks.
 - PDF import brings stencil pictures in their colour, form fields' values, and simplified Chinese text.
 - ACIS files (.sat and .sab) open on their own, each body meshed and coloured as the file colours it: File > Import > Import ACIS…, File > Open or a drop.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
