@@ -920,6 +920,9 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
         const c = classOf.made(tag);
         if (c !== undefined) s.setClassVisibility(c, "hidden");
       }
+      // each part's property sets (an IFC or STEP part's) as records on its mesh: the meshes are placed depth first, a
+      // node's parts before its groups', so they pair with the tree's parts in that order (symbols' meshes aside)
+      carryProperties(s, layerId, [made.id, ...made.ids], treeParts(tree.top));
       textures = textureOf.made();
       if (model.lights?.length) lights = placeMeshLights(s, layerId, model.lights, (p) => [p[0] * mm, p[1] * mm, p[2] * mm], (d) => [d[0], d[1], d[2]], classOf, lightSkips).length;
       return made;
@@ -1007,14 +1010,15 @@ function propertiesOf(p: MeshPart): PropertySets | undefined {
  * those meshes, the ones in the group `top` holds, in document order. Nothing is attached when the meshes
  * can't be paired with the parts one to one.
  */
-function carryProperties(s: NonNullable<typeof store.session>, layerId: string, top: string, placed: readonly MeshPart[]): void {
+function carryProperties(s: NonNullable<typeof store.session>, layerId: string, top: string | readonly string[], placed: readonly MeshPart[]): void {
   const sets = placed.map(propertiesOf);
   if (!sets.some(Boolean)) return;
+  const tops = new Set(typeof top === "string" ? [top] : top);
   const inTop = (id: string | null): boolean => {
-    for (let at = id; at; at = s.doc.object(at)?.parentId ?? null) if (at === top) return true;
+    for (let at = id; at; at = s.doc.object(at)?.parentId ?? null) if (tops.has(at)) return true;
     return false;
   };
-  const meshes = s.doc.objects(layerId).filter((o) => o.type === MESH_TYPE && (o.id === top || inTop(o.parentId)));
+  const meshes = s.doc.objects(layerId).filter((o) => o.type === MESH_TYPE && (tops.has(o.id) || inTop(o.parentId)));
   if (meshes.length !== placed.length) return;
   const records = propertyRecords(s, sets.filter((x): x is PropertySets => !!x), false);
   meshes.forEach((m, i) => {
@@ -1027,6 +1031,11 @@ function carryProperties(s: NonNullable<typeof store.session>, layerId: string, 
 /** Whether no layer of the drawing holds anything yet (a drawing just made for the file being opened). */
 function drawingIsEmpty(s: NonNullable<typeof store.session>): boolean {
   return s.doc.layers().every((l) => s.doc.objects(l.id).length === 0);
+}
+
+/** A tree node's parts, depth first: its own, then each group's in order (the order addMeshModel places them). */
+function treeParts(n: MeshTreeNode): MeshPart[] {
+  return [...n.parts, ...n.groups.flatMap(treeParts)];
 }
 
 /** Every container of a tree, each symbol's once. */

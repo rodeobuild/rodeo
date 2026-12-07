@@ -34,7 +34,7 @@ export interface StepLayers {
 }
 
 /** One entity of the DATA section: its type ("" for a complex instance) and the text between its outer parentheses, strings kept. */
-interface Statement {
+export interface Statement {
   readonly type: string;
   readonly args: string;
 }

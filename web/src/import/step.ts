@@ -16,13 +16,14 @@
 // A STEP part takes the name of its file's presentation layer as its tag (stepLayers.ts reads the layers from the
 // text, as occt gives none), so the layers come in as classes.
 
-import { type MeshFile, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
+import { type MeshFile, type MeshLine, type MeshPart, type MeshTreeGroup, type MeshTreeNode } from "./mesh.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "./occt.ts";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
-import { srgbEncode } from "./stepColours.ts";
+import { srgbEncode, styledColours } from "./stepColours.ts";
 import { splitStepBytes } from "./stepSplit.ts";
 import { boxOfPositions, layerOfMesh, layersOfStep, type StepLayers } from "./stepLayers.ts";
-import { layerOfPlacedBox, placedSolidsOf, type PlacedSolid } from "./stepAssembly.ts";
+import { layerOfPlacedBox, placedHitOf, placedSolidsOf, type PlacedFile, type PlacedSolid } from "./stepAssembly.ts";
+import { graphicalPmiOf, pmiSetsOf, type PmiSets } from "./stepPmi.ts";
 import { gunzip } from "./gzip.ts";
 import { unzip } from "./zip.ts";
 
@@ -176,13 +177,18 @@ function pieces(bytes: Uint8Array, batch: number): Uint8Array[] {
   return splitStepBytes(bytes, batch) ?? [bytes];
 }
 
+/** A STEP piece's text that may hold more than B-rep solids and layers: tessellated geometry, PMI or its values. */
+const STEP_MORE = /TESSELLATED|TRIANGULATED|COORDINATES_LIST|PRESENTATION_LAYER_ASSIGNMENT|ANNOTATION_|PROPERTY_DEFINITION|GEOMETRIC_TOLERANCE|DIMENSIONAL_SIZE|POLYLINE/;
+
 /** The meshes of the piece being read, what was left out, and the piece's layers (a STEP piece's; null for IGES). */
 interface Walk {
   meshes: readonly OcctMesh[];
   readonly skipped: Record<string, number>;
   layers: StepLayers | null;
-  /** the file's solids placed in the top frame, with their layers (null when the piece has no layers or no metric unit) */
+  /** the file's B-rep solids placed in the top frame, with their layers (null when the piece has no layers or no metric unit) */
   placed: readonly PlacedSolid[] | null;
+  /** a STEP piece's PMI values by product name (its Object Info sets), null when it has none */
+  products: ReadonlyMap<string, PmiSets> | null;
   /** an IGES file's level of a part, by its name and box in millimetres (null for other formats) */
   levelOf: ((name: string, box: { lo: readonly number[]; hi: readonly number[] }) => number | undefined) | null;
   /** an IGES file's level names (its 406 form 3 definitions), by level number */
@@ -197,7 +203,7 @@ type Rgb = NonNullable<MeshPart["color"]>;
  */
 async function readShapes(format: string, all: readonly Uint8Array[], read: (occt: Occt, bytes: Uint8Array, p: OcctParams) => OcctResult, load: OcctLoader, progress?: (text: string) => void, levels: IgesLevels | null = null): Promise<MeshFile> {
   const refusal = new Error(`no shapes could be read from this ${format} file`);
-  const walk: Walk = { meshes: [], skipped: {}, layers: null, placed: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
+  const walk: Walk = { meshes: [], skipped: {}, layers: null, placed: null, products: null, levelOf: levels ? (name, box) => levelOfPart(levels.list, levels.unitMm, name, box) : null, levelNames: levels?.names ?? new Map() };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
   let meshCount = 0;
   for (let i = 0; i < all.length; i++) {
@@ -210,21 +216,29 @@ async function readShapes(format: string, all: readonly Uint8Array[], read: (occ
     } catch {
       r = null;
     }
-    if (!r || !r.success) {
-      if (all.length === 1) throw refusal;
-      walk.skipped["unread part"] = (walk.skipped["unread part"] ?? 0) + 1;
-      continue;
-    }
-    walk.meshes = r.meshes;
-    // occt gives no layers: a STEP piece's are read from its own text (stepLayers.ts)
-    // (only when the piece has a layer at all: most files have none, and reading every entity costs a parse)
+    const got: OcctResult | null = r && r.success ? r : null;
+    const ok = got !== null;
+    if (!ok && all.length > 1) walk.skipped["unread part"] = (walk.skipped["unread part"] ?? 0) + 1;
+    // occt gives no layers, and none of a STEP file's tessellated geometry or PMI: those are read from the piece's own
+    // text (stepLayers.ts, stepTessellated.ts, stepPmi.ts). Only a piece that holds them reads its entities (a parse)
     const text = format === "STEP" ? new TextDecoder("latin1").decode(bytes) : "";
-    walk.layers = text.includes("PRESENTATION_LAYER_ASSIGNMENT") ? layersOfStep(text) : null;
-    // the solids as the file places them: a mesh takes the layer of the solid it is, by where it sits
-    walk.placed = walk.layers ? placedSolidsOf(walk.layers) : null;
-    meshCount += r.meshes.length;
+    const more = format === "STEP" && STEP_MORE.test(text);
+    const layers = more ? layersOfStep(text) : null;
+    walk.layers = layers && text.includes("PRESENTATION_LAYER_ASSIGNMENT") ? layers : null;
+    // the solids as the file places them: a mesh takes the layer of the solid it is, by where it sits, and its product's PMI
+    const placed: PlacedFile | null = layers ? placedSolidsOf(layers) : null;
+    walk.placed = placed ? placed.solids.filter((s) => s.kind === "brep") : null;
+    walk.products = layers ? pmiSetsOf(layers, {}) : null;
+    walk.meshes = got ? got.meshes : [];
     const piece: MeshTreeNode = { parts: [], groups: [], instances: [] };
-    collect(r.root, piece, walk);
+    if (got) collect(got.root, piece, walk);
+    const tess = placed ? tessellatedTreeOf(placed, text, walk.skipped, walk.products) : { node: null, count: 0 };
+    if (tess.node) mergeInto(piece, tess.node);
+    // a batch keeps the file's skeleton, where its annotations are: only the first batch takes their lines, so none is counted twice
+    const pmiLines = layers && i === 0 ? graphicalPmiOf(layers, walk.skipped) : [];
+    if (pmiLines.length > 0) top.groups.push(pmiGroupOf(pmiLines));
+    if (!ok && all.length === 1 && tess.count === 0) throw refusal;
+    meshCount += (got ? got.meshes.length : 0) + tess.count;
     mergeInto(top, piece);
   }
   if (meshCount === 0) throw refusal;
@@ -255,11 +269,15 @@ function collect(node: OcctNode, into: MeshTreeNode, walk: Walk): void {
     if (!mesh) continue;
     const name = node.name || mesh.name;
     // the layer the file puts the mesh's solid on becomes its tag, the class it comes in
-    const box = walk.layers || walk.levelOf ? boxOfPositions(mesh.attributes.position.array) : null;
+    const box = walk.placed || walk.layers || walk.levelOf ? boxOfPositions(mesh.attributes.position.array) : null;
     // a mesh takes its solid's layer where its place settles it, else the layer of its product's name
     const placedLayer = walk.placed && box ? layerOfPlacedBox(walk.placed, box) : undefined;
     const layer = placedLayer !== undefined ? placedLayer : walk.layers && box ? layerOfMesh(walk.layers, name, box) : walk.levelOf && box ? walkLevel(walk.levelOf(name, box), walk.levelNames) : undefined;
-    for (const part of partsOf(mesh, name, walk)) into.parts.push(typeof layer === "string" ? { ...part, tag: layer } : part);
+    // the product the mesh's solid is (by its place), else the mesh's own name: its PMI values go on its parts
+    const hit = walk.placed && box ? placedHitOf(walk.placed, box) : undefined;
+    const sets = walk.products?.get(hit?.product || name);
+    const extras = sets ? { extras: { step: { sets } } } : {};
+    for (const part of partsOf(mesh, name, walk)) into.parts.push({ ...part, ...extras, ...(typeof layer === "string" ? { tag: layer } : {}) });
   }
   for (const child of node.children) {
     if (child.children.length === 0) {
@@ -326,4 +344,63 @@ function rgb(c: readonly [number, number, number]): Rgb {
   const clamp = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
   const srgb = (v: number): number => srgbEncode(clamp(v));
   return { r: srgb(c[0]), g: srgb(c[1]), b: srgb(c[2]) };
+}
+
+/** The tessellated bodies of a placed file as a tree (each body in the groups its products make), its triangles placed, and how many triangles it holds. */
+function tessellatedTreeOf(file: PlacedFile, text: string, skipped: Record<string, number>, products: ReadonlyMap<string, PmiSets> | null): { node: MeshTreeNode | null; count: number } {
+  for (const [reason, n] of Object.entries(file.skipped)) skipped[reason] = (skipped[reason] ?? 0) + n;
+  if (file.copies > 0) skipped["tessellated copy of a solid"] = (skipped["tessellated copy of a solid"] ?? 0) + file.copies;
+  const bodies = file.solids.filter((s) => s.kind === "tessellated");
+  if (bodies.length === 0) return { node: null, count: 0 };
+  // a colour the file gives a body or one of its faces, as written (sRGB), by the entity it styles
+  const colours = new Map<number, Rgb>();
+  for (const c of styledColours(text)) colours.set(c.item, { r: c.color[0], g: c.color[1], b: c.color[2] });
+  const top: MeshTreeNode = { parts: [], groups: [], instances: [] };
+  let count = 0;
+  for (const body of bodies) {
+    let into = top;
+    for (const name of body.path) {
+      let group = into.groups.find((g) => g.name === name);
+      if (!group) {
+        group = { name, parts: [], groups: [], instances: [] };
+        into.groups.push(group);
+      }
+      into = group;
+    }
+    const name = body.product || "Body";
+    const sets = products?.get(name);
+    const extras = sets ? { extras: { step: { sets } } } : {};
+    const parts = new Map<string, MeshPart>();
+    for (const face of body.faces ?? []) {
+      const c = colours.get(face.id) ?? colours.get(body.shape);
+      const key = c ? `${c.r},${c.g},${c.b}` : "";
+      let part = parts.get(key);
+      if (!part) {
+        part = { name, faces: [], ...(c ? { color: c } : {}), ...(body.layer ? { tag: body.layer } : {}), ...extras };
+        parts.set(key, part);
+      }
+      for (const t of face.triangles) {
+        part.faces.push(t);
+        count++;
+      }
+    }
+    into.parts.push(...parts.values());
+  }
+  return { node: top, count };
+}
+
+/**
+ * The graphical PMI as one group on the class "PMI", a group in it for each annotation (by the name of the plane or
+ * callout it is drawn on, which graphicalPmiOf gives as each line's tag), so a file's dozens of annotations don't each
+ * make a class of their own.
+ */
+function pmiGroupOf(lines: readonly MeshLine[]): MeshTreeGroup {
+  const byName = new Map<string, MeshTreeGroup>();
+  for (const l of lines) {
+    const name = l.tag ?? "PMI";
+    let g = byName.get(name);
+    if (!g) byName.set(name, (g = { name, parts: [], groups: [], instances: [], lines: [], tag: "PMI" }));
+    g.lines!.push({ ...l, tag: "PMI" });
+  }
+  return { name: "PMI", parts: [], groups: [...byName.values()], instances: [], tag: "PMI" };
 }

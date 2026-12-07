@@ -256,6 +256,8 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 - Each assembly comes in as a group named after its node, and each part as a mesh named after it.
 - A part's faces keep the colour the file gives them, the same numbers the file writes, so a part with coloured faces comes in as one mesh per colour.
 - A STEP part on one of the file's layers comes in on a class of that layer's name. A part placed several times in an assembly comes in without one.
+- An AP242 file's triangulated parts (tessellated solids and shells) come in as meshes placed as the assembly places them. A triangulated copy of a part the file also gives as a solid is left out.
+- An AP242 file's drawn dimensions and tolerances (graphical PMI) come in as lines on the class **PMI**, in a group **PMI** holding a group for each of the file's annotation planes. A part's validation properties (such as its area and volume) and its tolerances show in Object Info as the sets **Validation properties** and **Tolerances and dimensions**.
 - An IGES solid comes in on a class for its level, named as the file's level definitions name it (else Level 3, say). A trimmed surface's level isn't matched yet, so a model of surfaces comes in on one class.
 - Curves are triangulated to within 0.1% of a part's size and 14° of its surface, so a large or finely curved part makes many triangles.
 - **File › Open** takes them too, as a drop does: into a new drawing when none is open.
