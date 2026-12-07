@@ -8,6 +8,7 @@ import { markerPaths } from "../core/markers.ts";
 import { composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
+import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { joinParts } from "./parts.ts";
 import type { Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, LayerInfo, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "../core/types.ts";
 
@@ -358,6 +359,8 @@ interface Look {
   fill: Fill | null;
   /** the colour text and images take: the pen's, drawn or not */
   ink: string;
+  /** a filled text's frame (vwxTextFill.ts) and the fill it is painted in under the characters */
+  textFill?: { corners: Pt[]; fill: Fill };
 }
 
 /** The colour each hatch resource paints under its lines, by resource index. */
@@ -399,7 +402,10 @@ function lookOf(
     const paint = paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null;
     fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open, ...(paint ? { paint } : {}) };
   }
-  return { pen, fill, ink };
+  // a text on a layer with a fill is painted over its frame in the fill's back colour, as the canvas paints it
+  const text = obj.shape?.kind === "text" && a && a.fillOpacity > 0 && textIsFilled(a.fillPattern, obj.parentId !== null) ? textFillCorners(place(obj.shape)) : null;
+  const textFill = a && text ? { corners: text, fill: { color: xmlEscape(style?.fillBack ?? doc.color(a.fillBack)), opacity: Math.min(1, a.fillOpacity / 100), holes: [] } } : null;
+  return { pen, fill, ink, ...(textFill ? { textFill } : {}) };
 }
 
 /**
@@ -484,8 +490,11 @@ function shapeSvg(s: Shape, look: Look, dash: number[] | null, fonts: readonly s
     }
     case "arc":
       return arcSvg(s, look, dash);
-    case "text":
-      return textSvg(s, look.ink, fonts);
+    case "text": {
+      const under = look.textFill ? shapeFill(look.textFill.corners, look.textFill.fill) : "";
+      const chars = textSvg(s, look.ink, fonts);
+      return chars === null ? null : under + chars;
+    }
     case "image":
       return imageSvg(s, paints);
     default:

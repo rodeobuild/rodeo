@@ -19,6 +19,7 @@ import { type MarkerPath, markerPaths } from "../core/markers.ts";
 import { applyAffine, composeAffine } from "../core/encode.ts";
 import { mapShape, withContainers } from "../core/model.ts";
 import { shadowOffset } from "../core/shadow.ts";
+import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import type {
   Affine,
   Attributes,
@@ -160,6 +161,8 @@ interface Item {
   hole?: true;
   /** a polyline's holes, as drawn: its fill runs round them, even-odd, so they stay open */
   holes?: Outline[];
+  /** a filled text's frame (vwxTextFill.ts), painted in the fill's colour under its characters */
+  textFill?: Pt[];
 }
 
 /** Maps world coordinates to page points: x_pt = x * k + ox, y_pt = y * k + oy. */
@@ -391,6 +394,7 @@ function collect(
           ...(obj.shadow ? { shadow: obj.shadow } : {}),
           ...markersOf(obj, shape, perInch),
           ...holeParts(doc, obj, kids, (s) => mapShape(s, m)),
+          ...textFillOf(obj, shape, drawnAttrs(obj, style)),
         });
         boxes.push(box);
       }
@@ -420,6 +424,7 @@ function collect(
       ...(obj.shadow ? { shadow: obj.shadow } : {}),
       ...markersOf(obj, obj.shape, perInch),
       ...holeParts(doc, obj, kids, (s) => s),
+      ...textFillOf(obj, obj.shape, drawnAttrs(obj, style)),
     });
     boxes.push(box);
   }
@@ -463,6 +468,16 @@ function planItems(obj: ObjectInfo, m: Affine | null, crop: Clip | undefined, gr
     }
   }
   flush();
+}
+
+/**
+ * The frame a text on a layer is painted over when it has a fill (textIsFilled), as the canvas and Vectorworks' DWG
+ * export paint it; nothing for other shapes, a nested text, a clear fill or a text with no frame to place.
+ */
+function textFillOf(obj: ObjectInfo, shape: Shape, attrs: Attributes | null): { textFill?: Pt[] } {
+  if (shape.kind !== "text" || !attrs || !(attrs.fillOpacity > 0) || !textIsFilled(attrs.fillPattern, obj.parentId !== null)) return {};
+  const corners = textFillCorners(shape);
+  return corners ? { textFill: corners } : {};
 }
 
 /**
@@ -683,8 +698,15 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   }
 
   if (g.kind === "text") {
-    // Text is drawn in the pen colour, as svg.ts does.
+    // Text is drawn in the pen colour, as svg.ts does, over its frame in the fill's colour when it is filled
     const ops = ["q", ...clipOps(item.clip, f)];
+    if (item.textFill && a) {
+      const fillAlpha = opacity(a.fillOpacity) * shade;
+      const colour = item.style?.fillBack ? rgbOperands(item.style.fillBack) : rgb(ctx, a.fillBack);
+      ops.push("q");
+      if (fillAlpha < 1) ops.push(`/${stateName(ctx, 1, fillAlpha)} gs`);
+      ops.push(`${colour} rg`, ...pathOps({ kind: "path", pts: item.textFill, closed: true, fills: true }, f), "f", "Q");
+    }
     if (penAlpha < 1) ops.push(`/${stateName(ctx, penAlpha, penAlpha)} gs`);
     ops.push(`${item.style?.pen ? rgbOperands(item.style.pen) : a ? rgb(ctx, a.penFore) : BLACK} rg`, ...textOps(g, f, ctx), "Q");
     return ops.join("\n");

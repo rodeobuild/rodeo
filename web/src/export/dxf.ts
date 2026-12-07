@@ -25,6 +25,7 @@ import { type InsertAt, insertOf, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, findLayer, shapeBounds, unionBounds } from "./svg.ts";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type Loop, fillLoops, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
+import { textFillCorners, textIsFilled } from "../core/vwxTextFill.ts";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { modelOf } from "./scene3d.ts";
 import { joinParts } from "./parts.ts";
@@ -136,10 +137,14 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const drawObject = (w: Writer, obj: ObjectInfo, shape: Shape, layerName: string, scale: number): boolean => {
     const ltype = ltypes.nameFor(obj.attrs?.lineStyle ?? 0, scale);
     const pen = obj.attrs ? inkOf(obj.attrs) : null;
-    // a solid fill is a HATCH under its outline, so the outline draws on top; R12 has no HATCH
-    if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0) {
-      const fill = solidFill(doc, obj.attrs);
-      const loops = fill ? fillLoops(shape) : null;
+    // a solid fill is a HATCH under its outline, so the outline draws on top; R12 has no HATCH. A text on a layer
+    // with a fill is painted over its frame in the fill's back colour, as the canvas paints it (vwxTextFill.ts;
+    // Vectorworks' own DWG export writes a WIPEOUT there); a nested text's fill is not drawn
+    const text = shape.kind === "text";
+    if (obj.attrs && !obj.wireframe && obj.attrs.fillPattern !== 0 && obj.attrs.fillOpacity > 0 && (!text || textIsFilled(obj.attrs.fillPattern, obj.parentId !== null))) {
+      const fill = text ? { css: doc.color(obj.attrs.fillBack), pattern: false } : solidFill(doc, obj.attrs);
+      const frame = text ? textFillCorners(shape) : null;
+      const loops = text ? (frame ? [{ points: frame, bulges: frame.map(() => 0), outer: true }] : null) : fill ? fillLoops(shape) : null;
       if (!fill) note("named hatch or gradient fill (outline only)");
       else if (loops && !ctx) note("solid fill in R12 (outline only: R12 has no HATCH)");
       else if (loops && ctx) {
