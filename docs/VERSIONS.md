@@ -20,7 +20,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
-| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 1 🟡❔ | ⬜ |
+| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 2 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
@@ -170,7 +170,7 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Revit 2010 |  | 2009 | ⬜ | ⬜ |  |  |
+| Revit 2010 |  | 2009 | 🟡 | ⬜ |  | five public 2010 projects from an Autodesk content set open: walls, and the other elements as see-through boxes; one holding only details opens empty |
 | Revit 2011 |  | 2010 | ⬜ | ⬜ |  |  |
 | Revit 2012 |  | 2011 | ⬜ | ⬜ |  |  |
 | Revit 2013 |  | 2012 | ⬜ | ⬜ |  |  |
