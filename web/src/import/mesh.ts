@@ -15,7 +15,7 @@ import { tgaPng } from "./tga.ts";
 
 export { parse3ds, parse3dsZip };
 import { evalObjCurve, type ObjCurve } from "./objCurves.ts";
-import { evalObjSurface, surfaceTriangles, type ObjSurface } from "./objSurfaces.ts";
+import { evalObjSurface, evalObjSurfaceCut, surfaceTriangles, type ObjSurface, type ObjTrimCurve, type ObjTrimGroup, type ObjTrimPiece } from "./objSurfaces.ts";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
 import type { Property, PropertySets } from "./building.ts";
 
@@ -762,6 +762,10 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   const verts: number[] = [];
   const rawColors: ({ r: number; g: number; b: number } | undefined)[] = [];
   const uvs: number[] = [];
+  // the parameter-space vertices (vp u v) of the free-form statements, and the curv2 curves by their number (1 from the first)
+  const vps: [number, number][] = [];
+  const curv2s: (ObjTrimCurve | undefined)[] = [];
+  let curv2Count = 0;
   let normals = 0;
   let group = "";
   let material = "";
@@ -802,46 +806,67 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
   let badNormalRefs = 0;
   let badNormalLines = 0;
   let badUvRefs = 0;
-  // the free-form block being read: its cstype, deg and parm u and v, the curv and surf statements waiting for its
-  // end, and whether it trims its surfaces (trim or hole, which are not read: the surfaces are drawn untrimmed)
+  // the free-form block being read: its cstype, deg and parm u and v, the curv, curv2 and surf statements waiting for
+  // its end, and its trim and hole loops (each a list of curv2 pieces, by curve number, resolved at end). A body's
+  // statements are read until its end; the curves and surfaces in it take its trims
+  type RawPiece = { u0: number; u1: number; num: number };
+  type RawGroup = { outer: RawPiece[] | null; holes: RawPiece[][] };
   let basis = "";
   let degree = 0;
   let degreeV = 0;
   let knots: number[] = [];
   let knotsV: number[] = [];
   let curves: ObjCurve[] = [];
+  let curv2Pending: { num: number; refs: number[] }[] = [];
   let surfaces: { surf: ObjSurface; group: string; material: string; rawColor?: { r: number; g: number; b: number } }[] = [];
-  let trimmed = false;
+  let groups: RawGroup[] = [];
   let untrimmedDrawn = 0;
+  // a curv2 number in a trim or hole statement: positive from 1, negative counting back from the last curv2 read so far;
+  // NaN when it names none of the curves read so far
+  const curv2Ref = (text: string): number => {
+    if (!/^[+-]?\d+$/.test(text)) return NaN;
+    const d = Number(text);
+    const at = d > 0 ? d : d < 0 ? curv2Count + d + 1 : NaN;
+    return at >= 1 && at <= curv2Count ? at : NaN;
+  };
   const endBlock = (): void => {
     for (const c of curves) {
       const pts = evalObjCurve(basis, degree, knots, c, verts);
       if (pts) lines.push({ points: pts, closed: false });
       else skip("curve or surface");
     }
-    // a surface is drawn as its grid of triangles, in the group and material it was named under
+    // the curv2 curves of this body: their control vertices are vp points, and their knots are this body's parm u
+    for (const c of curv2Pending) {
+      curv2s[c.num - 1] = { basis, deg: degree, knots: [...knots], ctrl: c.refs.every((i) => i >= 0) ? c.refs.map((i): [number, number] => [vps[i][0], vps[i][1]]) : null };
+    }
+    const pieceOf = (r: RawPiece): ObjTrimPiece => ({ u0: r.u0, u1: r.u1, curve: Number.isFinite(r.num) ? curv2s[r.num - 1] : undefined });
+    const trims: ObjTrimGroup[] = groups.map((g) => ({ outer: g.outer ? g.outer.map(pieceOf) : null, holes: g.holes.map((h) => h.map(pieceOf)) }));
+    // a surface is drawn as its grid of triangles, in the group and material it was named under; with trims it is cut
+    // to them, and drawn whole (counted) when a loop cannot be read
     for (const s of surfaces) {
       const grid = evalObjSurface(basis, degree, degreeV, knots, knotsV, s.surf, verts);
       if (!grid) {
         skip("curve or surface");
         continue;
       }
+      const cut = trims.length ? evalObjSurfaceCut(basis, degree, degreeV, knots, knotsV, s.surf, verts, trims) : null;
+      if (trims.length && !cut) untrimmedDrawn++;
       const key = `${s.group}\u0001${s.material}\u0001-1`;
       let b = buckets.get(key);
       if (!b) {
         b = { group: s.group, material: s.material, texture: -1, rawColor: s.rawColor, faces: [] };
         buckets.set(key, b);
       }
-      for (const t of surfaceTriangles(grid)) b.faces.push(t);
-      if (trimmed) untrimmedDrawn++;
+      for (const t of cut ?? surfaceTriangles(grid)) b.faces.push(t);
     }
     curves = [];
+    curv2Pending = [];
     surfaces = [];
+    groups = [];
     // cstype and deg are state-setting statements: they stay in effect for the next curve or surface (the Wavefront
     // description says so), while parm and trim belong to the body that gave them
     knots = [];
     knotsV = [];
-    trimmed = false;
   };
   for (const s of statements) {
     const { head, rest, words } = split(s);
@@ -928,6 +953,15 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
     } else if (head === "parm") {
       if (words[0] === "u") knots = words.slice(1).map(Number);
       else if (words[0] === "v") knotsV = words.slice(1).map(Number);
+    } else if (head === "vp") {
+      // u, then v (0 for a curve's one-dimensional vp); a third value (a weight) is read past, as the curves here are not rational
+      const [u, v] = words.slice(0, 2).map(Number);
+      vps.push([u, words.length >= 2 ? v : 0]);
+    } else if (head === "curv2") {
+      // the next number, from 1 in file order; its vp references are read against the vp count so far
+      const nvp = vps.length;
+      curv2Count++;
+      curv2Pending.push({ num: curv2Count, refs: words.map((w) => indexOf(w.split("/")[0], nvp)) });
     } else if (head === "curv") {
       const nv = verts.length / 3;
       curves.push({ u0: Number(words[0]), u1: Number(words[1]), refs: words.slice(2).map((w) => indexOf(w.split("/")[0], nv)) });
@@ -937,11 +971,20 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
       const refs = words.slice(4).map((w) => indexOf(w.split("/")[0], nv));
       const [s0, s1, t0, t1] = words.slice(0, 4).map(Number);
       surfaces.push({ surf: { s0, s1, t0, t1, refs }, group, material, rawColor: refs.length ? rawColors[refs[0]] : undefined });
-    } else if (head === "trim" || head === "hole") trimmed = true;
-    else if (head === "end") endBlock();
+    } else if (head === "trim" || head === "hole") {
+      // u0 u1 curv2d, repeated: the pieces of one loop, in order; a count that is not a multiple of three is a loop
+      // that cannot be read
+      const loop: RawPiece[] = [];
+      for (let k = 0; k + 2 < words.length; k += 3) loop.push({ u0: Number(words[k]), u1: Number(words[k + 1]), num: curv2Ref(words[k + 2]) });
+      if (words.length === 0 || words.length % 3 !== 0) loop.push({ u0: NaN, u1: NaN, num: NaN });
+      if (head === "trim") groups.push({ outer: loop, holes: [] });
+      else if (groups.length) groups[groups.length - 1].holes.push(loop);
+      // a hole with no trim before it in its body: the outer loop is the surface's parameter range
+      else groups.push({ outer: null, holes: [loop] });
+    } else if (head === "end") endBlock();
   }
   endBlock();
-  if (untrimmedDrawn) warnings.push(`${untrimmedDrawn.toLocaleString("en")} trimmed ${untrimmedDrawn === 1 ? "surface is" : "surfaces are"} drawn untrimmed (the trim and hole loops are not read)`);
+  if (untrimmedDrawn) warnings.push(`${untrimmedDrawn.toLocaleString("en")} trimmed ${untrimmedDrawn === 1 ? "surface is" : "surfaces are"} drawn untrimmed (a trim or hole loop could not be read: a curv2 it names is missing, or its curve, knots or vertices do not fit)`);
   if (badUvRefs) warnings.push(`${badUvRefs.toLocaleString("en")} texture coordinate ${badUvRefs === 1 ? "reference names" : "references name"} nothing, so ${badUvRefs === 1 ? "its face is" : "those faces are"} drawn plain`);
   if (plainNoUv) warnings.push(`${plainNoUv.toLocaleString("en")} ${plainNoUv === 1 ? "face of a textured material has" : "faces of textured materials have"} no texture coordinates, so drawn plain`);
   if (badNormalRefs || badNormalLines) warnings.push(`normals read and not used: ${badNormalLines.toLocaleString("en")} bad normal ${badNormalLines === 1 ? "line" : "lines"}, ${badNormalRefs.toLocaleString("en")} bad normal ${badNormalRefs === 1 ? "reference" : "references"} (faces kept)`);

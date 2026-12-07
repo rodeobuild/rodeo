@@ -179,7 +179,7 @@ export const RELEASES: readonly Release[] = [
 - PLY files bring their face colours, see-through parts, textures (picked with the file) and edges, and a PLY scan of points alone comes in as points.
 - PDF import puts each PDF layer on its own class, keeps dashed lines dashed, cuts line work, pictures and text to rectangular clips, draws stamps, gradients and patterns, converts ICC colours, spaces text in the standard fonts by their real widths, and reads text in embedded fonts and ZapfDingbats symbols.
 - OBJ files bring their materials and textures when you pick or drop the .mtl and pictures with the .obj, or a zip of them; 3DS files bring their see-through materials and pictures the same way, and 3MF files their colours and textures.
-- OBJ free-form surfaces (Bezier and B-spline patches) come in as surfaces, where before they were left out; a trimmed one comes in whole, and the import says so.
+- OBJ free-form surfaces (Bezier and B-spline patches) come in as surfaces, cut to their trim loops and holes, where before they were left out.
 - Blender files open from Blender 2.48 up to 5.0, the newest releases included.
 - File › Export › Export 3MF… writes the 3D model for slicers and 3D printers, with its colours and textures, and 3MF lattices come in with rounded ends.
 - DXF export writes fills as hatches, rounded corners as arcs, smooth polylines as splines and several lines of text as one MTEXT, and the 3D model as meshes on their own layers (turned off where the layer's plan is drawn too).
