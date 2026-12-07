@@ -155,7 +155,24 @@ function hex4(u: number): string {
 
 /** The glyph name of an extra font's character: its Adobe Glyph List name, else uniXXXX. */
 function glyphName(u: number): string {
-  return GLYPH_NAMES.get(u) ?? `uni${hex4(u)}`;
+  return GLYPH_NAMES.get(u) ?? cyrillicName(u) ?? `uni${hex4(u)}`;
+}
+
+/**
+ * A Cyrillic letter's name in the Adobe Glyph List's afii series (afii10017 for А), the names Adobe's Cyrillic Type 1
+ * fonts and Ghostscript's Helvetica (URW's Nimbus Sans) give their glyphs: they have no uni0410. Undefined for the
+ * Cyrillic characters the list doesn't name.
+ */
+export function cyrillicName(u: number): string | undefined {
+  let n: number | undefined;
+  if (u >= 0x410 && u <= 0x415) n = 10017 + (u - 0x410);
+  else if (u >= 0x416 && u <= 0x42f) n = 10024 + (u - 0x416);
+  else if (u >= 0x430 && u <= 0x435) n = 10065 + (u - 0x430);
+  else if (u >= 0x436 && u <= 0x44f) n = 10072 + (u - 0x436);
+  else if (u >= 0x402 && u <= 0x40c) n = 10051 + (u - 0x402);
+  else if (u >= 0x452 && u <= 0x45c) n = 10099 + (u - 0x452);
+  else n = ({ 0x401: 10023, 0x451: 10071, 0x40e: 10062, 0x45e: 10110, 0x40f: 10145, 0x45f: 10193, 0x490: 10050, 0x491: 10098 } as Record<number, number>)[u];
+  return n === undefined ? undefined : `afii${n}`;
 }
 
 /** An extra simple font: Helvetica in one face, with a code per character of its set. */

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { openVwx } from "../core/index.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { exportPdf } from "./pdf.ts";
-import { PdfText, infoString, winAnsiExtraNames, glyphWidth, FALLBACK_WIDTH } from "./pdfText.ts";
+import { PdfText, infoString, winAnsiExtraNames, glyphWidth, FALLBACK_WIDTH, cyrillicName } from "./pdfText.ts";
 import { openPdf } from "../import/pdf.ts";
 
 let failures = 0;
@@ -125,6 +125,8 @@ const one = (line: string, face: "F1" | "F2" | "F3" | "F4" = "F1") => t.pieces(l
   check(infoString("Ā") === "<FEFF0100>", "a title beyond Latin-1 is UTF-16BE behind its byte-order mark");
   const names = winAnsiExtraNames();
   check(names[0x80] === "Euro" && names[0x96] === "endash" && names[0x41] === null, "the cp1252 glyph names for the writers of other formats");
+  check(cyrillicName(0x41f) === "afii10033" && cyrillicName(0x410) === "afii10017" && cyrillicName(0x44f) === "afii10097" && cyrillicName(0x401) === "afii10023" && cyrillicName(0x451) === "afii10071", "Cyrillic letters take the glyph list's afii names (П afii10033, as Ghostscript's Helvetica has it)");
+  check(cyrillicName(0x4a0) === undefined, "a Cyrillic letter the list doesn't name has no afii name (it is uniXXXX)");
 }
 
 // ---- a whole file: Rodeo's reader and poppler ----------------------------------------------------
