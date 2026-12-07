@@ -48,6 +48,16 @@ import { onUprightSegment, railingLine, staleRailProfile } from "./railingGlobal
 import { stairPartAngle, stairPartBodies } from "./stairParts.ts";
 import { unusedStairSlot } from "./componentGlobals.ts";
 
+// A part's 3D bodies that reach more than a kilometre from the part's own place are dropped. A part whose parameter
+// list reads out of step (some Archicad 21 lists) runs its scripts on wrong values and can draw a body of 1e220 mm; it
+// is then drawn as its plan symbol and nothing else, instead of stretching the model to the stars. Measured from the
+// part's frame, not the origin, so a project drawn far from its origin keeps its parts.
+const SANE_MM = 1e6;
+function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<typeof partBodies> {
+  const o = a[1].o;
+  return partBodies(...a).filter((b) => b.faces.every((f) => f.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM)));
+}
+
 /** Millimetres in a metre. */
 const M = 1000;
 
@@ -930,7 +940,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       const run = runOf(o, o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null);
       const out = o.otherSide ? { x: -n.x, y: -n.y } : n;
       const frame: PartFrame = { o: [at.x + (out.x * t) / 2, at.y + (out.y * t) / 2, sill], x: [dir.x * (o.mirrored ? -1 : 1), dir.y * (o.mirrored ? -1 : 1)], y: [out.x, out.y] };
-      const bodies = run ? partBodies(run, frame, look) : [];
+      const bodies = run ? partBodiesOf(run, frame, look) : [];
       // an opening its scripts draw nothing in (an empty opening) is its hole in the wall
       const empty = !!run && !bodies.length && ranClean(run);
       if (!bodies.length && !empty) boxed++;
@@ -1044,7 +1054,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
           // stored where it is read (Recreation Center's 31 posts stood in a row there, 534 m from the building), so
           // it is drawn from its railing's data, as one whose script drew nothing is
           const unplaced = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) && !!run && run.via !== "builtin" && !o.position.x && !o.position.y && !o.position.z;
-          let bodies = run && !unplaced ? partBodies(run, objectFrame(o, origin, run), look) : [];
+          let bodies = run && !unplaced ? partBodiesOf(run, objectFrame(o, origin, run), look) : [];
           if (!bodies.length) {
             // a tread, riser or stringer whose macro is in Archicad's own library, or a railing part its
             // script can't draw: drawn from its stair's or railing's data. A stair part whose own scripts
@@ -1058,7 +1068,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
             const drawn = stairPart.length ? stairPart : railingPartBodies(r, o);
             const turn = stairPart.length ? stairPartAngle(r, o) : o.angle;
             if (drawn.length) {
-              bodies = partBodies({ bodies: drawn }, { o: origin, x: [Math.cos(turn), Math.sin(turn)], y: [-Math.sin(turn), Math.cos(turn)] }, look);
+              bodies = partBodiesOf({ bodies: drawn }, { o: origin, x: [Math.cos(turn), Math.sin(turn)], y: [-Math.sin(turn), Math.cos(turn)] }, look);
               if (bodies.length && stairPart.length) stairPartsDrawn++;
             }
           }
@@ -1117,7 +1127,7 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       continue;
     }
     const frame = objectFrame(o, corner, run);
-    const bodies = run ? partBodies(run, frame, look) : [];
+    const bodies = run ? partBodiesOf(run, frame, look) : [];
     // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan
     // symbol, with nothing in 3D (a part of no size, a lamp say, that draws in plan only, too)
     const subtype = o.libPart?.subtype?.toUpperCase();

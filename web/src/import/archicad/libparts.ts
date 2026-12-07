@@ -110,6 +110,8 @@ const CLASS = {
   embedded: "93a4ef5691439649a0561f18c2e4efdf",
   content: "2cf8aa6f31c18b4fb1d99706144935dd",
   folder: "447de985bf0dc64298c86a15dc4eda93",
+  /** VBElem::LibPartReference as Archicad 21 stores it (its strings are the file name and the library, nothing more) */
+  reference21: "517528e9625eb742a364e6cbbd577440",
 } as const;
 
 const CLASS_NAME: Readonly<Record<string, string>> = {
@@ -128,6 +130,7 @@ const CLASS_NAME: Readonly<Record<string, string>> = {
   [CLASS.embedded]: "LM::EmbeddedLibItem",
   [CLASS.content]: "DatabaseLibraryContainerLibPartContent",
   [CLASS.folder]: "DatabaseLibraryContainerFolder",
+  [CLASS.reference21]: "VBElem::LibPartReference (Archicad 21)",
 };
 
 /** The classes readLibParts reads (all but the packed library's file contents, which are large). */
@@ -154,6 +157,17 @@ const LINK = {
   programParams: "1c08998a590f7a45854e7200720c14e1",
   headerContent: "efc2d99a176b014e884fdd0e18593724",
   headerFolder: "7321ff8ec53d944c8deaca68fe12b2dd",
+} as const;
+
+/**
+ * Archicad 21 (a public Archicad 21 archive, 2026-12-07): an element's library part reference, its own user and
+ * current GDL parameter lists are linked from the element itself, not from the reference. The part link, the
+ * parameter lists and the story link (objectStory) are the same types as in 25 except the first two here.
+ */
+const LINK21 = {
+  part: "fdb0fbe56fd5484c8ca5bba5559f096f",
+  userParams: "925001bb235b78418570738020b3662a",
+  currentParams: "b2c801539c7b8f4d8bdeced10b6623db",
 } as const;
 
 /** References from a Symb to the element that generated it, by reference type. */
@@ -452,6 +466,8 @@ function one(l: Links, key: string): string | null {
 
 /** The common frame of an element payload: its version, F, the Archicad 25 shift, the block's end and the references. */
 interface Frame {
+  /** the attribute index of the element's layer (an i32 in 25 to 29; a u16 in 21, see frame21) */
+  readonly layer: number;
   readonly version: ArchicadLayout;
   readonly f: number;
   readonly s: number;
@@ -500,7 +516,7 @@ function frameOf(d: Uint8Array): Frame {
   }
   const links = linksOf(d);
   if (!links || links.at < blockEnd) throw new Error("no references");
-  return { version, f, s: version === 25 ? 10 : 0, blockEnd, links };
+  return { layer: i32(d, f + 3), version, f, s: version === 25 ? 10 : 0, blockEnd, links };
 }
 
 /** The ID string at `o`, which must end 9 bytes before the block does. */
@@ -509,6 +525,57 @@ function idAt(d: Uint8Array, o: number, blockEnd: number): string {
   if (!id || id.end + 9 !== blockEnd) throw new Error("no ID where expected");
   return id.text;
 }
+
+/**
+ * The frame of an Archicad 21 library part element, from a public Archicad 21 archive (2026-12-07). It repeats no class
+ * GUID: after the object header its class data holds a class version word (04 01 in a Symb, at 43; in a door, at 45,
+ * after a 04 00 that the door keeps), a u32 length, and then the element data. The fields that 25 to 29 keep from F
+ * (the element's own data, F + s) sit at the same offsets from q here: 89 for a Symb (x at q+0x26, y at q+0x2e, angle
+ * q+0x36, z q+0x3e, A q+0x46, B q+0x4e, mirrored q+0x21), 93 for a door (width q+0x1c, height q+0x24, mirrored q+0x17,
+ * the other side q+0x18, the reference side q+0x19). A door's opening block ends 116 bytes before its first section
+ * does, as in 25, so its distance, anchor, sill and reveal fields sit at the same offsets from that block. The layer is
+ * a u16 at 61 in a Symb and at 62 in a door (the door's value, 7 in both sample doors, is not checked against a layer
+ * name). Null when the bytes are not that layout.
+ */
+function frame21(d: Uint8Array, kind: "symb" | "door"): Frame | null {
+  const first = 39 + u32(d, 35);
+  if (first > d.length || first < 100) return null;
+  const at = kind === "symb" ? 43 : 45;
+  if (d[at] !== 4 || d[at + 1] !== 1) return null;
+  const links = linksOf(d);
+  if (!links || links.at < first) return null;
+  const q = kind === "symb" ? 89 : 93;
+  const blockEnd = kind === "symb" ? first : first - 116;
+  return { layer: u16(d, kind === "symb" ? 61 : 62), version: 21, f: q, s: 0, blockEnd, links };
+}
+
+/** The frame of an element: Archicad 25 to 29's, or Archicad 21's when those don't read it. */
+function frameFor(d: Uint8Array, kind: "symb" | "door"): Frame {
+  try {
+    return frameOf(d);
+  } catch (error) {
+    const f = frame21(d, kind);
+    if (f) return f;
+    throw error;
+  }
+}
+
+/** The element ID of an Archicad 21 element: its first UTF-16 string of two or more characters, when it ends in its first section. */
+function idOf21(d: Uint8Array): string {
+  const end = 39 + u32(d, 35);
+  for (let p = OBJECT_DATA; p < end; p++) {
+    const s = utf16At(d, p);
+    if (s && s.text.length >= 2 && s.end <= end) return s.text;
+  }
+  return "";
+}
+
+/**
+ * Library parts an Archicad 21 Symb can be that are not free objects: the story, elevation and section markers, titles and
+ * break marks, the stairs' and railings' parts and their walks, the curtain walls' junctions and sun shades, and the 2D
+ * contours. Their own decoders read them (or the views draw them); none is placed as a free object.
+ */
+const EXCLUDED_21 = /marker|title|break|numbering|description|up-down|zigzag|contour|junction|sun shade|stair|stringer|beam|tread|riser|walking|landing|grid/i;
 
 function finite(...v: number[]): void {
   for (const x of v) if (!Number.isFinite(x)) throw new Error("a number is not finite");
@@ -530,8 +597,9 @@ function cstr16(d: Uint8Array, o: number, end: number): { text: string; next: nu
 
 /** The parameters of a VBElem::User/Current/ProgramGDLParamList payload, in their order. */
 export function readGdlParams(d: Uint8Array): GdlParam[] {
-  if (u16(d, OBJECT_DATA) !== 1 || OBJECT_DATA + 18 + 4 > d.length) throw new Error("not a parameter list");
-  const B = OBJECT_DATA + 18;
+  // Archicad 21's list opens 01 00 05 00 03 00 00 (its block starts 11 bytes in, not 18 as in 25 to 29's 01 00 08 00 8X 00 …)
+  const B = OBJECT_DATA + (u16(d, OBJECT_DATA + 2) === 5 ? 11 : 18);
+  if (u16(d, OBJECT_DATA) !== 1 || B + 4 > d.length) throw new Error("not a parameter list");
   if (B + u32(d, B - 4) > d.length) throw new Error("parameter list runs past the object");
   return readGdlParamsAt(d, B);
 }
@@ -642,6 +710,24 @@ function referenceOf(d: Uint8Array): LibPartReference & { readonly links: Links 
   const links = linksOf(d);
   if (!links || links.at < c.at) throw new Error("no references");
   return { fileName, name, mainGuid: guidText(d, main), revisionGuid: guidText(d, main + 16), subtype: guidText(d, subtype), library, links };
+}
+
+/**
+ * A VBElem::LibPartReference of Archicad 21: its file name and its library (the first two strings of the object; the
+ * name is the file name without ".gsm"). Its GUIDs are not stored in these bytes, so the part is found by its file name.
+ */
+function referenceOf21(d: Uint8Array): LibPartReference & { readonly links: Links } {
+  const strings: string[] = [];
+  for (let p = OBJECT_DATA; p < d.length && strings.length < 2; p++) {
+    const s = utf16At(d, p);
+    if (s && s.text.length >= 3) {
+      strings.push(s.text);
+      p = s.end - 1;
+    }
+  }
+  const links = linksOf(d);
+  if (strings.length < 2 || !links) throw new Error("not a library part reference (Archicad 21)");
+  return { fileName: strings[0], name: strings[0].replace(/\.gsm$/i, ""), mainGuid: "", revisionGuid: "", subtype: "", library: strings[1], links };
 }
 
 // ---- library part files ---------------------------------------------------------------------------------
@@ -930,13 +1016,22 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
     return got;
   };
   const referenceObjects = byGuid(CLASS.reference);
+  const reference21Objects = byGuid(CLASS.reference21);
   const uses = new Map<string, LibPartUse | null>();
   const useOf = (guid: string | null): LibPartUse | null => {
     if (!guid) return null;
     if (uses.has(guid)) return uses.get(guid) ?? null;
     let use: LibPartUse | null = null;
     const o = referenceObjects.get(guid);
-    if (o)
+    const o21 = o ? undefined : reference21Objects.get(guid);
+    if (o21)
+      try {
+        const r = referenceOf21(o21.data);
+        use = { reference: guid, fileName: r.fileName, name: r.name, mainGuid: "", revisionGuid: "", subtype: "", library: r.library, userParams: null, currentParams: null, programParams: null };
+      } catch {
+        fail(CLASS.reference21);
+      }
+    else if (o)
       try {
         const r = referenceOf(o.data);
         use = {
@@ -973,25 +1068,29 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
 
   const placed = (o: ArchicadObject, fr: Frame, storyKey: string, partKeys: readonly string[], kind: LibPartKind): Placed & { readonly libPart: LibPartUse | null } => {
     let use: LibPartUse | null = null;
-    for (const k of partKeys) {
+    // Archicad 21 links the part through its own type, and holds the parameter lists on the element (LINK21)
+    const keys = fr.version === 21 ? [LINK21.part] : partKeys;
+    for (const k of keys) {
       use = useOf(one(fr.links, k));
       if (use) break;
     }
-    const params = (use && (listOf(use.currentParams) ?? listOf(use.userParams))) ?? [];
+    const own = fr.version === 21 ? { current: one(fr.links, LINK21.currentParams), user: one(fr.links, LINK21.userParams) } : null;
+    const params = (use && (own ? listOf(own.current) ?? listOf(own.user) : listOf(use.currentParams) ?? listOf(use.userParams))) ?? [];
     if (use) {
-      const e = partFor(use.mainGuid, use.fileName);
+      // a 21 part has no GUID in its reference: it is catalogued by its file name
+      const e = partFor(use.mainGuid || `file:${use.fileName.toLowerCase()}`, use.fileName);
       e.part.name ??= use.name;
-      e.part.mainGuid ??= use.mainGuid;
-      e.part.revisionGuid ??= use.revisionGuid;
-      e.part.subtype ??= use.subtype;
-      e.part.library ??= use.library;
+      e.part.mainGuid ??= use.mainGuid || null;
+      e.part.revisionGuid ??= use.revisionGuid || null;
+      e.part.subtype ??= use.subtype || null;
+      e.part.library ??= use.library || null;
       e.part.uses++;
       e.kinds.add(kind);
     }
     return {
       guid: o.guid,
       floor: one(fr.links, storyKey),
-      layer: i32(o.data, fr.f + 3),
+      layer: fr.layer,
       id: "",
       libPart: use,
       params,
@@ -1009,9 +1108,9 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
     for (const o of objects.get(cls) ?? []) {
       try {
         const d = o.data;
-        const fr = frameOf(d);
+        const fr = frameFor(d, "door");
         const q = fr.f + fr.s;
-        const id = idAt(d, q + 0x6e, fr.blockEnd);
+        const id = fr.version === 21 ? idOf21(d) : idAt(d, q + 0x6e, fr.blockEnd);
         const B = fr.blockEnd;
         if (B + 0x72 > fr.links.at) throw new Error("opening data runs short");
         const width = f64(d, q + 0x1c);
@@ -1090,9 +1189,9 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
     for (const o of objects.get(cls) ?? []) {
       try {
         const d = o.data;
-        const fr = frameOf(d);
+        const fr = frameFor(d, "symb");
         const q = fr.f + fr.s;
-        const id = idAt(d, q + 0x77, fr.blockEnd);
+        const id = fr.version === 21 ? idOf21(d) : idAt(d, q + 0x77, fr.blockEnd);
         const [x, y, angle, z, a, b] = [0x26, 0x2e, 0x36, 0x3e, 0x46, 0x4e].map((k) => f64(d, q + k));
         finite(x, y, angle, z, a, b);
         const base = placed(o, fr, LINK.objectStory, [LINK.objectPart, LINK.openingPart], cls === CLASS.light ? "lamp" : "object");
@@ -1104,6 +1203,8 @@ export function readLibParts(objects: ObjectsByClass): LibParts {
             break;
           }
         }
+        // Archicad 21 places only the free objects: the owned parts and markers are left to their own decoders
+        if (fr.version === 21 && (owner || EXCLUDED_21.test(base.libPart?.name ?? ""))) continue;
         const obj: PlacedObject = {
           ...base,
           id,

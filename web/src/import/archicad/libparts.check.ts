@@ -603,6 +603,128 @@ function wallOf(d: Uint8Array): { layer: number; length: number } | null {
 
 const share = (n: number, of: number): string => (of === 0 ? "-" : `${((100 * n) / of).toFixed(1)}%`);
 
+// ---- Archicad 21 (layouts read from a public Archicad 21 archive, 2026-12-07) -------------------------
+
+/**
+ * One Archicad 21 element: its class GUID and 23-byte object header, the class data (two u16 class versions, the
+ * 04 01 version word at `verAt`, a u32 length), its first section ending at `first` (the u32 at 35 says so), then
+ * `put` writes the fields, then the links section (u32 length, 01 00, the entries, 00) at `first`.
+ */
+function element21(guid: string, cls: string, first: number, verAt: number, put: (d: Uint8Array, dv: DataView) => void, links: readonly (readonly [string, string])[]): [string, Uint8Array] {
+  const entries = new Out().u8(1, 0);
+  for (const [type, target] of links) entries.u8(0x12).hex(type).hex(target);
+  const section = entries.u8(0).done();
+  const d = new Uint8Array(first + 4 + section.length);
+  const dv = new DataView(d.buffer);
+  d.set(Uint8Array.from(Buffer.from(cls, "hex")), 0);
+  d.set([2, 0, 0], 16);
+  dv.setUint32(35, first - 39, true);
+  dv.setUint16(39, 6, true);
+  dv.setUint16(41, 6, true);
+  d[verAt] = 4;
+  d[verAt + 1] = 1;
+  dv.setUint32(verAt + 2, 0, true);
+  put(d, dv);
+  dv.setUint32(first, section.length, true);
+  d.set(section, first + 4);
+  return [guid, d];
+}
+
+/** A UTF-16 string (01 00, u32 count, units) written into `d` at `at`. */
+function putStr21(d: Uint8Array, at: number, s: string): void {
+  const dv = new DataView(d.buffer);
+  d[at] = 1;
+  d[at + 1] = 0;
+  dv.setUint32(at + 2, s.length, true);
+  for (let i = 0; i < s.length; i++) dv.setUint16(at + 6 + 2 * i, s.charCodeAt(i), true);
+}
+
+const REF21 = "517528e9625eb742a364e6cbbd577440";
+const SYMB_CLS = "c3ceefdbbf1b6748b8b3c4f7c859df61";
+const DOOR_CLS = "8976f0d8fa9cbe4faeb40a60b8e667ee";
+const FLOOR21 = "f1".repeat(16);
+const WALL21 = "f2".repeat(16);
+const REF_CHAIR = "f3".repeat(16);
+const REF_MARKER = "f4".repeat(16);
+const REF_DOOR = "f5".repeat(16);
+const CHAIR21 = "a1".repeat(16);
+const OWNED = "a2".repeat(16);
+const MARKER21 = "a3".repeat(16);
+const DOOR_A = "a4".repeat(16);
+const DOOR_B = "a5".repeat(16);
+const STAIR21 = "f6".repeat(16);
+const LINK21_PART = "fdb0fbe56fd5484c8ca5bba5559f096f";
+const LINK21_STORY = "0312b67984ae884da9c620ead705e0bc";
+const LINK21_OWNER_STAIR = "d687a74b54d83c4ea1fed9d126721bb7";
+const LINK21_DOOR_WALL = "02fe6b1f0cd6ae409ac8c3953ce12814";
+const LINK21_DOOR_STORY = "fa4c2e430499ca45a76b1b944ffc4041";
+
+/** A Symb at Archicad 21's fields (q = 89): x 1.5 m, y 2.25 m, angle pi/2, z 0.1 m, A 0.6, B 0.4, mirrored, layer 3. */
+function symb21(guid: string, ref: string, extra: readonly (readonly [string, string])[] = []): [string, Uint8Array] {
+  return element21(guid, SYMB_CLS, 193, 43, (d, dv) => {
+    dv.setUint16(61, 3, true);
+    d[122] = 1;
+    dv.setFloat64(127, 1.5, true);
+    dv.setFloat64(135, 2.25, true);
+    dv.setFloat64(143, Math.PI / 2, true);
+    dv.setFloat64(151, 0.1, true);
+    dv.setFloat64(159, 0.6, true);
+    dv.setFloat64(167, 0.4, true);
+  }, [[LINK21_STORY, FLOOR21], [LINK21_PART, ref], ...extra]);
+}
+
+/** A door at Archicad 21's fields (q = 93, opening block 183): width 0.9 m, height 2.1 m, along the wall at `along`, anchor `anchor`. */
+function door21(guid: string, ref: string, along: number, anchor: number, mirrored: number): [string, Uint8Array] {
+  return element21(guid, DOOR_CLS, 299, 45, (d, dv) => {
+    dv.setUint16(62, 7, true);
+    d[116] = mirrored;
+    d[117] = 1;
+    d[118] = 0;
+    dv.setFloat64(121, 0.9, true);
+    dv.setFloat64(129, 2.1, true);
+    dv.setFloat64(198, along, true);
+    d[195] = anchor & 0xff;
+    dv.setUint16(287, 2, true);
+    dv.setFloat64(220, 0, true);
+  }, [[LINK21_DOOR_WALL, WALL21], [LINK21_DOOR_STORY, FLOOR21], [LINK21_PART, ref]]);
+}
+
+/** A VBElem::LibPartReference as Archicad 21 stores it: its file name and library, two strings at 78 and 164. */
+function ref21(guid: string, fileName: string): [string, Uint8Array] {
+  return element21(guid, REF21, 200, 43, (d) => {
+    putStr21(d, 78, fileName);
+    putStr21(d, 164, "ARCHICAD Library 21");
+  }, [[LINK21_PART, CHAIR21]]);
+}
+
+{
+  const objects = byClass([
+    ref21(REF_CHAIR, "Made Up Chair 21.gsm"),
+    ref21(REF_MARKER, "Built-in Story Marker.gsm"),
+    ref21(REF_DOOR, "Made Up Door 21.gsm"),
+    symb21(CHAIR21, REF_CHAIR),
+    symb21(OWNED, REF_CHAIR, [[LINK21_OWNER_STAIR, STAIR21]]),
+    symb21(MARKER21, REF_MARKER),
+    door21(DOOR_A, REF_DOOR, 0.75, -1, 1),
+    door21(DOOR_B, REF_DOOR, 1.7, 1, 0),
+  ]);
+  const lp = readLibParts(objects);
+  check(lp.problems["Symb"] === undefined && lp.problems["Door"] === undefined, "an Archicad 21 Symb and door read with no problem");
+  check(lp.objects.length === 1, `Archicad 21: the free object is placed, the owned part and the marker are not (${lp.objects.length} placed)`);
+  const c = lp.objects[0];
+  check(c?.guid === CHAIR21 && c.floor === FLOOR21, "a 21 Symb keeps its story (the objectStory link) and its guid");
+  check(!!c && near(c.position.x, 1.5) && near(c.position.y, 2.25) && near(c.position.z, 0.1), "a 21 Symb's position at q+0x26, q+0x2e and q+0x3e (q = 89)");
+  check(!!c && near(c.angle, Math.PI / 2) && c.mirrored && near(c.a, 0.6) && near(c.b, 0.4), "a 21 Symb's angle, mirror flag and A and B");
+  check(!!c && c.layer === 3 && c.libPart?.fileName === "Made Up Chair 21.gsm" && c.libPart?.name === "Made Up Chair 21", "a 21 Symb's layer (u16 at 61) and its library part by file name");
+  check(!!c && c.owner === null && c.id === "", "a 21 Symb has no owner here and its ID is not in the bytes");
+  check(lp.doors.length === 2, "both 21 doors read");
+  const [a, b] = lp.doors;
+  check(!!a && near(a.width, 0.9) && near(a.height, 2.1) && near(a.along, 0.75) && a.anchor === -1, "a 21 door's width, height, distance along the wall and anchor (-1: the distance is its begin edge)");
+  check(!!a && a.wall === WALL21 && a.floor === FLOOR21 && a.sill === 0 && a.sillFrom === "story" && a.mirrored && a.otherSide && !a.refSide, "a 21 door's host wall, story, sill (its vertical flag 2) and side flags");
+  check(!!b && near(b.along, 1.7) && b.anchor === 1 && !b.mirrored, "a 21 door with anchor +1: its distance is its end edge");
+  check(!!a && a.libPart?.fileName === "Made Up Door 21.gsm", "a 21 door's library part is found by its file name");
+}
+
 const dir = process.env.PLN_SAMPLES;
 if (dir) {
   const names = (await readdir(dir)).filter((f) => /\.(pln|pla)$/i.test(f)).sort();
