@@ -517,10 +517,12 @@ function placeDrawing(
       const lineStyleOf = lineStyles(s, scale, layerScale);
       const attrsOf = (p: DxfPlacement): Partial<Attributes> => {
         const color = paletteOf(p.style.color);
-        if (p.filled) return { ...base, lineStyle: 0, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: 100 };
+        // a see-through entity (a DXF's transparency, an SVG's opacity) keeps it as its opacity, in per cent
+        const opacity = Math.round((p.style.opacity ?? 1) * 100);
+        if (p.filled) return { ...base, lineStyle: 0, fillPattern: 1, fillFore: color, fillBack: color, fillOpacity: opacity };
         const weight = p.style.weight !== null ? { lineWeight: Math.max(1, Math.round(p.style.weight * MILS_PER_MM)) } : {};
         const pen = p.text ? {} : { lineStyle: lineStyleOf(p.style.lineType), ...weight };
-        return { ...base, ...pen, penFore: color, penOpacity: 100, fillPattern: 0 };
+        return { ...base, ...pen, penFore: color, penOpacity: opacity, fillPattern: 0 };
       };
       const ids: string[] = [];
       const added = (p: DxfPlacement, n: number): void => {
@@ -618,11 +620,12 @@ function placeDrawing(
           // the pen keeps the surface's colour; a surface in index 7 is filled light so its shape shows
           const color = paletteOf(m.style.color);
           const fill = m.fill !== undefined ? paletteOf(m.fill) : color;
-          const key = `${color},${fill}`;
+          const opacity = Math.round((m.style.opacity ?? 1) * 100);
+          const key = `${color},${fill},${opacity}`;
           let attrs = attrsByColor.get(key);
           if (!attrs) {
             // the pen draws its outline from above in Top/Plan
-            attrs = { ...base, penFore: color, penOpacity: 100, fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: 100 };
+            attrs = { ...base, penFore: color, penOpacity: opacity, fillPattern: 1, fillFore: fill, fillBack: fill, fillOpacity: opacity };
             attrsByColor.set(key, attrs);
           }
           surfaces.push({ m, cls: classOf(m.layer), attrs });

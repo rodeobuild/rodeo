@@ -19,8 +19,8 @@
 //
 // Approximated: a gradient fill takes the colour of the stop nearest the middle; a pattern fill is not
 // drawn; a nonzero fill with holes is drawn even-odd; a clip-path or mask is ignored (its content is
-// drawn unclipped); a group's opacity is ignored (drawn opaque); a stroke with a partly transparent
-// colour is drawn opaque; text runs with no x are not measured (their position is the last one).
+// drawn unclipped); a group's opacity is carried onto each shape in it (overlapping shapes in a see-through
+// group show through each other); text runs with no x are not measured (their position is the last one).
 // Pictures: an `image` with a data URL, or with a file name whose picture was given beside the SVG
 // (the `images` map, by upper-case base name, as DXF's IMAGE reads them), is a `picture` entity on the
 // corners of its placed rectangle after every transform, the way DXF's IMAGE is. preserveAspectRatio
@@ -761,7 +761,9 @@ class Reader {
       visible: visibility === undefined ? parent.visible : visibility === "visible" ? true : visibility === "hidden" || visibility === "collapse" ? false : parent.visible,
       fontSize: pick("font-size", (v) => (lengthPx(v, this.diag) !== null ? v : null), parent.fontSize),
       anchor: pick("text-anchor", (v) => (v === "start" || v === "middle" || v === "end" ? v : null), parent.anchor),
-      opacity: pick("opacity", opacityOk, 1),
+      // a group's opacity is carried down onto what it holds (where its shapes overlap they show through each
+      // other, which a browser's group compositing would not)
+      opacity: pick("opacity", opacityOk, 1) * parent.opacity,
     };
   }
 
@@ -865,7 +867,6 @@ class Reader {
         this.out.note(EFFECT_NOTES[p]);
       }
     }
-    if (style.opacity < 1) this.out.note("opacity below 1 (drawn opaque)");
 
     if (name === "g" || name === "a") {
       let childLayer = layer;
@@ -1091,8 +1092,7 @@ class Reader {
         const rings = subs.map((s) => flatten(s).map((p) => applyM(m, p.x, p.y))).filter((r) => r.length >= 3);
         if (rings.length) {
           if (rings.length > 1 && style.fillRule === "nonzero") this.out.note("nonzero fill drawn as even-odd");
-          this.paintNote(fill.alpha * style.fillOpacity * style.opacity, "fill");
-          this.out.entities.push({ type, layer, shape: { kind: "fill", rings }, style: { color: fill.rgb, weight: null, lineType: null } });
+          this.out.entities.push({ type, layer, shape: { kind: "fill", rings }, style: { color: fill.rgb, weight: null, lineType: null, ...seeThrough(fill.alpha * style.fillOpacity * style.opacity) } });
         }
       }
     }
@@ -1100,10 +1100,9 @@ class Reader {
     const stroke = this.paintOf(style.stroke, style.color);
     const width = lengthPx(style.strokeWidth, this.diag) ?? 1;
     if (stroke && width > 0) {
-      this.paintNote(stroke.alpha * style.strokeOpacity * style.opacity, "stroke");
       const weight = width * lin * this.mm;
       const lineType = this.dashOf(style.strokeDash, lin);
-      const sty: DxfStyle = { color: stroke.rgb, weight, lineType };
+      const sty: DxfStyle = { color: stroke.rgb, weight, lineType, ...seeThrough(stroke.alpha * style.strokeOpacity * style.opacity) };
       for (const sub of subs) {
         const arc = circleArc(sub, m);
         if (arc) {
@@ -1114,11 +1113,6 @@ class Reader {
         if (pts.length >= 2) this.out.entities.push({ type, layer, shape: { kind: "polyline", points: pts, closed: sub.closed }, style: sty });
       }
     }
-  }
-
-  /** Notes a paint drawn with some transparency: it is drawn opaque. */
-  paintNote(alpha: number, which: string): void {
-    if (alpha < 0.999) this.out.note(`partly transparent ${which} (drawn opaque)`);
   }
 
   /** The text runs of a text element: its own text, then each tspan or textPath in order. */
@@ -1157,7 +1151,6 @@ class Reader {
       if (!run.style.visible) continue;
       const fill = this.paintOf(run.style.fill, run.style.color);
       if (!fill) continue;
-      this.paintNote(fill.alpha * run.style.fillOpacity * run.style.opacity, "fill");
       const at = applyM(m, run.x, run.y);
       const r = (run.rotate * Math.PI) / 180;
       const dir = applyM(m, Math.cos(r), Math.sin(r));
@@ -1166,7 +1159,7 @@ class Reader {
       const size = lengthPx(run.style.fontSize, this.diag) ?? DEFAULT_FONT;
       const hAlign = run.style.anchor === "middle" ? 2 : run.style.anchor === "end" ? 3 : 1;
       const shape: DxfShape = { kind: "text", at, text: run.text, height: size * lin * CAP_HEIGHT, rotation, hAlign, vAlign: 2 };
-      this.out.entities.push({ type: "TEXT", layer, shape, style: { color: fill.rgb, weight: null, lineType: null } });
+      this.out.entities.push({ type: "TEXT", layer, shape, style: { color: fill.rgb, weight: null, lineType: null, ...seeThrough(fill.alpha * run.style.fillOpacity * run.style.opacity) } });
     }
   }
 }
@@ -1339,4 +1332,9 @@ export function parseSvgReport(text: string, images: ReadonlyMap<string, Uint8Ar
  */
 export function parseSvg(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
   return parseSvgReport(text, images).drawing;
+}
+
+/** A paint's opacity (its colour's alpha times the opacities over it) as a style field: none when it is opaque. */
+function seeThrough(alpha: number): { opacity?: number } {
+  return alpha < 0.999 ? { opacity: Math.max(0, alpha) } : {};
 }

@@ -377,6 +377,34 @@ function near(a: number, b: number, tol = 1e-9): boolean {
   check(missing?.kind === "text" && missing.widthFactor === 1 && missing.oblique === 0 && missing.font === undefined && near(missing.height, 2), "a TEXT whose style is not in the table is drawn at normal width, upright, with no font named");
 }
 
+// ---- transparency: an entity's 440, its layer's AcCmTransparency, and by block through an insert ----------
+
+{
+  const d = parseDxf(dxf([
+    [0, "SECTION"], [2, "TABLES"],
+    [0, "TABLE"], [2, "LAYER"],
+    [0, "LAYER"], [2, "Glass"], [70, "0"], [62, "5"], [6, "CONTINUOUS"], [1001, "AcCmTransparency"], [1071, String(0x02000000 | 64)],
+    [0, "LAYER"], [2, "Solid"], [70, "0"], [62, "1"], [6, "CONTINUOUS"],
+    [0, "ENDTAB"], [0, "ENDSEC"],
+    [0, "SECTION"], [2, "BLOCKS"],
+    [0, "BLOCK"], [8, "0"], [2, "B"], [70, "0"], [10, "0"], [20, "0"],
+    [0, "LINE"], [8, "0"], [440, String(0x01000000)], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [0, "ENDBLK"],
+    [0, "ENDSEC"],
+    [0, "SECTION"], [2, "ENTITIES"],
+    [0, "LINE"], [8, "Solid"], [440, String(0x02000000 | 127)], [10, "0"], [20, "0"], [11, "1"], [21, "0"],
+    [0, "LINE"], [8, "Glass"], [10, "0"], [20, "1"], [11, "1"], [21, "1"],
+    [0, "LINE"], [8, "Solid"], [10, "0"], [20, "2"], [11, "1"], [21, "2"],
+    [0, "INSERT"], [8, "Solid"], [2, "B"], [440, String(0x02000000 | 51)], [10, "0"], [20, "3"],
+    [0, "ENDSEC"], [0, "EOF"],
+  ]));
+  const [own, byLayer, opaque, byBlock] = d.entities;
+  check(near(own?.style.opacity ?? 1, 127 / 255), `an entity's transparency 440 (alpha 127) is its opacity (${own?.style.opacity})`);
+  check(near(byLayer?.style.opacity ?? 1, 64 / 255), `an entity on a layer with AcCmTransparency alpha 64 takes the layer's opacity (${byLayer?.style.opacity})`);
+  check(opaque?.style.opacity === undefined, "an entity with no transparency on an opaque layer has no opacity");
+  check(near(byBlock?.style.opacity ?? 1, 51 / 255), `a block's entity by block takes its insert's opacity (${byBlock?.style.opacity})`);
+}
+
 // ---- rays, construction lines, multilines and feature control frames -------------------------------
 
 {

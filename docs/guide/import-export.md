@@ -88,6 +88,7 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - A drawing with nothing in model space comes in from its paper space.
 - Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
 - A DXF's or DWG's named views become saved views, each opening in 3D through its camera.
+- Objects keep their transparency (AutoCAD 2004 on), their own or their layer's, as their opacity.
 - Lines, circles, arcs, polylines, solids and traces with a thickness stand up in 3D as AutoCAD shows them: walls, with a top and bottom on a circle, solid or trace.
 - A DXF's groups become Rodeo groups (named ones keep their name), its point lights, spot lights and distant lights become lights, and the extended data programs attach to objects (XDATA) is kept on each object as a data record named after the program.
 - An arc so shallow it looks straight (it bulges less than a ten-thousandth of its length) comes in as a line, so its circle, which can be kilometres across, doesn't pull the view away from the drawing.
@@ -108,9 +109,9 @@ A MicroStation V8 file (MicroStation 2004 on, including V8i and CONNECT) comes i
 
 ### SVG files
 
-**File › Import › Import SVG…**, **File › Open** or dropping a `.svg` (or a gzipped `.svgz`) brings an SVG drawing in as lines, shapes, fills and texts, in the size the file gives (millimetres, inches, points or pixels at 96 to the inch). Rectangles, circles, ellipses, lines, polylines, polygons and paths (curves and arcs too) come in with their stroke colour, width and dashes, and their fill. Groups, `use` copies and symbols are drawn where they are placed, style sheets are read, and each Inkscape or Illustrator layer is a class. Pictures come in as pictures, in their place and size: one inside the SVG always, one the SVG names as a file when you pick or drop the picture with it (else its outline, and a note says which file to drop).
+**File › Import › Import SVG…**, **File › Open** or dropping a `.svg` (or a gzipped `.svgz`) brings an SVG drawing in as lines, shapes, fills and texts, in the size the file gives (millimetres, inches, points or pixels at 96 to the inch). Rectangles, circles, ellipses, lines, polylines, polygons and paths (curves and arcs too) come in with their stroke colour, width and dashes, and their fill, see-through where the SVG makes them so. Groups, `use` copies and symbols are drawn where they are placed, style sheets are read, and each Inkscape or Illustrator layer is a class. Pictures come in as pictures, in their place and size: one inside the SVG always, one the SVG names as a file when you pick or drop the picture with it (else its outline, and a note says which file to drop).
 
-**Limits:** a gradient comes in as its middle colour and a pattern fill as no fill. Clipping paths, masks, markers and filters are left out and counted, and see-through fills come in solid. Text keeps its place and size but not its font.
+**Limits:** a gradient comes in as its middle colour and a pattern fill as no fill. Clipping paths, masks, markers and filters are left out and counted. A see-through group makes each shape in it see-through, so its shapes show through each other where they overlap. Text keeps its place and size but not its font.
 
 ### HPGL plot files
 

@@ -308,7 +308,13 @@ check(ofKind(parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" display=
 {
   const d = parseSvg(SVG(TEN, '<path d="M0 0 L1 1" fill="none" stroke="#00ff00" stroke-width="2" stroke-opacity="0.5"/>'));
   const { notes } = parseSvgReport(SVG(TEN, '<path d="M0 0 L1 1" fill="none" stroke="#00ff00" stroke-opacity="0.5"/>'));
-  check(d.entities[0].style.color === 0x00ff00 && (notes["partly transparent stroke (drawn opaque)"] ?? 0) === 1, "a partly transparent stroke is drawn opaque and counted");
+  check(d.entities[0].style.color === 0x00ff00 && near(d.entities[0].style.opacity ?? 1, 0.5) && Object.keys(notes).length === 0, "a partly transparent stroke keeps its opacity 0.5, with no note");
+  // a fill's colour alpha, fill-opacity and the opacity of the shape and of its group multiply
+  const g = parseSvg(SVG(TEN, '<g opacity="0.5"><rect width="1" height="1" fill="rgba(255,0,0,0.8)" fill-opacity="0.5" opacity="0.5"/></g>'));
+  const fill = g.entities.find((e) => e.shape.kind === "fill");
+  check(near(fill?.style.opacity ?? 1, 0.1), `a fill's alpha, fill-opacity and its own and its group's opacity multiply to 0.1 (${fill?.style.opacity})`);
+  const solid = parseSvg(SVG(TEN, '<rect width="1" height="1" fill="red"/>'));
+  check(solid.entities[0].style.opacity === undefined, "an opaque fill has no opacity field");
 }
 
 // ---- gradients, pattern, clip, marker, image -----------------------------------------------------

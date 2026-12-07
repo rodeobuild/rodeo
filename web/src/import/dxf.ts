@@ -184,6 +184,8 @@ export interface DxfStyle {
   readonly weight: number | null;
   /** null when continuous */
   readonly lineType: DxfLineType | null;
+  /** how opaque it is, 0 (clear) to 1; absent when opaque (a DXF's transparency, 440, or its layer's; an SVG's opacities) */
+  readonly opacity?: number;
 }
 
 export interface DxfEntity {
@@ -344,6 +346,8 @@ export interface DxfLayer {
   readonly weight: number;
   /** false when it is off or frozen */
   readonly shown: boolean;
+  /** how opaque its objects are, 0 to 1 (its AcCmTransparency extended data); absent when opaque */
+  readonly opacity?: number;
 }
 
 /** What the tables give the entities: layers and line types by upper-case name, and $LTSCALE. */
@@ -1290,6 +1294,7 @@ function tablesOf(list: readonly Entry[], ltscale: number): DxfTables {
         lineType: (rawOf(e, 6) ?? "").trim(),
         weight: Math.round(numOf(e, 370, -3)),
         shown: aci >= 0 && (numOf(e, 70) & 1) === 0,
+        ...opacityField(layerOpacity(e)),
       });
     } else if (e.type === "LTYPE") {
       lineTypes.set(name.toUpperCase(), { name, dashes: e.pairs.filter((p) => p.code === 49).map((p) => parseNum(p.value)).filter(Number.isFinite) });
@@ -1743,7 +1748,22 @@ function styleOf(e: Entry, layer: string, place: Place, w: Walk): DxfStyle {
   const key = name.toUpperCase();
   const lineType = key === "BYBLOCK" ? place.byBlock.lineType : lineTypeOf(w, key === "BYLAYER" ? (own?.lineType ?? "") : name, numOf(e, 48, 1));
   const index = aci === 0 ? place.byBlock.index : hasCode(e, 420) ? undefined : aci >= 1 && aci <= 255 ? aci : own?.index;
-  return { color, weight, lineType, ...(index !== undefined ? { index } : {}) };
+  // transparency (440): 0x02000000 with the alpha in the low byte (255 opaque), 0x01000000 by block, else by layer
+  const t = hasCode(e, 440) ? Math.round(numOf(e, 440)) >>> 0 : 0;
+  const opacity = t & 0x02000000 ? (t & 0xff) / 255 : t & 0x01000000 ? place.byBlock.opacity : own?.opacity;
+  return { color, weight, lineType, ...(index !== undefined ? { index } : {}), ...opacityField(opacity) };
+}
+
+/** An opacity as a style field: none when it is absent or opaque. */
+function opacityField(opacity: number | undefined): { opacity?: number } {
+  return opacity !== undefined && opacity < 1 ? { opacity: Math.max(0, opacity) } : {};
+}
+
+/** A LAYER record's transparency, from its AcCmTransparency extended data (1071: 0x02000000 with the alpha in the low byte). */
+function layerOpacity(e: Entry): number | undefined {
+  const t = xdataOf(e)?.["AcCmTransparency"]?.find((p) => p.code === 1071);
+  const v = t ? Number(t.value) >>> 0 : 0;
+  return v & 0x02000000 ? (v & 0xff) / 255 : undefined;
 }
 
 /** The named line type at this scale (times $LTSCALE); null for a continuous or unknown one, or one with no dashes. */
