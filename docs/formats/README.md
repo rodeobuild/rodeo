@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3680 parts: 330 ✅, 2267 🟡, 295 🟠, 788 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3694 parts: 344 ✅, 2289 🟡, 289 🟠, 772 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -83,7 +83,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [IFC (.ifc, .ifcxml, .ifczip)](ifc.md) | 89 | 0 | 74 | 3 | 12 | 0% | 83% | 2026-12-07 | Revit, Archicad or Solibri check of the export (the spatial structure, openings and spaces lines), and record… |
 | [STEP (.stp, .step)](step.md) | 84 | 0 | 73 | 2 | 9 | 0% | 87% | 2026-12-07 | Curved surfaces on export: blocked here. `Model3D` (export/scene3d.ts) holds only triangles per piece, so the… |
 | [Worksheet files (.xlsx, .csv, .txt, .dif, .slk)](xlsx.md) | 55 | 12 | 32 | 0 | 11 | 22% | 80% | 2026-12-07 | A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment le… |
-| [IGES (.igs, .iges)](iges.md) | 53 | 0 | 29 | 12 | 12 | 0% | 55% | 2026-12-06 | Find an IGES file with a 402 group (forms 1, 7, 14, 15) and a 406 name on it. None of the 55 forIGES files, t… |
+| [IGES (.igs, .iges)](iges.md) | 53 | 0 | 33 | 10 | 10 | 0% | 62% | 2026-12-07 | Wire the reader into the import (planner, in `step.ts` and `meshImport.ts`, see the report's diff): a file of… |
 | [ACIS (.sat, .sab)](sat.md) | 46 | 0 | 30 | 6 | 10 | 0% | 65% | 2026-12-06 | Read the `spline` surface and curve subtypes into the model (`nurbs` kinds already exist in `brep.ts`, and `b… |
 | [GDTF (.gdtf)](gdtf.md) | 44 | 6 | 17 | 6 | 15 | 14% | 52% | 2026-12-06 | Read Connectors and Properties/PowerConsumption per connector (voltage, frequency and the connector name), so… |
 | [gbXML (.gbxml, .xml)](gbxml.md) | 42 | 7 | 21 | 11 | 3 | 17% | 67% | 2026-12-06 | Read the 6.01 and 7.03 XSDs and check every element, attribute and value name in this ledger (the `surfaceTyp… |
@@ -98,11 +98,11 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 57 | 5 | 17 | 14% | 76% | 2026-12-06 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
 | [Autodesk FBX (.fbx)](fbx.md) | 91 | 32 | 40 | 3 | 16 | 35% | 79% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
-| [glTF (.glb, .gltf)](glb.md) | 82 | 5 | 57 | 5 | 15 | 6% | 76% | 2026-12-07 | Blend a BLEND texture's partial alpha: find whether Vectorworks blends a grey Image Mask (or needs an Image t… |
+| [glTF (.glb, .gltf)](glb.md) | 83 | 6 | 65 | 4 | 8 | 7% | 86% | 2026-12-07 | Blend a BLEND texture's partial alpha: find whether Vectorworks blends a grey Image Mask (or needs an Image t… |
 | [Collada (.dae)](dae.md) | 57 | 0 | 46 | 2 | 9 | 0% | 81% | 2026-12-07 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |
+| [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 44 | 2 | 28 | 11 | 3 | 5% | 68% | 2026-12-07 | Read a conforming X3D 4.0 file with geometry, not a lower-case one (the coxeter solids need their tags capita… |
 | [3D Studio (.3ds)](3ds.md) | 41 | 1 | 24 | 2 | 14 | 2% | 61% | 2026-12-06 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
-| [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 24 | 0 | 9 | 3% | 74% | 2026-12-06 | Draw sphere and hemisphere beam ends (`cap`), apply the `clippingmesh` and prefer the `representationmesh` wh… |
 | [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
@@ -125,8 +125,8 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
+| [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 52 | 13 | 34 | 0 | 5 | 25% | 90% | 2026-12-07 | Find public samples for the lines still unchecked against a real file: a PolyLineZ, a MultiPointM, a `.dbt` m… |
 | [LAS and LAZ (.las, .laz)](las.md) | 45 | 19 | 7 | 12 | 7 | 42% | 58% | 2026-12-06 | Read the declared bounds (bytes 179 to 226) and compare them with the points, warning when they differ by mor… |
-| [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 42 | 0 | 30 | 0 | 12 | 0% | 71% | 2026-12-06 | Add a `shapefile.check.ts` that round-trips a set from `shapefileSet` through `parseShp` and `parseDbf`, and… |
 | [CityGML (.gml)](citygml.md) | 38 | 1 | 24 | 6 | 7 | 3% | 66% | 2026-12-06 | Cut each opening out of its wall polygon (a hole in the wall) so a window and its wall share no area (lines `… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |

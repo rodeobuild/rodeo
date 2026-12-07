@@ -5,7 +5,7 @@
 // colour, a 3DS material's diffuse colour). OBJ parts follow its `o` and `g` lines, split by `usemtl`,
 // with the images of its `.mtl` libraries as textures; glTF parts are the meshes its scene's nodes
 // place, through their transforms; 3DS parts are its objects, split by material; STL parts are its
-// ASCII solids. An OBJ's lines and points make a tree; compressed geometry is left out and counted.
+// ASCII solids. An OBJ's and a glTF's lines and points make a tree; compressed geometry is left out and counted.
 // It reads what export/model3d.ts, export/threeds.ts and export/stl.ts write.
 
 import type { NewShape } from "../core/types.ts";
@@ -15,6 +15,7 @@ import { parse3ds, parse3dsZip } from "./threeds.ts";
 export { parse3ds, parse3dsZip };
 import { evalObjCurve, type ObjCurve } from "./objCurves.ts";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./glbMeshopt.ts";
+import type { Property, PropertySets } from "./building.ts";
 
 export interface MeshPart {
   name: string;
@@ -945,13 +946,16 @@ interface Gltf {
   scene?: number;
   scenes?: { nodes?: number[] }[];
   nodes?: GltfNode[];
-  meshes?: { name?: string; weights?: number[]; primitives: GltfPrimitive[] }[];
+  meshes?: GltfMesh[];
+  skins?: unknown[];
+  animations?: unknown[];
+  samplers?: { wrapS?: number; wrapT?: number }[];
   cameras?: GltfCamera[];
   accessors?: GltfAccessor[];
   bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number; extensions?: Record<string, unknown> }[];
   buffers?: { uri?: string; byteLength: number; extensions?: Record<string, unknown> }[];
   materials?: GltfMaterial[];
-  textures?: { name?: string; source?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
+  textures?: { name?: string; source?: number; sampler?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
   images?: { name?: string; uri?: string; mimeType?: string; bufferView?: number }[];
   extensionsRequired?: string[];
   extensions?: { KHR_lights_punctual?: { lights?: GltfLight[] } };
@@ -964,6 +968,14 @@ interface GltfLight {
   color?: number[];
   intensity?: number;
   spot?: { innerConeAngle?: number; outerConeAngle?: number };
+}
+
+interface GltfMesh {
+  name?: string;
+  /** the mesh's own extras, as the file gives them */
+  extras?: unknown;
+  weights?: number[];
+  primitives: GltfPrimitive[];
 }
 
 interface GltfNode {
@@ -1016,7 +1028,20 @@ interface GltfMaterial {
   alphaMode?: string;
   /** the alpha under which a MASK material is cut out (0.5 when it is not given) */
   alphaCutoff?: number;
-  pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: GltfTextureInfo };
+  pbrMetallicRoughness?: GltfPbr;
+  /** the material's extensions by name (KHR_materials_*), each read as properties of the material's Object Info set */
+  extensions?: Record<string, unknown>;
+}
+
+interface GltfPbr {
+  baseColorFactor?: number[];
+  baseColorTexture?: GltfTextureInfo;
+}
+
+/** KHR_materials_pbrSpecularGlossiness: its diffuse colour and texture are read as the base colour */
+interface GltfSpecGloss {
+  diffuseFactor?: number[];
+  diffuseTexture?: GltfTextureInfo;
 }
 
 /** an EXT_meshopt_compression (or KHR_meshopt_compression) object on a buffer view: where the compressed bytes are and how to decode them */
@@ -1053,9 +1078,17 @@ const FLOAT = 5126;
 const COMPONENT_BYTES: Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const UNSIGNED_MAX: Readonly<Record<number, number>> = { 5121: 255, 5123: 65535, 5125: 4294967295 };
 const SIGNED_MAX: Readonly<Record<number, number>> = { 5120: 127, 5122: 32767 };
+const POINTS = 0;
+const LINES = 1;
+const LINE_LOOP = 2;
 const TRIANGLES = 4;
 const TRIANGLE_STRIP = 5;
 const TRIANGLE_FAN = 6;
+/** the most colours one primitive's vertex colours (COLOR_0) may have before they are not split (the Blender rule) */
+const MAX_VERTEX_COLOURS = 64;
+/** glTF's sampler wrap values: repeat, and the two that Rodeo does not keep */
+const REPEAT = 10497;
+const WRAP_NAMES: Readonly<Record<number, string>> = { 33071: "CLAMP_TO_EDGE", 33648: "MIRRORED_REPEAT" };
 /** deepest node nesting followed */
 const MAX_DEPTH = 64;
 /** the extensions a file may require and this reader applies or ignores; any other required one is refused */
@@ -1067,9 +1100,11 @@ const IMAGE_MIMES: readonly MeshTexture["mime"][] = ["image/png", "image/jpeg", 
 
 /**
  * A .glb, or a .gltf whose buffers are data: URIs or files given beside it: `files` by lower-case base name
- * (a .bin, the pictures), as picked or dropped with the .gltf.
+ * (a .bin, the pictures), as picked or dropped with the .gltf. A file with line or point primitives comes back as a
+ * tree (its faces on its top, with the lines and points); `facesOnly` keeps the flat parts and counts the lines and
+ * points as left out, for readers that take only `parts` (Revit's bodies, a GDTF fixture's models).
  */
-export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
+export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, facesOnly = false): MeshFile {
   // a file the .gltf names by its relative URI, found by its base name among the files given beside it
   const fileOf = (uri: string): Uint8Array | null => {
     if (!files) return null;
@@ -1194,6 +1229,16 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
   const warnings: string[] = [];
   const views: MeshView[] = [];
   const lights: MeshLight[] = [];
+  // the file's own lines and points (primitive modes 0 to 3), placed in the node's frame as the parts are (metres, y up)
+  const lines: MeshLine[] = [];
+  const points: { at: number[]; tag?: string }[] = [];
+  // each line or point's class (its material's name), with the material's base colour where it has one
+  const lineTags = new Map<string, { r: number; g: number; b: number } | undefined>();
+  const materialTag = (index: number | undefined, material: GltfMaterial | undefined, colour: { r: number; g: number; b: number } | undefined): string => {
+    const name = material?.name || (index !== undefined ? `Material ${index + 1}` : "glTF line");
+    if (!lineTags.has(name)) lineTags.set(name, colour);
+    return name;
+  };
 
   // the textures the parts show, made the first time a part uses one (glTF texture index to MeshTexture index)
   const textures: MeshTexture[] = [];
@@ -1238,6 +1283,11 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         textures.push({ name: material || t?.name || image.name || "Texture", image: data, mime: mime as MeshTexture["mime"], size: 1 });
         made = textures.length - 1;
       }
+    }
+    // the sampler's wrap: read, and said when it is not repeat (MeshTexture has no field for it, so the picture is kept as it is)
+    const sampler = t?.sampler !== undefined ? json.samplers?.[t.sampler] : undefined;
+    for (const [axis, wrap] of [["S", sampler?.wrapS], ["T", sampler?.wrapT]] as const) {
+      if (wrap !== undefined && wrap !== REPEAT) warnings.push(`a texture's sampler wraps ${axis} as ${WRAP_NAMES[wrap] ?? `wrap ${wrap}`}, which is not kept (the picture is taken as it is)`);
     }
     textureMade.set(index, made);
     return made;
@@ -1336,23 +1386,29 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       const byKey = new Map<string, MeshPart>();
       for (const prim of mesh.primitives ?? []) {
         const mode = prim.mode ?? TRIANGLES;
-        if (mode !== TRIANGLES && mode !== TRIANGLE_STRIP && mode !== TRIANGLE_FAN) {
-          skip(mode <= 0 ? "point primitive" : "line primitive");
+        // modes 0 to 3 are the file's points and lines; 4 to 6 are triangles (a strip and a fan are split into them)
+        if (!Number.isInteger(mode) || mode < POINTS || mode > TRIANGLE_FAN) {
+          skip("primitive of an unknown mode");
           continue;
         }
-        const material = prim.material !== undefined ? json.materials?.[prim.material] : undefined;
-        const pbr = material?.pbrMetallicRoughness;
+        const faces = mode >= TRIANGLES;
+        const matIndex = prim.material;
+        const material = matIndex !== undefined ? json.materials?.[matIndex] : undefined;
+        // a deprecated KHR_materials_pbrSpecularGlossiness material with no metallic-roughness block takes its diffuse colour and texture as its base colour
+        const specGloss = material?.extensions?.KHR_materials_pbrSpecularGlossiness as GltfSpecGloss | undefined;
+        const pbr: GltfPbr | undefined = material?.pbrMetallicRoughness ?? (specGloss ? { baseColorFactor: specGloss.diffuseFactor, baseColorTexture: specGloss.diffuseTexture } : undefined);
         const info = pbr?.baseColorTexture;
         // the texture's coordinates: the transform's own set when it names one, else the texture's
         const uvSet = info ? (info.extensions?.KHR_texture_transform?.texCoord ?? info.texCoord ?? 0) : undefined;
         // a MASK material is cut out where its alpha is under alphaCutoff (0.5 when not given). The texture's alpha is at most 1, so a
         // factor alpha under the cutoff cuts the whole primitive out; a higher one keeps it, its texels cut by the texture's mask
-        const factorAlpha = pbr?.baseColorFactor && pbr.baseColorFactor.length >= 4 ? clamp01(pbr.baseColorFactor[3]) : 1;
-        if (material?.alphaMode === "MASK" && factorAlpha < (material.alphaCutoff ?? 0.5)) {
+        const factor = pbr?.baseColorFactor;
+        const factorAlpha = factor && factor.length >= 4 ? clamp01(factor[3]) : 1;
+        if (faces && material?.alphaMode === "MASK" && factorAlpha < (material.alphaCutoff ?? 0.5)) {
           skip("primitive cut out by its alpha cutoff");
           continue;
         }
-        let got: { p: number[]; tris: number[]; uv: number[] | null };
+        let got: { p: number[]; idx: number[]; uv: number[] | null; vc: number[] | null; vcSize: number };
         try {
           const pos = prim.attributes.POSITION;
           const acc = pos === undefined ? undefined : json.accessors?.[pos];
@@ -1370,14 +1426,15 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
             for (let k = 0; k < p.length && k < d.length; k++) p[k] += w * d[k];
           });
           const idx = prim.indices !== undefined ? read(prim.indices, 1) : Array.from({ length: p.length / 3 }, (_, i) => i);
-          const tris: number[] = [];
-          if (mode === TRIANGLES) for (let i = 0; i + 2 < idx.length; i += 3) tris.push(idx[i], idx[i + 1], idx[i + 2]);
-          else if (mode === TRIANGLE_STRIP) for (let i = 0; i + 2 < idx.length; i++) tris.push(...(i % 2 ? [idx[i + 1], idx[i], idx[i + 2]] : [idx[i], idx[i + 1], idx[i + 2]]));
-          else for (let i = 1; i + 1 < idx.length; i++) tris.push(idx[0], idx[i], idx[i + 1]);
           const uvAttr = uvSet !== undefined ? prim.attributes[`TEXCOORD_${uvSet}`] : undefined;
           const uvAcc = uvAttr === undefined ? undefined : json.accessors?.[uvAttr];
           const uv = uvAttr !== undefined && uvAcc?.type === "VEC2" ? read(uvAttr, 2) : null;
-          got = { p, tris, uv };
+          // the vertex colours (COLOR_0), VEC3 or VEC4 (the alpha is not used)
+          const colAttr = faces ? prim.attributes.COLOR_0 : undefined;
+          const colAcc = colAttr === undefined ? undefined : json.accessors?.[colAttr];
+          const vcSize = colAcc?.type === "VEC4" ? 4 : colAcc?.type === "VEC3" ? 3 : 0;
+          const vc = colAttr !== undefined && vcSize ? read(colAttr, vcSize) : null;
+          got = { p, idx, uv, vc, vcSize };
         } catch (e) {
           if (e instanceof Unreadable) {
             skip(e.kind);
@@ -1385,33 +1442,90 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
           }
           throw e;
         }
-        const { p, tris, uv } = got;
+        const { p, idx, uv, vc, vcSize } = got;
+        const nv = p.length / 3;
+        const usable = (i: number): boolean => Number.isInteger(i) && i >= 0 && i < nv;
+        // a material's base colour, in sRGB, as the drawing's colours are; sRGB is the one the parts take
+        const materialColour = factor && factor.length >= 3 ? { r: srgb(factor[0]), g: srgb(factor[1]), b: srgb(factor[2]) } : undefined;
+
+        if (!faces && facesOnly) {
+          skip(mode === POINTS ? "point primitive" : "line primitive");
+          continue;
+        }
+        if (!faces) {
+          // the file's own points and lines: each placement (an instance, or the node itself) gets them at its own transform; a
+          // line or point takes its material's name as its class, and that material's base colour as the class's colour
+          const tag = materialTag(matIndex, material, materialColour);
+          for (const w of placementsOf(node, m)) {
+            const at = (i: number): number[] => worldAt(w, p, i);
+            if (mode === POINTS) {
+              for (const i of idx) if (usable(i)) points.push({ at: at(i), tag });
+            } else if (mode === LINES) {
+              for (let k = 0; k + 1 < idx.length; k += 2) if (usable(idx[k]) && usable(idx[k + 1])) lines.push({ points: [...at(idx[k]), ...at(idx[k + 1])], closed: false, tag });
+            } else if (idx.length >= 2 && idx.every(usable)) {
+              // a strip is open, a loop closes through its first point
+              lines.push({ points: idx.flatMap(at), closed: mode === LINE_LOOP, tag });
+            }
+          }
+          continue;
+        }
+
+        const tris: number[] = [];
+        if (mode === TRIANGLES) for (let i = 0; i + 2 < idx.length; i += 3) tris.push(idx[i], idx[i + 1], idx[i + 2]);
+        else if (mode === TRIANGLE_STRIP) for (let i = 0; i + 2 < idx.length; i++) tris.push(...(i % 2 ? [idx[i + 1], idx[i], idx[i + 2]] : [idx[i], idx[i + 1], idx[i + 2]]));
+        else for (let i = 1; i + 1 < idx.length; i++) tris.push(idx[0], idx[i], idx[i + 1]);
         // a texture needs its coordinates; without them the primitive is drawn plain, and that is said
         if (info && !uv) warnings.push("a textured primitive has no texture coordinates, so it is drawn plain");
-        // a MASK or BLEND material's texture is cut out by its alpha (an OPAQUE one's alpha is ignored, as glTF says)
-        const cutout = material?.alphaMode === "MASK" || material?.alphaMode === "BLEND";
-        // a MASK keeps a texel whose alpha times the factor's reaches the cutoff, so the picture's own alpha is cut at cutoff / factor
-        const cutoff = material?.alphaMode === "MASK" ? Math.min(1, (material.alphaCutoff ?? 0.5) / Math.max(factorAlpha, 1e-6)) : undefined;
-        const texture = info && uv ? textureOf(info.index, material?.name ?? "", cutout, cutoff) : undefined;
+        const texture = info && uv ? textureOf(info.index, material?.name ?? "", material?.alphaMode === "MASK" || material?.alphaMode === "BLEND", material?.alphaMode === "MASK" ? Math.min(1, (material.alphaCutoff ?? 0.5) / Math.max(factorAlpha, 1e-6)) : undefined) : undefined;
+        // a MASK or BLEND material's texture is cut out by its alpha (an OPAQUE one's alpha is ignored, as glTF says), and a MASK keeps a
+        // texel whose alpha times the factor's reaches the cutoff, so the picture's own alpha is cut at cutoff / factor (textureOf)
         const transform = info?.extensions?.KHR_texture_transform;
-        // a material's base colour is linear light (glTF); the drawing's colours are sRGB, as the other formats' are
-        const factor = pbr?.baseColorFactor;
-        const color = factor && factor.length >= 3 ? { r: srgb(factor[0]), g: srgb(factor[1]), b: srgb(factor[2]) } : undefined;
         // only a see-through (BLEND) material takes its alpha as opacity; OPAQUE ignores it, and a MASK material's kept fragments are opaque
         const opacity = material?.alphaMode === "BLEND" && factorAlpha < 1 ? factorAlpha : undefined;
-        const key = `${color ? `${color.r},${color.g},${color.b}` : ""}|${texture ?? ""}|${opacity ?? ""}`;
-        let part = byKey.get(key);
-        if (!part) {
-          part = {
-            name: node.name || mesh.name || "",
-            faces: [],
-            ...(color ? { color } : {}),
-            ...(opacity !== undefined ? { opacity } : {}),
-            ...(texture !== undefined ? { texture, uvs: [] } : {}),
-            ...(node.extras !== undefined ? { extras: node.extras } : {}),
-          };
-          byKey.set(key, part);
+        // the vertex colours (COLOR_0), as Blender's colour attribute is taken: each face takes its corners' average, multiplied by the
+        // base colour as glTF says, and quantised to 32 levels a channel. A textured face keeps its picture. More than 64 colours in the
+        // primitive are not split: the material colour is kept, and that is counted
+        const faceColours: ({ r: number; g: number; b: number } | undefined)[] = [];
+        if (vc && texture === undefined) {
+          const base = factor && factor.length >= 3 ? [factor[0], factor[1], factor[2]] : [1, 1, 1];
+          const seen = new Set<string>();
+          for (let t = 0; t + 2 < tris.length; t += 3) {
+            const [a, b, c] = [tris[t], tris[t + 1], tris[t + 2]];
+            if (!usable(a) || !usable(b) || !usable(c)) {
+              faceColours.push(undefined);
+              continue;
+            }
+            const lin = [0, 1, 2].map((k) => ((vc[a * vcSize + k] + vc[b * vcSize + k] + vc[c * vcSize + k]) / 3) * base[k]);
+            const colour = { r: quantise(srgb(lin[0])), g: quantise(srgb(lin[1])), b: quantise(srgb(lin[2])) };
+            seen.add(`${colour.r},${colour.g},${colour.b}`);
+            faceColours.push(colour);
+          }
+          if (seen.size > MAX_VERTEX_COLOURS) {
+            faceColours.length = 0;
+            skip("colour attribute with too many colours");
+          }
         }
+        // the parts a face goes in: one per colour, texture, opacity and material (a material's name, props and extensions are its part's)
+        const extras = partExtras(node, mesh, material);
+        const partFor = (colour: { r: number; g: number; b: number } | undefined): MeshPart => {
+          const shown = colour ?? materialColour;
+          const key = `${shown ? `${shown.r},${shown.g},${shown.b}` : ""}|${texture ?? ""}|${opacity ?? ""}|${matIndex ?? ""}`;
+          let part = byKey.get(key);
+          if (!part) {
+            part = {
+              name: node.name || mesh.name || "",
+              faces: [],
+              ...(shown ? { color: shown } : {}),
+              ...(opacity !== undefined ? { opacity } : {}),
+              ...(texture !== undefined ? { texture, uvs: [] } : {}),
+              ...(extras !== undefined ? { extras } : {}),
+            };
+            byKey.set(key, part);
+          }
+          return part;
+        };
+        const triParts: MeshPart[] = [];
+        for (let t = 0; t + 2 < tris.length; t += 3) triParts.push(partFor(faceColours[t / 3]));
         // the coordinates after KHR_texture_transform (scale, then turn, then move), with v counted up from the lower left
         const uvAt = (i: number): number[] => {
           if (!uv) return [0, 0];
@@ -1432,14 +1546,12 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         for (const w of placementsOf(node, m)) {
           // a mirroring transform turns the faces over, so their corners go the other way round
           const flip = determinant(w) < 0;
-          const corner = (i: number): number[] => {
-            const [x, y, z] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
-            return [w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14]];
-          };
-          for (let t = 0; t + 2 < tris.length; t += 3) {
+          let n = 0;
+          for (let t = 0; t + 2 < tris.length; t += 3, n++) {
             const [a, b, c] = flip ? [tris[t], tris[t + 2], tris[t + 1]] : [tris[t], tris[t + 1], tris[t + 2]];
-            if (a === b || b === c || a === c || Math.max(a, b, c) >= p.length / 3) continue;
-            part.faces.push([...corner(a), ...corner(b), ...corner(c)]);
+            if (a === b || b === c || a === c || Math.max(a, b, c) >= nv) continue;
+            const part = triParts[n];
+            part.faces.push([...worldAt(w, p, a), ...worldAt(w, p, b), ...worldAt(w, p, c)]);
             if (part.uvs) part.uvs.push([...uvAt(a), ...uvAt(b), ...uvAt(c)]);
           }
         }
@@ -1460,13 +1572,52 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     const node = json.nodes?.[i];
     if (node) place(node, IDENTITY, 0);
   }
+  // skins and animations are counted as left out: a skinned mesh is drawn at its bind pose (its POSITION values), and no animation is played
+  if (json.skins?.length) skipped.skin = json.skins.length;
+  if (json.animations?.length) skipped.animation = json.animations.length;
+  const warned = warnings.length ? { warnings: [...new Set(warnings)] } : {};
+  const named = textures.length ? { textures } : {};
+  const viewed = views.length ? { views: { named: views, model: [] } } : {};
+  if (lines.length || points.length) {
+    // lines and points have no place in the flat parts: the file's model is a tree, its faces on its top. The tree is read in
+    // millimetres (its frame says 1000 a metre) and z up, so the metres and y up of the flat parts are turned here
+    const turnPoints = (q: readonly number[]): number[] => {
+      const out = new Array<number>(q.length);
+      for (let i = 0; i + 2 < q.length; i += 3) {
+        out[i] = q[i];
+        out[i + 1] = -q[i + 2];
+        out[i + 2] = q[i + 1];
+      }
+      return out;
+    };
+    const tags = [...lineTags].map(([name, color]) => ({ name, ...(color ? { color } : {}) }));
+    const top: MeshTreeNode = {
+      parts: parts.map((part) => ({ ...part, faces: part.faces.map(turnPoints) })),
+      groups: [],
+      instances: [],
+      ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turnPoints(l.points) })) } : {}),
+      ...(points.length ? { points: points.map((q) => ({ ...q, at: turnPoints(q.at) })) } : {}),
+    };
+    const turnedLights = lights.map((l) => ({ ...l, at: turnPoints(l.at) as [number, number, number], ...(l.direction ? { direction: turnPoints(l.direction) as [number, number, number] } : {}) }));
+    return {
+      parts: [],
+      skipped,
+      tree: { symbols: [], top },
+      frame: { mm: 1000, yUp: false },
+      tags,
+      ...named,
+      ...viewed,
+      ...(turnedLights.length ? { lights: turnedLights } : {}),
+      ...warned,
+    };
+  }
   return {
     parts,
     skipped,
-    ...(textures.length ? { textures } : {}),
-    ...(views.length ? { views: { named: views, model: [] } } : {}),
+    ...named,
+    ...viewed,
     ...(lights.length ? { lights } : {}),
-    ...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
+    ...warned,
   };
 }
 
@@ -1501,6 +1652,63 @@ function punctualLight(def: GltfLight, m: number[], name: string | undefined): M
 }
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/** A corner of a primitive, `i`th of `p` (x, y, z triples), at a placement's matrix `w` (column-major). */
+function worldAt(w: readonly number[], p: readonly number[], i: number): number[] {
+  const [x, y, z] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
+  return [w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14]];
+}
+
+/** A sRGB channel quantised to 32 levels, as the Blender colour attribute is (0 to 1). */
+function quantise(v: number): number {
+  return Math.round(clamp01(v) * 31) / 31;
+}
+
+/**
+ * A JSON value as Object Info properties: a number, boolean or string is one property; an object's keys are dotted names
+ * (a.b.c); an array of plain values is text, and any other array is its JSON text.
+ */
+function jsonProps(value: unknown, path: string, out: Property[]): void {
+  const name = path || "value";
+  if (value === null || value === undefined) return;
+  if (Array.isArray(value)) {
+    const plain = value.every((v) => typeof v === "number" || typeof v === "string" || typeof v === "boolean");
+    out.push({ name, kind: "text", value: plain ? value.map(String).join(", ") : JSON.stringify(value) });
+    return;
+  }
+  if (typeof value === "object") {
+    for (const [key, v] of Object.entries(value)) jsonProps(v, path ? `${path}.${key}` : key, out);
+    return;
+  }
+  if (typeof value === "number") {
+    if (Number.isFinite(value)) out.push({ name, kind: "number", value });
+  } else if (typeof value === "boolean") out.push({ name, kind: "boolean", value });
+  else if (typeof value === "string") out.push({ name, kind: "text", value });
+}
+
+/**
+ * A part's Object Info sets from its glTF: "glTF extras" (its node's extras, then its mesh's with "Mesh: " in front) and
+ * "glTF material" (the material as the file gives it, its extensions included). The sets go in extras.ifc.psets, where
+ * the importer reads a part's sets; the node's own extras stay beside them (the Revit reader keeps its element index there).
+ * Undefined when the file gives neither.
+ */
+function partExtras(node: GltfNode, mesh: GltfMesh, material: GltfMaterial | undefined): unknown {
+  const extra: Property[] = [];
+  jsonProps(node.extras, "", extra);
+  const meshExtra: Property[] = [];
+  jsonProps(mesh.extras, "", meshExtra);
+  extra.push(...meshExtra.map((q) => ({ ...q, name: `Mesh: ${q.name}` })));
+  const sets: PropertySets = {};
+  if (extra.length) sets["glTF extras"] = extra;
+  if (material) {
+    const props: Property[] = [];
+    jsonProps(material, "", props);
+    sets["glTF material"] = props;
+  }
+  if (!Object.keys(sets).length) return node.extras;
+  const own = node.extras !== null && typeof node.extras === "object" && !Array.isArray(node.extras) ? (node.extras as Record<string, unknown>) : {};
+  return { ...own, ifc: { psets: sets } };
+}
 
 function readJson(text: string): Gltf {
   try {

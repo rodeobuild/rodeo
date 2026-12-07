@@ -451,7 +451,7 @@ function loadModel(
       parts = parse3ds(bytes, pictures).parts.map((p) => ({ faces: p.faces, color: p.color }));
     } else {
       // glTF is y up, metres; GDTF is z up
-      parts = parseGltf(bytes).parts.map((p) => ({ faces: p.faces.map((f) => zUpFace(f)), color: p.color }));
+      parts = parseGltf(bytes, undefined, true).parts.map((p) => ({ faces: p.faces.map((f) => zUpFace(f)), color: p.color }));
     }
     return fitParts(model, parts);
   } catch (err) {
