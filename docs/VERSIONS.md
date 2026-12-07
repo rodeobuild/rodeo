@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 265 versions of 59 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 268 versions of 59 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -30,7 +30,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Fusion](#fusion-f3d) | 1 | 1 🟡❔ | ⬜ |
 | [NX and Creo parts](#nx-and-creo-parts-prt) | 1 | 1 🟡❔ | ⬜ |
 | [FreeCAD](#freecad-fcstd) | 1 | 1 🟡❔ | ⬜ |
-| [MicroStation](#microstation-dgn) | 2 | 2 🟡❔ | ⬜ |
+| [MicroStation](#microstation-dgn) | 5 | 5 🟡❔ | ⬜ |
 | [3ds Max](#3ds-max-max) | 1 | ⬜ | ⬜ |
 | [CATIA](#catia-catpart-catproduct-model) | 3 | ⬜ | ⬜ |
 | [Solid Edge](#solid-edge-par-asm-psm) | 1 | ⬜ | ⬜ |
@@ -292,7 +292,10 @@ Checked without the program by: Blender itself, from the command line.
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
 | MicroStation V7 |  | 1987 | 🟡 | ⬜ |  | 2D and 3D linework, shapes and text; GDAL's sample files and built files |
-| MicroStation V8 |  | 2001 | 🟡 | ⬜ |  | read through cadkit-wasm 0.5.6 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; 21 public files, none checked against MicroStation |
+| MicroStation V8 2004 Edition | revision 5 (Dgn~H byte 280) | 2004 | 🟡 | ⬜ |  | read through cadkit-wasm 0.5.6 and the DXF reader: levels, colours, line styles, text and cells in plan; 3D elements flat, level colours not kept; public files at revision 5 from MicroStation 8.1 and Teigha DGN, none checked against MicroStation |
+| MicroStation V8 XM Edition | revision 9 | 2006 | 🟡 | ⬜ |  | as V8 2004; one public file (MicroStation 8.9.3) |
+| MicroStation V8i | revisions 102 to 104 | 2008 | 🟡 | ⬜ |  | as V8 2004; five public files (MicroStation 8.11.5 to 8.11.9), sheets sized by their limits |
+| MicroStation CONNECT Edition | revision 202 | 2015 | 🟡 | ⬜ |  | as V8 2004; four public files (MicroStation 10.17, OpenBridge and OpenRoads 10.12) |
 
 ### 3ds Max (.max)
 

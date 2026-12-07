@@ -122,12 +122,11 @@ Code: `web/src/import/pointcloud.ts` (`cloudToMeshFile`, `classificationName`)
 
 ## Next
 
-1. Apply the diff in the report to `web/src/app/meshImport.ts` (case `las`: `readLasFile`) and `web/src/convert/read.ts`, so a `.laz` opens in the app (the open currently refuses it with the "read it with readLasFile" message). Then the browser probe of a LAZ file shows its points in the editor.
-2. Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to WebAssembly, licence checked first): lines `Layered compression` and `LASzip 1.x`.
-3. Show the header fields (project, system, software, creation, returns, datum, classification names) as Object Info on the point cloud object, once the import makes one (needs `pointcloud.ts` and `meshImport.ts`): lines `Project ID`, `Source ID`, `Number of points by return`, `GeoKeyDirectory`, `Classification lookup`.
-4. Read the declared bounds into the cloud's own bounds when the points disagree (open question on the bounds).
-5. Keep return number, number of returns and scan angle, and point source ID, per point, for filtering (lines `Return number`, `Scan angle`). Needed before a point cloud can be filtered by return.
-6. Colour and intensity on the points: Rodeo's 3D loci have no colour, so a coloured scan comes in plain. A point object with colour (or a mesh of small quads per point) would show it.
-7. Follow the COPC hierarchy pages and read nodes by byte range (copc.js as the reference), so a large scan loads one level of detail at a time (lines under `COPC`).
-8. Measure the memory of a large LAZ file in the browser (open question on memory) and, if it is large, decode the points straight into the cloud's arrays.
-9. Find a public LAS 1.3 or 1.4 file with waveform (formats 4, 5, 9, 10) and check those lines against it; the search so far is in Open questions.
+1. Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to WebAssembly, licence checked first): lines `Layered compression` and `LASzip 1.x`.
+2. Show the header fields (project, system, software, creation, returns, datum, classification names) as Object Info on the point cloud object, once the import makes one (needs `pointcloud.ts` and `meshImport.ts`): lines `Project ID`, `Source ID`, `Number of points by return`, `GeoKeyDirectory`, `Classification lookup`.
+3. Read the declared bounds into the cloud's own bounds when the points disagree (open question on the bounds).
+4. Keep return number, number of returns and scan angle, and point source ID, per point, for filtering (lines `Return number`, `Scan angle`). Needed before a point cloud can be filtered by return.
+5. Colour and intensity on the points: Rodeo's 3D loci have no colour, so a coloured scan comes in plain. A point object with colour (or a mesh of small quads per point) would show it.
+6. Follow the COPC hierarchy pages and read nodes by byte range (copc.js as the reference), so a large scan loads one level of detail at a time (lines under `COPC`).
+7. Measure the memory of a large LAZ file in the browser (open question on memory) and, if it is large, decode the points straight into the cloud's arrays.
+8. Find a public LAS 1.3 or 1.4 file with waveform (formats 4, 5, 9, 10) and check those lines against it; the search so far is in Open questions.

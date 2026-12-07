@@ -126,7 +126,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [ESRI Shapefile (.shp, .shx, .dbf, .prj)](shp.md) | 52 | 13 | 34 | 0 | 5 | 25% | 90% | 2026-12-07 | Find public samples for the lines still unchecked against a real file: a PolyLineZ, a MultiPointM, a `.dbt` m… |
-| [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Apply the diff in the report to `web/src/app/meshImport.ts` (case `las`: `readLasFile`) and `web/src/convert/… |
+| [LAS and LAZ (.las, .laz)](las.md) | 46 | 27 | 13 | 5 | 1 | 59% | 87% | 2026-12-07 | Decode the waveform LAZ items and the LASzip 1.x pointwise files, with a codec that does (laz-rs built to Web… |
 | [CityGML (.gml)](citygml.md) | 38 | 1 | 24 | 6 | 7 | 3% | 66% | 2026-12-06 | Cut each opening out of its wall polygon (a hole in the wall) so a window and its wall share no area (lines `… |
 | [E57 (.e57)](e57.md) | 30 | 21 | 4 | 5 | 0 | 70% | 83% | 2026-12-06 | Read `cartesianBounds` and skip scans or packets outside a requested window before decoding (line `cartesianB… |
 | [KML (.kml, .kmz)](kml.md) | 30 | 7 | 16 | 6 | 1 | 23% | 77% | 2026-12-06 | Write `innerBoundaryIs` for faces with holes, instead of splitting them into triangles. Moves the holes line'… |
