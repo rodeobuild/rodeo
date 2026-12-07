@@ -24,6 +24,7 @@ import type { Pt } from "../core/types.ts";
 import { aciColor, dxfAcisObjects, dxfHeaderVariables, dxfSource, paperDashes, parseDxf, type AcisObject, type DxfDrawing, type DxfLight, type DxfShape } from "./dxf.ts";
 import { dwgAcisObjects, dwgHeaderOf, dwgSource, fileInfoOf, headerVariablesOf, isDwg, parseDwg, type DwgDrawing } from "./dwg.ts";
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
+import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { auxTimesOf, fileDepsOf, templateMeasurement, timestampDate } from "./dwgFileSections.ts";
 import { proxyGraphic } from "./dwgProxy.ts";
 import { tokenizeAcis } from "./acis.ts";
@@ -2044,7 +2045,7 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
   // a late section with no text and no handles left out: the handles other than HANDSEED are not read from it
   const built = builtHeader(1021);
   const { variables } = headerVariablesOf(1021, built.section);
-  check(!variables.has("CLAYER") && !variables.has("TEXTSTYLE") && variables.has("HANDSEED"), "R2007 reads HANDSEED from the data stream and leaves the table handles out");
+  check(!variables.has("CLAYER") && !variables.has("TEXTSTYLE") && variables.has("HANDSEED"), "a built R2007 section with no handle stream after its data: HANDSEED from the data stream, no table handles");
   check(variables.get("MENUNAME") === undefined && variables.get("MENU") === "V" + (headerItemsFor(1021).findIndex((i) => i.name === "MENU")), "R2007 reads a text from the string stream");
 }
 {
@@ -2098,6 +2099,258 @@ for (const v of [1012, 1014, 1015, 1018, 1021]) {
       }
     }
     check(twins > 0 && mismatches.length === 0, `DWG_SAMPLES: ${twins} header twins, ${compared} variables compared by name, all equal${mismatches.length ? ` (${mismatches.slice(0, 5).join("; ")})` : ""}`);
+  }
+}
+
+// ---- R2007 header handles: the handle stream after the data stream (dwgR2007Handles.ts) ----
+// Built: a section whose handle stream holds one handle for each handle variable, in the list's order (a
+// 2-byte value now and then, one relative handle, CPSNID only when CEPSNTYPE is 3). Each reads back as
+// written, the relative one is left out and counted, and the stream starts on the bit after the data stream's flag. That proves the reading of the
+// stream, not where it sits: the public AC1021 files prove the placement, below.
+{
+  const builtHandles = (cepsn: number | undefined): { section: Uint8Array; expect: Map<string, number>; start: number; end: number } => {
+    const w = new BitWriter();
+    for (let k = 0; k < 128; k++) w.bit(0);
+    w.rl(0);
+    w.rl(132); // the data stream's size in bits, its own RL included: 100 bits of data after it
+    for (let k = 0; k < 100; k++) w.bit(0);
+    const start = w.bits.length;
+    const expect = new Map<string, number>();
+    let k = 0;
+    for (const item of headerItemsFor(1021)) {
+      if (item.kind !== "H" || item.name === "HANDSEED") continue;
+      if (item.name === "CPSNID_IF_CEPSNTYPE_3" && cepsn !== 3) continue;
+      const name = item.name === "CPSNID_IF_CEPSNTYPE_3" ? "CPSNID" : item.name;
+      k++;
+      if (k === 5) {
+        w.num(0xa1, 8); // relative (+7): left out, since the header is no object for it to count from
+        w.rc(7);
+      } else if (k % 3 === 0) {
+        w.num(0x52, 8); // two bytes, big end first
+        w.rc(0x12);
+        w.rc(0x34);
+        expect.set(name, 0x1234);
+      } else {
+        w.num(0x51, 8);
+        w.rc(k);
+        expect.set(name, k);
+      }
+    }
+    return { section: w.bytes(), expect, start, end: w.bits.length };
+  };
+  for (const cepsn of [undefined, 3]) {
+    const b = builtHandles(cepsn);
+    const r = r2007HeaderHandles(b.section, cepsn);
+    const same = r.handles.size === b.expect.size && [...b.expect].every(([k, v]) => r.handles.get(k) === v);
+    check(same, `R2007 handle stream${cepsn === 3 ? " with CPSNID (CEPSNTYPE 3)" : ""}: each of the ${b.expect.size} absolute handle variables reads back as written (some two bytes long), the relative one left out`);
+    check(r.start === b.start && r.end === b.end && r.relative === 1, `R2007 handle stream starts on the bit after the data stream's flag (bit ${r.start}) and ends at bit ${r.end}`);
+  }
+  // a form byte whose code is not a handle kind is refused, not read as a number
+  const bad = builtHandles(undefined).section.slice();
+  const at = builtHandles(undefined).start;
+  for (let i = 0; i < 8; i++) {
+    const p = at + i;
+    const bit = (0x71 >> (7 - i)) & 1;
+    bad[p >> 3] = (bad[p >> 3] & ~(0x80 >> (p & 7))) | (bit ? 0x80 >> (p & 7) : 0);
+  }
+  check(throwsWith(() => r2007HeaderHandles(bad, undefined), "unknown code"), "an R2007 header handle with a code that is no handle kind is refused");
+}
+
+// ---- DWG_SAMPLES: the R2007 handle stream of each AC1021 file, against its DXF twin ----
+// Each file's handles are read from the stream after the data stream. A DXF twin (in ../dxf/AC1021/) names them:
+// $CLAYER, $TEXTSTYLE, $DIMTXSTY, $CELTYPE and $DIMLTYPE by name, the table controls and dictionaries by the
+// TABLE and root DICTIONARY records, $CMATERIAL, $INTERFEREOBJVS and $INTERFEREVPVS by their hex handles, the
+// block and line type records by name. A null INTERFEREOBJVS or INTERFEREVPVS in the DWG shows as Realistic and
+// Wireframe in the twin: the twin has those visual styles where the file says nothing (the twin's writer fills
+// them in). Every file must also end its stream inside its section's data.
+{
+  const root = process.env.DWG_SAMPLES;
+  // the AC1021 files in the walked folder, and the extra LibreDWG files kept beside it (outside the walk, which
+  // the existing comparisons would fail on: their *Active VPORT and Helix's LWPOLYLINE, see dwg.md)
+  const folders = root ? [join(root, "AC1021"), join(dirname(root), "dwg-r2007-extra")].filter((d) => existsSync(d)) : [];
+  if (folders.length > 0) {
+    type Pair = [number, string];
+    const pairsOf = (text: string): Pair[] => {
+      const lines = text.split(/\r?\n/);
+      const out: Pair[] = [];
+      for (let i = 0; i + 1 < lines.length; i += 2) out.push([Number(lines[i].trim()), lines[i + 1].trim()]);
+      return out;
+    };
+    const one = (p: readonly Pair[], code: number): string | undefined => p.find(([c]) => c === code)?.[1];
+    const hexOf = (n: number | undefined): string | undefined => (n === undefined ? undefined : n.toString(16).toUpperCase());
+    /** each DXF twin's header variables, its entity and table records, by their group 0 type */
+    const twinRows = (r: ReturnType<typeof r2007HeaderHandles>, dxf: string): { what: string; ok: boolean }[] => {
+      const list = pairsOf(dxf);
+      const records: { type: string; pairs: Pair[] }[] = [];
+      for (const pr of list) {
+        if (pr[0] === 0) records.push({ type: pr[1], pairs: [] });
+        else records[records.length - 1]?.pairs.push(pr);
+      }
+      const header = new Map<string, Pair[]>();
+      let inHeader = false;
+      let name = "";
+      for (const pr of list) {
+        if (pr[0] === 2 && pr[1] === "HEADER") inHeader = true;
+        else if (inHeader && pr[0] === 0 && pr[1] === "ENDSEC") break;
+        else if (inHeader && pr[0] === 9) {
+          name = pr[1].replace(/^\$/, "");
+          header.set(name, []);
+        } else if (inHeader && name) header.get(name)?.push(pr);
+      }
+      const hv = (n: string, code: number): string | undefined => {
+        const v = header.get(n)?.find(([c]) => c === code)?.[1];
+        return v;
+      };
+      const byHandle = new Map<string, { type: string; pairs: Pair[] }>();
+      for (const rec of records) {
+        const h = one(rec.pairs, 5);
+        if (h) byHandle.set(h.toUpperCase(), rec);
+      }
+      const nameOfHandle = (n: number | undefined): string | undefined => {
+        const hex = hexOf(n);
+        const rec = hex === undefined ? undefined : byHandle.get(hex);
+        return rec ? one(rec.pairs, 2) : undefined;
+      };
+      const handleNamed = (type: string, nm: string): string | undefined => {
+        const rec = records.find((x) => x.type === type && one(x.pairs, 2) === nm);
+        return rec ? one(rec.pairs, 5)?.toUpperCase() : undefined;
+      };
+      const rows: { what: string; ok: boolean }[] = [];
+      const same = (what: string, got: string | undefined, want: string | undefined): void => void rows.push({ what: `${what}: dwg ${got} dxf ${want}`, ok: got === want });
+      const h = (k: string): number | undefined => r.handles.get(k);
+      same("CLAYER", nameOfHandle(h("CLAYER")), hv("CLAYER", 8));
+      same("TEXTSTYLE", nameOfHandle(h("TEXTSTYLE")), hv("TEXTSTYLE", 7));
+      same("CELTYPE", nameOfHandle(h("CELTYPE")), hv("CELTYPE", 6));
+      same("DIMTXSTY", nameOfHandle(h("DIMTXSTY")), hv("DIMTXSTY", 7));
+      if (h("DIMLTYPE") === 0) same("DIMLTYPE (null)", "", hv("DIMLTYPE", 6) ?? "");
+      else same("DIMLTYPE", nameOfHandle(h("DIMLTYPE")), hv("DIMLTYPE", 6));
+      same("CMATERIAL", hexOf(h("CMATERIAL")), hv("CMATERIAL", 347));
+      for (const [k, code] of [["INTERFEREOBJVS", 345], ["INTERFEREVPVS", 346]] as const) {
+        const want = hv(k, code);
+        if (h(k) === 0) same(`${k} (null, twin: visual style)`, nameOfHandle(parseInt(want ?? "0", 16)), k === "INTERFEREOBJVS" ? "Realistic" : "Wireframe");
+        else same(k, hexOf(h(k)), want);
+      }
+      const controls: [string, string][] = [["BLOCK_CONTROL", "BLOCK_RECORD"], ["LAYER_CONTROL", "LAYER"], ["STYLE_CONTROL", "STYLE"], ["LINETYPE_CONTROL", "LTYPE"], ["VIEW_CONTROL", "VIEW"], ["UCS_CONTROL", "UCS"], ["VPORT_CONTROL", "VPORT"], ["APPID_CONTROL", "APPID"], ["DIMSTYLE_CONTROL", "DIMSTYLE"]];
+      for (const [k, table] of controls) {
+        const t = records.find((x) => x.type === "TABLE" && one(x.pairs, 2) === table);
+        same(k, hexOf(h(k)), t ? one(t.pairs, 5)?.toUpperCase() : undefined);
+      }
+      const rootDict = records.find((x) => x.type === "DICTIONARY" && one(x.pairs, 330) === "0");
+      same("DICTIONARY_NAMED_OBJECTS", hexOf(h("DICTIONARY_NAMED_OBJECTS")), rootDict ? one(rootDict.pairs, 5)?.toUpperCase() : undefined);
+      const entry = (key: string): string | undefined => {
+        const p = rootDict?.pairs ?? [];
+        const i = p.findIndex(([c, v]) => c === 3 && v === key);
+        return i >= 0 && p[i + 1]?.[0] === 350 ? p[i + 1][1].toUpperCase() : undefined;
+      };
+      const named: [string, string][] = [["ACAD_GROUP", "DICTIONARY_ACAD_GROUP"], ["ACAD_MLINESTYLE", "DICTIONARY_ACAD_MLINESTYLE"], ["ACAD_LAYOUT", "DICTIONARY_LAYOUTS"], ["ACAD_PLOTSETTINGS", "DICTIONARY_PLOTSETTINGS"], ["ACAD_PLOTSTYLENAME", "DICTIONARY_PLOTSTYLES"], ["ACAD_MATERIAL", "DICTIONARY_MATERIALS"], ["ACAD_COLOR", "DICTIONARY_COLORS"], ["ACAD_VISUALSTYLE", "DICTIONARY_VISUALSTYLE"]];
+      for (const [dict, k] of named) same(k, hexOf(h(k)), entry(dict));
+      same("BLOCK_RECORD_MODEL_SPACE", hexOf(h("BLOCK_RECORD_MODEL_SPACE")), handleNamed("BLOCK_RECORD", "*Model_Space"));
+      same("BLOCK_RECORD_PAPER_SPACE", hexOf(h("BLOCK_RECORD_PAPER_SPACE")), handleNamed("BLOCK_RECORD", "*Paper_Space"));
+      same("LTYPE_BYLAYER", hexOf(h("LTYPE_BYLAYER")), handleNamed("LTYPE", "ByLayer"));
+      same("LTYPE_BYBLOCK", hexOf(h("LTYPE_BYBLOCK")), handleNamed("LTYPE", "ByBlock"));
+      same("LTYPE_CONTINUOUS", hexOf(h("LTYPE_CONTINUOUS")), handleNamed("LTYPE", "Continuous"));
+      return rows;
+    };
+    let files = 0;
+    let twins = 0;
+    let rowsCompared = 0;
+    let nullVisual = 0;
+    const failed: string[] = [];
+    const list = folders.flatMap((d) => readdirSync(d).filter((x) => /\.dwg$/i.test(x)).sort().map((x) => join(d, x)));
+    for (const path of list) {
+      const n = basename(path);
+      let h: ReturnType<typeof dwgHeaderOf>;
+      try {
+        h = dwgHeaderOf(new Uint8Array(readFileSync(path)));
+      } catch {
+        failed.push(`${n} does not read`);
+        continue;
+      }
+      if (h.version !== 1021) continue;
+      files++;
+      const cepsn = h.variables.get("CEPSNTYPE");
+      const r = r2007HeaderHandles(h.section, typeof cepsn === "number" ? cepsn : undefined);
+      // the section's data is RL bytes from bit 160, so the stream must end inside it
+      const sizeBytes = (h.section[16] | (h.section[17] << 8) | (h.section[18] << 16) | (h.section[19] << 24)) >>> 0;
+      const inside = r.start >= 160 && r.end <= 160 + sizeBytes * 8;
+      if (!inside) failed.push(`${n}: the handle stream ends at bit ${r.end}, past its data`);
+      const twin = join(dirname(root!), "dxf", "AC1021", n.replace(/\.dwg$/i, ".dxf"));
+      if (!existsSync(twin)) {
+        console.log(`info  AC1021/${n}: handle stream bits ${r.start} to ${r.end}, ${r.handles.size} handles, CLAYER ${hexOf(r.handles.get("CLAYER"))} (no DXF twin)`);
+        continue;
+      }
+      twins++;
+      const rows = twinRows(r, readFileSync(twin, "utf8"));
+      rowsCompared += rows.length;
+      if (r.handles.get("INTERFEREOBJVS") === 0) nullVisual++;
+      const fails = rows.filter((x) => !x.ok);
+      if (fails.length > 0) failed.push(`${n}: ${fails.map((x) => x.what).join("; ")}`);
+      console.log(`info  AC1021/${n}: handle stream bits ${r.start} to ${r.end}, ${r.handles.size} handles, ${rows.length} checked against the DXF twin`);
+    }
+    check(files > 0 && twins > 0 && failed.length === 0, `DWG_SAMPLES: the R2007 handle stream of ${files} AC1021 files ends inside its data; ${twins} with a DXF twin, ${rowsCompared} handle checks against the twins, all equal${nullVisual ? ` (${nullVisual} with a null INTERFEREOBJVS, the twin's Realistic)` : ""}${failed.length ? ` (${failed.slice(0, 4).join("; ")})` : ""}`);
+  }
+}
+
+// ---- DWG_SAMPLES: the header's handles as readHeader gives them, R2007 to R2018, against the DXF twins ----
+// readHeader reads the handle stream from where it read the data stream's size (bit 160 in R2007, 192 where an
+// extra RL comes first: R2010 and R2013 files of a later maintenance release, and R2018). Each file with a DXF twin
+// (../dxf/<version>/<same name>.dxf) has its nine table controls, its model space block record and its current
+// layer compared with the twin's TABLE and BLOCK_RECORD handles and $CLAYER.
+{
+  const root = process.env.DWG_SAMPLES;
+  if (root) {
+    let files = 0;
+    const wrong: string[] = [];
+    const seen = new Map<string, number>();
+    for (const ver of ["AC1021", "AC1024", "AC1027", "AC1032"]) {
+      const dir = join(root, ver);
+      if (!existsSync(dir)) continue;
+      for (const n of readdirSync(dir).filter((x) => /\.dwg$/i.test(x)).sort()) {
+        const twin = join(dirname(root), "dxf", ver, n.replace(/\.dwg$/i, ".dxf"));
+        if (!existsSync(twin)) continue;
+        let variables: ReadonlyMap<string, unknown>;
+        try {
+          variables = dwgHeaderOf(new Uint8Array(readFileSync(join(dir, n)))).variables;
+        } catch {
+          wrong.push(`${ver}/${n} does not read`);
+          continue;
+        }
+        const t = readFileSync(twin, "latin1").split(/\r?\n/).map((x) => x.trim());
+        const tables = new Map<string, string>();
+        const names = new Map<string, string>();
+        let modelSpace = "";
+        let clayer = "";
+        for (let i = 0; i + 1 < t.length; i += 2) {
+          if (t[i] === "9" && t[i + 1] === "$CLAYER") clayer = t[i + 3] ?? "";
+          if (t[i] !== "0" || !["TABLE", "BLOCK_RECORD", "LAYER"].includes(t[i + 1])) continue;
+          let name = "";
+          let handle = "";
+          for (let j = i + 2; j + 1 < t.length && t[j] !== "0"; j += 2) {
+            if (t[j] === "2" && !name) name = t[j + 1];
+            if (t[j] === "5" && !handle) handle = t[j + 1].toUpperCase();
+          }
+          if (t[i + 1] === "TABLE") tables.set(name, handle);
+          else if (t[i + 1] === "BLOCK_RECORD" && /^\*Model_Space$/i.test(name)) modelSpace = handle;
+          else if (t[i + 1] === "LAYER") names.set(handle, name);
+        }
+        const hex = (k: string): string | undefined => {
+          const v = variables.get(k);
+          return typeof v === "number" ? v.toString(16).toUpperCase() : undefined;
+        };
+        const pairs: [string, string | undefined, string | undefined][] = [
+          ...([["BLOCK_CONTROL", "BLOCK_RECORD"], ["LAYER_CONTROL", "LAYER"], ["STYLE_CONTROL", "STYLE"], ["LINETYPE_CONTROL", "LTYPE"], ["VIEW_CONTROL", "VIEW"], ["UCS_CONTROL", "UCS"], ["VPORT_CONTROL", "VPORT"], ["APPID_CONTROL", "APPID"], ["DIMSTYLE_CONTROL", "DIMSTYLE"]] as const).map(
+            ([k, table]): [string, string | undefined, string | undefined] => [k, hex(k), tables.get(table)],
+          ),
+          ["BLOCK_RECORD_MODEL_SPACE", hex("BLOCK_RECORD_MODEL_SPACE"), modelSpace],
+          ["CLAYER", names.get(hex("CLAYER") ?? ""), clayer],
+        ];
+        files++;
+        seen.set(ver, (seen.get(ver) ?? 0) + 1);
+        for (const [k, got, want] of pairs) if (got !== want) wrong.push(`${ver}/${n} ${k} ${got} not ${want}`);
+      }
+    }
+    console.log(`info  header handles through readHeader: ${[...seen].map(([v, c]) => `${v} ${c}`).join(", ")} files with a twin`);
+    check(files > 0 && wrong.length === 0, `DWG_SAMPLES: the header's table controls, model space and current layer from R2007 to R2018 agree with ${files} DXF twins${wrong.length ? ` (${wrong.slice(0, 4).join("; ")})` : ""}`);
   }
 }
 

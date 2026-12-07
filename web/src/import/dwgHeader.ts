@@ -6,8 +6,8 @@
 //
 // Releases are AutoCAD's version codes: 1012 R13, 1014 R14, 1015 R2000, 1018 R2004, 1021 R2007,
 // 1024 R2010, 1027 R2013, 1032 R2018. From R2007 the text (TV) and the handle (H) values are not in
-// the data stream: the text is in the string stream and the handle in the handle stream, which the
-// reader does not decode, so those values are left out (see dwg.ts).
+// the data stream: the text is in the string stream, and the handles (except HANDSEED) are in the handle
+// stream, which dwgR2007Handles.ts reads (dwg.ts reads the text and leaves the data-stream reading as it was).
 
 /** The bit-coded type of a header value (the spec's abbreviations). */
 export type HeaderKind =

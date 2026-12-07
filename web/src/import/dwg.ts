@@ -11,6 +11,7 @@ import type { Pt } from "../core/types.ts";
 import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
 import { headerItemsFor } from "./dwgHeader.ts";
+import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { auxTimesOf, fileDepsOf, templateMeasurement, type DwgFileDep } from "./dwgFileSections.ts";
 import {
   ACIS_TYPES,
@@ -1178,10 +1179,11 @@ function readHeader(f: DwgFile, sec: Uint8Array, out: Header): void {
   const late = v >= 1021;
   // from R2007 the first data item is the size of the data stream in bits, which places the string stream's flag bit
   let strings: Bits | null = null;
+  let dataSizeAt = -1;
   if (late) {
-    const at = m.pos;
+    dataSizeAt = m.pos;
     const bits = m.rl();
-    strings = stringStream(sec, at + bits - 1, f);
+    strings = stringStream(sec, dataSizeAt + bits - 1, f);
   }
   const set = (name: string, value: DwgHeaderValue): void => void out.variables.set(name, value);
   // text: the data stream before R2007, the string stream from it (in the order the items are read)
@@ -1244,6 +1246,15 @@ function readHeader(f: DwgFile, sec: Uint8Array, out: Header): void {
       case "CMC":
         set(item.name, cmc());
         break;
+    }
+  }
+  // from R2007 the object handles are in a stream of their own after the data stream (dwgR2007Handles.ts); a damaged
+  // stream leaves them out, as the data stream's reading left them out before
+  if (late) {
+    try {
+      for (const [name, value] of r2007HeaderHandles(sec, cpsnType, v, dataSizeAt).handles) set(name, value);
+    } catch {
+      // the variables read from the data stream stand
     }
   }
   const insunits = out.variables.get("INSUNITS");
