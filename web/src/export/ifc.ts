@@ -28,6 +28,7 @@ import { joinParts } from "./parts.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
 import { type Point, polygonFaces } from "./ifcPolygons.ts";
+import { measureTriangles } from "./ifcQuantities.ts";
 
 /** The IFC versions exportIfc writes, oldest first. */
 export const IFC_VERSIONS = ["2x3", "4", "4x3"] as const;
@@ -249,19 +250,79 @@ export function exportIfcParts(
   const quantity = (entity: string, name: string, value: string): string => add(`${entity}('${name}',$,$,${value}${is2x3 ? "" : ",$"})`);
   // a wall's or slab's material: a material layer set of one layer as thick as the element, named after its style (or
   // its kind); one usage for each name and thickness. Null when the thickness is none, as IFC wants a positive layer.
-  const layerUsages = new Map<string, string>();
-  const layerUsageOf = (name: string, thickness: number): string | null => {
+  // The layer set is made once per build-up and named after it; an occurrence takes it through a usage (its own
+  // direction and offset), and the type of its build-up takes the set itself.
+  const layerSets = new Map<string, { set: string; usage: string }>();
+  const layerSetOf = (name: string, thickness: number): { set: string; usage: string } | null => {
     if (!(thickness > 0)) return null;
     const key = `${name}/${thickness}`;
-    let usage = layerUsages.get(key);
-    if (!usage) {
+    let made = layerSets.get(key);
+    if (!made) {
       const material = add(is2x3 ? `IFCMATERIAL(${stepString(name)})` : `IFCMATERIAL(${stepString(name)},$,$)`);
       const layer = add(is2x3 ? `IFCMATERIALLAYER(${material},${real(thickness)},$)` : `IFCMATERIALLAYER(${material},${real(thickness)},$,$,$,$,$)`);
       const set = add(`IFCMATERIALLAYERSET((${layer}),${stepString(name)}${is2x3 ? "" : ",$"})`);
-      usage = add(is2x3 ? `IFCMATERIALLAYERSETUSAGE(${set},.AXIS2.,.POSITIVE.,0.)` : `IFCMATERIALLAYERSETUSAGE(${set},.AXIS2.,.POSITIVE.,0.,$)`);
-      layerUsages.set(key, usage);
+      const usage = add(is2x3 ? `IFCMATERIALLAYERSETUSAGE(${set},.AXIS2.,.POSITIVE.,0.)` : `IFCMATERIALLAYERSETUSAGE(${set},.AXIS2.,.POSITIVE.,0.,$)`);
+      made = { set, usage };
+      layerSets.set(key, made);
     }
-    return usage;
+    return made;
+  };
+  // The IFC types, one per wall or slab build-up and per door, window, column or beam definition. Each keeps its
+  // occurrences (related to it once the storeys are written) and, for a wall or slab, its layer set.
+  const typed = new Map<string, { id: string; set: string | null; occurrences: string[] }>();
+  const typeFor = (key: string, make: () => { id: string; set: string | null }): { id: string; set: string | null; occurrences: string[] } => {
+    let t = typed.get(key);
+    if (!t) typed.set(key, (t = { ...make(), occurrences: [] }));
+    return t;
+  };
+  /** The parametric record's fields of an object (its plug-in's parameters), or none. */
+  const fieldsOf = (objectId: string): readonly RecordField[] => doc.records(objectId).find((r) => r.parametric)?.fields ?? [];
+  /** A number parameter that is set (above zero) under one of `names`, or null. */
+  const parameterOf = (fields: readonly RecordField[], names: readonly string[]): number | null => {
+    for (const n of names) {
+      const v = fields.find((f) => f.name === n)?.value;
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
+    }
+    return null;
+  };
+  /**
+   * Pset_DoorCommon or Pset_WindowCommon from the object's own fields: its FireRating (text) and IsExternal (yes or
+   * no), each only when the object has a field of that name. Rodeo's door and window parameters name neither, so
+   * most objects get no such set.
+   */
+  const commonSetOf = (objectId: string, element: string, entity: string): void => {
+    const fields = fieldsOf(objectId);
+    const props: string[] = [];
+    const fire = fields.find((f) => f.name === "FireRating" && typeof f.value === "string" && f.value.trim() !== "")?.value;
+    if (typeof fire === "string") props.push(add(`IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL(${stepString(fire.trim())}),$)`));
+    const external = fields.find((f) => f.name === "IsExternal" && typeof f.value === "boolean")?.value;
+    if (typeof external === "boolean") props.push(add(`IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.${external ? "T" : "F"}.),$)`));
+    if (!props.length) return;
+    const name = entity === "IFCDOOR" ? "Pset_DoorCommon" : "Pset_WindowCommon";
+    const set = add(`IFCPROPERTYSET(${root(ifcGuid())},'${name}',$,(${props.join(",")}))`);
+    add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
+  };
+  /**
+   * A door's lining (IfcDoorLiningProperties, the same in every version but for its trailing attributes): its lining
+   * depth is the jamb depth and its lining thickness the jamb width, the two parameters Rodeo's door keeps for its frame.
+   * Nothing is written for a door with neither. Its panel (IfcDoorPanelProperties) needs an operation and a position
+   * Rodeo doesn't keep as such, so none is written. The lining is the door type's own property set (its HasPropertySets),
+   * which is where IFC keeps a type's properties; returns its id, or null when there is none.
+   */
+  const liningOf = (objectId: string): string | null => {
+    const fields = fieldsOf(objectId);
+    const depth = parameterOf(fields, ["JambDepth"]);
+    const thickness = parameterOf(fields, ["JambWidth"]);
+    if (depth === null && thickness === null) return null;
+    // the attributes after LiningThickness: 9 in IFC2X3, 11 from IFC4 (which adds the lining-to-panel offsets)
+    const after = is2x3 ? 9 : 11;
+    const values = [
+      // lengths written as plain reals: a typed length attribute takes no type name in the file (as a material layer's thickness)
+      depth === null ? "$" : real(depth),
+      thickness === null ? "$" : real(thickness),
+      ...Array<string>(after).fill("$"),
+    ];
+    return add(`IFCDOORLININGPROPERTIES(${root(ifcGuid())},'Lining',$,${values.join(",")})`);
   };
   /**
    * The triangles of a face set as one representation item. IFC4 and IFC4X3 have a polygonal face set
@@ -470,11 +531,13 @@ export function exportIfcParts(
       const origin = at ? add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},$,${add(`IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`)})`) : placement;
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
       const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
-      const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : undefined;
+      // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it
+      const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : undefined;
       // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
       const wallInfo = o?.type === WALL_TYPE ? doc.wall(objectId) : null;
       const slabInfo = doc.slab(objectId);
-      const usage = wallInfo ? layerUsageOf(wallInfo.style ?? "Wall", wallInfo.thickness) : slabInfo ? layerUsageOf(slabInfo.style ?? "Slab", slabInfo.thickness) : null;
+      const built = wallInfo ? layerSetOf(wallInfo.style ?? "Wall", wallInfo.thickness) : slabInfo ? layerSetOf(slabInfo.style ?? "Slab", slabInfo.thickness) : null;
+      const usage = built?.usage ?? null;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
       const head = `${root(ifcGuid(objectId))},${name},$,${type},${place},${shape},$`;
@@ -486,7 +549,45 @@ export function exportIfcParts(
       const entity = is2x3 && usage && kind?.entity === "IFCWALL" && wallInfo ? "IFCWALLSTANDARDCASE" : kind?.entity;
       const element = add(entity ? `${entity}(${head}${tail})` : `IFCBUILDINGELEMENTPROXY(${head},$)`);
       propertySets(objectId, element);
+      if (kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW") commonSetOf(objectId, element, kind.entity);
       if (usage) add(`IFCRELASSOCIATESMATERIAL(${root(ifcGuid())},$,$,(${element}),${usage})`);
+      // its type: a wall's or slab's build-up (whose layer set the type takes), or a door's, window's, column's or beam's
+      // definition (its parameters, so each set of different ones is its own type). Other kinds have none.
+      const parameters = fieldsOf(objectId);
+      const dims = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? dimsOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
+      const typeKey = wallInfo
+        ? `wall:${wallInfo.style ?? "Wall"}/${wallInfo.thickness}`
+        : slabInfo
+          ? `slab:${slabInfo.style ?? "Slab"}/${slabInfo.thickness}`
+          : plugin && kind && ["IFCDOOR", "IFCWINDOW", "IFCCOLUMN", "IFCBEAM"].includes(kind.entity)
+            ? `${kind.entity}:${JSON.stringify(parameters)}`
+            : null;
+      if (typeKey) {
+        const typeName = wallInfo ? (wallInfo.style ?? "Wall") : slabInfo ? (slabInfo.style ?? "Slab") : dims ? `${plugin} ${real(dims.width, true)} x ${real(dims.height, true)}` : plugin;
+        const entry = typeFor(typeKey, () => {
+          // the root and name, then the description, applicable occurrence, property sets, representation maps and tag ($)
+          const attrsWith = (propertySets: string) => `${root(ifcGuid())},${stepString(typeName)},$,$,${propertySets},$,$`;
+          const attrs = attrsWith("$");
+          const el = plugin ? stepString(plugin) : "$";
+          if (wallInfo) return { id: add(`IFCWALLTYPE(${attrs},$,.STANDARD.)`), set: built ? built.set : null };
+          if (slabInfo) return { id: add(`IFCSLABTYPE(${attrs},$,.NOTDEFINED.)`), set: built ? built.set : null };
+          if (kind?.entity === "IFCDOOR") {
+            // IFC2X3 has no door type: its door style takes the operation and construction, which Rodeo doesn't keep
+            // the lining is the type's own property set: it goes in the type's HasPropertySets
+            const lining = liningOf(objectId);
+            const sets = lining ? `(${lining})` : "$";
+            const door = is2x3 ? add(`IFCDOORSTYLE(${attrsWith(sets)},.NOTDEFINED.,.NOTDEFINED.,.T.,.T.)`) : add(`IFCDOORTYPE(${attrsWith(sets)},${el},.DOOR.,.NOTDEFINED.,$,$)`);
+            return { id: door, set: null };
+          }
+          if (kind?.entity === "IFCWINDOW") {
+            // IFC2X3 has no window type either: a window style, with the same attributes as the door style
+            return { id: is2x3 ? add(`IFCWINDOWSTYLE(${attrs},.NOTDEFINED.,.NOTDEFINED.,.T.,.T.)`) : add(`IFCWINDOWTYPE(${attrs},${el},.WINDOW.,.NOTDEFINED.,$,$)`), set: null };
+          }
+          const columnOrBeam = kind?.entity === "IFCCOLUMN" ? "IFCCOLUMNTYPE" : "IFCBEAMTYPE";
+          return { id: add(`${columnOrBeam}(${attrs},${el},.NOTDEFINED.)`), set: null };
+        });
+        entry.occurrences.push(element);
+      }
       if (wallInfo) {
         // a wall's quantities (Qto_WallBaseQuantities): its length, thickness and height in mm, its footprint and side
         // areas and its volume in m² and m³. The gross ones are the whole wall; the net side area and volume take out the
@@ -509,6 +610,46 @@ export function exportIfcParts(
         const set = add(`IFCELEMENTQUANTITY(${root(ifcGuid())},'Qto_WallBaseQuantities',$,$,(${qs.join(",")}))`);
         add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
       }
+      // a slab's, a column's or a beam's quantities, measured from its triangles (ifcQuantities.ts); a slab's depth is its
+      // thickness. A column and a beam have no cross-section of their own in Rodeo, so none is written for them.
+      if (slabInfo || kind?.entity === "IFCCOLUMN" || kind?.entity === "IFCBEAM") {
+        const m = measureTriangles(pieces.map((p) => p.triangles));
+        // Qto_SlabBaseQuantities (the IFC4 and IFC4X3 templates): Width is the slab's thickness, Length and Depth the
+        // two sides of its footprint, given only for a rectangular slab (its top filling its box)
+        const rectangular = m.top > 0 && Math.abs(m.top - m.x * m.y) <= 1e-3 * m.x * m.y;
+        const qs = slabInfo
+          ? [
+              quantity("IFCQUANTITYLENGTH", "Width", real(slabInfo.thickness > 0 ? slabInfo.thickness : m.z)),
+              ...(rectangular ? [quantity("IFCQUANTITYLENGTH", "Length", real(Math.max(m.x, m.y))), quantity("IFCQUANTITYLENGTH", "Depth", real(Math.min(m.x, m.y)))] : []),
+              quantity("IFCQUANTITYLENGTH", "Perimeter", real(m.perimeter)),
+              quantity("IFCQUANTITYAREA", "GrossArea", real(m.top / 1e6)),
+              quantity("IFCQUANTITYAREA", "NetArea", real(m.top / 1e6)),
+              quantity("IFCQUANTITYVOLUME", "GrossVolume", real(m.volume / 1e9)),
+              quantity("IFCQUANTITYVOLUME", "NetVolume", real(m.volume / 1e9)),
+            ]
+          : [
+              quantity("IFCQUANTITYLENGTH", "Length", real(Math.max(m.x, m.y, m.z))),
+              // the whole surface, end caps and all: GrossSurfaceArea (OuterSurfaceArea leaves the caps out)
+              quantity("IFCQUANTITYAREA", "GrossSurfaceArea", real(m.area / 1e6)),
+              quantity("IFCQUANTITYVOLUME", "GrossVolume", real(m.volume / 1e9)),
+              quantity("IFCQUANTITYVOLUME", "NetVolume", real(m.volume / 1e9)),
+            ];
+        const setName = slabInfo ? "Qto_SlabBaseQuantities" : kind?.entity === "IFCCOLUMN" ? "Qto_ColumnBaseQuantities" : "Qto_BeamBaseQuantities";
+        const set = add(`IFCELEMENTQUANTITY(${root(ifcGuid())},'${setName}',$,$,(${qs.join(",")}))`);
+        add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
+      }
+      // a door's or window's size as its own quantities: its width and height from its parameters, and its area; none when it has no size
+      if (dims) {
+        const doorOrWindow = kind?.entity === "IFCDOOR" ? "Qto_DoorBaseQuantities" : "Qto_WindowBaseQuantities";
+        const qs = [
+          quantity("IFCQUANTITYLENGTH", "Width", real(dims.width)),
+          quantity("IFCQUANTITYLENGTH", "Height", real(dims.height)),
+          quantity("IFCQUANTITYLENGTH", "Perimeter", real(2 * (dims.width + dims.height))),
+          quantity("IFCQUANTITYAREA", "Area", real((dims.width * dims.height) / 1e6)),
+        ];
+        const set = add(`IFCELEMENTQUANTITY(${root(ifcGuid())},'${doorOrWindow}',$,$,(${qs.join(",")}))`);
+        add(`IFCRELDEFINESBYPROPERTIES(${root(ifcGuid())},$,$,(${element}),${set})`);
+      }
       if (insert) {
         // set in its wall: an opening of the wall (its faces already have the hole, so the opening has no shape of its own) that the door or window fills
         const wall = walls.get(wallOf.get(objectId)!);
@@ -527,6 +668,11 @@ export function exportIfcParts(
     if (rooms.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${storey},(${rooms.join(",")}))`);
   }
   if (storeys.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${building},(${storeys.join(",")}))`);
+  // each type's occurrences, and the layer set a wall's or slab's type takes
+  for (const t of typed.values()) {
+    if (t.occurrences.length) add(`IFCRELDEFINESBYTYPE(${root(ifcGuid())},$,$,(${t.occurrences.join(",")}),${t.id})`);
+    if (t.set) add(`IFCRELASSOCIATESMATERIAL(${root(ifcGuid())},$,$,(${t.id}),${t.set})`);
+  }
 
   const stamp = now.toISOString().slice(0, 19);
   return joinParts([

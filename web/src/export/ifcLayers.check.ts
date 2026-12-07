@@ -222,7 +222,7 @@ for (const version of IFC_VERSIONS) {
   const sets = countsOf(text, "IFCMATERIALLAYERSET");
   check(sets.length === 3 && sets.every((n) => n === want.set), `${sets.length} layer sets, each with ${want.set} attributes`);
   const rels = countsOf(text, "IFCRELASSOCIATESMATERIAL");
-  check(rels.length === 3 && rels.every((n) => n === 6), `${rels.length} IfcRelAssociatesMaterial, each with 6 attributes (one per wall and the slab)`);
+  check(rels.length === 6 && rels.every((n) => n === 6), `${rels.length} IfcRelAssociatesMaterial, each with 6 attributes (one per wall and the slab, and one per type of them: the two walls' build-ups and the slab's)`);
   const standard = countsOf(text, "IFCWALLSTANDARDCASE").length;
   check(version === "2x3" ? standard === 2 : standard === 0 && countsOf(text, "IFCWALL").length === 2, `${version === "2x3" ? "IFC2X3 writes its two walls as IfcWallStandardCase" : "the walls are IfcWall"} (${standard} standard-case walls)`);
   if (version !== "2x3") {
@@ -263,7 +263,7 @@ for (const version of IFC_VERSIONS) {
     })?.Qto_WallBaseQuantities;
   const q300 = quantitiesOf(300);
   const val = (list: { name: string; value: string | number | boolean }[] | undefined, n: string) => list?.find((q) => q.name === n)?.value;
-  check(countsOf(text, "IFCELEMENTQUANTITY").length === 2 && !!q300 && Math.abs((val(q300, "Length") as number) - 4000) < 1e-6 && Math.abs((val(q300, "GrossSideArea") as number) - 12e6) < 1, `the 300 mm wall's Qto_WallBaseQuantities read back: 4000 mm long, 12 m² side (${JSON.stringify(q300 ?? {})})`);
+  check(countsOf(text, "IFCELEMENTQUANTITY").length === 3 && !!q300 && Math.abs((val(q300, "Length") as number) - 4000) < 1e-6 && Math.abs((val(q300, "GrossSideArea") as number) - 12e6) < 1, `the 300 mm wall's Qto_WallBaseQuantities read back: 4000 mm long, 12 m² side (${JSON.stringify(q300 ?? {})})`);
   check(!!q300 && Math.abs((val(q300, "GrossVolume") as number) - 3.6e9) < 1e3, `its gross volume 3.6 m³ (${val(q300, "GrossVolume")} mm³)`);
 }
 

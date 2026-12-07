@@ -107,6 +107,16 @@ const ATTRIBUTES: Record<string, readonly [number, number, number]> = {
   IFCBEAM: [8, 9, 9],
   IFCRAILING: [9, 9, 9],
   IFCBUILDINGELEMENTPROXY: [9, 9, 9],
+  IFCWALLTYPE: [10, 10, 10],
+  IFCSLABTYPE: [10, 10, 10],
+  IFCCOLUMNTYPE: [10, 10, 10],
+  IFCBEAMTYPE: [10, 10, 10],
+  IFCDOORTYPE: [0, 13, 13],
+  IFCWINDOWTYPE: [0, 13, 13],
+  IFCDOORSTYLE: [12, 0, 0],
+  IFCWINDOWSTYLE: [12, 0, 0],
+  IFCRELDEFINESBYTYPE: [6, 6, 6],
+  IFCDOORLININGPROPERTIES: [15, 17, 17],
 };
 
 // ---- the drawing ----------------------------------------------------------
@@ -215,6 +225,11 @@ const doorParameters: ObjectRecord = {
     { name: "Hidden", kind: "other", value: "" },
     { name: "", kind: "text", value: "not named, so not carried" },
     { name: "Offset", kind: "number", value: -250.5 },
+    { name: "DoorHeight", kind: "dimension", value: 2100 },
+    { name: "JambDepth", kind: "dimension", value: 100 },
+    { name: "JambWidth", kind: "dimension", value: 50 },
+    { name: "FireRating", kind: "text", value: "FD30" },
+    { name: "IsExternal", kind: "boolean", value: false },
   ],
 };
 const finish: ObjectRecord = {
@@ -253,6 +268,8 @@ const doc = new Proxy(s.doc, {
     // the 3D view's meshes of the rooms (made by the session) with the objects' own
     if (key === "model3d") return () => [...meshes, ...target.model3d()];
     if (key === "records") return (id: string) => recordsOf.get(id) ?? target.records(id);
+    // the slab is a slab of 200 mm in a style of its own, so it has a build-up for its type and a layer set
+    if (key === "slab") return (id: string) => (id === slab ? { thickness: 200, style: "Floor 200" } : target.slab(id));
     const v = Reflect.get(target, key, target);
     return typeof v === "function" ? v.bind(target) : v;
   },
@@ -399,17 +416,18 @@ for (const version of IFC_VERSIONS) {
       });
       sets.set(id, { name: String(val(set.Name)), props });
     }
-    check(sets.size === 7, `${sets.size} property sets: one per record with a named field (2), each room's Space record and Pset_SpaceCommon (4), its covering set (1)`);
+    check(sets.size === 8, `${sets.size} property sets: one per record with a named field (2), the door's Pset_DoorCommon (1), each room's Space record and Pset_SpaceCommon (4), its covering set (1)`);
 
     // links: each set to its element
     const rels = idsOf(lib.IFCRELDEFINESBYPROPERTIES);
-    check(rels.length === sets.size + 2, "one IFCRELDEFINESBYPROPERTIES per set, and one for each room's quantities");
+    // one per set, one for each room's quantities, one for each quantity set of the slab, column, beam and door
+    check(rels.length === sets.size + 2 + 4, `one IFCRELDEFINESBYPROPERTIES per set, and one for each room's quantities and the slab's, column's, beam's and door's quantities (${rels.length})`);
     const linked = new Map<string, number>();
     for (const id of rels) {
       const rel = api.GetLine(model, id);
       const elements = (rel.RelatedObjects as unknown[]).map((e) => val(e) as number);
       const set = val(rel.RelatingPropertyDefinition) as number;
-      check(elements.length === 1 && (sets.has(set) || entityOf(set) === "IFCELEMENTQUANTITY"), `relation #${id} links one element to a property set`);
+      check(elements.length === 1 && (sets.has(set) || entityOf(set) === "IFCELEMENTQUANTITY" || entityOf(set) === "IFCDOORLININGPROPERTIES"), `relation #${id} links one element to a property set`);
       linked.set(sets.get(set)?.name ?? "?", elements[0]);
     }
 
@@ -441,6 +459,11 @@ for (const version of IFC_VERSIONS) {
       ["Fire rated", "IFCBOOLEAN", true],
       ["Hidden", null, null],
       ["Offset", "IFCREAL", -250.5],
+      ["DoorHeight", "IFCREAL", 2100],
+      ["JambDepth", "IFCREAL", 100],
+      ["JambWidth", "IFCREAL", 50],
+      ["FireRating", "IFCLABEL", "FD30"],
+      ["IsExternal", "IFCBOOLEAN", false],
     ] as const;
     const expectFinish = [
       ["Colour", "IFCLABEL", "Oak's café"],
@@ -521,7 +544,10 @@ for (const version of IFC_VERSIONS) {
         const def = api.GetLine(model, val(rel.RelatingPropertyDefinition) as number);
         const name = String(val(def.Name));
         const values: Record<string, unknown> = {};
-        if (entityOf(def.expressID) === "IFCELEMENTQUANTITY") {
+        if (entityOf(def.expressID) === "IFCDOORLININGPROPERTIES") {
+          values.LiningDepth = val(def.LiningDepth);
+          values.LiningThickness = val(def.LiningThickness);
+        } else if (entityOf(def.expressID) === "IFCELEMENTQUANTITY") {
           for (const q of def.Quantities as unknown[]) {
             const quantity = api.GetLine(model, val(q) as number);
             values[String(val(quantity.Name))] = val(quantity.AreaValue ?? quantity.LengthValue ?? quantity.VolumeValue);
@@ -548,6 +574,56 @@ for (const version of IFC_VERSIONS) {
     check(covering.FloorCovering === "Oak" && covering.WallCovering === "Paint, Tile" && covering.CeilingCovering === "Plaster" && covering.SkirtingBoardCovering === "Timber", `coverings: the floor, the wall finishes where they differ, the ceiling and the base (${JSON.stringify(covering)})`);
     check(near(hq.NetFloorArea, 2, 1e-6) && near(hq.Height, 2000) && !hp.Pset_SpaceCoveringRequirements && !hp.Pset_SpaceCommon?.NetPlannedArea, "the hall: 2 m² and 2000 mm high, with no coverings or planned area");
     check(kp.Space?.Name === "Kitchen" && kp.Space?.Number === "101", "a Space's own parameters are its property set too");
+
+    // types: each slab, column, beam, door and window is related to a type of its own kind, and the slab's build-up is its
+    // type's layer set (a 200 mm layer) with the slab's usage on the slab itself
+    const typeIdOf = (objectId: string): number | undefined => {
+      const element = byGuid.get(ifcGuid(objectId));
+      for (const rid of idsOf(lib.IFCRELDEFINESBYTYPE)) {
+        const rel = api.GetLine(model, rid);
+        if ((rel.RelatedObjects as unknown[]).some((e) => val(e) === element)) return val(rel.RelatingType) as number;
+      }
+      return undefined;
+    };
+    const typeWant: [string, string, string][] = [
+      ["slab", slab, "IFCSLABTYPE"],
+      ["column", column, "IFCCOLUMNTYPE"],
+      ["beam", beam, "IFCBEAMTYPE"],
+      ["door", door, version === "2x3" ? "IFCDOORSTYLE" : "IFCDOORTYPE"],
+      ["window", opening, version === "2x3" ? "IFCWINDOWSTYLE" : "IFCWINDOWTYPE"],
+    ];
+    for (const [label, objectId, want] of typeWant) {
+      const tid = typeIdOf(objectId);
+      check(tid !== undefined && entityOf(tid) === want, `the ${label}'s type is ${want} (${tid === undefined ? "none" : entityOf(tid)})`);
+    }
+    const slabType = typeIdOf(slab);
+    const slabSet = idsOf(lib.IFCRELASSOCIATESMATERIAL).map((id) => api.GetLine(model, id)).find((r) => slabType !== undefined && (r.RelatedObjects as unknown[]).some((e) => val(e) === slabType));
+    const layerSet = slabSet ? api.GetLine(model, val(slabSet.RelatingMaterial) as number) : null;
+    const layerThickness = layerSet ? val(api.GetLine(model, val((layerSet.MaterialLayers as unknown[])[0]) as number).LayerThickness) : null;
+    check(!!layerSet && String(val(layerSet.LayerSetName)) === "Floor 200" && near(layerThickness as number, 200, 1e-6), `the slab's type takes the layer set Floor 200 (${String(layerSet ? val(layerSet.LayerSetName) : "none")}, ${String(layerThickness)} mm)`);
+    const slabUsage = idsOf(lib.IFCRELASSOCIATESMATERIAL).map((id) => api.GetLine(model, id)).find((r) => (r.RelatedObjects as unknown[]).some((e) => val(e) === byGuid.get(ifcGuid(slab))));
+    check(!!slabUsage && entityOf(val(slabUsage.RelatingMaterial) as number) === "IFCMATERIALLAYERSETUSAGE", "the slab itself carries its layer set usage");
+
+    // quantities: a slab's, a column's, a beam's and a door's, measured from the boxes (or the door's parameters)
+    const qto = (objectId: string, set: string): Record<string, number> => ((propsOf(byGuid.get(ifcGuid(objectId)) ?? -1)[set] ?? {}) as Record<string, number>);
+    const sq = qto(slab, "Qto_SlabBaseQuantities");
+    check(near(sq.Width, 200) && near(sq.Length, 4000) && near(sq.Depth, 3000) && near(sq.Perimeter, 14000) && near(sq.GrossArea, 12, 1e-6) && near(sq.NetArea, 12, 1e-6) && near(sq.GrossVolume, 2.4, 1e-6) && near(sq.NetVolume, 2.4, 1e-6), `the slab's Qto_SlabBaseQuantities: 200 mm thick (Width), 4000 by 3000 mm (Length, Depth), a 14 m perimeter, 12 m² and 2.4 m³ (${JSON.stringify(sq)})`);
+    const cq = qto(column, "Qto_ColumnBaseQuantities");
+    check(near(cq.Length, 2400) && near(cq.GrossSurfaceArea, 0.98, 1e-6) && near(cq.GrossVolume, 0.024, 1e-6) && near(cq.NetVolume, 0.024, 1e-6), `the column's Qto_ColumnBaseQuantities: 2400 mm long, 0.98 m² of surface and 0.024 m³ (${JSON.stringify(cq)})`);
+    const bq = qto(beam, "Qto_BeamBaseQuantities");
+    check(near(bq.Length, 1000) && near(bq.GrossSurfaceArea, 1.08, 1e-6) && near(bq.GrossVolume, 0.04, 1e-6), `the beam's Qto_BeamBaseQuantities: 1000 mm long, 1.08 m² and 0.04 m³ (${JSON.stringify(bq)})`);
+    const dq = qto(door, "Qto_DoorBaseQuantities");
+    check(near(dq.Width, 900) && near(dq.Height, 2100) && near(dq.Perimeter, 6000) && near(dq.Area, 1.89, 1e-6), `the door's Qto_DoorBaseQuantities: 900 by 2100 mm, a 6000 mm perimeter, 1.89 m² (${JSON.stringify(dq)})`);
+    check(Object.keys(qto(opening, "Qto_WindowBaseQuantities")).length === 0, "the window has no size, so no Qto_WindowBaseQuantities");
+
+    // door properties: Pset_DoorCommon from the door's own FireRating and IsExternal, and its type's lining from the jamb parameters
+    const dc = propsOf(door9).Pset_DoorCommon ?? {};
+    check(dc.FireRating === "FD30" && dc.IsExternal === false, `Pset_DoorCommon: FireRating FD30 and IsExternal no (${JSON.stringify(dc)})`);
+    // the lining is the door type's own property set (its HasPropertySets), not a relation on the door
+    const doorType = typeIdOf(door);
+    const liningLine = doorType === undefined ? undefined : (api.GetLine(model, doorType).HasPropertySets as unknown[] | undefined)?.map((p) => api.GetLine(model, val(p) as number)).find((d) => entityOf(d.expressID) === "IFCDOORLININGPROPERTIES");
+    const lining = liningLine ? { LiningDepth: val(liningLine.LiningDepth), LiningThickness: val(liningLine.LiningThickness) } : {};
+    check(near(lining.LiningDepth as number, 100) && near(lining.LiningThickness as number, 50), `the door's lining: depth 100 mm, thickness 50 mm (${JSON.stringify(lining)})`);
 
     // geometry: the kitchen's volume from its meshes at 0.1 to 2.5 m; the hall's prism from 3.0 to 5.0 m
     // a space is not among the meshes web-ifc streams, so its geometry is read element by element
