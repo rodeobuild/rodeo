@@ -27,6 +27,7 @@ import { decompress } from "fzstd";
 import { inflate } from "../export/flate.ts";
 import { treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "./mesh.ts";
 import type { Property, PropertySets } from "./building.ts";
+import { solidFaces } from "./blendBevel.ts";
 
 const UTF8 = new TextDecoder();
 const ZSTD_MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
@@ -40,7 +41,6 @@ const OB_MESH = 1;
 /** object types left out, with the kind they are counted as */
 const LEFT_OUT: ReadonlyMap<number, string> = new Map([
   [2, "curve or surface"],
-  [27, "curve or surface"],
   [26, "grease pencil"],
   [30, "grease pencil"],
   [28, "point cloud"],
@@ -73,6 +73,8 @@ const OB_FONT = 4;
 const OB_MBALL = 5;
 /** object type of a lamp: its data is a Lamp (Blender's Light, under its DNA name), whose type is one of the LA_ values below */
 const OB_LAMP = 10;
+/** a hair object: its Curves data (geometry with a position layer and curve offsets) */
+const OB_CURVES = 27;
 const LA_LOCAL = 0;
 const LA_SUN = 1;
 const LA_SPOT = 2;
@@ -82,6 +84,12 @@ const CU_BEZIER = 1;
 const CU_NURBS = 4;
 /** Curve.flag's bit for a 3D curve; a curve without it is flat, its points' z ignored */
 const CU_3D = 1;
+/** Curve.flag's fill bits: the front and the back of a bevel's fill (neither is FULL); the fill caps of an open spline */
+const CU_FRONT = 2;
+const CU_BACK = 4;
+const CU_FILL_CAPS = 1 << 14;
+/** Curve.bevel_mode: a round bevel (the others are an object and a profile) */
+const BEVEL_ROUND = 0;
 /** a Nurb's flagu bits: it is closed (cyclic), its knots run through its end points, or it has Bezier knots */
 const CU_NURB_CYCLIC = 1;
 const CU_NURB_ENDPOINT = 2;
@@ -865,7 +873,16 @@ class Reader {
     const hidden = this.hiddenIn(ob);
     if (type === OB_CURVE) {
       const n = this.lines.length;
-      this.curve(ob);
+      this.curve(ob, holder, out, hidden);
+      if (hidden && this.lines.length > n) {
+        this.hiddenCount++;
+        for (let i = n; i < this.lines.length; i++) this.lines[i] = { ...this.lines[i], tag: HIDDEN_TAG };
+      }
+      return;
+    }
+    if (type === OB_CURVES) {
+      const n = this.lines.length;
+      this.hair(ob, hidden);
       if (hidden && this.lines.length > n) {
         this.hiddenCount++;
         for (let i = n; i < this.lines.length; i++) this.lines[i] = { ...this.lines[i], tag: HIDDEN_TAG };
@@ -1180,11 +1197,21 @@ class Reader {
    * resolution, a NURBS spline at its resolution as Blender's makeCurve samples it), in the object's world space, as lines.
    * A NURBS surface (more than one row of points) is counted, not drawn.
    */
-  private curve(ob: Ref): void {
+  private curve(ob: Ref, holder: string, out: Item[], hidden: boolean): void {
     const cu = this.refOf(this.ptr(ob, ["data"]), "Curve");
     if (!cu) return;
-    // a curve with a bevel, an extrusion or a bevel object is a solid: counted, not drawn as its centre line
-    if (this.num(cu, ["ext1"]) > 0 || this.num(cu, ["ext2"]) > 0 || this.optPtr(cu, ["bevobj"])) return this.leave("curve or surface");
+    // a bevel object or taper object shapes the curve from another object: the curve comes in as its line, and is counted
+    const shaped = this.optPtr(cu, ["bevobj"]) !== 0n || this.optPtr(cu, ["taperobj"]) !== 0n;
+    const ext1 = this.num(cu, ["ext1"]);
+    const ext2 = this.num(cu, ["ext2"]);
+    if (!shaped && (ext1 > 0 || ext2 > 0)) {
+      const solid = this.solidOf(ob, cu, holder, ext1, ext2, hidden);
+      if (solid) out.push(solid);
+      else this.leave("curve or surface");
+      return;
+    }
+    if (this.optPtr(cu, ["bevobj"]) !== 0n) this.leave("bevel object");
+    if (this.optPtr(cu, ["taperobj"]) !== 0n) this.leave("taper object");
     const world = this.world(ob, 0);
     // a curve that is not 3D (Blender's CU_3D flag clear) has no height: its points' z is taken as zero
     const flat = (this.num(cu, ["flag"]) & CU_3D) === 0;
@@ -1202,9 +1229,102 @@ class Reader {
         const [x, y, z] = [pts[i], pts[i + 1], flat ? 0 : pts[i + 2]];
         for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
       }
-      this.lines.push({ points: placed, closed });
+      this.lines.push({ points: placed, closed, ...(hidden ? { tag: HIDDEN_TAG } : {}) });
     }
     if (unread) this.leave("curve or surface");
+  }
+
+  /**
+   * A hair object's curves (Blender's Curves): each curve with two or more points comes in as a 3D polyline through its
+   * points, in the object's world space. The points are the geometry's position layer, each curve's run is curve_offsets
+   * (curve_size + 1 ints); a curve with one point is counted, as a line with one point is nothing to draw.
+   */
+  private hair(ob: Ref, hidden: boolean): void {
+    const hc = this.refOf(this.ptr(ob, ["data"]), "Curves");
+    if (!hc) return this.leave("hair curves");
+    const geo = this.sub(hc, ["geometry"]);
+    const points = this.num(geo, ["point_size"]);
+    const curves = this.num(geo, ["curve_size"]);
+    const pos = this.layer(geo, ["point_data"], "position");
+    const offs = this.raw(this.ptr(geo, ["curve_offsets"]));
+    if (!pos || !offs || curves < 1) return this.leave("hair curves");
+    const off = this.ints(offs, curves + 1);
+    if (off[curves] !== points) return this.leave("hair curves");
+    const world = this.world(ob, 0);
+    for (let c = 0; c < curves; c++) {
+      const a = off[c];
+      const b = off[c + 1];
+      if (b - a < 2) {
+        this.leave("hair curve with one point");
+        continue;
+      }
+      const placed: number[] = [];
+      for (let p = a; p < b; p++) {
+        const x = this.dv.getFloat32(pos.at + 12 * p, this.le);
+        const y = this.dv.getFloat32(pos.at + 12 * p + 4, this.le);
+        const z = this.dv.getFloat32(pos.at + 12 * p + 8, this.le);
+        for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+      }
+      this.lines.push({ points: placed, closed: false, ...(hidden ? { tag: HIDDEN_TAG } : {}) });
+    }
+  }
+
+  /**
+   * A curve's solid as Blender makes it: a round bevel (Curve.ext2 is its depth, bevresol its resolution, and the caps
+   * bit fills an open spline's ends) or an extrusion (Curve.ext1) with no bevel, on a round bevel_mode, with the fill
+   * mode FULL (neither the front nor the back bit). Each spline is swept from its own points (blendBevel.ts), in the
+   * object's world space, as one part in the curve's first material. Null where the solid is not one of these, so the
+   * caller counts it and draws nothing.
+   */
+  private solidOf(ob: Ref, cu: Ref, holder: string, ext1: number, ext2: number, hidden: boolean): Item | null {
+    const flag = this.num(cu, ["flag"]);
+    // a file from before the profile bevel (2.90) has no bevel_mode: its bevel is round
+    const bevelMode = this.has(cu, ["bevel_mode"]) ? this.num(cu, ["bevel_mode"]) : BEVEL_ROUND;
+    // a round bevel with an extrusion, a bevel fill (front or back bit), or a profile or object bevel is not made here
+    if (bevelMode !== BEVEL_ROUND || (flag & (CU_FRONT | CU_BACK)) !== 0) return null;
+    if (ext1 > 0 && ext2 > 0) return null;
+    const caps = (flag & CU_FILL_CAPS) !== 0;
+    if (ext1 > 0 && caps) return null;
+    const resolution = this.num(cu, ["bevresol"]);
+    const world = this.world(ob, 0);
+    const faces: number[][] = [];
+    for (const nu of this.list(cu, ["nurb"], "Nurb")) {
+      const type = this.num(nu, ["type"]);
+      const closed = (this.num(nu, ["flagu"]) & CU_NURB_CYCLIC) !== 0;
+      // a Bezier with an aligned handle is not drawn: its round bevel differs from Blender's by up to 2.6e-3 units on the 2.82 sample (measured), the tangent rule not found
+      if (type === CU_BEZIER && this.alignedHandles(nu)) return null;
+      const pts = type === CU_BEZIER ? this.bezierPoints(nu, closed) : type === CU_POLY ? this.polyPoints(nu) : type === CU_NURBS ? this.nurbPoints(nu) : null;
+      if (!pts || pts.length < 6) return null;
+      const made = solidFaces(pts, { closed, is3D: (flag & CU_3D) !== 0, radius: ext2, resolution, caps, extrude: ext1 });
+      if (!made) return null;
+      for (const f of made) {
+        const placed: number[] = [];
+        for (let i = 0; i < f.length; i += 3) {
+          const [x, y, z] = [f[i], f[i + 1], f[i + 2]];
+          for (let r = 0; r < 3; r++) placed.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
+        }
+        faces.push(placed);
+      }
+    }
+    if (faces.length === 0) return null;
+    const part = this.partOf(this.nameOf(ob), this.surfaceKey(ob, cu), () => null, null);
+    part.faces.push(...faces);
+    if (hidden) {
+      part.tag = HIDDEN_TAG;
+      this.hiddenCount++;
+    }
+    return { holder, parts: [part] };
+  }
+
+  /** Whether a Bezier spline has an aligned handle (Blender's HD_ALIGN, 3 in BezTriple.h1 or h2). */
+  private alignedHandles(nu: Ref): boolean {
+    const n = this.num(nu, ["pntsu"]);
+    const bz = this.ptr(nu, ["bezt"]);
+    for (let i = 0; bz && i < n; i++) {
+      const a = this.arrayAt(bz, "BezTriple", i);
+      if (a && (this.num(a, ["h1"]) === 3 || this.num(a, ["h2"]) === 3)) return true;
+    }
+    return false;
   }
 
   /**

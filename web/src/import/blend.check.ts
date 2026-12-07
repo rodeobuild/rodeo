@@ -364,6 +364,8 @@ interface TruthPart {
 
 /** Blender's ground truth for one file: its mesh objects by name, what it leaves out, and its curves' evaluated points. */
 interface Truth {
+  /** a hair object's curves, each as its points in world space, in the order the file gives them (checked to 1e-6) */
+  hair_curves?: number[][][];
   /** the drawn NURBS surfaces by object name: their quads, their distinct points (world space, Blender's to_mesh) and bounds */
   surfaces?: Record<string, { faces: number; points: number[][]; bbox: number[][] }>;
   objects: Record<
@@ -405,6 +407,10 @@ interface Fixtures {
   features: Truth;
   /** the surfaces file: NURBS surfaces of several sizes, flags, weights and placings, and a one-row circle */
   surfaces: Truth;
+  /** the bevel file: round bevels, extrusions and the solids counted (fills, a bevel with an extrusion, objects) */
+  bevel: Truth;
+  /** the hair file: a hair object's three curves, as polylines in world space */
+  hair: Truth;
   files: Record<string, Truth | { error: string }>;
   /** the batch 14 object scene: loose edges, colour attributes, more than 64 colours, custom properties and object kinds */
   b14: Truth;
@@ -439,9 +445,26 @@ def bbox(ob):
     return [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]
 
 
-def curve_solid(cu):
-    # a curve with a bevel, an extrusion or a bevel object is a solid, which is counted and not drawn
-    return cu.bevel_depth > 0 or cu.extrude > 0 or cu.bevel_object is not None
+def curve_shaped(cu):
+    # a bevel object or taper object shapes the curve: the curve is drawn as its line, and counted
+    return cu.bevel_object is not None or cu.taper_object is not None
+
+
+def solid_drawn(cu):
+    # a solid the reader makes: a round bevel (or an extrusion alone, with no caps), on a curve with no bevel object or
+    # taper object, and fill mode FULL (2D: NONE) so no front or back fill is in the solid
+    if curve_shaped(cu) or cu.bevel_mode != 'ROUND' or not (cu.bevel_depth > 0 or cu.extrude > 0):
+        return False
+    if cu.bevel_depth > 0 and cu.extrude > 0:
+        return False
+    if cu.extrude > 0 and cu.use_fill_caps:
+        return False
+    if cu.fill_mode not in ('FULL', 'NONE'):
+        return False
+    # a Bezier with an aligned handle is not drawn as a solid: its bevel differs from Blender's (measured up to 2.6 mm)
+    if any(s.type == 'BEZIER' and any(p.handle_left_type == 'ALIGNED' or p.handle_right_type == 'ALIGNED' for p in s.bezier_points) for s in cu.splines):
+        return False
+    return len(cu.splines) > 0 and all(s.type in ('BEZIER', 'POLY', 'NURBS') for s in cu.splines)
 
 
 def surface_drawn(cu):
@@ -454,6 +477,12 @@ def curve_points(ob):
     # the points Blender evaluates for a curve: a converted copy's vertices, in world space; the copy is removed
     dup = ob.copy()
     dup.data = ob.data.copy()
+    # the base curve, as the reader draws it: a modifier (a Solidify, say) is counted with the object, not evaluated
+    dup.modifiers.clear()
+    dup.data.bevel_depth = 0.0
+    dup.data.extrude = 0.0
+    dup.data.bevel_object = None
+    dup.data.taper_object = None
     bpy.context.scene.collection.objects.link(dup)
     bpy.ops.object.select_all(action='DESELECT')
     dup.select_set(True)
@@ -682,6 +711,8 @@ def truth(scene):
         skipped[k] = skipped.get(k, 0) + n
     mesh_obs = []
     surfs_drawn = []
+    solids_drawn = []
+    hair_curves = []
     lights = []
     seen_images = {"unpacked": set(), "notpng": set()}
     for ob in scene.objects:
@@ -695,12 +726,41 @@ def truth(scene):
                 bump("unapplied modifier")
             mesh_obs.append(ob)
         elif ob.type == 'CURVE':
-            # a Bezier or poly spline set is drawn as its evaluated points; a NURBS spline, or a solid, is counted once
-            if curve_solid(ob.data) or any(s.type not in ('BEZIER', 'POLY', 'NURBS') for s in ob.data.splines) or any(s.type == 'NURBS' and s.point_count_v > 1 for s in ob.data.splines):
+            # a Bezier or poly spline set is drawn as its evaluated points; a NURBS spline with one row is a line, counted
+            # once with the object. A round bevel or extrusion the reader makes is drawn as Blender's to_mesh; a bevel or
+            # taper object keeps the curve's line and is counted; any other solid is counted and not drawn
+            cd = ob.data
+            spline_ok = all(s.type in ('BEZIER', 'POLY', 'NURBS') for s in cd.splines) and not any(s.type == 'NURBS' and s.point_count_v > 1 for s in cd.splines)
+            if not spline_ok:
+                bump("curve or surface")
+            elif solid_drawn(cd):
+                solids_drawn.append(ob)
+            elif curve_shaped(cd):
+                if cd.bevel_object is not None:
+                    bump("bevel object")
+                if cd.taper_object is not None:
+                    bump("taper object")
+                lines.append(curve_points(ob))
+                spline_count[0] += len(cd.splines)
+            elif cd.bevel_depth > 0 or cd.extrude > 0:
                 bump("curve or surface")
             else:
                 lines.append(curve_points(ob))
-                spline_count[0] += len(ob.data.splines)
+                spline_count[0] += len(cd.splines)
+        elif ob.type == 'CURVES':
+            # a hair object's curves: each with two or more points is a polyline through its points in world space;
+            # a curve with one point is counted, and no line is drawn for it
+            hc = ob.data
+            drawn = 0
+            for cv in hc.curves:
+                if cv.points_length < 2:
+                    bump("hair curve with one point")
+                    continue
+                lines.append([[float(c) for c in (ob.matrix_world @ hc.points[k].position)] for k in range(cv.first_point_index, cv.first_point_index + cv.points_length)])
+                drawn += 1
+            spline_count[0] += drawn
+            if drawn:
+                hair_curves.extend(lines[-drawn:])
         elif ob.type in ('SPEAKER', 'LIGHT_PROBE', 'LATTICE', 'ARMATURE'):
             bump({'SPEAKER': 'speaker', 'LIGHT_PROBE': 'light probe', 'LATTICE': 'lattice', 'ARMATURE': 'armature'}[ob.type])
         elif ob.type == 'CAMERA' and ob.data.type == 'PANO':
@@ -808,18 +868,25 @@ def truth(scene):
         }
     # each drawn surface's evaluated mesh (Blender's to_mesh): its quads, and its vertices in world space
     surfaces = {}
-    dg = bpy.context.evaluated_depsgraph_get()
-    for ob in surfs_drawn:
-        ev = ob.evaluated_get(dg)
+    for ob in surfs_drawn + solids_drawn:
+        # the base object, its modifiers cleared on a copy (the reader counts a modifier and draws the base)
+        base = ob.copy()
+        base.data = ob.data.copy()
+        base.modifiers.clear()
+        scene.collection.objects.link(base)
+        ev = base.evaluated_get(bpy.context.evaluated_depsgraph_get())
         me = ev.to_mesh()
         pts = [[float(c) for c in (ev.matrix_world @ v.co)] for v in me.vertices]
         if pts:
             surfaces[ob.name] = {"faces": len(me.polygons), "points": pts,
                                  "bbox": [[min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]]}
-        else:
+        elif ob in surfs_drawn:
             # Blender evaluates a surface with Bezier knots and no endpoint in some direction to no points at all
             bump("empty surface")
         ev.to_mesh_clear()
+        cu_copy = base.data
+        bpy.data.objects.remove(base, do_unlink=True)
+        bpy.data.curves.remove(cu_copy)
     for name in seen_images["unpacked"]:
         bump("texture image not saved in the file")
     for name in seen_images["notpng"]:
@@ -837,7 +904,7 @@ def truth(scene):
         uvsums[ob.name] = [float(len(ob.data.loops)), float(sum(d.uv[0] for d in uvl.data)), float(sum(d.uv[1] for d in uvl.data))]
     return {"lights": lights, "materials": materials_truth(), "objects": objs, "surfaces": surfaces, "uvsums": uvsums, "skipped": skipped, "mm": round(scene.unit_settings.scale_length * 1000, 9),
             "loose_edges": sum(loose_count(o.data) for o in scene.objects if o.type == 'MESH'), "cameras": camera_truth(scene),
-            "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb, "coords": coords}}
+            "lines": {"splines": spline_count[0], "points": len(pts), "bbox": bb, "coords": coords}, "hair_curves": hair_curves}
 
 
 def put(ob, coll):
@@ -1376,6 +1443,84 @@ surf_prim(bpy.ops.surface.primitive_nurbs_surface_circle_add, "CircleLine", (-12
 TRUTH["surfaces"] = truth(scene)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "surfaces.blend"), compress=False)
 
+# bevel: the solids a curve makes from its own bevel or extrusion, each drawn as Blender's to_mesh. A fill, a bevel and
+# extrusion together, a bevel object and a taper object are counted; a filled 2D curve with no bevel is a line here.
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+def curve_ob(name, dims, pts=None, bez=None, cyclic=False, loc=(0, 0, 0), **kw):
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = dims
+    cu.resolution_u = 6
+    if bez is not None:
+        sp = cu.splines.new('BEZIER')
+        sp.bezier_points.add(len(bez) - 1)
+        for bp, co in zip(sp.bezier_points, bez):
+            bp.co = co
+            bp.handle_left_type = 'VECTOR'
+            bp.handle_right_type = 'VECTOR'
+    else:
+        sp = cu.splines.new('POLY')
+        sp.points.add(len(pts) - 1)
+        for p, co in zip(sp.points, pts):
+            p.co = (co[0], co[1], co[2], 1.0)
+    sp.use_cyclic_u = cyclic
+    for k, v in kw.items():
+        setattr(cu, k, v)
+    ob = bpy.data.objects.new(name, cu)
+    scene.collection.objects.link(ob)
+    ob.location = loc
+    return ob
+
+ZIG = [(0, 0, 0), (2, 0, 0), (2, 2, 0.5), (4, 2, 1)]
+SQ = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 1)]
+FLAT = [(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 3, 0)]
+curve_ob("RoundRes", '3D', pts=ZIG, bevel_depth=0.1, bevel_resolution=2)
+curve_ob("RoundRes0", '3D', pts=ZIG, bevel_depth=0.1, bevel_resolution=0, loc=(6, 0, 0))
+curve_ob("RoundCapsOn", '3D', pts=ZIG, bevel_depth=0.1, bevel_resolution=1, use_fill_caps=True, loc=(0, 6, 0))
+curve_ob("RoundCapsOff", '3D', pts=ZIG, bevel_depth=0.1, bevel_resolution=1, use_fill_caps=False, loc=(6, 6, 0))
+curve_ob("RoundClosed", '3D', bez=SQ, cyclic=True, bevel_depth=0.1, bevel_resolution=1, loc=(12, 6, 0))
+aligned = curve_ob("RoundAligned", '3D', bez=ZIG, bevel_depth=0.1, bevel_resolution=1, loc=(12, 0, 0))
+for bp in aligned.data.splines[0].bezier_points:
+    bp.handle_left_type = 'ALIGNED'
+    bp.handle_right_type = 'ALIGNED'
+
+curve_ob("ExtrudeOnly", '3D', pts=ZIG, extrude=0.3, loc=(0, 12, 0))
+curve_ob("ExtrudeFlat", '2D', pts=FLAT, extrude=0.3, loc=(6, 12, 0))
+curve_ob("ExtrudeBevel", '3D', pts=ZIG, extrude=0.3, bevel_depth=0.1, loc=(12, 12, 0))
+curve_ob("FillHalf", '3D', pts=ZIG, fill_mode='HALF', bevel_depth=0.1, loc=(0, 18, 0))
+curve_ob("FillFront", '3D', pts=ZIG, fill_mode='FRONT', bevel_depth=0.1, loc=(6, 18, 0))
+curve_ob("FillBack", '3D', pts=ZIG, fill_mode='BACK', bevel_depth=0.1, loc=(12, 18, 0))
+curve_ob("Fill2D", '2D', pts=FLAT, fill_mode='BOTH', bevel_depth=0.1, loc=(18, 0, 0))
+curve_ob("Filled2D", '2D', pts=FLAT, cyclic=True, fill_mode='BOTH', loc=(18, 6, 0))
+bshape = curve_ob("BevelShape", '3D', pts=[(0, 0, 0), (0.05, 0, 0), (0.05, 0.05, 0)], cyclic=True, loc=(24, 0, 0))
+curve_ob("BevelObj", '3D', pts=ZIG, bevel_object=bshape, loc=(18, 12, 0))
+tshape = curve_ob("TaperShape", '3D', pts=[(0, 0, 0), (1, 0, 0)], loc=(24, 6, 0))
+curve_ob("TaperObj", '3D', pts=ZIG, taper_object=tshape, loc=(18, 18, 0))
+TRUTH["bevel"] = truth(scene)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "bevel.blend"), compress=False)
+
+# hair: a hair object (Blender's Curves, type 27): three curves of 4, 3 and 5 points, moved and turned, saved uncompressed
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+hc = bpy.data.hair_curves.new("Hair")
+HAIR_SIZES = [4, 3, 5]
+hc.add_curves(HAIR_SIZES)
+hair_coords = []
+k = 0
+for n in HAIR_SIZES:
+    for i in range(n):
+        hair_coords.append((k * 0.1 + i * 0.3, (k % 3) * 0.7 - i * 0.2, 0.1 * i * i + 0.05 * k))
+        k += 1
+for pt, co in zip(hc.points, hair_coords):
+    pt.position = co
+hob = bpy.data.objects.new("Hair", hc)
+scene.collection.objects.link(hob)
+hob.location = (1.0, 2.0, 0.5)
+hob.rotation_euler = (0, 0, 0.4)
+TRUTH["hair"] = truth(scene)
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "hair.blend"), compress=False)
+
 # 5. files to compare: Blender's shipped files and any sample files named after the "--" (what this Blender reads in each);
 # a file this Blender can't open is recorded as an error, not as a truth
 TRUTH["files"] = {}
@@ -1597,8 +1742,11 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     const distinct = new Map<string, number[]>();
     for (const p of mine) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) distinct.set(`${f[i]},${f[i + 1]},${f[i + 2]}`, [f[i], f[i + 1], f[i + 2]]);
     const got = [...distinct.values()];
-    const same = got.length === s.points.length && samePoints(got, s.points, 1e-5);
-    check(faces === s.faces && same, `${label}: surface ${name} is ${faces} quads of ${got.length} points, Blender's to_mesh ${s.faces} and ${s.points.length}${same ? ", every point within 1e-5" : ", points differ"}`);
+    // Blender's vertices can repeat a position (a round bevel's cap rings are its own copies), so both sides are compared
+    // as distinct positions, one to one within 1e-5
+    const want = distinctPoints(s.points, 1e-5);
+    const same = got.length === want.length && samePoints(got, want, 1e-5);
+    check(faces === s.faces && same, `${label}: surface ${name} is ${faces} quads of ${got.length} points, Blender's to_mesh ${s.faces} and ${want.length}${same ? ", every point within 1e-5" : ", points differ"}`);
   }
   for (const [name, o] of Object.entries(t.objects)) {
     const mine = parts.filter((p) => p.name === name);
@@ -1710,6 +1858,13 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
  * Whether two point lists are the same set, each point of one matched by a point of the other within 2e-3 on every
  * axis. Both are sorted by x and matched in a sliding window, so points that differ only in z still pair up.
  */
+/** The points with each position once: a point within tol of one already kept is dropped. */
+function distinctPoints(pts: number[][], tol: number): number[][] {
+  const kept: number[][] = [];
+  for (const p of pts) if (!kept.some((q) => nearPoint(p, q, tol))) kept.push(p);
+  return kept;
+}
+
 function samePoints(a: number[][], b: number[][], tol = 2e-3): boolean {
   if (a.length !== b.length) return false;
   const sa = [...a].sort((p, q) => p[0] - q[0]);
@@ -1792,6 +1947,17 @@ if (!blender) {
     checkFile(out, "features.blend", truth.features as Truth);
     checkFile(out, "b14_objects.blend", truth.b14 as Truth, "batch 14 objects");
     checkFile(out, "surfaces.blend", truth.surfaces as Truth, "NURBS surfaces");
+    checkFile(out, "bevel.blend", truth.bevel as Truth, "curve solids");
+    checkFile(out, "hair.blend", truth.hair as Truth, "hair curves");
+    // the hair curves one by one, in order: the same count of points in each, every point within 1e-6 of Blender's
+    {
+      const hairMesh = parseBlend(new Uint8Array(readFileSync(join(out, "hair.blend"))));
+      const got = linesOf(hairMesh).map((l) => { const q: number[][] = []; for (let i = 0; i < l.points.length; i += 3) q.push([l.points[i], l.points[i + 1], l.points[i + 2]]); return q; });
+      const want = truth.hair.hair_curves ?? [];
+      const within = got.length === want.length && got.every((g, i) => g.length === want[i].length && g.every((p, j) => p.every((v, k) => Math.abs(v - want[i][j][k]) <= 1e-6)));
+      const counts = got.map((g) => g.length).join("+");
+      check(within, `hair curves: ${got.length} curves of ${counts} points, every point within 1e-6 of Blender's, curve by curve`);
+    }
     // the reader's object type constants: a camera (11), a speaker (12), a light probe (13), a lattice (22) and an armature (25)
     const types: Record<string, number> = { EMPTY: 0, MESH: 1, CURVE: 2, SURFACE: 3, FONT: 4, META: 5, LIGHT: 10, CAMERA: 11, SPEAKER: 12, LIGHT_PROBE: 13, LATTICE: 22, ARMATURE: 25 };
     check(Object.entries(types).every(([k, v]) => truth.enum[k] === v), `Blender's object type numbers are the ones the reader reads (${Object.keys(types).join(", ")})`);
