@@ -254,6 +254,38 @@ const box = [
 const boxed = parseCityGml(wallWithOpening(box));
 check(near(areaOf(allParts(boxed).find((p) => p.tag === "WallSurface")), 28, 1e-6) && boxed.warnings?.some((w) => w.startsWith("1 opening(s) cut")) === true, `openings: a box window cuts one 2 m2 hole: its back face is the same hole and its sides have no area on the wall (wall ${areaOf(allParts(boxed).find((p) => p.tag === "WallSurface")).toFixed(3)} m2)`);
 
+// Attributes: a building's own values, generic attributes (2.0 by name="", 3.0 by a name child, a set) and an address, in Object Info.
+const square = (z: number): string => `<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>0 0 ${z} 1 0 ${z} 1 1 ${z} 0 1 ${z} 0 0 ${z}</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon>`;
+const attributed2 = `<?xml version="1.0"?>
+<CityModel xmlns="http://www.opengis.net/citygml/2.0" xmlns:gml="http://www.opengis.net/gml" xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:gen="http://www.opengis.net/citygml/generics/2.0" xmlns:xAL="urn:oasis:names:tc:ciq:xsdschema:xAL:2.0">
+<cityObjectMember><bldg:Building gml:id="B1"><gml:name>House</gml:name>
+<gen:stringAttribute name="parcel"><gen:value>0042</gen:value></gen:stringAttribute>
+<gen:intAttribute name="floors"><gen:value>3</gen:value></gen:intAttribute>
+<gen:genericAttributeSet name="survey"><gen:doubleAttribute name="error"><gen:value>0.25</gen:value></gen:doubleAttribute></gen:genericAttributeSet>
+<bldg:function codeSpace="x">1000</bldg:function><bldg:yearOfConstruction>1929</bldg:yearOfConstruction><bldg:measuredHeight uom="urn:adv:uom:m">9.5</bldg:measuredHeight>
+<bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface><gml:surfaceMember>${square(0)}</gml:surfaceMember></gml:CompositeSurface></gml:exterior></gml:Solid></bldg:lod1Solid>
+<bldg:address><Address><xalAddress><xAL:AddressDetails><xAL:Country><xAL:CountryName>Testland</xAL:CountryName><xAL:Locality><xAL:PostalCode><xAL:PostalCodeNumber>01234</xAL:PostalCodeNumber></xAL:PostalCode></xAL:Locality></xAL:Country></xAL:AddressDetails></xalAddress></Address></bldg:address>
+</bldg:Building></cityObjectMember></CityModel>`;
+const attrsOf = (f: MeshFile): Record<string, unknown> => {
+  const props = (allParts(f)[0]?.extras as { ifc?: { psets?: Record<string, { name: string; value: unknown }[]> } } | undefined)?.ifc?.psets?.["CityGML attributes"] ?? [];
+  return Object.fromEntries(props.map((p) => [p.name, p.value]));
+};
+const a2 = attrsOf(parseCityGml(attributed2));
+check(a2.parcel === "0042" && a2.floors === 3 && a2["survey.error"] === 0.25, `attributes 2.0: generic string kept as text, int and set double as numbers (${JSON.stringify(a2)})`);
+check(a2.function === "1000" && a2.yearOfConstruction === 1929 && a2["measuredHeight (m)"] === 9.5, "attributes 2.0: a code stays text, a year and a measured height (unit from a URN) are numbers");
+check(a2["address.CountryName"] === "Testland" && a2["address.PostalCodeNumber"] === "01234" && !("name" in a2) && !Object.keys(a2).some((k) => k.startsWith("lod")), "attributes 2.0: the address by its leaves (a postcode stays text), no name or geometry");
+const attributed3 = `<?xml version="1.0"?>
+<CityModel xmlns="http://www.opengis.net/citygml/3.0" xmlns:core="http://www.opengis.net/citygml/3.0" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:bldg="http://www.opengis.net/citygml/building/3.0" xmlns:gen="http://www.opengis.net/citygml/generics/3.0" xmlns:con="http://www.opengis.net/citygml/construction/3.0">
+<cityObjectMember><bldg:Building gml:id="B3">
+<core:genericAttribute><gen:StringAttribute><gen:name>owner</gen:name><gen:value>city</gen:value></gen:StringAttribute></core:genericAttribute>
+<core:genericAttribute><gen:MeasureAttribute><gen:name>depth</gen:name><gen:value uom="m">2.5</gen:value></gen:MeasureAttribute></core:genericAttribute>
+<con:height><con:Height><con:highReference>highestRoofEdge</con:highReference><con:status>measured</con:status><con:value uom="m">11</con:value></con:Height></con:height>
+<core:lod2MultiSurface><gml:MultiSurface><gml:surfaceMember>${square(0)}</gml:surfaceMember></gml:MultiSurface></core:lod2MultiSurface>
+<bldg:storeysAboveGround>5</bldg:storeysAboveGround>
+</bldg:Building></cityObjectMember></CityModel>`;
+const a3 = attrsOf(parseCityGml(attributed3));
+check(a3.owner === "city" && a3["depth (m)"] === 2.5 && a3["height.value (m)"] === 11 && a3["height.status"] === "measured" && a3.storeysAboveGround === 5, `attributes 3.0: generic attributes by their name child, the height by its leaves (${JSON.stringify(a3)})`);
+
 const folder = process.env.CITYGML_SAMPLES;
 if (folder) {
   const walk = (dir: string): string[] =>

@@ -254,7 +254,16 @@ interface Bucket {
   group: string;
   tag: string;
   color?: Rgb;
+  /** the object's attributes, as an Object Info set */
+  extras?: unknown;
   faces: number[][];
+}
+
+/** One Object Info property, as the importer reads a part's sets. */
+interface Prop {
+  name: string;
+  kind: "text" | "number" | "boolean";
+  value: string | number | boolean;
 }
 
 /** The state a file's objects are read into, shared by every object. */
@@ -275,6 +284,8 @@ interface Ctx {
   implicit: number;
   /** openings cut out of their walls (each a hole in the wall polygon it lies in) */
   cut: number;
+  /** each object's attributes as an Object Info set, by group and name */
+  extrasOf: Map<string, unknown>;
 }
 
 const skip = (ctx: Ctx, kind: string, n = 1): void => {
@@ -387,7 +398,8 @@ function emitPolygon(ctx: Ctx, poly: XmlNode, flip: boolean, tag: string | null,
   const id = idOf(poly);
   const color = (id !== undefined ? ctx.colourOf.get(id) : undefined) ?? (surface !== undefined ? ctx.colourOf.get(surface) : undefined) ?? COLOUR[kind];
   const key = `${top}\u0001${own}\u0001${kind}\u0001${color ? `${color.r},${color.g},${color.b}` : ""}`;
-  const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), faces: [] };
+  const extras = ctx.extrasOf.get(`${top}\u0001${own}`);
+  const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), ...(extras !== undefined ? { extras } : {}), faces: [] };
   bucket.faces.push(...faces);
   ctx.buckets.set(key, bucket);
 }
@@ -433,6 +445,122 @@ function leftoverUnder(ctx: Ctx, node: XmlNode, flip: boolean, depth: number, vi
   }
 }
 
+/** Elements that hold geometry or other objects, never an attribute: a child holding one of these is passed over. */
+const NOT_ATTRIBUTES = new Set([
+  ...CITY_CLASSES,
+  ...SURFACE_KINDS,
+  ...OPENINGS,
+  ...POLYGONS,
+  "LinearRing", "Ring", "posList", "pos", "coordinates", "Envelope", "Point", "LineString", "Curve", "Surface", "Solid", "Shell",
+  "MultiSurface", "MultiCurve", "MultiPoint", "MultiSolid", "CompositeSurface", "CompositeSolid", "CompositeCurve",
+  "TriangulatedSurface", "TIN", "OrientableSurface", "ImplicitGeometry", "appearance", "appearanceMember", "Appearance",
+]);
+/** Code-list values (a building's class, function and usage) stay text even when they look like numbers. */
+const CODES = new Set(["class", "function", "usage", "roofType"]);
+/** Generic attribute elements, CityGML 1 and 2 (lower case, the name an attribute) and 3 (upper case, the name a child), to the kind they hold. */
+const GENERIC: Readonly<Record<string, Prop["kind"]>> = {
+  stringAttribute: "text", intAttribute: "number", doubleAttribute: "number", dateAttribute: "text", uriAttribute: "text", measureAttribute: "number",
+  StringAttribute: "text", IntAttribute: "number", DoubleAttribute: "number", DateAttribute: "text", UriAttribute: "text", MeasureAttribute: "number", CodeAttribute: "text",
+};
+const MAX_ATTRIBUTES = 200;
+
+/** Whether an element holds geometry, an object or an appearance anywhere inside it. */
+function holdsGeometry(node: XmlNode): boolean {
+  for (const c of node.children) {
+    const k = local(c.name);
+    if (NOT_ATTRIBUTES.has(k) || k.startsWith("lod") || holdsGeometry(c)) return true;
+  }
+  return false;
+}
+
+/** A unit for a property name: "m" from uom="m", "#m", "urn:adv:uom:m" or "urn:ogc:def:uom:UCUM::m"; none when the element gives none. */
+function uomOf(el: XmlNode | undefined): string {
+  const u = el?.attrs.uom?.trim().split(/[#:]/).filter(Boolean).pop();
+  return u ? ` (${u})` : "";
+}
+
+/**
+ * A city object's own attributes, as Object Info properties: its plain values (class, function, usage, measuredHeight,
+ * yearOfConstruction, storeysAboveGround, description, creationDate…), its generic attributes (CityGML 1/2
+ * gen:stringAttribute name="…" and generic attribute sets; CityGML 3 core:genericAttribute around a gen:StringAttribute
+ * with a name and value) and any other structured value (an xAL address, an external reference, an ADE's records) as
+ * its leaves, each named by the value and the leaf. Its name, geometry, appearance and nested objects are not attributes. A name met twice
+ * keeps both values, joined with "; ".
+ */
+function attributesOf(node: XmlNode): Prop[] {
+  const out: Prop[] = [];
+  const at = new Map<string, number>();
+  const add = (name: string, kind: Prop["kind"], raw: string): void => {
+    const text = raw.trim();
+    if (!text || out.length >= MAX_ATTRIBUTES) return;
+    let value: string | number | boolean = text;
+    if (kind === "number" && /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(text)) value = Number(text);
+    else if (kind === "boolean" && /^(true|false|1|0)$/i.test(text)) value = /^(true|1)$/i.test(text);
+    else kind = "text";
+    const seen = at.get(name);
+    if (seen !== undefined) {
+      const prev = out[seen];
+      out[seen] = { name, kind: "text", value: `${prev.value}; ${text}` };
+      return;
+    }
+    at.set(name, out.length);
+    out.push({ name, kind, value });
+  };
+  /** A plain value's kind from its text: a number (not a code or a zero-led number) or text. */
+  const plainKind = (k: string, el: XmlNode): Prop["kind"] => {
+    if (CODES.has(k) || el.attrs.codeSpace !== undefined) return "text";
+    const t = el.text.trim();
+    if (/^(true|false)$/.test(t)) return "boolean";
+    return /^0\d/.test(t) ? "text" : "number";
+  };
+  const generic = (el: XmlNode, prefix: string): void => {
+    const k = local(el.name);
+    const kind = GENERIC[k];
+    if (kind) {
+      const name = el.attrs.name ?? kid(el, "name")?.text.trim();
+      const v = kid(el, "value");
+      if (name && v) add(`${prefix}${name}${uomOf(v)}`, kind, v.text);
+      return;
+    }
+    if (k === "genericAttributeSet" || k === "GenericAttributeSet") {
+      const set = el.attrs.name ?? kid(el, "name")?.text.trim() ?? "set";
+      for (const c of el.children) {
+        const ck = local(c.name);
+        if (ck === "name") continue;
+        if (ck === "genericAttribute" || ck === "value") for (const g of c.children) generic(g, `${prefix}${set}.`);
+        else generic(c, `${prefix}${set}.`);
+      }
+    }
+  };
+  /** A structured value's leaves, each named by the value and the leaf (address.PostalCodeNumber), wrappers left out; text unless measured. */
+  const leaves = (el: XmlNode, prefix: string): void => {
+    if (!el.children.length) {
+      const uom = uomOf(el);
+      add(`${prefix}.${local(el.name)}${uom}`, uom ? "number" : "text", el.text);
+      return;
+    }
+    for (const c of el.children) leaves(c, prefix);
+  };
+  for (const c of node.children) {
+    const k = local(c.name);
+    if (k === "name" || k.startsWith("lod") || NOT_ATTRIBUTES.has(k)) continue;
+    if (GENERIC[k] || k === "genericAttributeSet") {
+      generic(c, "");
+      continue;
+    }
+    if (k === "genericAttribute") {
+      for (const g of c.children) generic(g, "");
+      continue;
+    }
+    if (!c.children.length) {
+      add(`${k}${uomOf(c)}`, plainKind(k, c), c.text);
+      continue;
+    }
+    if (!holdsGeometry(c)) leaves(c, k);
+  }
+  return out;
+}
+
 /** Reads one city object (and, within it, its nested objects) into the context's buckets. */
 function processObject(ctx: Ctx, node: XmlNode, group: string | undefined): void {
   const cls = local(node.name);
@@ -440,6 +568,11 @@ function processObject(ctx: Ctx, node: XmlNode, group: string | undefined): void
   const top = group ?? own;
   ctx.counts[cls] = (ctx.counts[cls] ?? 0) + 1;
   const buildingLike = BUILDING_LIKE.has(cls);
+  const ownKey = `${top}\u0001${own}`;
+  if (!ctx.extrasOf.has(ownKey)) {
+    const props = attributesOf(node);
+    if (props.length) ctx.extrasOf.set(ownKey, { ifc: { psets: { "CityGML attributes": props } } });
+  }
 
   // Pass one: boundary surfaces (each a tag of its own), windows and doors (their own parts), implicit geometry.
   const pass1 = (n: XmlNode): void => {
@@ -627,6 +760,7 @@ export function parseCityGml(text: string): MeshFile {
     textures: 0,
     implicit: 0,
     cut: 0,
+    extrasOf: new Map(),
   };
   ctx.textures = every(root, "ParameterizedTexture").length + every(root, "GeoreferencedTexture").length;
   if (ctx.textures) skip(ctx, "texture", ctx.textures);
@@ -647,7 +781,7 @@ export function parseCityGml(text: string): MeshFile {
   if (ctx.cut) warnings.push(`${ctx.cut} opening(s) cut out of their walls: a window or door and its wall share no area`);
 
   // The parts, grouped by the object that holds them (the top-level one for a nested part).
-  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}) }));
+  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
   const faceCount = parts.reduce((n, p) => n + p.faces.length, 0);
   warnings.push(`${faceCount.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
 

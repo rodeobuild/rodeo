@@ -94,7 +94,7 @@ export const RELEASES: readonly Release[] = [
 - IFC files bring their textures, and Export IFC 4 and 4.3 writes them; a space's boundaries in Object Info are counted by kind with their areas, and a file of types placed nowhere shows each type.
 - AutoCAD 2.10, 2.5 and 2.6 DWG files from the 1980s open, as Release 9 to 12 ones do.
 - LandXML alignments draw their spirals as true clothoids and their curves from tangents, profiles come in as 3D lines along their alignments, and pipe networks as pipes between structures.
-- CityJSON city models (1.0, 1.1 and 2.0, and CityJSONSeq) open, with each object's attributes in Object Info, and CityGML windows and doors are cut from their walls.
+- CityJSON city models (1.0, 1.1 and 2.0, and CityJSONSeq) open, with each object's attributes in Object Info. CityGML windows and doors are cut from their walls, and each CityGML building's attributes show in Object Info too.
 - Gradient fills in SVG files and gradient hatches in DXF and DWG files come in as gradients, where before they came in one colour, and a new drawing takes gradient fills laid where you want them.
 - IGES files of arcs or ellipses come in at their own size (OpenCascade read them 25.4 times too large), and IGES solids come in on a class for their level.
 - STEP parts come in on a class for each of the file's layers, the parts of an assembly each on its own layer and inch files' on theirs too, and zipped or gzipped STEP files (.stpz) open.
