@@ -99,8 +99,14 @@ function ref(url: string | undefined): string | undefined {
   return url?.startsWith("#") ? url.slice(1) : undefined;
 }
 
-/** A node's own label: its name, else its id. */
+/**
+ * A node's own label: the name the Rodeo writer kept whole in its extra (a name the schema's NCName could not
+ * carry), else its name, else its id.
+ */
 function nameOf(n: XmlNode): string | undefined {
+  const kept = childrenNamed(child(n, "extra"), "technique").find((t) => t.attrs.profile === "Rodeo");
+  const title = child(kept, "title")?.text;
+  if (title) return title;
   return n.attrs.name || n.attrs.id || undefined;
 }
 
@@ -1112,7 +1118,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
     }
   };
   const instanced = (geom: XmlNode | undefined, inst: XmlNode, world: number[], label: string | undefined, group: string | undefined): void => {
-    if (geom) place(geom, inst, world, label ?? (geom.attrs.name || geom.attrs.id || ""), group);
+    if (geom) place(geom, inst, world, label ?? (nameOf(geom) ?? ""), group);
     else note(skipped, "missing geometry");
   };
 

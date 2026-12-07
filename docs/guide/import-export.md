@@ -281,11 +281,11 @@ A drawing opened from a `.3dm` exports back over that file with **Export Rhino 3
 
 ### FBX
 
-**Import FBX…** reads binary and ASCII FBX from 6.1 (2006) to 7.7 (Blender, 3ds Max, Maya, Revit, Unity, Unreal), each model through its full transform chain (Maya's scale-compensating and componentwise inherit modes too), split by material (per face or per corner). Pictures embedded in the file come in as textures, see-through materials come in see-through, and models hidden in the file come in on a hidden class. NURBS surfaces (Maya's and 3ds Max's) come in as meshes, as finely as the file's own display setting asks, and NURBS curves and 3ds Max lines as 3D polygons. An FBX 6.1 file names no units, so it is taken as centimetres.
+**Import FBX…** reads binary and ASCII FBX from 6.1 (2006) to 7.7 (Blender, 3ds Max, Maya, Revit, Unity, Unreal), each model through its full transform chain (Maya's scale-compensating and componentwise inherit modes too), split by material (per face or per corner). Pictures embedded in the file come in as textures, see-through materials come in see-through, and models hidden in the file come in on a hidden class. NURBS surfaces (Maya's and 3ds Max's) come in as meshes, as finely as the file's own display setting asks, and NURBS curves and 3ds Max lines as 3D polygons. An FBX 6.1 file names no units, so it is taken as centimetres. A texture's own placement (its translation, rotation and scale) moves the picture on the faces as the file says, and a skinned mesh comes in at its bind pose, as Blender places it. A texture the file clamps comes in repeated, and the summary says so.
 
 ### Collada (SketchUp)
 
-**Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports, and `.zae` packages: components instanced from the library, nested transforms (lookat and skew too), materials' diffuse colours and textures, and vertex colours (each face takes the mean of its corners' colours, in up to 16 colours per material), grouped by the model's top-level nodes. Collada 1.4.0, 1.4.1 and 1.5 files read, in UTF-8 or UTF-16. A `.kmz` holding only placemarks, with no model, comes in as GIS data (see [GeoJSON and KML](#geojson-and-kml)).
+**Import Collada (SketchUp)…** reads `.dae` and `.kmz`, which SketchUp exports, and `.zae` packages: components instanced from the library, nested transforms (lookat and skew too), materials' diffuse colours and textures, and vertex colours (each face takes the mean of its corners' colours, in up to 16 colours per material), grouped by the model's top-level nodes. Collada 1.4.0, 1.4.1 and 1.5 files read, in UTF-8 or UTF-16. An animated model comes in at its rest pose. A `.kmz` holding only placemarks, with no model, comes in as GIS data (see [GeoJSON and KML](#geojson-and-kml)).
 
 ### VRML, X3D and AMF
 
@@ -507,7 +507,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 ### Collada (SketchUp)
 
-**Export Collada (SketchUp)…** asks for the version, COLLADA 1.4.1 (as before) or 1.5.0, and writes it in metres, z up, a node per layer and object, which SketchUp's **File › Import** and Blender read at full size with its colours. A mesh that shows a texture by its own texture coordinates is written with its picture inside the `.dae`, so it comes back textured into Rodeo; Blender keeps the texture slot but not a picture held inside the file.
+**Export Collada (SketchUp)…** asks for the version, COLLADA 1.4.1 (as before) or 1.5.0, and writes it in metres, z up, a node per layer and object, which SketchUp's **File › Import** and Blender read at full size with its colours. Names the schema can't take (spaces, accents, a digit first) are written with `_` in their place, and kept whole beside them, so a drawing's names come back as they were. A mesh that shows a texture by its own texture coordinates is written with its picture inside the `.dae`, so it comes back textured into Rodeo; Blender keeps the texture slot but not a picture held inside the file.
 
 ### PLY
 

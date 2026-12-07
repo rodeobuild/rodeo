@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-65 pages, 3675 parts: 318 ✅, 2271 🟡, 294 🟠, 792 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+65 pages, 3679 parts: 318 ✅, 2276 🟡, 295 🟠, 790 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -97,9 +97,9 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 57 | 5 | 17 | 14% | 76% | 2026-12-06 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
-| [Autodesk FBX (.fbx)](fbx.md) | 88 | 32 | 37 | 2 | 17 | 36% | 78% | 2026-12-06 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
+| [Autodesk FBX (.fbx)](fbx.md) | 91 | 32 | 40 | 3 | 16 | 35% | 79% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [glTF (.glb, .gltf)](glb.md) | 82 | 5 | 57 | 5 | 15 | 6% | 76% | 2026-12-07 | Blend a BLEND texture's partial alpha: find whether Vectorworks blends a grey Image Mask (or needs an Image t… |
-| [Collada (.dae)](dae.md) | 56 | 0 | 44 | 2 | 10 | 0% | 79% | 2026-12-06 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
+| [Collada (.dae)](dae.md) | 57 | 0 | 46 | 2 | 9 | 0% | 81% | 2026-12-07 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |
 | [Wavefront OBJ (.obj, .mtl)](obj.md) | 45 | 14 | 23 | 0 | 8 | 31% | 82% | 2026-12-07 | Homogeneous vertices (`v x y z w`): the planner's decision was to divide by `w`, but Blender 4.4 ignores `w`,… |
 | [3D Studio (.3ds)](3ds.md) | 41 | 1 | 24 | 2 | 14 | 2% | 61% | 2026-12-06 | Master scale: settle multiply or divide from a file that is scaled. No public scaled file was found: 15 of th… |
 | [VRML and X3D (.wrl, .x3d, .x3dv, .x3db)](wrl.md) | 41 | 2 | 22 | 14 | 3 | 5% | 59% | 2026-12-06 | Read an X3D 4.0 file (for example from the Web3D examples), and check the `UNIT` statement and the 4.0 additi… |

@@ -22,6 +22,7 @@
 import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode } from "./mesh.ts";
 import { inflate } from "../export/flate.ts";
 import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
+import { uvToTextureMap, type TexturePlacement, type V3 as TextureV3 } from "./fbxTexture.ts";
 
 /**
  * A property's value: a number (Y, Z, C, I, F, D, a small ASCII number), a bigint (L, or a large ASCII
@@ -479,6 +480,12 @@ export function uvReader(layer: Node): (corner: number, vertex: number) => [numb
   };
 }
 
+/** A Texture record's WrapModeU or WrapModeV (0 repeat, 1 clamp), or undefined when the file does not give it. */
+function wrapOf(tex: Node, name: string): number | undefined {
+  const v = props70(tex).get(name)?.[0];
+  return v === undefined ? undefined : Number(v);
+}
+
 /** A signed axis as a unit vector in the file's own numbers: axis 0 is x, 1 y, 2 z. */
 function axisVector(axis: number, sign: number): V3 {
   const v: V3 = [0, 0, 0];
@@ -695,6 +702,8 @@ function meshesOf(top: Node[]): MeshFile {
 
   // who hangs from whom, and each model's geometry and materials, in the order the connections give
   const parents = new Map<string, string>();
+  // the Geometry records a Skin deformer hangs from: the meshes a skeleton moves
+  const skinned = new Set<string>();
   const geometry = new Map<string, string[]>();
   const materials = new Map<string, string[]>();
   // each model's node attributes (its lights, cameras and the like)
@@ -723,6 +732,22 @@ function meshesOf(top: Node[]): MeshFile {
     else if (kind === "Video" && byId.get(parent)?.name === "Texture" && !videoOf.has(parent)) videoOf.set(parent, child);
     else if (kind === "Model" && byId.get(parent)?.name === "Model" && !parents.has(child)) parents.set(child, parent);
     else if (kind === "NodeAttribute" && byId.get(parent)?.name === "Model") add(attributes, parent, child);
+    else if (kind === "Deformer" && byId.get(child) && classOf(byId.get(child) as Node) === "Skin" && byId.get(parent)?.name === "Geometry") skinned.add(parent);
+  }
+  // the bind pose: each model's world matrix at bind time, from the BindPose record (FBX writes it column by column,
+  // with the translation in the last four numbers, so it is turned to the row-major form the reader uses)
+  const bindOf = new Map<string, M4>();
+  for (const pose of objects) {
+    if (pose.name !== "Pose" || String(pick(pose.children, "Type")?.props[0] ?? "") !== "BindPose") continue;
+    for (const pn of pose.children) {
+      if (pn.name !== "PoseNode") continue;
+      const node = String(pick(pn.children, "Node")?.props[0] ?? "");
+      const a = listOf(pn, "Matrix");
+      if (!node || !a || a.length !== 16 || bindOf.has(node)) continue;
+      const m: M4 = [];
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) m.push(a[4 * c + r]);
+      bindOf.set(node, m);
+    }
   }
   // FBX 6 keeps a mesh in its Model: the model is its own geometry
   for (const m of objects) if (m.name === "Model" && holdsMesh(m)) add(geometry, idOf(m), idOf(m));
@@ -758,6 +783,29 @@ function meshesOf(top: Node[]): MeshFile {
   // the lights the models hold, in the frame the parts are (readModel), and the count of those that are not read
   const lights: MeshLight[] = [];
   const textureIndex = new Map<string, number | null>();
+  // a Texture record's placement (its Translation, Rotation, Scaling and pivots), then the UV reader moved through it
+  const texturePlacementOf = (tex: Node | undefined): TexturePlacement => {
+    const p = props70(tex);
+    const v3 = (name: string, fallback: TextureV3): TextureV3 => {
+      const a = p.get(name);
+      return a && a.length >= 3 ? [Number(a[0]), Number(a[1]), Number(a[2])] : fallback;
+    };
+    return {
+      translation: v3("Translation", [0, 0, 0]),
+      rotation: v3("Rotation", [0, 0, 0]),
+      scaling: v3("Scaling", [1, 1, 1]),
+      rotationPivot: v3("TextureRotationPivot", [0, 0, 0]),
+      scalingPivot: v3("TextureScalingPivot", [0, 0, 0]),
+    };
+  };
+  const placedUvs = (read: ((corner: number, vertex: number) => [number, number]) | undefined, tex: Node | undefined): ((corner: number, vertex: number) => [number, number]) | undefined => {
+    const map = uvToTextureMap(texturePlacementOf(tex));
+    if (!read || !map) return read;
+    return (corner, vertex) => {
+      const [u, v] = read(corner, vertex);
+      return map(u, v);
+    };
+  };
   const textureOf = (materialId: string): number | undefined => {
     const known = textureIndex.get(materialId);
     if (known !== undefined) return known ?? undefined;
@@ -769,6 +817,8 @@ function meshesOf(top: Node[]): MeshFile {
     if (tex && bytes) {
       const mime = pictureType(bytes);
       if (mime) {
+        // Rodeo's textures tile, so a texture the file clamps is drawn repeated: said once, per material
+        if (wrapOf(tex, "WrapModeU") === 1 || wrapOf(tex, "WrapModeV") === 1) skip("texture clamped in the file, drawn repeated");
         textures.push({ name: nameOf(tex), image: bytes, mime, size: 1000 / frame.mm });
         index = textures.length - 1;
       } else skip("texture image not in PNG or JPEG");
@@ -794,7 +844,12 @@ function meshesOf(top: Node[]): MeshFile {
     const full = m ? localOf(m) : I4;
     const flat = m ? localOf(m, true) : I4;
     let f: Frame;
-    if (!above) {
+    // a mesh a skeleton moves is drawn where it was bound: the stored vertices are its bind shape, so Blender and the
+    // FBX SDK place it at its bind pose, not at its current Lcl transform (a posed file's rest shape)
+    const bind = (geometry.get(id) ?? []).some((g) => skinned.has(g)) ? bindOf.get(id) : undefined;
+    if (bind) {
+      f = { world: bind, unscaled: bind, inherit: own };
+    } else if (!above) {
       f = { world: full, unscaled: flat, inherit: own };
     } else {
       const mode = integer(props70(m), "InheritType", 1);
@@ -955,7 +1010,12 @@ function meshesOf(top: Node[]): MeshFile {
           };
           byMaterial.set(key, part);
           out.push(part);
-          if (texture !== undefined) uvReadOf.set(key, uvOf(String(pick(byId.get(diffuseOf.get(materialId) ?? "")?.children ?? [], "UVSet")?.props[0] ?? "")));
+          if (texture !== undefined) {
+            // the texture's UV set is its UVSet property (Properties70 in FBX 7, a child record in older files)
+            const tex = byId.get(diffuseOf.get(materialId) ?? "");
+            const set = String(props70(tex).get("UVSet")?.[0] ?? pick(tex?.children ?? [], "UVSet")?.props[0] ?? "");
+            uvReadOf.set(key, placedUvs(uvOf(set), tex));
+          }
         }
         // a left-handed placement turns the corners round, and their texture coordinates with them
         const turnAt = (k: number): number => (flip ? idx.length - 1 - k : k);

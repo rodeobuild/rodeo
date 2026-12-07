@@ -90,6 +90,23 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/**
+ * A name as the 1.4.1 schema's `name` attribute takes it: an XML NCName, so no spaces or other symbols, and no digit
+ * first. Other characters become "_" (ASCII letters, digits, ".", "-" and "_" are kept). A name that changes is
+ * also written whole in the node's `extra` (the Rodeo technique's title), so the drawing keeps its own name.
+ */
+function ncName(name: string): string {
+  const s = name.replace(/[^A-Za-z0-9._-]/g, "_");
+  return /^[A-Za-z_]/.test(s) ? s : `_${s}`;
+}
+
+/** The ` name="…"` of an element, with the NCName form; and the `extra` that keeps a changed name, placed last in the element. */
+function nameOf(name: string): { attr: string; extra: string } {
+  const attr = ` name="${esc(ncName(name))}"`;
+  const extra = ncName(name) === name ? "" : `<extra><technique profile="Rodeo"><title>${esc(name)}</title></technique></extra>`;
+  return { attr, extra };
+}
+
 /** The media type of a picture Collada can carry, from its first bytes (null for another kind). */
 function mimeOf(b: Uint8Array): ColladaTexture["mime"] | null {
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
@@ -160,7 +177,7 @@ export function exportColladaParts(model: ColladaModel, now = new Date(), versio
     const tex = textures[t];
     const id = `img${imageOf.size + 1}`;
     imageOf.set(t, id);
-    images.push(`<image id="${id}" name="${esc(tex.name)}"><init_from>data:${tex.mime};base64,${base64(tex.image)}</init_from></image>`);
+    images.push(`<image id="${id}" name="${esc(ncName(tex.name))}"><init_from>data:${tex.mime};base64,${base64(tex.image)}</init_from></image>`);
     return id;
   };
   // material number by "colour/opacity", or by texture and opacity when it shows an image
@@ -205,8 +222,8 @@ export function exportColladaParts(model: ColladaModel, now = new Date(), versio
       // the axes' images as columns, the offset in metres
       const rows = [0, 1, 2].map((r) => `${fmt(m[r])} ${fmt(m[3 + r])} ${fmt(m[6 + r])} ${fmt(m[9 + r] / 1000)}`);
       return (
-        `<node id="node${++nodeCount}" name="${esc(obj.name)}"><matrix sid="transform">${rows.join(" ")} 0 0 0 1</matrix>` +
-        `<instance_node url="#symbol${obj.instance.symbol + 1}"/></node>`
+        `<node id="node${++nodeCount}"${nameOf(obj.name).attr}><matrix sid="transform">${rows.join(" ")} 0 0 0 1</matrix>` +
+        `<instance_node url="#symbol${obj.instance.symbol + 1}"/>${nameOf(obj.name).extra}</node>`
       );
     }
     const pieces = obj.pieces.filter((p) => p.triangles.length >= 9);
@@ -280,17 +297,17 @@ export function exportColladaParts(model: ColladaModel, now = new Date(), versio
           `<param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>`
         : "";
     geometries.push(
-      `<geometry id="geom${gid}" name="${esc(obj.name)}"><mesh>` +
+      `<geometry id="geom${gid}"${nameOf(obj.name).attr}><mesh>` +
         `<source id="geom${gid}-positions"><float_array id="geom${gid}-positions-array" count="${3 * n}">${coords.join(" ")}</float_array>` +
         `<technique_common><accessor source="#geom${gid}-positions-array" count="${n}" stride="3">` +
         `<param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>` +
         uvSource +
         `<vertices id="geom${gid}-vertices"><input semantic="POSITION" source="#geom${gid}-positions"/></vertices>` +
-        `${triangles.join("")}</mesh></geometry>`,
+        `${triangles.join("")}</mesh>${nameOf(obj.name).extra}</geometry>`,
     );
     return (
-      `<node id="node${++nodeCount}" name="${esc(obj.name)}"><instance_geometry url="#geom${gid}"><bind_material><technique_common>` +
-      `${bindings.join("")}</technique_common></bind_material></instance_geometry></node>`
+      `<node id="node${++nodeCount}"${nameOf(obj.name).attr}><instance_geometry url="#geom${gid}"><bind_material><technique_common>` +
+      `${bindings.join("")}</technique_common></bind_material></instance_geometry>${nameOf(obj.name).extra}</node>`
     );
   };
   // objects, and the groups holding some, in their order, as the nodes inside a layer's or symbol's
@@ -313,12 +330,12 @@ export function exportColladaParts(model: ColladaModel, now = new Date(), versio
       into.nodes.push(node);
     }
     const inside = (g: GroupNode): string =>
-      g.nodes.map((n) => (typeof n === "string" ? n : `<node id="node${++nodeCount}" name="${esc(n.name)}">${inside(n)}</node>`)).join("");
+      g.nodes.map((n) => (typeof n === "string" ? n : `<node id="node${++nodeCount}"${nameOf(n.name).attr}>${inside(n)}${nameOf(n.name).extra}</node>`)).join("");
     return inside(root);
   };
-  const symbolNodes = (model.symbols ?? []).map((sym, k) => `<node id="symbol${k + 1}" name="${esc(sym.name)}">${nodesOf(sym.objects)}</node>`);
+  const symbolNodes = (model.symbols ?? []).map((sym, k) => `<node id="symbol${k + 1}"${nameOf(sym.name).attr}>${nodesOf(sym.objects)}${nameOf(sym.name).extra}</node>`);
   model.layers.forEach((layer, li) => {
-    layerNodes.push(`<node id="layer${li + 1}" name="${esc(layer.name)}">${nodesOf(layer.objects)}</node>`);
+    layerNodes.push(`<node id="layer${li + 1}"${nameOf(layer.name).attr}>${nodesOf(layer.objects)}${nameOf(layer.name).extra}</node>`);
   });
 
   return joinParts([

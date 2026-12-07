@@ -5,6 +5,10 @@
 // (xmllint) and imported into Blender 4.4 as a separate run, outside this check.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseCollada } from "../import/collada.ts";
 import { type MeshPart, treeFaces, unfoldTree } from "../import/mesh.ts";
 import { COLLADA_DEFAULT, COLLADA_VERSIONS, type ColladaModel, type ColladaVersion, exportCollada, type TexturedPiece } from "./collada.ts";
@@ -111,6 +115,27 @@ for (const version of COLLADA_VERSIONS) {
 {
   assert.equal(COLLADA_DEFAULT, "1.4.1");
   assert.equal(exportCollada(scene(), when), exportCollada(scene(), when, "1.4.1"), "the default is 1.4.1");
+// a `name` attribute is an XML NCName in the 1.4.1 schema: no spaces, no symbols, no digit first. The writer makes
+// each name one (the real name is kept in the node's extra). With COLLADA_XSD set to the 1.4.1 schema
+// (COLLADASchema.xsd), the 1.4.1 file is also validated by xmllint --schema.
+for (const version of COLLADA_VERSIONS) {
+  const text = exportCollada(scene(), when, version);
+  const names = [...text.matchAll(/ name="([^"]*)"/g)].map((m) => m[1]);
+  assert.ok(names.every((n) => /^[A-Za-z_][A-Za-z0-9._-]*$/.test(n)), `${version}: every name attribute is an NCName (${names.filter((n) => !/^[A-Za-z_][A-Za-z0-9._-]*$/.test(n)).join(", ")})`);
+  assert.ok(text.includes("<title>Red box</title>") && text.includes("<title>Chair placed</title>"), `${version}: a name the NCName form changes is kept whole in the extra`);
+}
+console.log("ok   Collada names: every name attribute is an NCName, the real names kept in the Rodeo extra");
+if (process.env.COLLADA_XSD) {
+  const dir = mkdtempSync(join(tmpdir(), "dae-schema-"));
+  try {
+    const file = join(dir, "scene.dae");
+    writeFileSync(file, exportCollada(scene(), when, "1.4.1"));
+    execFileSync("xmllint", ["--noout", "--schema", process.env.COLLADA_XSD, file], { stdio: "pipe" });
+    console.log("ok   Collada 1.4.1: the drawing validates against the schema (xmllint --schema)");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
   assert.throws(() => exportCollada(scene(), when, "2.0" as ColladaVersion), { message: "Rodeo doesn't write COLLADA 2.0 (it writes 1.4.1, 1.5.0)" });
   console.log("ok   Collada: the default is 1.4.1; an unknown version is refused");
 }

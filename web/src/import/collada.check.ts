@@ -880,8 +880,11 @@ if (!blender) {
     }
     check(imported.objects.length === ours.size, `Blender: ${ours.size} objects, as the file has`);
     for (const [name, { parts }] of ours) {
-      const b = imported.objects.find((o: { name: string }) => o.name === name);
-      check(!!b, `Blender: object "${name}" present`);
+      // the file's name attribute is an NCName (the writer's form of the name); Blender shows that, and the real name
+      // rides in the Rodeo extra, which Blender does not read
+      const schemaName = name.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^(?![A-Za-z_])/, "_");
+      const b = imported.objects.find((o: { name: string }) => o.name === schemaName);
+      check(!!b, `Blender: object "${schemaName}" present (the NCName of "${name}")`);
       if (!b) continue;
       const faces = parts.flatMap((p) => p.faces);
       const mine = bounds(faces);
