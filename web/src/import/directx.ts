@@ -25,7 +25,7 @@
 // `frame` is then { mm: 1000, yUp: true }: the .x format has no unit, so metres are assumed, as LightWave's are.
 // Texture coordinates are DirectX's (v down from the top); each is written as 1 - v, up from the lower left.
 
-import { baseKey, imageMime, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, pictureOf, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
 import { triangulate, type Pt } from "./off.ts";
 
 type Tok = { k: "name" | "str" | "num" | "sym"; v: string | number };
@@ -253,14 +253,14 @@ export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap
       warnings.push(`texture "${file}" is not among the picked files`);
       return undefined;
     }
-    const mime = imageMime(found);
-    if (!mime) {
-      warnings.push(`texture "${file}" is not a PNG, JPEG, WebP, GIF or BMP`);
+    const pic = pictureOf(found, file);
+    if (!pic) {
+      warnings.push(`texture "${file}" is not a PNG, JPEG, WebP, GIF, BMP or readable TGA`);
       return undefined;
     }
     const leaf = file.split(/[\\/]/).pop() ?? file;
     const dot = leaf.lastIndexOf(".");
-    textures.push({ name: dot > 0 ? leaf.slice(0, dot) : leaf, image: found, mime, size: 1 });
+    textures.push({ name: dot > 0 ? leaf.slice(0, dot) : leaf, image: pic.image, mime: pic.mime, size: 1 });
     textureIndex.set(file, textures.length - 1);
     return textures.length - 1;
   };

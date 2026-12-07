@@ -54,6 +54,15 @@ check(bounds(text).every(([lo, hi]) => near(lo, -0.5) && near(hi, 0.5)), "text c
 check(text.parts[0]!.color?.r === 1 && text.parts[0]!.color?.g === 0, "text cube: faceColor red");
 check(text.frame?.mm === 1000 && text.frame?.yUp === true, "text cube: frame { mm 1000, yUp } as LightWave's");
 
+// 1b. a TGA texture (the usual .x picture) comes in decoded to a PNG: a 2 by 1 true-colour TGA, blue then red
+{
+  const tga = new Uint8Array([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0, 255, 0, 0, 0, 0, 255]);
+  const textured = cubeText("1.0;1.0;1.0;1.0;").replace("   0.0;0.0;0.0;;\n  }", '   0.0;0.0;0.0;;\n   TextureFilename { "pic.tga"; }\n  }');
+  const r = readDirectX(enc(textured), "tex", new Map([["pic.tga", tga]]));
+  const t = r.textures?.[0];
+  check(t?.mime === "image/png" && t.image[1] === 0x50 && t.image[2] === 0x4e, `TGA texture: decoded to a PNG (got ${t?.mime ?? "no texture"}${r.warnings ? `; ${r.warnings.join("; ")}` : ""})`);
+}
+
 // 2. handedness on a point: file (1, 2, 3) comes out (1, 2, -3); a Direct3D cube has outward faces (positive volume)
 const pt = readDirectX(enc("xof 0303txt 0032\nMesh {\n 3;\n1;2;3;,\n0;0;0;,\n0;1;0;;\n 1;\n 3;0,1,2;;\n}\n"), "pt");
 const f0 = pt.parts[0]!.faces[0]!;

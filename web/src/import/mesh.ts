@@ -11,6 +11,7 @@
 import type { NewShape } from "../core/types.ts";
 import { unzip } from "./zip.ts";
 import { parse3ds, parse3dsZip } from "./threeds.ts";
+import { tgaPng } from "./tga.ts";
 
 export { parse3ds, parse3dsZip };
 import { evalObjCurve, type ObjCurve } from "./objCurves.ts";
@@ -541,6 +542,21 @@ function indexOf(text: string, count: number): number {
   return at >= 0 && at < count ? at : -1;
 }
 
+/**
+ * A texture picture as a texture can show it: a PNG, JPEG, GIF, WebP or BMP as it is, and a TGA (named .tga, the usual
+ * picture of game and modelling formats) decoded to a PNG. Null for any other picture, or a TGA that can't be read.
+ */
+export function pictureOf(bytes: Uint8Array, name: string): { image: Uint8Array; mime: MeshTexture["mime"] } | null {
+  const mime = imageMime(bytes);
+  if (mime) return { image: bytes, mime };
+  if (!/\.tga$/i.test(name)) return null;
+  try {
+    return { image: tgaPng(bytes), mime: "image/png" };
+  } catch {
+    return null;
+  }
+}
+
 /** The image type of a file's first bytes, for the types a texture can show; null for any other (a TGA, a DDS, a TIFF). */
 export function imageMime(bytes: Uint8Array): MeshTexture["mime"] | null {
   const at = (i: number): number => bytes[i] ?? -1;
@@ -763,11 +779,11 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
     if (!mat) warnOnce(`no-mat:${name}`, `material ${name} is not in a material library, so it is drawn in the default colour`);
     else if (mat.map) {
       const bytes = byBase.get(baseKey(mat.map.file));
-      const mime = bytes ? imageMime(bytes) : null;
+      const pic = bytes ? pictureOf(bytes, mat.map.file) : null;
       if (!bytes) warnOnce(`no-img:${name}`, `texture image ${mat.map.file} is not with the OBJ, so ${name} is drawn plain`);
-      else if (!mime) warnOnce(`bad-img:${name}`, `texture image ${mat.map.file} is not a PNG, JPEG, GIF, WebP or BMP, so ${name} is drawn plain`);
+      else if (!pic) warnOnce(`bad-img:${name}`, `texture image ${mat.map.file} is not a PNG, JPEG, GIF, WebP, BMP or TGA, so ${name} is drawn plain`);
       else {
-        textures.push({ name, image: bytes, mime, size: 1 });
+        textures.push({ name, image: pic.image, mime: pic.mime, size: 1 });
         index = textures.length - 1;
       }
     }

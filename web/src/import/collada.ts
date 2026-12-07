@@ -13,7 +13,7 @@
 // colours (a COLOR input) are split by colour into parts of their own. Transparency gives a part's opacity. Cameras (instance_camera) come back as views. Each instance_light comes back as a light in its node's frame, except an ambient one and one under a component, which are counted (see lightOf); skeletons are not read.
 // The file's unit and up axis come back as `frame`; an X-up file is turned to y up here.
 
-import { placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
+import { pictureOf, placementOf, treeTop, type MeshFile, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeInstance, type MeshTreeNode, type MeshView } from "./mesh.ts";
 import { attr, child, childrenNamed, findAll, parseXml, type XmlNode } from "./xml.ts";
 import { unzip } from "./zip.ts";
 
@@ -955,12 +955,26 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
       image = pictures?.(file);
       const ext = file.split(".").pop()?.toLowerCase() ?? "";
       mime = MIME_OF_EXT[ext];
-      if (!image) {
+      // a TGA (assimp's duck, SketchUp's older exports) is decoded to a PNG
+      let unreadable = false;
+      if (image && ext === "tga") {
+        const pic = pictureOf(image, file);
+        image = pic?.image;
+        mime = pic?.mime;
+        if (!pic) {
+          unreadable = true;
+          note(skipped, "unreadable TGA picture");
+          warnings.push(`texture ${name}: image ${file} is a TGA that could not be read`);
+        }
+      }
+      if (unreadable) {
+        // counted above
+      } else if (!image) {
         note(skipped, "texture image not saved in the file");
         warnings.push(`texture ${name}: image ${file || "(none)"} is not in the file`);
       } else if (!mime) {
         note(skipped, "texture image not in PNG or JPEG");
-        warnings.push(`texture ${name}: image ${file} is not PNG or JPEG`);
+        warnings.push(`texture ${name}: image ${file} is not PNG, JPEG, GIF, BMP, WebP or TGA`);
       }
     }
     if (image && mime) {

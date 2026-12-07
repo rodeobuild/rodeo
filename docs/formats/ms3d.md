@@ -54,7 +54,7 @@ Code: `web/src/import/ms3d.ts` (`readMs3d`)
 - [x] ✅ **Material count and material** — 3, 4 — Rodeo: reads — 361 bytes each: a 32-byte name, ambient, diffuse, specular and emissive (4 floats each), shininess, transparency, a mode byte, a 128-byte texture path and a 128-byte alpha-map path
 - [x] ✅ **Diffuse red, green, blue** — 3, 4 — Rodeo: reads — the part colour
 - [x] ✅ **Transparency** — 3, 4 — Rodeo: reads — the part's opacity when it is above 0 and below 1. The field is named transparency in the spec, but in `twospheres_withmats.ms3d` it equals the diffuse alpha (1.0 and 0.84), so it holds the opacity; the sample is the evidence
-- [x] ✅ **Texture path** — 3, 4 — Rodeo: reads — found in the picked files by base name (`jeep1.ms3d` names `.\jeep1.jpg`); a PNG, JPEG, WebP, GIF or BMP is placed, and a missing file is a warning
+- [x] ✅ **Texture path** — 3, 4 — Rodeo: reads — found in the picked files by base name (`jeep1.ms3d` names `.\jeep1.jpg`); a PNG, JPEG, WebP, GIF or BMP is placed, a TGA decoded to a PNG (`pictureOf` in `mesh.ts`), and a missing file is a warning
 - [ ] 🟠 **Ambient, specular, emissive, shininess, mode** — 3, 4 — Rodeo: — — read past; not used
 - [ ] 🟠 **Alpha-map path** — 3, 4 — Rodeo: — — read past; not used
 

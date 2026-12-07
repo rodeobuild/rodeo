@@ -15,7 +15,7 @@
 import { gunzip } from "./gzip.ts";
 import { deflate } from "../export/flate.ts";
 import { crc32 } from "../core/bytes.ts";
-import { imageMime, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "./mesh.ts";
+import { pictureOf, type MeshFile, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "./mesh.ts";
 import { child, parseXml, type XmlNode } from "./xml.ts";
 
 /** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
@@ -1211,9 +1211,9 @@ class Build {
     } else {
       // a picture beside the scene is read as it is (PNG, JPEG, GIF, BMP or WebP); one not picked or dropped is not in the import
       const bytes = this.sibling(url);
-      const mime = bytes ? imageMime(bytes) : null;
-      if (bytes && mime) {
-        this.textures.push({ name: node.def ?? baseName(url), image: bytes, mime, size: 1000 / this.mm });
+      const pic = bytes ? pictureOf(bytes, url) : null;
+      if (pic) {
+        this.textures.push({ name: node.def ?? baseName(url), image: pic.image, mime: pic.mime, size: 1000 / this.mm });
         index = this.textures.length - 1;
       } else if (bytes) this.warn(`texture ${url} is not a picture this reader reads: its faces are plain`);
       else this.warn(`texture ${url} is not in the import (pick or drop it with the scene): its faces are plain`);

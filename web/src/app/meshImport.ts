@@ -194,9 +194,9 @@ const ACCEPT: Record<Format, string> = {
   usd: ".usd,.usda,.usdc,.usdz,model/vnd.usdz+zip",
   "3dm": ".3dm",
   fbx: ".fbx",
-  dae: ".dae,.kmz,.zae,model/vnd.collada+xml,application/vnd.google-earth.kmz",
+  dae: ".dae,.kmz,.zae,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga,model/vnd.collada+xml,application/vnd.google-earth.kmz",
   blend: ".blend",
-  ply: ".ply,.png,.jpg,.jpeg,.gif,.webp,.bmp",
+  ply: ".ply,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
   "3mf": ".3mf,model/3mf",
   nwd: ".nwd,.nwc,.nwf",
   maya: ".ma,.mb",
@@ -222,7 +222,7 @@ const ACCEPT: Record<Format, string> = {
   iges: ".igs,.iges,model/iges",
   sat: ".sat,.sab",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
-  wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,.png,.jpg,.jpeg,.gif,model/vrml,model/x3d+xml",
+  wrl: ".wrl,.wrz,.x3d,.x3dv,.x3dz,.x3db,.png,.jpg,.jpeg,.gif,.tga,model/vrml,model/x3d+xml",
   amf: ".amf",
   // LandXML and CityGML files are most often plain .xml, told apart by their root element
   landxml: ".xml,.landxml",
@@ -513,7 +513,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "wrl": {
       // the Inlines, EXTERNPROTOs and pictures a VRML or X3D file names, picked or dropped beside it, by lower-case base name
       const files = new Map<string, Uint8Array>();
-      for (const f of siblings) if (/\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
+      for (const f of siblings) if (/\.(wrl|wrz|x3d|x3dv|x3dz|png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
       return (await import("../import/vrml.ts")).parseVrml(bytes, files, name);
     }
     case "amf":
@@ -594,14 +594,19 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "dae": {
       const { decodeCollada, parseCollada, parseKmz, parseZae } = await import("../import/collada.ts");
       // a .zae is a Collada package (its manifest names the .dae); a file's own encoding (UTF-16 too) is kept
-      return /\.zae$/i.test(name) ? parseZae(bytes) : /\.kmz$/i.test(name) ? parseKmz(bytes) : parseCollada(decodeCollada(bytes));
+      if (/\.zae$/i.test(name)) return parseZae(bytes);
+      if (/\.kmz$/i.test(name)) return parseKmz(bytes);
+      // a plain .dae's pictures, picked or dropped beside it, found by their file's base name in any case
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
+      return parseCollada(decodeCollada(bytes), (path) => files.get((path.split(/[\\/]/).pop() ?? path).toLowerCase()));
     }
     case "blend":
       return (await import("../import/blend.ts")).parseBlend(bytes);
     case "ply": {
       // the picture its texture coordinates map, picked or dropped beside it
       const files = new Map<string, Uint8Array>();
-      for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
+      for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name.toLowerCase(), new Uint8Array(await f.arrayBuffer()));
       return (await import("../import/ply.ts")).parsePly(bytes, base, files);
     }
     case "3mf":

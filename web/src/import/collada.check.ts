@@ -401,7 +401,12 @@ const bare = parseCollada(TEXTURED("textures/brick.png"));
 check(bare.textures === undefined && bare.parts[0].texture === undefined && (bare.skipped["texture image not saved in the file"] ?? 0) === 1, "texture: a bare .dae's missing image is skipped and counted");
 check(!!bare.warnings?.some((w) => w.includes("brick")), "texture: and warned by name");
 const tga = parseCollada(TEXTURED("textures/brick.tga"), () => new Uint8Array([1, 2, 3]));
-check(tga.textures === undefined && (tga.skipped["texture image not in PNG or JPEG"] ?? 0) === 1, "texture: a TGA is refused as not PNG or JPEG");
+check(tga.textures === undefined && (tga.skipped["unreadable TGA picture"] ?? 0) === 1, "texture: a broken TGA is counted as unreadable");
+// a 2 by 1 true-colour TGA (type 2, 24 bits, top-down): decoded to a PNG
+const goodTga = new Uint8Array([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0x20, 0, 0, 255, 0, 255, 0]);
+const tgaRead = parseCollada(TEXTURED("textures/brick.tga"), () => goodTga);
+check(tgaRead.textures?.length === 1 && tgaRead.textures[0].mime === "image/png" && tgaRead.textures[0].image[1] === 0x50, "texture: a TGA is decoded to a PNG");
+check(Object.keys(tgaRead.skipped).length === 0, `texture: a good TGA leaves nothing skipped (got ${JSON.stringify(tgaRead.skipped)})`);
 
 // holes: a square with a square hole cut out of it, its triangles covering 12 of the 16 square units
 const holed = parseCollada(

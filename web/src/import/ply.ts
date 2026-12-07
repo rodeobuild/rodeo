@@ -9,7 +9,7 @@
 // 1 in n past 100,000. Normals are read past: Rodeo shades by its own. Other elements are counted. PLY
 // keeps no units or up axis, so the file has no frame. It reads what export/ply.ts writes.
 
-import { baseKey, imageMime, type MeshFile, type MeshLine, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, pictureOf, type MeshFile, type MeshLine, type MeshPart, type MeshTexture } from "./mesh.ts";
 
 /** Most parts a file's faces are split into by colour; the faces of the rest join the nearest part. */
 const MAX_COLOUR_PARTS = 16;
@@ -455,9 +455,9 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
   const mapped = faceUvs.length > 0 && faceUvs.every((u) => u !== null && u.every(Number.isFinite));
   if (mapped && texture) {
     const image = files?.get(baseKey(texture)) ?? [...(files ?? [])].find(([k]) => baseKey(k) === baseKey(texture))?.[1];
-    const mime = image ? imageMime(image) : null;
-    if (image && mime) textures.push({ name: texture.replace(/\.[^.]+$/, ""), image, mime, size: 1 });
-    else warnings.push(image ? `${texture} is not a PNG, JPEG, GIF, WebP or BMP picture, so the faces are untextured` : `pick ${texture} with the .ply for its texture`);
+    const pic = image ? pictureOf(image, texture) : null;
+    if (pic) textures.push({ name: texture.replace(/\.[^.]+$/, ""), image: pic.image, mime: pic.mime, size: 1 });
+    else warnings.push(image ? `${texture} is not a PNG, JPEG, GIF, WebP, BMP or TGA picture, so the faces are untextured` : `pick ${texture} with the .ply for its texture`);
   }
 
   let parts: MeshPart[];

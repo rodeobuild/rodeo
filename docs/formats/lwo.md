@@ -78,7 +78,7 @@ Code: `web/src/import/lwo.ts` (`readLwo2Chunk` `PTAG`, `VMAP`, `VMAD`, `CLIP`; `
 - [ ] ⬜ **VMAP / VMAD `NORM` (vertex normal)** — LWO2 — Rodeo: — — `ModoExport_vertNormals`, `concave_polygon` (`concave_polygon_normal`). Not read: a part has no normals in Rodeo
 - [ ] ⬜ **VMAD `APSL` (subpatch level)** — LWO2 — Rodeo: — — `Subdivision.lwo` ("APS.Level", one value per patch corner). Not read
 - [ ] ⬜ **VMAP `WGHT` (weights), `MORF`, `SPOT`, `PICK`** — LWO2 — Rodeo: — — no sample seen; not read
-- [ ] 🟡 **CLIP index and `STIL` (image path)** — LWO2 — Rodeo: reads — the index is `u32`, the path a null-ended string (`Q:ASSIMP/…/earthSpherical.jpg`, `boxuv.png`); found by its base name, lower case, in the files the caller passes (not by the full path). Checked: `boxuv`, `uvtest`, `box_2vc` (`white.bmp`), `earth_uv_cylindrical_y`
+- [ ] 🟡 **CLIP index and `STIL` (image path)** — LWO2 — Rodeo: reads — the index is `u32`, the path a null-ended string (`Q:ASSIMP/…/earthSpherical.jpg`, `boxuv.png`); found by its base name, lower case, in the files the caller passes (not by the full path); a `.tga` is decoded to a PNG (`pictureOf` in `mesh.ts`). Checked: `boxuv`, `uvtest`, `box_2vc` (`white.bmp`), `earth_uv_cylindrical_y`
 - [ ] 🟠 **CLIP `FLAG` (4 bytes)** — LWO2 — Rodeo: — — `08000080` in the earth files. Not decoded
 - [ ] ⬜ **CLIP image sequence (`ISEQ`), `XREF`, `ANIM`** — LWO2 — Rodeo: — — no sample seen; a clip's sub-chunks other than `STIL` are ignored
 

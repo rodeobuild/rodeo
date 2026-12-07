@@ -20,7 +20,7 @@
 // pivots are not applied: in the public hierarchy samples the same points sit under two different pivots (see docs/formats/lwo.md).
 
 import earcut from "earcut";
-import { baseKey, imageMime, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, pictureOf, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
 
 type Vec = [number, number, number];
 type Uv = [number, number];
@@ -415,8 +415,8 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
     if (known !== undefined) return known;
     const path = clips.get(clip);
     const found = path === undefined ? undefined : byBase.get(baseKey(path));
-    const mime = found ? imageMime(found) : null;
-    if (path === undefined || !found || !mime) {
+    const pic = found && path !== undefined ? pictureOf(found, path) : null;
+    if (path === undefined || !found || !pic) {
       skip("texture");
       warn(`image:${clip}`, `texture image ${path ? baseKey(path) : `clip ${clip}`} is not in the files, so its surfaces are drawn plain`);
       textureOf.set(clip, null);
@@ -424,7 +424,7 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
     }
     const base = baseKey(path);
     const dot = base.lastIndexOf(".");
-    textures.push({ name: dot > 0 ? base.slice(0, dot) : base, image: found, mime, size: 1 });
+    textures.push({ name: dot > 0 ? base.slice(0, dot) : base, image: pic.image, mime: pic.mime, size: 1 });
     textureOf.set(clip, textures.length - 1);
     return textures.length - 1;
   };

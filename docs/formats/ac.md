@@ -66,7 +66,7 @@ Code: `web/src/import/ac3d.ts` (`parseObject`, `walk`)
 Code: `web/src/import/ac3d.ts` (`loadTexture`)
 
 - [x] ✅ **texture "empty_texture_no_mapping"** — AC3Db (`.acc`) — Rodeo: ignores — the file's own "no texture" name, not a file
-- [ ] 🟡 **texture "path"** — AC3Db — Rodeo: reads — found in the picked files by base name (case-insensitive); a PNG, JPEG, WebP, GIF or BMP is placed; a missing or other image is a warning and the part is drawn plain
+- [ ] 🟡 **texture "path"** — AC3Db — Rodeo: reads — found in the picked files by base name (case-insensitive); a PNG, JPEG, WebP, GIF or BMP is placed, a TGA decoded to a PNG (`pictureOf` in `mesh.ts`); a missing or other image is a warning and the part is drawn plain
 - [ ] 🟡 **texrep a b** — AC3Db — Rodeo: reads — multiplies the uv. The page does not give the rule in words; the sample uv scale (`SphereWithLightUvScaling4X.ac`) is not used to check it
 - [ ] 🟠 **texture options after the name (base, tiled, skids, shad)** — AC3Db (`.acc`) — Rodeo: — — read past; the `.acc` texture lines are not drawn differently
 
@@ -81,7 +81,7 @@ The reader keeps AC3D's coordinates. AC3D is y up, and `frame` is left unset bec
 - The `.acc` flag bit 0x4 on every polygon is unexplained (`SphereWithLight.acc`).
 - AC3Dc and later are not in any sample.
 - A `data` block longer than one line is not handled.
-- Textures saved as SGI `.rgb` (AC3D's own default) and TGA are not read: only PNG, JPEG, GIF, WebP and BMP pictures are (`imageMime` in `mesh.ts`).
+- Textures saved as SGI `.rgb` (AC3D's own default) are not read: PNG, JPEG, GIF, WebP and BMP pictures are, and TGA decoded to a PNG (`pictureOf` in `mesh.ts`). No public AC3D sample with an `.rgb` texture is at hand.
 
 ## Next
 

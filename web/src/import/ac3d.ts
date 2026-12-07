@@ -19,7 +19,7 @@
 // AC3D is y up. It has no units, so `frame` is left unset: the import takes its default for a file that does not say.
 // The points are not turned or mirrored.
 
-import { baseKey, imageMime, objText, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, pictureOf, objText, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
 import { triangulate, type Pt } from "./off.ts";
 
 type Vec = [number, number, number];
@@ -246,15 +246,15 @@ export function readAc3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
       textureIndex.set(path, -1);
       return undefined;
     }
-    const mime = imageMime(found);
-    if (!mime) {
-      warnings.push(`texture "${path}" is not a PNG, JPEG, WebP, GIF or BMP`);
+    const pic = pictureOf(found, path);
+    if (!pic) {
+      warnings.push(`texture "${path}" is not a PNG, JPEG, WebP, GIF, BMP or readable TGA`);
       textureIndex.set(path, -1);
       return undefined;
     }
     const leaf = path.split(/[\\/]/).pop() ?? path;
     const dot = leaf.lastIndexOf(".");
-    textures.push({ name: dot > 0 ? leaf.slice(0, dot) : leaf, image: found, mime, size: 1 });
+    textures.push({ name: dot > 0 ? leaf.slice(0, dot) : leaf, image: pic.image, mime: pic.mime, size: 1 });
     textureIndex.set(path, textures.length - 1);
     return textures.length - 1;
   };

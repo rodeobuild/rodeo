@@ -19,7 +19,7 @@
 // Axes: MilkShape is y up. A file does not say its units, so `frame` is left unset; the points come in as they are.
 // The handedness is checked against the other Wuson models in the public samples (docs/formats/ms3d.md).
 
-import { baseKey, imageMime, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
+import { baseKey, pictureOf, type MeshFile, type MeshPart, type MeshTexture } from "./mesh.ts";
 
 const HEADER = "MS3D000000";
 const VERTEX_SIZE = 15;
@@ -128,14 +128,14 @@ export function readMs3d(bytes: Uint8Array, _name: string, files?: ReadonlyMap<s
       warnings.push(`texture "${path}" is not among the picked files`);
       return undefined;
     }
-    const mime = imageMime(found);
-    if (!mime) {
-      warnings.push(`texture "${path}" is not a PNG, JPEG, WebP, GIF or BMP`);
+    const pic = pictureOf(found, path);
+    if (!pic) {
+      warnings.push(`texture "${path}" is not a PNG, JPEG, WebP, GIF, BMP or readable TGA`);
       return undefined;
     }
     const leaf = path.split(/[\\/]/).pop() ?? path;
     const dot = leaf.lastIndexOf(".");
-    textures.push({ name: dot > 0 ? leaf.slice(0, dot) : leaf, image: found, mime, size: 1 });
+    textures.push({ name: dot > 0 ? leaf.slice(0, dot) : leaf, image: pic.image, mime: pic.mime, size: 1 });
     textureIndex.set(path, textures.length - 1);
     return textures.length - 1;
   };

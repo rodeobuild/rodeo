@@ -65,7 +65,7 @@ Code: `web/src/import/directx.ts` (`emitMesh`)
 - [x] ✅ **Material reference `{ name }`** — 0302, 0303 — Rodeo: reads — resolved against the Material objects of the file (defined anywhere in it)
 - [x] ✅ **Material: faceColor (r, g, b, a)** — 0302, 0303 — Rodeo: reads — the part colour, and its opacity when a is below 1
 - [ ] 🟠 **Material: power, specularColor, emissiveColor** — 0302, 0303 — Rodeo: — — read past; not used
-- [x] ✅ **TextureFilename** — 0302, 0303 — Rodeo: reads — the file name, found in the picked files by base name; a PNG, JPEG, WebP, GIF or BMP is placed, and anything else is a warning. TGA (the kwxport sample's `top.tga`) is not read
+- [x] ✅ **TextureFilename** — 0302, 0303 — Rodeo: reads — the file name, found in the picked files by base name; a PNG, JPEG, WebP, GIF or BMP is placed, a TGA is decoded to a PNG (`pictureOf` in `mesh.ts`, through `tga.ts`), and anything else is a warning. Checked: the kwxport cube with `top.tga` beside it takes it as a 5 KB PNG (`bottom.tga` and `updown.tga` are not in assimp's folder and are warned); directx.check builds a TGA texture
 - [ ] 🟠 **MeshFace (other template)** — 0302, 0303 — Rodeo: — — not in any sample; not read
 
 ### Animation, skinning and other data
@@ -88,12 +88,10 @@ Winding: in the assimp test cubes (`test_cube_text.x`, `test_cube_binary.x`, `ma
 - Winding of the assimp test cubes is inward under the Direct3D rule. Only `test_cube_*.x` and `malformed_skinweights_oob.x` do this; `kwxport_test_cubewithvcolors.x` has positive volume.
 - Binary STRING and INTEGER tokens are not checked against a sample (no binary sample has them).
 - The 64-bit float size (0064) has no sample.
-- TGA textures (`top.tga`, `bottom.tga`, `updown.tga`) are not read; `imageMime` does not take them.
 - The texture v origin is taken as 1 - v; no picture checks it.
 
 ## Next
 
 1. Get a .x exported by a Direct3D tool (3ds Max, Blender's exporter, or the DirectX SDK samples) with a known left side, and settle the chirality with it.
-2. Read TGA textures (the kwxport sample and `top.tga`), or add the reader to `imageMime`'s set in `mesh.ts` with the planner.
-3. Read MeshNormals for smooth shading (`Testwuson.X`, `BCN_Epileptic.X`).
-4. Find a binary .x with strings (a TextureFilename) and check the STRING token layout.
+2. Read MeshNormals for smooth shading (`Testwuson.X`, `BCN_Epileptic.X`).
+3. Find a binary .x with strings (a TextureFilename) and check the STRING token layout.
