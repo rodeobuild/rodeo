@@ -1,8 +1,9 @@
 // Checks how the IFC export writes the plug-in objects Vectorworks' identity records name as an IfcSpace or an IfcGrid
 // (NNA_TIfcSpace, NNA_TIfcGrid), as Vectorworks' own IFC writes them (2026-12-07). Neither has a 3D mesh in the drawing:
 // a space is written with no body, as an IfcSpace aggregated under its storey, and a grid as an IfcGrid contained in its
-// storey, whose axes are its straight plan lines on its spacing (the four lines of its bounding box are left out). A grid
-// with a curved line (a polar grid's circles) is not written. Run from web/:
+// storey, whose axes are its straight plan lines on its spacing (the four lines of its bounding box are left out), or, for
+// a polar grid, its rays and its rings on its steps (its bounding ring left out). A grid with a part of a circle is not
+// written. Run from web/:
 //   npx tsx src/export/ifcPluginSpaces.check.ts
 // With ROSETTA_DIR set to the vwx-rosetta folder, it also writes plugin.combined.13 as IFC2X3 and compares its grid's axis
 // counts with Vectorworks' own IFC of that drawing (2879 across and 2015 vertical axes), and its space with the one space
@@ -26,6 +27,7 @@ function check(ok: boolean, what: string): void {
 const SPACE_UUID = "5a1c3e7f-2b9d-4c60-8e14-7f3a9b2d1c05";
 const GRID_UUID = "9e4b2d61-0c7a-4f3e-b5d8-2a6c1f9e4b77";
 const POLAR_UUID = "1f7d5a3c-8e2b-4b9a-a6c4-0d3e5f7b9a21";
+const BROKEN_UUID = "6b2e8c4a-1d3f-4a5b-9c7e-2f8a0b4d6e13";
 const when = new Date(Date.UTC(2026, 11, 7, 9, 0, 0));
 
 const s = openVwx(blankDrawing("mm"), "ifc-plugin-spaces.vwx");
@@ -56,12 +58,27 @@ const box = [
   line("g-box-3", GRID, { x: -4000, y: -6000.5 }, { x: 4000, y: -6000.5 }),
   line("g-box-4", GRID, { x: -4000, y: 6000.5 }, { x: 4000, y: 6000.5 }),
 ];
-const polarLine = line("p-radial", POLAR, { x: 0, y: 0 }, { x: 5000, y: 0 });
-const polarArc = obj("p-arc", { type: 6, typeName: "arc", kind: "arc", parentId: POLAR, shape: null });
+// the polar grid: four rays every 30° from its centre (5 m long), and rings every 1 m to 5 m, with a bounding ring at
+// 5.5 m off the ring step; plus a second polar grid with a part of a circle, which the writer can't give axes
+const POLAR_CENTRE = { x: 20000, y: 0 };
+const ring = (id: string, parent: string, r: number, sweep = -360): ObjectInfo =>
+  obj(id, {
+    type: 6,
+    typeName: "arc",
+    kind: "arc",
+    parentId: parent,
+    shape: { kind: "arc", points: [], closed: false, center: POLAR_CENTRE, rx: r, ry: r, startAngle: 0, sweepAngle: sweep, bbox: { x0: POLAR_CENTRE.x - r, y0: -r, x1: POLAR_CENTRE.x + r, y1: r } } as unknown as ObjectInfo["shape"],
+  });
+const rays = [0, 30, 60, 90].map((deg, i) => line(`p-ray-${i}`, POLAR, POLAR_CENTRE, { x: POLAR_CENTRE.x + 5000 * Math.cos((deg * Math.PI) / 180), y: 5000 * Math.sin((deg * Math.PI) / 180) }));
+const rings = [1000, 2000, 3000, 4000, 5000].map((r, i) => ring(`p-ring-${i}`, POLAR, r));
+const polarParts = [...rays, ...rings, ring("p-bbox", POLAR, 5500)];
+const BROKEN = "grid-polar-broken";
+const brokenParts = [line("b-ray", BROKEN, POLAR_CENTRE, { x: POLAR_CENTRE.x + 5000, y: 0 }), ring("b-ring", BROKEN, 1000, -90)];
 const grid = obj(GRID, { name: "obj-rect", insertion: { x: 0, y: 0 } });
-const polar = obj(POLAR, { name: "obj-polar" });
+const polar = obj(POLAR, { name: "obj-polar", insertion: POLAR_CENTRE });
+const broken = obj(BROKEN, { name: "obj-polar-broken", insertion: POLAR_CENTRE });
 const space = obj(SPACE, { name: "obj-parking", insertion: { x: 12000, y: 0 }, turned: 90 });
-const listed = [grid, ...across, ...vertical, ...box, space, polar, polarLine, polarArc];
+const listed = [grid, ...across, ...vertical, ...box, space, polar, ...polarParts, broken, ...brokenParts];
 
 const records = new Map<string, ObjectRecord[]>([
   [GRID, [
@@ -74,7 +91,11 @@ const records = new Map<string, ObjectRecord[]>([
   ]],
   [POLAR, [
     { format: 2, name: "NNA_TIfcGrid", parametric: false, fields: [{ name: "IFC_UUID", kind: "text", value: `{${POLAR_UUID.toUpperCase()}}` }, { name: "instanceID", kind: "text", value: "3" }] },
-    { format: 1, name: "Grid - Polar", parametric: true, fields: [{ name: "deltaR", kind: "number", value: 5 }] },
+    { format: 1, name: "Grid - Polar", parametric: true, fields: [{ name: "deltaR", kind: "number", value: 1000 }, { name: "dTheta", kind: "number", value: 30 }] },
+  ]],
+  [BROKEN, [
+    { format: 2, name: "NNA_TIfcGrid", parametric: false, fields: [{ name: "IFC_UUID", kind: "text", value: `{${BROKEN_UUID.toUpperCase()}}` }, { name: "instanceID", kind: "text", value: "4" }] },
+    { format: 1, name: "Grid - Polar", parametric: true, fields: [{ name: "deltaR", kind: "number", value: 1000 }, { name: "dTheta", kind: "number", value: 30 }] },
   ]],
 ]);
 
@@ -112,7 +133,7 @@ async function main(): Promise<void> {
     // read back: web-ifc opens it, and the space and grid are the classes the records name
     const model = api.OpenModel(new TextEncoder().encode(text), { COORDINATE_TO_ORIGIN: false });
     const counts = (type: number): number => api.GetLineIDsWithType(model, type).size();
-    check(counts(lib.IFCSPACE) === 1 && counts(lib.IFCGRID) === 1, `${version}: web-ifc reads one IfcSpace and one IfcGrid (${counts(lib.IFCSPACE)}, ${counts(lib.IFCGRID)}); the polar grid is not written`);
+    check(counts(lib.IFCSPACE) === 1 && counts(lib.IFCGRID) === 2, `${version}: web-ifc reads one IfcSpace and two IfcGrids, the rectangular and the polar one (${counts(lib.IFCSPACE)}, ${counts(lib.IFCGRID)}); the grid with a part of a circle is not written`);
     api.CloseModel(model);
 
     const spaceLine = linesOf(text, "IFCSPACE")[0] ?? "";
@@ -122,7 +143,11 @@ async function main(): Promise<void> {
     check(gridLine.includes(`'${ifcGuid(GRID_UUID)}'`) && gridLine.includes("'obj-rect'"), `${version}: the grid keeps its record's GlobalId and its name`);
     const { u, v } = axisCounts(gridLine);
     check(u === across.length && v === vertical.length, `${version}: the grid's axes are its pitch lines (${u} across, ${v} vertical; the box's four lines are not axes)`);
-    check(!text.includes(`'${ifcGuid(POLAR_UUID)}'`), `${version}: a grid with a curved line is not written (the polar grid)`);
+    const polarLine = linesOf(text, "IFCGRID").find((l) => l.includes(`'${ifcGuid(POLAR_UUID)}'`)) ?? "";
+    const polarAxes = axisCounts(polarLine);
+    check(polarAxes.u === rays.length && polarAxes.v === rings.length, `${version}: the polar grid's axes are its ${rays.length} rays and its ${rings.length} rings on the ring step (${polarAxes.u}, ${polarAxes.v}; the bounding ring is not an axis)`);
+    check(linesOf(text, "IFCCIRCLE").length === rings.length && linesOf(text, "IFCCIRCLE").every((l) => /IFCCIRCLE\(#\d+,[0-9.]+\)/.test(l)), `${version}: each ring is an IfcCircle round the grid's centre`);
+    check(!text.includes(`'${ifcGuid(BROKEN_UUID)}'`), `${version}: a polar grid with a part of a circle is not written`);
 
     // the space is aggregated under its storey, the grid contained in it
     const spaceId = spaceIdOf(text);
@@ -173,6 +198,9 @@ async function main(): Promise<void> {
     const r = axisCounts(rodeoGrid);
     const w = axisCounts(vwGrid);
     check(r.u === w.u && r.v === w.v, `plugin.combined.13's rectangular grid: ${r.u} across and ${r.v} vertical axes, as Vectorworks' ${w.u} and ${w.v}`);
+    const rodeoPolar = axisCounts(linesOf(rodeo, "IFCGRID").find((l) => l.includes("'obj-13'")) ?? "");
+    const vwPolar = axisCounts(linesOf(vw, "IFCGRID").find((l) => l.includes("'obj-13'")) ?? "");
+    check(rodeoPolar.u === vwPolar.u && rodeoPolar.v === vwPolar.v, `plugin.combined.13's polar grid: ${rodeoPolar.u} rays and ${rodeoPolar.v} rings, as Vectorworks' ${vwPolar.u} and ${vwPolar.v}`);
     const rodeoSpace = linesOf(rodeo, "IFCSPACE").length;
     const vwSpaces = linesOf(vw, "IFCSPACE").length;
     check(rodeoSpace === 1 && vwSpaces === 6, `the Parking Spaces object: one IfcSpace here (Rodeo has no bay geometry), Vectorworks writes ${vwSpaces}`);

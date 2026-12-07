@@ -759,22 +759,29 @@ export function exportIfcParts(
    * A grid plug-in object (its NNA_TIfcGrid record) as an IfcGrid of its straight plan lines: each line is an axis (IfcGridAxis
    * over a two-point polyline), the ones across (not vertical) its UAxes and the vertical ones its VAxes, as Vectorworks writes a
    * rectangular grid's (its 2879 and 2015 axes on plugin.combined.13), across and vertical in the grid's own frame (its
-   * insertion point and turn). The axes' tags are left out: the drawing gives no labels, and a label's text is not an axis.
-   * Null when the grid has a part that is neither a line nor text (a polar grid's circles), or fewer than two axes of either
-   * set (IFC2X3 needs two of each): the grid is then not written.
+   * insertion point and turn); a polar grid's axes are its rays and its rings (below). The axes' tags are left out: the
+   * drawing gives no labels, and a label's text is not an axis. Null when the grid has a part that is neither a line, a
+   * whole circle nor text, or too few axes (two of each set for a rectangular grid, one for a polar one): the grid is then
+   * not written.
    */
   const gridElementOf = (o: ObjectInfo, list: readonly ObjectInfo[], storeyPlace: string): string | null => {
     // its descendants on the layer (lines in a group are in the grid's group, which is its child)
     const children = new Map<string, ObjectInfo[]>();
     for (const c of list) if (c.parentId) children.set(c.parentId, [...(children.get(c.parentId) ?? []), c]);
     const lines: [Pt, Pt][] = [];
+    const circles: { center: Pt; r: number }[] = [];
     const pending = [o.id];
     while (pending.length) {
       for (const c of children.get(pending.pop()!) ?? []) {
+        const sh = c.shape;
         if (c.kind === "group") pending.push(c.id);
-        else if (c.shape?.kind === "line" && c.shape.points.length === 2) lines.push([c.shape.points[0], c.shape.points[1]]);
-        // a label's text is not an axis; anything else (a polar grid's arcs) is a grid the writer can't give axes yet
-        else if (c.shape?.kind !== "text") return null;
+        else if (sh?.kind === "line" && sh.points.length === 2) lines.push([sh.points[0], sh.points[1]]);
+        // a polar grid's rings are whole circles; a part of a circle, or an ellipse, is a grid the writer can't give axes
+        else if (sh?.kind === "arc" && sh.center && Math.abs(Math.abs(sh.sweepAngle ?? 0) - 360) < 1e-9 && Math.abs((sh.rx ?? 0) - (sh.ry ?? -1)) <= 1e-9 * Math.max(1, sh.rx ?? 0)) {
+          circles.push({ center: sh.center, r: sh.rx ?? 0 });
+        }
+        // a label's text is not an axis; anything else is a grid the writer can't give axes yet
+        else if (sh?.kind !== "text") return null;
       }
     }
     // the grid's axes are its lines on its spacing (xSpace and ySpace, from the origin); a grid that draws its bounding box
@@ -799,6 +806,55 @@ export function exportIfcParts(
     };
     // straight to within a nanometre per metre of the line, so a turned grid's rounding doesn't tip a line off its axis
     const tolerance = (p: Pt, q: Pt): number => Math.max(1, Math.hypot(q.x - p.x, q.y - p.y)) * 1e-9;
+    const plugin = doc.records(o.id).find((r) => r.parametric)?.name ?? "";
+    // IFC2X3's grid ends at its WAxes; IFC4 and IFC4X3 add a predefined type, which is left out
+    const tail = is2x3 ? "$" : "$,$";
+    // the axes are in the storey's own frame (as the drawing gives them), so the grid's placement is the storey's
+    const gridOf = (u: readonly string[], v: readonly string[]): string => {
+      const gridPlace = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
+      const grid = add(`IFCGRID(${root(guidOf(o.id))},${stepString(o.name || plugin || "Grid")},$,${plugin ? stepString(plugin) : "$"},${gridPlace},$,(${u.join(",")}),(${v.join(",")}),${tail})`);
+      propertySets(o.id, grid);
+      return grid;
+    };
+    const axis = ([p, q]: [Pt, Pt]): string => {
+      const points = [p, q].map((pt) => add(`IFCCARTESIANPOINT((${real(pt.x)},${real(pt.y)}))`));
+      const curve = add(`IFCPOLYLINE((${points.join(",")}))`);
+      return add(`IFCGRIDAXIS($,${curve},.T.)`);
+    };
+    if (circles.length) {
+      // A polar grid (Grid - Polar): its U axes are its lines out from its centre on its angle step (dTheta, degrees), its
+      // V axes its circles round the centre on its ring step (deltaR), as Vectorworks writes one (plugin.combined.13: 24
+      // radial lines and 1007 circles; the drawing has one circle more, the bounding circle, off the ring step). The circles
+      // are IfcCircle axes with SameSense false, as Vectorworks writes them. Every circle must be round the grid's
+      // insertion point, else the grid is not written.
+      const ringStep = spacing("deltaR");
+      const angleStep = spacing("dTheta");
+      if (!circles.every((c) => Math.hypot(local(c.center).x, local(c.center).y) <= 1e-6 * Math.max(1, c.r))) return null;
+      const rings = circles.filter((c) => onPitch(c.r, ringStep)).sort((a, b) => a.r - b.r);
+      const rays = lines
+        .map((l) => {
+          const [p, q] = l.map(local);
+          // a ray runs from the centre: one end on it, the other away from it
+          const [from, to] = Math.hypot(p.x, p.y) <= Math.hypot(q.x, q.y) ? [p, q] : [q, p];
+          const length = Math.hypot(to.x, to.y);
+          if (!(length > 0) || Math.hypot(from.x, from.y) > 1e-9 * Math.max(1, length)) return null;
+          const degrees = (((Math.atan2(to.y, to.x) * 180) / Math.PI) % 360 + 360) % 360;
+          return onPitch(degrees, angleStep) ? { line: l, degrees } : null;
+        })
+        .filter((r): r is { line: [Pt, Pt]; degrees: number } => r !== null)
+        .sort((a, b) => a.degrees - b.degrees);
+      if (!rings.length || !rays.length) return null;
+      const u = rays.map((r) => {
+        const centre = circles[0].center;
+        const far = Math.hypot(r.line[0].x - centre.x, r.line[0].y - centre.y) > Math.hypot(r.line[1].x - centre.x, r.line[1].y - centre.y) ? r.line[0] : r.line[1];
+        return axis([centre, far]);
+      });
+      const v = rings.map((c) => {
+        const position = add(`IFCAXIS2PLACEMENT2D(${add(`IFCCARTESIANPOINT((${real(c.center.x)},${real(c.center.y)}))`)},$)`);
+        return add(`IFCGRIDAXIS($,${add(`IFCCIRCLE(${position},${real(c.r)})`)},.F.)`);
+      });
+      return gridOf(u, v);
+    }
     const across = lines.filter((l) => {
       const [p, q] = l.map(local);
       return Math.abs(p.y - q.y) <= tolerance(p, q) && Math.abs(p.x - q.x) > tolerance(p, q) && onPitch(p.y, yPitch);
@@ -808,21 +864,7 @@ export function exportIfcParts(
       return Math.abs(p.x - q.x) <= tolerance(p, q) && Math.abs(p.y - q.y) > tolerance(p, q) && onPitch(p.x, xPitch);
     });
     if (across.length < 2 || vertical.length < 2) return null;
-    const axis = ([p, q]: [Pt, Pt]): string => {
-      const points = [p, q].map((pt) => add(`IFCCARTESIANPOINT((${real(pt.x)},${real(pt.y)}))`));
-      const curve = add(`IFCPOLYLINE((${points.join(",")}))`);
-      return add(`IFCGRIDAXIS($,${curve},.T.)`);
-    };
-    const u = across.map(axis);
-    const v = vertical.map(axis);
-    const plugin = doc.records(o.id).find((r) => r.parametric)?.name ?? "";
-    // IFC2X3's grid ends at its WAxes; IFC4 and IFC4X3 add a predefined type, which is left out
-    const tail = is2x3 ? "$" : "$,$";
-    // the axes are in the storey's own frame (as the drawing gives them), so the grid's placement is the storey's
-    const gridPlace = add(`IFCLOCALPLACEMENT(${storeyPlace},${placement})`);
-    const grid = add(`IFCGRID(${root(guidOf(o.id))},${stepString(o.name || plugin || "Grid")},$,${plugin ? stepString(plugin) : "$"},${gridPlace},$,(${u.join(",")}),(${v.join(",")}),${tail})`);
-    propertySets(o.id, grid);
-    return grid;
+    return gridOf(across.map(axis), vertical.map(axis));
   };
   /** a door's or window's height and width, mm, from the first of `heights` and of `widths` its parameters have; null with none */
   const dimsOf = (objectId: string, heights: readonly string[], widths: readonly string[]): { height: number; width: number } | null => {

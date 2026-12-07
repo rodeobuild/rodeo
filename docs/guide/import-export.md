@@ -609,7 +609,7 @@ The reader is `web/src/import/rvt.ts`, with `cfb.ts` for the compound file aroun
 
 - a storey per design layer, each storey placed at its layer's elevation and named after its story when it is the story's only layer
 - each object a wall, slab, roof, door, window, stair, column, beam or railing when its plug-in name says so (else a building element proxy); a door or window set in a wall is its own element, with its width and height and an opening in its wall that it fills
-- a roof as its faces, each a roof slab under the roof, as Vectorworks writes one; a rectangular grid object as an IFC grid of its lines, and a parking space object as a space
+- a roof as its faces, each a roof slab under the roof, as Vectorworks writes one; a rectangular or polar grid object as an IFC grid of its lines and rings, and a parking space object as a space
 - a model imported from an IFC goes back an element per part, each with the GlobalId and class it came in with (a wall, slab, door, window, member, plate, covering…), so BIM tools and BCF issues find the same elements
 - its faces as coloured face sets in millimetres: in IFC 4 and 4.3 each flat face is one polygon (a face with holes one polygon with its voids, and a face of several separate pieces one polygon each), in IFC 2x3 the faces are triangles
 - each wall and slab with a material layer set as thick as it is, named after its style: one layer for each of its style's components (a wall style's layers, in order and in their place across the wall, or a flat slab's from its top down), else one layer of its whole thickness; and each wall with its length, height, areas and volume, gross and net of its doors and windows (Qto_WallBaseQuantities); IFC 2x3 writes such a wall as an IfcWallStandardCase
