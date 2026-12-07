@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { blankDrawing } from "../core/blank.ts";
 import { openVwx } from "../core/index.ts";
 import { Bits, parseDwg } from "../import/dwg.ts";
+import { headerItemsFor } from "../import/dwgHeader.ts";
 import { parseDxf } from "../import/dxf.ts";
 import { exportDxf } from "./dxf.ts";
 import { BitWriter, HANDLE, SENTINEL, crc16 } from "./dwgBits.ts";
@@ -71,9 +72,9 @@ function hPair(r: Bits): [number, number] {
   w.be({ x: 0, y: 0, z: 1 });
   w.be({ x: 1, y: -2, z: 3 });
   for (const v of [0, 127, 128, 16383, 16384, 2 ** 31]) w.mc(v);
-  w.h(HANDLE.softPointer, 0);
-  w.h(HANDLE.hardPointer, 0x1234);
-  w.h(HANDLE.softOwner, 0x7fffffff);
+  w.h(HANDLE.hardOwner, 0);
+  w.h(HANDLE.softPointer, 0x1234);
+  w.h(HANDLE.hardPointer, 0x7fffffff);
   w.tv("ABC");
   w.tv("");
   const base = [0.1, 0.25, 100, 100.25, 100.5, 99.75];
@@ -103,9 +104,9 @@ function hPair(r: Bits): [number, number] {
   good = good && JSON.stringify(r.be()) === JSON.stringify({ x: 1, y: -2, z: 3 });
   for (const v of [0, 127, 128, 16383, 16384, 2 ** 31]) good = good && r.mc() === v;
   const h1 = hPair(r);
-  good = good && h1[0] === HANDLE.softPointer && h1[1] === 0;
-  good = good && JSON.stringify(hPair(r)) === JSON.stringify([HANDLE.hardPointer, 0x1234]);
-  good = good && JSON.stringify(hPair(r)) === JSON.stringify([HANDLE.softOwner, 0x7fffffff]);
+  good = good && h1[0] === HANDLE.hardOwner && h1[1] === 0;
+  good = good && JSON.stringify(hPair(r)) === JSON.stringify([HANDLE.softPointer, 0x1234]);
+  good = good && JSON.stringify(hPair(r)) === JSON.stringify([HANDLE.hardPointer, 0x7fffffff]);
   good = good && r.tv() === "ABC" && r.tv() === "";
   cur = 100;
   for (const v of base) {
@@ -705,6 +706,235 @@ function pointNear(p: { x: number; y: number; z: number }, x: number, y: number,
     near(extentsHeight, 0) && near(extentsWidth, 0),
     `the MTEXT's extents are written as 0 (the reader ignores them; AutoCAD recomputes them)`,
   );
+}
+
+// ---- 9. handle codes, field by field, as AutoCAD writes them (sample_2000.dwg) -----------------------
+
+/** A handle reference of an object: the field it is, by name, and its code. */
+interface Ref {
+  readonly field: string;
+  readonly code: number;
+}
+
+/** The object types that are entities, among those the writer and sample_2000.dwg hold (the rest are not graphic). */
+const ENTITY_TYPES = new Set([1, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 27, 28, 29, 30, 31, 35, 36, 44, 77, 78]);
+
+/** The table controls, whose own entries are soft owners except the hard owners at the end (BLOCK_CONTROL and LTYPE_CONTROL). */
+const CONTROL_TYPES = new Set([48, 50, 52, 56, 60, 62, 64, 66, 68, 70]);
+
+/**
+ * The codes AutoCAD writes for the references an object holds after its common fields, by object type, as sample_2000.dwg
+ * has them (read 2026-12-07 with the walk below). A null handle has the code of the field it stands in for.
+ */
+const SPECIFIC_CODES: Readonly<Record<number, readonly number[]>> = {
+  1: [5], // TEXT: its text style
+  44: [5], // MTEXT: its text style
+  7: [5], // INSERT: its block (an INSERT with attributes also holds their handles, not listed here)
+  15: [4, 4, 3], // POLYLINE 2D: first vertex, last vertex, SEQEND
+  16: [4, 4, 3], // POLYLINE 3D
+  29: [4, 4, 3], // polyface mesh
+  30: [4, 4, 3], // polygon mesh
+  502: [4, 4, 5, 5], // LAYOUT: its block record, no active viewport, no base UCS, no named UCS
+  65: [5, 5, 5], // VPORT (*Active): three null hard pointers after its owner and extension dictionary, as sample_2000 has them
+  501: [], // ACDBPLACEHOLDER: none
+  51: [5, 5, 5], // LAYER: null, plot style name, line type
+  53: [5], // STYLE: null
+  57: [5], // LTYPE: null
+  67: [5], // APPID: null
+};
+
+/** The code each common field has: the owner is a soft pointer, the xdic a hard owner, the links soft pointers, the layer and line type hard pointers. */
+const COMMON_CODE: Readonly<Record<string, number>> = { owner: 4, reactor: 4, xdic: 3, prev: 4, next: 4, layer: 5, ltype: 5, plotstyle: 5 };
+
+/**
+ * Reads an object's references as the reader walks them, each with its field and code: the common fields first (the
+ * owner for mode 0, the reactors, the extension dictionary, the links unless Nolinks, the layer, and the line type and
+ * plot style when their flags say so), a dictionary's entries, then the object's own references, which are left by code.
+ */
+function refsOf(bytes: Uint8Array, at: number): { type: number; common: Ref[]; own: number[] } {
+  const m = bitsAt(bytes, at * 8);
+  const size = m.ms();
+  const start = m.pos;
+  const type = m.bs();
+  const hpos = start + m.rl();
+  const handle = m.handle();
+  for (let eed = m.bs(); eed !== 0; eed = m.bs()) {
+    m.handle();
+    m.pos += eed * 8;
+  }
+  const entity = ENTITY_TYPES.has(type);
+  if (entity) m.bit(); // no graphic image
+  const end = start + size * 8;
+  const d = bitsAt(bytes, m.pos);
+  const h = bitsAt(bytes, hpos);
+  const common: Ref[] = [];
+  const read = (field: string): void => {
+    const code = h.byte() >> 4;
+    h.pos -= 8;
+    h.handle(handle);
+    common.push({ field, code });
+  };
+  if (entity) {
+    if (d.bb() === 0) read("owner");
+    for (let k = d.bl(); k > 0; k--) read("reactor");
+    read("xdic");
+    if (d.bit() === 0) {
+      read("prev");
+      read("next");
+    }
+    d.bs();
+    d.bd();
+    read("layer");
+    if (d.bb() === 3) read("ltype");
+    if (d.bb() === 3) read("plotstyle");
+  } else {
+    read("owner");
+    for (let k = d.bl(); k > 0; k--) read("reactor");
+    read("xdic");
+    if (type === 42 || type === 500) {
+      // the entry count, the cloning flag and the hard owner flag, then the names; each entry's handle follows the common ones
+      const n = d.bl();
+      d.bs();
+      d.byte();
+      for (let k = 0; k < n; k++) d.tv();
+      for (let k = 0; k < n; k++) read("entry");
+    }
+  }
+  const own: number[] = [];
+  while (h.pos + 8 <= end) {
+    own.push(h.byte() >> 4);
+    h.pos -= 8;
+    h.handle(handle);
+  }
+  return { type, common, own };
+}
+
+/**
+ * The first field of an object whose code is not AutoCAD's, or null. A control's entries are soft owners (2) and its two
+ * hard owners (3) come last (BLOCK_CONTROL's spaces, LTYPE_CONTROL's BYBLOCK and BYLAYER); a dictionary's entries are
+ * soft owners; an entity or table record's own references are those SPECIFIC_CODES gives, and none for other types.
+ */
+function codeMismatch(w: { type: number; common: Ref[]; own: number[] }): string | null {
+  for (const r of w.common) {
+    if (r.field === "entry") {
+      if (r.code !== 2) return `a dictionary entry has code ${r.code}, AutoCAD writes 2`;
+      continue;
+    }
+    const want = COMMON_CODE[r.field];
+    if (want !== undefined && r.code !== want) return `${r.field} of type ${w.type} has code ${r.code}, AutoCAD writes ${want}`;
+  }
+  if (CONTROL_TYPES.has(w.type)) {
+    const hard = w.type === 48 || w.type === 56 ? 2 : 0;
+    const split = w.own.length - hard;
+    if (w.own.slice(0, split).some((c) => c !== 2) || w.own.slice(split).some((c) => c !== 3)) return `control ${w.type} has codes ${w.own.join(",")}`;
+    return null;
+  }
+  if (w.type === 49) {
+    // BLOCK_HEADER: its BLOCK, first and last entity and ENDBLK, then one soft pointer per INSERT that places the block, then its LAYOUT
+    const head = [5, 3, 4, 4, 3];
+    const inserts = w.own.length - head.length - 1;
+    const want = [...head, ...Array.from({ length: Math.max(0, inserts) }, () => 4), 5];
+    if (w.own.length < head.length + 1 || w.own.some((c, k) => c !== want[k])) return `type 49 has codes ${w.own.join(",")}, AutoCAD writes ${want.join(",")} (the last code is its LAYOUT)`;
+    return null;
+  }
+  if (w.type === 73) {
+    // MLINESTYLE: no handles of its own before R2018 (each line's line type is an index in the data)
+    return w.own.length === 0 ? null : `type 73 has codes ${w.own.join(",")}, AutoCAD writes none`;
+  }
+  if (w.type === 500) {
+    // DICTIONARYWDFLT: the entries are soft owners (checked above), then its default, a hard pointer
+    return w.own.length === 1 && w.own[0] === 5 ? null : `type 500 has codes ${w.own.join(",")}, AutoCAD writes 5 for its default`;
+  }
+  const want = SPECIFIC_CODES[w.type] ?? [];
+  if (w.own.length !== want.length || w.own.some((c, k) => c !== want[k])) return `type ${w.type} has codes ${w.own.join(",")}, AutoCAD writes ${want.join(",")}`;
+  return null;
+}
+
+/** Every object of a file, checked field by field: the first mismatch and the count of objects looked at. */
+function handCodesOf(bytes: Uint8Array): { objects: number; mismatch: string | null } {
+  let objects = 0;
+  for (const [, at] of objectOffsetsOf(bytes)) {
+    objects++;
+    const bad = codeMismatch(refsOf(bytes, at));
+    if (bad !== null) return { objects, mismatch: bad };
+  }
+  return { objects, mismatch: null };
+}
+
+/** The codes the header's handle variables have in sample_2000.dwg (name, code), read with the reader's header order. */
+const HEADER_HANDLE_CODES: ReadonlyMap<string, number> = new Map([
+  ["CVPORT", 5], ["HANDSEED", 0], ["CLAYER", 5], ["TEXTSTYLE", 5], ["CELTYPE", 5], ["DIMSTYLE", 5], ["CMLSTYLE", 5],
+  ["UCSNAME_PSPACE", 5], ["PUCSORTHOREF", 5], ["PUCSBASE", 5], ["UCSNAME_MSPACE", 5], ["UCSORTHOREF", 5], ["UCSBASE", 5],
+  ["DIMTXSTY", 5], ["DIMLDRBLK", 5], ["DIMBLK", 5], ["DIMBLK1", 5], ["DIMBLK2", 5],
+  ["BLOCK_CONTROL", 3], ["LAYER_CONTROL", 3], ["STYLE_CONTROL", 3], ["LINETYPE_CONTROL", 3], ["VIEW_CONTROL", 3], ["UCS_CONTROL", 3],
+  ["VPORT_CONTROL", 3], ["APPID_CONTROL", 3], ["DIMSTYLE_CONTROL", 3], ["VIEWPORT_ENTITY_HEADER_CONTROL", 3],
+  ["DICTIONARY_ACAD_GROUP", 5], ["DICTIONARY_ACAD_MLINESTYLE", 5], ["DICTIONARY_NAMED_OBJECTS", 3], ["DICTIONARY_LAYOUTS", 5],
+  ["DICTIONARY_PLOTSETTINGS", 5], ["DICTIONARY_PLOTSTYLES", 5], ["BLOCK_RECORD_PAPER_SPACE", 5], ["BLOCK_RECORD_MODEL_SPACE", 5],
+  ["LTYPE_BYLAYER", 5], ["LTYPE_BYBLOCK", 5], ["LTYPE_CONTINUOUS", 5],
+]);
+
+/** The header's handle variables of a written file, with their codes, read with the reader's header order. */
+function headerCodesOf(bytes: Uint8Array): Map<string, number> {
+  const out = new Map<string, number>();
+  const loc = locatorsOf(bytes).get(0);
+  assert.ok(loc, "header locator present");
+  const m = bitsAt(bytes, (loc.at + 16) * 8);
+  m.rl();
+  let cpsnType = 0;
+  for (const item of headerItemsFor(1015)) {
+    switch (item.kind) {
+      case "B": m.bit(); break;
+      case "BS": {
+        const n = m.bs();
+        if (item.name === "CEPSNTYPE") cpsnType = n;
+        break;
+      }
+      case "CMC": m.bs(); break;
+      case "BL": m.bl(); break;
+      case "BD": m.bd(); break;
+      case "RC": m.byte(); break;
+      case "3BD": m.bd3(); break;
+      case "2RD": m.rd2(); break;
+      case "TV": case "T": m.tv(); break;
+      case "H": {
+        if (item.name === "CPSNID_IF_CEPSNTYPE_3" && cpsnType !== 3) break;
+        const save = m.pos;
+        const code = m.byte() >> 4;
+        m.pos = save;
+        m.handle(0);
+        out.set(item.name, code);
+        break;
+      }
+      default: throw new Error(`the header item ${item.name} has kind ${item.kind}`);
+    }
+  }
+  return out;
+}
+
+{
+  // every object the writer makes, against AutoCAD's codes for the same fields: the hand-built drawing and each stage 2 form
+  const drawings: [string, string][] = [
+    ["the hand-built drawing", handDxf()],
+    ["hatch with a polyline path", handWith(HATCH_POLY)],
+    ["hatch with edge paths", handWith(HATCH_EDGES)],
+    ["MTEXT", handWith(MTEXT_LINES)],
+    ["2D polyline", handWith(POLY_2D)],
+    ["3D polyline", handWith(POLY_3D)],
+    ["polygon mesh", handWith(POLY_MESH)],
+    ["polyface mesh", handWith(POLY_PFACE)],
+    ["spline (control points)", handWith(SPLINE_CTRL)],
+    ["spline (fit points)", handWith(SPLINE_FIT)],
+  ];
+  for (const [what, text] of drawings) {
+    const built = handCodesOf(dwgFromDxf(text).bytes);
+    check(built.mismatch === null, `${what}: every handle the writer makes has the code AutoCAD gives its field (${built.objects} objects${built.mismatch ? `: ${built.mismatch}` : ""})`);
+  }
+  const headerBad: string[] = [];
+  for (const [name, code] of headerCodesOf(dwgFromDxf(handDxf()).bytes)) {
+    const want = HEADER_HANDLE_CODES.get(name);
+    if (want !== undefined && want !== code) headerBad.push(`${name} ${code}`);
+  }
+  check(headerBad.length === 0, `every handle variable of the header has AutoCAD's code${headerBad.length ? `: ${headerBad.join(", ")}` : ""}`);
 }
 
 console.log(failures === 0 ? "all dwg checks passed" : `${failures} check(s) failed`);

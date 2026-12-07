@@ -19,13 +19,15 @@ function doubleBytes(v: number): number[] {
   return Array.from({ length: 8 }, (_, k) => scratch.getUint8(k));
 }
 
-/** A handle reference's code (the high nibble of its form byte), as the reader takes it: 0 to 5 are absolute. */
+/**
+ * A handle reference's code (the high nibble of its form byte), in the names of the Open Design Specification:
+ * 2 soft owner, 3 hard owner, 4 soft pointer and 5 hard pointer (DXF's group codes 350, 360, 330 and 340). The reader takes codes 2 to 5 as absolute handles, so the code only matters to AutoCAD.
+ */
 export const HANDLE = {
-  /** a soft or hard pointer that is null, or an entry the table owns (code 2 is hard ownership) */
-  owner: 2,
-  softPointer: 3,
-  hardPointer: 4,
-  softOwner: 5,
+  softOwner: 2,
+  hardOwner: 3,
+  softPointer: 4,
+  hardPointer: 5,
 } as const;
 
 /** The bit stream being written: bytes filled from the top bit down, with the count of bits written. */

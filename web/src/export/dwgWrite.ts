@@ -56,7 +56,24 @@ const TYPE = {
   APPID_CONTROL: 66,
   APPID: 67,
   DIMSTYLE_CONTROL: 68,
+  MLINESTYLE: 73,
+  VPORT: 65,
+  VPORT_ENTITY_HEADER_CONTROL: 70,
+  // the custom classes of CLASSES, numbered as sample_2000.dwg numbers them
+  DICTIONARYWDFLT: 500,
+  PLACEHOLDER: 501,
+  LAYOUT: 502,
 } as const;
+
+/** The custom classes the file declares: its number, C++ name and DXF name (sample_2000.dwg's CLASSES, 500 to 503). */
+const CLASSES: readonly (readonly [number, string, string])[] = [
+  [500, "AcDbDictionaryWithDefault", "ACDBDICTIONARYWDFLT"],
+  [501, "AcDbPlaceHolder", "ACDBPLACEHOLDER"],
+  [502, "AcDbLayout", "LAYOUT"],
+  [503, "AcDbDictionaryVar", "DICTIONARYVAR"],
+];
+/** The object class of every custom class here (0x1F3: a non-graphic object). */
+const OBJECT_CLASS_ID = 499;
 /** The entity types stage 1 encodes, by DXF name. */
 const ENCODED = new Set(["LINE", "CIRCLE", "ARC", "POINT", "ELLIPSE", "SOLID", "TEXT", "LWPOLYLINE", "INSERT", "HATCH", "MTEXT", "SPLINE"]);
 
@@ -280,8 +297,8 @@ function objectData(): BitWriter {
 /** The handle stream of a non-graphic object before its own handles: its owner, then its extension dictionary (none). */
 function objectHandles(owner: number): BitWriter {
   const h = new BitWriter();
-  h.h(HANDLE.hardPointer, owner);
-  h.h(HANDLE.softPointer, 0);
+  h.h(HANDLE.softPointer, owner);
+  h.h(HANDLE.hardOwner, 0);
   return h;
 }
 
@@ -334,14 +351,14 @@ function entityData(c: Common, nolinks: boolean): BitWriter {
 /** The handle stream of an entity's common handles: owner (block-owned only), extension dictionary, links, layer, line type. */
 function entityHandles(c: Common, nolinks: boolean): BitWriter {
   const h = new BitWriter();
-  if (c.mode === 0) h.h(HANDLE.hardPointer, c.owner);
-  h.h(HANDLE.softPointer, 0);
+  if (c.mode === 0) h.h(HANDLE.softPointer, c.owner);
+  h.h(HANDLE.hardOwner, 0);
   if (!nolinks) {
     h.h(HANDLE.softPointer, c.prev);
     h.h(HANDLE.softPointer, c.next);
   }
-  h.h(HANDLE.softOwner, c.layer);
-  if (c.lineTypeFlag === 3) h.h(HANDLE.softPointer, c.lineType);
+  h.h(HANDLE.hardPointer, c.layer);
+  if (c.lineTypeFlag === 3) h.h(HANDLE.hardPointer, c.lineType);
   return h;
 }
 
@@ -944,9 +961,24 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
   const blockHandles = new Map<string, number>();
   for (const r of tables.entries.get("BLOCK_RECORD") ?? []) blockHandles.set((first(r, 2) ?? "").toUpperCase(), handle(r, 5));
   const layer0 = tables.layers.get("0") ?? 0;
+  const fresh = freshHandles(dxf);
 
   // the symbol table entries first; the handles they hold are the references the rest make
-  writeTables(tables, enc);
+  writeTables(tables, enc, fresh.plotNormal);
+  for (const r of tables.entries.get("VPORT") ?? []) {
+    if (encodedRecord("VPORT", r)) vportObject(r, tables.controls.get("VPORT") ?? 0, enc);
+  }
+  putViewportHeaderControl(enc, fresh.vpEntHdr);
+
+  // the INSERTs that place each block, by block name: each is a handle in the block's record and an RC in its data
+  const placed = new Map<string, number[]>();
+  for (const list of [modelEntities, paperEntities, ...[...blocks.values()].map((b) => b.entities)]) {
+    for (const u of unitsOf(list)) {
+      if (u.head.type !== "INSERT" || !unitEncodable(u, blockHandles)) continue;
+      const name = (first(u.head, 2) ?? "").toUpperCase();
+      placed.set(name, [...(placed.get(name) ?? []), handle(u.head, 5)]);
+    }
+  }
 
   // each block record: model and paper space hold the ENTITIES of their space (modes 2 and 1), a block its own entities (mode 0)
   for (const r of tables.entries.get("BLOCK_RECORD") ?? []) {
@@ -956,29 +988,42 @@ export function dwgFromDxf(text: string): { bytes: Uint8Array; report: DwgWriteR
     const space = name === "*MODEL_SPACE" ? { mode: 2, list: modelEntities } : name === "*PAPER_SPACE" ? { mode: 1, list: paperEntities } : null;
     const units = unitsOf(space ? space.list : (parts?.entities ?? [])).filter((u) => unitEncodable(u, blockHandles));
     const listHandles = units.map((u) => handle(u.head, 5));
+    const inserts = placed.get(name) ?? [];
+    // the layout of model space and of paper space (Layout1); a block has none
+    const layout = name === "*MODEL_SPACE" ? fresh.layoutModel : name === "*PAPER_SPACE" ? fresh.layoutPaper : 0;
     const d = objectData();
     tableEntryHead(d, first(r, 2) ?? "");
     d.bit(0); // anonymous
     d.bit(0); // has attributes
     d.bit(0); // xref
     d.bit(0); // overlaid
-    d.bit(1); // loaded
+    d.bit(0); // xref loaded (sample_2000's block records have it 0)
     d.bd3({ x: 0, y: 0, z: 0 });
+    d.tv(""); // xref path
+    // the R2000 tail: one non-zero RC for each INSERT that places the block, then a 0 terminator, the description (empty)
+    // and the preview size (0, no preview bytes)
+    for (let k = 0; k < inserts.length; k++) d.rc(1);
+    d.rc(0);
+    d.tv("");
+    d.bl(0);
     const hs = objectHandles(tables.controls.get("BLOCK_RECORD") ?? 0);
-    hs.h(HANDLE.softPointer, 0);
-    hs.h(HANDLE.softPointer, parts ? handle(parts.block, 5) : 0);
-    hs.h(HANDLE.hardPointer, listHandles[0] ?? 0);
-    hs.h(HANDLE.hardPointer, listHandles[listHandles.length - 1] ?? 0);
-    hs.h(HANDLE.softPointer, parts ? handle(parts.end, 5) : 0);
+    hs.h(HANDLE.hardPointer, 0);
+    hs.h(HANDLE.hardOwner, parts ? handle(parts.block, 5) : 0);
+    hs.h(HANDLE.softPointer, listHandles[0] ?? 0);
+    hs.h(HANDLE.softPointer, listHandles[listHandles.length - 1] ?? 0);
+    hs.h(HANDLE.hardOwner, parts ? handle(parts.end, 5) : 0);
+    for (const i of inserts) hs.h(HANDLE.softPointer, i);
+    hs.h(HANDLE.hardPointer, layout);
     enc.put(recordHandle, "BLOCK_HEADER", objectBytes(TYPE.BLOCK_HEADER, recordHandle, false, d, hs));
     if (parts) writeBlockEnds(enc, parts, recordHandle, space ? space.mode : 0, layer0, name);
     encodeUnits(enc, units, space ? space.mode : 0, recordHandle, tables, blockHandles, layer0);
   }
 
-  writeDictionaries(dxf, enc);
+  writeLayoutObjects(dxf, enc, fresh, blockHandles.get("*MODEL_SPACE") ?? 0, blockHandles.get("*PAPER_SPACE") ?? 0);
+  writeDictionaries(dxf, enc, fresh);
   // what stage 1 leaves out is counted by type, in the model space, the paper space and the blocks
   for (const list of [modelEntities, paperEntities, ...[...blocks.values()].map((b) => b.entities)]) countSkips(list, blockHandles, enc);
-  return assemble(dxf, enc, tables);
+  return assemble(dxf, enc, tables, fresh.vpEntHdr);
 }
 
 /** The handles of the symbol tables and their records, by table name and by entry name. */
@@ -1029,7 +1074,7 @@ function blocksOf(dxf: DxfParts): Map<string, BlockParts> {
 }
 
 /** Writes the control objects and the table entries that stage 1 encodes; the others are counted as left out. */
-function writeTables(tables: Tables, enc: Encoder): void {
+function writeTables(tables: Tables, enc: Encoder, plotNormal: number): void {
   const ltypes = tables.ltypes;
   const controlOf = (name: string): number => tables.controls.get(name) ?? 0;
   for (const [table, type, encoded] of [
@@ -1040,29 +1085,33 @@ function writeTables(tables: Tables, enc: Encoder): void {
     ["APPID", TYPE.APPID_CONTROL, true],
     ["VIEW", TYPE.VIEW_CONTROL, true],
     ["UCS", TYPE.UCS_CONTROL, true],
-    ["VPORT", TYPE.VPORT_CONTROL, false],
+    ["VPORT", TYPE.VPORT_CONTROL, true],
     ["DIMSTYLE", TYPE.DIMSTYLE_CONTROL, false],
   ] as const) {
     const h = controlOf(table);
     if (h === 0) continue;
     const records = tables.entries.get(table) ?? [];
-    if (!encoded) for (const _ of records) enc.skip(`${table} table entry`);
-    const listed = encoded ? records.map((r) => handle(r, 5)) : [];
+    for (const r of records) if (!encoded || !encodedRecord(table, r)) enc.skip(`${table} table entry`);
+    // What a control lists, as sample_2000.dwg has it: each entry the table owns is a soft owner, except the space
+    // records of BLOCK_CONTROL and BYBLOCK and BYLAYER of LTYPE_CONTROL, which are hard owners. BLOCK_CONTROL also
+    // keeps a null soft owner after its other blocks. The count BL is the number of soft owners (sample: BLOCK_CONTROL
+    // 2 for its one block and the null; LTYPE_CONTROL 1 for CONTINUOUS), not the number of hard owners too.
+    const hardOwned = (name: string): boolean =>
+      (table === "BLOCK_RECORD" && (name === "*MODEL_SPACE" || name === "*PAPER_SPACE")) || (table === "LTYPE" && (name === "BYBLOCK" || name === "BYLAYER"));
+    const soft: number[] = [];
+    const hard: number[] = [];
+    for (const r of encoded ? records.filter((x) => encodedRecord(table, x)) : []) {
+      const name = (first(r, 2) ?? "").toUpperCase();
+      (hardOwned(name) ? hard : soft).push(handle(r, 5));
+    }
+    if (table === "BLOCK_RECORD") soft.push(0);
+    // VPORT_CONTROL lists a null soft owner first, then *Active (sample_2000: count 2, null and 0x93)
+    if (table === "VPORT") soft.unshift(0);
     const d = objectData();
-    d.bl(listed.length);
+    d.bl(soft.length);
     const hs = objectHandles(0);
-    if (table === "BLOCK_RECORD") {
-      // the null handle, the model and paper space records, then the other blocks
-      hs.h(HANDLE.hardPointer, 0);
-      for (const r of records) {
-        const name = (first(r, 2) ?? "").toUpperCase();
-        if (name === "*MODEL_SPACE" || name === "*PAPER_SPACE") hs.h(HANDLE.softPointer, handle(r, 5));
-      }
-      for (const r of records) {
-        const name = (first(r, 2) ?? "").toUpperCase();
-        if (name !== "*MODEL_SPACE" && name !== "*PAPER_SPACE") hs.h(HANDLE.owner, handle(r, 5));
-      }
-    } else for (const h2 of listed) hs.h(HANDLE.owner, h2);
+    for (const x of soft) hs.h(HANDLE.softOwner, x);
+    for (const x of hard) hs.h(HANDLE.hardOwner, x);
     enc.put(h, "control", objectBytes(type, h, false, d, hs));
   }
   for (const r of tables.entries.get("LTYPE") ?? []) {
@@ -1084,7 +1133,7 @@ function writeTables(tables: Tables, enc: Encoder): void {
       d.bs(0);
     }
     const hs = objectHandles(controlOf("LTYPE"));
-    hs.h(HANDLE.softPointer, 0);
+    hs.h(HANDLE.hardPointer, 0);
     enc.put(h, "LTYPE", objectBytes(TYPE.LTYPE, h, false, d, hs));
   }
   for (const r of tables.entries.get("LAYER") ?? []) {
@@ -1101,10 +1150,11 @@ function writeTables(tables: Tables, enc: Encoder): void {
     tableEntryHead(d, first(r, 2) ?? "");
     d.bs(flags);
     d.bs(Math.abs(colour) & 0xff || 7);
+    // the layer's handles as AutoCAD gives them: no external reference, the plot style name (Normal), the line type
     const hs = objectHandles(controlOf("LAYER"));
-    hs.h(HANDLE.softOwner, 0);
-    hs.h(HANDLE.softOwner, 0);
-    hs.h(HANDLE.softOwner, lt.handle);
+    hs.h(HANDLE.hardPointer, 0);
+    hs.h(HANDLE.hardPointer, plotNormal);
+    hs.h(HANDLE.hardPointer, lt.handle);
     enc.put(h, "LAYER", objectBytes(TYPE.LAYER, h, false, d, hs));
   }
   for (const r of tables.entries.get("STYLE") ?? []) {
@@ -1121,7 +1171,7 @@ function writeTables(tables: Tables, enc: Encoder): void {
     d.tv(first(r, 3) ?? "txt");
     d.tv(first(r, 4) ?? "");
     const hs = objectHandles(controlOf("STYLE"));
-    hs.h(HANDLE.softOwner, 0);
+    hs.h(HANDLE.hardPointer, 0);
     enc.put(h, "STYLE", objectBytes(TYPE.STYLE, h, false, d, hs));
   }
   for (const r of tables.entries.get("APPID") ?? []) {
@@ -1130,7 +1180,7 @@ function writeTables(tables: Tables, enc: Encoder): void {
     tableEntryHead(d, first(r, 2) ?? "");
     d.rc(0);
     const hs = objectHandles(controlOf("APPID"));
-    hs.h(HANDLE.softOwner, 0);
+    hs.h(HANDLE.hardPointer, 0);
     enc.put(h, "APPID", objectBytes(TYPE.APPID, h, false, d, hs));
   }
 }
@@ -1193,9 +1243,9 @@ function encodeUnits(enc: Encoder, units: readonly Unit[], mode: number, owner: 
       const kind = polyKindOf(e);
       data.append(polylineData(e, kind, u.kids));
       const last = u.kids[u.kids.length - 1];
-      hs.h(HANDLE.hardPointer, u.kids[0] ? handle(u.kids[0], 5) : 0);
-      hs.h(HANDLE.hardPointer, last ? handle(last, 5) : 0);
-      hs.h(HANDLE.softPointer, handle(u.end, 5));
+      hs.h(HANDLE.softPointer, u.kids[0] ? handle(u.kids[0], 5) : 0);
+      hs.h(HANDLE.softPointer, last ? handle(last, 5) : 0);
+      hs.h(HANDLE.hardOwner, handle(u.end, 5));
       enc.put(h, "POLYLINE", objectBytes(POLY_TYPE[kind].poly, h, true, data, hs));
       encodeKids(enc, u, h, kind, tables, layer0);
     } else {
@@ -1278,7 +1328,7 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
       return TYPE.LWPOLYLINE;
     case "TEXT":
       data.append(textData(e));
-      hs.h(HANDLE.softPointer, tables.styles.get((first(e, 7) ?? "STANDARD").toUpperCase()) ?? 0);
+      hs.h(HANDLE.hardPointer, tables.styles.get((first(e, 7) ?? "STANDARD").toUpperCase()) ?? 0);
       return TYPE.TEXT;
     case "SPLINE":
       data.append(splineData(e));
@@ -1288,7 +1338,7 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
       return TYPE.HATCH;
     case "MTEXT":
       data.append(mtextData(e));
-      hs.h(HANDLE.softOwner, tables.styles.get((first(e, 7) ?? "STANDARD").toUpperCase()) ?? 0);
+      hs.h(HANDLE.hardPointer, tables.styles.get((first(e, 7) ?? "STANDARD").toUpperCase()) ?? 0);
       return TYPE.MTEXT;
     case "INSERT":
       data.append(insertData(e));
@@ -1299,27 +1349,324 @@ function encodeEntity(e: Rec, data: BitWriter, hs: BitWriter, tables: Tables, bl
   }
 }
 
-/** Writes the DICTIONARY objects of the OBJECTS section, each with the entries that were written. */
-function writeDictionaries(dxf: DxfParts, enc: Encoder): void {
-  for (const dic of (dxf.sections.get("OBJECTS") ?? []).filter((r) => r.type === "DICTIONARY")) {
+/** The handles of the objects the writer adds beyond the DXF's: the two layouts, the mline style, the plot style names. */
+interface Fresh {
+  readonly layoutModel: number;
+  readonly layoutPaper: number;
+  readonly dictLayout: number;
+  readonly dictMline: number;
+  readonly mline: number;
+  readonly dictPlotSettings: number;
+  readonly dictPlotStyle: number;
+  readonly plotNormal: number;
+  readonly vpEntHdr: number;
+}
+
+/** Fresh handles, above every handle the DXF holds (group 5 and the owner and reference groups 330 to 369). */
+function freshHandles(dxf: DxfParts): Fresh {
+  let top = 0;
+  const scan = (pairs: readonly Pair[]): void => {
+    for (const p of pairs) if (p.code === 5 || (p.code >= 330 && p.code <= 369)) top = Math.max(top, parseInt(p.value, 16) || 0);
+  };
+  for (const recs of dxf.sections.values()) for (const r of recs) scan(r.pairs);
+  for (const pairs of dxf.header.values()) scan(pairs);
+  let next = top;
+  const take = (): number => ++next;
+  return {
+    layoutModel: take(),
+    layoutPaper: take(),
+    dictLayout: take(),
+    dictMline: take(),
+    mline: take(),
+    dictPlotSettings: take(),
+    dictPlotStyle: take(),
+    plotNormal: take(),
+    vpEntHdr: take(),
+  };
+}
+
+/** The handle of the root (named objects) dictionary: the DICTIONARY whose owner is 0. */
+function rootOf(dxf: DxfParts): Rec | undefined {
+  return (dxf.sections.get("OBJECTS") ?? []).find((r) => r.type === "DICTIONARY" && handle(r, 330) === 0);
+}
+
+/** A DICTIONARY with its entries (names and the handles they name), owned by owner. */
+function putDictionary(enc: Encoder, h: number, owner: number, entries: readonly (readonly [string, number])[]): void {
+  const d = objectData();
+  d.bl(entries.length);
+  d.bs(1);
+  d.rc(0);
+  for (const [n] of entries) d.tv(n);
+  const hs = objectHandles(owner);
+  for (const [, t] of entries) hs.h(HANDLE.softOwner, t);
+  enc.put(h, "DICTIONARY", objectBytes(TYPE.DICTIONARY, h, false, d, hs));
+}
+
+/** A DICTIONARYWDFLT (a dictionary with a default entry, the plot style names) with its entries and default. */
+function putDefaultDictionary(enc: Encoder, h: number, owner: number, entries: readonly (readonly [string, number])[], dflt: number): void {
+  const d = objectData();
+  d.bl(entries.length);
+  d.bs(1);
+  d.rc(0);
+  for (const [n] of entries) d.tv(n);
+  const hs = objectHandles(owner);
+  for (const [, t] of entries) hs.h(HANDLE.softOwner, t);
+  hs.h(HANDLE.hardPointer, dflt);
+  enc.put(h, "DICTIONARYWDFLT", objectBytes(TYPE.DICTIONARYWDFLT, h, false, d, hs));
+}
+
+/** Writes the DICTIONARY objects of the OBJECTS section, each with the entries that were written, and the root's additions. */
+function writeDictionaries(dxf: DxfParts, enc: Encoder, fresh: Fresh): void {
+  const dics = (dxf.sections.get("OBJECTS") ?? []).filter((r) => r.type === "DICTIONARY");
+  const dicHandles = new Set(dics.map((r) => handle(r, 5)));
+  const root = rootOf(dxf);
+  for (const dic of dics) {
     const h = handle(dic, 5);
     const names = all(dic, 3);
     const targets = all(dic, 350).map((t) => parseInt(t, 16) || 0);
     const entries: [string, number][] = [];
     names.forEach((n, k) => {
       const t = targets[k] ?? 0;
-      if (enc.objects.has(t)) entries.push([n, t]);
+      // a target is written by now or is one of the dictionaries, all of which are written in this loop
+      if (enc.objects.has(t) || dicHandles.has(t)) entries.push([n, t]);
       else enc.skip("dictionary entry");
     });
-    const d = objectData();
-    d.bl(entries.length);
-    d.bs(1);
-    d.rc(0);
-    for (const [n] of entries) d.tv(n);
-    const hs = objectHandles(handle(dic, 330));
-    for (const [, t] of entries) hs.h(HANDLE.owner, t);
-    enc.put(h, "DICTIONARY", objectBytes(TYPE.DICTIONARY, h, false, d, hs));
+    if (dic === root) {
+      // the named objects the writer adds, unless the DXF already names one
+      const named = new Set(names.map((n) => n.toUpperCase()));
+      for (const [n, t] of [
+        ["ACAD_LAYOUT", fresh.dictLayout],
+        ["ACAD_MLINESTYLE", fresh.dictMline],
+        ["ACAD_PLOTSETTINGS", fresh.dictPlotSettings],
+        ["ACAD_PLOTSTYLENAME", fresh.dictPlotStyle],
+      ] as const) {
+        if (!named.has(n)) entries.push([n, t]);
+      }
+    }
+    putDictionary(enc, h, handle(dic, 330), entries);
   }
+}
+
+/** The layout plot settings and limits sample_2000.dwg's Model and Layout1 carry (the values the file's plot setup has). */
+interface PlotSettings {
+  readonly paper: string;
+  readonly flags: number;
+  readonly margins: readonly number[];
+  readonly paperW: number;
+  readonly paperH: number;
+  readonly canonical: string;
+  readonly rotation: number;
+  readonly plotType: number;
+  readonly paperUnits: number;
+  readonly drawingUnits: number;
+  readonly stdScaleType: number;
+  readonly stdScale: number;
+}
+
+const PLOT_MODEL: PlotSettings = {
+  paper: "none_device",
+  flags: 11952,
+  margins: [6.349999904632568, 19.049999237060547, 6.350006103515625, 19.04998779296875],
+  paperW: 215.89999389648438,
+  paperH: 279.3999938964844,
+  canonical: "ANSI_A_(8.50_x_11.00_Inches)",
+  rotation: 1,
+  plotType: 0,
+  paperUnits: 1,
+  drawingUnits: 78.436453180766,
+  stdScaleType: 0,
+  stdScale: 0.012749174133299766,
+};
+
+const PLOT_LAYOUT: PlotSettings = {
+  paper: "None",
+  flags: 688,
+  margins: [0, 0, 0, 0],
+  paperW: 0,
+  paperH: 0,
+  canonical: "",
+  rotation: 0,
+  plotType: 5,
+  paperUnits: 1,
+  drawingUnits: 1,
+  stdScaleType: 16,
+  stdScale: 1,
+};
+
+/** A 2D point from a DXF header variable (codes 10 and 20), or the default. */
+function point2(dxf: DxfParts, name: string, dflt: readonly [number, number]): [number, number] {
+  const ps = dxf.header.get(name);
+  if (!ps) return [dflt[0], dflt[1]];
+  const v = (code: number, d: number): number => Number(ps.find((p) => p.code === code)?.value ?? d);
+  return [v(10, dflt[0]), v(20, dflt[1])];
+}
+
+/** One LAYOUT object: its plot settings, its name and tab, and its limits and UCS; its block record is its block. */
+function putLayout(enc: Encoder, h: number, owner: number, name: string, tab: number, plot: PlotSettings, block: number, lim: readonly [[number, number], [number, number]]): void {
+  const d = objectData();
+  // the plot settings (AcDbPlotSettings)
+  d.tv(""); // printer configuration file
+  d.tv(plot.paper);
+  d.bs(plot.flags);
+  for (const m of plot.margins) d.bd(m);
+  d.bd(plot.paperW);
+  d.bd(plot.paperH);
+  d.tv(plot.canonical);
+  d.bd(0);
+  d.bd(0); // plot origin
+  d.bs(0); // paper unit
+  d.bs(plot.rotation);
+  d.bs(plot.plotType);
+  d.bd(0);
+  d.bd(0); // window lower left
+  d.bd(0);
+  d.bd(0); // window upper right
+  d.tv(""); // plot view name
+  d.bd(plot.paperUnits);
+  d.bd(plot.drawingUnits);
+  d.tv(""); // style sheet
+  d.bs(plot.stdScaleType);
+  d.bd(plot.stdScale);
+  d.bd(0);
+  d.bd(0); // paper image origin
+  // the layout (AcDbLayout)
+  d.tv(name);
+  d.bs(tab);
+  d.bs(1); // layout flags
+  d.bd3({ x: 0, y: 0, z: 0 }); // insertion base
+  d.rd2(lim[0][0], lim[0][1]);
+  d.rd2(lim[1][0], lim[1][1]);
+  d.bd3({ x: 0, y: 0, z: 0 }); // UCS origin
+  d.bd3({ x: 1, y: 0, z: 0 }); // UCS x direction
+  d.bd3({ x: 0, y: 1, z: 0 }); // UCS y direction
+  d.bd(0); // UCS elevation
+  d.bs(0); // UCS orthographic view
+  d.bd3({ x: 0, y: 0, z: 0 }); // extent minimum
+  d.bd3({ x: 0, y: 0, z: 0 }); // extent maximum
+  // the handle stream: the owner, the extension dictionary, the block record, no active viewport, no UCS
+  const hs = objectHandles(owner);
+  hs.h(HANDLE.softPointer, block);
+  hs.h(HANDLE.softPointer, 0);
+  hs.h(HANDLE.hardPointer, 0);
+  hs.h(HANDLE.hardPointer, 0);
+  enc.put(h, "LAYOUT", objectBytes(TYPE.LAYOUT, h, false, d, hs));
+}
+
+/**
+ * Writes the objects the writer adds to the DXF: the Model and Layout1 layouts and their dictionary, the STANDARD mline
+ * style and its dictionary, the empty plot settings dictionary, and the plot style names with their Normal placeholder.
+ */
+function writeLayoutObjects(dxf: DxfParts, enc: Encoder, fresh: Fresh, modelBlock: number, paperBlock: number): void {
+  const root = rootOf(dxf);
+  const rootHandle = root ? handle(root, 5) : 0;
+  const lim: [[number, number], [number, number]] = [point2(dxf, "$LIMMIN", [0, 0]), point2(dxf, "$LIMMAX", [12, 9])];
+  putLayout(enc, fresh.layoutModel, fresh.dictLayout, "Model", 0, PLOT_MODEL, modelBlock, lim);
+  putLayout(enc, fresh.layoutPaper, fresh.dictLayout, "Layout1", 1, PLOT_LAYOUT, paperBlock, lim);
+  putDictionary(enc, fresh.dictLayout, rootHandle, [
+    ["Layout1", fresh.layoutPaper],
+    ["Model", fresh.layoutModel],
+  ]);
+  // STANDARD: a 2-line mline style (offsets 0.5 and -0.5, colour by layer), its angles 90 degrees, its lines' line types null
+  const d = objectData();
+  d.tv("STANDARD");
+  d.tv("");
+  d.bs(0); // flags
+  d.bs(256); // fill colour, by layer
+  d.bd(Math.PI / 2);
+  d.bd(Math.PI / 2);
+  // each line: its offset, its colour, and before R2018 its line type as an index (32767 is BYLAYER), not a handle
+  d.rc(2);
+  d.bd(0.5);
+  d.bs(256);
+  d.bs(32767);
+  d.bd(-0.5);
+  d.bs(256);
+  d.bs(32767);
+  enc.put(fresh.mline, "MLINESTYLE", objectBytes(TYPE.MLINESTYLE, fresh.mline, false, d, objectHandles(fresh.dictMline)));
+  putDictionary(enc, fresh.dictMline, rootHandle, [["STANDARD", fresh.mline]]);
+  putDictionary(enc, fresh.dictPlotSettings, rootHandle, []);
+  // ACAD_PLOTSTYLENAME: the plot style name Normal, a placeholder that is also the dictionary's default
+  putDefaultDictionary(enc, fresh.dictPlotStyle, rootHandle, [["Normal", fresh.plotNormal]], fresh.plotNormal);
+  enc.put(fresh.plotNormal, "ACDBPLACEHOLDER", objectBytes(TYPE.PLACEHOLDER, fresh.plotNormal, false, objectData(), objectHandles(fresh.dictPlotStyle)));
+}
+
+/** Whether the writer encodes a table record: the VPORT record *Active only (the other tables' records are all encoded). */
+function encodedRecord(table: string, r: Rec): boolean {
+  return table !== "VPORT" || (first(r, 2) ?? "").toUpperCase() === "*ACTIVE";
+}
+
+/**
+ * The VPORT record *Active (the view the file opens on), from its DXF values, in the R2000 field order sample_2000.dwg's
+ * *Active decodes to: the view height and stored aspect, the centre, target and direction, twist, lens and clips, the
+ * view mode (four bits), the render mode, the limits, the grid and snap, the UCS, then three null hard pointers.
+ */
+function vportObject(r: Rec, owner: number, enc: Encoder): void {
+  const h = handle(r, 5);
+  const d = objectData();
+  tableEntryHead(d, first(r, 2) ?? "");
+  const height = num(r, 40, 100);
+  d.bd(height);
+  d.bd(num(r, 41, 1) * height); // the stored value is the aspect ratio times the height
+  d.rd2(num(r, 12), num(r, 22));
+  d.bd3(vec(r, 17));
+  d.bd3(vec(r, 16, UP));
+  d.bd(num(r, 51));
+  d.bd(num(r, 42, 50));
+  d.bd(num(r, 43));
+  d.bd(num(r, 44));
+  const mode = num(r, 71);
+  for (let k = 3; k >= 0; k--) d.bit((mode >> k) & 1); // the view mode, four bits
+  d.rc(0); // render mode
+  d.rd2(num(r, 10), num(r, 20));
+  d.rd2(num(r, 11, 1), num(r, 21, 1));
+  d.bit((mode >> 3) & 1); // UCS follow (bit 3 of the view mode)
+  d.bs(num(r, 72, 1000)); // circle zoom
+  d.bit(num(r, 73, 1)); // fast zoom
+  // the UCS icon: the DXF's 1 and 2 are swapped against the file's; its on and at-origin bits follow
+  const icon = num(r, 74, 3);
+  const u = icon === 1 ? 2 : icon === 2 ? 1 : icon;
+  d.bit(u & 1);
+  d.bit((u >> 1) & 1);
+  d.bit(num(r, 76)); // grid mode
+  d.rd2(num(r, 15, 1), num(r, 25, 1));
+  d.bit(num(r, 75)); // snap mode
+  d.bit(num(r, 77)); // snap style
+  d.bs(num(r, 78)); // snap isometric pair
+  d.bd(num(r, 50)); // snap angle
+  d.rd2(num(r, 13), num(r, 23));
+  d.rd2(num(r, 14, 1), num(r, 24, 1));
+  d.bit(0); // UCS at origin
+  d.bit(1); // UCS on in the viewport
+  d.bd3(vec(r, 110));
+  d.bd3(vec(r, 111, { x: 1, y: 0, z: 0 }));
+  d.bd3(vec(r, 112, { x: 0, y: 1, z: 0 }));
+  d.bd(num(r, 146)); // UCS elevation
+  d.bs(num(r, 79)); // UCS orthographic view
+  const hs = objectHandles(owner);
+  hs.h(HANDLE.hardPointer, 0);
+  hs.h(HANDLE.hardPointer, 0);
+  hs.h(HANDLE.hardPointer, 0);
+  enc.put(h, "VPORT", objectBytes(TYPE.VPORT, h, false, d, hs));
+}
+
+/** The VPORT entity header control: empty (no viewport entity headers are written). */
+function putViewportHeaderControl(enc: Encoder, h: number): void {
+  enc.put(h, "VPORT_ENTITY_HEADER_CONTROL", objectBytes(TYPE.VPORT_ENTITY_HEADER_CONTROL, h, false, objectData(), objectHandles(0)));
+}
+
+/** The CLASSES section's data: each custom class's number, version, application, C++ and DXF names, and its object class. */
+function classesData(): Uint8Array {
+  const d = new BitWriter();
+  for (const [num, cpp, dxfName] of CLASSES) {
+    d.bs(num);
+    d.bs(0);
+    d.tv("ObjectDBX Classes");
+    d.tv(cpp);
+    d.tv(dxfName);
+    d.bit(0);
+    d.bs(OBJECT_CLASS_ID);
+  }
+  return d.finish();
 }
 
 // ---- the file ----------------------------------------------------------------------------------------
@@ -1364,6 +1711,17 @@ function headerValues(dxf: DxfParts, handseed: number, handles: ReadonlyMap<stri
   out.set("VERSIONGUID", guid());
   for (const [name, h] of handles) out.set(name, h);
   return out;
+}
+
+/**
+ * The handle code of a header variable, as sample_2000.dwg gives it: the table controls and the named object dictionary
+ * are hard owners (3), HANDSEED is written with code 0, and every other handle (the current layer, style and line types,
+ * the blocks and the named dictionaries' entries) is a hard pointer (5).
+ */
+function headerHandleCode(name: string): number {
+  if (name === "HANDSEED") return 0;
+  if (name.endsWith("_CONTROL") || name === "DICTIONARY_NAMED_OBJECTS") return HANDLE.hardOwner;
+  return HANDLE.hardPointer;
 }
 
 /** The header section's data: each variable in ODA's order, written in its own type. */
@@ -1415,7 +1773,10 @@ function headerData(items: readonly HeaderItem[], values: ReadonlyMap<string, un
         d.tv(unknown ? "" : textOf(name));
         break;
       case "H":
-        d.h(HANDLE.softPointer, unknown ? 0 : n);
+        // CPSNID is in the header only when CEPSNTYPE is 3 (the reader reads it the same way)
+        if (name === "CPSNID_IF_CEPSNTYPE_3") {
+          if (numberOf("CEPSNTYPE") === 3) d.h(HANDLE.softPointer, 0);
+        } else d.h(headerHandleCode(name), unknown ? 0 : n);
         break;
       default:
         throw new Error(`the header item ${name} has a kind stage 1 does not write (${item.kind})`);
@@ -1425,7 +1786,7 @@ function headerData(items: readonly HeaderItem[], values: ReadonlyMap<string, un
 }
 
 /** The file: its fixed header with the locators, the second copy of the header, the preview, the header, the classes, the objects, the object map and the measurement. */
-function assemble(dxf: DxfParts, enc: Encoder, tables: Tables): { bytes: Uint8Array; report: DwgWriteReport } {
+function assemble(dxf: DxfParts, enc: Encoder, tables: Tables, vpEntHdr: number): { bytes: Uint8Array; report: DwgWriteReport } {
   let maxHandle = 0;
   for (const h of enc.objects.keys()) maxHandle = Math.max(maxHandle, h);
   const seedText = dxf.header.get("$HANDSEED")?.find((p) => p.code === 5)?.value;
@@ -1441,6 +1802,7 @@ function assemble(dxf: DxfParts, enc: Encoder, tables: Tables): { bytes: Uint8Ar
   }
   for (const [name, control] of tables.controls) handles.set(`${name}_CONTROL`, control);
   handles.set("LINETYPE_CONTROL", tables.controls.get("LTYPE") ?? 0);
+  handles.set("VIEWPORT_ENTITY_HEADER_CONTROL", vpEntHdr);
   handles.set("CLAYER", tables.layers.get("0") ?? 0);
   handles.set("TEXTSTYLE", tables.styles.get("STANDARD") ?? 0);
   handles.set("CELTYPE", tables.ltypes.get("BYLAYER") ?? 0);
@@ -1452,7 +1814,7 @@ function assemble(dxf: DxfParts, enc: Encoder, tables: Tables): { bytes: Uint8Ar
   handles.set("BLOCK_RECORD_PAPER_SPACE", spaces.map((r) => (first(r, 2) === "*Paper_Space" ? handle(r, 5) : 0)).find((h) => h !== 0) ?? 0);
 
   const headerSection = sectionBytes(SENTINEL.headerStart, headerData(headerItemsFor(1015), headerValues(dxf, handseed, handles)).finish(), SENTINEL.headerEnd);
-  const classes = sectionBytes(SENTINEL.classesStart, new Uint8Array(0), SENTINEL.classesEnd);
+  const classes = sectionBytes(SENTINEL.classesStart, classesData(), SENTINEL.classesEnd);
   const second = secondHeader();
   const preview = new Uint8Array([...SENTINEL.imageStart, 1, 0, 0, 0, 0]);
 
