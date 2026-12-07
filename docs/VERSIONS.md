@@ -20,7 +20,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
 | [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 6 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
-| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 2 🟡❔ | ⬜ |
+| [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
 | [SketchUp](#sketchup-skp) | 21 | 16 ✅ 5 🟡❔ | 1 ✅ 1 🟡❔ |
 | [Rhino](#rhino-3dm) | 8 | 5 ✅ 3 🟡❔ | 7 ✅ |
@@ -170,10 +170,10 @@ Checked without the program by: LibreDWG's dwgread, ODA File Converter.
 
 | Version | In the file | Year | Import | Export | `--as` | Notes |
 |---|---|---|:-:|:-:|---|---|
-| Revit 2010 |  | 2009 | 🟡 | ⬜ |  | five public 2010 projects from an Autodesk content set open: walls, and the other elements as see-through boxes; one holding only details opens empty |
-| Revit 2011 |  | 2010 | ⬜ | ⬜ |  |  |
-| Revit 2012 |  | 2011 | ⬜ | ⬜ |  |  |
-| Revit 2013 |  | 2012 | ⬜ | ⬜ |  |  |
+| Revit 2010 |  | 2009 | 🟡 | ⬜ |  | thirteen public 2010 projects from an Autodesk content set open: walls, and the other elements as see-through boxes; one holding only details opens empty |
+| Revit 2011 |  | 2010 | 🟡 | ⬜ |  | one public 2011 project opens: 315 elements, all see-through boxes; 2011 families show their release only |
+| Revit 2012 |  | 2011 | 🟡 | ⬜ |  | two public 2012 projects open, their elements as see-through boxes; 2012 families show their categories and types |
+| Revit 2013 |  | 2012 | ⬜ | ⬜ |  | no 2013 project is public; 2013 families show their category and types |
 | Revit 2014 |  | 2013 | 🟡 | ⬜ |  | Autodesk's public 2014 sample projects open: 811 and 249 objects, 351 of the first drawn as see-through boxes |
 | Revit 2015 |  | 2014 | ✅ | ⬜ |  |  |
 | Revit 2016 |  | 2015 | ✅ | ⬜ |  |  |

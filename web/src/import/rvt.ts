@@ -102,11 +102,16 @@ export function readRevit(bytes: Uint8Array, name = ""): RevitFile {
     }
   };
   const basic = stream("BasicFileInfo");
-  if (!basic) throw new Error("this isn't a Revit file");
-  const info = basicFileInfo(basic);
+  // Families saved before Revit 2010 (a partition named "Partitions/017F4THHU727A95DG00233U9TD", not a
+  // number) have no BasicFileInfo: their Global/ElemTable and partitions say they are Revit files, of a
+  // release the file doesn't give.
+  const older = !basic && streams.has("Global/ElemTable") && [...streams.keys()].some((k) => k.startsWith("Partitions/"));
+  if (!basic && !older) throw new Error("this isn't a Revit file");
+  const info: BasicInfo = basic ? basicFileInfo(basic) : { release: null, streamVersion: null, build: null, lines: new Map() };
 
   const partAtom = stream("PartAtom");
-  const family = partAtom !== null;
+  // a family saved by Revit 2011 or earlier has no PartAtom, so its name says it is one
+  const family = partAtom !== null || /\.rfa$/i.test(name);
   const atomBytes = partAtom ?? zipEntry(stream("ProjectInformation"));
   const atom = atomBytes ? parseXml(new TextDecoder().decode(atomBytes)) : null;
   const entry = atom ? child(atom, "entry") : null;

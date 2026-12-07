@@ -346,6 +346,28 @@ check(readRevit(bigFile).worksharing === "Local", "a workshared local copy says 
 
 check(thrown(() => readRevit(new TextEncoder().encode("ISO-10303-21;"))) === "this isn't a Revit file", "a file that isn't a compound file is refused");
 check(thrown(() => readRevit(compoundFile([["WordDocument", new Uint8Array(100)]], 9))) === "this isn't a Revit file", "a compound file with no BasicFileInfo is refused");
+
+// families of Revit 2011 and earlier: no PartAtom (2011), and before 2010 no BasicFileInfo either
+const family2011 = compoundFile(
+  [
+    ["BasicFileInfo", basicFileInfo(3, [], ["Format: 2011", "Build: 20100224_1515"], false)],
+    ["Global/ElemTable", new Uint8Array(64)],
+    ["Partitions/37", new Uint8Array(600)],
+  ],
+  9,
+);
+check(readRevit(family2011, "Window Tag.rfa").kind === "family" && readRevit(family2011, "Window Tag.rvt").kind === "project", "an .rfa with no PartAtom (Revit 2011) is a family, the same bytes named .rvt a project");
+const familyOlder = compoundFile(
+  [
+    ["Global/ElemTable", new Uint8Array(64)],
+    ["Partitions/017F4THHU727A95DG00233U9TD", new Uint8Array(600)],
+    ["Contents", new Uint8Array(200)],
+  ],
+  9,
+);
+const older = readRevit(familyOlder, "Arched Window.rfa");
+check(older.kind === "family" && older.release === null && older.streamVersion === null && older.build === null, "a family from before Revit 2010 (no BasicFileInfo, a partition named by letters) reads, its release unknown");
+check(thrown(() => readRevit(compoundFile([["Global/ElemTable", new Uint8Array(64)]], 9))) === "this isn't a Revit file", "an ElemTable with no partition is still refused");
 const cut = projectBytes.subarray(0, 512 * 3);
 check(/cut short|damaged/.test(thrown(() => readRevit(cut))), "a file cut short is refused with a message");
 const looped = projectBytes.slice();

@@ -154,8 +154,10 @@ const DXF_NOTE: Record<string, string> = {
 const DXF_WRITE = new Set(["2000", "2004", "2007", "2010", "2013", "2018"]);
 
 const REVIT: readonly VersionRow[] = [
-  row("2010", "Revit 2010", 2009, undefined, "part", "no", "five public 2010 projects from an Autodesk content set open: walls, and the other elements as see-through boxes; one holding only details opens empty"),
-  ...[2011, 2012, 2013].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "no", "no")),
+  row("2010", "Revit 2010", 2009, undefined, "part", "no", "thirteen public 2010 projects from an Autodesk content set open: walls, and the other elements as see-through boxes; one holding only details opens empty"),
+  row("2011", "Revit 2011", 2010, undefined, "part", "no", "one public 2011 project opens: 315 elements, all see-through boxes; 2011 families show their release only"),
+  row("2012", "Revit 2012", 2011, undefined, "part", "no", "two public 2012 projects open, their elements as see-through boxes; 2012 families show their categories and types"),
+  row("2013", "Revit 2013", 2012, undefined, "no", "no", "no 2013 project is public; 2013 families show their category and types"),
   row("2014", "Revit 2014", 2013, undefined, "part", "no", "Autodesk's public 2014 sample projects open: 811 and 249 objects, 351 of the first drawn as see-through boxes"),
   ...[2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => row(String(y), `Revit ${y}`, y - 1, undefined, "yes", "no")),
 ];

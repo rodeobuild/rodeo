@@ -185,7 +185,7 @@ export const RELEASES: readonly Release[] = [
 - Converting a DXF or DWG draws its turned, cut, mirrored and shape-clipped pictures as the editor does, where it drew their outlines.
 - The command line finds a DXF's, DWG's or SVG's pictures in the drawing's folder, by name, and names those it can't find.
 - JPEG pictures in metafiles, PDFs and converted drawings decode with smooth colour, as browsers show them, and converted turned or shape-clipped pictures have smooth edges.
-- Revit 2010 projects open, with their levels and walls.
+- Revit 2010 to 2012 projects open, with their levels and walls, and Revit families from before 2012 show their details where some were refused.
 - Scanned PDF pages in fax format (CCITT Group 3 and 4) come in as pictures, where they were left out.
 - DXF and DWG pictures clipped in inside mode show outside their boundary, and faded pictures come in see-through by their fade.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
