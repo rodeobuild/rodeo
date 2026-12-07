@@ -356,10 +356,12 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "skp":
       return (await import("../import/skp.ts")).parseSkp(bytes);
     case "step":
-    case "iges": {
+    case "iges":
+    case "brep": {
       progress("Loading the STEP and IGES reader");
-      const { readStep, readIges } = await import("../import/step.ts");
+      const { readStep, readIges, readBrep } = await import("../import/step.ts");
       const load = () => libraries().occtFresh();
+      if (id === "brep") return readBrep(bytes, load);
       return id === "step" ? readStep(bytes, load) : readIges(bytes, load);
     }
     case "sat": {

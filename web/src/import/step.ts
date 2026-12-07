@@ -63,6 +63,29 @@ export async function readStep(bytes: Uint8Array, load: OcctLoader, options: Rea
 }
 
 /**
+ * An OpenCascade BREP file (.brep, .brp, the old .rle): the one shape BRepTools wrote, as a tree of parts. The file has
+ * no unit; OpenCascade's own is the millimetre, so its numbers are taken as millimetres, z up. A file that is not a
+ * BREP (no "CASCADE Topology" line near its start) is refused before occt reads it, as occt fails on it silently.
+ */
+export async function readBrep(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 256));
+  // BinTools' binary file starts "Open CASCADE Topology V1 (c) Open Cascade"; the text file has "CASCADE Topology V1, (c)
+  // Matra-Datavision" on its first line or after Draw's "DBRep_DrawableShape"
+  if (/^\s*Open CASCADE Topology/.test(head)) throw new Error("this is a binary BREP file, which Rodeo doesn't read: write it as text BREP (BRepTools::Write) or export STEP");
+  const version = /^\s*(?:DBRep_DrawableShape\s+)?CASCADE Topology V(\d+)/.exec(head);
+  if (!version) throw new Error("not an OpenCascade BREP file: it has no CASCADE Topology line");
+  let file: MeshFile;
+  try {
+    file = await readShapes("BREP", [bytes], (occt, b, p) => occt.ReadBrepFile(b, p), load, options.progress);
+  } catch (e) {
+    // a shape of edges, wires or vertices only has nothing to mesh: say so rather than that it could not be read
+    if (!/^Fa\s*$/m.test(new TextDecoder("latin1").decode(bytes))) throw new Error("this BREP file holds only edges, wires or points, no faces: Rodeo draws a BREP's faces");
+    throw e;
+  }
+  return { ...file, warnings: [...(file.warnings ?? []), `BREP topology version ${version[1]}; no unit in the file, read as millimetres`] };
+}
+
+/**
  * A STEP file's bytes as Part 21 text. A zipped one (.stpz: a zip holding one .stp or .step file) is unzipped to
  * that member, and a gzipped one (the .stpZ of STEMFIE's and KiCad's libraries, which is gzip, not zip) is inflated.
  * Other bytes are given back as they are. A zip with no STEP member, or with several, is refused with the reason.

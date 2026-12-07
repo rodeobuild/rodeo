@@ -272,6 +272,12 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** a STEP file with no shapes in it (wires only) is refused with that said. An IGES file is read whole, so one far past 25 MB can come in with shapes missing. OpenCascade reads some IGES files at the wrong unit; Rodeo puts them back to their own size by measuring the file's lines, points, arcs, ellipses and curves, so a file of untrimmed surfaces of revolution alone can still come in at the wrong size.
 
+### OpenCascade BREP
+
+**Import OpenCascade BREP…** reads OpenCascade's own shape files (`.brep`, and FreeCAD's `.brp`), as written by FreeCAD, CadQuery, build123d and pythonocc: each solid of the shape comes in as a mesh, meshed by OpenCascade as STEP files are. A BREP file has no unit, so its numbers are taken as millimetres, OpenCascade's own. A `.brep` also opens with **File › Open** or a drop.
+
+**Limits:** a shape of edges or wires alone, with no faces, is refused. Binary BREP files (written by OpenCascade's BinTools) are refused: write the shape as text BREP, or export STEP.
+
 ### ACIS (SAT and SAB)
 
 **File › Import › Import ACIS…** (or **File › Open**, or dropping a `.sat` or `.sab`) reads an ACIS solid file, the kind many CAD programs export (Inventor, SpaceClaim, ANSYS and others write it). Each body comes in as a mesh, coloured as the file colours its faces and bodies, meshed by the same OpenCascade reader as STEP. The file's own units are kept, scaled by the size its header gives.

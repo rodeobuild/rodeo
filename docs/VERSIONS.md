@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 307 versions of 70 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 311 versions of 71 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -53,6 +53,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [AutoCAD DXF](#autocad-dxf-dxf) | 19 | 13 ✅ 3 🟡❔ | 6 ✅ 1 🟡❔ |
 | [IFC](#ifc-ifc) | 9 | 3 ✅ 3 🟡❔ | 3 ✅ |
 | [STEP](#step-stp-step) | 3 | 2 ✅ 1 🟡❔ | 3 ✅ |
+| [OpenCascade BREP](#opencascade-brep-brep-brp) | 4 | 2 ✅ 1 🟡❔ | ⬜ |
 | [IGES](#iges-igs-iges) | 4 | 1 ✅ 3 🟡❔ | 1 🟡❔ |
 | [Parasolid](#parasolid-x_t-x_b) | 1 | 1 🟡❔ | ⬜ |
 | [ACIS](#acis-sat-sab) | 3 | 3 🟡❔ | ⬜ |
@@ -441,6 +442,15 @@ Checked without the program by: OpenCascade reads it back (occt-import-js, and t
 | AP203 (configuration controlled design) | CONFIG_CONTROL_DESIGN | 1994 | ✅ | ✅ | `ap203` | the CAx-IF's AS1 assembly in AP203 edition 2 reads; written as edition 1, which has no colours or layers, so they are left out |
 | AP214 (automotive design) | AUTOMOTIVE_DESIGN | 2001 | ✅ | ✅ | `ap214` (default) | the CAx-IF's AS1 assembly and an Inventor assembly read |
 | AP242 edition 1 (managed model-based 3D engineering) | AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF | 2014 | 🟡 | ✅ | `ap242` | Rodeo's own AP242 files read back; the one outside file tried held no shapes |
+
+### OpenCascade BREP (.brep, .brp)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| CASCADE Topology V1 | CASCADE Topology V1, (c) Matra-Datavision |  | ✅ | ⬜ |  | OpenCascade's public sample shapes and FreeCAD's parts: faces meshed by OpenCascade, taken as millimetres; a shape with no faces is refused |
+| CASCADE Topology V2 | CASCADE Topology V2 |  | ❔ | ⬜ |  | the same reader (adds triangulation normals); no public file written by OpenCascade found |
+| CASCADE Topology V3 | CASCADE Topology V3 |  | ✅ | ⬜ |  | public test shapes (a box, a cone, a torus) read |
+| BinTools binary BREP | Open CASCADE Topology V1 (binary) |  | ⬜ | ⬜ |  | refused: write it as text BREP or export STEP |
 
 ### IGES (.igs, .iges)
 

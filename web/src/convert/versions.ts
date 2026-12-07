@@ -373,6 +373,12 @@ export const LEDGER: readonly FormatVersions[] = [
   },
   { format: "ifc", name: "IFC", extensions: ["ifc"], group: "exchange", writes: "4", check: "IfcOpenShell's validate; the buildingSMART validation service", versions: IFC },
   { format: "step", name: "STEP", extensions: ["stp", "step"], group: "exchange", writes: "ap214", check: "OpenCascade reads it back (occt-import-js, and the OCP Python package), and each entity is checked against the schema's EXPRESS", versions: STEP },
+  { format: "brep", name: "OpenCascade BREP", extensions: ["brep", "brp"], group: "exchange", versions: [
+    row("V1", "CASCADE Topology V1", undefined, "CASCADE Topology V1, (c) Matra-Datavision", "yes", "no", "OpenCascade's public sample shapes and FreeCAD's parts: faces meshed by OpenCascade, taken as millimetres; a shape with no faces is refused"),
+    row("V2", "CASCADE Topology V2", undefined, "CASCADE Topology V2", "untested", "no", "the same reader (adds triangulation normals); no public file written by OpenCascade found"),
+    row("V3", "CASCADE Topology V3", undefined, "CASCADE Topology V3", "yes", "no", "public test shapes (a box, a cone, a torus) read"),
+    row("binary", "BinTools binary BREP", undefined, "Open CASCADE Topology V1 (binary)", "no", "no", "refused: write it as text BREP or export STEP"),
+  ] },
   { format: "iges", name: "IGES", extensions: ["igs", "iges"], group: "exchange", writes: "5.3", check: "OpenCascade reads it back", versions: IGES },
   { format: "x_t", name: "Parasolid", extensions: ["x_t", "x_b"], group: "exchange", versions: single("any", "Parasolid text and binary", undefined, undefined, "part", "no", "the bodies inside Vectorworks, SolidWorks and NX files are read; a .x_t file on its own isn't opened yet") },
   { format: "sat", name: "ACIS", extensions: ["sat", "sab"], group: "exchange", versions: [

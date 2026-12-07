@@ -2,7 +2,7 @@
 
 Programs and formats with no ledger page yet, from the open-source survey of CAD, BIM and 3D programs (2026-12-05). When you start on one, make its page from [_template.md](_template.md) and take its row out of this list. A program whose formats all have pages isn't listed.
 
-132 programs and standards.
+130 programs and standards.
 
 ## Architecture and BIM
 
@@ -35,9 +35,7 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Program or standard | Formats with no page | Built as | Spec | Versions known |
 |---|---|---|---|--:|
 | CadQuery | .vtk | per exporter |  | 1 |
-| Mayo | .brep | per format |  | 1 |
-| OpenCASCADE (OCCT) | .brep .vtk | per format |  | 1 |
-| pythonocc | .brep | per OCCT module |  | 1 |
+| OpenCASCADE (OCCT) | .vtk | per format |  | 1 |
 | STEP (ISO 10303) | .stpx .stpz | ISO 10303-21 clear-text, XML | closed | 5 |
 | VDA-FS | .vda | text | closed | 2 |
 

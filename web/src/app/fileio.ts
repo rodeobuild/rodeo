@@ -78,6 +78,7 @@ const MODEL_TYPES: FilePickerType[] = [
   { description: "3D Tiles tile", accept: { "application/octet-stream": [".b3dm", ".i3dm", ".pnts", ".cmpt"] } },
   { description: "IFC model", accept: { "application/octet-stream": [".ifc", ".ifczip", ".ifcxml"] } },
   { description: "STEP or IGES model", accept: { "model/step": [".stp", ".step", ".stpz"], "model/iges": [".igs", ".iges"] } },
+  { description: "OpenCascade BREP shape", accept: { "application/octet-stream": [".brep", ".brp"] } },
   { description: "CAD part", accept: { "application/octet-stream": [".sldprt", ".ipt", ".fcstd", ".f3d", ".prt"] } },
   { description: "FBX, Collada or Google Earth model", accept: { "application/octet-stream": [".fbx", ".dae", ".kmz"] } },
   { description: "OBJ, glTF, 3DS, STL, PLY or 3MF model", accept: { "application/octet-stream": [".obj", ".glb", ".gltf", ".3ds", ".stl", ".ply", ".3mf"] } },

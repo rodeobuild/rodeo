@@ -49,6 +49,8 @@ export interface OcctResult {
 export interface Occt {
   ReadStepFile(content: Uint8Array, params: OcctParams | null): OcctResult;
   ReadIgesFile(content: Uint8Array, params: OcctParams | null): OcctResult;
+  /** OpenCascade's own BREP file (BRepTools text, "CASCADE Topology V1" to V3): one shape, in the file's own numbers */
+  ReadBrepFile(content: Uint8Array, params: OcctParams | null): OcctResult;
 }
 
 /** Gives an occt-import-js instance: the same one each time where it can, or a fresh one (STEP batches, step.ts). */

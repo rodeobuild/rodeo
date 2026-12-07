@@ -626,6 +626,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
             { label: "Import Rhino 3DM…", enabled: hasLayer, run: () => actions.importMesh("3dm") },
             { label: "Import STEP…", enabled: hasLayer, run: () => actions.importMesh("step") },
             { label: "Import IGES…", enabled: hasLayer, run: () => actions.importMesh("iges") },
+            { label: "Import OpenCascade BREP…", enabled: hasLayer, run: () => actions.importMesh("brep") },
             { label: "Import ACIS…", enabled: hasLayer, run: () => actions.importMesh("sat") },
             { label: "Import CAD Parts…", enabled: hasLayer, run: () => actions.importMesh("native") },
             { label: "Import FBX…", enabled: hasLayer, run: () => actions.importMesh("fbx") },

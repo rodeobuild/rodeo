@@ -56,6 +56,7 @@ export const FORMATS: readonly FormatInfo[] = [
   { id: "usdz", name: "USD", long: "Universal Scene Description", readExtensions: ["usdz", "usd", "usda", "usdc"], writeExtensions: ["usdz"], kind: "3d", mime: "model/vnd.usdz+zip" },
   { id: "blend", name: "Blender", long: "Blender file", readExtensions: ["blend"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "step", name: "STEP", long: "STEP", readExtensions: ["stp", "step", "stpz"], writeExtensions: ["stp", "step"], kind: "3d", mime: "model/step" },
+  { id: "brep", name: "BREP", long: "OpenCascade BREP", readExtensions: ["brep", "brp"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "iges", name: "IGES", long: "IGES", readExtensions: ["igs", "iges"], writeExtensions: ["igs", "iges"], kind: "3d", mime: "model/iges" },
   { id: "sat", name: "ACIS", long: "ACIS solid (SAT and SAB)", readExtensions: ["sat", "sab"], writeExtensions: [], kind: "3d", mime: "application/octet-stream" },
   { id: "wrl", name: "VRML", long: "VRML and X3D", readExtensions: ["wrl", "wrz", "x3d", "x3dv", "x3dz"], writeExtensions: [], kind: "3d", mime: "model/vrml" },

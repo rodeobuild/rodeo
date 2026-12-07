@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "i3s" | "skp" | "ndw" | "step" | "iges" | "brep" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -88,7 +88,7 @@ function facesIn(faces: number, share: number): number {
 type Asks = "obj" | "3ds" | "stl" | "ply" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox";
 const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply", "abc", "off", "ac", "x", "ms3d", "vox"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
-const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "i3s", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
+const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "i3s", "skp", "step", "iges", "brep", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
 const FORMAT_NAME: Record<Format, string> = {
   obj: "OBJ",
@@ -123,6 +123,7 @@ const FORMAT_NAME: Record<Format, string> = {
   skp: "SketchUp",
   ndw: "Allplan",
   step: "STEP",
+  brep: "OpenCascade BREP",
   iges: "IGES",
   sat: "ACIS",
   native: "CAD",
@@ -170,6 +171,7 @@ const A_FORMAT: Record<Format, string> = {
   skp: "a SketchUp",
   ndw: "an Allplan",
   step: "a STEP",
+  brep: "an OpenCascade BREP",
   iges: "an IGES",
   sat: "an ACIS",
   native: "a CAD",
@@ -216,6 +218,7 @@ const ACCEPT: Record<Format, string> = {
   skp: ".skp",
   ndw: ".ndw,.cfg",
   step: ".stp,.step,model/step",
+  brep: ".brep,.brp",
   iges: ".igs,.iges,model/iges",
   sat: ".sat,.sab",
   native: ".sldprt,.ipt,.fcstd,.f3d,.prt",
@@ -268,6 +271,7 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["skp", /\.skp$/i],
   ["ndw", /\.ndw$/i],
   ["step", /\.(stp|step|stpz)$/i],
+  ["brep", /\.(brep|brp)$/i],
   ["iges", /\.(igs|iges)$/i],
   ["sat", /\.(sat|sab)$/i],
   // a .prt is NX or Creo; cadmpeg tells them apart when it reads the file
@@ -666,8 +670,9 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
     case "skp":
       return (await import("../import/skp.ts")).parseSkp(bytes);
     case "step":
-    case "iges": {
-      const { readStep, readIges } = await import("../import/step.ts");
+    case "iges":
+    case "brep": {
+      const { readStep, readIges, readBrep } = await import("../import/step.ts");
       // each batch of a big STEP file is read by a fresh instance: the last one's memory stays while it lives
       const load = () => {
         releaseOcct();
@@ -675,6 +680,7 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       };
       const progress = (text: string): void => c?.card?.detail(text);
       try {
+        if (format === "brep") return await readBrep(bytes, load, { progress });
         return format === "step" ? await readStep(bytes, load, { progress }) : await readIges(bytes, load);
       } finally {
         releaseOcct();

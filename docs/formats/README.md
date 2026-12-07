@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-75 pages, 4163 parts: 554 ✅, 2557 🟡, 358 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+76 pages, 4179 parts: 568 ✅, 2559 🟡, 358 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -92,6 +92,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [JT (.jt)](jt.md) | 36 | 7 | 20 | 2 | 7 | 19% | 75% | 2026-12-07 | Normals, colours and texture coordinates of the topologically compressed rep (JT 9 and 10: the Deering normal… |
 | [Parasolid (.x_t, .x_b)](x_t.md) | 33 | 0 | 20 | 4 | 9 | 0% | 61% | 2026-12-06 | Open a bare `.x_b` file through the bare path and show its triangles (the path exists in cadmpeg; Rodeo has n… |
 | [USITT ASCII lighting (.asc)](usitt.md) | 19 | 0 | 14 | 0 | 5 | 0% | 74% | 2026-12-06 | Find the convention's text (a copy of the USITT ASCII 3.0 document, or a public console or visualiser export… |
+| [OpenCascade BREP (.brep, .brp)](brep.md) | 16 | 14 | 2 | 0 | 0 | 88% | 100% | 2026-12-07 | Find a V2 file written by OpenCascade (an OCCT 7.0 to 7.5 era tool) and tick V2. |
 
 ### 3D models and scenes
 
