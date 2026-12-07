@@ -26,7 +26,7 @@ import { dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, dwgSource, fil
 import { headerItemsFor, type HeaderKind } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { dwgCrc16, r2007HeaderMeeting } from "./dwgR2007Layout.ts";
-import { auxTimesOf, fileDepsOf, templateMeasurement, timestampDate } from "./dwgFileSections.ts";
+import { auxTimesOf, fileDepsOf, objFreeSpaceOf, templateMeasurement, timestampDate, xrefManifestOf } from "./dwgFileSections.ts";
 import { proxyGraphic } from "./dwgProxy.ts";
 import { tokenizeAcis } from "./acis.ts";
 import type { MeshView } from "./mesh.ts";
@@ -1877,6 +1877,23 @@ function sunObj(v: number, handle: number): Obj {
   new DataView(badTime.buffer).setInt32(75, 90000000, true);
   check(auxTimesOf(badTime) === undefined, "AuxHeader: a time with milliseconds past a day is not read, so no time is given");
   check(auxTimesOf(auxBytes.subarray(0, 80)) === undefined, "AuxHeader: a section too short for its times reads nothing");
+  // the later R2018 layout (129 bytes, as AutoCAD and ODA write it in five public 2018 files): the save count at 9 and
+  // again at 109, TDCREATE at 69, TDUPDATE at 77, HANDSEED at 85; the spec's places hold no times there
+  const aux18 = new Uint8Array(129);
+  const aux18View = new DataView(aux18.buffer);
+  aux18.set([0xff, 0x77, 0x01, 0x21, 0x00, 0x00, 0x00, 0x04, 0x00]);
+  aux18View.setInt32(9, 24, true);
+  aux18View.setInt32(69, 2454762, true);
+  aux18View.setInt32(73, 70510234, true);
+  aux18View.setInt32(77, 2458691, true);
+  aux18View.setInt32(81, 57944000, true);
+  aux18View.setInt32(85, 2493, true);
+  aux18View.setInt32(109, 24, true);
+  const times18 = auxTimesOf(aux18);
+  check(times18?.saves === 24 && times18.created === "2008-10-22T19:35:10.234Z" && times18.updated === "2019-07-26T16:05:44.000Z" && times18.handleSeed === 2493, `AuxHeader, the later R2018 layout: the save count at 9, the times at 69 and 77 and the handle seed at 85 are read (${JSON.stringify(times18)})`);
+  const aux18Odd = new Uint8Array(aux18);
+  new DataView(aux18Odd.buffer).setInt32(109, 25, true);
+  check(auxTimesOf(aux18Odd) === undefined, "AuxHeader, the later R2018 layout: read only when its two save counts agree");
 
   // AcDb:Template (section 22): $MEASUREMENT is the last 16-bit value, 4 bytes before 2007 and 6 from 2007 on
   check(templateMeasurement(new Uint8Array([0, 0, 1, 0])) === 1 && templateMeasurement(new Uint8Array([1, 0, 0, 0, 0, 0])) === 0, "Template: $MEASUREMENT is the last 16-bit value of a 4-byte or a 6-byte section (metric 1, English 0)");
@@ -1901,6 +1918,41 @@ function sunObj(v: number, handle: number): Obj {
   const deps16 = fileDepsOf(depFile(true), 1027);
   check(deps16?.length === 1 && deps16[0]?.name === "arial.ttf" && deps16[0].found === "C:\\Windows\\FONTS\\", `FileDepList: a UTF-16 list (2007 on) reads its names with byte lengths (${JSON.stringify(deps16)})`);
   check(fileDepsOf(concat(depFile(false), new Uint8Array([0])), 1018) === undefined, "FileDepList: a list with bytes after its last file is not read");
+
+  // AcDb:ObjFreeSpace (section 21): the 53-byte form of R2004 and R2007 and the 89-byte form of R2010 on. The time is the
+  // one AuxHeader gives above; the count byte is 4 and four (or eight) 64-bit values follow it.
+  const ofs53 = new Uint8Array(53);
+  const ofsView = new DataView(ofs53.buffer);
+  ofsView.setInt32(0, -65536, true);
+  ofsView.setUint32(4, 863, true);
+  ofsView.setInt32(8, 2458691, true);
+  ofsView.setInt32(12, 57944000, true);
+  ofsView.setUint8(20, 4);
+  [0x32, 0x64, 0x200, 0xffffffff].forEach((v, i) => ofsView.setUint32(21 + 8 * i, v, true));
+  const o53 = objFreeSpaceOf(ofs53);
+  check(o53?.form === 53 && o53.updated === "2019-07-26T16:05:44.000Z" && o53.objectsOffset === 0 && o53.count === 4 && JSON.stringify(o53.values) === "[50,100,512,4294967295]", `ObjFreeSpace, 53-byte form: the update time, the objects offset (0) and the four 64-bit values (${JSON.stringify(o53)})`);
+  const ofs89 = new Uint8Array(89);
+  const ofsWide = new DataView(ofs89.buffer);
+  ofsWide.setUint32(8, 3300, true);
+  ofsWide.setInt32(16, 2458691, true);
+  ofsWide.setInt32(20, 57944000, true);
+  ofsWide.setUint8(24, 4);
+  [0x32, 0, 0x64, 0, 0x200, 0, 0xffffffff, 0].forEach((v, i) => ofsWide.setUint32(25 + 8 * i, v, true));
+  const o89 = objFreeSpaceOf(ofs89);
+  check(o89?.form === 89 && o89.approxHandles === 3300 && o89.lead === 0 && o89.updated === "2019-07-26T16:05:44.000Z" && o89.values.length === 8 && o89.values[6] === 4294967295, `ObjFreeSpace, 89-byte form: the approximate handle count, the update time and the eight values with their high halves (${JSON.stringify(o89)})`);
+  check(objFreeSpaceOf(new Uint8Array(60)) === undefined && objFreeSpaceOf(new Uint8Array(89)) === undefined, "ObjFreeSpace: a length other than 53 or 89 is not read, and a count byte other than 4 is refused");
+  const ofsBadTime = new Uint8Array(ofs89);
+  new DataView(ofsBadTime.buffer).setInt32(20, 90000000, true);
+  check(objFreeSpaceOf(ofsBadTime)?.updated === undefined && objFreeSpaceOf(ofsBadTime)?.approxHandles === 3300, "ObjFreeSpace: a time out of range leaves the time out, and the rest of the record still reads");
+
+  // AcDb:XrefManifest: an 8-byte length, then UTF-8 JSON (the layout of AC1021/block_acad2027.dwg, 329 bytes)
+  const manifestText = '{\n    "xrefs": [\n        {\n            "path": "TXT",\n            "handle": "55",\n            "class": "AcDbTextStyleTableRecord"\n        }\n    ],\n    "version": "1.0",\n    "wasFullSave": "true"\n}\n';
+  const manifestBytes = Buffer.from(manifestText, "utf8");
+  const xm = xrefManifestOf(concat(le(manifestBytes.length, 8), new Uint8Array(manifestBytes)));
+  check(xm?.version === "1.0" && xm.wasFullSave === true && xm.xrefs.length === 1 && xm.xrefs[0]?.path === "TXT" && xm.xrefs[0].handle === 0x55 && xm.xrefs[0].class === "AcDbTextStyleTableRecord", `XrefManifest: the entries, their hex handles and the version read back (${JSON.stringify(xm)})`);
+  check(xrefManifestOf(concat(le(manifestBytes.length + 1, 8), new Uint8Array(manifestBytes))) === undefined, "XrefManifest: a length that is not the text's byte count is not read");
+  check(xrefManifestOf(concat(le(4, 8), new Uint8Array(Buffer.from("{}\n", "utf8")))) === undefined && xrefManifestOf(concat(le(3, 8), new Uint8Array([0xff, 0xfe, 0x7b]))) === undefined, "XrefManifest: text that is not the manifest's JSON, or not UTF-8, is not read");
+  check(xrefManifestOf(concat(le(manifestBytes.length, 8), new Uint8Array(Buffer.from(manifestText.replace('"55"', '"5G"'), "utf8")))) === undefined, "XrefManifest: a handle that is not hex is not read");
 
   // R2004: a block lists its owned objects; they draw in that order, whatever order the file puts them in
   const owned = parseDwg(r2004([layer(1018, 0x10, "Walls"), block(1018, 0x1f, "*Model_Space", { x: 0, y: 0 }, [0x41, 0x40]), ...lines(1018)]));
@@ -3046,6 +3098,21 @@ if (samples) {
     // the last save AppInfoHistory lists is the save AuxHeader's TDUPDATE gives, to the second and in the same UTC time
     const lastSaved = settings?.savedBy.at(-1)?.saved;
     if (settings?.updated !== undefined && lastSaved !== undefined) check(settings.updated.slice(0, 19) === lastSaved.slice(0, 19), `${name}: AuxHeader's update time is the last save in AppInfoHistory (${settings.updated.slice(0, 19)} vs ${lastSaved})`);
+    // AcDb:ObjFreeSpace: 53 bytes in R2004 and R2007, 89 from R2010; its time is AuxHeader's TDUPDATE, or an hour after it in
+    // LibreDWG's April 2018 R2018 files (dwg.md, Open questions); the four values the ODA names are the same in every file
+    const free = settings?.freeSpace;
+    const code = String.fromCharCode(...bytes.subarray(0, 6));
+    if (free) {
+      const wide = !/^AC10(18|21)$/.test(code);
+      const ms = settings?.updated !== undefined && free.updated !== undefined ? Date.parse(free.updated) - Date.parse(settings.updated) : NaN;
+      const values = JSON.stringify(free.values.filter((_, i) => !wide || i % 2 === 0));
+      console.log(`info  ${name}: ObjFreeSpace ${free.form} bytes, updated ${free.updated ?? "none"} (${Number.isNaN(ms) ? "no AuxHeader time" : ms === 0 ? "AuxHeader's" : `${ms / 3600000} h after AuxHeader's`}), values ${values}${free.approxHandles !== undefined ? `, about ${free.approxHandles} handles` : ""}`);
+      check(free.form === (wide ? 89 : 53), `${name}: ObjFreeSpace is ${wide ? 89 : 53} bytes in ${code} (${free.form})`);
+      check(ms === 0 || ms === 3600000 || Number.isNaN(ms), `${name}: ObjFreeSpace's time is AuxHeader's update time, or an hour after it (${free.updated} vs ${settings?.updated})`);
+      check(values === "[50,100,512,4294967295]" && (!wide || free.values.every((v, i) => i % 2 === 0 || v === 0)), `${name}: ObjFreeSpace's four values are 0x32, 0x64, 0x200 and 0xFFFFFFFF (${JSON.stringify(free.values)})`);
+    } else if (/^AC10(1[89]|2\d|3\d)$/.test(code)) console.log(`note  ${name}: no ObjFreeSpace read`);
+    const manifest = settings?.xrefManifest;
+    if (manifest) console.log(`info  ${name}: XrefManifest version ${manifest.version}, full save ${manifest.wasFullSave}, ${manifest.xrefs.map((x) => `${x.class} ${x.path} @${x.handle.toString(16)}`).join("; ")}`);
     const dxfFolder = join(samples, "..", "dxf", dirname(name));
     const twinPaths = [path.replace(/\.dwg$/i, ".dxf"), path.replace(/\.dwg$/i, "_ascii.dxf"), join(dxfFolder, `${basename(path, ".dwg")}.dxf`)].filter((t) => existsSync(t));
     if (twinPaths.length === 0 || DIFFERENT_SAVES.has(path.split("/").pop() ?? "") || PROXY_MULTILEADER_TWINS.has(name)) continue;

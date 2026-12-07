@@ -12,7 +12,7 @@ import { clipOf } from "./xclip.ts";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
 import { headerItemsFor } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
-import { auxTimesOf, fileDepsOf, templateMeasurement, type DwgFileDep } from "./dwgFileSections.ts";
+import { auxTimesOf, fileDepsOf, objFreeSpaceOf, templateMeasurement, xrefManifestOf, type DwgFileDep, type DwgObjFreeSpace, type DwgXrefManifest } from "./dwgFileSections.ts";
 import {
   ACIS_TYPES,
   aciColor,
@@ -226,6 +226,10 @@ export interface DwgFileInfo {
   readonly dependencies?: readonly DwgFileDep[];
   /** every header variable the reader decoded, by ODA name, with its value (see DwgHeaderValue; from R2007 the handles are left out) */
   readonly variables?: ReadonlyMap<string, DwgHeaderValue>;
+  /** AcDb:ObjFreeSpace (R2004 on): its update time and the values the ODA names, kept as data (dwgFileSections.ts) */
+  readonly freeSpace?: DwgObjFreeSpace;
+  /** AcDb:XrefManifest, where the file has one: the records it lists, kept as data */
+  readonly xrefManifest?: DwgXrefManifest;
 }
 
 /** The summary fields of a drawing (AcDb:SummaryInfo): its title, subject, author, keywords, comments, who saved it last, revision and hyperlink base. */
@@ -433,14 +437,14 @@ function sections18(f: DwgFile): Map<string, Uint8Array> {
   return out;
 }
 
-const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo", "AcDb:AuxHeader", "AcDb:AppInfoHistory", "AcDb:RevHistory", "AcDb:Template", "AcDb:FileDepList"]);
+const WANTED = new Set(["AcDb:Header", "AcDb:Classes", "AcDb:Handles", "AcDb:AcDbObjects", "AcDb:AcDsPrototype_1b", "AcDb:SummaryInfo", "AcDb:Preview", "AcDb:AppInfo", "AcDb:AuxHeader", "AcDb:AppInfoHistory", "AcDb:RevHistory", "AcDb:Template", "AcDb:FileDepList", "AcDb:ObjFreeSpace", "AcDb:XrefManifest"]);
 
 /**
- * The save count, times, handle seed, $MEASUREMENT and file list of a drawing, from AcDb:AuxHeader, AcDb:Template and
- * AcDb:FileDepList (see dwgFileSections.ts). Each field is left out when its section is missing or does not read.
+ * The save count, times, handle seed, $MEASUREMENT, file list, free-space record and xref manifest of a drawing, from
+ * AcDb:AuxHeader, AcDb:Template, AcDb:FileDepList, AcDb:ObjFreeSpace and AcDb:XrefManifest (see dwgFileSections.ts). Each field is left out when its section is missing or does not read.
  */
 function settingsOf(sections: ReadonlyMap<string, Uint8Array>, v: number): Partial<DwgFileInfo> {
-  const out: { saves?: number; created?: string; updated?: string; handleSeed?: number; measurement?: number; dependencies?: readonly DwgFileDep[] } = {};
+  const out: { saves?: number; created?: string; updated?: string; handleSeed?: number; measurement?: number; dependencies?: readonly DwgFileDep[]; freeSpace?: DwgObjFreeSpace; xrefManifest?: DwgXrefManifest } = {};
   const aux = sections.get("AcDb:AuxHeader");
   const times = aux ? auxTimesOf(aux) : undefined;
   if (times) {
@@ -455,6 +459,12 @@ function settingsOf(sections: ReadonlyMap<string, Uint8Array>, v: number): Parti
   const list = sections.get("AcDb:FileDepList");
   const dependencies = list ? fileDepsOf(list, v) : undefined;
   if (dependencies) out.dependencies = dependencies;
+  const free = sections.get("AcDb:ObjFreeSpace");
+  const freeSpace = free ? objFreeSpaceOf(free) : undefined;
+  if (freeSpace) out.freeSpace = freeSpace;
+  const manifest = sections.get("AcDb:XrefManifest");
+  const xrefManifest = manifest ? xrefManifestOf(manifest) : undefined;
+  if (xrefManifest) out.xrefManifest = xrefManifest;
   return out;
 }
 

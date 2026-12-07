@@ -1,7 +1,9 @@
 // The small DWG sections that hold a drawing's history and settings, decoded as the Open Design Alliance's
 // "Open Design Specification for .dwg files" (v5.4.1) gives them: AcDb:AuxHeader (section 27), AcDb:Template
-// (section 22) and AcDb:FileDepList (section 17). Each reader returns undefined, rather than throwing, when the
-// bytes do not hold the layout it expects, so a drawing with a section that reads oddly still opens.
+// (section 22), AcDb:FileDepList (section 17) and AcDb:ObjFreeSpace (section 21, with the 89-byte form that the
+// ODA's 5.4.2 text adds). AcDb:XrefManifest is in no ODA text; its layout is read from the one public file
+// that has it. Each reader returns undefined, rather than throwing, when the bytes do not hold the layout it
+// expects, so a drawing with a section that reads oddly still opens.
 
 /** The save count and the times the AuxHeader gives (section 27: RL at 7 and 103, TD at 63 and 71, RL at 79). */
 export interface DwgAuxTimes {
@@ -52,19 +54,28 @@ function timeOf(dv: DataView, at: number): string | undefined {
 }
 
 /**
- * The save count, the creation and update times and the handle seed of AcDb:AuxHeader (ODA section 27). The
- * fields are at the offsets the spec gives for the releases before 2018 and for 2018 (the same 123 bytes, with
- * 6 more at the end from 2018 on). Undefined when the section is too short or its times are not times.
+ * The save count, the creation and update times and the handle seed of AcDb:AuxHeader (ODA section 27), in either of
+ * the two layouts the public files hold: the spec's (save count at 7 and again at 103, TDCREATE at 63, TDUPDATE at 71,
+ * HANDSEED at 79), which every R2004 to R2013 file and LibreDWG's April 2018 R2018 files have, and a later R2018 one
+ * whose fields sit further on (save count at 9 and again at 109, the times at 69 and 77, HANDSEED at 85), which five
+ * R2018 files written by AutoCAD and ODA have: their HANDSEED there is the object map's last handle plus one, and their
+ * TDUPDATE is ObjFreeSpace's time. Both are 129 bytes in R2018. Undefined when neither layout holds times.
  */
 export function auxTimesOf(aux: Uint8Array): DwgAuxTimes | undefined {
   if (aux.length < 87) return undefined;
   const dv = new DataView(aux.buffer, aux.byteOffset, aux.byteLength);
-  const saves = dv.getInt32(7, true);
-  const created = timeOf(dv, 63);
-  const updated = timeOf(dv, 71);
-  if (saves < 1 || saves > 1000000 || created === undefined || updated === undefined) return undefined;
-  const seed = dv.getInt32(79, true);
-  return { saves, created, updated, handleSeed: seed >= 0 ? seed : undefined };
+  const read = (savesAt: number, timesAt: number, seedAt: number): DwgAuxTimes | undefined => {
+    const saves = dv.getInt32(savesAt, true);
+    const created = timeOf(dv, timesAt);
+    const updated = timeOf(dv, timesAt + 8);
+    if (saves < 1 || saves > 1000000 || created === undefined || updated === undefined) return undefined;
+    const seed = dv.getInt32(seedAt, true);
+    return { saves, created, updated, handleSeed: seed >= 0 ? seed : undefined };
+  };
+  const spec = read(7, 63, 79);
+  if (spec || aux.length < 113) return spec;
+  // the later R2018 layout: taken only when its two save counts agree, as the spec's two do
+  return dv.getInt32(9, true) === dv.getInt32(109, true) ? read(9, 69, 85) : undefined;
 }
 
 /**
@@ -146,4 +157,104 @@ export function fileDepsOf(list: Uint8Array, version: number): DwgFileDep[] | un
 export function timestampDate(seconds: number): string | undefined {
   if (seconds < 0) return undefined;
   return new Date((seconds + SECONDS_1970_TO_1980) * 1000).toISOString();
+}
+
+/**
+ * AcDb:ObjFreeSpace (ODA section 21), in the 53-byte form of R2004 and R2007 (ODA 21.1) or the 89-byte form of R2010
+ * on (ODA 21.2, from the ODA's 5.4.2 text). Both forms hold the update time as a Julian day and milliseconds, then a
+ * count byte of 4 and four 64-bit values (the ODA names them max32, max64, maxtbl and maxrl); the 89-byte form widens
+ * the two words before the time to 64 bits, has no objects offset, and writes each of the four values in 16 bytes
+ * (the value, then 8 zero bytes), read here as eight. Undefined when the section is neither length, or its count byte
+ * is not 4.
+ */
+export interface DwgObjFreeSpace {
+  /** the length the section has: 53 (R2004 and R2007) or 89 (R2010 on) */
+  readonly form: 53 | 89;
+  /** the update time, as an ISO time read as UTC: the same instant as AuxHeader's TDUPDATE on the files that have one at the 27 layout */
+  readonly updated?: string;
+  /**
+   * the approximate number of handles (the ODA's "number of handles"), the UInt64 at 8 of the 89-byte form. Not set for
+   * the 53-byte form: its word at 4 is not a count on 43 of the 44 public files that have the section (see dwg.md)
+   */
+  readonly approxHandles?: number;
+  /** the 53-byte form's offset of the objects section: 0 on every public sample (the ODA says 0 since R2000) */
+  readonly objectsOffset?: number;
+  /** the 64-bit value at 0 of the 89-byte form (the ODA writes 0; four public files hold another value, see dwg.md) */
+  readonly lead?: number;
+  /** the count byte that gives how many 64-bit values follow (4 in every sample) */
+  readonly count: number;
+  /**
+   * the 64-bit values after the count byte, as the ODA lists them: four in the 53-byte form (0x32, 0x64, 0x200, 0xFFFFFFFF
+   * on every sample), eight in the 89-byte form (each value followed by its high half, 0 on every sample)
+   */
+  readonly values: readonly number[];
+}
+
+/** A 64-bit little-endian value as a number, exact below 2^53 (larger values are read to the nearest number). */
+function u64Of(dv: DataView, at: number): number {
+  return dv.getUint32(at + 4, true) * 2 ** 32 + dv.getUint32(at, true);
+}
+
+/** The fields of AcDb:ObjFreeSpace in either of its forms (see DwgObjFreeSpace). Undefined for any other length or count. */
+export function objFreeSpaceOf(section: Uint8Array): DwgObjFreeSpace | undefined {
+  if (section.length !== 53 && section.length !== 89) return undefined;
+  const dv = new DataView(section.buffer, section.byteOffset, section.byteLength);
+  const wide = section.length === 89;
+  const count = dv.getUint8(wide ? 24 : 20);
+  if (count !== 4) return undefined;
+  const values: number[] = [];
+  const first = wide ? 25 : 21;
+  for (let at = first; at + 8 <= section.length; at += 8) values.push(u64Of(dv, at));
+  const updated = timeOf(dv, wide ? 16 : 8);
+  if (wide) {
+    return { form: 89, updated, approxHandles: u64Of(dv, 8), lead: u64Of(dv, 0), count, values };
+  }
+  return { form: 53, updated, objectsOffset: dv.getUint32(16, true), count, values };
+}
+
+/** One text style or other record the drawing's XrefManifest lists (its "xrefs" entries). */
+export interface DwgXrefEntry {
+  /** the "path" the entry gives, a font or file name as the file has it (TXT, txt in the one public sample) */
+  readonly path: string;
+  /** the handle of the record, read from the hex text the file gives it */
+  readonly handle: number;
+  /** the DXF-style class name of the record (AcDbTextStyleTableRecord in the sample) */
+  readonly class: string;
+}
+
+/**
+ * AcDb:XrefManifest: an 8-byte length (the text's byte count, as a 64-bit value) then UTF-8 JSON, with "xrefs" (a list
+ * of entries), "version" and "wasFullSave". ODA's text does not describe this section; the layout is read from the one
+ * public file that has it (AC1021/block_acad2027.dwg, 329 bytes). Undefined when the length or the JSON do not hold
+ * that shape, so a damaged manifest is left out.
+ */
+export interface DwgXrefManifest {
+  readonly version: string;
+  /** the file's "wasFullSave" text as a flag ("true" or "false"), undefined when the text is neither */
+  readonly wasFullSave?: boolean;
+  readonly xrefs: readonly DwgXrefEntry[];
+}
+
+export function xrefManifestOf(section: Uint8Array): DwgXrefManifest | undefined {
+  if (section.length < 8) return undefined;
+  const dv = new DataView(section.buffer, section.byteOffset, section.byteLength);
+  if (u64Of(dv, 0) !== section.length - 8) return undefined;
+  let data: unknown;
+  try {
+    data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(section.subarray(8)));
+  } catch {
+    return undefined;
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
+  const o = data as Record<string, unknown>;
+  if (typeof o.version !== "string" || !Array.isArray(o.xrefs)) return undefined;
+  const xrefs: DwgXrefEntry[] = [];
+  for (const x of o.xrefs) {
+    if (typeof x !== "object" || x === null) return undefined;
+    const e = x as Record<string, unknown>;
+    if (typeof e.path !== "string" || typeof e.class !== "string" || typeof e.handle !== "string" || !/^[0-9A-Fa-f]+$/.test(e.handle)) return undefined;
+    xrefs.push({ path: e.path, handle: parseInt(e.handle, 16), class: e.class });
+  }
+  const saved = o.wasFullSave;
+  return { version: o.version, wasFullSave: saved === "true" ? true : saved === "false" ? false : undefined, xrefs };
 }
