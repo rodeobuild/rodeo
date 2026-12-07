@@ -1495,8 +1495,8 @@ function lwProxy(flags: number, points: [number, number][], o: { constWidth?: nu
 
 /** The codes a VIEWPORT is compared by (the DXF VIEWPORT's own group codes, as reader and twin both give them). */
 const VIEWPORT_CODES = [10, 20, 30, 40, 41, 12, 22, 16, 26, 36, 17, 27, 37, 42, 43, 44, 45, 50, 51];
-/** The codes a DIMENSION's points, midpoints, clone point and angles are compared by. */
-const DIMENSION_CODES = [10, 20, 30, 11, 21, 31, 12, 22, 32, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 40, 50, 52];
+/** The codes a DIMENSION's points, midpoints, clone point, angles and kind with its flags (70) are compared by. */
+const DIMENSION_CODES = [10, 20, 30, 11, 21, 31, 12, 22, 32, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 40, 50, 52, 70];
 
 /** One object's values in `codes` order, a missing code (30 in a flat drawing) as 0, each to 1e-6. */
 /** A JSON key for numbers and nested arrays, rounded to six decimals, so the two readers' floats compare as equal. */

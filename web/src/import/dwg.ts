@@ -2964,7 +2964,9 @@ function dimensionEntity(c: Ctx, type: number): Body {
   const mid = m.rd2(); // text middle point
   // the elevation is the z of the text middle point and of the clone point (and of the arc point of an angular dimension)
   const elevation = m.bd();
-  m.byte(); // flags
+  // the flags (group 70 apart from the kind, as LibreDWG's dwg.spec decodes them): bit 0 clear is 128 (the text moved off its
+  // default place), bit 1 is 32 (the block is the dimension's own); bit 3 is set in every public sample and not known
+  const flags = m.byte();
   const typed = text(c); // the override text, as typed (empty when the measurement is shown)
   m.bd(); // text rotation
   m.bd(); // horizontal direction
@@ -2985,11 +2987,14 @@ function dimensionEntity(c: Ctx, type: number): Body {
   // the defining points of this type come after the common data and before the handles
   const points = dimensionPoints(m, type, elevation);
   c.h.handle(c.handle); // dimension style
+  const kind = DIMENSION_KINDS[type];
+  const group70 = kind === undefined ? [] : [pair(70, kind | (flags & 2 ? 32 : 0) | (flags & 1 ? 0 : 128) | (points.xType ? 64 : 0))];
   const pairs = [
     ...at3(11, { x: mid.x, y: mid.y, z: elevation }),
     ...at3(12, { x: clone.x, y: clone.y, z: elevation }),
+    ...group70,
     ...(typed !== "" ? [pair(1, typed)] : []),
-    ...points,
+    ...points.pairs,
     ...extrusion(n),
   ];
   return { type: "DIMENSION", pairs, ref: c.h.handle(c.handle) };
@@ -3001,15 +3006,24 @@ function dimensionEntity(c: Ctx, type: number): Body {
  * group 50 and an aligned or linear one's extension line rotation group 52, both in degrees. Class
  * dimensions (type 0) have no points read here.
  */
-function dimensionPoints(m: Bits, type: number, elevation: number): Pair[] {
+function dimensionPoints(m: Bits, type: number, elevation: number): { pairs: Pair[]; xType: boolean } {
+  const pairs = dimensionPointPairs(m, type, elevation);
+  // an ordinate dimension ends with a flags byte whose bit 0 is its X type (group 70's 64)
+  const xType = type === 20 ? (m.byte() & 1) === 1 : false;
+  return { pairs, xType };
+}
+
+/** The DXF kind (group 70's low bits) of each fixed DIMENSION type: 20 ordinate (6) to 26 diameter (3). */
+const DIMENSION_KINDS: Readonly<Record<number, number>> = { 20: 6, 21: 0, 22: 1, 23: 5, 24: 2, 25: 4, 26: 3 };
+
+function dimensionPointPairs(m: Bits, type: number, elevation: number): Pair[] {
   const flat = (p: { x: number; y: number }): { x: number; y: number; z: number } => ({ x: p.x, y: p.y, z: elevation });
   switch (type) {
     case 20: {
-      // ordinate: definition point, feature location, leader end, then a flags byte
+      // ordinate: definition point, feature location, leader end (the flags byte after them is read by dimensionPoints)
       const d = m.bd3();
       const f = m.bd3();
       const l = m.bd3();
-      m.byte();
       return [...at3(10, d), ...at3(13, f), ...at3(14, l)];
     }
     case 21:
