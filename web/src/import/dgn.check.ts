@@ -10,7 +10,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { inspectDgn, parseDgn } from "./dgn.ts";
 import type { DxfDrawing, DxfEntity } from "./dxf.ts";
-import { attachmentsOf, scan } from "./dgnViews.ts";
+import { attachmentsOf, scan, vax32 } from "./dgnViews.ts";
+import { readBsplineCurve, sampleBspline } from "./dgnCurves.ts";
 import type { MeshView } from "./mesh.ts";
 
 let failures = 0;
@@ -647,6 +648,90 @@ function insideView(v: MeshView, p: number[]): boolean {
   check(attachments[1].description === "Quad", "the description is read");
 }
 
+// ---- B-spline curves (27 header, 26 knots, 21 poles, 28 weights), built in code -------------------
+
+/** A curve header: flags (order less two, bit 6 rational, bit 7 closed), pole and knot counts, and its range block. */
+function bsplineHeader(flags: number, poles: number[][], knotCount: number, sym: Sym): Uint8Array {
+  return element(27, 46, sym, (b) => {
+    // the range block: the control polygon's bounds, stored with the sign bit flipped (as the files do)
+    const xs = poles.map((p) => p[0]);
+    const ys = poles.map((p) => p[1]);
+    const bias = 2 ** 31;
+    w32vax(b, 4, Math.min(...xs) + bias);
+    w32vax(b, 8, Math.min(...ys) + bias);
+    w32vax(b, 16, Math.max(...xs) + bias);
+    w32vax(b, 20, Math.max(...ys) + bias);
+    w16(b, 40, flags);
+    w16(b, 42, poles.length);
+    w16(b, 44, knotCount);
+  });
+}
+
+/** Interior knots (0 to 1) as the integers over 2^31 - 1 that the knot element holds. */
+function knotElement(knots: number[], sym: Sym): Uint8Array {
+  return element(26, 36 + 4 * knots.length, { ...sym, complex: true }, (b) => {
+    knots.forEach((k, i) => w32vax(b, 36 + 4 * i, Math.round(k * (2 ** 31 - 1))));
+  });
+}
+
+/** Weights, one per pole, over 2^31 - 1 as the knots are. */
+function weightElement(weights: number[], sym: Sym): Uint8Array {
+  return element(28, 36 + 4 * weights.length, { ...sym, complex: true }, (b) => {
+    weights.forEach((w, i) => w32vax(b, 36 + 4 * i, Math.round(w * (2 ** 31 - 1))));
+  });
+}
+
+/** The pole element: a line string's layout, complex, so it belongs to the header before it. */
+function poleElement(poles: number[][], sym: Sym): Uint8Array {
+  return pointList(21, poles, 2, { ...sym, complex: true });
+}
+
+const CUBIC_POLES = [[0, 0], [1000, 3000], [2000, -1000], [3000, 2000], [4000, 0]];
+
+{
+  // a clamped cubic over five poles with one interior knot at 0.5: it starts on the first pole and ends
+  // on the last, and every point of it lies within the poles' bounds. In master units (1000 UORs to the
+  // master, origin (1, 2)) the first pole is (-1, -2) and the last (3, -2); the poles' y runs from -3 to 1.
+  const clamped = file(TCB_2D, bsplineHeader(0x02, CUBIC_POLES, 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 }));
+  const d = parseDgn(clamped);
+  const curves = entitiesOf(d, "B-SPLINE CURVE");
+  check(curves.length === 1 && curves[0].shape.kind === "polyline", "a B-spline curve is drawn as one polyline");
+  const pts = curves[0].shape.kind === "polyline" ? curves[0].shape.points : [];
+  check(pts.length > 20 && near2(pts[0], -1, -2) && near2(pts[pts.length - 1], 3, -2), "the clamped curve starts on its first pole and ends on its last");
+  check(pts.every((p) => p.x >= -1 - 1e-6 && p.x <= 3 + 1e-6 && p.y >= -3 - 1e-6 && p.y <= 1 + 1e-6), "every point of the clamped curve lies within the control polygon's bounds");
+  check(d.skipped["BSPLINE POLE"] === undefined && entitiesOf(d, "BSPLINE POLE").length === 0, "the pole element of a curve is not drawn on its own");
+}
+{
+  // the same curve with every weight 0.5 is the same curve: rational weights of one value cancel out
+  const half = Array(5).fill(0.5);
+  const plain = parseDgn(file(TCB_2D, bsplineHeader(0x02, CUBIC_POLES, 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 })));
+  const rational = parseDgn(file(TCB_2D, bsplineHeader(0x02 | 0x40, CUBIC_POLES, 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 }), weightElement(half, { level: 6 })));
+  const a = entitiesOf(plain, "B-SPLINE CURVE")[0];
+  const b = entitiesOf(rational, "B-SPLINE CURVE")[0];
+  const pa = a && a.shape.kind === "polyline" ? a.shape.points : [];
+  const pb = b && b.shape.kind === "polyline" ? b.shape.points : [];
+  const same = pa.length > 0 && pa.length === pb.length && pa.every((p, i) => near(p.x, pb[i].x, 1e-6) && near(p.y, pb[i].y, 1e-6));
+  check(same, "a rational curve with equal weights draws the same points as the plain curve");
+}
+{
+  // no stored knots: a uniform curve, clamped, so it starts on its first pole and ends on its last
+  const uniform = parseDgn(file(TCB_2D, bsplineHeader(0x02, CUBIC_POLES, 0, { level: 6 }), poleElement(CUBIC_POLES, { level: 6 })));
+  const u = entitiesOf(uniform, "B-SPLINE CURVE")[0];
+  const up = u && u.shape.kind === "polyline" ? u.shape.points : [];
+  check(up.length > 0 && near2(up[0], -1, -2) && near2(up[up.length - 1], 3, -2), "a uniform open curve (no stored knots) is clamped: it starts on its first pole and ends on its last");
+  // five poles of order 4 make two spans, so its one interior knot is evenly at 0.5: the stored-knot curve above
+  const stored = entitiesOf(parseDgn(file(TCB_2D, bsplineHeader(0x02, CUBIC_POLES, 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 }))), "B-SPLINE CURVE")[0];
+  const sp = stored && stored.shape.kind === "polyline" ? stored.shape.points : [];
+  check(sp.length === up.length && sp.every((p, i) => near(p.x, up[i].x, 1e-6) && near(p.y, up[i].y, 1e-6)), "its interior knots are evenly spaced: it is the curve with its one interior knot stored at 0.5");
+}
+{
+  // refusals are counted, not drawn: a pole count that disagrees with the header, and a closed curve with stored knots
+  const short = parseDgn(file(TCB_2D, bsplineHeader(0x02, [[0, 0], [1000, 3000], [2000, -1000], [3000, 2000], [4000, 0], [5000, 0]], 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 })));
+  check(entitiesOf(short, "B-SPLINE CURVE").length === 0 && short.skipped["B-spline curve (pole count disagrees with the header)"] === 1, "a curve whose pole count disagrees with its header is counted as skipped");
+  const closedKnots = parseDgn(file(TCB_2D, bsplineHeader(0x02 | 0x80, CUBIC_POLES, 1, { level: 6 }), knotElement([0.5], { level: 6 }), poleElement(CUBIC_POLES, { level: 6 })));
+  check(entitiesOf(closedKnots, "B-SPLINE CURVE").length === 0 && closedKnots.skipped["B-spline curve (closed non-uniform curve (not read))"] === 1, "a closed curve with stored knots is counted as not read");
+}
+
 // ---- real files, when a folder is given ----------------------------------------------------------
 
 const samples = process.env.DGN_SAMPLES;
@@ -680,6 +765,89 @@ if (samples) {
       console.log(`row ${name} | ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+}
+
+if (samples) {
+  // every B-spline curve header in the folder, read and checked against its own data: the range block is
+  // its control polygon's bounds (within 2 UOR: the writers round the poles), every sampled point lies in
+  // those bounds, and a clamped curve starts and ends on its first and last poles
+  const tally = { curves: 0, read: 0, refused: 0, rangeOk: 0, largestGap: 0, inside: 0, clamped: 0, clampedOk: 0, poleJoins: 0, drawnJoins: 0 };
+  const refusals: Record<string, number> = {};
+  const walkFiles = (dir: string): string[] =>
+    readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      if (statSync(p).isDirectory()) return walkFiles(p);
+      return /\.dgn$/i.test(n) ? [p] : [];
+    });
+  for (const file of walkFiles(samples).sort()) {
+    const bytes = new Uint8Array(readFileSync(file));
+    if (bytes[0] === 0xd0) continue; // V8 compound files are read by dgnV8.ts
+    let els;
+    try {
+      els = scan(bytes);
+    } catch {
+      continue;
+    }
+    // each open curve's end poles and drawn ends, to see that curves which share a pole meet where they are drawn
+    const ends: { firstPole: number[]; lastPole: number[]; first: number[]; last: number[] }[] = [];
+    for (let i = 0; i < els.length; i++) {
+      const header = els[i];
+      if (header.type !== 27 || header.deleted) continue;
+      tally.curves++;
+      let knot: (typeof els)[number] | null = null;
+      let pole: (typeof els)[number] | null = null;
+      let weight: (typeof els)[number] | null = null;
+      for (let j = i + 1; j < els.length && els[j].complex && !els[j].deleted; j++) {
+        const k = els[j];
+        if (k.type === 26 && knot === null && pole === null) knot = k;
+        else if (k.type === 21 && pole === null) pole = k;
+        else if (k.type === 28 && pole !== null && weight === null) weight = k;
+        else break;
+      }
+      if (pole === null) {
+        tally.refused++;
+        refusals["no pole element"] = (refusals["no pole element"] ?? 0) + 1;
+        continue;
+      }
+      const curve = readBsplineCurve(bytes, header, { pole, knot, weight }, 2);
+      if (typeof curve === "string") {
+        tally.refused++;
+        refusals[curve] = (refusals[curve] ?? 0) + 1;
+        continue;
+      }
+      tally.read++;
+      const P = curve.poles;
+      const lo = [Math.min(...P.map((p) => p[0])), Math.min(...P.map((p) => p[1]))];
+      const hi = [Math.max(...P.map((p) => p[0])), Math.max(...P.map((p) => p[1]))];
+      const off = (v: number): number => (v + 2 ** 31) | 0;
+      const range = [off(vax32(bytes, header.at + 4)), off(vax32(bytes, header.at + 8)), off(vax32(bytes, header.at + 16)), off(vax32(bytes, header.at + 20))];
+      const gap = Math.max(Math.abs(range[0] - lo[0]), Math.abs(range[1] - lo[1]), Math.abs(range[2] - hi[0]), Math.abs(range[3] - hi[1]));
+      tally.largestGap = Math.max(tally.largestGap, gap);
+      if (gap <= 2) tally.rangeOk++;
+      const S = sampleBspline(curve);
+      if (S.every((s) => s[0] >= lo[0] - 2 && s[0] <= hi[0] + 2 && s[1] >= lo[1] - 2 && s[1] <= hi[1] + 2)) tally.inside++;
+      const clampedKnots = !curve.closed && curve.knots.length > 0 && curve.knots[0] === 0 && curve.knots[curve.degree] === 0 && curve.knots[P.length] === 1;
+      if (clampedKnots) {
+        tally.clamped++;
+        const a = S[0];
+        const z = S[S.length - 1];
+        if (Math.abs(a[0] - P[0][0]) < 2 && Math.abs(a[1] - P[0][1]) < 2 && Math.abs(z[0] - P[P.length - 1][0]) < 2 && Math.abs(z[1] - P[P.length - 1][1]) < 2) tally.clampedOk++;
+      }
+      if (!curve.closed) ends.push({ firstPole: P[0], lastPole: P[P.length - 1], first: S[0], last: S[S.length - 1] });
+    }
+    const near2d = (a: readonly number[], b: readonly number[]): boolean => Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2;
+    for (const e of ends) {
+      const next = ends.find((o) => o !== e && o.firstPole[0] === e.lastPole[0] && o.firstPole[1] === e.lastPole[1]);
+      if (!next) continue;
+      tally.poleJoins++;
+      if (near2d(e.last, next.first)) tally.drawnJoins++;
+    }
+  }
+  check(tally.rangeOk === tally.read, `every sampled curve's range block is its control polygon within 2 UOR (${tally.rangeOk} of ${tally.read}, largest gap ${tally.largestGap} UOR)`);
+  check(tally.inside === tally.read, `every sampled point of every curve lies within its control polygon (${tally.inside} of ${tally.read})`);
+  check(tally.clampedOk === tally.clamped, `every clamped curve starts and ends on its end poles (${tally.clampedOk} of ${tally.clamped})`);
+  check(tally.drawnJoins === tally.poleJoins, `curves whose last pole is another's first meet there as drawn (${tally.drawnJoins} of ${tally.poleJoins})`);
+  console.log(`curves ${tally.curves}: read ${tally.read}, refused ${tally.refused} ${JSON.stringify(refusals)}`);
 }
 
 console.log(failures === 0 ? "all dgn checks passed" : `${failures} dgn check(s) failed`);

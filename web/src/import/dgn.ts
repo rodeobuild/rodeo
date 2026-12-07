@@ -15,6 +15,7 @@ import type { Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfMesh, DxfShape, DxfStyle } from "./dxf.ts";
 import { isCompoundFile, readCompoundFile } from "./cfb.ts";
 import { attachmentsOf, meshViewsOf, scan, tcbViewsOf, u16, vax32, vaxDouble, viewNamesOf, type Element } from "./dgnViews.ts";
+import { readBsplineCurve, sampleBspline, type BsplineKids } from "./dgnCurves.ts";
 
 /** The 256 colours of MicroStation's default colour table, 0xRRGGBB (GDAL's abyDefaultPCT, MIT/X). */
 const DEFAULT_COLORS: readonly number[] = [
@@ -585,10 +586,54 @@ export function parseDgn(bytes: Uint8Array): DxfDrawing {
     tcbViewsOf(bytes, tcbEl, { dimension: tcb.dimension, uorPerMaster: tcb.uorPerMaster, origin: tcb.origin }, viewNamesOf(bytes, elements)),
     tcb.mmPerMaster,
   );
+  // a B-spline curve header (27) is followed by its chain: knots (26), poles (21) and weights (28), in
+  // that order, each complex. The header draws the curve; the chain's own elements are passed over.
+  const curveKids = new Map<number, BsplineKids>();
+  const chained = new Set<number>();
+  for (let i = 0; i < elements.length; i++) {
+    const header = elements[i];
+    if (header.type !== 27 || header.deleted) continue;
+    let knot: Element | null = null;
+    let pole: Element | null = null;
+    let weight: Element | null = null;
+    const members: Element[] = [];
+    for (let j = i + 1; j < elements.length && elements[j].complex && !elements[j].deleted; j++) {
+      const k = elements[j];
+      if (k.type === 26 && knot === null && pole === null) knot = k;
+      else if (k.type === 21 && pole === null) pole = k;
+      else if (k.type === 28 && pole !== null && weight === null) weight = k;
+      else break;
+      members.push(k);
+    }
+    if (pole === null) continue;
+    curveKids.set(header.at, { pole, knot, weight });
+    for (const m of members) chained.add(m.at);
+  }
   let cells: Frame[] = [];
   for (const el of elements) {
     if (el.deleted) continue;
     cells = cells.filter((c) => c.end > el.at);
+    if (chained.has(el.at)) continue;
+    if (el.type === 27) {
+      // a B-spline curve: sampled through its poles and weights, and drawn as a polyline in plan
+      const kids = curveKids.get(el.at);
+      if (!kids) {
+        d.skip("B-spline curve (no pole element)");
+        continue;
+      }
+      try {
+        const curve = readBsplineCurve(bytes, el, kids, tcb.dimension);
+        if (typeof curve === "string") {
+          d.skip(`B-spline curve (${curve})`);
+          continue;
+        }
+        const world = sampleBspline(curve).map((r) => d.master(cells, r[0], r[1], r[2] ?? 0));
+        d.push(el, { kind: "polyline", points: world.map((p) => ({ x: p[0], y: p[1] })), closed: curve.closed }, "B-SPLINE CURVE");
+      } catch {
+        d.skip("type 27 (damaged)");
+      }
+      continue;
+    }
     if (el.type === 2) {
       // a cell header: its elements follow, in its frame; the header itself draws nothing
       if (tcb.dimension === 3 && el.end - el.at < 124) {
