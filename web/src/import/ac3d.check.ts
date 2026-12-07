@@ -3,7 +3,7 @@
 // Builds small .ac texts in code: a cube as one poly object; a child object placed by loc and rot under a world; a
 // line surface (SURF 0x21) counted in skipped; a light object counted; a texture found by base name in `files`; the
 // .acc-style SURF 0x14 read as a polygon; and the errors. With AC_SAMPLES set (default:
-// /Users/cal/Desktop/openvwx-scratch/version-samples/ac), every .ac and .acc in it is read and a row printed.
+// ~/Desktop/openvwx-scratch/version-samples/ac), every .ac and .acc in it is read and a row printed.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -83,7 +83,7 @@ check(/version "c"/.test(bad("AC3Dc\n")), "AC3Dc: refused (only AC3Db is read)")
 check(/no polygon faces/.test(bad("AC3Db\nOBJECT world\nkids 0\n")), "no faces: refused");
 
 // 7. samples
-const folder = process.env.AC_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/ac";
+const folder = process.env.AC_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/ac`;
 if (existsSync(folder)) {
   const tex = new Map<string, Uint8Array>();
   for (const f of readdirSync(folder)) if (/\.(jpg|png|tga)$/i.test(f)) tex.set(f, readFileSync(join(folder, f)));

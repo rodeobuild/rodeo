@@ -5,17 +5,18 @@
 //   node web/scripts/cadmpeg-wasm.test.mjs
 //
 // Run cadmpeg-wasm.sh first. CADMPEG_XT_FIXTURES names the directory of bare .ps streams and
-// CADMPEG_CORPUS cadmpeg's corpus directory; each defaults to this machine's copy, and a missing
+// CADMPEG_CORPUS cadmpeg's corpus directory; each defaults to a scratch folder under the home folder, and a missing
 // directory skips its half of the checks.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const vendor = join(here, '..', 'vendor');
-const fixtures = process.env.CADMPEG_XT_FIXTURES ?? '/Users/cal/Desktop/openvwx-scratch/cadmpeg/xt-fixtures';
-const corpus = process.env.CADMPEG_CORPUS ?? '/Users/cal/Desktop/openvwx-scratch/cadmpeg/work21/src/corpus';
+const fixtures = process.env.CADMPEG_XT_FIXTURES ?? join(homedir(), 'Desktop', 'openvwx-scratch', 'cadmpeg', 'xt-fixtures');
+const corpus = process.env.CADMPEG_CORPUS ?? join(homedir(), 'Desktop', 'openvwx-scratch', 'cadmpeg', 'work21', 'src', 'corpus');
 
 const XT_CHORD_REL = 0.002;
 const XT_ANGLE_DEG = 15;

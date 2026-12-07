@@ -224,7 +224,7 @@ const faceCount = (f: MeshFile): number => f.parts.reduce((n, p) => n + p.faces.
 
 // ---- samples ----------------------------------------------------------------------------------------------------
 
-const samplesDir = process.env.LWO_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/lwo";
+const samplesDir = process.env.LWO_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/lwo`;
 if (existsSync(samplesDir)) {
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => {
     const p = join(d, n);

@@ -1,7 +1,7 @@
 // Checks the OFF reader under Node. Run from web/:
 //   npx tsx src/import/off.check.ts </dev/null
 // Builds small OFF texts in code (a unit cube, the COFF, NOFF, STOFF and 4OFF variants, a concave pentagon, a bad index)
-// and checks counts, bounds, colours and the errors. With OFF_SAMPLES set (default: /Users/cal/Desktop/openvwx-scratch/version-samples/off), every .off in it is read and a row printed: parts, triangles, bounds, skipped.
+// and checks counts, bounds, colours and the errors. With OFF_SAMPLES set (default: ~/Desktop/openvwx-scratch/version-samples/off), every .off in it is read and a row printed: parts, triangles, bounds, skipped.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -83,7 +83,7 @@ check(/not an OFF file/.test(bad("PLY\n")), "not OFF: refused");
 check(/n-dimensional/.test(bad("nOFF\n3 1 0\n")), "nOFF: refused with the reason");
 
 // 7. samples, when the folder exists
-const folder = process.env.OFF_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/off";
+const folder = process.env.OFF_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/off`;
 if (existsSync(folder)) {
   for (const f of readdirSync(folder).filter((n) => n.endsWith(".off")).sort()) {
     try {

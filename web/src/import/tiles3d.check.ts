@@ -353,7 +353,7 @@ const box = glbBox(0, 4, 0, 30, 0, 6); // 4 m wide, 30 m tall (glTF y up), 6 m d
 
 // ---- the public samples ----
 
-const SAMPLES = process.env.TILES3D_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/3dtiles";
+const SAMPLES = process.env.TILES3D_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/3dtiles`;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

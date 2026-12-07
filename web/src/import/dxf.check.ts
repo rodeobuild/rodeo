@@ -3,7 +3,7 @@
 // With DXF_SAMPLES set to a folder of public DXF files (any depth), each file is also read and printed as a
 // row: its $ACADVER, its $DWGCODEPAGE, the entities read and skipped, and the 3D things seen (meshes, solids,
 // entities with a height). A file that does not read says why. Run it on the samples in openvwx-scratch:
-//   DXF_SAMPLES=/Users/cal/Desktop/openvwx-scratch/version-samples/dxf npx tsx src/import/dxf.check.ts
+//   DXF_SAMPLES=~/Desktop/openvwx-scratch/version-samples/dxf npx tsx src/import/dxf.check.ts
 // The built-in checks need no files: they build their DXF text here, and what they prove is in each name.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

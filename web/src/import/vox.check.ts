@@ -2,7 +2,7 @@
 //   npx tsx src/import/vox.check.ts </dev/null
 // Builds .vox files in code: a 2x2x2 block (24 hidden-face-free unit quads with merging off, 6 merged rectangles with it
 // on); a block of two colours (the boundary between them is hidden too); a palette entry; a version 200 scene graph that
-// moves a model by its translation; and the errors. With VOX_SAMPLES set (default: /Users/cal/Desktop/openvwx-scratch/
+// moves a model by its translation; and the errors. With VOX_SAMPLES set (default: ~/Desktop/openvwx-scratch/
 // version-samples/vox), every .vox under it is read and a row printed: parts, triangles, bounds, skipped.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -108,7 +108,7 @@ check(/version 151/.test(bad(vox(151, [size(1, 1, 1), xyzi([[0, 0, 0, 1]])]))), 
 check(/no voxel model/.test(bad(vox(150, [])) ) || /no MAIN/.test(bad(new Uint8Array([...new TextEncoder().encode("VOX "), ...u32(150)]))), "no model: refused");
 
 // 6. samples
-const root = process.env.VOX_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/vox";
+const root = process.env.VOX_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/vox`;
 const walk = (d: string): string[] => readdirSync(d).flatMap((n) => {
   const p = join(d, n);
   return statSync(p).isDirectory() ? walk(p) : n.endsWith(".vox") ? [p] : [];

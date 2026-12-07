@@ -11,7 +11,7 @@ Trimble's Tekla Structures model. A `.db1` is the model database: the steel and 
 | Rodeo code | `web/src/import/tekla.ts` (readTekla: 8.95 members), `tekla-container.ts` (header, tables, records), `tekla-profile.ts` (section strings to outlines), `tekla-sections.ts` (standard section tables, keyed by Tekla names: FreeCAD BIM profiles for the European I sections, vivid-orange/Taxonomy for the American W, HP, C and L shapes; licences in `web/public/licences/`), `tekla-schema.ts` (generated 8.95 table and field list, from the SDK). Wired as the `tekla` mesh format in `web/src/app/meshImport.ts` and `web/src/convert/read.ts` (File › Import › Import Tekla…, File › Open, drop, the converter) |
 | Checks | `web/src/import/tekla.check.ts`: profile parser, sweep bounding boxes, synthetic container walk, 7.82 refusal; `TEKLA_SAMPLES=<folder>` walks the models and writes OBJ files |
 | References | [SchoolerN1/tekla-db1-sdk](https://github.com/SchoolerN1/tekla-db1-sdk) (AGPL-3.0; C++20; early alpha 0.1.0; `src/container.cpp` header, table and delimiter rules; `src/generated/schemas.cpp` exact schemas for 8.74, 8.95, 9.08, 9.21, 9.52 and 9.66; the SDK's support matrix; its `codegen/` generator). Tekla Structures Open API (.NET, needs Tekla running; the examples repo is BSD-3-Clause, the API closed). [TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample](https://github.com/TrimbleSolutionsCorporation/HeadlessTeklaStructuresExample) (needs a Tekla install). [razorcx/ifc-export](https://github.com/razorcx/ifc-export) (no licence; shows Tekla's own IFC export through its API, stale 2018) |
-| Test files | four public models, in `/Users/cal/Desktop/openvwx-scratch/version-samples/tekla/` (see Test files below) |
+| Test files | four public models, in `version-samples/tekla/` (see Test files below) |
 | Last swept | 2026-12-07 against the Tekla team's branch |
 
 ## Versions
@@ -96,7 +96,7 @@ Code: none.
 
 ## Test files
 
-Four public models, kept in `/Users/cal/Desktop/openvwx-scratch/version-samples/tekla/` with a `SOURCES.tsv` row for each. None has a licence in its repository, so they are used locally for tests and are not copied into the repository.
+Four public models, kept in `version-samples/tekla/` with a `SOURCES.tsv` row for each. None has a licence in its repository, so they are used locally for tests and are not copied into the repository.
 
 | Model | Source | Internal format | Result |
 |---|---|---|---|
@@ -105,7 +105,6 @@ Four public models, kept in `/Users/cal/Desktop/openvwx-scratch/version-samples/
 | `psdbim-excel-1246a/EXCEL-1246A-BLDG-B.db1` | github.com/PSDBIM/EXCEL-1246A-BLDG-B (install paths 19.0) | 7.82 | refused with the version and the IFC instruction. Its framing walks (228 tables; a 64-byte table holds 278 rows) |
 | `mohsen-moh/MOHSEN.db1` | github.com/mohsen-azimi/publications (install paths 19.0) | 7.82 | refused as above. 6 rows in its 64-byte table |
 
-The 8.95 models' OBJ files are in `/Users/cal/Desktop/openvwx-scratch/format-teams/tekla-out/` (the Renato model as `Modelo_estruturas_metalicas_BIM.obj`).
 
 ## Open questions
 

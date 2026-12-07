@@ -95,4 +95,3 @@ Code: `mayaBinary.ts` (`parseMayaBinary`, reader class), `mayaTypeIds.ts` (node 
 6. Settle the `CWFL` flag byte and the first-`CWFL`-only question against a file with several connections in one `CONN` group.
 7. Log NURBS surface and curve attributes on the walk's samples before tessellating them.
 8. Carry UVs from `mu` into the mesh, if a viewer use needs them.
-9. Wire `.ma`/`.mb` into the importer (planner step: diffs in the batch 21 report).

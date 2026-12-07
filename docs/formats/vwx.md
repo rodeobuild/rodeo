@@ -182,7 +182,7 @@ Code: `web/src/core/records.ts`, `web/src/core/container.ts`, `web/src/core/lega
 
 ### Header words and record-header bytes by year (swept 2026-12-06)
 
-Read from the bytes of each file (the header from the file itself, the records from the decompressed stream). The 2018 Ladybug drawings are left out of the record columns: the reader converts a 2018 file to the 2018+ layout, so its records are not the file's own. Per-file rows are in `openvwx-scratch/format-teams/batch7/scratch/fields.tsv`.
+Read from the bytes of each file (the header from the file itself, the records from the decompressed stream). The 2018 Ladybug drawings are left out of the record columns: the reader converts a 2018 file to the 2018+ layout, so its records are not the file's own.
 
 | group (files) | format at 0x36 | 0x8f | +0x1c | +0x2e non-zero on | +0x48 non-zero on | +0x18 non-zero on |
 |---|---:|---|---|---|---|---|
@@ -216,7 +216,7 @@ Per-value notes:
 | 2026 | 10 | 42,548 | 112 (84) | 19,664 in 6 files | 30 |
 | 2027 | 187 | 84,435 | 30 (5, 24, 40, 84) | 23,337 in all 187 files | 24 |
 
-The type-by-type tables (per year, record type, flags, +0x1c, +0x2e and +0x48 values) are in the report for this run; the tally scripts are in `openvwx-scratch/format-teams/batch33/vwx-run/`.
+The type-by-type tallies (per year, record type, flags, +0x1c, +0x2e and +0x48 values) were made from the public files and are summed up above.
 
 ### Name table (type 55)
 

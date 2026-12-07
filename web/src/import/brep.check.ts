@@ -1,6 +1,6 @@
 // Checks for the OpenCascade BREP reader (readBrep in step.ts): a square face written here in BREP text, read through
 // occt-import-js into two triangles a metre across; the binary, not-BREP and faceless refusals; then, with BREP_SAMPLES
-// set (default: /Users/cal/Desktop/openvwx-scratch/version-samples/brep), every .brep, .brp and .rle under it is read
+// set (default: ~/Desktop/openvwx-scratch/version-samples/brep), every .brep, .brp and .rle under it is read
 // and a row printed. Run: npx tsx src/import/brep.check.ts
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -181,7 +181,7 @@ Ve
 check(/no faces/.test(await refusal(encode(vertexOnly))), "a lone vertex: refused as having no faces");
 
 // 4. public files
-const folder = process.env.BREP_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/brep";
+const folder = process.env.BREP_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/brep`;
 const walk = (d: string): string[] => readdirSync(d).flatMap((n) => {
   const p = join(d, n);
   return statSync(p).isDirectory() ? walk(p) : /\.(brep|brp|rle)$/i.test(n) ? [p] : [];

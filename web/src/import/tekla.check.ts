@@ -5,7 +5,7 @@
 // catalog and is skipped), each model is also read and printed as a row: its internal format, the members and
 // triangles read, the skipped counts, and the bounding box. Each read model is written as an OBJ to TEKLA_OUT
 // (default: the folder tekla-out beside the samples' parent).
-//   TEKLA_SAMPLES=/Users/cal/Desktop/openvwx-scratch/version-samples/tekla npx tsx src/import/tekla.check.ts </dev/null
+//   TEKLA_SAMPLES=~/Desktop/openvwx-scratch/version-samples/tekla npx tsx src/import/tekla.check.ts </dev/null
 
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";

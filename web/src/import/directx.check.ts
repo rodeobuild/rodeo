@@ -3,7 +3,7 @@
 // Builds small .x files in code (text and binary) and checks counts, bounds, colours, frames, handedness and errors.
 // Handedness: DirectX is left-handed, so a file point (x, y, z) must come out as (x, y, -z), and a closed mesh written
 // with Direct3D's front faces must come out with outward (right-handed) faces: a positive signed volume.
-// With DX_SAMPLES set (default: /Users/cal/Desktop/openvwx-scratch/version-samples/x), every .x in it is read and a row
+// With DX_SAMPLES set (default: ~/Desktop/openvwx-scratch/version-samples/x), every .x in it is read and a row
 // printed: parts, triangles, bounds, skipped.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -95,7 +95,7 @@ check(/not a DirectX/.test(bad(enc("PLY file header, not a mesh\n"))), "not .x: 
 check(/0302 and 0303|not read/.test(bad(enc("xof 0200txt 0032\n"))), "unknown template version: refused");
 
 // 6. samples
-const folder = process.env.DX_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/x";
+const folder = process.env.DX_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/x`;
 if (existsSync(folder)) {
   const tex = new Map<string, Uint8Array>();
   for (const f of readdirSync(folder)) if (/\.(png|jpg)$/i.test(f)) tex.set(f, readFileSync(join(folder, f)));

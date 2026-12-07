@@ -2,7 +2,7 @@
 //   npx tsx src/import/ms3d.check.ts </dev/null
 // Builds a version 4 file in code (3 vertices, 1 triangle, 1 group, 1 material with a diffuse colour, transparency and a
 // texture path) and checks counts, bounds, colour, opacity, texture and the errors. A version 3 file reads the same way.
-// With MS3D_SAMPLES set (default: /Users/cal/Desktop/openvwx-scratch/version-samples/ms3d), every .ms3d in it is read and
+// With MS3D_SAMPLES set (default: ~/Desktop/openvwx-scratch/version-samples/ms3d), every .ms3d in it is read and
 // a row printed: parts, triangles, bounds, skipped.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -95,7 +95,7 @@ check(/not a MilkShape/.test(bad(new Uint8Array([...new TextEncoder().encode("MS
 check(/cut short/.test(bad(file(4, { transparency: 0, texture: "" }).slice(0, 60))), "cut-off file: refused");
 
 // 4. samples
-const folder = process.env.MS3D_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/ms3d";
+const folder = process.env.MS3D_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/ms3d`;
 if (existsSync(folder)) {
   const tex = new Map<string, Uint8Array>();
   for (const f of readdirSync(folder)) if (/\.(png|jpe?g)$/i.test(f)) tex.set(f, readFileSync(join(folder, f)));

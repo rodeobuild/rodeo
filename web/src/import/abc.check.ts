@@ -5,7 +5,7 @@
 // and an animated mesh that is read at its first frame. Each placed cube must have the bounds the
 // transforms give and point out of its faces. An HDF5 file, an unfinished file and a file that is not
 // Alembic at all are refused with a message. Then every public sample in ABC_SAMPLES (default
-// /Users/cal/Desktop/openvwx-scratch/version-samples/abc) is read, and the ones we know are asserted.
+// ~/Desktop/openvwx-scratch/version-samples/abc) is read, and the ones we know are asserted.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -392,7 +392,7 @@ function throwsWith(f: () => unknown, text: RegExp): boolean {
 
 // ---- the public samples ------------------------------------------------------------------------
 
-const samples = process.env.ABC_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/abc";
+const samples = process.env.ABC_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/abc`;
 if (!existsSync(samples)) {
   console.log(`skipped: no samples folder at ${samples}`);
 } else {

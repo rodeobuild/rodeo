@@ -85,7 +85,7 @@ Code: `web/src/import/landxml.ts` (survey and monument warnings, counted in `ski
 
 ## Open questions
 
-- `rusted-c3ddesign.xml`: its 9 `PlanFeature` lines lie about 837 km east and 826 km north of the design, while the alignment and corridor features run from 0, 0 to about 3.2 km: two coordinate systems in one file (the features in a state-plane grid, the design local). Read as given (the same before batch 19), so a plan view fitted to the whole drawing shows two dots; whether to place the features by the file's `CoordinateSystem` or leave them is open.
+- `rusted-c3ddesign.xml`: its 9 `PlanFeature` lines lie about 837 km east and 826 km north of the design, while the alignment and corridor features run from 0, 0 to about 3.2 km: two coordinate systems in one file (the features in a state-plane grid, the design local). Read as given (as it was before 2026-12-07), so a plan view fitted to the whole drawing shows two dots; whether to place the features by the file's `CoordinateSystem` or leave them is open.
 
 - The LandXML 1.0 schema and a 1.0 file: none found yet. The reader accepts a 1.0 namespace or version, and nothing confirms it.
 - The PI order: `fc-sugar.xml` (FreeCAD) writes a tangent curve's PI first-number-as-x, against the schema's northing easting. The reader decides per alignment by the stations, so this is proven only for that one file; other files with tangent-form curves and staStations would show whether it is a FreeCAD habit or a convention. The swap check fired on this one file only (no other sample raised that warning); the Starts and Ends of the samples are in the schema's order.

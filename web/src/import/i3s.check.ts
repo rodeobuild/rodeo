@@ -247,7 +247,7 @@ const dracoPackage = zipOf({
 
 // ---- the public samples ----
 
-const SAMPLES = process.env.I3S_SAMPLES ?? "/Users/cal/Desktop/openvwx-scratch/version-samples/i3s";
+const SAMPLES = process.env.I3S_SAMPLES ?? `${process.env.HOME}/Desktop/openvwx-scratch/version-samples/i3s`;
 if (existsSync(SAMPLES)) {
   for (const name of readdirSync(SAMPLES).filter((n) => n.endsWith(".slpk"))) {
     try {
