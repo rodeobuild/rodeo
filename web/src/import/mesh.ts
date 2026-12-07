@@ -485,13 +485,30 @@ export interface MeshLight {
   tag?: string;
 }
 
+/** Nouns whose plural is not made with an ending. */
+const IRREGULAR: Record<string, string> = { vertex: "vertices", index: "indices", axis: "axes", locus: "loci", matrix: "matrices", child: "children" };
+
+/** A word made plural: a name of the file's (IfcWall, 3D) takes an s, a word already plural is kept, an English noun takes its ending. */
+function pluralWord(w: string): string {
+  const irregular = IRREGULAR[w];
+  if (irregular) return irregular;
+  if (/[^a-z]/.test(w.slice(1)) || /[^A-Za-z]/.test(w[0] ?? "")) return `${w}s`;
+  if (/[^s]s$/.test(w)) return w;
+  if (/[^aeiou]y$/.test(w)) return `${w.slice(0, -1)}ies`;
+  if (/(ss|x|z|ch|sh)$/.test(w)) return `${w}es`;
+  return `${w}s`;
+}
+
 /**
- * "3 lines", "1 curve or surface": a count of a kind `skipped` names. A kind the table doesn't hold that is one word
- * and what is said of it ("IfcWall with no body", a class named by the file) has its first word made plural.
+ * "3 lines", "1 curve or surface": a count of a kind `skipped` names. A kind the table doesn't hold has the noun before
+ * what is said of it made plural ("IfcWalls with no body", "dimension values not read", "properties on no product",
+ * "tessellated copies of a solid"); a kind with nothing said of it has its last word made plural ("annotation or view links").
  */
 export function countOf(kind: string, n: number): string {
   if (n === 1) return `${n.toLocaleString("en")} ${kind}`;
-  const plural = PLURALS[kind] ?? (/^\S+ (with|without|whose|of|not|that) /.test(kind) ? kind.replace(/^(\S+)/, "$1s") : `${kind}s`);
+  const said = /^(.+?) (with|without|whose|of|on|in|not|that) /.exec(kind);
+  const head = said ? (said[1] as string) : kind;
+  const plural = PLURALS[kind] ?? `${head.replace(/(\S+)$/, (w) => pluralWord(w))}${kind.slice(head.length)}`;
   return `${n.toLocaleString("en")} ${plural}`;
 }
 
