@@ -8,6 +8,8 @@ import type { Attributes, NewShape, Pt, TextStyle } from "../core/index.ts";
 import { opacityPercent, type PdfColor, type PdfPage, type PdfPicture } from "./pdf.ts";
 import { pendingGradient, type PendingGradient } from "./pdfGradient.ts";
 import { clipShape, isConvexRing } from "./pageClip.ts";
+import { decodePicture } from "./pictureRaster.ts";
+import { encodePng } from "./ifcTextures.ts";
 
 export const MIN_WEIGHT = 2;
 const MILS_PER_POINT = 1000 / 72;
@@ -108,6 +110,8 @@ export async function pictureShapes(pictures: readonly PdfPicture[], world: (p: 
  */
 async function pictureOf(p: PdfPicture): Promise<{ bytes: Uint8Array; mime: "image/png" | "image/jpeg"; width: number; height: number }> {
   if (!p.alpha && !p.cut) return { bytes: p.bytes, mime: p.mime, width: p.width, height: p.height };
+  // with no canvas (the converter, under Node) the picture is decoded and cut by hand instead
+  if (typeof createImageBitmap === "undefined") return pictureWithoutCanvas(p);
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(p.bytes)], { type: p.mime }), { imageOrientation: "none" });
   try {
     const { width, height } = bitmap;
@@ -135,6 +139,56 @@ async function pictureOf(p: PdfPicture): Promise<{ bytes: Uint8Array; mime: "ima
   } finally {
     bitmap.close();
   }
+}
+
+/**
+ * pictureOf with no canvas: the picture is decoded (pictureRaster's decodePicture), cut to `cut` and given its
+ * transparency as the alpha channel. The mask is scaled to the whole picture and sampled bilinearly, as the canvas
+ * draws a scaled mask with smoothing, and the result is a PNG. The app keeps a cut JPEG as a JPEG at quality 0.92;
+ * the converter writes PNG, since it has no JPEG encoder. Throws with the reason when the picture can't be decoded,
+ * which pictureShapes counts as left out.
+ */
+function pictureWithoutCanvas(p: PdfPicture): { bytes: Uint8Array; mime: "image/png"; width: number; height: number } {
+  const decoded = decodePicture(p.bytes);
+  if (typeof decoded === "string") throw new Error(`picture ${decoded}`);
+  const { width, height, rgba } = decoded;
+  // the cut is in the picture's own pixels; the decoded picture is the same size, scaled here should it not be
+  const sx = width / (p.width || width);
+  const sy = height / (p.height || height);
+  const x0 = p.cut ? Math.min(width - 1, Math.max(0, Math.round(p.cut.x * sx))) : 0;
+  const y0 = p.cut ? Math.min(height - 1, Math.max(0, Math.round(p.cut.y * sy))) : 0;
+  const cw = p.cut ? Math.max(1, Math.min(width - x0, Math.round(p.cut.width * sx))) : width;
+  const ch = p.cut ? Math.max(1, Math.min(height - y0, Math.round(p.cut.height * sy))) : height;
+  const mask = p.alpha;
+  const out = new Uint8Array(cw * ch * 4);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const i = ((y0 + y) * width + x0 + x) * 4;
+      const o = (y * cw + x) * 4;
+      out[o] = rgba[i];
+      out[o + 1] = rgba[i + 1];
+      out[o + 2] = rgba[i + 2];
+      const own = rgba[i + 3];
+      out[o + 3] = mask ? Math.round((own * sampleMask(mask, x0 + x, y0 + y, width, height)) / 255) : own;
+    }
+  }
+  return { bytes: encodePng(cw, ch, 4, out), mime: "image/png", width: cw, height: ch };
+}
+
+/** The mask's value (0 to 255) at picture pixel (x, y) of a width by height picture, the mask stretched over the whole picture. */
+function sampleMask(mask: { width: number; height: number; bytes: Uint8Array }, x: number, y: number, width: number, height: number): number {
+  const { width: mw, height: mh, bytes } = mask;
+  const fx = Math.min(mw - 1, Math.max(0, ((x + 0.5) * mw) / width - 0.5));
+  const fy = Math.min(mh - 1, Math.max(0, ((y + 0.5) * mh) / height - 0.5));
+  const ax = Math.floor(fx);
+  const ay = Math.floor(fy);
+  const bx = Math.min(mw - 1, ax + 1);
+  const by = Math.min(mh - 1, ay + 1);
+  const tx = fx - ax;
+  const ty = fy - ay;
+  const top = bytes[ay * mw + ax] * (1 - tx) + bytes[ay * mw + bx] * tx;
+  const bottom = bytes[by * mw + ax] * (1 - tx) + bytes[by * mw + bx] * tx;
+  return top * (1 - ty) + bottom * ty;
 }
 
 function context(c: OffscreenCanvas): OffscreenCanvasRenderingContext2D {

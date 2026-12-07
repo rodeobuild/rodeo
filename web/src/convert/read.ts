@@ -247,20 +247,20 @@ async function pdf(bytes: Uint8Array, name: string, options: ReadOptions, progre
   const n = options.page ?? 1;
   if (!Number.isInteger(n) || n < 1 || n > file.pages) throw new Error(`the PDF has pages 1 to ${file.pages}`);
   const page = await file.page(n - 1);
-  return fromPage(page, name, "pdf", options.scale ?? 1, file.pages > 1 ? [`page ${n} of ${file.pages}`] : [], progress);
+  return await fromPage(page, name, "pdf", options.scale ?? 1, file.pages > 1 ? [`page ${n} of ${file.pages}`] : [], progress);
 }
 
 /** A metafile's page (an enhanced metafile, or an older .wmf), placed at its scale on a blank millimetre drawing. */
-function metafile(id: "emf" | "wmf", bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): HeadlessDrawing {
+async function metafile(id: "emf" | "wmf", bytes: Uint8Array, name: string, options: ReadOptions, progress: Progress): Promise<HeadlessDrawing> {
   progress("Reading the drawing");
-  return fromPage(id === "wmf" ? readWmf(bytes) : readEmf(bytes), name, id, options.scale ?? 1, [], progress);
+  return await fromPage(id === "wmf" ? readWmf(bytes) : readEmf(bytes), name, id, options.scale ?? 1, [], progress);
 }
 
 /** A page of lines, fills and text placed on a blank millimetre drawing, or refused when nothing in it can be drawn. */
-function fromPage(page: PdfPage, name: string, from: string, scale: number, notes: string[], progress: Progress): HeadlessDrawing {
+async function fromPage(page: PdfPage, name: string, from: string, scale: number, notes: string[], progress: Progress): Promise<HeadlessDrawing> {
   const s = openVwx(blankDrawing("mm"));
   progress("Placing the objects");
-  const placed = placePage(s, designLayer(s), page, scale);
+  const placed = await placePage(s, designLayer(s), page, scale);
   if (placed.count === 0) throw nothingDrawn(placed.skipped);
   return { session: s, name, from, skipped: placed.skipped, notes };
 }

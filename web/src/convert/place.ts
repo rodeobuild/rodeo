@@ -3,23 +3,21 @@
 // batch, so it is one change. They are the headless side of app/dxfImport.ts, app/pdfImport.ts and
 // app/meshImport.ts: when one of those changes its placing, change the matching placer too.
 
-import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt } from "../core/index.ts";
-import { dxfPlacements, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
+import type { Attributes, EditSession, MeshGroupNode, MeshModel, MeshNode, NewShape, Pt, TextStyle } from "../core/index.ts";
+import { dxfPlacements, paperDashes, type DxfDrawing, type DxfMesh, type DxfPlacement } from "../import/dxf.ts";
 import { lineStyleMaker } from "../import/dashes.ts";
 import { pictureFit, pictureOpacity, pictureShow, type PictureBox } from "../import/pictureFit.ts";
 import { setLayerProps } from "../app/raster/layerProps.ts";
 import { cutPicture, decodePicture, drawPicture, type RasterPicture } from "../import/pictureRaster.ts";
 import { pictureSize } from "../import/svgImage.ts";
-import { MAX_NESTED_SUBPATHS, opacityPercent, type PdfColor, type PdfPage } from "../import/pdf.ts";
-import { gradientFills, pendingGradient, type PendingGradient } from "../import/pdfGradient.ts";
+import { MAX_NESTED_SUBPATHS, type PdfPage } from "../import/pdf.ts";
+import { gradientFills } from "../import/pdfGradient.ts";
+import { pageShapes } from "../import/pdfPage.ts";
 import { type MeshFile, type MeshPart, type MeshTree, type MeshTreeNode, treeFaces, treeLines } from "../import/mesh.ts";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
 const MILS_PER_MM = 1000 / 25.4;
-const MILS_PER_PT = 1000 / 72;
-/** The thinnest pen a PDF line gets, in mils; a width of 0 is the device's thinnest line. */
-const MIN_WEIGHT = 2;
 /** Most meshes named after the file's objects; past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
 /** Coordinates and cross products closer to zero than this are zero. */
@@ -82,21 +80,6 @@ function inside(p: Pt, ring: readonly Pt[]): boolean {
     if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
   }
   return on;
-}
-
-/** The points without repeats, and without the closing point a closed ring repeats. */
-function tidy(pts: readonly Pt[], closed: boolean): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const q = out[out.length - 1];
-    if (!q || Math.abs(q.x - p.x) > 1e-9 || Math.abs(q.y - p.y) > 1e-9) out.push(p);
-  }
-  if (closed && out.length > 2) {
-    const a = out[0];
-    const z = out[out.length - 1];
-    if (Math.abs(a.x - z.x) < 1e-9 && Math.abs(a.y - z.y) < 1e-9) out.pop();
-  }
-  return out;
 }
 
 /** Filled rings as polygons: each outer ring with the holes directly inside it. */
@@ -384,74 +367,32 @@ export function placeDxf(s: EditSession, layerId: string, drawing: DxfDrawing): 
   return { count, skipped };
 }
 
-/** Places a PDF or EMF page on `layerId` at 1:`scale` as pdfImport.ts does, its lower left at the origin; returns the count and what was left out. */
-export function placePage(s: EditSession, layerId: string, page: PdfPage, scale: number): { count: number; skipped: Record<string, number> } {
+/**
+ * Places a PDF or EMF page on `layerId` at 1:`scale` as pdfImport.ts does, its lower left at the origin. Its shapes come
+ * from pageShapes (the app's own shape making, pictures included), and are put in as commitPage puts them: the PDF
+ * layers as classes, the colours in the drawing's colour table, dashes as line types, texts' faces, gradients and
+ * see-through opacities. Returns the count, what was left out, and how many pictures were placed.
+ */
+export async function placePage(s: EditSession, layerId: string, page: PdfPage, scale: number): Promise<{ count: number; skipped: Record<string, number>; pictures: number }> {
   const k = MM_PER_PT * scale;
-  const world = (p: Pt): Pt => ({ x: p.x * k, y: p.y * k });
-  const colorOf = nearestColor(s);
-  const colour = (c: PdfColor): number => colorOf(c.r * 255, c.g * 255, c.b * 255);
-  const shapes: NewShape[] = [];
-  const attrs: Partial<Attributes>[] = [];
-  // the PDF layer (optional content group) each shape is drawn in
-  const layers: (string | undefined)[] = [];
-  // the gradient fill each shape has, when it has one
-  const grads: (PendingGradient | undefined)[] = [];
-  const add = (shape: NewShape, a: Partial<Attributes>, layer?: string, grad?: PendingGradient): void => {
-    shapes.push(shape);
-    attrs.push(a);
-    layers.push(layer);
-    grads.push(grad);
-  };
-  const noPen: Partial<Attributes> = { lineStyle: 0 };
-  const noFill: Partial<Attributes> = { fillPattern: 0 };
-
-  for (const path of page.paths) {
-    const pen: Partial<Attributes> = path.stroke
-      ? { lineStyle: 2, lineWeight: Math.max(MIN_WEIGHT, Math.round(path.width * MILS_PER_PT)), penFore: colour(path.stroke), penOpacity: opacityPercent(path.strokeOpacity) }
-      : noPen;
-    const fill: Partial<Attributes> = path.fill ? { fillPattern: 1, fillFore: colour(path.fill), fillBack: colour(path.fill), fillOpacity: opacityPercent(path.fillOpacity) } : noFill;
-    const strokes = (): void => {
-      for (const sub of path.subpaths) {
-        const pts = tidy(sub.points.map(world), sub.closed);
-        if (pts.length === 2 && !sub.closed) add({ kind: "line", a: pts[0], b: pts[1] }, { ...pen, ...noFill }, path.layer);
-        else if (pts.length >= 2) add({ kind: "polygon", points: pts, closed: sub.closed && pts.length >= 3 }, { ...pen, ...noFill }, path.layer);
-      }
-    };
-    if (!path.fill) {
-      strokes();
-      continue;
-    }
-    const rings = path.subpaths.map((sub) => tidy(sub.points.map(world), true)).filter((r) => r.length >= 3);
-    const polys = fillShapes(rings);
-    // a pen would draw the cuts that join a hole to its outline, so holed fills take their outlines apart
-    const holed = path.stroke !== null && polys.some((p) => p.holes);
-    const grad = path.gradient ? pendingGradient(path.gradient, world) : undefined;
-    for (const p of polys) add({ kind: "polygon", points: p.points, closed: true }, holed ? { ...noPen, ...fill } : { ...pen, ...fill }, path.layer, grad);
-    if (holed) strokes();
-  }
-
-  if (s.canAdd("text")) {
-    for (const t of page.texts) {
-      const text = t.text.trim();
-      if (!text) continue;
-      const lead = t.text.length - t.text.trimStart().length;
-      // leading spaces move the start along the baseline
-      const shift = lead * 0.25 * t.size;
-      const u = { x: Math.cos((t.angle * Math.PI) / 180), y: Math.sin((t.angle * Math.PI) / 180) };
-      add(
-        { kind: "text", at: world({ x: t.at.x + u.x * shift, y: t.at.y + u.y * shift }), text, height: t.size * k, hAlign: 1, vAlign: 2, angle: Math.round(t.angle * 100) / 100 },
-        { penFore: colour(t.color), penOpacity: opacityPercent(t.opacity), ...noFill },
-        t.layer,
-      );
-    }
-  }
-
-  const skipped: Record<string, number> = { ...page.skipped };
-  if (shapes.length === 0) return { count: 0, skipped };
+  const placed = await pageShapes(page, {
+    world: (p: Pt): Pt => ({ x: p.x * k, y: p.y * k }),
+    k,
+    lines: true,
+    text: s.canAdd("text"),
+    pictures: s.canAdd("image"),
+    fillRings: fillShapes,
+  });
+  const skipped: Record<string, number> = { ...placed.skipped };
+  if (placed.shapes.length === 0) return { count: 0, skipped, pictures: 0 };
+  // dash patterns are in page points: paper points at the chosen scale over the layer's
+  const layerScale = s.doc.layers().find((l) => l.id === layerId)?.scale ?? 1;
+  const paperInchesPerPoint = scale / (layerScale > 0 ? layerScale : 1) / 72;
+  let ids: string[] = [];
   s.batch(() => {
-    // a PDF layer is a class of the same name: an existing one is reused, otherwise one is made
     const none = noneClass(s);
     const classes = new Map<string, number | undefined>();
+    // a PDF layer is a class of the same name: an existing one is reused, otherwise one is made
     const classOf = (layer: string | undefined): number | undefined => {
       if (layer === undefined) return none;
       if (classes.has(layer)) return classes.get(layer);
@@ -466,9 +407,98 @@ export function placePage(s: EditSession, layerId: string, page: PdfPage, scale:
       classes.set(layer, index);
       return index;
     };
-    gradientFills(s, s.addObjects(layerId, shapes, layers.map(classOf), attrs), grads);
+    // the page's colours exactly, added to the colour table as the app adds them (pdfImport's commitPage)
+    const coarse = colorBudget(placed.colors, MAX_PDF_COLORS);
+    const unique = [...new Set(coarse)];
+    const added = s.addColors(unique);
+    const byHex = new Map(unique.map((c, i) => [c, added[i]] as const));
+    const palette = coarse.map((c) => byHex.get(c) ?? 0);
+    const styleOf = pdfLineStyles(s, paperInchesPerPoint);
+    const looks = placed.attrs.map((a, i) => {
+      if (!a) return a;
+      const c: Partial<Attributes> = { ...a };
+      if (c.penFore !== undefined) c.penFore = palette[c.penFore];
+      if (c.fillFore !== undefined) c.fillFore = palette[c.fillFore];
+      if (c.fillBack !== undefined) c.fillBack = palette[c.fillBack];
+      const dash = placed.dashes[i];
+      return dash ? { ...c, lineStyle: styleOf(dash) } : c;
+    });
+    ids = s.addObjects(layerId, placed.shapes, placed.layers.map(classOf), looks);
+    gradientFills(s, ids, placed.grads);
+    textFaces(s, ids, placed.faces);
+    for (const pct of new Set(placed.seeThrough.values())) setLayerProps(s, [...placed.seeThrough].filter(([, v]) => v === pct).map(([i]) => ids[i]), { opacity: pct });
   });
-  return { count: shapes.length, skipped };
+  return { count: ids.length, skipped, pictures: placed.pictures };
+}
+
+/** Most colours one placed page adds to the drawing's colour table; past it, its colours are rounded to fewer levels (pdfImport's MAX_PDF_COLORS). */
+const MAX_PDF_COLORS = 4096;
+
+/**
+ * Colours ("#rrggbb") as they are, or, when there are more than `max` different ones, each channel rounded to steps of
+ * 2, 4, 8… levels until no more than `max` are left. The same rule as app/pdfImport.ts's colorBudget; keep them in step.
+ */
+function colorBudget(colors: readonly string[], max: number): string[] {
+  let out = [...colors];
+  for (let step = 2; new Set(out).size > max && step <= 128; step *= 2) {
+    out = colors.map((c) => "#" + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) / step) * step).toString(16).padStart(2, "0")).join(""));
+  }
+  return out;
+}
+
+/**
+ * Gives the placed texts their face, bold and italic (pdfImport's textFaces): texts alike take one step, and a face the
+ * drawing's font list lacks is left out while bold and italic are kept.
+ */
+function textFaces(s: EditSession, ids: readonly string[], faces: ReadonlyMap<number, TextStyle>): void {
+  const alike = new Map<string, { style: TextStyle; ids: string[] }>();
+  for (const [i, style] of faces) {
+    const id = ids[i];
+    if (id === undefined) continue;
+    const key = `${style.font ?? ""}|${style.bold ? 1 : 0}|${style.italic ? 1 : 0}`;
+    const group = alike.get(key);
+    if (group) group.ids.push(id);
+    else alike.set(key, { style, ids: [id] });
+  }
+  for (const { style, ids: some } of alike.values()) {
+    try {
+      s.setTextStyle(some, style);
+    } catch {
+      const { font: _, ...rest } = style;
+      if (rest.bold || rest.italic) s.setTextStyle(some, rest);
+    }
+  }
+}
+
+/**
+ * The line style a PDF dash pattern (points, dash positive and gap negative) draws with (pdfImport's pdfLineStyles): one
+ * of the drawing's line types with the same dashes on paper, or a new one named after the pattern. Made without the
+ * editor's previews, as lineStyleMaker makes a DXF's line types here.
+ */
+function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: readonly number[]) => number {
+  const made = new Map<string, number>();
+  return (pattern) => {
+    const dashes = paperDashes(pattern, paperInchesPerPoint);
+    if (!dashes) return 2;
+    const key = dashes.join(",");
+    const known = made.get(key);
+    if (known !== undefined) return known;
+    const same = s.doc.lineTypes().find((t) => t.dashes.length === dashes.length && t.dashes.every((v, i) => Math.abs(v - dashes[i]) <= 1e-6 * Math.max(1, v)));
+    let style = same?.style ?? 2;
+    if (!same) {
+      const base = `PDF dash ${pattern.map((d) => Math.round(Math.abs(d) * 100) / 100).join(" ")}`;
+      const taken = (n: string): boolean =>
+        s.doc.classes().some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
+      const name = [base, ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base} ${n}`)].find((n) => !taken(n));
+      try {
+        if (name) style = -s.createLineType(name, dashes, new Map());
+      } catch {
+        // a line type that cannot be made draws solid
+      }
+    }
+    made.set(key, style);
+    return style;
+  };
 }
 
 /** Places a mesh model on `layerId` as meshImport.ts does, in one model; returns the counts and what was left out. */

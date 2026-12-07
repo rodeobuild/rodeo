@@ -17,6 +17,7 @@ import { exportPdf } from "../export/pdf.ts";
 import { parseDxf } from "../import/dxf.ts";
 import { openPdf } from "../import/pdf.ts";
 import { decodePng } from "../import/glbPng.ts";
+import { decodePicture } from "../import/pictureRaster.ts";
 import { encodePng } from "../import/ifcTextures.ts";
 import { describe, formatById, formats, formatOfName, readAny, summaryLine, writeAs, type ReadOptions } from "./index.ts";
 import { fixtureDrawing } from "./fixture.ts";
@@ -127,7 +128,7 @@ for (const id of ROUND_TRIP) {
   const file = await openPdf(pdfBytes);
   const page = await file.page(0);
   const s = openVwx(blankDrawing("mm"));
-  const placed = placePage(s, designLayer(s), page, 1);
+  const placed = await placePage(s, designLayer(s), page, 1);
   const bounds = describe({ session: s, name: "page.pdf", from: "pdf", skipped: placed.skipped, notes: [] }).bounds2d;
   check(bounds !== null && bounds.x0 >= -1 && bounds.y0 >= -1, `placePage puts the page's lower left at the origin (${bounds ? `${bounds.x0.toFixed(1)}, ${bounds.y0.toFixed(1)}` : "none"})`);
 }
@@ -221,6 +222,122 @@ await rejects("an empty DXF", () => readAny(new TextEncoder().encode("0\nSECTION
   check(!!obj && at(0, 0)[3] === 0 && at(3, 3)[3] === 255, `an inverted triangle hides its corner and keeps the rest opaque in the picture (${obj ? `${at(0, 0)[3]}, ${at(3, 3)[3]}` : "none"})`);
   const opacity = obj ? s.doc.records(obj.id).find((r) => r.name === "Photoshop Layer")?.fields.find((f) => f.name === "Opacity")?.value : undefined;
   check(opacity === 50, `a fade of 50 makes the picture object 50% opaque (${String(opacity)})`);
+}
+
+// ---- a PDF page's and an EMF page's pictures: placePage places them as the app does (pageShapes) -----------
+
+/** A test JPEG: 8 by 8 pixels, baseline, 4:4:4 (made with Pillow; its bytes are the picture's own). */
+const JPEG8_B64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDAREAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCH4d/Gv7P5X7/Ocd+lLM8h/s2+l7/+S/ne9/l+Xn8DcM8/J7p//9k=";
+
+/** Builds a PDF of the given objects (1-based in order): dictionary text, or a stream of its dictionary and bytes. */
+function pdfOf(objects: readonly (string | { dict: string; data: Uint8Array })[]): Uint8Array {
+  const enc = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const push = (b: Uint8Array | string): void => {
+    const u = typeof b === "string" ? enc.encode(b) : b;
+    parts.push(u);
+    size += u.length;
+  };
+  const offsets: number[] = [];
+  push("%PDF-1.4\n");
+  objects.forEach((o, i) => {
+    offsets.push(size);
+    if (typeof o === "string") push(`${i + 1} 0 obj\n${o}\nendobj\n`);
+    else {
+      push(`${i + 1} 0 obj\n<< ${o.dict} /Length ${o.data.length} >>\nstream\n`);
+      push(o.data);
+      push("\nendstream\nendobj\n");
+    }
+  });
+  const xref = size;
+  push(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+{
+  const jpeg = Uint8Array.from(atob(JPEG8_B64), (c) => c.charCodeAt(0));
+  const decodedJpeg = decodePicture(jpeg);
+  if (typeof decodedJpeg === "string") throw new Error(`the test JPEG is ${decodedJpeg}`);
+  // a 4 by 4 raw RGB picture, its pixels all different; an 8 by 8 mask whose values differ too
+  const raw = new Uint8Array(4 * 4 * 3);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) raw.set([40 + 50 * x, 30 + 90 * y, 200 - 30 * x - 40 * y], 3 * (y * 4 + x));
+  const mask = Uint8Array.from({ length: 64 }, (_, i) => 16 * (i % 8) + 2 * Math.floor(i / 8));
+  const K = 25.4 / 72;
+  // four pictures on a 200 point page: a raw one at (10, 10), a JPEG at (60, 10), a JPEG with an SMask at (110, 10), and
+  // a JPEG at (10, 70) of 80 points whose clip keeps its left half (x 10 to 50)
+  const content = "q 40 0 0 40 10 10 cm /A Do Q q 40 0 0 40 60 10 cm /B Do Q q 40 0 0 40 110 10 cm /C Do Q q 10 70 40 80 re W n 80 0 0 80 10 70 cm /D Do Q";
+  const file = pdfOf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /A 4 0 R /B 5 0 R /C 6 0 R /D 7 0 R >> >> /Contents 8 0 R >>",
+    { dict: "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceRGB /BitsPerComponent 8", data: raw },
+    { dict: "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", data: jpeg },
+    { dict: "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /SMask 9 0 R", data: jpeg },
+    { dict: "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", data: jpeg },
+    { dict: "", data: new TextEncoder().encode(content) },
+    { dict: "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8", data: mask },
+  ]);
+  const s = openVwx(blankDrawing("mm"));
+  const layer = designLayer(s);
+  const placed = await placePage(s, layer, await (await openPdf(file)).page(0), 1);
+  const pics = s.doc.objects(layer).filter((o) => o.kind === "image" && o.shape?.bbox).sort((a, b) => (a.shape!.bbox!.x0 - b.shape!.bbox!.x0) || (a.shape!.bbox!.y0 - b.shape!.bbox!.y0));
+  check(pics.length === 4 && placed.pictures === 4 && placed.skipped.pictures === undefined, `placePage places the four PDF pictures (${pics.length}, ${placed.pictures} counted, left out ${JSON.stringify(placed.skipped)})`);
+  const at = (i: number): { x0: number; y0: number; x1: number; y1: number; png: ReturnType<typeof decodePng> | null; bytes: Uint8Array; mime: string | undefined } => {
+    const sh = pics[i]?.shape;
+    const b = sh?.bbox ?? { x0: NaN, y0: NaN, x1: NaN, y1: NaN };
+    const bytes = sh?.image ?? new Uint8Array();
+    return { ...b, bytes, mime: sh?.imageMime, png: sh?.imageMime === "image/png" ? decodePng(bytes) : null };
+  };
+  const near2 = (a: number, b: number): boolean => Math.abs(a - b) < 0.01;
+  const boxOk = (i: number, x0: number, y0: number, w: number, h: number): boolean => {
+    const p = at(i);
+    return near2(p.x0, x0 * K) && near2(p.y0, y0 * K) && near2(p.x1, (x0 + w) * K) && near2(p.y1, (y0 + h) * K);
+  };
+  // the picture order is by lower left: D (10, 70) sorts after A (10, 10), so A is 0, D 1, B 2, C 3
+  const a = at(0);
+  const rawOk = a.png !== null && a.png.width === 4 && a.png.height === 4 && [...Array(16).keys()].every((i) => [0, 1, 2].every((c) => a.png!.rgba[4 * i + c] === raw[3 * i + c]) && a.png!.rgba[4 * i + 3] === 255);
+  check(boxOk(0, 10, 10, 40, 40) && rawOk, "a raw RGB picture is placed at its box with its pixels exact");
+  const b = at(2);
+  check(boxOk(2, 60, 10, 40, 40) && b.mime === "image/jpeg" && b.bytes.length === jpeg.length && b.bytes.every((v, i) => v === jpeg[i]), "a JPEG the clip doesn't touch keeps its bytes");
+  const c = at(3);
+  let cMismatch = 0;
+  if (c.png) for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const o = 4 * (y * 8 + x);
+    const d = decodedJpeg.rgba;
+    if (c.png.rgba.length !== 256 || [0, 1, 2].some((k) => c.png!.rgba[o + k] !== d[4 * (y * 8 + x) + k]) || c.png.rgba[o + 3] !== mask[y * 8 + x]) cMismatch++;
+  }
+  check(boxOk(3, 110, 10, 40, 40) && c.mime === "image/png" && c.png?.width === 8 && cMismatch === 0, `a JPEG with an SMask is composited to a PNG: colours and alpha exact (${cMismatch} pixels off)`);
+  const dPic = at(1);
+  let dMismatch = 0;
+  if (dPic.png) for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
+    const o = 4 * (y * 4 + x);
+    if ([0, 1, 2].some((k) => dPic.png!.rgba[o + k] !== decodedJpeg.rgba[4 * (y * 8 + x) + k]) || dPic.png!.rgba[o + 3] !== 255) dMismatch++;
+  }
+  check(boxOk(1, 10, 70, 40, 80) && dPic.mime === "image/png" && dPic.png?.width === 4 && dPic.png?.height === 8 && dMismatch === 0, `a JPEG a clip crosses is cut to the 4 by 8 pixels that show, as a PNG (${dMismatch} pixels off)`);
+}
+
+{
+  // an EMF picture: a PNG image written by Rodeo's EMF writer (its STRETCHDIBITS record) and read back, placed by placePage
+  const colour = (x: number, y: number): number[] => [20 + 60 * x, 240 - 80 * y, 100 + 20 * x + 40 * y];
+  const pixels = new Uint8Array(4 * 2 * 3);
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 4; x++) pixels.set(colour(x, y), 3 * (y * 4 + x));
+  const src = openVwx(blankDrawing("mm"));
+  src.addObjects(designLayer(src), [{ kind: "image", x0: 0, y0: 0, x1: 40, y1: 20, bytes: encodePng(4, 2, 3, pixels), mime: "image/png", width: 4, height: 2 }]);
+  const written = await writeAs({ session: src, name: "picture.vwx", from: "vwx", skipped: {}, notes: [] }, "emf");
+  const drawing = await readAny(written.bytes, written.name);
+  const layer = designLayer(drawing.session);
+  const pics = drawing.session.doc.objects(layer).filter((o) => o.kind === "image" && o.shape !== null);
+  const png = pics[0]?.shape?.image ? decodePng(pics[0].shape.image) : null;
+  const exact = !!png && png.width === 4 && png.height === 2 && [0, 1, 2, 3, 4, 5, 6, 7].every((i) => [0, 1, 2].every((k) => png.rgba[4 * i + k] === pixels[3 * i + k]));
+  check(pics.length === 1 && exact, `an EMF picture is placed as one image with its pixels exact (${pics.length} pictures, ${png ? `${png.width} by ${png.height}` : "none"})`);
 }
 
 // ---- the converter pages agree with the format table ----------------------------------------------------

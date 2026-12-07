@@ -189,6 +189,7 @@ export const RELEASES: readonly Release[] = [
 - Scanned PDF pages in fax format (CCITT Group 3 and 4) come in as pictures, where they were left out.
 - DXF and DWG pictures clipped in inside mode show outside their boundary, and faded pictures come in see-through by their fade.
 - IFC files whose header names a draft of IFC 4 (IFC4RC4) open as IFC 4, where they were refused, and other IFC schemas Rodeo can't read are named when refused.
+- Converting a PDF, EMF or WMF page brings its pictures, where they were left out, and its exact colours, dashed lines, bold and italic texts and see-through objects, as the editor places them.
 - Vectorworks 2018 and 2019 files bring the data attached to objects: record fields and plug-in objects' settings.
 - MicroStation V7 B-spline surfaces trimmed by boundaries come in cut to their trim loops, where they were left out.
 - DXF and DWG PDF underlays are drawn in place when the PDF comes with the drawing: the page at its place, scale and angle, cut to its clip and faded by its fade.
