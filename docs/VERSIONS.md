@@ -2,7 +2,7 @@
 
 <!-- Written by web/scripts/versions.ts from web/src/convert/versions.ts. Change the table there, then run `npx tsx scripts/versions.ts write` in web/. -->
 
-Every version of every file format Rodeo reads or writes, or means to: 292 versions of 64 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
+Every version of every file format Rodeo reads or writes, or means to: 302 versions of 69 formats. A row is ticked when Rodeo opens (Import) or saves (Export) that version. Rows that aren't ticked are the work left, and each one is a good first contribution.
 
 | Mark | Meaning |
 |:-:|---|
@@ -39,6 +39,11 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | [Navisworks](#navisworks-nwd-nwc-nwf) | 1 | 1 🟡❔ | ⬜ |
 | [3D Tiles](#3d-tiles-b3dm-i3dm-pnts-cmpt) | 2 | 2 🟡❔ | ⬜ |
 | [Alembic](#alembic-abc) | 2 | 1 🟡❔ | ⬜ |
+| [OFF](#off-off) | 2 | 1 ✅ | ⬜ |
+| [AC3D](#ac3d-ac-acc) | 2 | 1 ✅ | ⬜ |
+| [DirectX](#directx-x) | 2 | 2 🟡❔ | ⬜ |
+| [MilkShape 3D](#milkshape-3d-ms3d) | 2 | 1 ✅ 1 🟡❔ | ⬜ |
+| [MagicaVoxel](#magicavoxel-vox) | 2 | 2 ✅ | ⬜ |
 | [LightWave 3D](#lightwave-3d-lwo) | 3 | 3 🟡❔ | ⬜ |
 | [Sweet Home 3D](#sweet-home-3d-sh3d) | 3 | 2 🟡❔ | ⬜ |
 | [Tekla Structures](#tekla-structures-db1) | 3 | 2 🟡❔ | ⬜ |
@@ -571,6 +576,41 @@ Meshes and scenes.
 |---|---|---|:-:|:-:|---|---|
 | Alembic 1.0 to 1.1 (HDF5) | \x89HDF magic | 2011 | ⬜ | ⬜ |  | refused: re-export with any Alembic 1.5 or later exporter (Ogawa), then import that |
 | Alembic 1.5 on (Ogawa) | Ogawa magic | 2013 | 🟡 | ⬜ |  | public test archives: polygon meshes and subdivision cages placed by their transforms, at the first frame; points, curves, cameras, face sets and materials are counted; UVs, normals and colours are not read |
+
+### OFF (.off)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| OFF, COFF, NOFF, STOFF, 4OFF | OFF header word, with C, N, ST or 4 before it |  | ✅ | ⬜ |  | positions and faces (concave ones too), face colours; normals and texture coordinates are passed over; public test files read |
+| n-dimensional OFF | nOFF header word |  | ⬜ | ⬜ |  | refused: only three-dimensional OFF is read |
+
+### AC3D (.ac, .acc)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| AC3D (AC3Db) | AC3Db |  | ✅ | ⬜ |  | objects with their placing, surfaces with their materials' colours and transparency, and textures beside the file; lines and lights are counted; UTF-8 and UTF-16 files too; assimp's public test files read |
+| AC3D (AC3Dc and later) | AC3Dc, AC3Dd … |  | ⬜ | ⬜ |  | refused naming the version; no public file to test on |
+
+### DirectX (.x)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| DirectX .x 0302 | xof 0302txt / bin |  | 🟡 | ⬜ |  | text and binary: frames with their matrices, meshes, material colours and textures beside the file; animation and skinning are counted; compressed files (tzip, bzip) are refused |
+| DirectX .x 0303 | xof 0303txt / bin |  | 🟡 | ⬜ |  | as 0302; assimp's public test files read |
+
+### MilkShape 3D (.ms3d)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| MilkShape 3D version 3 | MS3D000000, version 3 |  | ❔ | ⬜ |  | read by the version 4 layout; no public file to test on |
+| MilkShape 3D version 4 | MS3D000000, version 4 |  | ✅ | ⬜ |  | groups with their materials' colours, transparency and textures beside the file; joints and animation are counted; public test models read |
+
+### MagicaVoxel (.vox)
+
+| Version | In the file | Year | Import | Export | `--as` | Notes |
+|---|---|---|:-:|:-:|---|---|
+| MagicaVoxel 0.98 to 0.99.6 | VOX then int32 150 |  | ✅ | ⬜ |  | models with their palette colours, placed by the scene graph when there is one; hidden objects and layers left out; materials other than diffuse drawn as their colours; public models read |
+| MagicaVoxel 0.99.7 on | VOX then int32 200 |  | ✅ | ⬜ |  | as 150; a public 200 file reads |
 
 ### LightWave 3D (.lwo)
 

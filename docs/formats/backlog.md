@@ -2,7 +2,7 @@
 
 Programs and formats with no ledger page yet, from the open-source survey of CAD, BIM and 3D programs (2026-12-05). When you start on one, make its page from [_template.md](_template.md) and take its row out of this list. A program whose formats all have pages isn't listed.
 
-133 programs and standards.
+132 programs and standards.
 
 ## Architecture and BIM
 
@@ -75,7 +75,6 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 | Daz Studio | .dbz .dsf .duf | DSON, binary | closed, partial | 3 |
 | Houdini | .bgeo .bgeo.sc .geo .hda .hdalc .hip .hiplc .hipnc .otl | binary JSON with 'Bgeo' magic, binary archive of sections, old portable CPIO archive of tex | closed, partial, published | 5 |
 | LightWave 3D | .lws | text | published | 4 |
-| MagicaVoxel | .vox | RIFF-style chunks | published | 2 |
 | Marvelous Designer / CLO | .avt .zfab .zpac .zprj | bundle holding AVT, closed binary | closed | 4 |
 | Modo | .lxe .lxl .lxo .lxp | IFF-style chunked | partial | 2 |
 | Mudbox | .mud | proprietary | closed | 1 |
@@ -189,4 +188,4 @@ Programs and formats with no ledger page yet, from the open-source survey of CAD
 
 ## Formats seen only in libraries' lists
 
-Read by the open-source libraries in the survey but not owned by a program above: .ac .avs .bdf .binvox .bsp .btl .bvh .cgns .chg .ctm .dicom .drc .dxb .e .egg .ensight .exo .g .gcode .gdal .gts .h5 .idtf .ifcx .iv .ive .lft .lw .md2 .mdd .mdpa .med .mesh .msh .nastran .nff .nvm .off .osg .osgb .osgt .p3d .pdb .pic .pvd .raw .rdb .smf .splat .su2 .tec .ugrid .urdf .vdb .vmi .vrml .vti .vtm .vtp .vtr .vts .vtu .vxm .vxz .x .xaml .xdmf .xyz .xyzn .xyzrgb
+Read by the open-source libraries in the survey but not owned by a program above: .avs .bdf .binvox .bsp .btl .bvh .cgns .chg .ctm .dicom .drc .dxb .e .egg .ensight .exo .g .gcode .gdal .gts .h5 .idtf .ifcx .iv .ive .lft .lw .md2 .mdd .mdpa .med .mesh .msh .nastran .nff .nvm .osg .osgb .osgt .p3d .pdb .pic .pvd .raw .rdb .smf .splat .su2 .tec .ugrid .urdf .vdb .vmi .vrml .vti .vtm .vtp .vtr .vts .vtu .vxm .vxz .xaml .xdmf .xyz .xyzn .xyzrgb

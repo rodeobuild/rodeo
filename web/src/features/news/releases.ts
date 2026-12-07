@@ -42,6 +42,7 @@ export const RELEASES: readonly Release[] = [
 - 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, and tilesets) import (File › Import › Import 3D Tiles…), placed by their tileset and stood up where they are on the globe.
 - Alembic archives (.abc) open and import (File › Import › Import Alembic…): polygon meshes and subdivision cages at their first frame, placed by their transforms.
 - LightWave objects (.lwo) open and import (File › Import › Import LightWave…) with their layers, surface colours and UV-mapped pictures.
+- AC3D (.ac), DirectX (.x), MilkShape 3D (.ms3d) and OFF (.off) models open and import, with their materials' colours and textures; MagicaVoxel models (.vox) come in as coloured voxel meshes, placed as in their scene.
 - Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.

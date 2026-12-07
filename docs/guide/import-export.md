@@ -360,6 +360,24 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Limits:** subdivision surfaces come in as their cage, not smoothed. Pictures projected without UVs (planar, cylindrical, spherical, cubic), vertex colours, curves, bones and metaballs are left out. Scenes (`.lws`) aren't read; import their objects one by one. LightWave 2015 and later objects (LWO3) are read the same way but haven't been tested.
 
+### AC3D, DirectX and MilkShape 3D
+
+**Import AC3D…**, **Import DirectX…** and **Import MilkShape 3D…** read the older game and modelling formats: AC3D models (`.ac`, `.acc`), DirectX meshes (`.x`, text or binary) and MilkShape 3D models (`.ms3d`). Each object or group comes in as meshes on the active layer, one per material, coloured and see-through as the material says; pick or drop the model's pictures with it and textured faces show them. None of these files say their units, so the import asks the unit and which way is up. Each also opens with **File › Open** or a drop.
+
+**Limits:** animation, bones and skin weights are left out and counted, and AC3D lines and lights are counted. Compressed DirectX files (`tzip`, `bzip`) are refused: save them uncompressed. AC3D files newer than AC3Db are refused.
+
+### OFF
+
+**Import OFF…** reads Object File Format meshes (`.off`, from Geomview and research shape sets such as Princeton's and ModelNet): the faces, concave ones too, with their colours when the file has them. OFF doesn't say its units or which way is up, so the import asks. A `.off` also opens with **File › Open** or a drop.
+
+**Limits:** normals and texture coordinates are passed over. n-dimensional files (`nOFF`) are refused.
+
+### MagicaVoxel
+
+**Import MagicaVoxel…** reads MagicaVoxel models (`.vox`): the voxels come in as meshes on the active layer, one per palette colour, with only their outside faces and neighbouring faces of a colour joined. A scene's models are placed as MagicaVoxel shows them, and hidden objects and layers are left out. One voxel is one unit, and the import asks which unit. A `.vox` also opens with **File › Open** or a drop.
+
+**Limits:** metal, glass and glowing materials come in as their plain colours. Of an animation, only the first frame is read.
+
 ### 3D PDF and U3D
 
 **Import 3D PDF or U3D…** brings in the 3D model inside a PDF (the one you can turn in Acrobat), or a `.u3d` file on its own: each mesh comes in placed as the model places it, coloured by its material. A `.u3d` also opens with **File › Open** or a drop; a PDF opened or dropped comes in as its 2D pages, so use the import for its 3D model.

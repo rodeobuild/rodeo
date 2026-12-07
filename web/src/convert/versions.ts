@@ -312,6 +312,26 @@ export const LEDGER: readonly FormatVersions[] = [
     row("HDF5", "Alembic 1.0 to 1.1 (HDF5)", 2011, "\\x89HDF magic", "no", "no", "refused: re-export with any Alembic 1.5 or later exporter (Ogawa), then import that"),
     row("Ogawa", "Alembic 1.5 on (Ogawa)", 2013, "Ogawa magic", "part", "no", "public test archives: polygon meshes and subdivision cages placed by their transforms, at the first frame; points, curves, cameras, face sets and materials are counted; UVs, normals and colours are not read"),
   ] },
+  { format: "off", name: "OFF", extensions: ["off"], group: "model", versions: [
+    row("OFF", "OFF, COFF, NOFF, STOFF, 4OFF", undefined, "OFF header word, with C, N, ST or 4 before it", "yes", "no", "positions and faces (concave ones too), face colours; normals and texture coordinates are passed over; public test files read"),
+    row("nOFF", "n-dimensional OFF", undefined, "nOFF header word", "no", "no", "refused: only three-dimensional OFF is read"),
+  ] },
+  { format: "ac", name: "AC3D", extensions: ["ac", "acc"], group: "model", versions: [
+    row("AC3Db", "AC3D (AC3Db)", undefined, "AC3Db", "yes", "no", "objects with their placing, surfaces with their materials' colours and transparency, and textures beside the file; lines and lights are counted; UTF-8 and UTF-16 files too; assimp's public test files read"),
+    row("AC3Dc+", "AC3D (AC3Dc and later)", undefined, "AC3Dc, AC3Dd …", "no", "no", "refused naming the version; no public file to test on"),
+  ] },
+  { format: "x", name: "DirectX", extensions: ["x"], group: "model", versions: [
+    row("0302", "DirectX .x 0302", undefined, "xof 0302txt / bin", "part", "no", "text and binary: frames with their matrices, meshes, material colours and textures beside the file; animation and skinning are counted; compressed files (tzip, bzip) are refused"),
+    row("0303", "DirectX .x 0303", undefined, "xof 0303txt / bin", "part", "no", "as 0302; assimp's public test files read"),
+  ] },
+  { format: "ms3d", name: "MilkShape 3D", extensions: ["ms3d"], group: "model", versions: [
+    row("3", "MilkShape 3D version 3", undefined, "MS3D000000, version 3", "untested", "no", "read by the version 4 layout; no public file to test on"),
+    row("4", "MilkShape 3D version 4", undefined, "MS3D000000, version 4", "yes", "no", "groups with their materials' colours, transparency and textures beside the file; joints and animation are counted; public test models read"),
+  ] },
+  { format: "vox", name: "MagicaVoxel", extensions: ["vox"], group: "model", versions: [
+    row("150", "MagicaVoxel 0.98 to 0.99.6", undefined, "VOX then int32 150", "yes", "no", "models with their palette colours, placed by the scene graph when there is one; hidden objects and layers left out; materials other than diffuse drawn as their colours; public models read"),
+    row("200", "MagicaVoxel 0.99.7 on", undefined, "VOX then int32 200", "yes", "no", "as 150; a public 200 file reads"),
+  ] },
   { format: "lwo", name: "LightWave 3D", extensions: ["lwo"], group: "model", versions: [
     row("LWOB", "LightWave 5.6 and earlier", undefined, "FORM … LWOB", "part", "no", "public test objects: points, faces and surfaces' colours; detail polygons and textures are not read"),
     row("LWO2", "LightWave 6 to 2015", 2000, "FORM … LWO2", "part", "no", "public test objects: layers, faces (concave ones too), surfaces' colours and transparency, and UV-mapped pictures beside the file; subdivision patches come in as their cage; projected pictures, vertex colours and normals are not read"),

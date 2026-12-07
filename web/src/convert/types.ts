@@ -5,7 +5,7 @@
 import type { RhinoPrints } from "../export/rhinoTrip.ts";
 import type { EditSession } from "../core/index.ts";
 
-/** The units a file that doesn't say its own (OBJ, STL, PLY, 3DS) is read in. */
+/** The units a file that doesn't say its own (OBJ, STL, PLY, 3DS, and the other mesh formats with no units) is read in. */
 export type Unit = "mm" | "cm" | "m" | "in" | "ft";
 
 /**
@@ -48,9 +48,9 @@ export interface HeadlessDrawing {
 }
 
 export interface ReadOptions {
-  /** OBJ, STL, PLY, 3DS: the file's units; default m, mm for STL */
+  /** OBJ, STL, PLY, 3DS, Alembic, OFF, AC3D, DirectX, MilkShape 3D, MagicaVoxel: the file's units; default m, mm for STL */
   readonly units?: Unit;
-  /** OBJ, STL, PLY, 3DS: whether y is up; default true for OBJ, false for the others */
+  /** the same formats: whether y is up; default false for STL, PLY, 3DS and MagicaVoxel, true for the others */
   readonly yUp?: boolean;
   /** PDF: the page, 1-based; default 1 */
   readonly page?: number;

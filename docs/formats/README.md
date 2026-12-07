@@ -44,7 +44,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-70 pages, 4045 parts: 480 ✅, 2538 🟡, 339 🟠, 688 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+75 pages, 4161 parts: 552 ✅, 2557 🟡, 358 🟠, 694 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -109,8 +109,13 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [OGC 3D Tiles (.b3dm, .i3dm, .pnts, .cmpt, tileset.json)](3dtiles.md) | 41 | 17 | 10 | 4 | 10 | 41% | 66% | 2026-12-07 | Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtr… |
 | [3MF (.3mf)](3mf.md) | 34 | 1 | 26 | 0 | 7 | 3% | 79% | 2026-12-07 | Read the slices (`/2D/…` parts, `slicestack` and `slice` polygons) and draw a sliced object from them, not fr… |
 | [PLY (.ply)](ply.md) | 32 | 7 | 18 | 4 | 3 | 22% | 78% | 2026-12-06 | Check a big-endian file from a scanner (the Stanford repository's) or from Blender's exporter, and move the b… |
+| [DirectX mesh (.x)](x.md) | 27 | 16 | 6 | 4 | 1 | 59% | 81% | 2026-12-07 | Get a .x exported by a Direct3D tool (3ds Max, Blender's exporter, or the DirectX SDK samples) with a known l… |
+| [MagicaVoxel (.vox)](vox.md) | 26 | 18 | 4 | 3 | 1 | 69% | 85% | 2026-12-07 | Find a `.vox` with a rotated frame and check the centre rule and the rotation bytes against MagicaVoxel's own… |
+| [AC3D (.ac, .acc)](ac.md) | 25 | 14 | 5 | 6 | 0 | 56% | 76% | 2026-12-07 | Find an AC3D file with a rotated child object and check the rot row order against its picture. |
 | [AMF (.amf)](amf.md) | 23 | 0 | 16 | 3 | 4 | 0% | 70% | 2026-12-06 | Get the ISO/ASTM 52915 text (paid, or a copy the user has) and check the element names, the unit list and the… |
 | [STL (.stl)](stl.md) | 23 | 5 | 16 | 0 | 2 | 22% | 91% | 2026-12-06 | Find a public STL written by VisCAM, SolidView or Materialise (with colours), and check the bit-15 five-bit s… |
+| [MilkShape 3D (.ms3d)](ms3d.md) | 22 | 15 | 0 | 5 | 2 | 68% | 68% | 2026-12-07 | Work out the trailing data after the joints from `Wuson.ms3d` (29682 bytes), first checking whether it holds… |
+| [Object File Format (.off)](off.md) | 16 | 9 | 4 | 1 | 2 | 56% | 81% | 2026-12-07 | Find public COFF, NOFF, STOFF and 4OFF files (a Geomview or Princeton release with colours or normals) and ti… |
 
 ### Pages and pictures
 

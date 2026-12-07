@@ -335,6 +335,16 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
     case "abc":
       return (await import("../import/abc.ts")).readAbc(bytes, name);
+    case "off":
+      return (await import("../import/off.ts")).readOff(bytes, name);
+    case "ac":
+      return (await import("../import/ac3d.ts")).readAc3d(bytes, name);
+    case "x":
+      return (await import("../import/directx.ts")).readDirectX(bytes, name);
+    case "ms3d":
+      return (await import("../import/ms3d.ts")).readMs3d(bytes, name);
+    case "vox":
+      return (await import("../import/vox.ts")).readVox(bytes, name);
     case "3dtiles":
       return (await import("../import/tiles3d.ts")).readTiles3d(bytes, name);
     case "gdtf":
@@ -390,16 +400,24 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
 }
 
 /**
- * The units and up axis a 3D file is placed with. OBJ, 3DS, STL and PLY don't say theirs, so the
- * options give them (OBJ is metres with y up, STL millimetres with z up, 3DS and PLY metres with z up);
+ * The units and up axis a 3D file is placed with. OBJ, 3DS, STL, PLY, Alembic, OFF, AC3D, DirectX, MilkShape 3D and
+ * MagicaVoxel don't say theirs, so the options give them (OBJ, Alembic, OFF, AC3D, DirectX and MilkShape 3D are metres
+ * with y up, STL millimetres with z up, 3DS, PLY and MagicaVoxel
+ * metres with z up);
  * a USD file says its own; the rest say theirs, or are glTF's metres with y up.
  */
 function settingsOf(id: string, model: MeshFile, options: ReadOptions): { mm: number; yUp: boolean } {
   switch (id) {
     case "obj":
+    case "abc":
+    case "off":
+    case "ac":
+    case "x":
+    case "ms3d":
       return { mm: UNIT_MM[options.units ?? "m"], yUp: options.yUp ?? true };
     case "3ds":
     case "ply":
+    case "vox":
       return { mm: UNIT_MM[options.units ?? "m"], yUp: options.yUp ?? false };
     case "stl":
       return { mm: UNIT_MM[options.units ?? "mm"], yUp: options.yUp ?? false };

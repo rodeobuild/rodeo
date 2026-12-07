@@ -53,7 +53,7 @@ import { formatLength, parseLength } from "./units.ts";
 import type { View } from "./view.ts";
 
 /** The 3D formats File > Import reads. */
-export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "3dtiles" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
+export type MeshImportFormat = "obj" | "gltf" | "3ds" | "stl" | "ifc" | "usd" | "3dm" | "fbx" | "dae" | "blend" | "ply" | "3mf" | "nwd" | "maya" | "jt" | "max" | "tekla" | "u3d" | "sh3d" | "lwo" | "c4d" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox" | "3dtiles" | "skp" | "ndw" | "step" | "iges" | "sat" | "native" | "wrl" | "amf" | "landxml" | "citygml" | "cityjson" | "gbxml" | "las" | "e57" | "gdtf";
 type Format = MeshImportFormat;
 /** Most meshes an import names after the file's objects: past it they stay unnamed, as each name takes one of the drawing's 65,535. */
 const MAX_NAMED = 2000;
@@ -85,8 +85,8 @@ function facesIn(faces: number, share: number): number {
   return share >= 1 ? faces : faces * (2 - share);
 }
 /** the formats whose units and up axis the user gives before the file is read */
-type Asks = "obj" | "3ds" | "stl" | "ply";
-const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply"]);
+type Asks = "obj" | "3ds" | "stl" | "ply" | "abc" | "off" | "ac" | "x" | "ms3d" | "vox";
+const ASKS: ReadonlySet<Format> = new Set<Format>(["obj", "3ds", "stl", "ply", "abc", "off", "ac", "x", "ms3d", "vox"]);
 /** the formats that may take a while to read (a WebAssembly reader to load, or big files), which show a progress note */
 const SLOW: ReadonlySet<Format> = new Set<Format>(["ifc", "3dm", "fbx", "dae", "blend", "3mf", "nwd", "maya", "jt", "max", "tekla", "u3d", "sh3d", "c4d", "abc", "3dtiles", "skp", "step", "iges", "sat", "native", "landxml", "citygml", "cityjson", "gbxml", "las", "e57", "gdtf"]);
 
@@ -113,6 +113,11 @@ const FORMAT_NAME: Record<Format, string> = {
   lwo: "LightWave",
   c4d: "Cinema 4D",
   abc: "Alembic",
+  off: "OFF",
+  ac: "AC3D",
+  x: "DirectX",
+  ms3d: "MilkShape 3D",
+  vox: "MagicaVoxel",
   "3dtiles": "3D Tiles",
   skp: "SketchUp",
   ndw: "Allplan",
@@ -154,6 +159,11 @@ const A_FORMAT: Record<Format, string> = {
   lwo: "a LightWave",
   c4d: "a Cinema 4D",
   abc: "an Alembic",
+  off: "an OFF",
+  ac: "an AC3D",
+  x: "a DirectX",
+  ms3d: "a MilkShape 3D",
+  vox: "a MagicaVoxel",
   "3dtiles": "a 3D Tiles",
   skp: "a SketchUp",
   ndw: "an Allplan",
@@ -194,6 +204,11 @@ const ACCEPT: Record<Format, string> = {
   lwo: ".lwo,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
   c4d: ".c4d",
   abc: ".abc",
+  off: ".off",
+  ac: ".ac,.acc,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
+  x: ".x,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
+  ms3d: ".ms3d,.png,.jpg,.jpeg,.gif,.webp,.bmp,.tga",
+  vox: ".vox",
   "3dtiles": ".b3dm,.i3dm,.pnts,.cmpt,.json,.zip,.glb,.bin,.png,.jpg,.jpeg,.webp,.ktx2",
   skp: ".skp",
   ndw: ".ndw,.cfg",
@@ -238,6 +253,11 @@ const EXTENSIONS: readonly [Format, RegExp][] = [
   ["lwo", /\.lwo$/i],
   ["c4d", /\.c4d$/i],
   ["abc", /\.abc$/i],
+  ["off", /\.off$/i],
+  ["ac", /\.acc?$/i],
+  ["x", /\.x$/i],
+  ["ms3d", /\.ms3d$/i],
+  ["vox", /\.vox$/i],
   ["3dtiles", /\.(b3dm|i3dm|pnts|cmpt)$/i],
   // a lighting fixture's description: its 3D look is read, in the place each part hangs
   ["gdtf", /\.gdtf$/i],
@@ -285,6 +305,12 @@ const last: Record<Asks, { unit: number; yUp: boolean; symbol: boolean }> = {
   "3ds": { unit: METRES, yUp: false, symbol: false },
   stl: { unit: MILLIMETRES, yUp: false, symbol: false },
   ply: { unit: METRES, yUp: false, symbol: false },
+  abc: { unit: METRES, yUp: true, symbol: false },
+  off: { unit: METRES, yUp: true, symbol: false },
+  ac: { unit: METRES, yUp: true, symbol: false },
+  x: { unit: METRES, yUp: true, symbol: false },
+  ms3d: { unit: METRES, yUp: true, symbol: false },
+  vox: { unit: METRES, yUp: false, symbol: false },
 };
 
 export { jsonModelFormat, xmlModelFormat };
@@ -588,6 +614,20 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return (await import("../import/c4d.ts")).readC4d(bytes, name);
     case "abc":
       return (await import("../import/abc.ts")).readAbc(bytes, name);
+    case "off":
+      return (await import("../import/off.ts")).readOff(bytes, name);
+    case "vox":
+      return (await import("../import/vox.ts")).readVox(bytes, name);
+    case "ac":
+    case "x":
+    case "ms3d": {
+      // the model's pictures, picked or dropped beside it, found by base name
+      const files = new Map<string, Uint8Array>();
+      for (const f of siblings) if (/\.(png|jpe?g|gif|webp|bmp|tga)$/i.test(f.name)) files.set(f.name, new Uint8Array(await f.arrayBuffer()));
+      if (format === "ac") return (await import("../import/ac3d.ts")).readAc3d(bytes, name, files);
+      if (format === "x") return (await import("../import/directx.ts")).readDirectX(bytes, name, files);
+      return (await import("../import/ms3d.ts")).readMs3d(bytes, name, files);
+    }
     case "3dtiles": {
       // a zip of a tileset's folder, or a tileset.json or a tile with the files it names picked or dropped beside it
       const tiles = await import("../import/tiles3d.ts");
@@ -696,7 +736,7 @@ function nameGroup(s: NonNullable<typeof store.session>, id: string, base: strin
 
 /**
  * A 3D model file (any format meshFormat knows), chosen or dropped on the window: imported into the
- * active layer. `units`, when given, answers what an OBJ, 3DS, STL, PLY or USD import would ask (the
+ * active layer. `units`, when given, answers what an OBJ, 3DS, STL, PLY, Alembic, OFF, AC3D, DirectX, MilkShape 3D, MagicaVoxel or USD import would ask (the
  * Agents panel).
  */
 export async function importMesh(file: File, scene: Scene, view: View, units?: MeshUnits, also: MeshAlso = {}): Promise<void> {
@@ -1493,7 +1533,7 @@ function symbolName(base: string, fallback: string): string {
   return out;
 }
 
-/** An OBJ, 3DS, STL or PLY file's units and which way is up; for STL, whether it comes in as a symbol. */
+/** An OBJ, 3DS, STL, PLY, Alembic, OFF, AC3D, DirectX, MilkShape 3D or MagicaVoxel file's units and which way is up; for STL, whether it comes in as a symbol. */
 function askUnits(format: Asks): Promise<MeshUnits | null> {
   const unit = h(
     "select",
@@ -1521,7 +1561,15 @@ function askUnits(format: Asks): Promise<MeshUnits | null> {
                 ? `The model becomes a mesh on the active layer (one per vertex colour, coloured so), at its own coordinates; several are grouped. A point cloud, with no faces, comes in as points. `
                 : format === "3ds"
                   ? `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Pick the pictures with the .3ds, or a zip of them, for its textures.`
-                  : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped.`,
+                  : format === "vox"
+                    ? `One voxel is one unit. The model becomes meshes on the active layer, one per colour.`
+                    : format === "abc"
+                      ? `Alembic files don't say their units. Each mesh comes in on the active layer at its first frame, grouped as in the file.`
+                      : format === "off"
+                        ? `OFF files don't say their units or which way is up. The model becomes a mesh on the active layer.`
+                        : format === "ac" || format === "x" || format === "ms3d"
+                          ? `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates. Pick its pictures with it for its textures.`
+                          : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped.`,
       }),
     ],
     check: () => {
