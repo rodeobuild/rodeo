@@ -54,7 +54,8 @@ export const RELEASES: readonly Release[] = [
 - An imported IFC model keeps each element's GlobalId and class (in Object Info), and exporting it as IFC writes each element back with its own id and class, not the whole model as one object.
 - STEP AP242 tolerances and dimensions show in Object Info a line each: a tolerance read like a feature control frame (kind, value in millimetres, modifiers such as Ⓜ, datums), a dimension with its value and ± limits; the filled text of drawn PMI comes in with its lines.
 - Targa (.tga) pictures picked with an OBJ, Collada, DirectX, AC3D, MilkShape, LightWave, PLY or VRML model now show as its textures, and a .dae picked with its pictures takes them.
-- Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height.
+- Sweet Home 3D homes (.sh3d) open and import (File › Import › Import Sweet Home 3D…) with their walls, floors, ceilings, furniture, doors, windows and lights, each level at its height; doors and windows cut through their walls.
+- Collada morphs come in as their blended shape, where before they drew nothing.
 - LAS and E57 laser scans import as points, a class per LAS classification, in the unit their coordinate system gives.
 - VRML and X3D scenes, AMF 3D printing files, LandXML surveys and roads, CityGML city models and gbXML energy models import as 3D models. A survey or city model far from 0 is moved to the origin, and the message says from where.
 - GeoJSON, KML and KMZ placemarks import as GIS data through Import Shapefile…, or by dropping them on the window.

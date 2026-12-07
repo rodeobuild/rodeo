@@ -11,7 +11,7 @@ import { deflateSync } from "node:zlib";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readSh3d } from "./sh3d.ts";
+import { readSh3d, sh3dCuts } from "./sh3d.ts";
 import type { MeshFile, MeshPart } from "./mesh.ts";
 
 let failures = 0;
@@ -305,6 +305,99 @@ check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "plug.sh3p"), "
 }
 
 // ---- the sample homes, when the folder is there ----
+
+// ---- openings cut the walls they sit in (a volume and position check of each cut) ----
+/** The volume of a part's triangles (signed, so it is only right when every face faces out), in cm³. */
+function volumeOf(parts: readonly MeshPart[]): number {
+  let v = 0;
+  for (const p of parts)
+    for (const f of p.faces)
+      for (let i = 0; i + 8 < f.length; i += 9) {
+        const [ax, ay, az, bx, by, bz, cx, cy, cz] = f.slice(i, i + 9);
+        v += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+      }
+  return v / 1000; // mm³ to cm³
+}
+/** The walls of a home made with one wall and the given openings: its volume in cm³ and the cut report. */
+function wallWith(walls: string, openings: string, extra: Record<string, string | Uint8Array> = {}) {
+  const f = readSh3d(zipOf({ "Home.xml": home(walls + openings), "box.obj": boxObj, ...extra }), "cut.sh3d");
+  return { f, walls: f.parts.filter((p) => p.tag === "Walls"), vol: volumeOf(f.parts.filter((p) => p.tag === "Walls")) };
+}
+const wall500 = `<wall id='w' xStart='0' yStart='0' xEnd='500' yEnd='0' thickness='20' height='250'/>`;
+const door = (attrs: string): string => `<doorOrWindow name='Door' model='box.obj' ${attrs}/>`;
+const FULL = 500 * 20 * 250; // the wall, cm³
+{
+  // a door 100 wide, 210 high, 20 deep at the middle of the wall cuts 100 x 20 x 210 cm through it
+  const a = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='20' height='210'"));
+  check(near(a.vol, FULL - 100 * 20 * 210, 1e-3), `a door cuts its full width and height through the wall (volume ${a.vol} cm³, expected ${FULL - 42000})`);
+  check(a.f.skipped["missing model"] === undefined && sh3dCuts(zipOf({ "Home.xml": home(wall500 + door("x='250' y='0' angle='0' width='100' depth='20' height='210'")), "box.obj": boxObj }), "c.sh3d").cut === 1, "the cut is counted as one opening in one wall");
+  // a window: the cut is the wall part that is left in the file (wallLeft, wallWidth, wallTop, wallHeight), up from the floor
+  const w = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='20' height='200' elevation='100' wallLeft='0.25' wallWidth='0.5' wallHeight='0.5' wallTop='0.25'"));
+  check(near(w.vol, FULL - 50 * 20 * 100, 1e-3), `a window with wall parts cuts 50 x 20 x 100 cm (volume ${w.vol} cm³, expected ${FULL - 100000})`);
+  // a door shallower than the wall, not both sides: a pocket, 10 cm deep; with wallCutOutOnBothSides it goes through
+  const pocket = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='10' height='210'"));
+  check(near(pocket.vol, FULL - 100 * 10 * 210, 1e-3), `a 10 cm door in a 20 cm wall cuts a 10 cm pocket (volume ${pocket.vol} cm³)`);
+  const both = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='10' height='210' wallCutOutOnBothSides='true'"));
+  check(near(both.vol, FULL - 100 * 20 * 210, 1e-3), `wallCutOutOnBothSides cuts the wall through (volume ${both.vol} cm³)`);
+  // two doors in one wall are two cuts
+  const two = wallWith(wall500, door("x='100' y='0' angle='0' width='80' depth='20' height='210'") + door("x='400' y='0' angle='0' width='80' depth='20' height='210'"));
+  check(near(two.vol, FULL - 2 * 80 * 20 * 210, 1e-3), `two doors cut two holes (volume ${two.vol} cm³)`);
+  // a door on the wall's side but outside its thickness cuts nothing
+  const off = wallWith(wall500, door("x='250' y='100' angle='0' width='100' depth='20' height='210'"));
+  check(near(off.vol, FULL, 1e-3), `a door 1 m off the wall cuts nothing (volume ${off.vol} cm³)`);
+  // the cut sits where the door is: no wall face centre falls inside the hole, on the left of the wall or the right
+  const inside = (f: MeshFile, x0: number, x1: number): number => {
+    let n = 0;
+    for (const p of f.parts.filter((q) => q.tag === "Walls"))
+      for (const face of p.faces)
+        for (let i = 0; i + 8 < face.length; i += 9) {
+          const cx = (face[i] + face[i + 3] + face[i + 6]) / 3;
+          const cy = (face[i + 1] + face[i + 4] + face[i + 7]) / 3;
+          const cz = (face[i + 2] + face[i + 5] + face[i + 8]) / 3;
+          // the wall's side faces sit at y ±1000 mm and its ends in the hole's own jambs at x0 and x1: strictly inside the
+          // hole's x and z, and across the wall, a face centre there means the cut did not take
+          if (cx > x0 && cx < x1 && cy >= -1000 && cy <= 1000 && cz > 0 && cz < 2100) n++;
+        }
+    return n;
+  };
+  // the jambs of a cut sit in planes x = const: a cut from x 2000 to 2250 has its jambs at 2000 and 2250 (in mm)
+  const jambsAt = (f: MeshFile, x: number): number => {
+    let n = 0;
+    for (const p of f.parts.filter((q) => q.tag === "Walls"))
+      for (const face of p.faces)
+        for (let i = 0; i + 8 < face.length; i += 9)
+          if (Math.abs(face[i] - x) < 1e-6 && Math.abs(face[i + 3] - x) < 1e-6 && Math.abs(face[i + 6] - x) < 1e-6) n++;
+    return n;
+  };
+  const left = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='20' height='210' wallLeft='0' wallWidth='0.25'"));
+  check(inside(left.f, 2001, 2249) === 0 && jambsAt(left.f, 2250) > 0 && jambsAt(left.f, 2750) === 0, `a left part of the door (wallLeft 0, wallWidth 0.25) cuts x 2000 to 2250 mm: its jamb at 2250 (${jambsAt(left.f, 2250)} faces), none at 2750 (${jambsAt(left.f, 2750)})`);
+  const mirrored = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='20' height='210' wallLeft='0' wallWidth='0.25' modelMirrored='true'"));
+  check(inside(mirrored.f, 2751, 2999) === 0 && jambsAt(mirrored.f, 2750) > 0 && jambsAt(mirrored.f, 2250) === 0, `a mirrored door's cut moves to x 2750 to 3000 mm: its jamb at 2750 (${jambsAt(mirrored.f, 2750)} faces), none at 2250 (${jambsAt(mirrored.f, 2250)})`);
+  // a sloping wall: 250 cm at the start, 150 cm at the end, the cut from the floor to 210 cm
+  const slope = wallWith(`<wall id='s' xStart='0' yStart='0' xEnd='500' yEnd='0' thickness='20' height='250' heightAtEnd='150'/>`, door("x='250' y='0' angle='0' width='100' depth='20' height='210'"));
+  // the cut is the wall's top (250 - 0.2 s) from s 200 to 300, times 20 cm: 400 000 cm³
+  check(near(slope.vol, 2000000 - 400000, 1e-3), `a door in a sloping wall cuts up to the sloping top (volume ${slope.vol} cm³, expected 1600000)`);
+  // a cut-out shape: a rectangle inside the door's 0..1 square, y down, is cut by its bounds
+  const shaped = wallWith(wall500, door("x='250' y='0' angle='0' width='100' depth='20' height='200' cutOutShape='M0.11,0.06 v0.875 h0.78 v-0.875 z'"));
+  check(near(shaped.vol, FULL - 78 * 20 * (0.94 - 0.065) * 200, 1e-3), `a rectangular cut-out shape cuts its bounds (volume ${shaped.vol} cm³)`);
+  // a cut-out shape with an arc is not cut (its shape is not read), and is counted
+  const arcShape = `cutOutShape='M0,1 v-0.8 a0.5,0.2 0 1,1 1,0 v0.8 z'`;
+  const arc = wallWith(wall500, door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${arcShape}`));
+  check(near(arc.vol, FULL, 1e-3), `a cut-out shape with an arc is not cut (volume ${arc.vol} cm³)`);
+  check(sh3dCuts(zipOf({ "Home.xml": home(wall500 + door(`x='250' y='0' angle='0' width='100' depth='20' height='210' ${arcShape}`)), "box.obj": boxObj }), "a.sh3d").arcShaped === 1, "the arc-shaped opening is counted");
+  // a door on a hidden level, or in a hidden group, cuts nothing
+  const hiddenLevel = readSh3d(zipOf({ "Home.xml": home(`<level id='l0' elevation='0' height='250' floorThickness='12' visible='false'/><level id='l1' elevation='0' height='250' floorThickness='12'/>` + wall500.replace("<wall ", "<wall level='l1' ") + door("x='250' y='0' angle='0' width='100' depth='20' height='210' level='l0'")), "box.obj": boxObj }), "lv.sh3d");
+  check(hiddenLevel.parts.filter((p) => p.tag === "Walls").length > 0 && near(volumeOf(hiddenLevel.parts.filter((p) => p.tag === "Walls")), FULL, 1e-3), "a door on a hidden level does not cut a wall on a shown one");
+  // a door 0.2 degrees off its wall is cut as if parallel; a door 10 degrees off is not cut (counted as skewed)
+  const near02 = wallWith(wall500, door("x='250' y='0' angle='0.0035' width='100' depth='20' height='210'"));
+  check(near(near02.vol, FULL - 100 * 20 * 210, 5), `a door 0.2 degrees off its wall is cut (volume ${near02.vol} cm³)`);
+  const skew = wallWith(wall500, door("x='250' y='0' angle='0.1745' width='100' depth='20' height='210'"));
+  check(near(skew.vol, FULL, 1e-3) && sh3dCuts(zipOf({ "Home.xml": home(wall500 + door("x='250' y='0' angle='0.1745' width='100' depth='20' height='210'")), "box.obj": boxObj }), "s.sh3d").skewed === 1, `a door 10 degrees off its wall is not cut and is counted (volume ${skew.vol} cm³)`);
+  // a door in a curved wall is not cut, and is counted as curved
+  const curvedWall = `<wall id='c' xStart='0' yStart='0' xEnd='500' yEnd='0' thickness='20' height='250' arcExtent='1.5707963'/>`;
+  check(sh3dCuts(zipOf({ "Home.xml": home(curvedWall + door("x='250' y='-60' angle='0' width='100' depth='20' height='210'")), "box.obj": boxObj }), "r.sh3d").curved === 1, "a door inside a curved wall's box is counted as curved, not cut");
+}
+
 const samples = process.env.SH3D_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/sh3d");
 if (existsSync(samples)) {
   const files = readdirSync(samples).filter((n) => /\.sh3d$/i.test(n)).sort();
@@ -317,8 +410,9 @@ if (existsSync(samples)) {
       const faces = f.parts.reduce((s, p) => s + p.faces.length, 0);
       const tags: Record<string, number> = {};
       for (const p of f.parts) tags[p.tag ?? "-"] = (tags[p.tag ?? "-"] ?? 0) + 1;
+      const cuts = sh3dCuts(new Uint8Array(readFileSync(path)), n);
       console.log(
-        `${n}: ${f.parts.length} parts, ${faces} faces, ${(Date.now() - t0) / 1000}s, tags ${JSON.stringify(tags)}, skipped ${JSON.stringify(f.skipped)}, ` +
+        `${n}: ${f.parts.length} parts, ${faces} faces, ${(Date.now() - t0) / 1000}s, tags ${JSON.stringify(tags)}, skipped ${JSON.stringify(f.skipped)}, cuts ${JSON.stringify(cuts)}, ` +
           `extent ${((b[3] - b[0]) / 1000).toFixed(2)} x ${((b[4] - b[1]) / 1000).toFixed(2)} x ${((b[5] - b[2]) / 1000).toFixed(2)} m` +
           (f.warnings ? ` warnings ${f.warnings.length}` : ""),
       );

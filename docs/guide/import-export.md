@@ -352,7 +352,7 @@ An IGES file's own curves, points and notes come in as 3D polygons, loci and tex
 
 **Import Sweet Home 3D…** reads Sweet Home 3D homes (`.sh3d`): walls (sloping and curved ones too), each room's floor and ceiling, and the furniture, doors, windows and lights with their models, colours and textures, each level at its elevation. Walls, floors, ceilings, furniture, and doors and windows each come in on their own class, and the ceilings' class starts hidden so you can see into the rooms from above; turn it on to close them. A `.sh3d` also opens with **File › Open** or a drop.
 
-**Limits:** homes saved by Sweet Home 3D 5.3 (2016) or later read; an older home is refused, so open it in a current Sweet Home 3D, save it and import it again. Doors and windows don't cut their walls yet. Dimensions, labels, polylines, baseboards and hidden levels or pieces are left out and counted. Furniture libraries, texture libraries and plug-ins (`.sh3f`, `.sh3t`, `.sh3p`) are refused.
+**Limits:** homes saved by Sweet Home 3D 5.3 (2016) or later read; an older home is refused, so open it in a current Sweet Home 3D, save it and import it again. Doors and windows cut the straight walls they sit in, with their own cut-out shape's outline boxed; one in a curved wall, or with a rounded cut-out, leaves the wall whole. Dimensions, labels, polylines, baseboards and hidden levels or pieces are left out and counted. Furniture libraries, texture libraries and plug-ins (`.sh3f`, `.sh3t`, `.sh3p`) are refused.
 
 ### 3D Tiles
 

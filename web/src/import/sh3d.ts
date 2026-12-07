@@ -91,6 +91,238 @@ function arcCentre(x0: number, y0: number, x1: number, y1: number, theta: number
   return null;
 }
 
+/** A door or window as the home places it: its footprint, and the part of it that cuts a wall (see cutWallFaces). */
+interface Opening {
+  x: number;
+  y: number;
+  angle: number;
+  /** the footprint's depth (cm), which spans the wall's thickness */
+  depth: number;
+  /** half the diagonal of its footprint (cm): a bound for the tests of whether it is near a wall */
+  reach: number;
+  /** wallCutOutOnBothSides: the cut reaches a further 2 wall thicknesses to each side */
+  both: boolean;
+  /** the cut's extent across the width, piece-local, centred on the piece (cm) */
+  lx0: number;
+  lx1: number;
+  /** the cut's extent up from the floor, absolute (cm) */
+  zLo: number;
+  zHi: number;
+  /** the cut-out shape has arcs or curves: no cut is made (the shape is not read) */
+  arc: boolean;
+  /** the cut-out shape is a straight-edged path, cut by its bounding box */
+  boxed: boolean;
+}
+
+/** A straight wall in plan (cm): its start, unit direction along it, length, thickness and height profile. */
+interface StraightWall {
+  x0: number;
+  y0: number;
+  Sx: number;
+  Sy: number;
+  L: number;
+  t: number;
+  zb: number;
+  h0: number;
+  h1: number;
+}
+
+/** A cut through a straight wall, in its own frame: s along the wall (0 to L), n across it (-t/2 to t/2), z absolute (cm). */
+interface Hole {
+  s0: number;
+  s1: number;
+  n0: number;
+  n1: number;
+  z0: number;
+  z1: number;
+}
+
+/** What the openings did to the walls, for the checks and the ledger (see sh3dCuts). */
+export interface CutReport {
+  /** doors and windows drawn (on a viewable level, not invisible) */
+  openings: number;
+  /** openings that cut at least one straight wall */
+  cut: number;
+  /** openings whose cut goes through a whole straight wall (its both faces), not only part of its thickness */
+  through: number;
+  /** openings near a straight wall that is not parallel to them (over half a degree), so not cut */
+  skewed: number;
+  /** openings inside a curved wall's box, cut into none of the straight ones: not cut */
+  curved: number;
+  /** openings with a cut-out shape that is a straight-edged path, cut by its bounding box */
+  boxShaped: number;
+  /** openings with a cut-out shape that has arcs or curves, not cut */
+  arcShaped: number;
+}
+
+/**
+ * The bounds of a cut-out shape's straight-edged SVG path (M, L, H, V, Z, absolute or relative) in its own 0..1
+ * square, y down: [x0, y0, x1, y1]. "curve" when the path has arcs or curves, undefined when it is not a path.
+ */
+function pathBounds(d: string): [number, number, number, number] | "curve" | undefined {
+  if (/[<>]/.test(d)) return undefined;
+  if (/[aAcCqQsStT]/.test(d)) return "curve";
+  const tokens = d.match(/[MmLlHhVvZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+  let cmd = "";
+  const xs: number[] = [];
+  const ys: number[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (/^[A-Za-z]$/.test(t)) {
+      cmd = t;
+      i++;
+      if (cmd === "Z" || cmd === "z") {
+        cx = sx;
+        cy = sy;
+        continue;
+      }
+      if (!"MmLlHhVv".includes(cmd)) return "curve";
+      continue;
+    }
+    const rel = cmd === cmd.toLowerCase();
+    if (cmd === "H" || cmd === "h") {
+      cx = rel ? cx + Number(t) : Number(t);
+      i++;
+    } else if (cmd === "V" || cmd === "v") {
+      cy = rel ? cy + Number(t) : Number(t);
+      i++;
+    } else {
+      if (i + 1 >= tokens.length) break;
+      const a = Number(t);
+      const b = Number(tokens[i + 1]);
+      cx = rel ? cx + a : a;
+      cy = rel ? cy + b : b;
+      i += 2;
+      if (cmd === "M" || cmd === "m") {
+        sx = cx;
+        sy = cy;
+        cmd = cmd === "m" ? "l" : "L"; // later pairs after a move are line-tos
+      }
+    }
+    if (![cx, cy].every(Number.isFinite)) return undefined;
+    xs.push(cx);
+    ys.push(cy);
+  }
+  if (xs.length === 0) return undefined;
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/**
+ * The cut a door or window makes in a straight wall it is parallel to, or "skew" when it is near the wall but not
+ * parallel (not cut here), or undefined when the wall is not where it is. The cut is the opening's footprint (its
+ * depth, both sides extended by two wall thicknesses when wallCutOutOnBothSides) across the wall, and its opening
+ * (the cut-out shape, with the wall's width, left, height and top parts) along it, from the floor up.
+ */
+function holeOf(o: Opening, w: StraightWall): Hole | "skew" | undefined {
+  const ux = Math.cos(o.angle);
+  const uy = Math.sin(o.angle);
+  const dx = o.x - w.x0;
+  const dy = o.y - w.y0;
+  const sc = dx * w.Sx + dy * w.Sy; // along the wall
+  const nc = -dx * w.Sy + dy * w.Sx; // across it
+  // a piece within about half a degree of its wall is cut as if it were parallel: over a metre that is under a centimetre
+  if (Math.abs(ux * w.Sy - uy * w.Sx) > 0.01) {
+    return Math.abs(nc) <= w.t / 2 + o.reach && sc >= -o.reach && sc <= w.L + o.reach ? "skew" : undefined;
+  }
+  const half = o.both ? o.depth / 2 + 2 * w.t : o.depth / 2;
+  // the piece's width runs along the wall one way or the other
+  const sigma = ux * w.Sx + uy * w.Sy;
+  const a = sc + sigma * o.lx0;
+  const b = sc + sigma * o.lx1;
+  const s0 = Math.max(0, Math.min(a, b));
+  const s1 = Math.min(w.L, Math.max(a, b));
+  const n0 = Math.max(-w.t / 2, nc - half);
+  const n1 = Math.min(w.t / 2, nc + half);
+  const zTop = w.zb + Math.max(w.h0, w.h1);
+  const z0 = Math.max(w.zb, o.zLo);
+  const z1 = Math.min(zTop, o.zHi);
+  if (s1 - s0 <= 1e-6 || n1 - n0 <= 1e-6 || z1 - z0 <= 1e-6) return undefined;
+  return { s0, s1, n0, n1, z0, z1 };
+}
+
+/**
+ * The faces of a straight wall with cuts through it, in output millimetres. The wall is cut into cells on a grid
+ * made of its own edges, its cuts' edges and the points where its sloping top crosses a height of the grid; each
+ * cell inside a cut is left out, and every other cell is a prism (its top is the wall's top where that is lower).
+ * A cell's face is written only where the cell beside it across that face is not solid (outside the wall, in a
+ * cut, or above the wall's top), each triangle turned to face out of its cell, so the wall is one closed surface
+ * with no faces inside it.
+ */
+function cutWallFaces(w: StraightWall, holes: Hole[]): number[][] {
+  const { x0, y0, Sx, Sy, L, t, zb, h0, h1 } = w;
+  const top = (s: number): number => zb + h0 + ((h1 - h0) * s) / L;
+  const zTop = zb + Math.max(h0, h1);
+  const at = (s: number, n: number, z: number): V => mm(x0 + s * Sx - n * Sy, y0 + s * Sy + n * Sx, z);
+  const grid = (xs: number[]): number[] => {
+    const sorted = [...xs].sort((p, q) => p - q);
+    return sorted.filter((v, i) => i === 0 || v - sorted[i - 1] > 1e-7);
+  };
+  const zCuts = grid([zb, zTop, ...holes.flatMap((h) => [h.z0, h.z1])]);
+  const sCuts = grid([
+    0,
+    L,
+    ...holes.flatMap((h) => [h.s0, h.s1]),
+    // where the sloping top passes a height of the grid, the cells on either side are a plain prism each
+    ...(h1 !== h0 ? zCuts.map((z) => ((z - (zb + h0)) * L) / (h1 - h0)).filter((s) => s > 0 && s < L) : []),
+  ]);
+  const nCuts = grid([-t / 2, t / 2, ...holes.flatMap((h) => [h.n0, h.n1])]);
+  // whether the cell (i along, j across, k up) is part of the wall: inside the grid, under the wall's top, in no cut
+  const solid = (i: number, j: number, k: number): boolean => {
+    if (i < 0 || j < 0 || k < 0 || i + 1 >= sCuts.length || j + 1 >= nCuts.length || k + 1 >= zCuts.length) return false;
+    const [sa, sb, na, nb, za, zc] = [sCuts[i], sCuts[i + 1], nCuts[j], nCuts[j + 1], zCuts[k], zCuts[k + 1]];
+    // above the wall here (within a cell the top crosses no height of the grid, so a cell under a lower top has none above it)
+    if (Math.max(Math.min(zc, top(sa)), Math.min(zc, top(sb))) <= za + 1e-7) return false;
+    return !holes.some((h) => sa >= h.s0 - 1e-7 && sb <= h.s1 + 1e-7 && na >= h.n0 - 1e-7 && nb <= h.n1 + 1e-7 && za >= h.z0 - 1e-7 && zc <= h.z1 + 1e-7);
+  };
+  const faces: number[][] = [];
+  for (let i = 0; i + 1 < sCuts.length; i++) {
+    for (let j = 0; j + 1 < nCuts.length; j++) {
+      for (let k = 0; k + 1 < zCuts.length; k++) {
+        if (!solid(i, j, k)) continue;
+        const sa = sCuts[i];
+        const sb = sCuts[i + 1];
+        const na = nCuts[j];
+        const nb = nCuts[j + 1];
+        const za = zCuts[k];
+        const zc = zCuts[k + 1];
+        const ta = Math.min(zc, top(sa));
+        const tb = Math.min(zc, top(sb));
+        const B = [at(sa, na, za), at(sb, na, za), at(sb, nb, za), at(sa, nb, za)];
+        const T = [at(sa, na, ta), at(sb, na, tb), at(sb, nb, tb), at(sa, nb, ta)];
+        // each face with the cell across it: a face two solid cells share is inside the wall and is not written
+        const quads = [
+          { q: [B[0], B[1], B[2], B[3]], by: solid(i, j, k - 1) }, // bottom
+          { q: [T[0], T[1], T[2], T[3]], by: solid(i, j, k + 1) }, // top
+          { q: [B[0], B[1], T[1], T[0]], by: solid(i, j - 1, k) }, // side at na
+          { q: [B[3], B[2], T[2], T[3]], by: solid(i, j + 1, k) }, // side at nb
+          { q: [B[0], B[3], T[3], T[0]], by: solid(i - 1, j, k) }, // end at sa
+          { q: [B[1], B[2], T[2], T[1]], by: solid(i + 1, j, k) }, // end at sb
+        ].filter((f) => !f.by);
+        const cell = [...B, ...T].reduce<V>((c, p) => [c[0] + p[0] / 8, c[1] + p[1] / 8, c[2] + p[2] / 8], [0, 0, 0]);
+        const tri = (p: V, q: V, r: V): void => {
+          const e1 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+          const e2 = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+          const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+          if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-12) return; // a sliver with no area
+          const mid = [(p[0] + q[0] + r[0]) / 3 - cell[0], (p[1] + q[1] + r[1]) / 3 - cell[1], (p[2] + q[2] + r[2]) / 3 - cell[2]];
+          const outward = n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2] >= 0;
+          faces.push(outward ? [...p, ...q, ...r] : [...p, ...r, ...q]);
+        };
+        for (const { q: [p0, p1, p2, p3] } of quads) {
+          tri(p0, p1, p2);
+          tri(p0, p2, p3);
+        }
+      }
+    }
+  }
+  return faces;
+}
+
 /** A name with its %-escapes decoded, or the name as it is when the escapes are not valid. */
 function safeDecode(s: string): string {
   try {
@@ -153,6 +385,15 @@ export function yUpModel(file: MeshFile): MeshFile {
  * their models. Throws an Error for a library, a home saved before 5.3, or a file that is not a home.
  */
 export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
+  return readHome(bytes, name).file;
+}
+
+/** What the doors and windows of a home cut in its walls, without the rest of the home (for the checks and the ledger). */
+export function sh3dCuts(bytes: Uint8Array, name: string): CutReport {
+  return readHome(bytes, name).cuts;
+}
+
+function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutReport } {
   const lib = libraryKind(name);
   if (lib) throw new Error(`${name} is a Sweet Home 3D ${lib}, not a home. Import it through Sweet Home 3D, or open a home (.sh3d) instead.`);
   const entries = unzip(bytes);
@@ -203,6 +444,74 @@ export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
   const parts: MeshPart[] = [];
   const textures: MeshTexture[] = [];
 
+  // ---- openings: the doors and windows drawn, each with the part of it that cuts a wall (Wall3D's footprint cut) ----
+  const openings: Opening[] = [];
+  const openingOf = (el: XmlNode, lv: Level): Opening | undefined => {
+    const W = num(el.attrs.width, NaN);
+    const D = num(el.attrs.depth, NaN);
+    const H = num(el.attrs.height, NaN);
+    if (!(W > 0 && D > 0 && H > 0)) return undefined;
+    const x = num(el.attrs.x, 0);
+    const y = num(el.attrs.y, 0);
+    const bottom = lv.elevation + num(el.attrs.elevation, 0);
+    // the wall parts, as PlanComponent and HomeDoorOrWindow give them: where the opening sits in the piece's width and height
+    const wl = num(el.attrs.wallLeft, 0);
+    const ww = num(el.attrs.wallWidth, 1);
+    const wh = num(el.attrs.wallHeight, 1);
+    const wt = num(el.attrs.wallTop, 0);
+    const mirror = el.attrs.modelMirrored === "true";
+    // the cut-out shape, in the model's 0..1 square (y down, as the file's path is written): its bounds are the cut
+    let bx0 = 0;
+    let by0 = 0;
+    let bx1 = 1;
+    let by1 = 1;
+    let arc = false;
+    const shape = el.attrs.cutOutShape;
+    if (shape && shape !== "M0,0 v1 h1 v-1 z") {
+      const b = pathBounds(shape);
+      if (b === "curve") arc = true;
+      else if (b) {
+        [bx0, by0, bx1, by1] = [b[0], 1 - b[3], b[2], 1 - b[1]]; // y up, as the model's front is
+      }
+    }
+    // a piece's x runs from -W/2 to W/2 across its width; a mirrored model flips it
+    const lxOf = (px: number): number => (mirror ? (0.5 - px * ww - wl) * W : (px * ww + wl - 0.5) * W);
+    const zOf = (py: number): number => bottom + (py * wh + 1 - wh - wt) * H;
+    return {
+      x,
+      y,
+      angle: num(el.attrs.angle, 0),
+      depth: D,
+      reach: Math.hypot(W, D) / 2,
+      both: el.attrs.wallCutOutOnBothSides === "true",
+      lx0: arc ? 0 : Math.min(lxOf(bx0), lxOf(bx1)),
+      lx1: arc ? 0 : Math.max(lxOf(bx0), lxOf(bx1)),
+      zLo: zOf(by0),
+      zHi: zOf(by1),
+      arc,
+      boxed: shape !== undefined && shape !== "M0,0 v1 h1 v-1 z" && !arc,
+    };
+  };
+  // a door in a hidden group or on a hidden level is not drawn, so it cuts nothing (walk gives the same rules)
+  const collectOpenings = (el: XmlNode, inherit: Level | undefined, hidden: boolean): void => {
+    const lv = levelOf(el, inherit);
+    if (el.name === "furnitureGroup") {
+      if (hidden || el.attrs.visible === "false" || !lv.viewable) return;
+      for (const c of el.children) if (c.name === "pieceOfFurniture" || c.name === "doorOrWindow" || c.name === "light" || c.name === "furnitureGroup") collectOpenings(c, lv, false);
+      return;
+    }
+    if (el.name !== "doorOrWindow" || hidden || !lv.viewable || el.attrs.visible === "false") return;
+    const o = openingOf(el, lv);
+    if (o) openings.push(o);
+  };
+  for (const el of root.children) {
+    if (el.name === "pieceOfFurniture" || el.name === "doorOrWindow" || el.name === "light" || el.name === "furnitureGroup") collectOpenings(el, undefined, false);
+  }
+  const cutInto = new Set<Opening>();
+  const throughWall = new Set<Opening>();
+  const skewed = new Set<Opening>();
+  const curvedNear = new Set<Opening>();
+
   // ---- walls ----
   for (const w of childrenNamed(root, "wall")) {
     const lv = levelOf(w);
@@ -252,6 +561,35 @@ export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
         [x0 - nx, y0 - ny],
         [x1 - nx, y1 - ny],
       ];
+    }
+    // the openings that cut this wall: a straight wall is cut through (cutWallFaces); a curved one is not cut, and the
+    // openings whose footprint reaches its box are counted instead
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const sw: StraightWall = { x0, y0, Sx: (x1 - x0) / len, Sy: (y1 - y0) / len, L: len, t, zb, h0, h1 };
+    const holes: Hole[] = [];
+    const xsSide = [...left, ...right].map((p) => p[0]);
+    const ysSide = [...left, ...right].map((p) => p[1]);
+    for (const o of openings) {
+      if (curve) {
+        if (o.x >= Math.min(...xsSide) - o.reach && o.x <= Math.max(...xsSide) + o.reach && o.y >= Math.min(...ysSide) - o.reach && o.y <= Math.max(...ysSide) + o.reach) {
+          curvedNear.add(o);
+        }
+        continue;
+      }
+      const r = holeOf(o, sw);
+      if (r === "skew") skewed.add(o);
+      else if (r) {
+        holes.push(r);
+        cutInto.add(o);
+        if (r.n0 <= -t / 2 + 1e-6 && r.n1 >= t / 2 - 1e-6) throughWall.add(o);
+      }
+    }
+    // a straight wall is always built by cutWallFaces (with or without cuts): its faces are turned out one by one, where
+    // the quads below are not consistently wound (a plain wall's signed volume came out two thirds of its box)
+    if (!curve) {
+      const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
+      parts.push({ name: w.attrs.id ?? "Wall", faces: cutWallFaces(sw, holes), color: colour, tag: "Walls", group: groupOf(lv) });
+      continue;
     }
     const top = (i: number): number => zb + h0 + ((h1 - h0) * i) / N;
     const faces: number[][] = [];
@@ -528,7 +866,16 @@ export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
   const baseboards = [...childrenNamed(root, "wall"), ...childrenNamed(root, "room")].reduce((n, e) => n + childrenNamed(e, "baseboard").length, 0);
   if (baseboards) skip("baseboard", baseboards);
 
-  return {
+  const cuts: CutReport = {
+    openings: openings.length,
+    cut: cutInto.size,
+    through: throughWall.size,
+    skewed: [...skewed].filter((o) => !cutInto.has(o)).length,
+    curved: [...curvedNear].filter((o) => !cutInto.has(o) && !skewed.has(o)).length,
+    boxShaped: openings.filter((o) => o.boxed).length,
+    arcShaped: openings.filter((o) => o.arc).length,
+  };
+  const file: MeshFile = {
     parts,
     skipped,
     frame: { mm: 1, yUp: false },
@@ -537,4 +884,5 @@ export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
     textures: textures.length ? textures : undefined,
     warnings: warnings.length ? warnings : undefined,
   };
+  return { file, cuts };
 }

@@ -902,6 +902,55 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
 
   const locals = new Map<XmlNode, Local[] | null>();
   // a geometry is read once however many nodes place it; a curve or surface is counted once
+  /**
+   * A morph controller's shape: its base mesh blended with its targets by their weights. Method NORMALIZED (the
+   * default) gives base × (1 − Σw) + Σ wᵢ × targetᵢ; RELATIVE gives base + Σ wᵢ × targetᵢ, the targets as differences.
+   * The targets must match the base's parts, faces and corner counts (the topology is assumed the same, as a morph
+   * of one mesh); otherwise null, and the controller is counted as before.
+   */
+  const blendedMorph = (morph: XmlNode): Local[] | null => {
+    const base = geometries.get(ref(morph.attrs.source) ?? "");
+    const baseLocals = base ? readGeometry(base, skipped) : null;
+    if (!baseLocals) return null;
+    const sourceNamed = (id: string | undefined): XmlNode | undefined => childrenNamed(morph, "source").find((s) => s.attrs.id === id);
+    const inputs = childrenNamed(child(morph, "targets"), "input");
+    const targetsIn = inputs.find((i) => i.attrs.semantic === "MORPH_TARGET");
+    const weightsIn = inputs.find((i) => i.attrs.semantic === "MORPH_WEIGHT");
+    const targetsSource = sourceNamed(ref(targetsIn?.attrs.source));
+    const names = (child(targetsSource, "IDREF_array") ?? child(targetsSource, "Name_array"))?.text.trim().split(/\s+/) ?? [];
+    const weights = (child(sourceNamed(ref(weightsIn?.attrs.source)), "float_array")?.text ?? "").trim().split(/\s+/).map(Number);
+    if (names.length === 0 || weights.length !== names.length || !weights.every(Number.isFinite)) return null;
+    const targets: Local[][] = [];
+    for (const n of names) {
+      const geom = geometries.get(n);
+      const tl = geom ? readGeometry(geom, skipped) : null;
+      if (!tl) return null;
+      targets.push(tl);
+    }
+    // the same parts, faces and corners in every target as in the base
+    const matches = (local: Local): boolean =>
+      targets.every((tl) => {
+        const t = tl.find((x) => x.symbol === local.symbol);
+        return t !== undefined && t.faces.length === local.faces.length && t.faces.every((f, i) => f.pos.length === local.faces[i].pos.length);
+      });
+    if (!baseLocals.every(matches)) return null;
+    const relative = morph.attrs.method === "RELATIVE";
+    const wsum = weights.reduce((a, b) => a + b, 0);
+    return baseLocals.map((local) => ({
+      ...local,
+      faces: local.faces.map((face, fi) => ({
+        ...face,
+        pos: face.pos.map((v, j) => {
+          let acc = relative ? v : v * (1 - wsum);
+          targets.forEach((tl, k) => {
+            const t = tl.find((x) => x.symbol === local.symbol);
+            acc += weights[k] * (t?.faces[fi].pos[j] ?? 0);
+          });
+          return acc;
+        }),
+      })),
+    }));
+  };
   const localsOf = (geom: XmlNode): Local[] | null => {
     if (!locals.has(geom)) {
       const read = readGeometry(geom, skipped);
@@ -1152,7 +1201,18 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
         const controller = controllers.get(url);
         const skin = child(controller, "skin");
         if (!controller) note(skipped, "missing controller");
-        else if (!skin) note(skipped, child(controller, "morph") ? "morph controller" : "controller with no geometry");
+        else if (!skin) {
+          // a morph is drawn as its blended base mesh, placed like a skinned one (its transform is the instance's own)
+          const morph = child(controller, "morph");
+          const blended = morph ? blendedMorph(morph) : null;
+          if (!morph) note(skipped, "controller with no geometry");
+          else if (!blended) note(skipped, "morph controller");
+          else {
+            locals.set(controller, blended);
+            const baseGeom = geometries.get(ref(morph.attrs.source) ?? "");
+            instanced(controller, c, m, own ?? (baseGeom ? nameOf(baseGeom) : undefined), group);
+          }
+        }
         else instanced(geometries.get(ref(skin.attrs.source) ?? ""), c, mul(m, matrixOf(child(skin, "bind_shape_matrix"))), own, group);
       } else if (c.name === "instance_light") {
         const def = lightDefs.get(url);

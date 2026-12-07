@@ -554,6 +554,54 @@ const morphFile = parseCollada(
 check(morphFile.parts.length === 0 && morphFile.skipped["morph controller"] === 1, "morphs: a morph controller places nothing and is counted once");
 check(morphFile.skipped["missing geometry"] === 1, "morphs: an instance of a missing geometry is counted once");
 
+// a morph is drawn as its blend: NORMALIZED gives base × (1 − Σw) + Σ wᵢ × targetᵢ, RELATIVE gives base + Σ wᵢ × targetᵢ.
+// The check compares the morph's output with a plain mesh of the expected points, so no unit or axis mapping is assumed.
+{
+  const tri = (id: string, pts: number[]): string =>
+    `<geometry id="${id}" name="${id}"><mesh><source id="${id}-p"><float_array count="9" id="${id}-p-array">${pts.join(" ")}</float_array>` +
+    `<technique_common><accessor count="3" stride="3" source="#${id}-p-array"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>` +
+    `<vertices id="${id}-v"><input semantic="POSITION" source="#${id}-p"/></vertices><triangles count="1"><input semantic="VERTEX" offset="0" source="#${id}-v"/><p>0 1 2</p></triangles></mesh></geometry>`;
+  const docOf = (geoms: string, lib: string, scene: string): string =>
+    `<?xml version="1.0"?><COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><asset><unit meter="1" name="meter"/><up_axis>Y_UP</up_axis></asset>` +
+    `<library_geometries>${geoms}</library_geometries>${lib}<library_visual_scenes><visual_scene id="vs"><node id="n">${scene}</node></visual_scene></library_visual_scenes>` +
+    `<scene><instance_visual_scene url="#vs"/></scene></COLLADA>`;
+  const base = [0, 0, 0, 10, 0, 0, 0, 10, 0];
+  const t1 = [0, 0, 5, 10, 0, 5, 0, 10, 5];
+  const t2 = [0, 0, -2, 10, 0, -2, 0, 10, -2];
+  const morphDoc = (method: string, w1: number, w2: number): string =>
+    docOf(
+      tri("base", base) + tri("t1", t1) + tri("t2", t2),
+      `<library_controllers><controller id="mc"><morph source="#base"${method ? ` method="${method}"` : ""}>` +
+        `<source id="targets"><IDREF_array count="2" id="targets-a">t1 t2</IDREF_array></source>` +
+        `<source id="weights"><float_array count="2" id="weights-a">${w1} ${w2}</float_array></source>` +
+        `<targets><input semantic="MORPH_TARGET" source="#targets"/><input semantic="MORPH_WEIGHT" source="#weights"/></targets>` +
+        `</morph></controller></library_controllers>`,
+      `<instance_controller url="#mc"/>`,
+    );
+  const plainDoc = (pts: number[]): string => docOf(tri("blend", pts), "", `<instance_geometry url="#blend"/>`);
+  const outOf = (xml: string): number[] => {
+    const f = parseCollada(xml);
+    return f.parts.flatMap((p) => p.faces.flat());
+  };
+  // NORMALIZED with weights 0.5 and 0.25: the base keeps 0.25 of itself, z = 0.5 × 5 + 0.25 × -2 = 2 at every corner
+  const normal = [0, 0, 2, 10, 0, 2, 0, 10, 2];
+  const got = outOf(morphDoc("NORMALIZED", 0.5, 0.25));
+  const want = outOf(plainDoc(normal));
+  check(got.length === 9 && want.length === 9 && got.every((v, i) => Math.abs(v - want[i]) < 1e-6), `NORMALIZED morph: base × (1 − Σw) + Σ wᵢ × targetᵢ (got ${got.map((v) => v.toFixed(1)).join(",")})`);
+  // RELATIVE: the same weights added to the base: (10,0,0) + 0.5 × (10,0,5) + 0.25 × (10,0,-2) = (17.5, 0, 2)
+  const relative = [0, 0, 2, 17.5, 0, 2, 0, 17.5, 2];
+  const gotRel = outOf(morphDoc("RELATIVE", 0.5, 0.25));
+  const wantRel = outOf(plainDoc(relative));
+  check(gotRel.length === 9 && gotRel.every((v, i) => Math.abs(v - wantRel[i]) < 1e-6), `RELATIVE morph: base + Σ wᵢ × targetᵢ (got ${gotRel.map((v) => v.toFixed(1)).join(",")})`);
+  // NORMALIZED is the default: no method attribute gives the NORMALIZED blend
+  const dflt = outOf(morphDoc("", 0.5, 0.25));
+  check(dflt.length === 9 && dflt.every((v, i) => Math.abs(v - got[i]) < 1e-9), "a morph with no method is NORMALIZED");
+  // a target with a different number of triangles is not blended: the controller is counted as before
+  const two = tri("t1", t1).replace('<triangles count="1"><input semantic="VERTEX" offset="0" source="#t1-v"/><p>0 1 2</p>', '<triangles count="2"><input semantic="VERTEX" offset="0" source="#t1-v"/><p>0 1 2 0 1 2</p>');
+  const mismatch = parseCollada(docOf(tri("base", base) + two, `<library_controllers><controller id="mc"><morph source="#base"><source id="targets"><IDREF_array count="1" id="targets-a">t1</IDREF_array></source><source id="weights"><float_array count="1" id="weights-a">1</float_array></source><targets><input semantic="MORPH_TARGET" source="#targets"/><input semantic="MORPH_WEIGHT" source="#weights"/></targets></morph></controller></library_controllers>`, `<instance_controller url="#mc"/>`));
+  check(mismatch.parts.length === 0 && mismatch.skipped["morph controller"] === 1, "a morph whose target does not match the base is counted, not blended");
+}
+
 // lookat and skew: a lookat stands its node at the eye facing the point, z up; a skew moves x by y at 45 degrees;
 // one that can't be read (the eye on the point, axes not at right angles) is counted and left out
 const lookFile = parseCollada(
