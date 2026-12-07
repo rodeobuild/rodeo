@@ -1,22 +1,40 @@
 // Reads a Revit level's name and elevation from its record body in a model partition (Partitions/n,
-// inflated). The record is laid out as follows, from the first character of the name (measured on
-// Autodesk's rst_basic 2024 sample, Level 1 and Level 2):
-//   - the name is a counted UTF-16 string: a u32 character count 4 bytes before the first character;
-//   - the level's own ElementId is a u32 68 bytes after the first character;
-//   - its elevation is a little-endian double, in feet, 132 bytes after the first character (Level 1 is
-//     0; Level 2 is 10.170604 ft, 3100 mm, consistent with rst 2024's UB columns starting 200 mm below it,
-//     at 9.514436 ft).
-// The same offsets hold for Level 1 on rst 2025, 2026 and 2027. The 2016 to 2023 samples and the 2015
-// sample lay out their level records differently, so this finds none there (see docs/formats/rvt.md).
+// inflated). rvt-rs gives no storeys for the 2016 to 2027 samples, so each level's record is read here.
+// The record holds the level's name as a counted UTF-16 string (a u32 character count 4 bytes before its
+// first character), its own ElementId (a u32, the census's Level id, see rvtRecords.ts) and its elevation
+// (a little-endian double, in feet). Two layouts hold, measured on Autodesk's sample projects, with the
+// offsets counted from the first character of the name:
+//   - layout B, the 2024 to 2027 samples: the id 68 bytes on, the elevation 132 bytes on. Measured on
+//     rst 2024: Level 1 (id 311) at 0 ft and Level 2 (id 245423) at 10.170604 ft (3100 mm; the UB columns
+//     start 200 mm below it, at 9.514436 ft). Level 1 reads the same on rst 2025, 2026 and 2027.
+//   - layout A, the 2014 (rac), 2016 to 2023 and 2022 rst samples: the elevation 60 bytes on, the id 152
+//     bytes on. Level 1 (311) at 0 ft and Level 2 (245423) at 10.170604 ft on rst 2016 to 2023 and rst 2022.
+//     It is not confirmed on the 2022 LittleHouse and ModelCreation projects: there its Level 2 reads 0 ft
+//     where rvt-rs has 4000 mm, so their storeys stay rvt-rs's (see docs/formats/rvt.md).
+// A view named after a level (a plan "Level 2") has its name near the level's id too, but 97 and 39 bytes
+// before it, not 68 or 152 after it, so it is not read as a level.
 //
-// The names are ASCII here; a name with other characters is refused rather than read wrong. The
-// reader takes the ids of the Level records from the census (rvtRecords.ts) and only accepts a record
-// whose id at the right offset is one of them, so a stray "Level" string in another record is left out.
+// The names are ASCII here; a name with other characters is refused rather than read wrong. The reader
+// takes the ids of the Level records from the census (rvtRecords.ts) and only accepts a record whose id at
+// one of the layouts' offsets is one of them, so a stray "Level" string in another record is left out.
+// Not read: the 2015 sample's four "- AM" levels (their id sits 138 bytes past the name's end, and their
+// elevations at no one offset), and the levels on 2024 to 2027 whose name follows their id (see
+// docs/formats/rvt.md). rvt-rs's own storeys are used wherever it gives them (2014 and 2015).
 
-/** Where a level's own ElementId sits, in bytes, from the first character of its name. */
+import { inflatePartition } from "./rvtRecordGrids.ts";
+
+/** Where a level's own ElementId sits, in bytes, from the first character of its name (layout B). */
 export const LEVEL_ID_OFFSET = 68;
-/** Where a level's elevation, in feet, sits, in bytes, from the first character of its name. */
+/** Where a level's elevation, in feet, sits, in bytes, from the first character of its name (layout B). */
 export const LEVEL_ELEVATION_OFFSET = 132;
+/** The same two offsets in layout A (2016 to 2023 and 2022). */
+export const LEVEL_ID_OFFSET_A = 152;
+export const LEVEL_ELEVATION_OFFSET_A = 60;
+/** The layouts tried, in order: the id and elevation offsets, from the first character of the name. */
+export const LEVEL_LAYOUTS: readonly { readonly name: "B" | "A"; readonly id: number; readonly elevation: number }[] = [
+  { name: "B", id: LEVEL_ID_OFFSET, elevation: LEVEL_ELEVATION_OFFSET },
+  { name: "A", id: LEVEL_ID_OFFSET_A, elevation: LEVEL_ELEVATION_OFFSET_A },
+];
 /** The longest name a level record is read with (a count over this is not a name). */
 const MAX_NAME_CHARACTERS = 60;
 /**
@@ -38,34 +56,41 @@ export interface LevelRecord {
   elevation_feet: number;
   /** where the name's first character is, in the partition's bytes */
   offset: number;
+  /** which of LEVEL_LAYOUTS the record reads in */
+  layout: "B" | "A";
 }
 
 /**
- * The level record whose name starts at `nameStart` in `part`, or null when the bytes there are not one.
- * `ids` are the Level records' ElementIds from the census; the record's own id must be one of them.
- * Throws nothing: a short buffer or a name that is not ASCII is null, so a bad partition is skipped.
+ * The level record whose name starts at `nameStart` in `part`, or null when the bytes there are not one in
+ * either layout. `ids` are the Level records' ElementIds from the census; the record's own id must be one
+ * of them. Throws nothing: a short buffer or a name that is not ASCII is null, so a bad partition is skipped.
  */
 export function readLevelRecord(part: Uint8Array, nameStart: number, ids: ReadonlySet<number>): LevelRecord | null {
   const view = new DataView(part.buffer, part.byteOffset, part.byteLength);
-  if (nameStart < 4 || nameStart + LEVEL_ELEVATION_OFFSET + 8 > part.byteLength) return null;
+  if (nameStart < 4) return null;
   const count = view.getUint32(nameStart - 4, true);
   if (count < MIN_NAME_CHARACTERS || count > MAX_NAME_CHARACTERS) return null;
+  if (nameStart + 2 * count > part.byteLength) return null;
   let name = "";
   for (let i = 0; i < count; i++) {
     const unit = view.getUint16(nameStart + 2 * i, true);
-    if (unit < 0x20 || unit > 0x7e) return null;
+    if (unit < 0x20 || unit > 0x7e || unit === 0x3c || unit === 0x3e) return null;
     name += String.fromCharCode(unit);
   }
-  const id = view.getUint32(nameStart + LEVEL_ID_OFFSET, true);
-  if (!ids.has(id)) return null;
-  const elevation_feet = view.getFloat64(nameStart + LEVEL_ELEVATION_OFFSET, true);
-  if (!Number.isFinite(elevation_feet) || Math.abs(elevation_feet) > MAX_ELEVATION_FEET) return null;
-  return { id, name, elevation_feet, offset: nameStart };
+  for (const layout of LEVEL_LAYOUTS) {
+    if (nameStart + layout.elevation + 8 > part.byteLength || nameStart + layout.id + 4 > part.byteLength) continue;
+    const id = view.getUint32(nameStart + layout.id, true);
+    if (!ids.has(id)) continue;
+    const elevation_feet = view.getFloat64(nameStart + layout.elevation, true);
+    if (!Number.isFinite(elevation_feet) || Math.abs(elevation_feet) > MAX_ELEVATION_FEET) continue;
+    return { id, name, elevation_feet, offset: nameStart, layout: layout.name };
+  }
+  return null;
 }
 
 /**
  * Every level record in `part` whose id is one of `ids`, found from each id's bytes: the id is searched
- * for, and the name is read from the bytes LEVEL_ID_OFFSET before it. An id can match more than once
+ * for, and the name is read from the bytes each layout puts before it. An id can match more than once
  * (other records hold it too); each match that reads as a level record is kept, and the same name at
  * the same place is not repeated. Sorted by id, then by offset.
  */
@@ -78,16 +103,67 @@ export function findLevelRecords(part: Uint8Array, ids: ReadonlySet<number>): Le
     needleView.setUint32(0, id, true);
     let at = indexOf(part, needle, 0);
     while (at >= 0) {
-      const nameStart = at - LEVEL_ID_OFFSET;
-      const rec = readLevelRecord(part, nameStart, ids);
-      if (rec && rec.id === id && !seen.has(`${rec.offset}`)) {
-        seen.add(`${rec.offset}`);
-        found.push(rec);
+      for (const layout of LEVEL_LAYOUTS) {
+        const nameStart = at - layout.id;
+        const rec = readLevelRecord(part, nameStart, ids);
+        if (rec && rec.id === id && rec.layout === layout.name && !seen.has(`${rec.offset}`)) {
+          seen.add(`${rec.offset}`);
+          found.push(rec);
+        }
       }
       at = indexOf(part, needle, at + 1);
     }
   }
   return found.sort((a, b) => a.id - b.id || a.offset - b.offset);
+}
+
+/**
+ * The levels of a whole file: every Level id of the census that a record reads, from each of the file's
+ * partitions (inflated member by member, as the grids are). Each id is kept once, the first record that reads
+ * for it (LittleHouse holds two copies of its Level 1, which agree). `levelIds` are the census's Level ids.
+ * Sorted by elevation, then id.
+ */
+export function levelsOfPartitions(parts: Iterable<Uint8Array>, levelIds: ReadonlySet<number>): LevelRecord[] {
+  const byId = new Map<number, LevelRecord>();
+  for (const part of parts) {
+    for (const rec of findLevelRecords(part, levelIds)) if (!byId.has(rec.id)) byId.set(rec.id, rec);
+  }
+  return [...byId.values()].sort((a, b) => a.elevation_feet - b.elevation_feet || a.id - b.id);
+}
+
+/** The part of the rvt-rs module the level read needs: its saved-parameter reader (the census). */
+export interface LevelParameterReader {
+  savedParameters(bytes: Uint8Array, ids: Float64Array, limits: unknown): string;
+}
+
+/** What a file's levels read as: the census's Level records and the levels their bodies give. */
+export interface LevelFile {
+  /** how many Level records the census finds (every id of the Level class, named or not) */
+  records: number;
+  /** the levels read, by elevation */
+  levels: LevelRecord[];
+}
+
+/**
+ * The levels of the Revit file `bytes`: the census's Level ids from the saved-parameter reader (over ids 0 to
+ * maxId), then each partition inflated (readStreams is cfb.ts's readCompoundFile) and searched for them.
+ * About the cost of the grids' census again plus the inflate, on a 7 MB project a second or so.
+ */
+export function levelsOfFile(
+  rvt: LevelParameterReader,
+  bytes: Uint8Array,
+  readStreams: (bytes: Uint8Array) => Map<string, () => Uint8Array>,
+  maxId = 3_000_000,
+): LevelFile {
+  const ids = new Float64Array(maxId + 1);
+  for (let i = 0; i <= maxId; i++) ids[i] = i;
+  const sp = JSON.parse(rvt.savedParameters(bytes, ids, null)) as { elements?: Record<string, { source_class?: string | null }[]> };
+  const levelIds = new Set<number>();
+  for (const [id, params] of Object.entries(sp.elements ?? {})) if (params[0]?.source_class === "Level") levelIds.add(Number(id));
+  if (!levelIds.size) return { records: 0, levels: [] };
+  const parts: Uint8Array[] = [];
+  for (const [name, read] of readStreams(bytes)) if (/^Partitions\//.test(name)) parts.push(inflatePartition(read()).bytes);
+  return { records: levelIds.size, levels: levelsOfPartitions(parts, levelIds) };
 }
 
 /** The first index of `needle` in `hay` at or after `from`, or -1. */

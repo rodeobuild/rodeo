@@ -1,21 +1,24 @@
 // Checks the Revit level records read from their bodies in the model partition. Run from web/:
 //   npx tsx src/import/rvtRecordLevels.check.ts
-// Without a file: a level record built in the check (its name, its id 68 bytes on and its elevation 132
-// bytes on, as measured on rst 2024) is read back; a record whose id is not a census id is left out;
-// a name with a character outside ASCII is refused; a short buffer is refused.
+// Without a file: a layout-B record built in the check (its name, its id 68 bytes on and its elevation 132
+// bytes on, as measured on rst 2024) is read back; a layout-A record (id 152 bytes on, elevation 60 bytes
+// on, as measured on rst 2016 to 2023) is read back too; a record whose id is not a census id is left out;
+// a name with a character outside ASCII, or with angle brackets, is refused; a short buffer is refused;
+// a partition holding both layouts gives both levels, each id once.
 // With RVT_SAMPLES set to a flat folder of Revit projects (the names as rvtRecords.check.ts takes them,
-// "2024-rst_basic_2024.rvt"), each rst 2024 to 2027 file's partitions are inflated (gzip members sharing
-// the previous 32 KiB as their dictionary, as Partitions/n is written; a few members do not inflate and
-// are counted) and the census's Level ids are searched for. On 2024 the census's Level 1 (id 311) must
-// read as "Level 1" at 0 ft and Level 2 (id 245423) as "Level 2" at 3100 mm (10.170604 ft); on 2025 to
-// 2027 Level 1 must read as "Level 1" at 0 ft.
+// "2024-rst_basic_2024.rvt"), each file's partitions are inflated (gzip members sharing the previous 32 KiB
+// as their dictionary, as Partitions/n is written; a few members do not inflate and are counted) and the
+// census's Level ids are searched for. Level 1 (id 311) reads as "Level 1" at 0 ft on every rst 2016 to 2027
+// file that reads it; Level 2 (id 245423) as "Level 2" at 3100 mm (10.170604 ft) on rst 2016 to 2024 (and
+// 2022). Level 1 is not read on rst 2019 and Level 2 not on rst 2025 to 2027 (their records are not in the
+// layouts yet; docs/formats/rvt.md), so those rows check only what is read.
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { readCompoundFile } from "./cfb.ts";
-import { findLevelRecords, LEVEL_ELEVATION_OFFSET, LEVEL_ID_OFFSET, readLevelRecord, type LevelRecord } from "./rvtRecordLevels.ts";
+import { findLevelRecords, LEVEL_ELEVATION_OFFSET, LEVEL_ELEVATION_OFFSET_A, LEVEL_ID_OFFSET, LEVEL_ID_OFFSET_A, levelsOfPartitions, readLevelRecord, type LevelRecord } from "./rvtRecordLevels.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -51,10 +54,32 @@ new DataView(nonAscii.buffer).setUint16(4, 0x00e9, true);
 check(readLevelRecord(nonAscii, built4, ids) === null, "a name with a character outside ASCII is refused, not misread");
 check(readLevelRecord(new Uint8Array(8), 4, ids) === null, "a buffer too short for the record is refused");
 check(readLevelRecord(levelBytes("H", 245423, 0), 4, ids) === null, "a one-character name is not read (stray bytes match ids too)");
+check(readLevelRecord(levelBytes("<default tray>", 245423, 0), 4, ids) === null, "a name in angle brackets is Revit's own mark, not a level");
+
+// layout A: the elevation 60 bytes on and the id 152 bytes on (rst 2016 to 2023)
+function levelBytesA(name: string, id: number, elevation: number): Uint8Array {
+  const out = new Uint8Array(4 + LEVEL_ID_OFFSET_A + 8);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, name.length, true);
+  for (let i = 0; i < name.length; i++) view.setUint16(4 + 2 * i, name.charCodeAt(i), true);
+  view.setFloat64(4 + LEVEL_ELEVATION_OFFSET_A, elevation, true);
+  view.setUint32(4 + LEVEL_ID_OFFSET_A, id, true);
+  return out;
+}
+const readA = readLevelRecord(levelBytesA("Level 2", 245423, 10.170603674540683), 4, ids);
+check(readA !== null && readA.layout === "A" && readA.name === "Level 2" && readA.id === 245423, "a layout-A record reads back its name and id (id 152 bytes on)");
+check(readA !== null && Math.abs(readA.elevation_feet * 304.8 - 3100) < 1e-6, "its elevation (60 bytes on) is 3100 mm");
+check(readLevelRecord(levelBytesA("Level 2", 245423, 0), 4, new Set([311])) === null, "a layout-A record whose id is not a census id is left out");
 check(readLevelRecord(levelBytes("Level 2", 245423, 1e30), 4, ids) === null, "an elevation of 1e30 ft is a stray double, not read");
 
 const found = findLevelRecords(built, new Set([245423]));
-check(found.length === 1 && found[0].name === "Level 2" && found[0].offset === built4, `the search finds the record in a partition holding it (${found.length} found)`);
+check(found.length === 1 && found[0].name === "Level 2" && found[0].offset === built4 && found[0].layout === "B", `the search finds the record in a partition holding it (${found.length} found)`);
+// one partition with a layout-A and a layout-B level: each is read once, A and B both
+const both = new Uint8Array(400);
+both.set(levelBytesA("Level 1", 311, 0).subarray(0, 4 + LEVEL_ID_OFFSET_A + 4), 0);
+both.set(levelBytes("Level 2", 245423, 10.170603674540683), 200);
+const twoLayouts = levelsOfPartitions([both], new Set([311, 245423]));
+check(twoLayouts.length === 2 && twoLayouts[0].id === 311 && twoLayouts[0].layout === "A" && twoLayouts[1].id === 245423 && twoLayouts[1].layout === "B", `a partition holding both layouts gives both levels once (${twoLayouts.map((r) => r.name + ":" + r.layout).join(", ")})`);
 
 // ---- inflating a Partitions stream ------------------------------------------------------------------
 
@@ -93,9 +118,9 @@ function inflatePartition(stream: Uint8Array): { bytes: Uint8Array; members: num
 const samples = process.env.RVT_SAMPLES;
 if (samples) {
   const names = readdirSync(samples)
-    .filter((n) => /^20(2[4-7])-.*\.rvt$/i.test(n))
+    .filter((n) => /^20(1[6-9]|2[0-7])-rst_basic_.*\.rvt$/i.test(n))
     .sort();
-  check(names.length > 0, `RVT_SAMPLES holds rst 2024 to 2027 projects (${names.length})`);
+  check(names.length > 0, `RVT_SAMPLES holds rst 2016 to 2027 projects (${names.length})`);
   for (const name of names) {
     try {
       const bytes = new Uint8Array(readFileSync(join(samples, name)));
@@ -119,11 +144,16 @@ if (samples) {
       const row = all.map((r) => `${r.name} (${r.id}) ${(r.elevation_feet * 304.8).toFixed(1)} mm`).join("; ");
       console.log(`     ${name}: ${censusIds.size} Level ids; ${members} members, ${failed} not inflated; read ${all.length}: ${row}`);
       const level1 = all.find((r) => r.id === 311);
-      check(level1 !== undefined && level1.name === "Level 1" && level1.elevation_feet === 0, `${name}: Level 1 (311) reads as "Level 1" at 0 ft`);
-      if (name.startsWith("2024-")) {
-        const level2 = all.find((r) => r.id === 245423);
+      const level2 = all.find((r) => r.id === 245423);
+      const year = Number(name.slice(0, 4));
+      // Level 1 reads at zero on every rst 2016 to 2027 file except rst 2019, where its record is not in the layouts yet
+      if (year !== 2019) check(level1 !== undefined && level1.name === "Level 1" && level1.elevation_feet === 0, `${name}: Level 1 (311) reads as "Level 1" at 0 ft`);
+      // Level 2 at 3100 mm on rst 2016 to 2024, the same level in every year
+      if (year >= 2016 && year <= 2024) {
         check(level2 !== undefined && level2.name === "Level 2" && Math.abs(level2.elevation_feet - 10.170603674540683) < 1e-9, `${name}: Level 2 (245423) reads as "Level 2" at 3100 mm`);
       }
+      if (year >= 2016 && year <= 2023 && name.includes("rst_basic")) check(level2?.layout === "A" && (level1 === undefined || level1.layout === "A"), `${name}: its levels read in layout A`);
+      if (year >= 2024) check(level1?.layout === "B" && (year !== 2024 || level2?.layout === "B"), `${name}: its levels read in layout B`);
     } catch (err) {
       check(false, `${name}: level records (${err instanceof Error ? err.message : String(err)})`);
     }

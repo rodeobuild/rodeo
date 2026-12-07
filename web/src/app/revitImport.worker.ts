@@ -7,7 +7,7 @@
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { withRetries } from "../import/rvtBrowser.ts";
 import { readDetailWith, readerTrapped, readPlainWith, readWith } from "../import/rvtModel.ts";
-import { revitDrawing, revitGrids, type RevitReply, type RevitRequest } from "./revitImport.ts";
+import { revitDrawing, revitGrids, revitLevels, type RevitReply, type RevitRequest } from "./revitImport.ts";
 
 const post = (m: RevitReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });
 const say = (step: string): void => post({ type: "progress", step });
@@ -15,13 +15,16 @@ const say = (step: string): void => post({ type: "progress", step });
 self.onmessage = async (e: MessageEvent<RevitRequest>) => {
   let read;
   let grids;
+  let levels;
   try {
     say("Loading the Revit reader");
     await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
     read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
     // a model read plain is one the full read ran out of memory on: its grids are left out too
     grids = e.data.plain ? undefined : revitGrids(rvt, e.data.bytes, say);
-    const drawing = revitDrawing(read, e.data.name, say, grids);
+    // the records' levels are read only where rvt-rs gives no storeys (the 2016 to 2027 samples)
+    levels = e.data.plain || read.model.building_storeys.length ? undefined : revitLevels(rvt, e.data.bytes, say);
+    const drawing = revitDrawing(read, e.data.name, say, grids, levels);
     post({ type: "done", drawing }, [drawing.bytes.buffer]);
   } catch (err) {
     // a trapped reader is spent, and its memory stays taken while this worker lives: the caller starts another for the plain read
@@ -37,7 +40,7 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
     const detail = await import("../../vendor/rvt-rs-detail/rvt.js");
     await detail.default({ module_or_path: new URL("../../vendor/rvt-rs-detail/rvt_bg.wasm", import.meta.url) });
     const more = readDetailWith(detail, e.data.bytes, read, rvt);
-    const drawing = more ? revitDrawing(more.read, e.data.name, undefined, grids) : null;
+    const drawing = more ? revitDrawing(more.read, e.data.name, undefined, grids, levels) : null;
     post({ type: "detail", drawing, count: more?.count ?? 0 }, drawing ? [drawing.bytes.buffer] : []);
   } catch {
     // the drawing as opened stands

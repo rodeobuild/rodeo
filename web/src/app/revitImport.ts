@@ -9,6 +9,7 @@ import { readCompoundFile } from "../import/cfb.ts";
 import { revitBuilding } from "../import/rvtBuilding.ts";
 import type { RvtRead } from "../import/rvtModel.ts";
 import { type GridFile, type GridParameterReader, gridsOfFile } from "../import/rvtRecordGrids.ts";
+import { type LevelFile, type LevelParameterReader, levelsOfFile } from "../import/rvtRecordLevels.ts";
 import { type BuildingWritten, writeBuilding } from "./buildingWrite.ts";
 
 export interface RevitDrawing {
@@ -37,14 +38,30 @@ export type RevitReply =
   /** `trapped`: the reader stopped on a fault (out of memory), so a plain read in a new worker may still work */
   | { type: "error"; message: string; trapped?: boolean };
 
-/** The drawing of the Revit model `read` from the file `fileName`; `progress` hears each step. */
-export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void, grids?: GridFile): RevitDrawing {
+/**
+ * The drawing of the Revit model `read` from the file `fileName`; `progress` hears each step. `grids` and `levels`
+ * are the file's records read by revitGrids and revitLevels (rvt-rs gives neither on the 2016 to 2027 samples).
+ */
+export function revitDrawing(read: RvtRead, fileName: string, progress?: (step: string) => void, grids?: GridFile, levels?: LevelFile): RevitDrawing {
   progress?.("Sorting the elements");
-  const model = revitBuilding(read, fileName, grids);
+  const model = revitBuilding(read, fileName, grids, levels);
   const s = openVwx(blankDrawing(model.units));
   const written = writeBuilding(s, model, progress);
   progress?.("Saving the drawing");
   return { bytes: s.doc.toBytes(), name: model.name, units: model.units, written, skipped: model.skipped, notes: model.notes };
+}
+
+/**
+ * The levels of the Revit file `bytes` (rvtRecordLevels.ts), read from their records since rvt-rs gives none on the
+ * 2016 to 2027 samples, or undefined when they can't be read: the storeys are then rvt-rs's or one "Level 1".
+ */
+export function revitLevels(rvt: LevelParameterReader, bytes: Uint8Array, progress?: (step: string) => void): LevelFile | undefined {
+  progress?.("Reading the levels");
+  try {
+    return levelsOfFile(rvt, bytes, readCompoundFile);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -5,7 +5,7 @@
 // the summary and the command line all take. No DOM.
 
 import { archicadDrawing } from "../app/archicadImport.ts";
-import { revitDrawing, revitGrids } from "../app/revitImport.ts";
+import { revitDrawing, revitGrids, revitLevels } from "../app/revitImport.ts";
 import { blankDrawing } from "../core/blank.ts";
 import { bytesSource } from "../core/container.ts";
 import { type EditSession, openVwx } from "../core/index.ts";
@@ -161,16 +161,18 @@ async function revit(bytes: Uint8Array, name: string, progress: Progress): Promi
   const rvt = await libraries().revit();
   let read: RvtRead;
   let grids;
+  let levels;
   try {
     read = readWith(rvt, bytes, progress);
     grids = revitGrids(rvt, bytes, progress);
+    levels = read.model.building_storeys.length ? undefined : revitLevels(rvt, bytes, progress);
   } catch (err) {
     if (!readerTrapped(err)) throw err;
     const again = libraries().revitAgain;
     if (!again) throw new Error("the Revit reader ran out of memory drawing this model's elements from the meshes Revit saved");
     read = readPlainWith(await again(), bytes, progress);
   }
-  const d = revitDrawing(read, name, progress, grids);
+  const d = revitDrawing(read, name, progress, grids, levels);
   return { session: openVwx(d.bytes, name), name, from: "rvt", skipped: withFailed(d.skipped, d.written.failed), notes: [...d.notes] };
 }
 

@@ -16,6 +16,7 @@
 import type { Pt } from "../core/types.ts";
 import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Rgb, Room, Slab, Wall } from "./building.ts";
 import type { GridFile } from "./rvtRecordGrids.ts";
+import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "./mesh.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
 
@@ -95,7 +96,29 @@ export function gridDrawing(grids: GridFile, categories: Category[]): { drawing:
 const GRID_TAG_GAP = 400;
 const GRID_TAG_HEIGHT = 400;
 
-export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile): BuildingModel {
+/**
+ * The storeys of a model: rvt-rs's building storeys when it gives any (2014 and 2015, and two 2022 projects);
+ * otherwise the levels read from the records (rvtRecordLevels.ts), lowest first, with a "Level 1" at zero
+ * added when the read has no level at zero; otherwise one "Level 1" at zero, as before the records were read.
+ * A read with two levels at one elevation is not trusted (layout A gives both 2022 projects' Level 2 at zero, where
+ * rvt-rs has it at 4000 mm), so it gives the one "Level 1" too.
+ */
+export function storeysOf(model: RvtRead["model"], levels: LevelFile | undefined): { name: string; elevation_feet: number }[] {
+  if (model.building_storeys.length) return model.building_storeys;
+  const read = levels?.levels ?? [];
+  if (!read.length || levelsClash(read)) return [{ name: "Level 1", elevation_feet: 0 }];
+  const out = read.map((l) => ({ name: l.name, elevation_feet: l.elevation_feet }));
+  if (!out.some((l) => Math.abs(l.elevation_feet) < 1e-6)) out.push({ name: "Level 1", elevation_feet: 0 });
+  return out.sort((a, b) => a.elevation_feet - b.elevation_feet);
+}
+
+/** Whether two of the levels read sit at one elevation (within 1e-6 ft), which a project's levels never do. */
+function levelsClash(levels: readonly { elevation_feet: number }[]): boolean {
+  const e = levels.map((l) => l.elevation_feet).sort((a, b) => a - b);
+  return e.some((x, i) => i > 0 && Math.abs(x - e[i - 1]) < 1e-6);
+}
+
+export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile): BuildingModel {
   const { model } = read;
   const ents = model.entities;
   const notes: string[] = [];
@@ -104,7 +127,15 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile)
     skipped[kind] = (skipped[kind] ?? 0) + 1;
   };
 
-  const storeys = (model.building_storeys.length ? model.building_storeys : [{ name: "Level 1", elevation_feet: 0 }]).map((s, i) => ({ name: s.name || `Level ${i + 1}`, elevation: s.elevation_feet * FT, from: i }));
+  const storeys = storeysOf(model, levels).map((s, i) => ({ name: s.name || `Level ${i + 1}`, elevation: s.elevation_feet * FT, from: i }));
+  if (!model.building_storeys.length && levels) {
+    // the storeys read from the records: say how many of the file's levels were read, as the grids' note does
+    const read = levels?.levels.length ?? 0;
+    const records = levels?.records ?? 0;
+    if (read && levelsClash(levels.levels)) notes.push(`${read} levels read from the records, two of them at one elevation, so they are not used: one Level 1 at zero`);
+    else if (read) notes.push(`${read} ${read === 1 ? "level" : "levels"} read from the records (${levels!.levels.map((l) => `${l.name} at ${(l.elevation_feet * 304.8 / 1000).toFixed(3)} m`).join(", ")}) of the file's ${records} Level records; the rest are not read`);
+    else notes.push(`no level read from the records (${records} ${records === 1 ? "Level record" : "Level records"} in the file): one Level 1 at zero`);
+  }
   storeys.sort((a, b) => a.elevation - b.elevation);
   const storeyOf = new Map(storeys.map((s, i) => [s.from, i]));
   /** an element's storey: its own, else the highest at or below its foot */

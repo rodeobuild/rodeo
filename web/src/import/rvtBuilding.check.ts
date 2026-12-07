@@ -23,6 +23,7 @@ import { entourage, revitBuilding, standInCar, standInPerson } from "./rvtBuildi
 import { readCompoundFile } from "./cfb.ts";
 import { gridsOfFile, type GridFile, type GridLine } from "./rvtRecordGrids.ts";
 import { readWith, type RvtEntity, type RvtModel } from "./rvtModel.ts";
+import { type LevelFile, levelsOfFile } from "./rvtRecordLevels.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -138,7 +139,7 @@ const ents: RvtEntity[] = [
     ifc_type: "IFCFURNITURE",
     name: "Table:1500 x 900mm:1006",
     storey_index: 1,
-    location_feet: [8, 4, 10],
+    location_feet: [8, 4, 10.5],
     extrusion: { width_feet: 5, depth_feet: 3, height_feet: 2.5 },
   },
   { kind: "ElementPropertySet", element: 0, set: { name: "Pset_WallCommon", properties: [{ name: "IsExternal", value: { kind: "Boolean", value: true } }] } },
@@ -273,6 +274,32 @@ check(kinds[0].filter((k) => k === "wall").length === 2, `Level 1 holds both wal
 check(kinds[0].includes("extrude") && made.written.rooms === 1 && allSpaces(doc).length === 1, "the floor as an extrude, the room as a Space object");
 check(allSpaces(doc)[0]?.text(F.name) === "Office" && allSpaces(doc)[0]?.text(F.number) === "101", "the Space holds the room's name and number");
 check(kinds[1].length === 1, `Level 2 holds the table (${kinds[1].join(", ")})`);
+
+// rvt-rs gives no storeys (as on the 2016 to 2027 samples): the storeys are the levels the records read, lowest
+// first, and an element with no storey of its own goes to the highest one at or below its foot
+const recordLevels: LevelFile = {
+  records: 9,
+  levels: [
+    { id: 245423, name: "Level 2", elevation_feet: 10.170603674540683, offset: 0, layout: "B" },
+    { id: 311, name: "Level 1", elevation_feet: 0, offset: 0, layout: "A" },
+  ],
+};
+const heightOnly = { ...model, entities: ents.map((e) => ({ ...e, storey_index: null })), building_storeys: [] } as unknown as RvtModel;
+const byRecords = revitBuilding({ model: heightOnly, diagnostics: {}, glb: rvt.modelToGlb(heightOnly) }, "Test House.rvt", undefined, recordLevels);
+check(byRecords.storeys.map((s) => s.name).join(",") === "Level 1,Level 2" && near(byRecords.storeys[1].elevation, 3100), `the storeys are the levels read, lowest first (${JSON.stringify(byRecords.storeys)})`);
+const tableRec = byRecords.objects.find((o) => byRecords.categories[o.category]?.name === "Furniture");
+check(tableRec?.storey === 1 && byRecords.walls.every((w) => w.storey === 0), "the walls go to Level 1 and the table, at 3200 mm (10.5 ft, above Level 2 at 3100 mm), to Level 2");
+check(byRecords.notes.some((n) => n.includes("2 levels read from the records")), `the import says how many levels it read (${byRecords.notes.join(" | ")})`);
+const onlyUpper = revitBuilding({ model: heightOnly, diagnostics: {}, glb: rvt.modelToGlb(heightOnly) }, "Test House.rvt", undefined, { records: 9, levels: [recordLevels.levels[0]] });
+check(onlyUpper.storeys.map((s) => s.name).join(",") === "Level 1,Level 2" && near(onlyUpper.storeys[0].elevation, 0), "a read with no level at zero gets a Level 1 at zero, as before");
+// two levels read at one elevation (layout A's misread of the 2022 projects' Level 2): the read is not used
+const clash = revitBuilding({ model: heightOnly, diagnostics: {}, glb: rvt.modelToGlb(heightOnly) }, "Test House.rvt", undefined, { records: 3, levels: [{ ...recordLevels.levels[0], name: "Level 1", elevation_feet: 0 }, { ...recordLevels.levels[0], name: "Level 2", elevation_feet: 0 }] });
+check(clash.storeys.length === 1 && clash.storeys[0].name === "Level 1" && clash.notes.some((n) => n.includes("not used")), "two levels read at one elevation are not used: one Level 1 at zero, said so");
+const noRecords = revitBuilding({ model: heightOnly, diagnostics: {}, glb: rvt.modelToGlb(heightOnly) }, "Test House.rvt", undefined, { records: 0, levels: [] });
+check(noRecords.storeys.length === 1 && noRecords.storeys[0].name === "Level 1" && noRecords.notes.some((n) => n.includes("one Level 1 at zero")), "with no levels read, one Level 1 at zero, said so");
+const recordDrawing = revitDrawing({ model: heightOnly, diagnostics: {}, glb: rvt.modelToGlb(heightOnly) }, "Test House.rvt", undefined, undefined, recordLevels);
+const writtenStories = openVwx(recordDrawing.bytes).doc.stories();
+check(writtenStories.map((st) => st.name).sort().join(",") === "Level 1,Level 2" && writtenStories.some((st) => st.name === "Level 2" && near(st.elevation, 3100)), `written, the drawing has a story per level read (${writtenStories.map((st) => st.name + "@" + st.elevation).join(", ")})`);
 const classes = new Set(doc.classes().map((c) => c.name));
 check(["Walls", "Floors", "Doors", "Rooms", "Furniture"].every((c) => classes.has(c)), "a class per category");
 const wall = objects[0].find((o) => o.typeName === "wall");
@@ -503,6 +530,20 @@ if (samples) {
       // the grids: all of them drawn as the read lines when the read has every one, none (and a note) when it has some
       const grids = gridsOfFile(rvt, bytes, readCompoundFile);
       const withGrids = revitBuilding(read, name, grids);
+      // the levels read from the records (rvt-rs gives no storeys on the 2016 to 2027 samples): each becomes a storey
+      const tl0 = performance.now();
+      const levelFile = levelsOfFile(rvt, bytes, readCompoundFile);
+      const levelMs = Math.round(performance.now() - tl0);
+      const built2 = revitBuilding(read, name, undefined, levelFile);
+      if (!read.model.building_storeys.length) {
+        const zeroRead = levelFile.levels.some((l) => l.elevation_feet === 0);
+        const expected = levelFile.levels.length ? levelFile.levels.length + (zeroRead ? 0 : 1) : 1;
+        const first = built2.storeys[0];
+        check(built2.storeys.length === expected && near(first?.elevation, 0), `${name}: ${built2.storeys.length} storeys from the ${levelFile.levels.length} levels read of ${levelFile.records} Level records (${built2.storeys.map((s) => s.name).join(", ")})`);
+        if (name.startsWith("2024-")) check(built2.storeys.length === 2 && built2.storeys[1].name === "Level 2" && near(built2.storeys[1].elevation, 3100), `${name}: Level 2 at 3100 mm is its storey`);
+      } else {
+        check(built2.storeys.length === built.storeys.length, `${name}: rvt-rs's storeys stand, the records unused`);
+      }
       const gridShapes = withGrids.drawing.filter((d) => withGrids.categories[d.category]?.name === "Grids");
       if (grids.ids.length === 0) check(gridShapes.length === 0, `${name}: no grid records, no grids drawn`);
       else if (grids.complete) {
@@ -523,7 +564,7 @@ if (samples) {
       }
       const ids = [...built.walls, ...built.slabs, ...built.openings, ...built.objects, ...(built.rooms ?? [])].map((o) => o.properties.Revit?.find((p) => p.name === "Element ID")?.value);
       check(ids.every((v) => recordIds.has(String(v))) && ids.filter((v) => v !== undefined).length > 0 === (recordIds.size > 0), `${name}: ${ids.filter((v) => v !== undefined).length} Element IDs, each a record's ElementId`);
-      const d = revitDrawing(read, name);
+      const d = revitDrawing(read, name, undefined, undefined, levelFile);
       const t2 = performance.now();
       const back = openVwx(d.bytes).doc;
       const tops = back.layers().flatMap((l) => back.objects(l.id).filter((o) => !o.parentId));
@@ -534,7 +575,7 @@ if (samples) {
       check(
         back.stories().length === w.layers.length && walls === w.walls && allSpaces(back).length === w.rooms && withRecords >= elements && Object.keys(w.failed).length === 0,
         `${name}: ${w.layers.length} levels, ${w.walls} walls, ${w.slabs} floors, ${w.openings} doors and windows, ${w.objects} others (${w.symbols} symbols), ${w.drawing} 2D, ${w.rooms} rooms; ${withRecords} with records; ` +
-          `read ${Math.round(t1 - t0)} ms, made ${Math.round(t2 - t1)} ms, ${(d.bytes.length / 1048576).toFixed(1)} MB${Object.keys(w.failed).length ? `; failed ${JSON.stringify(w.failed)}` : ""}`,
+          `read ${Math.round(t1 - t0)} ms, levels ${levelMs} ms, made ${Math.round(t2 - t1)} ms, ${(d.bytes.length / 1048576).toFixed(1)} MB${Object.keys(w.failed).length ? `; failed ${JSON.stringify(w.failed)}` : ""}`,
       );
     } catch (err) {
       check(false, `${name}: opens (${err instanceof Error ? err.message : String(err)})`);
