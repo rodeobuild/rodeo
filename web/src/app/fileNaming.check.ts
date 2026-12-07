@@ -13,11 +13,11 @@ const ok = (cond: boolean, what: string): void => {
 const handle = { kind: "file", name: "x" } as unknown as FileSystemFileHandle;
 
 // formats Rodeo writes keep the handle
-for (const name of ["house.3dm", "plan.dxf", "model.ifc", "box.obj", "x.vwx", "x.sta", "HOUSE.3DM", "part.step", "x.pdf"]) {
+for (const name of ["house.3dm", "plan.dxf", "model.ifc", "box.obj", "x.vwx", "x.sta", "HOUSE.3DM", "part.step", "x.pdf", "x.3mf"]) {
   ok(keptAs({ name, handle, source: null }).handle === handle, `keeps the handle of ${name}`);
 }
 // formats Rodeo reads but doesn't write drop it
-for (const name of ["house.dwg", "Project.rvt", "Project.rfa", "Building.pln", "photo.jpg", "scan.psd", "sheet.xlsx", "data.csv", "x.3mf", "x.blend"]) {
+for (const name of ["house.dwg", "Project.rvt", "Project.rfa", "Building.pln", "photo.jpg", "scan.psd", "sheet.xlsx", "data.csv", "x.blend"]) {
   const kept = keptAs({ name, handle, source: null });
   ok(kept.handle === null && kept.name === name, `drops the handle of ${name} (${kept.handle === null ? "null" : "kept"})`);
 }
