@@ -124,5 +124,23 @@ const s2 = openVwx(blankDrawing("mm"), "new-resources-second.vwx");
 makeAll(s2);
 verify(s2, "second drawing");
 
+// a gradient laid on a shape in a new drawing: the drawing has no fill mapping to copy, so the
+// built-in one is used (radial, centred on the rectangle and reaching its right side)
+{
+  const n = openVwx(blankDrawing("mm"), "new-resources-mapping.vwx");
+  const layer = n.doc.layers().find((l) => l.kind === "design")!;
+  const index = n.createGradient("Check gradient", STOPS, previews);
+  const id = n.addObject(layer.id, { kind: "rect", x0: 0, y0: 0, x1: 400, y1: 200 }, undefined, { fillPattern: -index });
+  n.setFillMapping(id, { origin: { x: 200, y: 100 }, u: { x: 400, y: 100 }, v: { x: 200, y: 300 }, shape: 2 });
+  const mapped = (d: EditSession["doc"]) => d.object(id)?.fillMap;
+  const m = mapped(n.doc);
+  check(m?.shape === 2 && near(m.origin.x, 200) && near(m.origin.y, 100) && near(m.u.x, 400) && near(m.u.y, 100), "a new drawing's rectangle takes a radial fill mapping from the built-in one");
+  const again = openVwx(n.doc.toBytes(), "new-resources-mapping-saved.vwx");
+  const m2 = mapped(again.doc);
+  check(m2?.shape === 2 && near(m2.u.x, 400) && near(m2.v.y, 300) && again.doc.object(id)?.attrs?.fillPattern === -index, "the mapping and its gradient fill are in the saved file");
+  n.setFillMapping(id, { origin: { x: 0, y: 100 }, u: { x: 400, y: 100 }, v: { x: 0, y: 300 }, shape: 1 });
+  check(mapped(n.doc)?.shape === 1 && near(mapped(n.doc)!.origin.x, 0), "setting it again rewrites the same mapping as linear");
+}
+
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");
 process.exit(failures ? 1 : 0);

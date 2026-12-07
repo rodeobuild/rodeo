@@ -5,7 +5,8 @@
 // what export/dxf.ts writes, plus the common AutoCAD entities; anything else is counted as skipped.
 // import/dwg.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
-import type { Affine, NewShape, Pt } from "../core/types.ts";
+import type { Affine, GradientStop, NewShape, Pt } from "../core/types.ts";
+import type { DrawnGradient } from "./building.ts";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT, TEXT_LINE_HEIGHT } from "../core/geometry.ts";
@@ -186,6 +187,12 @@ export interface DxfStyle {
   readonly lineType: DxfLineType | null;
   /** how opaque it is, 0 (clear) to 1; absent when opaque (a DXF's transparency, 440, or its layer's; an SVG's opacities) */
   readonly opacity?: number;
+  /**
+   * a fill's gradient, when it has one Rodeo can lay (a gradient HATCH, an SVG gradient fill): its stops and its
+   * map in the file's units (dxfPlacements turns them into millimetres). `color` stays its first or middle colour,
+   * the fallback when the gradient can't be made.
+   */
+  readonly gradient?: DrawnGradient;
 }
 
 export interface DxfEntity {
@@ -1937,9 +1944,9 @@ export interface PatternLine {
 }
 
 /**
- * A HATCH: filled in its colour when it is solid, or in a gradient's first colour; otherwise its
- * pattern's lines cut to its loops (even-odd) and to their dashes. Its loops and pattern are in
- * its OCS, at the size and angle it was drawn with.
+ * A HATCH: filled in its colour when it is solid, or in a gradient when it is one (its first colour
+ * stays the fallback, see hatchGradient); otherwise its pattern's lines cut to its loops (even-odd)
+ * and to their dashes. Its loops and pattern are in its OCS, at the size and angle it was drawn with.
  */
 function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): void {
   let read: { rings: Pt[][]; lines: PatternLine[] } | null;
@@ -1955,8 +1962,9 @@ function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): vo
   }
   const gradient = numOf(e, 450) === 1;
   if (numOf(e, 70) === 1 || gradient) {
-    const color = gradient ? gradientColor(e) : null;
-    push(w, e.type, layer, { kind: "fill", rings: rings.map((r) => r.map((p) => applyPt(m, p))) }, { ...style, color: color ?? style.color, lineType: null });
+    const color = gradient ? gradientColorAt(e, 0) : null;
+    const laid = gradient ? hatchGradient(e, rings, m, style.color) : null;
+    push(w, e.type, layer, { kind: "fill", rings: rings.map((r) => r.map((p) => applyPt(m, p))) }, { ...style, color: color ?? style.color, lineType: null, ...(laid ? { gradient: laid } : {}) });
     return;
   }
   const segments = patternStrokes(rings, read.lines);
@@ -1965,11 +1973,107 @@ function hatch(w: Walk, m: Affine, e: Entry, layer: string, style: DxfStyle): vo
   push(w, e.type, layer, shape, { ...style, lineType: null });
 }
 
-/** A gradient's first colour: the 421 true colour, else the 63 index colour, after its first 463 and before the next; or null. */
-function gradientColor(e: Entry): number | null {
-  const from = e.pairs.findIndex((p) => p.code === 463);
+/**
+ * How each gradient name (470) is laid, colour 1 being the first 463 block's and colour 2 the second's (or
+ * colour 1's tint): LINEAR runs colour 1 to colour 2 along its angle; CYLINDER is colour 1 at both edges and
+ * colour 2 down the middle (three stops), INVCYLINDER the other way; SPHERICAL and HEMISPHERICAL are colour 2
+ * at the middle of the loops out to colour 1, the INV names the other way. AutoCAD draws its gradients as lit
+ * shapes, the highlight being colour 2 (a one-colour gradient's tint); no published page says where each
+ * colour sits, so this reading is logged in docs/formats/dxf.md. CURVED and INVCURVED are not in the table:
+ * they are not laid, and colour 1 stands.
+ */
+const GRADIENT_KINDS: Readonly<Record<string, { shape: "linear" | "band" | "radial"; inverted: boolean }>> = {
+  LINEAR: { shape: "linear", inverted: false },
+  CYLINDER: { shape: "band", inverted: false },
+  INVCYLINDER: { shape: "band", inverted: true },
+  SPHERICAL: { shape: "radial", inverted: false },
+  INVSPHERICAL: { shape: "radial", inverted: true },
+  HEMISPHERICAL: { shape: "radial", inverted: false },
+  INVHEMISPHERICAL: { shape: "radial", inverted: true },
+};
+
+/**
+ * A gradient HATCH as a Rodeo gradient, in the file's units after the hatch's transform (m): the colours of
+ * its 463 blocks 0 and 1, the second being the first tinted toward white by 462 when 452 says one colour. A
+ * block with no colour of its own (index 0, by block) takes the hatch's colour `own`. Laid along its angle
+ * (460, radians) across the loops for LINEAR and the CYLINDER pair, or from the middle of the loops out to
+ * the farthest corner for the SPHERICAL family (GRADIENT_KINDS). Null when there is no length or no Rodeo
+ * gradient for its name. Not applied: the shift (461: 0 the Centered option, 1 shifted up and left), read and
+ * left as the file has it.
+ */
+function hatchGradient(e: Entry, rings: readonly (readonly Pt[])[], m: Affine, own: number): DrawnGradient | null {
+  const named = (e.pairs.find((p) => p.code === 470)?.value ?? "").trim().toUpperCase() || "LINEAR";
+  const kind = GRADIENT_KINDS[named];
+  if (!kind) return null;
+  const first = gradientColorAt(e, 0) ?? own;
+  const second = numOf(e, 452) === 1 ? tinted(first, numOf(e, 462)) : (gradientColorAt(e, 1) ?? first);
+  const pts = rings.flat();
+  let origin: Pt;
+  let u: Pt;
+  let v: Pt;
+  if (kind.shape !== "radial") {
+    const a = numOf(e, 460);
+    const d = { x: Math.cos(a), y: Math.sin(a) };
+    let t0 = Infinity;
+    let t1 = -Infinity;
+    for (const p of pts) {
+      const t = p.x * d.x + p.y * d.y;
+      if (t < t0) t0 = t;
+      if (t > t1) t1 = t;
+    }
+    if (!(t1 > t0)) return null;
+    origin = { x: d.x * t0, y: d.y * t0 };
+    u = { x: d.x * t1, y: d.y * t1 };
+    v = { x: origin.x - d.y * (t1 - t0), y: origin.y + d.x * (t1 - t0) };
+  } else {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.y > y1) y1 = p.y;
+    }
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    let r = 0;
+    for (const p of pts) r = Math.max(r, Math.hypot(p.x - cx, p.y - cy));
+    if (!(r > 0)) return null;
+    origin = { x: cx, y: cy };
+    u = { x: cx + r, y: cy };
+    v = { x: cx, y: cy + r };
+  }
+  const stop = (at: number, c: number): GradientStop => ({ at, color: `#${c.toString(16).padStart(6, "0")}`, opacity: 1, midpoint: 0.5 });
+  // the edge colour and the middle (highlight) colour, swapped by the INV names
+  const [edge, middle] = kind.inverted ? [second, first] : [first, second];
+  const stops =
+    kind.shape === "linear" ? [stop(0, first), stop(1, second)] : kind.shape === "band" ? [stop(0, edge), stop(0.5, middle), stop(1, edge)] : [stop(0, middle), stop(1, edge)];
+  const name = named.charAt(0) + named.slice(1).toLowerCase();
+  return {
+    name,
+    stops,
+    map: { origin: applyPt(m, origin), u: applyPt(m, u), v: applyPt(m, v), shape: kind.shape === "radial" ? 2 : 1 },
+  };
+}
+
+/** A colour (0xRRGGBB) moved toward white by `tint` (0 to 1): 0 is the colour, 1 is white. */
+function tinted(c: number, tint: number): number {
+  const t = Math.min(1, Math.max(0, tint));
+  const mix = (shift: number): number => {
+    const v = (c >> shift) & 255;
+    return Math.round(v + (255 - v) * t);
+  };
+  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
+
+/**
+ * A gradient colour's RGB, from the colour block that follows its 463 position (0 for the first colour,
+ * 1 for the second): the 421 true colour, else the 63 index colour, read up to the next colour, loop or
+ * name group. Null when the block has neither.
+ */
+function gradientColorAt(e: Entry, position: number): number | null {
+  const from = e.pairs.findIndex((p) => p.code === 463 && parseNum(p.value) === position);
   let index: number | null = null;
-  for (let i = from + 1; from >= 0 && i < e.pairs.length && e.pairs[i].code !== 463; i++) {
+  for (let i = from + 1; from >= 0 && i < e.pairs.length && ![463, 470, 91].includes(e.pairs[i].code); i++) {
     const n = parseNum(e.pairs[i].value);
     if (!Number.isFinite(n)) continue;
     if (e.pairs[i].code === 421) return n & 0xffffff;
@@ -3822,9 +3926,14 @@ export interface DxfPlacement {
  */
 export function dxfPlacements(drawing: DxfDrawing, scale: number): DxfPlacement[] {
   const sc = (p: Pt): Pt => ({ x: p.x * scale, y: p.y * scale });
+  // a gradient's map goes to millimetres with the geometry; its stops are colours and stay as they are
+  const inMm = (st: DxfStyle): DxfStyle => {
+    const g = st.gradient;
+    return g ? { ...st, gradient: { ...g, map: { ...g.map, origin: sc(g.map.origin), u: sc(g.map.u), v: sc(g.map.v) } } } : st;
+  };
   return drawing.entities.map((en): DxfPlacement => {
     const s = en.shape;
-    const base = { type: en.type, layer: en.layer, style: en.style };
+    const base = { type: en.type, layer: en.layer, style: inMm(en.style) };
     switch (s.kind) {
       case "point":
         return { ...base, shape: { kind: "locus", at: sc(s.at) } };

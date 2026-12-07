@@ -685,6 +685,19 @@ export function lightTemplate(): Template {
   return { recs: [d], parent: [-1] };
 }
 
+/**
+ * A fill mapping (121, FORMAT.md §7) for a drawing with none to copy: 136 bytes, 0x12 at +0x2f as the
+ * samples' have it, and 1 in the u16 at +0x86 (linear), as every public sample's gradient mapping
+ * has; setFillMapping writes its three points and shape. The u16s at +0x80 and +0x84, 1 in the
+ * samples' image and tile mappings and 0 in their gradient ones, stay 0.
+ */
+export function fillMappingTemplate(): Template {
+  const d = record(121, 136);
+  d[0x2f] = 0x12;
+  setU16(d, 0x86, 1);
+  return { recs: [d], parent: [-1] };
+}
+
 export function builtinTemplates(): Map<number, Template> {
   return new Map<number, Template>([
     [81, lightTemplate()],

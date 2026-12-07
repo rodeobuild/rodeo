@@ -84,7 +84,7 @@ Binary DXF files open and import as ordinary ones do. A raster image (IMAGE) com
 - A see-through object keeps its transparency (AutoCAD 2004 on) as its opacity; a layer's own transparency isn't read from a DWG yet. A Release 9 to 12 block insert brings its attribute values, turned as the drawing turns them.
 - A polyline that tapers (its width changing from one end of a segment to the other) comes in as filled shapes. One the same width all along comes in as a filled band of that width when it is wider than 0.25 mm, and keeps a thinner width as its line weight.
 - A multileader comes in as its leader lines, landing and arrowheads (AutoCAD's closed arrow unless it names another), with its text or block.
-- Objects keep their colour (the nearest in your palette) and line weight. Solid and gradient hatches come in filled, patterned ones as their lines, and layers that are off or frozen become hidden classes.
+- Objects keep their colour (the nearest in your palette) and line weight. Solid hatches come in filled, gradient ones as gradients (linear, cylinder and spherical; curved ones in their first colour), patterned ones as their lines, and layers that are off or frozen become hidden classes.
 - Dashed line types come across: each line type the drawing has with the same dashes, or a new one named after the file's (a new drawing too).
 - A drawing with nothing in model space comes in from its paper space.
 - Wipeouts come in as white fills that hide what is under them, and a drawing's objects are drawn in AutoCAD's draw order (Draworder): a DXF's, and a DWG's from AutoCAD 2004 on.
@@ -112,7 +112,7 @@ A MicroStation V8 file (MicroStation 2004 on, including V8i and CONNECT) comes i
 
 **File › Import › Import SVG…**, **File › Open** or dropping a `.svg` (or a gzipped `.svgz`) brings an SVG drawing in as lines, shapes, fills and texts, in the size the file gives (millimetres, inches, points or pixels at 96 to the inch). Rectangles, circles, ellipses, lines, polylines, polygons and paths (curves and arcs too) come in with their stroke colour, width and dashes, and their fill, see-through where the SVG makes them so. Groups, `use` copies and symbols are drawn where they are placed, style sheets are read, and each Inkscape or Illustrator layer is a class. Pictures come in as pictures, in their place and size: one inside the SVG always, one the SVG names as a file when you pick or drop the picture with it (else its outline, and a note says which file to drop).
 
-**Limits:** a gradient comes in as its middle colour and a pattern fill as no fill. Clipping paths, masks, markers and filters are left out and counted. A see-through group makes each shape in it see-through, so its shapes show through each other where they overlap. Text keeps its place and size but not its font.
+**Limits:** a gradient fill comes in as a gradient, but a radial one spreads from its centre as a circle (a focal point or an ellipse is not kept), and one on a line or text comes in as its middle colour. A pattern fill comes in as no fill. Clipping paths, masks, markers and filters are left out and counted. A see-through group makes each shape in it see-through, so its shapes show through each other where they overlap. Text keeps its place and size but not its font.
 
 ### HPGL plot files
 

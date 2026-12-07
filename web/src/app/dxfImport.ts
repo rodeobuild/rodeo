@@ -37,6 +37,7 @@ import { fileIn } from "./ext.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { pickDgn, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
+import { addGradientFilled } from "./buildingWrite.ts";
 import { lineStyles } from "./lineStyles.ts";
 import { showLoading } from "./loading.ts";
 import { showDialog } from "./menubar.ts";
@@ -592,7 +593,29 @@ function placeDrawing(
         const shapes: NewShape[] = p.rings ? fillShapes(p.rings).map((f) => ({ kind: "polygon", points: f.points, closed: true })) : [p.shape];
         for (const shape of shapes) items.push({ p, entity, shape, cls, attrs });
       }
-      place(items);
+      // a gradient fill goes in on its own, laid by its own map (addGradientFilled makes each set of
+      // stops once for the whole import); the objects between them go in as one add, so the file's
+      // order stays the drawing's
+      const gradientsMade = new Map<string, number>();
+      let run: Item[] = [];
+      for (const it of items) {
+        const g = it.p.style.gradient;
+        if (!g) {
+          run.push(it);
+          continue;
+        }
+        place(run);
+        run = [];
+        const id = addGradientFilled(s, gradientsMade, layerId, it.shape, it.cls, it.attrs, g);
+        if (id === null) {
+          leftOut(it.p);
+          continue;
+        }
+        it.id = id;
+        ids.push(id);
+        added(it.p, 1);
+      }
+      place(run);
       // the objects made from each entity, for its GROUPs and its extended data
       const byEntity = new Map<number, string[]>();
       for (const it of items) if (it.id) byEntity.set(it.entity, [...(byEntity.get(it.entity) ?? []), it.id]);

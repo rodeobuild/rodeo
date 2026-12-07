@@ -628,12 +628,12 @@ function solid(c: number, box = false): Partial<Attributes> {
 
 /**
  * A shape filled with a gradient: the gradient made once for each set of stops (`made` keeps them by
- * their stops), the shape filled with it and laid by the gradient's mapping. A drawing with no fill
- * mapping of its own yet can't take one: there the gradient lies across the shape left to right, as
- * Rodeo lays one by default, its stops turned round when the file runs it right to left. False when the
- * shape couldn't be made.
+ * their stops), the shape filled with it and laid by the gradient's mapping (the built-in one when the
+ * drawing has none to copy). When the mapping can't be set, the gradient lies across the shape left to
+ * right, as Rodeo lays one by default, its stops turned round when the file runs it right to left. The
+ * shape's id, or null when it couldn't be made.
  */
-export function addGradientFilled(s: EditSession, made: Map<string, number>, layer: string, shape: NewShape, cls: number | undefined, attrs: Partial<Attributes> | undefined, g: DrawnGradient): boolean {
+export function addGradientFilled(s: EditSession, made: Map<string, number>, layer: string, shape: NewShape, cls: number | undefined, attrs: Partial<Attributes> | undefined, g: DrawnGradient): string | null {
   const gradient = (stops: DrawnGradient["stops"]): number | undefined => {
     const key = JSON.stringify(stops);
     let index = made.get(key);
@@ -653,9 +653,9 @@ export function addGradientFilled(s: EditSession, made: Map<string, number>, lay
   try {
     id = s.addObject(layer, shape, cls, index === undefined ? attrs : { ...attrs, fillPattern: -index });
   } catch {
-    return false;
+    return null;
   }
-  if (index === undefined) return true;
+  if (index === undefined) return id;
   try {
     s.setFillMapping(id, g.map);
   } catch {
@@ -664,7 +664,7 @@ export function addGradientFilled(s: EditSession, made: Map<string, number>, lay
       if (turned !== undefined) s.setAttributes([id], { fillPattern: -turned });
     }
   }
-  return true;
+  return id;
 }
 
 /** What `make` makes named `name`, or "name 2" and on when the drawing has the name already (layers, classes, stories and formats share names). */

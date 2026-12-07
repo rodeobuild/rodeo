@@ -13,7 +13,7 @@ import { ATTR_END, BLACK, BY_CLASS, BY_CLASS_BITS, BY_CLASS_KEYS, CLASS_TEXT_STY
 import { concat, encodeUtf16, f64, i16, i32, setF64, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
 import { cameraDrawing, cameraFields, DEFAULT_SUN, heliodonDrawing, heliodonParams } from "./viewObjects.ts";
 import { WallInserts, type HoleSize, type PlanLike, type WallInsertPlace } from "./wallInserts.ts";
-import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, type Template } from "./builtins.ts";
+import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, fillMappingTemplate, type Template } from "./builtins.ts";
 import {
   FILL_MAPPING,
   LOCUS,
@@ -4534,15 +4534,16 @@ export class Session implements EditSession {
     if (own) {
       writeFillMapping(p.mut(own.index), points, map.shape);
     } else {
-      // a new mapping goes first among the object's aux records, as the file's own do
+      // a new mapping goes first among the object's aux records, as the file's own do; an object
+      // with none gets a list of its own, the mapping alone in it with no next (a rectangle's in the
+      // rosetta gradient sample ends with its last aux record, no terminator), under a new owner
+      // right after the object, which opens it (records.ts)
       const tpl = this.doc.recs.find((x) => x.type === FILL_MAPPING);
-      if (!tpl) throw new Error("this file has no fill mapping to copy yet");
       const first = r.children[0];
-      if (!first) throw new Error(`${typeLabel(r.type)} objects can't take a fill mapping yet`);
-      const [d] = this.instantiate(templateOf(tpl), first.owner);
+      const [d] = this.instantiate(tpl ? templateOf(tpl) : fillMappingTemplate(), first ? first.owner : this.freshAddr());
       writeFillMapping(d, points, map.shape);
-      setNext(d, true);
-      p.insert(first.index, [d]);
+      setNext(d, !!first);
+      p.insert(first ? first.index : r.index + 1, [d]);
     }
     this.commit(p, "objects", [id]);
   }

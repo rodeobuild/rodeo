@@ -319,10 +319,57 @@ check(ofKind(parseSvg(SVG(TEN, '<rect width="1" height="1" fill="black" display=
 
 // ---- gradients, pattern, clip, marker, image -----------------------------------------------------
 
+// A gradient fill is laid as a Rodeo gradient (a map from its start to its end, in the drawing's frame) and keeps
+// the middle stop's colour as its fallback. Hand numbers: TEN flips y about 10, so user (x, y) is drawing (x, 10 - y).
+const THREE = '<stop offset="0" stop-color="#ff0000"/><stop offset="0.5" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/>';
+const grad = (defs: string, body = '<rect width="1" height="1" fill="url(#g)" stroke="none"/>'): { drawing: DxfDrawing; notes: Record<string, number> } => parseSvgReport(SVG(TEN, `<defs>${defs}</defs>${body}`));
 {
-  const d = parseSvg(SVG(TEN, '<defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/><stop offset="0.5" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect width="1" height="1" fill="url(#g)" stroke="none"/>'));
-  const { notes } = parseSvgReport(SVG(TEN, '<defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/><stop offset="0.5" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect width="1" height="1" fill="url(#g)" stroke="none"/>'));
-  check(ofKind(d, "fill")[0]?.style.color === 0x00ff00 && (notes["gradient fill (middle stop)"] ?? 0) === 1, "a gradient fill takes the middle stop's colour (noted)");
+  const { drawing: d, notes } = grad(`<linearGradient id="g">${THREE}</linearGradient>`);
+  const f = ofKind(d, "fill")[0]?.style;
+  const g = f?.gradient;
+  check(f?.color === 0x00ff00 && (notes["gradient fill (laid as a gradient)"] ?? 0) === 1 && (notes["gradient fill (middle stop)"] ?? 0) === 0, "a gradient fill is laid as a gradient, and the middle stop's colour stays the fallback (noted)");
+  check(g !== undefined && g.map.shape === 1 && near(g.map.origin.x, 0) && near(g.map.origin.y, 10) && near(g.map.u.x, 1) && near(g.map.u.y, 10), `a bounding-box linear gradient runs from the box's left to its right, (0,10) to (1,10) (${g ? JSON.stringify(g.map) : "none"})`);
+  check(g !== undefined && g.stops.length === 3 && g.stops[0].color === "#ff0000" && g.stops[2].color === "#0000ff" && near(g.stops[1].at, 0.5) && g.stops.every((st) => st.opacity === 1), "its stops keep their offsets and colours in order");
+}
+{
+  const { drawing: d } = grad(`<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="2" y1="0" x2="100%" y2="0" gradientTransform="translate(0 1)">${THREE}</linearGradient>`, '<rect width="5" height="5" fill="url(#g)" stroke="none"/>');
+  const g = ofKind(d, "fill")[0]?.style.gradient;
+  // user space: (2,0) moved by translate(0 1) is (2,1), drawing (2,9); x2 100% of the 10-unit width, (10,1), drawing (10,9)
+  check(g !== undefined && near(g.map.origin.x, 2) && near(g.map.origin.y, 9) && near(g.map.u.x, 10) && near(g.map.u.y, 9), `userSpaceOnUse with percent and gradientTransform: (2,9) to (10,9) (${g ? JSON.stringify(g.map) : "none"})`);
+}
+{
+  const { drawing: d } = grad(`<linearGradient id="a">${THREE}</linearGradient><linearGradient id="b" href="#a" x2="0" y2="1"/>`, '<rect width="1" height="1" fill="url(#b)" stroke="none"/>');
+  const g = ofKind(d, "fill")[0]?.style.gradient;
+  check(g !== undefined && g.stops.length === 3 && g.stops[0].color === "#ff0000" && near(g.map.u.x, 0) && near(g.map.u.y, 9), `a gradient with no stops of its own takes them and its own end through href (${g ? JSON.stringify(g.map) : "none"})`);
+}
+{
+  const { drawing: d } = grad('<radialGradient id="g"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000"/></radialGradient>', '<rect width="2" height="2" fill="url(#g)" stroke="none"/>');
+  const g = ofKind(d, "fill")[0]?.style.gradient;
+  // the box (0,0) to (2,2): centre (1,1), radius 1 in both axes; drawing centre (1,9), x reach (2,9), y reach (1,8)
+  check(g !== undefined && g.map.shape === 2 && near(g.map.origin.x, 1) && near(g.map.origin.y, 9) && near(g.map.u.x, 2) && near(g.map.u.y, 9) && near(g.map.v.x, 1) && near(g.map.v.y, 8), `a bounding-box radial gradient is centred on the box with its radius reaching the edge (${g ? JSON.stringify(g.map) : "none"})`);
+}
+{
+  const { notes } = grad('<radialGradient id="g" fx="0.1">' + THREE + '</radialGradient>');
+  check((notes["radial gradient focal point (not drawn: its centre is used)"] ?? 0) === 1, "a focal point the map can't say is noted");
+}
+{
+  const { drawing: d, notes } = grad(`<linearGradient id="g" spreadMethod="reflect">${THREE}</linearGradient>`);
+  check((notes["gradient spreadMethod reflect or repeat (padded)"] ?? 0) === 1 && ofKind(d, "fill")[0]?.style.gradient !== undefined, "a reflect spread is noted and drawn padded");
+}
+{
+  const { drawing: d } = grad('<linearGradient id="g" x1="0.5" x2="0.5" y1="0.5" y2="0.5">' + THREE + '</linearGradient>');
+  const f = ofKind(d, "fill")[0]?.style;
+  check(f?.color === 0x0000ff && f.gradient === undefined, "a gradient of no length is its last stop's colour, solid");
+}
+{
+  const { drawing: d, notes } = grad('<linearGradient id="g"><stop offset="0" stop-color="#ff0000" stop-opacity="0.25"/><stop offset="1" stop-color="#0000ff"/></linearGradient>');
+  const g = ofKind(d, "fill")[0]?.style.gradient;
+  check(g !== undefined && near(g.stops[0].opacity, 0.25) && near(g.stops[1].opacity, 1) && (notes["gradient fill (laid as a gradient)"] ?? 0) === 1, "a stop's opacity is kept on the stop");
+}
+{
+  const { drawing: d, notes } = grad(`<linearGradient id="g">${THREE}</linearGradient>`, '<rect width="1" height="1" fill="none" stroke="url(#g)"/>');
+  const outline = d.entities.find((e) => e.shape.kind === "polyline");
+  check(outline?.style.color === 0x00ff00 && outline.style.gradient === undefined && (notes["gradient on a stroke or text (middle stop)"] ?? 0) === 1, "a gradient stroke takes the middle stop's colour (noted, not laid)");
 }
 {
   const { drawing, notes } = parseSvgReport(SVG(TEN, '<defs><pattern id="p"><rect width="1" height="1"/></pattern></defs><rect width="1" height="1" fill="url(#p)"/>'));

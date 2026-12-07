@@ -115,7 +115,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [PDF (.pdf)](pdf.md) | 121 | 2 | 85 | 12 | 22 | 2% | 72% | 2026-12-06 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 38 | 15 | 6 | 13% | 69% | 2026-12-06 | Check the header, layer record and channel lines against Adobe's specification text, and open a few Photoshop… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-06 | EMF+ records still counted as "EMF+ drawing": DrawString, DrawImage, the closed curves (DrawCurve, FillClosed… |
-| [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-06 | Gradient fills on read as Rodeo gradient fills rather than the middle colour: `placeDrawing` makes a gradient… |
+| [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-06 | Compare the reader's shapes and text with `rsvg-convert` the way the pictures were compared (picture-only ren… |
 | [HPGL and HP-GL/2 (.plt, .hpgl)](hpgl.md) | 36 | 0 | 30 | 0 | 6 | 0% | 83% | 2026-12-06 | Trace the missing segments in `ezdxf__PLOTFILE.plt` (180) and `ezdxf__GB01_Stahlbau.plt` (435): the `PE` runs… |
 | [Encapsulated PostScript (.eps)](eps.md) | 33 | 0 | 22 | 0 | 11 | 0% | 67% | 2026-12-06 | Run the output through Ghostscript (or another PostScript interpreter) on a set of outputs in the repo, to co… |
 | [U3D and PRC (3D in PDF)](u3d.md) | 32 | 0 | 0 | 0 | 32 | 0% | 0% | 2026-12-06 | Read a PDF's 3D annotation and its stream's subtype and length (ties to the 3D annotation line in pdf.md), wi… |

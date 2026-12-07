@@ -2255,7 +2255,8 @@ function meshEntity(c: Ctx): Body {
 }
 
 /**
- * A HATCH: from R2004 its gradient (the first colour kept as 421), then its elevation, extrusion,
+ * A HATCH: from R2004 its gradient (on, angle in radians, shift, one colour and tint, each colour's
+ * place with its 421 true colour or 63 index, and the name, as DXF's 450 to 470), then its elevation, extrusion,
  * pattern name, solid fill flag, loops and pattern lines, as the groups a DXF HATCH has them in
  * (angles in degrees).
  */
@@ -2266,19 +2267,21 @@ function hatchEntity(c: Ctx): Body {
   const gradient: Pair[] = [];
   if (v >= 1018) {
     const on = m.bl() !== 0;
-    m.bl(); // reserved
-    m.bd(); // angle
-    m.bd(); // shift
-    m.bl(); // single colour
-    m.bd(); // tint
+    const reserved = m.bl();
+    const angle = m.bd();
+    const shift = m.bd();
+    const single = m.bl();
+    const tint = m.bd();
     const colours = m.bl();
     m.room(colours);
+    const blocks: Pair[] = [];
     for (let k = 0; k < colours; k++) {
-      m.bd(); // where the colour sits
+      blocks.push(pair(463, m.bd()));
       const { rgb, index } = cmcColor(c);
-      if (k === 0 && on) gradient.push(pair(450, 1), pair(463, 0), pair(421, rgb ?? aciColor(index)));
+      blocks.push(rgb !== null ? pair(421, rgb) : pair(63, index));
     }
-    text(c); // gradient name
+    const name = text(c);
+    if (on) gradient.push(pair(450, 1), pair(451, reserved), pair(460, angle), pair(461, shift), pair(452, single), pair(462, tint), pair(453, colours), ...blocks, pair(470, name));
   }
   const z = m.bd();
   const n = m.bd3();

@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Pt } from "../core/types.ts";
-import { dxfCodePage, dxfFontFamily, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfShape } from "./dxf.ts";
+import { dxfCodePage, dxfFontFamily, dxfPlacements, isBinaryDxf, parseDxf, type DxfDrawing, type DxfEntity, type DxfShape } from "./dxf.ts";
 import { earClip } from "./dxfThick.ts";
 
 let failures = 0;
@@ -687,6 +687,48 @@ twinCheck("AC1032", false, "utf8", "binary R2018 (two-byte codes, UTF-8 text) re
     msg = e instanceof Error ? e.message : String(e);
   }
   check(msg.includes("no SECTION"), "a binary file with no SECTION is refused as not a DXF drawing");
+}
+
+// ---- gradient HATCH (450 = 1): its colours, its name and its map, laid as a Rodeo gradient --------------------
+
+{
+  // a 100 by 100 square with a gradient group after its loop: 453 colours, 463 0 then 1 with each colour as 421 (true
+  // colours: red 0xff0000, blue 0x0000ff); the loop's box is 0 0 to 100 100 in the drawing's units (here mm)
+  const square: [number, string][] = [
+    [0, "HATCH"], [8, "0"], [2, "SOLID"], [70, "0"], [71, "0"], [91, "1"],
+    [92, "7"], [72, "0"], [73, "1"], [93, "4"], [10, "0"], [20, "0"], [10, "100"], [20, "0"], [10, "100"], [20, "100"], [10, "0"], [20, "100"],
+  ];
+  const grad = (name: string, twoColours = true, angle = "0"): [number, string][] => [
+    ...square, [450, "1"], [451, "0"], [460, angle], [461, "0"], [452, "0"], [462, "0"], [453, twoColours ? "2" : "1"],
+    [463, "0"], [421, "16711680"], ...(twoColours ? ([[463, "1"], [421, "255"]] as [number, string][]) : []), [470, name],
+  ];
+  const hatchOf = (pairs: [number, string][]): DxfEntity | undefined => parseDxf(drawingOf(pairs)).entities.find((e) => e.type === "HATCH");
+
+  const lin = hatchOf(grad("LINEAR"));
+  const g = lin?.style.gradient;
+  check(lin?.shape.kind === "fill" && lin.style.color === 0xff0000 && g?.map.shape === 1 && g.stops[0].color === "#ff0000" && g.stops[1].color === "#0000ff", `a LINEAR gradient hatch is a fill, its first colour the fallback, stops red then blue (${g ? JSON.stringify(g.stops.map((st) => st.color)) : "none"})`);
+  check(g !== undefined && near(g.map.origin.x, 0) && near(g.map.origin.y, 0) && near(g.map.u.x, 100) && near(g.map.u.y, 0), `angle 0 runs across the loops from (0,0) to (100,0) (${g ? JSON.stringify(g.map.u) : "none"})`);
+  const up = hatchOf(grad("LINEAR", true, String(Math.PI / 2)))?.style.gradient;
+  check(up !== undefined && near(up.map.u.x, 0, 1e-6) && near(up.map.u.y, 100, 1e-6), `angle 460 = pi/2 runs up the loops, (0,0) to (0,100) (${up ? JSON.stringify(up.map.u) : "none"})`);
+  const sph = hatchOf(grad("SPHERICAL"))?.style.gradient;
+  check(sph !== undefined && sph.map.shape === 2 && near(sph.map.origin.x, 50) && near(sph.map.origin.y, 50) && near(sph.map.u.x, 50 + Math.hypot(50, 50)), `SPHERICAL is radial from the middle of the loops out to the farthest corner (${sph ? JSON.stringify(sph.map) : "none"})`);
+  check(sph?.stops[0].color === "#0000ff" && sph.stops[1].color === "#ff0000", "SPHERICAL has colour 2 (the highlight) at the middle and colour 1 at the edge");
+  const inv = hatchOf(grad("INVSPHERICAL"))?.style.gradient;
+  check(inv?.stops[0].color === "#ff0000" && inv.stops[1].color === "#0000ff", "INVSPHERICAL swaps the two colours");
+  const cyl = hatchOf(grad("CYLINDER"))?.style.gradient;
+  check(cyl?.map.shape === 1 && cyl.stops.map((st) => `${st.color}@${st.at}`).join() === "#ff0000@0,#0000ff@0.5,#ff0000@1", `CYLINDER is a line gradient of three stops, colour 1 at both edges and colour 2 down the middle (${cyl ? JSON.stringify(cyl.stops.map((st) => st.color)) : "none"})`);
+  const invCyl = hatchOf(grad("INVCYLINDER"))?.style.gradient;
+  check(invCyl?.stops.map((st) => st.color).join() === "#0000ff,#ff0000,#0000ff", "INVCYLINDER has colour 1 down the middle");
+  const one = hatchOf(grad("LINEAR", false));
+  check(one?.style.gradient?.stops.every((st) => st.color === "#ff0000") === true, "a gradient with no second colour block runs from its first colour to itself (a solid one)");
+  const tinted = hatchOf(grad("LINEAR", false).map(([c, v]) => (c === 452 ? [452, "1"] : c === 462 ? [462, "0.5"] : [c, v]) as [number, string]))?.style.gradient;
+  check(tinted?.stops[1].color === "#ff8080", `a one-colour gradient (452 = 1) runs from its colour to it tinted toward white by 462 (${tinted?.stops[1].color ?? "none"})`);
+  const curved = hatchOf(grad("CURVED"));
+  check(curved?.style.gradient === undefined && curved?.style.color === 0xff0000, "CURVED is not laid: the first colour stands");
+  const solid = hatchOf(square.map(([c, v]) => (c === 70 ? [70, "1"] : [c, v]) as [number, string]).concat(grad("LINEAR").slice(square.length)).map(([c, v]) => (c === 450 ? [450, "0"] : [c, v]) as [number, string]));
+  check(solid?.shape.kind === "fill" && solid.style.gradient === undefined, "a solid HATCH (450 = 0) with a gradient group left in it is not a gradient");
+  const scaled = dxfPlacements(parseDxf(drawingOf(grad("LINEAR"))), 2).find((p) => p.type === "HATCH");
+  check(scaled?.style.gradient?.map.u.x === 200 && scaled.style.gradient.map.origin.x === 0, "dxfPlacements takes the map to millimetres with the geometry (file units x 2)");
 }
 
 // ---- DXF_SAMPLES: every file read and printed, one row each ------------------------------------------

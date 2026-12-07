@@ -17,8 +17,12 @@
 // precedence (the declaration is taken as written). Inkscape layers name their entities' layer, and the
 // top-level groups of an Illustrator file do too; elsewhere the layer is "0".
 //
-// Approximated: a gradient fill takes the colour of the stop nearest the middle; a pattern fill is not
-// drawn; a nonzero fill with holes is drawn even-odd; a clip-path or mask is ignored (its content is
+// Gradients: a gradient fill is laid as a Rodeo gradient (`gradient` on its fill entity), a linear one from
+// its start to its end and a radial one from its centre to its radius, with the stops' colours and opacities;
+// its colour is the middle stop's, the fallback. A gradient on a stroke or text takes the middle stop's colour.
+// Approximated: a focal point is not drawn (the centre is used), a spread of reflect or repeat is padded, a
+// radial ellipse is drawn as a circle of its x radius; a pattern fill is not drawn; a nonzero fill with holes
+// is drawn even-odd; a clip-path or mask is ignored (its content is
 // drawn unclipped); a group's opacity is carried onto each shape in it (overlapping shapes in a see-through
 // group show through each other); text runs with no x are not measured (their position is the last one).
 // Pictures: an `image` with a data URL, or with a file name whose picture was given beside the SVG
@@ -36,8 +40,9 @@
 // SVGZ (gzip) is not read here: the planner unpacks it and passes the text. A file whose root is not
 // svg is refused with an Error that names what it is.
 
-import type { Pt } from "../core/types.ts";
+import type { GradientStop, Pt } from "../core/types.ts";
 import type { DxfDrawing, DxfEntity, DxfLineType, DxfShape, DxfStyle } from "./dxf.ts";
+import type { DrawnGradient } from "./building.ts";
 import { dataUrlBytes, hrefFileName, pictureSize } from "./svgImage.ts";
 import { type XmlNode, findAll, parseXml } from "./xml.ts";
 
@@ -175,9 +180,16 @@ interface Rgba {
   readonly alpha: number;
 }
 
-/** A paint: its colour, and whether it is an approximation (a gradient's middle stop). */
+/** A paint: its colour, and whether it is an approximation (a gradient's middle stop). A gradient laid as one carries it in `gradient`, with its colour the middle stop's as the fallback. */
 interface Paint extends Rgba {
   readonly approx: boolean;
+  readonly gradient?: DrawnGradient;
+}
+
+/** The shape a fill is painted on: the element's matrix to the drawing, and its box in its own user space (for objectBoundingBox gradients). */
+interface PaintGeo {
+  readonly m: M;
+  readonly box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | null;
 }
 
 /** A text run to place: its text, position, rotation in degrees and style. */
@@ -236,6 +248,23 @@ function applyM(m: M, x: number, y: number): Pt {
 /** The factor the matrix scales areas by, as a length factor: sqrt of |det|. */
 function linScale(m: M): number {
   return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
+}
+
+/** The box round some rings' points, in their own space; null when there are no points. */
+function boxOf(rings: readonly (readonly Pt[])[]): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const r of rings) {
+    for (const p of r) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.y > y1) y1 = p.y;
+    }
+  }
+  return x0 <= x1 && y0 <= y1 ? { x0, y0, x1, y1 } : null;
 }
 
 /** Whether the matrix keeps a circle a circle (equal, perpendicular axes). */
@@ -767,24 +796,31 @@ class Reader {
     };
   }
 
-  /** A paint as colour and alpha, or null for none or for a paint that draws nothing here. */
-  paintOf(raw: string, colorRaw: string): Paint | null {
+  /**
+   * A paint as colour and alpha, or null for none or for a paint that draws nothing here. `geo` is the shape a
+   * fill is painted on; a stroke or a text has none, and a gradient on it is its middle stop.
+   */
+  paintOf(raw: string, colorRaw: string, geo?: PaintGeo): Paint | null {
     const v = raw.trim();
     if (v === "none") return null;
     const u = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)\s*(.*)$/i.exec(v);
     if (u) {
-      const got = this.paintServer(u[1]);
+      const got = this.paintServer(u[1], geo);
       if (got) return got;
-      return u[2] ? this.paintOf(u[2], colorRaw) : null;
+      return u[2] ? this.paintOf(u[2], colorRaw, geo) : null;
     }
     const c = parseColor(v);
-    if (c === "current") return this.paintOf(colorRaw, "black");
+    if (c === "current") return this.paintOf(colorRaw, "black", geo);
     if (c) return { rgb: c.rgb, alpha: c.alpha, approx: false };
     return null;
   }
 
-  /** A gradient's middle-stop colour, or null (a pattern is not drawn; a missing server is not drawn). */
-  paintServer(id: string): Paint | null {
+  /**
+   * A paint server as a paint: a gradient laid as a Rodeo gradient when `geo` is given and it can be (its colour
+   * is then the middle stop, the fallback); otherwise the middle stop's colour, noted. A pattern is not drawn, and
+   * a missing server is not drawn either.
+   */
+  paintServer(id: string, geo?: PaintGeo): Paint | null {
     const g = this.ids.get(id);
     if (!g) {
       this.out.note("paint server not found (not drawn)");
@@ -803,8 +839,98 @@ class Reader {
     if (stops.length === 0) return null;
     let best = stops[0];
     for (const s of stops) if (Math.abs(s.offset - 0.5) < Math.abs(best.offset - 0.5)) best = s;
+    const middle: Paint = { rgb: best.rgb, alpha: best.alpha, approx: true };
+    if (!geo) {
+      this.out.note("gradient on a stroke or text (middle stop)");
+      return middle;
+    }
+    const laid = this.gradientOf(g, name, stops, geo);
+    if (laid === "none") return null;
+    if (laid === "last") {
+      const last = stops[stops.length - 1];
+      return { rgb: last.rgb, alpha: last.alpha, approx: false };
+    }
+    if (laid) {
+      this.out.note("gradient fill (laid as a gradient)");
+      return { rgb: best.rgb, alpha: 1, approx: false, gradient: laid };
+    }
     this.out.note("gradient fill (middle stop)");
-    return { rgb: best.rgb, alpha: best.alpha, approx: true };
+    return middle;
+  }
+
+  /**
+   * An attribute of a gradient, followed through its href chain: the geometry (x1 to y2, cx to fy, r) only through
+   * gradients of the same kind, the common ones (units, transform, spread) through any gradient.
+   */
+  gradientAttr(g: XmlNode, key: string, kind: string | null, depth = 0): string | undefined {
+    if (g.attrs[key] !== undefined) return g.attrs[key];
+    const href = g.attrs.href ?? g.attrs["xlink:href"];
+    const next = href?.startsWith("#") ? this.ids.get(href.slice(1)) : undefined;
+    if (!next || depth >= MAX_HREF) return undefined;
+    const nextName = localOf(next.name);
+    if (nextName !== "linearGradient" && nextName !== "radialGradient") return undefined;
+    if (kind !== null && nextName !== kind) return undefined;
+    return this.gradientAttr(next, key, kind, depth + 1);
+  }
+
+  /**
+   * A gradient fill as a Rodeo gradient: its map runs from the start to the end (linear) or from the centre to
+   * the farthest point of the radius (radial), in the drawing's frame through the shape's matrix. objectBoundingBox
+   * units are the shape's box; userSpaceOnUse ones are the user space. "none" when the gradient draws nothing
+   * (no box, or a negative radius), "last" when it has no length (the last stop's colour), null when it can't
+   * be laid (the caller keeps the middle colour). Pad is the only spread drawn; the rest is noted.
+   */
+  gradientOf(g: XmlNode, name: string, stops: { offset: number; rgb: number; alpha: number }[], geo: PaintGeo): DrawnGradient | "none" | "last" | null {
+    const bbox = this.gradientAttr(g, "gradientUnits", null) !== "userSpaceOnUse";
+    const spread = this.gradientAttr(g, "spreadMethod", null) ?? "pad";
+    if (spread !== "pad") this.out.note("gradient spreadMethod reflect or repeat (padded)");
+    const box = geo.box;
+    if (bbox && (!box || !(box.x1 > box.x0) || !(box.y1 > box.y0))) return "none";
+    // the gradient's own coordinates: in its box's fractions (objectBoundingBox) or in user units; gradientTransform first
+    const gt = parseTransform(this.gradientAttr(g, "gradientTransform", null));
+    const boxM: M = bbox && box ? [box.x1 - box.x0, 0, 0, box.y1 - box.y0, box.x0, box.y0] : ID;
+    const toDrawing = mul(geo.m, mul(boxM, gt));
+    const at = (x: number, y: number): Pt => applyM(toDrawing, x, y);
+    const coord = (raw: string | undefined, axis: "x" | "y" | "d", def: string): number => {
+      const r = raw ?? def;
+      if (bbox) return fraction(r) ?? (fraction(def) as number);
+      return len(r, axis === "x" ? this.vb.w : axis === "y" ? this.vb.h : this.diag);
+    };
+    if (name === "linearGradient") {
+      const x1 = coord(this.gradientAttr(g, "x1", "linearGradient"), "x", "0%");
+      const y1 = coord(this.gradientAttr(g, "y1", "linearGradient"), "y", "0%");
+      const x2 = coord(this.gradientAttr(g, "x2", "linearGradient"), "x", "100%");
+      const y2 = coord(this.gradientAttr(g, "y2", "linearGradient"), "y", "0%");
+      const p1 = at(x1, y1);
+      const p2 = at(x2, y2);
+      const L = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (!(L > 0)) return "last";
+      return { name: "Linear gradient", stops: this.stopsFor(stops), map: { origin: p1, u: p2, v: { x: p1.x - (p2.y - p1.y), y: p1.y + (p2.x - p1.x) }, shape: 1 } };
+    }
+    const cx = coord(this.gradientAttr(g, "cx", "radialGradient"), "x", "50%");
+    const cy = coord(this.gradientAttr(g, "cy", "radialGradient"), "y", "50%");
+    const r = coord(this.gradientAttr(g, "r", "radialGradient"), "d", "50%");
+    const fx = this.gradientAttr(g, "fx", "radialGradient");
+    const fy = this.gradientAttr(g, "fy", "radialGradient");
+    if (r < 0) return "none";
+    if (!(r > 0)) return "last";
+    if ((fx !== undefined && coord(fx, "x", "50%") !== cx) || (fy !== undefined && coord(fy, "y", "50%") !== cy)) this.out.note("radial gradient focal point (not drawn: its centre is used)");
+    const c = at(cx, cy);
+    const ex = at(cx + r, cy);
+    const ey = at(cx, cy + r);
+    const rx = Math.hypot(ex.x - c.x, ex.y - c.y);
+    const ry = Math.hypot(ey.x - c.x, ey.y - c.y);
+    if (Math.abs(rx - ry) > 1e-9 * Math.max(rx, ry)) this.out.note("elliptical radial gradient (drawn as a circle of its x radius)");
+    return { name: "Radial gradient", stops: this.stopsFor(stops), map: { origin: c, u: ex, v: ey, shape: 2 } };
+  }
+
+  /** The stops as a Rodeo gradient's: offsets in order (a stop before the last one's offset moves up to it), colour as #rrggbb, opacity as the stop's alpha. */
+  stopsFor(stops: { offset: number; rgb: number; alpha: number }[]): GradientStop[] {
+    let prev = 0;
+    return stops.map((st) => {
+      prev = Math.max(prev, st.offset);
+      return { at: prev, color: `#${st.rgb.toString(16).padStart(6, "0")}`, opacity: st.alpha, midpoint: 0.5 };
+    });
   }
 
   /** The stops of a gradient, following its href to a gradient that holds them. */
@@ -1087,12 +1213,20 @@ class Reader {
     const lin = linScale(m);
 
     if (name !== "line") {
-      const fill = this.paintOf(style.fill, style.color);
+      const userRings = subs.map((s) => flatten(s));
+      const fill = this.paintOf(style.fill, style.color, { m, box: boxOf(userRings) });
       if (fill) {
-        const rings = subs.map((s) => flatten(s).map((p) => applyM(m, p.x, p.y))).filter((r) => r.length >= 3);
+        const rings = userRings.map((r) => r.map((p) => applyM(m, p.x, p.y))).filter((r) => r.length >= 3);
         if (rings.length) {
           if (rings.length > 1 && style.fillRule === "nonzero") this.out.note("nonzero fill drawn as even-odd");
-          this.out.entities.push({ type, layer, shape: { kind: "fill", rings }, style: { color: fill.rgb, weight: null, lineType: null, ...seeThrough(fill.alpha * style.fillOpacity * style.opacity) } });
+          // a laid gradient's stops carry their own opacity, so the fill's alpha is 1 there
+          const alpha = fill.gradient ? 1 : fill.alpha;
+          this.out.entities.push({
+            type,
+            layer,
+            shape: { kind: "fill", rings },
+            style: { color: fill.rgb, weight: null, lineType: null, ...seeThrough(alpha * style.fillOpacity * style.opacity), ...(fill.gradient ? { gradient: fill.gradient } : {}) },
+          });
         }
       }
     }
