@@ -175,7 +175,7 @@ export const RELEASES: readonly Release[] = [
 - SVG clip paths of any shape cut what they clip (circles, paths, several shapes, even-odd holes, and clip paths sized to the object), where only rectangles did before.
 - SVG stars and other shapes that cross themselves with an even-odd fill come in with their middle open, and a clip path on the SVG itself cuts the whole drawing.
 - Export DXF writes the dimensions inside a symbol as AutoCAD dimensions in its block, where they were lines and text.
-- 3MF beam lattices are clipped by their clipping mesh, as the format asks.
+- 3MF beam lattices are clipped by their clipping mesh, as the format asks: struts and balls are cut at its surface and each cut closed, short beams under the lattice's minimum length are left out, and a lattice set to put balls at every beam end gets them.
 - STEP AP242 fits read as a drawing writes them (G6), and a validation property given on a drawn callout goes on the part its tolerance or dimension is on.
 - STEP AP242 saved views come in as saved views when the file is opened on its own, and a STEP file in inches whose unit is written the older way has its PMI at the right size (it came in 25.4 times too small).
 - SVG files bring in their style sheets' descendant and child rules (such as "g .wall" or "g > rect"), and shapes cut by a rectangular clip path come in cut to it.
