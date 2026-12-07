@@ -77,6 +77,7 @@ import type { Splice } from "./splice.ts";
 import { RESOURCE_TYPES, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
+import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
 import { Rec, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
 import { TEXTURE, textureShaderList } from "./textureEdit.ts";
@@ -98,6 +99,7 @@ import type {
   Affine,
   Attributes,
   BBox,
+  BuildLayer,
   CameraInfo,
   ClassInfo,
   Clip,
@@ -273,6 +275,20 @@ export const MATERIAL_AT = 0x88;
 const SLAB = 71;
 /** u32 name index of a slab's style (a type-102 resource), 0 for none */
 const SLAB_STYLE_AT = 0x104;
+/** a slab style (type 102 resource), named by a slab's SLAB_STYLE_AT */
+const SLAB_STYLE_RESOURCE = 102;
+
+/** The layers a build-up's layer records give, when usable: each one thick, each starting where the one before ends, and
+ * the total the element's thickness (within 1e-6). Otherwise undefined, so the element is written as it was before layers. */
+function usableLayers(layers: readonly StyleLayer[] | null, thickness: number): BuildLayer[] | undefined {
+  if (!layers || layers.length === 0) return undefined;
+  const chained = layers.every((l, i) => l.thickness > 0 && (i === 0 || Math.abs(layers[i - 1].end - l.start) < 1e-6));
+  const total = layers.reduce((n, l) => n + l.thickness, 0);
+  if (!chained || Math.abs(total - thickness) >= 1e-6) return undefined;
+  // a name is kept only when it is plain printable text: the name's encoding is not known, and a legacy floor's 69 child
+  // holds bytes that read as control characters
+  return layers.map((l) => ({ name: /^[ -~]*$/.test(l.name) ? l.name : "", thickness: l.thickness, start: l.start, end: l.end }));
+}
 /** material resource */
 const MATERIAL_RESOURCE = 19;
 
@@ -911,8 +927,10 @@ export class Model implements VwxDocument {
   private vizs: Map<string, DataViz> | null = null;
   /** name indexes of the material resources (type 19), read when a visualisation first needs them */
   private materials: Set<number> | null = null;
-  /** the name indexes of the drawing's wall styles */
-  private wallStyles: Set<number> | null = null;
+  /** the drawing's wall styles (type 127) by name index, read when a wall first needs its style */
+  private wallStyles: Map<number, Rec> | null = null;
+  /** the drawing's slab styles (type 102) by name index, read when a slab first needs its style */
+  private slabStyles: Map<number, Rec> | null = null;
   private meshes: Mesh3D[] | null = null;
   /** each object's meshes as model3d() last built them, kept for the objects an edit didn't reach (model3d.ts KeptModel) */
   private meshParts: KeptModel | null = null;
@@ -1090,6 +1108,7 @@ export class Model implements VwxDocument {
     this.vizs = null;
     this.materials = null;
     this.wallStyles = null;
+    this.slabStyles = null;
     this.meshes = null;
     this.meshParts = keptAfter(this.meshParts, change);
     this.withOpen = null;
@@ -2208,14 +2227,24 @@ export class Model implements VwxDocument {
     if (!r || !w) return null;
     // its heights as stored less its layer's elevation
     const z = layerElevationOf(r);
-    return { ...w, bottom: w.bottom - z, top: w.top - z, style: this.wallStyle(r) };
+    const layers = this.buildUpOf(r, w.thickness, this.wallStyleRec(r));
+    return { ...w, bottom: w.bottom - z, top: w.top - z, style: this.wallStyle(r), ...(layers ? { layers } : {}) };
   }
 
   slab(id: string): SlabInfo | null {
     const r = this.rec(id);
     if (r?.type !== SLAB || r.data.length < SLAB_END) return null;
     const thickness = f64(r.data, SLAB_THICKNESS);
-    return Number.isFinite(thickness) ? { thickness, style: this.objectStyle(id) } : null;
+    if (!Number.isFinite(thickness)) return null;
+    const layers = this.buildUpOf(r, thickness, this.slabStyleRec(r));
+    return { thickness, style: this.objectStyle(id), ...(layers ? { layers } : {}) };
+  }
+
+  /** A wall's or slab's component layers: its own type-69 child, else its style's (`style`, the record it names, or null).
+   * Undefined when there are none, or they don't chain and add up to its thickness. */
+  private buildUpOf(r: Rec, thickness: number, style: Rec | null): BuildLayer[] | undefined {
+    const own = r.children.find((c) => c.type === STYLE_LAYERS);
+    return usableLayers(own ? readStyleLayers(own.data) : style ? styleLayersOf(style) : null, thickness);
   }
 
   heliodon(id: string): HeliodonSun | null {
@@ -2227,9 +2256,22 @@ export class Model implements VwxDocument {
 
   /** The wall style a wall follows, named at +0xf7 when that names one of the drawing's (type 127). */
   private wallStyle(r: Rec): string | null {
-    this.wallStyles ??= new Set(this.recs.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => x.nameIndex));
+    const style = this.wallStyleRec(r);
+    return style ? (this.names.get(style.nameIndex) ?? null) : null;
+  }
+
+  /** The wall style record (type 127) a wall follows, or null when it names none of the drawing's. */
+  private wallStyleRec(r: Rec): Rec | null {
+    this.wallStyles ??= new Map(this.recs.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = u32(r.data, WALL_STYLE);
-    return n !== 0 && this.wallStyles.has(n) ? (this.names.get(n) ?? null) : null;
+    return n !== 0 ? (this.wallStyles.get(n) ?? null) : null;
+  }
+
+  /** The slab style record (type 102) a slab follows (+0x104), or null when it names none of the drawing's. */
+  private slabStyleRec(r: Rec): Rec | null {
+    this.slabStyles ??= new Map(this.recs.filter((x) => x.type === SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    const n = r.data.length >= SLAB_STYLE_AT + 4 ? u32(r.data, SLAB_STYLE_AT) : 0;
+    return n !== 0 ? (this.slabStyles.get(n) ?? null) : null;
   }
 
   viewport(id: string): ViewportInfo | null {

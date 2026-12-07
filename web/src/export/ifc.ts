@@ -26,7 +26,7 @@
 // schema's EXPRESS definitions with ifcopenshell's schema API.
 
 import earcut from "earcut";
-import type { Mesh3D, RecordField, VwxDocument } from "../core/types.ts";
+import type { BuildLayer, Mesh3D, RecordField, VwxDocument } from "../core/types.ts";
 import { joinParts } from "./parts.ts";
 import { F, measured, nameOf, netBoundaryOf, type Space, spacesOnLayer } from "../app/space/model.ts";
 import { prismFaces, volumeSpan } from "../app/space/volume.ts";
@@ -78,6 +78,35 @@ export function stepString(s: string): string {
     else out += `\\X4\\${c.toString(16).toUpperCase().padStart(8, "0")}\\X0\\`;
   }
   return `'${out}'`;
+}
+
+/** A key for a build-up's component layers: each one's name, start and thickness, so two builds that differ never share a type. */
+function layersKey(layers: readonly BuildLayer[]): string {
+  return layers.map((l) => `${l.name}:${l.start}:${l.thickness}`).join(",");
+}
+
+/** A slab's top, in its placement (drawing units above the storey's elevation), when its meshes are flat: their z runs
+ * over exactly its thickness. Null otherwise (a sloped roof face, say), so its layers are not placed. */
+function flatTopOf(pieces: readonly Mesh3D[], thickness: number, elevation: number): number | null {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const m of pieces) {
+    for (let i = 2; i < m.triangles.length; i += 3) {
+      const z = m.triangles[i];
+      if (z < low) low = z;
+      if (z > high) high = z;
+    }
+  }
+  return Number.isFinite(low) && Math.abs(high - low - thickness) < 0.01 ? high - elevation : null;
+}
+
+/** A component of a unit direction (a cosine or sine) to 12 places, so a direction turned far from its origin stays exact. */
+function unitReal(v: number): string {
+  const r = Math.round(v * 1e12) / 1e12;
+  if (r === 0) return "0.";
+  const s = String(r);
+  if (s.includes("e")) return s.includes(".") ? s.replace("e", "E") : s.replace("e", ".E");
+  return s.includes(".") ? s : `${s}.`;
 }
 
 /** A STEP real: always with a point, to a ten-thousandth (1.E+21 for an exponent). With `number`, the value itself, rounded the same way. */
@@ -401,6 +430,27 @@ export function exportIfcParts(
     }
     return made;
   };
+  // A wall's or slab's component layers (WallInfo.layers, SlabInfo.layers): one material layer per component, in order,
+  // each as thick as it is and named (its own name, else `Component n` from 0, as Vectorworks names them), in one layer set named after the style. The
+  // usage's direction is the axis the layers stack along, and its offset is where the first layer starts along it:
+  // a wall's layers run across it along AXIS2 (its left) from its control line, and a slab's run down from its top along
+  // AXIS3. The layers run in the direction of falling offset, since each one's thickness is its start less its end.
+  const componentSetOf = (name: string, layers: readonly BuildLayer[], axis: "AXIS2" | "AXIS3", offset: number): { set: string; usage: string } => {
+    const key = `${name}/${axis}/${offset}/${layersKey(layers)}`;
+    let made = layerSets.get(key);
+    if (!made) {
+      const ids = layers.map((l, i) => {
+        const component = stepString(l.name || `Component ${i}`);
+        const material = add(is2x3 ? `IFCMATERIAL(${component})` : `IFCMATERIAL(${component},$,$)`);
+        return add(is2x3 ? `IFCMATERIALLAYER(${material},${real(l.thickness)},$)` : `IFCMATERIALLAYER(${material},${real(l.thickness)},$,$,$,$,$)`);
+      });
+      const set = add(`IFCMATERIALLAYERSET((${ids.join(",")}),${stepString(name)}${is2x3 ? "" : ",$"})`);
+      const usage = add(is2x3 ? `IFCMATERIALLAYERSETUSAGE(${set},.${axis}.,.NEGATIVE.,${real(offset)})` : `IFCMATERIALLAYERSETUSAGE(${set},.${axis}.,.NEGATIVE.,${real(offset)},$)`);
+      made = { set, usage };
+      layerSets.set(key, made);
+    }
+    return made;
+  };
   // The IFC types, one per wall or slab build-up and per door, window, column or beam definition. Each keeps its
   // occurrences (related to it once the storeys are written) and, for a wall or slab, its layer set.
   const typed = new Map<string, { id: string; set: string | null; occurrences: string[] }>();
@@ -648,10 +698,14 @@ export function exportIfcParts(
       if (spaces.has(objectId)) continue;
       const insert = wallOf.has(objectId);
       const o = doc.object(objectId);
+      // a wall with its component layers is written about its control line's start and turned to run along it, so its
+      // AXIS2 is its left and its layers lie across it from there (the offset of its layer set is measured the same way)
+      const wallInfo = o?.type === WALL_TYPE ? doc.wall(objectId) : null;
+      const layered = wallInfo?.layers ? wallInfo : null;
       // a door or window is written about its own insertion point: its faces are given from there
-      const at = insert ? o?.insertion : undefined;
+      const at = insert ? o?.insertion : layered?.start;
       // and turned as its wall runs, so a door or window in a wall along Y has its own x axis along that wall
-      const turn = at ? ((o?.turned ?? 0) * Math.PI) / 180 : 0;
+      const turn = at && insert ? ((o?.turned ?? 0) * Math.PI) / 180 : layered ? Math.atan2(layered.end.y - layered.start.y, layered.end.x - layered.start.x) : 0;
       const items: string[] = [];
       for (const m of pieces) {
         const picture = m.texture > 0 ? pictures.get(m.texture) : undefined;
@@ -672,16 +726,35 @@ export function exportIfcParts(
       if (items.length === 0) continue;
       const rep = add(`IFCSHAPEREPRESENTATION(${body},'Body','${repType}',(${items.join(",")}))`);
       const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
-      const origin = at ? add(`IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},$,${add(`IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`)})`) : placement;
+      // a layered wall gives its Z axis too, and its direction to 12 places (4 would move a 4 m wall's far end by 0.2 mm);
+      // IFC wants an axis and a reference direction both or neither (a door's placement leaves the axis out, which
+      // ifcopenshell's rule refuses; not changed here)
+      const origin = at
+        ? add(
+            `IFCAXIS2PLACEMENT3D(${add(`IFCCARTESIANPOINT((${real(at.x)},${real(at.y)},0.))`)},${layered ? add("IFCDIRECTION((0.,0.,1.))") : "$"},${add(
+              layered ? `IFCDIRECTION((${unitReal(Math.cos(turn))},${unitReal(Math.sin(turn))},0.))` : `IFCDIRECTION((${real(Math.cos(turn))},${real(Math.sin(turn))},0.))`,
+            )})`,
+          )
+        : placement;
       const place = add(`IFCLOCALPLACEMENT(${storeyPlace},${origin})`);
       const plugin = doc.records(objectId).find((r) => r.parametric)?.name ?? "";
       // a slab of Rodeo's with no plug-in name is an IfcSlab too (CLASSES[2]), so its slab type fits it; an element brought in
       // from an IFC is the class it kept, when the writer writes that class
       const kind = o?.type === WALL_TYPE ? CLASSES[1] : plugin ? CLASSES.find((c) => c.test.test(plugin)) : doc.slab(objectId) ? CLASSES[2] : keptClass(objectId);
       // a wall or slab of Rodeo's own carries a material layer set of its thickness (see layerUsageOf)
-      const wallInfo = o?.type === WALL_TYPE ? doc.wall(objectId) : null;
       const slabInfo = doc.slab(objectId);
-      const built = wallInfo ? layerSetOf(wallInfo.style ?? "Wall", wallInfo.thickness) : slabInfo ? layerSetOf(slabInfo.style ?? "Slab", slabInfo.thickness) : null;
+      // a slab's component layers run down from its top, which its meshes give when they are flat; a slab with layers but
+      // no flat top keeps its one layer, as before
+      const slabTop = slabInfo?.layers ? flatTopOf(pieces, slabInfo.thickness, elevation) : null;
+      const built = wallInfo
+        ? wallInfo.layers
+          ? componentSetOf(wallInfo.style ?? "Wall", wallInfo.layers, "AXIS2", wallInfo.layers[0].start)
+          : layerSetOf(wallInfo.style ?? "Wall", wallInfo.thickness)
+        : slabInfo
+          ? slabInfo.layers && slabTop !== null
+            ? componentSetOf(slabInfo.style ?? "Slab", slabInfo.layers, "AXIS3", slabTop)
+            : layerSetOf(slabInfo.style ?? "Slab", slabInfo.thickness)
+          : null;
       const usage = built?.usage ?? null;
       const name = stepString(o?.name || plugin || o?.typeName || "Object");
       const type = plugin ? stepString(plugin) : "$";
@@ -701,9 +774,9 @@ export function exportIfcParts(
       const parameters = fieldsOf(objectId);
       const dims = kind?.entity === "IFCDOOR" || kind?.entity === "IFCWINDOW" ? dimsOf(objectId, kind.entity === "IFCDOOR" ? ["DoorHeight", "Height"] : ["Height"], kind.entity === "IFCDOOR" ? ["DoorWidth", "Width"] : ["Width"]) : null;
       const typeKey = wallInfo
-        ? `wall:${wallInfo.style ?? "Wall"}/${wallInfo.thickness}`
+        ? `wall:${wallInfo.style ?? "Wall"}/${wallInfo.thickness}${wallInfo.layers ? `/${layersKey(wallInfo.layers)}` : ""}`
         : slabInfo
-          ? `slab:${slabInfo.style ?? "Slab"}/${slabInfo.thickness}`
+          ? `slab:${slabInfo.style ?? "Slab"}/${slabInfo.thickness}${slabInfo.layers && slabTop !== null ? `/${layersKey(slabInfo.layers)}` : ""}`
           : plugin && kind && ["IFCDOOR", "IFCWINDOW", "IFCCOLUMN", "IFCBEAM"].includes(kind.entity)
             ? `${kind.entity}:${JSON.stringify(parameters)}`
             : null;

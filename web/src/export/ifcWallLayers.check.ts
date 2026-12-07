@@ -1,0 +1,195 @@
+// Checks the IFC writer's component layers of a wall and a slab (WallInfo.layers, SlabInfo.layers). Run from web/:
+//   npx tsx src/export/ifcWallLayers.check.ts
+// With ROSETTA_DIR set to the vwx-rosetta folder, it also opens the named wall style's walls (the 2023 save and the 2027
+// source) and compares Rodeo's IFC2X3 and IFC4 layer sets with Vectorworks' own IFC of the same case, value by value.
+//
+// Built here, in code: two walls with two components each (one with its components named, one not), a flat slab of
+// two components, and a sloped slab that must keep its one layer. The walls are read back through Rodeo's reader, so
+// their faces must come back where the walls are in the drawing (the local frame of a layered wall is checked by that).
+
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
+import type { IfcAPI } from "web-ifc";
+import { blankDrawing } from "../core/blank.ts";
+import { openVwx } from "../core/index.ts";
+import { guidOf, type Model } from "../core/model.ts";
+import type { BuildLayer, Mesh3D, VwxDocument } from "../core/types.ts";
+import { parseIfc } from "../import/ifc.ts";
+import { exportIfc } from "./ifc.ts";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+type Usage = { axis: string; sense: string; offset: number; layers: { material: string; thickness: number }[] };
+
+/** Every IfcMaterialLayerSetUsage of a text: its direction, sense and offset, and its layer set's materials and thicknesses. */
+function usagesOf(text: string): Usage[] {
+  const out: Usage[] = [];
+  for (const m of text.matchAll(/IFCMATERIALLAYERSETUSAGE\((#\d+),\.(\w+)\.,\.(\w+)\.,(-?[\d.E+-]+)/g)) {
+    const set = new RegExp(`${m[1]}=\\s*IFCMATERIALLAYERSET\\(\\(([^)]*)\\)`).exec(text);
+    if (!set) continue;
+    const layers = set[1].split(",").map((id) => {
+      const layer = new RegExp(`${id}=\\s*IFCMATERIALLAYER\\((#\\d+),(-?[\\d.E+-]+)`).exec(text);
+      const material = layer ? new RegExp(`${layer[1]}=\\s*IFCMATERIAL\\('([^']*)'`).exec(text) : null;
+      return { material: material ? material[1] : "?", thickness: layer ? Number(layer[2]) : NaN };
+    });
+    out.push({ axis: m[2], sense: m[3], offset: Number(m[4]), layers });
+  }
+  return out;
+}
+
+/** A box's 12 triangles from its min and max corners, mm (z up). */
+function box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Float32Array {
+  const c = (i: number, j: number, k: number) => [i ? x1 : x0, j ? y1 : y0, k ? z1 : z0];
+  const sides: [number, number, number][][] = [
+    [[0, 0, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1]],
+    [[1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 0]],
+    [[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]],
+    [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]],
+    [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+    [[0, 0, 1], [0, 1, 1], [1, 1, 1], [1, 0, 1]],
+  ];
+  const out: number[] = [];
+  for (const [a, b, d, e] of sides) for (const t of [[a, b, d], [a, d, e]]) for (const p of t) out.push(...c(...p));
+  return Float32Array.from(out);
+}
+
+/** A part's bounds in metres as Rodeo's reader gives them, which is (x, up, -y): [minX, maxX, min(-y), max(-y)]. */
+function boundsOf(faces: readonly number[][]): number[] {
+  const b = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const f of faces)
+    for (let k = 0; k < 9; k += 3) {
+      b[0] = Math.min(b[0], f[k]);
+      b[1] = Math.max(b[1], f[k]);
+      b[2] = Math.min(b[2], f[k + 2]);
+      b[3] = Math.max(b[3], f[k + 2]);
+    }
+  return b;
+}
+
+// ---- two walls and two slabs built in code ----------------------------------
+
+const s = openVwx(blankDrawing("mm"), "ifc-wall-layers-check.vwx");
+const layer = s.doc.layers()[0].id;
+s.addPlainWalls(layer, [
+  // along +x: its left (AXIS2) is +y, so its first component (120 mm) is the one on the left, from 150 to 50
+  { start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, thickness: 300, bottom: 0, top: 3000 },
+  // along +y: its left is -x, so its first component sits at x from 120 to 70 and it runs from y 6000 to 10000
+  { start: { x: 0, y: 6000 }, end: { x: 0, y: 10000 }, thickness: 300, bottom: 0, top: 3000 },
+]);
+const walls = (s.doc as unknown as Model).recs.filter((r) => r.type === 68).map((r) => guidOf(r));
+check(walls.length === 2, `two plain walls built (${walls.length})`);
+const [wallA, wallB] = walls;
+const layersA: BuildLayer[] = [
+  { name: "", thickness: 100, start: 150, end: 50 },
+  { name: "Brick", thickness: 200, start: 50, end: -150 },
+];
+const layersB: BuildLayer[] = [
+  { name: "Render", thickness: 50, start: 120, end: 70 },
+  { name: "", thickness: 250, start: 70, end: -180 },
+];
+// a flat slab of 200 mm whose top is at 3000 mm, and a sloped one of the same thickness that must keep its one layer
+const slabFlat = s.addObject(layer, { kind: "rect", x0: 0, y0: 12000, x1: 4000, y1: 14000 });
+const slabSloped = s.addObject(layer, { kind: "rect", x0: 0, y0: 16000, x1: 4000, y1: 18000 });
+const slabLayers: BuildLayer[] = [
+  { name: "", thickness: 120, start: 100, end: -20 },
+  { name: "Screed", thickness: 80, start: -20, end: -100 },
+];
+const flatMesh: Mesh3D = { objectId: slabFlat, layerId: layer, classIndex: 0, triangles: box(0, 12000, 2800, 4000, 14000, 3000), edges: new Float32Array(0), color: "#999999", opacity: 1, texture: -1 };
+const slopedTriangles = box(0, 16000, 2800, 4000, 18000, 3000);
+for (let i = 0; i < slopedTriangles.length; i += 3) if (slopedTriangles[i + 2] === 3000) slopedTriangles[i + 2] = 3000 + slopedTriangles[i] * 0.05;
+const slopedMesh: Mesh3D = { objectId: slabSloped, layerId: layer, classIndex: 0, triangles: slopedTriangles, edges: new Float32Array(0), color: "#999999", opacity: 1, texture: -1 };
+
+const doc = new Proxy(s.doc, {
+  get(target, key) {
+    if (key === "model3d") return () => [flatMesh, slopedMesh, ...target.model3d()];
+    if (key === "wall") return (id: string) => {
+      const w = target.wall(id);
+      if (!w) return w;
+      return id === wallA ? { ...w, layers: layersA } : id === wallB ? { ...w, layers: layersB } : w;
+    };
+    if (key === "slab") return (id: string) =>
+      id === slabFlat ? { thickness: 200, style: null, layers: slabLayers } : id === slabSloped ? { thickness: 200, style: null, layers: slabLayers } : target.slab(id);
+    const v = Reflect.get(target, key, target);
+    return typeof v === "function" ? v.bind(target) : v;
+  },
+}) as VwxDocument;
+
+const when = new Date(Date.UTC(2026, 11, 7, 9, 0, 0));
+const dir = join(tmpdir(), "rodeo-ifc-wall-layers-check");
+mkdirSync(dir, { recursive: true });
+const lib = await import("web-ifc");
+const api: IfcAPI = new lib.IfcAPI();
+await api.Init();
+
+for (const version of ["2x3", "4"] as const) {
+  console.log(`IFC ${version}`);
+  const text = exportIfc(doc, new Set([layer]), "ifc-wall-layers-check.vwx", when, version);
+  writeFileSync(join(dir, `ifc-wall-layers-${version}.ifc`), text);
+
+  const usages = usagesOf(text);
+  const want = [
+    { axis: "AXIS2", sense: "NEGATIVE", offset: 150, layers: [["Component 0", 100], ["Brick", 200]] },
+    { axis: "AXIS2", sense: "NEGATIVE", offset: 120, layers: [["Render", 50], ["Component 1", 250]] },
+    { axis: "AXIS3", sense: "NEGATIVE", offset: 3000, layers: [["Component 0", 120], ["Screed", 80]] },
+  ];
+  for (const w of want) {
+    const got = usages.find((u) => u.axis === w.axis && u.offset === w.offset);
+    const layersOk = !!got && got.sense === w.sense && got.layers.length === w.layers.length && got.layers.every((l, i) => l.material === w.layers[i][0] && Math.abs(l.thickness - (w.layers[i][1] as number)) < 1e-9);
+    check(layersOk, `${w.axis} ${w.sense} from ${w.offset}: ${w.layers.map((l) => `${l[0]} ${l[1]}`).join(", ")} (${got ? `got ${got.layers.map((l) => `${l.material} ${l.thickness}`).join(", ")}` : "no such usage"})`);
+  }
+  const sloped = usages.filter((u) => u.axis === "AXIS2" && u.offset === 0 && u.sense === "POSITIVE");
+  check(sloped.length === 1 && sloped[0].layers.length === 1 && sloped[0].layers[0].thickness === 200, `the sloped slab keeps one 200 mm layer, as before (${sloped.length} such usage)`);
+  check(/IFCDIRECTION\(\(0\.,1\.,0\.\)\)/.test(text), `IFC ${version}: the wall along +y has its local x along +y`);
+
+  // read back: each wall's faces are where the walls are: wall A x 0 to 4 m, y -0.15 to 0.15 m; wall B x -0.15 to 0.15 m, y 6 to 10 m (so -y -10 to -6)
+  const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
+  const wallParts = mf.parts.filter((p) => (p.extras as { ifc?: { type?: string } } | undefined)?.ifc?.type?.toUpperCase().startsWith("IFCWALL"));
+  const boxes = wallParts.map((p) => boundsOf(p.faces));
+  const near = (b: number[], want: number[]) => b.every((v, i) => Math.abs(v - want[i]) < 1e-6);
+  check(boxes.some((b) => near(b, [0, 4, -0.15, 0.15])), `wall A reads back where it stands (${boxes.map((b) => b.map((v) => v.toFixed(3)).join(" ")).join(" | ")})`);
+  check(boxes.some((b) => near(b, [-0.15, 0.15, -10, -6])), `wall B reads back where it stands`);
+  const layered = wallParts.map((p) => (p.extras as { ifc: { layers?: { material: string; thickness: number }[] } }).ifc.layers ?? []);
+  check(layered.length === 2 && layered.every((l) => l.length === 2), `each wall reads back with its two layers (${layered.map((l) => l.map((x) => `${x.material} ${x.thickness}`).join(" | ")).join(" ; ")})`);
+}
+
+// ---- Vectorworks' own IFC of the named wall style: the same layer set, value by value -----------------------------
+
+const rosetta = process.env.ROSETTA_DIR;
+if (rosetta) {
+  console.log("Vectorworks' own IFC of resource.wall_style.named (2027 build)");
+  const VW = readFileSync(`${rosetta}/files/resource.wall_style.named/resource.wall_style.named.ifc`, "utf8");
+  // the first usage of Vectorworks' file: direction, sense, offset and layers, with their names ("Component 0", "Component 1")
+  const vw = usagesOf(VW)[0] ?? null;
+  check(vw !== null && vw.layers.length === 2, `Vectorworks' file has one usage of two layers (${vw?.layers.length ?? 0})`);
+  console.log(`  Vectorworks: ${vw?.axis} ${vw?.sense} ${vw?.offset}; ${vw?.layers.map((l) => `${l.material} ${l.thickness}`).join(", ")}`);
+  for (const [label, file] of [
+    ["2023 save", `${rosetta}/files/resource.wall_style.named/resource.wall_style.named.v2023.vwx`],
+    ["2027 source", `${rosetta}/sources/resource.wall_style.named.vwx`],
+  ] as const) {
+    const sess = openVwx(new Uint8Array(readFileSync(file)), basename(file));
+    const named = (sess.doc as unknown as Model).recs.filter((r) => r.type === 68).map((r) => guidOf(r)).find((id) => sess.doc.wall(id)?.style === "Rosetta-WallStyle");
+    check(!!named, `${label}: the wall that names Rosetta-WallStyle is found`);
+    const info = named ? sess.doc.wall(named) : null;
+    check(!!info?.layers && info.layers.map((l) => l.thickness).join(",") === "60,140" && info.layers[0].start === 100, `${label}: its layers read as 60 then 140 from 100 (${info?.layers?.map((l) => `${l.thickness} from ${l.start}`).join(", ")})`);
+    const layers = new Set(sess.doc.layers().map((l) => l.id));
+    for (const version of ["2x3", "4"] as const) {
+      const text = exportIfc(sess.doc, layers, basename(file), when, version);
+      const rodeo = usagesOf(text).find((u) => u.axis === "AXIS2" && u.offset === 100);
+      check(!!rodeo && rodeo.sense === vw?.sense && rodeo.offset === vw?.offset && rodeo.layers.map((l) => l.thickness).join(",") === vw?.layers.map((l) => l.thickness).join(","), `${label}, IFC ${version}: AXIS2 ${rodeo?.sense} ${rodeo?.offset}, ${rodeo?.layers.map((l) => l.thickness).join(" then ")} mm: the same as Vectorworks (${vw?.sense} ${vw?.offset}, ${vw?.layers.map((l) => l.thickness).join(" then ")} mm)`);
+      check(!!rodeo && rodeo.layers.map((l) => l.material).join(",") === vw?.layers.map((l) => l.material).join(","), `${label}, IFC ${version}: components named ${rodeo?.layers.map((l) => l.material).join(" and ")}, as Vectorworks names them (${vw?.layers.map((l) => l.material).join(" and ")})`);
+    }
+  }
+} else {
+  console.log("ROSETTA_DIR not set: Vectorworks' own IFC not compared");
+}
+
+if (failures > 0) {
+  console.log(`${failures} check(s) failed`);
+  process.exit(1);
+}
+console.log("all checks passed");

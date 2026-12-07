@@ -1267,6 +1267,17 @@ export interface ObjectRecord {
   fields: RecordField[];
 }
 
+/** One layer of a wall's or slab's build-up, as its type-69 child (or its style's) gives it, in the drawing's units. */
+export interface BuildLayer {
+  /** its name; empty in every public file, so the writer names it */
+  name: string;
+  /** its thickness, end less start negated: positive */
+  thickness: number;
+  /** where it starts and ends, measured across the element from its reference line, positive to the left of its control line */
+  start: number;
+  end: number;
+}
+
 /** A wall, as Object Info shows it: its control line (the model's frame, mm), thickness and heights. */
 export interface WallInfo {
   start: Pt;
@@ -1277,6 +1288,8 @@ export interface WallInfo {
   bottom: number;
   /** the wall style it follows, or null */
   style: string | null;
+  /** its component layers in order, when they chain and add up to its thickness; absent otherwise */
+  layers?: BuildLayer[];
 }
 
 /** A wall a new wall can copy (EditSession.wallTemplates). */
@@ -1383,6 +1396,8 @@ export interface SlabInfo {
   thickness: number;
   /** the slab style it follows, or null */
   style: string | null;
+  /** its component layers in order, when they chain and add up to its thickness; absent otherwise */
+  layers?: BuildLayer[];
 }
 
 /** What createViewport makes: a plan viewport on a sheet layer. */
